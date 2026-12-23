@@ -12,7 +12,7 @@ use tako_protocol::pull_request::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::{CallError, RpcError, code};
 
-use crate::pull_requests::push_kind::{can_be_merged, repos_to_push};
+use crate::pull_requests::push_kind::{PushKind, can_be_merged, left_out, repos_to_push};
 
 #[derive(Default)]
 pub struct PushFlow {
@@ -162,9 +162,8 @@ impl PushFlow {
             return None;
         }
         let repos = &self.latest.as_ref()?.draft.repos;
-        repos
-            .iter()
-            .find_map(|repo| Some((repo, repo.failed.as_ref()?)))
+        let mut included = repos.iter().filter(|repo| repo.included);
+        included.find_map(|repo| Some((repo, repo.failed.as_ref()?)))
     }
 
     pub fn trouble(&self) -> Option<&str> {
@@ -320,6 +319,34 @@ impl PushFlow {
         }
     }
 
+    pub fn take_back_every_left_out_repo(&mut self) {
+        let Some(latest) = &self.latest else {
+            return;
+        };
+        let left_out = left_out(latest, &latest.draft).into_iter();
+        let worktrees: Vec<PathBuf> = left_out.map(|repo| repo.worktree.clone()).collect();
+        for worktree in worktrees {
+            self.include(worktree, true);
+        }
+    }
+
+    fn leave_out_what_you_took_back(&mut self) {
+        let (Some(latest), Some(draft)) = (&self.latest, self.draft()) else {
+            return;
+        };
+        if PushKind::of_the_next(latest, &latest.draft) == PushKind::OpensPrs {
+            return;
+        }
+        let was_taken_back = |repo: &&DraftRepo| {
+            (repo.included || repo.added_later) && latest.pull_request_of(&repo.worktree).is_none()
+        };
+        let taken_back = draft.repos.iter().filter(was_taken_back);
+        let worktrees: Vec<PathBuf> = taken_back.map(|repo| repo.worktree.clone()).collect();
+        for worktree in worktrees {
+            self.include(worktree, false);
+        }
+    }
+
     pub fn look_at_the_changes(&mut self) {
         if self.looked_at.is_some() {
             self.looked_at = self.latest.as_ref().map(|latest| latest.draft.clone());
@@ -327,6 +354,7 @@ impl PushFlow {
     }
 
     pub fn cancel(&mut self) {
+        self.leave_out_what_you_took_back();
         self.looked_at = None;
         self.refusal = None;
         self.error = None;

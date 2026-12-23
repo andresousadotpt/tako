@@ -780,6 +780,7 @@ fn draft_repo() -> DraftRepo {
         worktree: worktree.worktree,
         repo: worktree.repo,
         included: true,
+        added_later: false,
         title: "Retry failed uploads".to_string(),
         commit_message: "Answer a retry once".to_string(),
         branch: worktree.branch,
@@ -834,6 +835,7 @@ fn a_secret_in_the_new_commit() -> PullRequests {
         worktree: changed_worktree().worktree,
         had_a_pull_request: false,
         was_merged: false,
+        added_later: false,
         doing: None,
         done: None,
     };
@@ -902,6 +904,7 @@ fn pull_requests() -> PullRequests {
             worktree: draft.worktree.clone(),
             had_a_pull_request: true,
             was_merged: false,
+            added_later: false,
             doing: Some(SendStep::Push),
             done: Some(SendStep::Commit),
         }],

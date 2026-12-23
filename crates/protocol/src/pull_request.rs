@@ -83,6 +83,7 @@ pub struct DraftRepo {
     pub worktree: PathBuf,
     pub repo: RepoId,
     pub included: bool,
+    pub added_later: bool,
     pub title: String,
     pub commit_message: String,
     pub branch: String,
@@ -179,6 +180,8 @@ pub struct RepoProgress {
     pub had_a_pull_request: bool,
     #[serde(default)]
     pub was_merged: bool,
+    #[serde(default)]
+    pub added_later: bool,
     pub doing: Option<SendStep>,
     pub done: Option<SendStep>,
 }

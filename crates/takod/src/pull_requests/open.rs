@@ -71,7 +71,8 @@ pub fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
     let mut included = repos;
     included.retain(|repo| repo.row.included && !repo.row.is_merged_with_nothing_new());
     let opens_one = |repo: &RepoRead| !saved.has_a_pull_request(&repo.target.worktree);
-    if included.iter().any(opens_one) {
+    let is_a_first_push = |repo: &RepoRead| opens_one(repo) && !repo.row.added_later;
+    if included.iter().any(is_a_first_push) {
         return included;
     }
     let is_unfinished = included.iter().any(|repo| repo.row.failed.is_some());
@@ -79,7 +80,9 @@ pub fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
         let mut last_run = saved.progress.iter();
         last_run.any(|progress| progress.worktree == repo.target.worktree)
     };
-    included.retain(|repo| repo.row.has_new_work() || (is_unfinished && was_in_the_last_run(repo)));
+    included.retain(|repo| {
+        opens_one(repo) || repo.row.has_new_work() || (is_unfinished && was_in_the_last_run(repo))
+    });
     included
 }
 

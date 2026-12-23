@@ -18,8 +18,7 @@ use crate::link_state::LinkState;
 use crate::open_in_terminal;
 use crate::parts::button::{ButtonKind, button};
 use crate::plan_card::foot::go_button;
-use crate::pull_requests::push_kind::PushKind;
-use crate::pull_requests::{card, what_you_can_push};
+use crate::pull_requests::{Offer, card, what_you_can_push};
 use crate::session_header::fit::{Shape, Widths};
 use crate::session_header::folders::{BarFolder, folder_badge, more_folders};
 use crate::session_header::widths::{BarContent, widths};
@@ -29,22 +28,25 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 struct PushButton {
+    offer: Offer,
     id: &'static str,
     label: String,
     is_on: bool,
 }
 
 fn push_button(push: PushButton, cx: &Context<SessionView>) -> impl IntoElement {
-    let kind = if push.is_on {
-        ButtonKind::Primary
-    } else {
-        ButtonKind::Disabled
+    let kind = match push.offer {
+        _ if !push.is_on => ButtonKind::Disabled,
+        Offer::OpenMorePrs(_) => ButtonKind::Secondary,
+        Offer::OpenPrs | Offer::PushChanges => ButtonKind::Primary,
     };
     button(push.id, push.label, kind, cx)
         .debug_selector(|| push.id.to_string())
-        .text_role(TextRole::Button, cx)
+        .when(kind != ButtonKind::Secondary, |button| {
+            button.text_role(TextRole::Button, cx)
+        })
         .when(push.is_on, |button| {
-            button.on_click(cx.listener(|view, _, _, cx| view.review_the_push(cx)))
+            button.on_click(cx.listener(move |view, _, _, cx| view.take_the_offer(push.offer, cx)))
         })
 }
 
@@ -181,15 +183,18 @@ impl SessionView {
     fn push_in_the_top_bar(&self, info: &SessionInfo, cx: &App) -> Option<PushButton> {
         let session = self.session.as_ref()?;
         let flow = self.connection.read(cx).push_flow(session)?;
-        let (id, label) = match what_you_can_push(flow, info)? {
-            PushKind::OpensPrs => {
+        let offer = what_you_can_push(flow, info)?;
+        let (id, label) = match offer {
+            Offer::OpenPrs => {
                 let draft = flow.draft()?;
                 let count = draft.repos.iter().filter(|repo| repo.included).count();
                 ("open-prs", labels::push::open_prs(count))
             }
-            PushKind::SendsChanges => ("push-changes", labels::push::PUSH_CHANGES.to_string()),
+            Offer::PushChanges => ("push-changes", labels::push::PUSH_CHANGES.to_string()),
+            Offer::OpenMorePrs(count) => ("open-more-prs", labels::push::open_more_prs(count)),
         };
         Some(PushButton {
+            offer,
             id,
             label,
             is_on: !card::shows(flow) && !flow.is_busy(),

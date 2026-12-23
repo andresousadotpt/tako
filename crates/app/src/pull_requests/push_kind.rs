@@ -1,4 +1,4 @@
-use tako_protocol::pull_request::{Draft, DraftRepo, PullRequests};
+use tako_protocol::pull_request::{Draft, DraftRepo, PullRequests, RepoProgress};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushKind {
@@ -9,7 +9,8 @@ pub enum PushKind {
 impl PushKind {
     pub fn of_the_run(latest: &PullRequests) -> PushKind {
         let mut progress = latest.progress.iter();
-        if !latest.progress.is_empty() && progress.all(|repo| repo.had_a_pull_request) {
+        let is_later_work = |repo: &RepoProgress| repo.had_a_pull_request || repo.added_later;
+        if !latest.progress.is_empty() && progress.all(is_later_work) {
             PushKind::SendsChanges
         } else {
             PushKind::OpensPrs
@@ -17,36 +18,56 @@ impl PushKind {
     }
 
     pub fn of_the_next(latest: &PullRequests, draft: &Draft) -> PushKind {
-        let has_one = |repo: &DraftRepo| latest.pull_request_of(&repo.worktree).is_some();
+        let is_later_work = |repo: &DraftRepo| has_one(latest, repo) || repo.added_later;
         let mut included = draft.repos.iter().filter(|repo| repo.included);
-        if !latest.pull_requests.is_empty() && included.all(has_one) {
+        if !latest.pull_requests.is_empty() && included.all(is_later_work) {
             PushKind::SendsChanges
         } else {
             PushKind::OpensPrs
         }
     }
-}
 
-pub fn with_new_work<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
-    let has_one = |repo: &DraftRepo| latest.pull_request_of(&repo.worktree).is_some();
-    let repos = draft.repos.iter();
-    repos
-        .filter(|repo| has_one(repo) && repo.has_new_work())
-        .collect()
-}
-
-impl PushKind {
     pub fn repos_in<'a>(self, latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
+        let repos = draft.repos.iter();
         match self {
-            PushKind::OpensPrs => {
-                let repos = draft.repos.iter();
-                repos
-                    .filter(|repo| !repo.is_merged_with_nothing_new())
-                    .collect()
-            }
-            PushKind::SendsChanges => with_new_work(latest, draft),
+            PushKind::OpensPrs => repos
+                .filter(|repo| !repo.is_merged_with_nothing_new())
+                .collect(),
+            PushKind::SendsChanges => repos
+                .filter(|repo| {
+                    has_new_work(latest, repo)
+                        || is_left_out(latest, repo)
+                        || (repo.added_later && !has_one(latest, repo))
+                })
+                .collect(),
         }
     }
+}
+
+fn has_one(latest: &PullRequests, repo: &DraftRepo) -> bool {
+    latest.pull_request_of(&repo.worktree).is_some()
+}
+
+fn has_new_work(latest: &PullRequests, repo: &DraftRepo) -> bool {
+    has_one(latest, repo) && repo.has_new_work()
+}
+
+fn is_left_out(latest: &PullRequests, repo: &DraftRepo) -> bool {
+    !has_one(latest, repo) && repo.can_open_a_pull_request()
+}
+
+pub fn a_pr_has_new_work(latest: &PullRequests) -> bool {
+    let mut repos = latest.draft.repos.iter();
+    repos.any(|repo| has_new_work(latest, repo))
+}
+
+pub fn left_out<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
+    let repos = draft.repos.iter();
+    repos.filter(|repo| is_left_out(latest, repo)).collect()
+}
+
+pub fn opens_a_new_pr(latest: &PullRequests, repo: &DraftRepo) -> bool {
+    repo.is_merged || !has_one(latest, repo)
 }
 
 pub fn repos_to_push<'a>(latest: &PullRequests, draft: &'a Draft) -> Vec<&'a DraftRepo> {
@@ -62,7 +83,5 @@ pub fn new_prs_in_the_run(latest: &PullRequests) -> usize {
 
 pub fn can_be_merged(latest: &PullRequests, draft: &Draft) -> bool {
     let to_push = repos_to_push(latest, draft);
-    to_push
-        .iter()
-        .any(|repo| !repo.is_merged && latest.pull_request_of(&repo.worktree).is_some())
+    to_push.iter().any(|repo| !opens_a_new_pr(latest, repo))
 }

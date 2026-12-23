@@ -266,6 +266,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         worktree: worktree.worktree.clone(),
         repo: worktree.repo.clone(),
         included: !known.left_out && facts.host_type != Some(HostType::Other),
+        added_later: known.opens_later(),
         title: known
             .title
             .clone()

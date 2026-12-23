@@ -242,6 +242,13 @@ impl Setup {
         })
     }
 
+    fn take_back(&self, repo: &Repo) -> PullRequests {
+        self.edit(DraftChange::Include {
+            worktree: repo.worktree.clone(),
+            included: true,
+        })
+    }
+
     fn try_open(&self, passed_secrets: &[&str]) -> Result<PullRequests, CallError> {
         self.viewer.open_pull_requests(&PullRequestOpenParams {
             session: self.session().clone(),
@@ -1010,6 +1017,79 @@ fn a_repo_you_leave_out_keeps_its_links() {
     check_merged(&setup);
     assert_eq!(setup.open().pull_requests[0].url, NEW_API_URL);
     assert_eq!(text_sent(&setup.glab, "update").len(), 1);
+}
+
+fn only_api_is_open() -> Setup {
+    let setup = Setup::with_a_summary();
+    setup.leave_out(&setup.web);
+    setup.open();
+    setup.gh.remove("find-none");
+    setup.gh.add("gh", "find", &[]);
+    setup
+}
+
+fn worktrees_in_the_run(state: &PullRequests) -> Vec<&Path> {
+    let progress = state.progress.iter();
+    progress.map(|repo| repo.worktree.as_path()).collect()
+}
+
+#[test]
+fn a_repo_you_take_back_later_runs_alone_and_the_open_one_gets_its_link() {
+    let setup = only_api_is_open();
+    let api = setup.api.pushed_commit();
+    assert!(!setup.row(&setup.web).added_later);
+    let row = row_of(&setup.take_back(&setup.web), &setup.web);
+    assert!(row.included && row.added_later);
+    assert!(!setup.web.is_pushed());
+    assert!(setup.glab.calls().is_empty());
+    assert_eq!(setup.get().pull_requests.len(), 1);
+
+    let done = setup.open();
+    assert_eq!(worktrees_in_the_run(&done), [setup.web.worktree.as_path()]);
+    assert!(progress(&done, &setup.web).added_later);
+    let urls: Vec<&str> = done.pull_requests.iter().map(|o| o.url.as_str()).collect();
+    assert_eq!(urls, [API_URL, WEB_URL]);
+    let row = row_of(&done, &setup.web);
+    assert!(row.is_pushed && !row.added_later);
+    assert_eq!(setup.api.pushed_commit(), api);
+    assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+    let links = format!("1. {API_URL} (this one)\n2. {WEB_URL}\n");
+    assert!(text_sent(&setup.gh, "edit")[0].contains(&links));
+    let links = format!("1. {API_URL}\n2. {WEB_URL} (this one)\n");
+    assert!(text_sent(&setup.glab, "update")[0].contains(&links));
+}
+
+#[test]
+fn a_repo_you_left_out_stays_out_of_a_push_of_new_work() {
+    let setup = only_api_is_open();
+    write_new_work(&setup, &setup.api);
+    let done = setup.open();
+    assert_eq!(worktrees_in_the_run(&done), [setup.api.worktree.as_path()]);
+    assert_eq!(done.pull_requests.len(), 1);
+    assert!(!setup.web.is_pushed() && setup.glab.calls().is_empty());
+}
+
+#[test]
+fn a_repo_you_take_back_goes_with_the_new_work() {
+    let setup = only_api_is_open();
+    write_new_work(&setup, &setup.api);
+    setup.take_back(&setup.web);
+    let done = setup.open();
+    let both = [&setup.api, &setup.web].map(|repo| repo.worktree.as_path());
+    assert_eq!(worktrees_in_the_run(&done), both);
+    assert_eq!(done.pull_requests.len(), 2);
+    assert_eq!(message_of_the_last_commit(&setup.api), COMMIT_MESSAGE);
+    assert_eq!(message_of_the_last_commit(&setup.web), TITLE);
+}
+
+#[test]
+fn a_repo_you_take_back_and_leave_out_again_opens_nothing() {
+    let setup = only_api_is_open();
+    setup.take_back(&setup.web);
+    let row = row_of(&setup.leave_out(&setup.web), &setup.web);
+    assert!(!row.included && !row.added_later);
+    assert_eq!(setup.cant_open().reason, CantOpenReason::NoRepo);
+    assert!(!setup.web.is_pushed() && setup.glab.calls().is_empty());
 }
 
 #[test]

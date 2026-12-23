@@ -35,7 +35,7 @@ fn asks_about_web(harness: &Harness, cx: &mut TestAppContext) {
         "web's remote is on this host. tako can't tell if it's GitHub or GitLab.",
         "With Something else, tako opens no PRs for web.",
     ];
-    let answers = ["GitHub Enterprise", "GitLab", "Something else"];
+    let answers = ["GitHub Enterprise", "GitLab", "Something else", "Cancel"];
     assert_asks(harness, "What runs git.example.com?", &notes, &answers, cx);
 }
 
@@ -93,7 +93,7 @@ fn a_host_that_doesnt_save_says_why_and_asks_again(cx: &mut TestAppContext) {
 fn a_repo_with_no_remote_can_stay_out(cx: &mut TestAppContext) {
     let harness = review(with_no_remote(), cx);
     let note = "Add one in git, then try again. Or open PRs only for the other 2 repos.";
-    let buttons = ["Try again", "Leave out web"];
+    let buttons = ["Try again", "Leave out web", "Cancel"];
     assert_asks(&harness, "web has no remote", &[note], &buttons, cx);
     harness.click("leave-out-the-repo", cx);
     assert_eq!(edits(&harness), [included("web", false)]);
@@ -112,7 +112,34 @@ fn the_only_repo_with_no_remote_cant_stay_out(cx: &mut TestAppContext) {
     state.draft.repos.drain(..WEB_APP);
     let harness = review(state, cx);
     let note = "Add one in git, then try again.";
-    assert_asks(&harness, "web has no remote", &[note], &["Try again"], cx);
+    let buttons = ["Try again", "Cancel"];
+    assert_asks(&harness, "web has no remote", &[note], &buttons, cx);
+}
+
+fn cancel_closes_the_question(state: PullRequests, cx: &mut TestAppContext) {
+    let harness = review(state, cx);
+    harness.click("cancel-the-push", cx);
+    assert_eq!(card(&harness, cx), None);
+    assert!(harness.is_on_screen("open-prs", cx));
+    let summary = harness.window(cx).read_with(cx, |workspace, cx| {
+        let view = workspace.session_view().read(cx);
+        view.summary().read(cx).text(cx)
+    });
+    assert_eq!(summary.unwrap(), sample().draft.summary);
+    assert!(hosts_set(&harness).is_empty() && edits(&harness).is_empty());
+    assert!(opens(&harness).is_empty());
+    harness.click("open-prs", cx);
+    assert!(matches!(card(&harness, cx), Some(Card::Told(_))));
+}
+
+#[gpui::test]
+fn cancel_on_an_unknown_host_pushes_nothing_and_keeps_the_summary(cx: &mut TestAppContext) {
+    cancel_closes_the_question(on_an_unknown_host(), cx);
+}
+
+#[gpui::test]
+fn cancel_on_a_missing_remote_pushes_nothing_and_keeps_the_summary(cx: &mut TestAppContext) {
+    cancel_closes_the_question(with_no_remote(), cx);
 }
 
 #[gpui::test]

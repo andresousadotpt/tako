@@ -30,6 +30,8 @@ pub struct SavedRepo {
     pub worktree: PathBuf,
     #[serde(default)]
     pub left_out: bool,
+    #[serde(default)]
+    pub added_later: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,6 +57,10 @@ impl SavedRepo {
         self.merged.is_some()
     }
 
+    pub fn opens_later(&self) -> bool {
+        self.added_later && self.pull_request.is_none()
+    }
+
     pub fn open_pull_request(&self) -> Option<&OpenedPullRequest> {
         self.pull_request.as_ref().filter(|_| !self.is_merged())
     }
@@ -74,10 +80,19 @@ impl Saved {
                 worktree: worktree.to_path_buf(),
                 had_a_pull_request: self.has_a_pull_request(worktree),
                 was_merged: self.repo(worktree).is_some_and(SavedRepo::is_merged),
+                added_later: self.repo(worktree).is_some_and(SavedRepo::opens_later),
                 doing: None,
                 done: None,
             })
             .collect();
+    }
+
+    pub fn include(&mut self, worktree: &Path, included: bool) {
+        let one_is_open = self.repos.iter().any(|repo| repo.pull_request.is_some());
+        let repo = self.repo_mut(worktree);
+        let was_taken_back = repo.left_out && one_is_open;
+        repo.added_later = included && (repo.added_later || was_taken_back);
+        repo.left_out = !included;
     }
 
     pub fn start_step(&mut self, worktree: &Path, step: SendStep) {
@@ -169,6 +184,25 @@ mod tests {
         SessionId("retry".to_string())
     }
 
+    fn url(number: u64) -> String {
+        format!("https://github.com/acme/api/pull/{number}")
+    }
+
+    fn opened(number: u64) -> OpenedPullRequest {
+        OpenedPullRequest {
+            worktree: "/w/api".into(),
+            repo: RepoId("github.com/acme/api".to_string()),
+            project: "acme/api".to_string(),
+            host_type: HostType::Github,
+            number,
+            url: url(number),
+            title: "Answer a retry once".to_string(),
+            base: "main".to_string(),
+            branch: "tako/retry".to_string(),
+            commit: "c0".to_string(),
+        }
+    }
+
     #[test]
     fn reads_back_what_it_wrote() {
         let sessions = tempfile::tempdir().unwrap();
@@ -203,6 +237,7 @@ mod tests {
                 worktree: "/w/api".into(),
                 had_a_pull_request: false,
                 was_merged: false,
+                added_later: false,
                 doing,
                 done: Some(SendStep::Commit),
             }]
@@ -228,26 +263,35 @@ mod tests {
 
     #[test]
     fn a_late_answer_about_the_last_pull_request_doesnt_merge_the_new_one() {
-        let url = |number: u64| format!("https://github.com/acme/api/pull/{number}");
         let mut repo = SavedRepo {
-            pull_request: Some(OpenedPullRequest {
-                worktree: "/w/api".into(),
-                repo: RepoId("github.com/acme/api".to_string()),
-                project: "acme/api".to_string(),
-                host_type: HostType::Github,
-                number: 15,
-                url: url(15),
-                title: "Answer a retry once".to_string(),
-                base: "main".to_string(),
-                branch: "tako/retry".to_string(),
-                commit: "c0".to_string(),
-            }),
+            pull_request: Some(opened(15)),
             ..SavedRepo::default()
         };
         repo.remember_the_merge(&url(12), "c0".to_string());
         assert!(!repo.is_merged());
         repo.remember_the_merge(&url(15), "c0".to_string());
         assert!(repo.is_merged() && repo.open_pull_request().is_none());
+    }
+
+    #[test]
+    fn only_a_repo_you_take_back_after_a_pull_request_is_added_later() {
+        let web = Path::new("/w/web");
+        let mut saved = Saved::default();
+        let take_back = |saved: &mut Saved| {
+            saved.include(web, false);
+            assert!(!saved.repo_mut(web).opens_later());
+            saved.include(web, true);
+            saved.repo_mut(web).opens_later()
+        };
+        assert!(!take_back(&mut saved));
+        saved.repo_mut(Path::new("/w/api")).pull_request = Some(opened(12));
+        saved.include(web, true);
+        assert!(!saved.repo_mut(web).opens_later());
+        assert!(take_back(&mut saved));
+        saved.include(web, true);
+        assert!(saved.repo_mut(web).opens_later());
+        saved.repo_mut(web).pull_request = Some(opened(431));
+        assert!(!saved.repo_mut(web).opens_later());
     }
 
     #[test]

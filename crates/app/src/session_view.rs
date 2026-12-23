@@ -51,6 +51,7 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
+use crate::pull_requests::Offer;
 use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
 use crate::session_header::{self, StopAll};
@@ -326,10 +327,11 @@ impl SessionView {
         &self.summary
     }
 
-    fn review_the_push(&mut self, cx: &mut Context<SessionView>) {
+    fn take_the_offer(&mut self, offer: Offer, cx: &mut Context<SessionView>) {
         if let Some(session) = self.session.clone() {
-            self.connection.update(cx, |connection, cx| {
-                connection.review_the_push(session, cx);
+            self.connection.update(cx, |connection, cx| match offer {
+                Offer::OpenMorePrs(_) => connection.open_more_prs(session, cx),
+                Offer::OpenPrs | Offer::PushChanges => connection.review_the_push(session, cx),
             });
         }
     }

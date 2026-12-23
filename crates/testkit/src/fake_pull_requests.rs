@@ -39,6 +39,7 @@ impl FakePullRequests {
 
     pub fn edit(&mut self, session: &SessionId, change: &DraftChange) -> PullRequests {
         let state = self.of(session);
+        take_back_a_repo(state, change);
         change_the_draft(&mut state.draft, change);
         state.draft.revision += 1;
         state.clone()
@@ -51,9 +52,11 @@ impl FakePullRequests {
             let repos = state.draft.repos.iter().filter(|repo| repo.included);
             repos.filter(|repo| !repo.is_merged_with_nothing_new())
         };
-        let only_pushes = included().all(has_one);
+        let runs_alone = included().all(|repo| has_one(repo) || repo.added_later);
+        let has_work =
+            |repo: &DraftRepo| !has_one(repo) || repo.has_new_work() || repo.failed.is_some();
         state.progress = included()
-            .filter(|repo| !only_pushes || repo.has_new_work() || repo.failed.is_some())
+            .filter(|repo| !runs_alone || has_work(repo))
             .map(|repo| not_started(repo, has_one(repo)))
             .collect();
         state.sending = true;
@@ -89,8 +92,22 @@ fn not_started(repo: &DraftRepo, had_a_pull_request: bool) -> RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request,
         was_merged: repo.is_merged,
+        added_later: repo.added_later && !had_a_pull_request,
         doing: None,
         done: None,
+    }
+}
+
+fn take_back_a_repo(state: &mut PullRequests, change: &DraftChange) {
+    let DraftChange::Include { worktree, included } = change else {
+        return;
+    };
+    let others_are_open =
+        !state.pull_requests.is_empty() && state.pull_request_of(worktree).is_none();
+    let mut repos = state.draft.repos.iter_mut();
+    if let Some(repo) = repos.find(|repo| repo.worktree == *worktree) {
+        let was_left_out = !repo.included;
+        repo.added_later = *included && (repo.added_later || (was_left_out && others_are_open));
     }
 }
 

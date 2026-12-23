@@ -182,7 +182,7 @@ impl ReviewCard {
                 connection.review_the_push(session, cx);
             }),
             Act::Cancel => self.connection.update(cx, |connection, cx| {
-                connection.change_push_flow(&session, |flow| flow.cancel(), cx);
+                connection.cancel_the_push(session, cx);
             }),
             Act::PickTheHost {
                 worktree,

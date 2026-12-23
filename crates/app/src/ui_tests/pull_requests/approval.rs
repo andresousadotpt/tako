@@ -150,6 +150,7 @@ fn rejected_after_the_commits() -> PullRequests {
         worktree: repo.worktree.clone(),
         had_a_pull_request: false,
         was_merged: false,
+        added_later: false,
         doing: None,
         done: Some(SendStep::Commit),
     };

@@ -45,6 +45,7 @@ pub const PUSHING_CHANGES: &str = "Pushing changes…";
 pub const THE_BOX_IS_THE_MESSAGE: &str = "The box is the commit message.";
 pub const THE_BOX_IS_THE_MESSAGE_AND_THE_TITLE: &str =
     "The box is the commit message, and the title of the new PR.";
+pub const YOU_LEFT_IT_OUT: &str = "You left it out. Check it to open a PR for it too.";
 pub const EACH_PR_KEEPS_ITS_TEXT: &str = "Each PR keeps its own title and text.";
 pub const EACH_PR_GETS_THE_WORK: &str = "Each PR gets the new work when its branch is pushed.";
 pub const SOMETHING_ELSE: &str = "Something else";
@@ -61,6 +62,25 @@ pub fn prs(count: usize) -> String {
 
 pub fn open_prs(count: usize) -> String {
     format!("Open {}", prs(count))
+}
+
+pub fn open_more_prs(count: usize) -> String {
+    match count {
+        1 => "Open 1 more PR".to_string(),
+        count => format!("Open {count} more PRs"),
+    }
+}
+
+pub fn get_a_link(open_prs: &[String], new_prs: usize) -> String {
+    let (prs, get) = match open_prs.len() {
+        1 => ("PR", "gets"),
+        _ => ("PRs", "get"),
+    };
+    let new_ones = if new_prs == 1 { "this one" } else { "these" };
+    format!(
+        "The {prs} of {} {get} a link to {new_ones}.",
+        listed(open_prs)
+    )
 }
 
 pub fn push_and_open(count: usize) -> String {
@@ -451,6 +471,18 @@ mod tests {
         let question = push_changes_and_open_question;
         assert_eq!(question(1, 1), "Push changes to 1 PR and open 1 new PR?");
         assert_eq!(question(2, 2), "Push changes to 2 PRs and open 2 new PRs?");
+    }
+
+    #[test]
+    fn open_prs_get_a_link_to_the_new_ones() {
+        assert_eq!(
+            get_a_link(&names(&["api", "sync-service"]), 1),
+            "The PRs of api and sync-service get a link to this one."
+        );
+        assert_eq!(
+            get_a_link(&names(&["api"]), 2),
+            "The PR of api gets a link to these."
+        );
     }
 
     #[test]

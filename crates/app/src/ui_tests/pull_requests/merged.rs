@@ -145,6 +145,7 @@ fn api_stops_at(done: SendStep, is_merged: bool) -> PullRequests {
         worktree: api.worktree.clone(),
         had_a_pull_request: true,
         was_merged: is_merged,
+        added_later: false,
         doing: None,
         done: Some(done),
     }];

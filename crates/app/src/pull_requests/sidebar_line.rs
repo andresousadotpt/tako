@@ -7,8 +7,10 @@ use tako_protocol::worktree::Worktree;
 use crate::labels::{changed_lines, push};
 use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::{PushFlow, Refusal};
-use crate::pull_requests::push_kind::{PushKind, new_prs_in_the_run};
-use crate::pull_requests::{is_at_rest, what_you_can_push};
+use crate::pull_requests::push_kind::{
+    PushKind, a_pr_has_new_work, new_prs_in_the_run, repos_to_push,
+};
+use crate::pull_requests::{Offer, is_at_rest, what_you_can_push};
 use crate::session_status::{StatusLine, Tone};
 
 pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
@@ -27,8 +29,12 @@ pub fn of_the_card(flow: &PushFlow) -> Option<StatusLine> {
         Stage::Refused(_) => return None,
         Stage::Review(looked_at) => {
             let draft = flow.draft()?;
-            let text = match PushKind::of_the_next(flow.latest()?, looked_at) {
+            let latest = flow.latest()?;
+            let text = match PushKind::of_the_next(latest, looked_at) {
                 PushKind::OpensPrs => push::to_approve(included(&draft)),
+                PushKind::SendsChanges if !a_pr_has_new_work(latest) => {
+                    push::to_approve(repos_to_push(latest, &draft).len())
+                }
                 PushKind::SendsChanges => push::CHANGES_TO_PUSH.to_string(),
             };
             (Tone::Working, text)
@@ -44,12 +50,12 @@ pub fn at_rest<'a>(
     worktrees: impl Iterator<Item = &'a Worktree>,
 ) -> Option<StatusLine> {
     let (tone, text) = match what_you_can_push(flow, info) {
-        Some(PushKind::OpensPrs) if flow.draft()?.has_no_summary() => {
+        Some(Offer::OpenPrs) if flow.draft()?.has_no_summary() => {
             (Tone::Working, push::SUMMARY_TO_WRITE.to_string())
         }
-        Some(PushKind::OpensPrs) => return None,
-        Some(PushKind::SendsChanges) => (Tone::Working, push::CHANGES_TO_PUSH.to_string()),
-        None => {
+        Some(Offer::OpenPrs) => return None,
+        Some(Offer::PushChanges) => (Tone::Working, push::CHANGES_TO_PUSH.to_string()),
+        Some(Offer::OpenMorePrs(_)) | None => {
             let latest = flow.latest().filter(|_| is_at_rest(info))?;
             if PushKind::of_the_next(latest, &latest.draft) != PushKind::SendsChanges {
                 return None;

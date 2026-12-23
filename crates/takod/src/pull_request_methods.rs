@@ -94,7 +94,7 @@ fn apply(saved: &mut Saved, change: DraftChange, known_values: &[String]) {
         }
         DraftChange::Order { worktrees } => saved.order = worktrees,
         DraftChange::Include { worktree, included } => {
-            saved.repo_mut(&worktree).left_out = !included;
+            saved.include(&worktree, included);
         }
     }
 }

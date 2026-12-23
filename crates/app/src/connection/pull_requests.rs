@@ -224,6 +224,20 @@ impl Connection {
         self.read_then(session, Connection::check_then_review, cx);
     }
 
+    pub fn open_more_prs(&mut self, session: SessionId, cx: &mut Context<Connection>) {
+        let flow = self.flow_mut(&session);
+        if !flow.is_busy() {
+            flow.take_back_every_left_out_repo();
+            self.review_the_push(session, cx);
+        }
+    }
+
+    pub fn cancel_the_push(&mut self, session: SessionId, cx: &mut Context<Connection>) {
+        self.flow_mut(&session).cancel();
+        self.send_draft_edits(session, cx).detach();
+        cx.notify();
+    }
+
     fn check_then_review(&mut self, session: SessionId, cx: &mut Context<Connection>) {
         let no_push_works = self.refuses_every_push();
         let flow = self.flow_mut(&session);

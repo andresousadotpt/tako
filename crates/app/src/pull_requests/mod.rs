@@ -1,9 +1,10 @@
+use tako_protocol::pull_request::PullRequests;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::task::PlanState;
 
 use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::PushFlow;
-use crate::pull_requests::push_kind::{PushKind, with_new_work};
+use crate::pull_requests::push_kind::{PushKind, a_pr_has_new_work, left_out};
 
 pub mod card;
 mod draw;
@@ -20,32 +21,57 @@ pub const HOW_TO_INSTALL_GH: &str = "https://github.com/cli/cli#installation";
 pub const HOW_TO_INSTALL_GLAB: &str = "https://docs.gitlab.com/cli/";
 pub const HOW_TO_TURN_PROTECTION_ON: &str = "https://developer.apple.com/documentation/security/disabling-and-enabling-system-integrity-protection";
 
-pub fn what_you_can_push(flow: &PushFlow, info: &SessionInfo) -> Option<PushKind> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    OpenPrs,
+    PushChanges,
+    OpenMorePrs(usize),
+}
+
+impl Offer {
+    fn of_the_run(latest: &PullRequests) -> Offer {
+        let opens_more = latest.progress.iter().all(|repo| repo.added_later);
+        match PushKind::of_the_run(latest) {
+            PushKind::OpensPrs => Offer::OpenPrs,
+            PushKind::SendsChanges if opens_more => Offer::OpenMorePrs(latest.progress.len()),
+            PushKind::SendsChanges => Offer::PushChanges,
+        }
+    }
+
+    fn of_the_next(latest: &PullRequests, stage: Option<Stage>) -> Option<Offer> {
+        if PushKind::of_the_next(latest, &latest.draft) == PushKind::OpensPrs {
+            return Some(Offer::OpenPrs);
+        }
+        if a_pr_has_new_work(latest) {
+            return Some(Offer::PushChanges);
+        }
+        let more = left_out(latest, &latest.draft).len();
+        if more > 0 {
+            return Some(Offer::OpenMorePrs(more));
+        }
+        let stopped_halfway = matches!(stage, Some(Stage::Failed(..)))
+            && PushKind::of_the_run(latest) == PushKind::SendsChanges;
+        stopped_halfway.then_some(Offer::PushChanges)
+    }
+}
+
+pub fn what_you_can_push(flow: &PushFlow, info: &SessionInfo) -> Option<Offer> {
     let latest = flow.latest()?;
     if latest.draft.repos.is_empty() || your_answer_comes_first(info) {
         return None;
     }
     let stage = Stage::of(flow);
     if let Some(Stage::Running(latest)) = stage {
-        return Some(PushKind::of_the_run(latest));
+        return Some(Offer::of_the_run(latest));
     }
     if stage.is_none() && !is_at_rest(info) {
         return None;
     }
-    let kind = PushKind::of_the_next(latest, &latest.draft);
-    let has_something = match kind {
-        PushKind::OpensPrs => true,
-        PushKind::SendsChanges => {
-            let stopped_halfway = matches!(stage, Some(Stage::Failed(..)))
-                && PushKind::of_the_run(latest) == PushKind::SendsChanges;
-            stopped_halfway || !with_new_work(latest, &latest.draft).is_empty()
-        }
-    };
-    has_something.then_some(kind)
+    Offer::of_the_next(latest, stage)
 }
 
 pub fn has_prs_to_open(flow: &PushFlow, info: &SessionInfo) -> bool {
-    what_you_can_push(flow, info) == Some(PushKind::OpensPrs)
+    what_you_can_push(flow, info) == Some(Offer::OpenPrs)
 }
 
 fn is_at_rest(info: &SessionInfo) -> bool {

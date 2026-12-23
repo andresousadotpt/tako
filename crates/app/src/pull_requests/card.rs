@@ -9,7 +9,7 @@ use crate::labels;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
 use crate::pull_requests::flow::{PushFlow, Refusal, first_changed};
-use crate::pull_requests::push_kind::PushKind;
+use crate::pull_requests::push_kind::{PushKind, opens_a_new_pr};
 use crate::pull_requests::{HOW_TO_TURN_PROTECTION_ON, progress, stopped};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +64,7 @@ pub enum ReviewLine {
     NewCommits(String),
     GoesInto(String),
     OpensANewPr(String),
+    LeftOut,
     Warning(String),
     Elsewhere { goes_to: String, not: String },
     LargeFiles(String),
@@ -238,11 +239,10 @@ impl Facts<'_> {
         let kind = PushKind::of_the_next(latest, looked_at);
         let shown = kind.repos_in(latest, &draft);
         let to_push: Vec<&DraftRepo> = shown.iter().copied().filter(|repo| repo.included).collect();
-        let count = to_push.len();
-        let new_prs = to_push.iter().filter(|repo| repo.is_merged).count();
+        let prs = PrsToPush::of(kind, latest, &shown);
         let rows: Vec<ReviewRow> = shown
             .iter()
-            .map(|repo| review_row(repo, latest.pull_request_of(&repo.worktree)))
+            .map(|repo| review_row(repo, latest.pull_request_of(&repo.worktree), kind))
             .collect();
         let reason = self.why_it_cant_start(latest, &draft, &to_push);
         let changed = first_changed(looked_at, &draft).filter(|_| reason.is_none());
@@ -255,26 +255,16 @@ impl Facts<'_> {
         let reason = reason.or_else(|| Some(push::look_again(&self.name(&changed?.repo))));
         let changed = changed.map(|repo| repo.worktree.clone());
         Some(Review {
-            title: match (kind, count - new_prs, new_prs) {
-                (PushKind::SendsChanges, open_prs, 0) => push::push_changes_question(open_prs),
-                (PushKind::OpensPrs, ..) | (_, 0, _) => push::push_and_open_question(count),
-                (_, open_prs, new_prs) => push::push_changes_and_open_question(open_prs, new_prs),
-            },
+            title: prs.title(),
             notes: match kind {
                 PushKind::OpensPrs => Vec::new(),
-                PushKind::SendsChanges if new_prs == count && count > 0 => Vec::new(),
-                PushKind::SendsChanges if new_prs > 0 => about_a_new_pr(&to_push),
-                PushKind::SendsChanges => self.about_the_changes(latest, &draft, &rows),
+                PushKind::SendsChanges => self.notes(latest, &draft, &to_push, &rows),
             },
             rows,
             hooks_are_off: to_push.iter().any(|repo| repo.hooks_off)
-                || (count == 0 && shown.iter().any(|repo| repo.hooks_off)),
+                || (to_push.is_empty() && shown.iter().any(|repo| repo.hooks_off)),
             reason,
-            push: match kind {
-                PushKind::OpensPrs => push::push_and_open(count),
-                PushKind::SendsChanges if new_prs > 0 => push::push_and_open(new_prs),
-                PushKind::SendsChanges => push::PUSH_CHANGES.to_string(),
-            },
+            push: prs.button(),
             push_state,
             changed,
             is_off: self.pushes_are_off,
@@ -290,6 +280,40 @@ impl Facts<'_> {
         (self.name_of)(repo)
     }
 
+    fn notes(
+        &self,
+        latest: &PullRequests,
+        draft: &Draft,
+        to_push: &[&DraftRepo],
+        rows: &[ReviewRow],
+    ) -> Vec<String> {
+        let new_prs = to_push.iter().filter(|repo| opens_a_new_pr(latest, repo));
+        let has_one = |repo: &&DraftRepo| latest.pull_request_of(&repo.worktree).is_some();
+        match new_prs.count() {
+            0 => self.about_the_changes(latest, draft, rows),
+            _ if !to_push.iter().any(has_one) => self
+                .about_the_links(latest, draft, to_push.len())
+                .into_iter()
+                .collect(),
+            count if count == to_push.len() => Vec::new(),
+            _ => about_a_new_pr(latest, to_push),
+        }
+    }
+
+    fn about_the_links(
+        &self,
+        latest: &PullRequests,
+        draft: &Draft,
+        new_prs: usize,
+    ) -> Option<String> {
+        let repos = draft.repos.iter().filter(|repo| repo.included);
+        let open_prs: Vec<String> = repos
+            .filter(|repo| !opens_a_new_pr(latest, repo))
+            .map(|repo| self.name(&repo.repo))
+            .collect();
+        (!open_prs.is_empty()).then(|| push::get_a_link(&open_prs, new_prs))
+    }
+
     fn about_the_changes(
         &self,
         latest: &PullRequests,
@@ -298,6 +322,9 @@ impl Facts<'_> {
     ) -> Vec<String> {
         let has_a_box = rows.iter().any(|row| row.head == RowHead::CommitMessage);
         let about_the_box = has_a_box.then_some(push::THE_BOX_IS_THE_MESSAGE);
+        if rows.iter().any(ReviewRow::is_left_out) {
+            return about_the_box.into_iter().map(str::to_string).collect();
+        }
         let texts: Vec<&str> = about_the_box
             .into_iter()
             .chain([push::EACH_PR_KEEPS_ITS_TEXT])
@@ -349,16 +376,62 @@ impl Facts<'_> {
     }
 }
 
-fn about_a_new_pr(to_push: &[&DraftRepo]) -> Vec<String> {
-    let mut merged = to_push.iter().filter(|repo| repo.is_merged);
-    let is_the_message = merged.any(|repo| !repo.files_to_commit.is_empty());
+impl ReviewRow {
+    fn is_left_out(&self) -> bool {
+        self.lines.contains(&ReviewLine::LeftOut)
+    }
+}
+
+struct PrsToPush {
+    only_opens: bool,
+    open: usize,
+    new: usize,
+}
+
+impl PrsToPush {
+    fn of(kind: PushKind, latest: &PullRequests, shown: &[&DraftRepo]) -> PrsToPush {
+        let is_new = |repo: &&&DraftRepo| opens_a_new_pr(latest, repo);
+        let to_push = || shown.iter().filter(|repo| repo.included);
+        let new = to_push().filter(is_new).count();
+        let every_one_is_new = !shown.is_empty() && shown.iter().all(|repo| is_new(&repo));
+        PrsToPush {
+            only_opens: kind == PushKind::OpensPrs || every_one_is_new,
+            open: to_push().count() - new,
+            new,
+        }
+    }
+
+    fn title(&self) -> String {
+        match (self.open, self.new) {
+            (open, new) if self.only_opens => push::push_and_open_question(open + new),
+            (open, 0) => push::push_changes_question(open),
+            (0, new) => push::push_and_open_question(new),
+            (open, new) => push::push_changes_and_open_question(open, new),
+        }
+    }
+
+    fn button(&self) -> String {
+        match (self.open, self.new) {
+            (open, new) if self.only_opens => push::push_and_open(open + new),
+            (_, 0) => push::PUSH_CHANGES.to_string(),
+            (_, new) => push::push_and_open(new),
+        }
+    }
+}
+
+fn about_a_new_pr(latest: &PullRequests, to_push: &[&DraftRepo]) -> Vec<String> {
+    let mut new_prs = to_push.iter().filter(|repo| opens_a_new_pr(latest, repo));
+    let is_the_message = new_prs.any(|repo| !repo.files_to_commit.is_empty());
     let note = is_the_message.then(|| push::THE_BOX_IS_THE_MESSAGE_AND_THE_TITLE.to_string());
     note.into_iter().collect()
 }
 
-fn review_row(repo: &DraftRepo, opened: Option<&OpenedPullRequest>) -> ReviewRow {
+fn review_row(repo: &DraftRepo, opened: Option<&OpenedPullRequest>, kind: PushKind) -> ReviewRow {
     let (head, lines) = match (why_it_cant_be_in(repo), opened) {
         (Some(why), _) => (RowHead::CantBeIn, vec![why]),
+        (None, None) if kind == PushKind::SendsChanges && !repo.included => {
+            (RowHead::Name, vec![ReviewLine::LeftOut])
+        }
         (None, None) => (RowHead::Title, lines_of_a_new_pr(repo)),
         (None, Some(opened)) => {
             let head = match (repo.files_to_commit.is_empty(), repo.is_merged) {

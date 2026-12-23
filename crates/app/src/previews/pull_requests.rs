@@ -125,6 +125,18 @@ fn review(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.review(cx);
 }
 
+fn open_1_more_pr(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.change(cx, |connection, cx| connection.open_more_prs(session(), cx));
+}
+
+fn check_web(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.review(cx);
+    let worktree = sample_worktree_folder(WEB);
+    stage.change(cx, |connection, cx| {
+        connection.include_in_the_push(session(), worktree, true, cx);
+    });
+}
+
 fn nothing_more(_: &Stage, _: &mut HeadlessAppContext) {}
 
 fn turn_protection_off(stage: &Stage, cx: &mut HeadlessAppContext) {
@@ -295,9 +307,10 @@ fn push_place_and_protection_screens() {
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn no_host_screens() {
     const NO_HOST: &str = "189-no-host-to-use";
+    const CANCEL: &str = "195-cancel-host-questions";
     preview(&[
-        shot("189-unknown-host", NO_HOST, on_an_unknown_host, review),
-        shot("189-no-remote", NO_HOST, with_no_remote, review),
+        shot("195-unknown-host", CANCEL, on_an_unknown_host, review),
+        shot("195-no-remote", CANCEL, with_no_remote, review),
         shot(
             "189-something-else",
             NO_HOST,
@@ -345,6 +358,44 @@ fn after_a_merge_screens() {
             MERGED,
             one_merged_and_one_open,
             review,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn left_out_repo_screens() {
+    const LEFT_OUT: &str = "194-left-out-repo";
+    preview(&[
+        shot(
+            "194-nothing-else-is-new",
+            LEFT_OUT,
+            web_is_left_out,
+            nothing_more,
+        ),
+        shot(
+            "194-sync-service-changed-too",
+            LEFT_OUT,
+            changes_with_web_left_out,
+            nothing_more,
+        ),
+        shot(
+            "194-open-1-more-pr",
+            LEFT_OUT,
+            web_is_left_out,
+            open_1_more_pr,
+        ),
+        shot(
+            "194-web-left-out",
+            LEFT_OUT,
+            changes_with_web_left_out,
+            review,
+        ),
+        shot(
+            "194-you-checked-web",
+            LEFT_OUT,
+            changes_with_web_left_out,
+            check_web,
         ),
     ]);
 }

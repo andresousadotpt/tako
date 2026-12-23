@@ -146,6 +146,11 @@ pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App)
         | ReviewLine::NewCommits(text)
         | ReviewLine::GoesInto(text)
         | ReviewLine::OpensANewPr(text) => (text, TextRole::Detail, palette.muted),
+        ReviewLine::LeftOut => {
+            return note(push::YOU_LEFT_IT_OUT, palette.muted, cx)
+                .line_height(px(15.))
+                .into_any_element();
+        }
         ReviewLine::Warning(text) | ReviewLine::LargeFiles(text) => {
             (text, TextRole::Detail, palette.soon)
         }

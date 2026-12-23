@@ -304,6 +304,7 @@ fn done(repo: &DraftRepo, done: SendStep) -> RepoProgress {
         worktree: repo.worktree.clone(),
         had_a_pull_request: false,
         was_merged: false,
+        added_later: false,
         doing: None,
         done: Some(done),
     }
@@ -471,6 +472,27 @@ pub fn pushing_changes() -> PullRequests {
 pub fn changes_that_dont_push() -> PullRequests {
     let mut state = half_of_the_changes_pushed();
     state.draft.repos[SYNC_SERVICE].failed = push_fails().draft.repos[SYNC_SERVICE].failed.clone();
+    state
+}
+
+pub fn web_is_left_out() -> PullRequests {
+    let mut state = all_open();
+    state.pull_requests.truncate(WEB_APP);
+    let web = &mut state.draft.repos[WEB_APP];
+    web.included = false;
+    web.is_pushed = false;
+    web.title = "Show a banner while a write retries".to_string();
+    web.files_to_commit = ["src/Banner.tsx", "src/Banner.test.tsx"]
+        .map(str::to_string)
+        .to_vec();
+    state
+}
+
+pub fn changes_with_web_left_out() -> PullRequests {
+    let mut state = web_is_left_out();
+    let sync = &mut state.draft.repos[SYNC_SERVICE];
+    sync.new_commits = 2;
+    sync.is_pushed = false;
     state
 }
 

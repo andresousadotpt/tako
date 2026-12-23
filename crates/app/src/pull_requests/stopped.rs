@@ -69,7 +69,9 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
                         worktree: worktree.clone(),
                         host_type,
                     })
-                    .to_vec(),
+                    .into_iter()
+                    .chain([Act::Cancel])
+                    .collect(),
                 ..needs_you
             })
         }
@@ -87,7 +89,11 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
             Some(Told {
                 title: push::has_no_remote(&name),
                 notes: vec![push::add_a_remote(others.len())],
-                buttons: [Act::TryAgain].into_iter().chain(leave_out).collect(),
+                buttons: [Act::TryAgain]
+                    .into_iter()
+                    .chain(leave_out)
+                    .chain([Act::Cancel])
+                    .collect(),
                 ..needs_you
             })
         }

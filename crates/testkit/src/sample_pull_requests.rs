@@ -57,6 +57,7 @@ fn sample_draft_repo(name: &str, worktree: PathBuf, title: &str, files: &[&str])
         worktree,
         repo: RepoId(format!("github.com/acme/{name}")),
         included: true,
+        added_later: false,
         title: title.to_string(),
         commit_message: String::new(),
         branch: "tako/retry".to_string(),
