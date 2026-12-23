@@ -17,12 +17,18 @@ pub enum When {
     ModeOffered(PermissionMode),
     OnCode,
     OnRustCode,
+    InAFileWithSymbols,
+    OnABlockToFold,
+    OnAFoldedBlock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenCode {
     pub is_rust: bool,
     pub a_server_answers: bool,
+    pub has_symbols: bool,
+    pub can_fold: bool,
+    pub can_unfold: bool,
 }
 
 pub struct PaletteAction {
@@ -61,13 +67,14 @@ pub struct Now {
 
 impl OpenCode {
     fn blocked(self, when: When) -> Option<&'static str> {
-        if when == When::OnRustCode && !self.is_rust {
-            Some(labels::ONLY_IN_A_RUST_FILE)
-        } else if !self.a_server_answers {
-            Some(labels::NO_LANGUAGE_SERVER_IS_RUNNING)
-        } else {
-            None
-        }
+        let (can_run, reason) = match when {
+            When::InAFileWithSymbols => (self.has_symbols, labels::ONLY_WHERE_TAKO_LISTS_SYMBOLS),
+            When::OnABlockToFold => (self.can_fold, labels::NOTHING_TO_FOLD),
+            When::OnAFoldedBlock => (self.can_unfold, labels::NOTHING_TO_UNFOLD),
+            When::OnRustCode if !self.is_rust => (false, labels::ONLY_IN_A_RUST_FILE),
+            _ => (self.a_server_answers, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
+        };
+        (!can_run).then_some(reason)
     }
 }
 
@@ -93,7 +100,11 @@ impl When {
             When::ArmRunning if !now.arm_running => Some(labels::NO_ARM_IS_RUNNING.to_string()),
             When::NoArmWorks if now.arm_works => Some(STOP_ITS_ARMS_FIRST.to_string()),
             When::ModeOffered(mode) if !now.modes.contains(&mode) => Some(now.why_no_mode.clone()),
-            When::OnCode | When::OnRustCode => match now.open_code {
+            When::OnCode
+            | When::OnRustCode
+            | When::InAFileWithSymbols
+            | When::OnABlockToFold
+            | When::OnAFoldedBlock => match now.open_code {
                 Some(code) => code.blocked(self).map(str::to_string),
                 None => Some(labels::OPEN_A_FILE_FIRST.to_string()),
             },
@@ -139,7 +150,7 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 7] = [
+    const NEEDS_A_SESSION: [When; 10] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
@@ -147,7 +158,18 @@ mod tests {
         When::ModeOffered(PermissionMode::Ask),
         When::OnCode,
         When::OnRustCode,
+        When::InAFileWithSymbols,
+        When::OnABlockToFold,
+        When::OnAFoldedBlock,
     ];
+
+    const RUST_CODE: OpenCode = OpenCode {
+        is_rust: true,
+        a_server_answers: true,
+        has_symbols: true,
+        can_fold: true,
+        can_unfold: true,
+    };
 
     fn in_a_session() -> Now {
         Now {
@@ -157,10 +179,7 @@ mod tests {
             arm_running: true,
             modes: vec![PermissionMode::Ask],
             why_no_mode: "Claude Code doesn't offer it".to_string(),
-            open_code: Some(OpenCode {
-                is_rust: true,
-                a_server_answers: true,
-            }),
+            open_code: Some(RUST_CODE),
             ..Now::default()
         }
     }
@@ -256,6 +275,7 @@ mod tests {
             with(Some(OpenCode {
                 is_rust,
                 a_server_answers,
+                ..RUST_CODE
             }))
         };
         let shown = |when, now: Now| reason(when, &now);
@@ -274,6 +294,40 @@ mod tests {
             shown(When::OnRustCode, code(false, true)).as_deref(),
             Some("Only in a Rust file")
         );
+    }
+
+    #[test]
+    fn an_action_that_needs_no_server_says_what_is_missing() {
+        let nothing = OpenCode {
+            is_rust: false,
+            a_server_answers: false,
+            has_symbols: false,
+            can_fold: false,
+            can_unfold: false,
+        };
+        let shown = |when, open_code| {
+            let now = Now {
+                open_code,
+                ..in_a_session()
+            };
+            reason(when, &now)
+        };
+        for (when, missing) in [
+            (
+                When::InAFileWithSymbols,
+                "Only in a Rust, TypeScript, or JavaScript file",
+            ),
+            (When::OnABlockToFold, "Nothing to fold here"),
+            (When::OnAFoldedBlock, "Nothing to unfold here"),
+        ] {
+            assert_eq!(shown(when, None).as_deref(), Some("Open a file first"));
+            assert_eq!(shown(when, Some(nothing)).as_deref(), Some(missing));
+            let with_no_server = OpenCode {
+                a_server_answers: false,
+                ..RUST_CODE
+            };
+            assert_eq!(shown(when, Some(with_no_server)), None);
+        }
     }
 
     #[test]

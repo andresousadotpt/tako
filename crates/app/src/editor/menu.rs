@@ -8,7 +8,7 @@ use gpui::{
 use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
-    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition, ShowSymbols,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
@@ -32,6 +32,7 @@ pub struct OpenMenu {
     is_read_only: bool,
     is_rust: bool,
     a_server_answers: bool,
+    has_symbols: bool,
     new_terminal: Option<NewTerminalHere>,
 }
 
@@ -129,6 +130,18 @@ impl OpenMenu {
         first.chain(the_rest).collect()
     }
 
+    fn symbols_row(&self) -> Row {
+        Row {
+            shown: MenuRow {
+                id: "editor-symbols",
+                label: labels::SYMBOLS_IN_THE_FILE,
+                keys: "⇧⌘O",
+                is_on: self.has_symbols,
+            },
+            action: || Box::new(ShowSymbols),
+        }
+    }
+
     pub fn render(&self, cx: &Context<EditorView>) -> AnyElement {
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
@@ -141,6 +154,8 @@ impl OpenMenu {
             .children(self.text_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .children(self.place_rows().into_iter().map(|row| row.render(cx)))
+            .child(menu_line(cx))
+            .child(self.symbols_row().render(cx))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -180,6 +195,7 @@ impl EditorView {
         };
         let is_read_only = file.is_read_only();
         let is_rust = file.language.is_rust();
+        let has_symbols = file.has_symbols();
         let new_terminal = new_terminal_for(file);
         let has_selection = !file.text.read(cx).selected_range().is_empty();
         let focus = cx.focus_handle();
@@ -191,6 +207,7 @@ impl EditorView {
             is_read_only,
             is_rust,
             a_server_answers: self.a_server_answers(cx),
+            has_symbols,
             new_terminal,
         });
         cx.notify();

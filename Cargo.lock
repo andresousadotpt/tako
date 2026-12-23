@@ -7139,6 +7139,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "tray-icon",
+ "tree-sitter",
 ]
 
 [[package]]

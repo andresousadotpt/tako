@@ -417,6 +417,13 @@ impl EditorView {
             .hover
             .as_ref()
             .is_none_or(|card| self.hover_card_still_fits(card, cx));
+        let keeps_the_tree = self
+            .symbol_tree
+            .as_ref()
+            .is_none_or(|tree| is_shown(&tree.file));
+        if !keeps_the_tree {
+            self.symbol_tree = None;
+        }
         if !keeps_the_card {
             self.put_the_card_away();
         }

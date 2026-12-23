@@ -7,7 +7,8 @@ use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerEditParams, LanguageServerHover,
     LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerStartParams,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use tako_protocol::types::Empty;
 
@@ -154,6 +155,22 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerHover, CallError>> {
         self.call(cx, move |takod| takod.hover(&params))
+    }
+
+    pub fn same_symbol(
+        &self,
+        params: LanguageServerSameSymbolParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerSameSymbol, CallError>> {
+        self.call(cx, move |takod| takod.same_symbol(&params))
+    }
+
+    pub fn file_symbols(
+        &self,
+        params: LanguageServerSymbolsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerSymbols, CallError>> {
+        self.call(cx, move |takod| takod.file_symbols(&params))
     }
 
     pub fn language_server_choices(

@@ -13,6 +13,7 @@ use crate::theme::palette::{Color, DARK, LIGHT, Palette};
 
 const MODES: [(ThemeMode, &Palette); 2] = [(ThemeMode::Light, &LIGHT), (ThemeMode::Dark, &DARK)];
 const LOWEST_ON_A_CHANGED_WORD: f32 = 3.7;
+const LOWEST_ON_THE_SAME_SYMBOL: f32 = 4.2;
 
 fn color(hex: &str) -> Color {
     Color(u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap())
@@ -133,6 +134,19 @@ fn every_built_in_color_passes_aa_on_the_backgrounds_code_sits_on() {
     for theme in built_in::themes() {
         let lowest = lowest_contrast(&colors(theme), &code_backgrounds(palette(theme)));
         assert!(lowest >= AA_TEXT, "{}: {lowest:.2}", theme.name);
+    }
+}
+
+#[test]
+fn the_colors_of_tako_pass_aa_on_the_same_symbol_too() {
+    for theme in built_in::themes() {
+        let lit = [palette(theme).nav_highlight];
+        let lowest = lowest_contrast(&colors(theme), &lit);
+        let needed = match theme.name.as_str() {
+            TAKO => AA_TEXT,
+            _ => LOWEST_ON_THE_SAME_SYMBOL,
+        };
+        assert!(lowest >= needed, "{}: {lowest:.2}", theme.name);
     }
 }
 

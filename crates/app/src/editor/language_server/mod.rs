@@ -12,6 +12,7 @@ mod place_list_view;
 mod place_rows;
 pub(super) mod places;
 mod review_card;
+pub(super) mod same_symbol;
 mod status;
 mod sync;
 
@@ -27,6 +28,8 @@ use self::hover::HoverCard;
 use self::kept_answers::KeptAnswers;
 use self::link::Link;
 use self::place_list::{LitName, PlaceList};
+
+pub use self::labels::name as program_name;
 
 #[derive(Default)]
 pub struct LanguageTools {

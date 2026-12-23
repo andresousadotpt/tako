@@ -72,4 +72,25 @@ fn an_action_on_code_says_why_it_cant_run(cx: &mut TestAppContext) {
     assert_eq!(why.as_deref(), Some("No language server is running"));
     let why = repo.why_it_waits("Go to declaration", cx);
     assert_eq!(why.as_deref(), Some("Only in a Rust file"));
+    let why = repo.why_it_waits("Fold", cx);
+    assert_eq!(why.as_deref(), Some("Nothing to fold here"));
+    let why = repo.why_it_waits("Unfold", cx);
+    assert_eq!(why.as_deref(), Some("Nothing to unfold here"));
+}
+
+#[gpui::test]
+fn the_actions_that_need_no_server_run_from_the_palette(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_server("rust", "ask", cx);
+    repo.press("down down down", cx);
+    repo.type_in_the_palette("symbols in the file", cx);
+    repo.press("enter", cx);
+    assert!(repo.sees("symbol-tree", cx));
+    repo.press("escape", cx);
+    for (name, can_unfold) in [("Fold", true), ("Unfold", false)] {
+        repo.type_in_the_palette(name, cx);
+        repo.press("enter", cx);
+        let editor = repo.editor(cx);
+        let shown = cx.read_entity(&editor, |editor, cx| editor.can_unfold(cx));
+        assert_eq!(shown, can_unfold, "{name}");
+    }
 }

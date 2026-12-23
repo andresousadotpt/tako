@@ -55,6 +55,7 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tray-icon.workspace = true
+tree-sitter.workspace = true
 
 [dev-dependencies]
 tako-redact.workspace = true

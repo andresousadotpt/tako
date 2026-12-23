@@ -78,7 +78,7 @@ const USES_OF_SLEEP: [(&str, u32, &str); 4] = [
     (POLL, 6, "sleep"),
 ];
 
-struct Shown {
+pub(super) struct Shown {
     language: &'static str,
     state: &'static str,
     reason: Option<&'static str>,
@@ -87,7 +87,7 @@ struct Shown {
     repo_code: bool,
 }
 
-fn rust(state: &'static str) -> Shown {
+pub(super) fn rust(state: &'static str) -> Shown {
     Shown {
         language: "rust",
         state,
@@ -105,7 +105,7 @@ fn off(reason: &'static str) -> Shown {
     }
 }
 
-fn typescript(state: &'static str) -> Shown {
+pub(super) fn typescript(state: &'static str) -> Shown {
     Shown {
         language: "typescript",
         ..rust(state)
@@ -160,7 +160,7 @@ impl Preview {
         })
     }
 
-    fn open_with(&mut self, file: &str, line: u32, shown: &Shown) {
+    pub(super) fn open_with(&mut self, file: &str, line: u32, shown: &Shown) {
         self.files
             .write("sync-service", RETRY, RETRY_TEXT.as_bytes());
         self.files.write("sync-service", TIME, TIME_TEXT.as_bytes());

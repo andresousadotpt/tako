@@ -38,6 +38,7 @@ use crate::parts::story_why::why_row;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::tag::{TagKind, tag};
 use crate::parts::toggle::toggle;
+use crate::parts::tree::{self, TreeRow};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::pins::PinMark;
 use crate::story_list::LineCounts;
@@ -46,7 +47,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 1920.0;
+pub const HEIGHT: f32 = 2150.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -114,6 +115,7 @@ impl Render for PartsSheet {
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
             .child(places(cx))
+            .child(trees(cx))
     }
 }
 
@@ -652,6 +654,50 @@ fn places(cx: &App) -> Div {
                 title(None),
                 place_list::message(failed, cx).into_any_element(),
             )),
+        cx,
+    )
+}
+
+fn trees(cx: &App) -> Div {
+    let row = |level, name: &'static str, word, lit, is_picked| {
+        let row = TreeRow {
+            level,
+            name: name.into(),
+            lit,
+            word,
+            is_picked,
+        };
+        let has_levels = level == 0;
+        let chevron = has_levels.then(|| tree::chevron(name.into(), true, cx));
+        tree::tree_row(row, chevron, cx)
+    };
+    let rows = [
+        row(0, "QueueOptions", "interface", None, false),
+        row(1, "maxItems", "property", Some(3..8), true),
+        row(0, "SyncQueue", "class", None, false),
+        row(1, "items", "property", Some(0..5), false),
+    ];
+    let count = rows.len();
+    let field = |text: &'static str| {
+        let text = div().text_role(TextRole::Body, cx).child(text);
+        tree::field_box(text, cx)
+    };
+    section(
+        "Tree",
+        self::row()
+            .items_start()
+            .gap_8()
+            .child(
+                tree::tree_box(cx)
+                    .child(field("items"))
+                    .child(tree::rows_box(div().children(rows), count))
+                    .child(tree::footer("A line below the rows.".into(), cx)),
+            )
+            .child(tree::tree_box(cx).child(field("flsh")).child(tree::message(
+                "No name matches “flsh”".into(),
+                Some("A line that says more.".into()),
+                cx,
+            ))),
         cx,
     )
 }

@@ -37,5 +37,6 @@ pub mod tabs;
 pub mod tag;
 pub mod terminal;
 pub mod toggle;
+pub mod tree;
 pub mod unsaved_dot;
 pub mod working;

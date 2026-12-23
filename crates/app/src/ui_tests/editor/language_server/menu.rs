@@ -58,6 +58,13 @@ fn only_a_rust_file_has_a_declaration(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_symbols_open_from_the_menu_with_no_server(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_server("typescript", "ask", cx);
+    pick(&repo, "editor-symbols", cx);
+    assert!(repo.sees("symbol-tree", cx));
+}
+
+#[gpui::test]
 fn the_rows_do_nothing_when_no_server_runs(cx: &mut TestAppContext) {
     let repo = Repo::with_a_server("typescript", "ask", cx);
     pick(&repo, IMPLEMENTATIONS, cx);

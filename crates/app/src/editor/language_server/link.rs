@@ -87,7 +87,10 @@ impl EditorView {
         cx: &mut Context<EditorView>,
     ) -> [Subscription; 3] {
         [
-            cx.observe_self(EditorView::follow_the_open_texts),
+            cx.observe_self(|view, cx| {
+                view.follow_the_open_texts(cx);
+                view.follow_the_caret(cx);
+            }),
             cx.observe(connection, |view, _, cx| view.follow_takod(cx)),
             cx.subscribe(connection, |view, _, event, cx| {
                 if let ConnectionEvent::LanguageServerProblems(found) = event {
@@ -207,7 +210,16 @@ impl EditorView {
             server: self.shown_server(cx).cloned(),
         };
         if shown != self.language.shown {
+            let is_running = |shown: &Shown| {
+                let server = shown.server.as_ref();
+                server.is_some_and(|server| server.state == ServerState::Running)
+            };
+            let is_ready_now = is_running(&shown) && !is_running(&self.language.shown);
             self.language.shown = shown;
+            if is_ready_now {
+                self.a_server_is_ready(cx);
+            }
+            self.fill_the_tree(cx);
             cx.notify();
         }
     }
@@ -218,7 +230,7 @@ impl EditorView {
         link.is_of(file).then_some(link)
     }
 
-    pub(super) fn shown_server<'a>(&self, cx: &'a App) -> Option<&'a LanguageServer> {
+    pub(in crate::editor) fn shown_server<'a>(&self, cx: &'a App) -> Option<&'a LanguageServer> {
         let key = self.shown_link()?.server.as_ref()?;
         self.connection.read(cx).language_server(key)
     }
@@ -234,6 +246,12 @@ impl EditorView {
                 server.state,
                 ServerState::Starting | ServerState::Running | ServerState::Stopped
             )
+        })
+    }
+
+    pub(in crate::editor) fn a_server_can_answer(&self, cx: &App) -> bool {
+        self.shown_server(cx).is_some_and(|server| {
+            matches!(server.state, ServerState::Running | ServerState::Stopped)
         })
     }
 

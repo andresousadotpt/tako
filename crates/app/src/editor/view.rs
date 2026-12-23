@@ -1,25 +1,28 @@
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use futures::future::join_all;
 use gpui::{
-    Action, AnyWindowHandle, App, AppContext, Context, Div, Entity, EventEmitter,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Stateful,
+    Action, AnyWindowHandle, App, AppContext, Bounds, Context, Div, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
-use gpui_component::Rope;
 use gpui_component::input::{Editor, GutterStyle};
+use gpui_component::{Rope, Theme};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
-use crate::actions::{GoBackAFile, SaveFile};
+use crate::actions::{Fold, GoBackAFile, SaveFile, ShowSymbols, Unfold};
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
+use crate::editor::folding;
 use crate::editor::head::{Head, Pill, head};
 use crate::editor::labels;
 use crate::editor::language_server::LanguageTools;
@@ -28,6 +31,7 @@ use crate::editor::language_server::places::{offset_of, position_of};
 use crate::editor::menu::OpenMenu;
 use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, shown_path};
+use crate::editor::symbols::OpenTree;
 use crate::editor::system_settings::open_system_settings;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
@@ -101,8 +105,11 @@ pub struct EditorView {
     ask_error: Option<(PathBuf, String)>,
     pub(super) menu: Option<OpenMenu>,
     pub(super) language: LanguageTools,
+    pub(super) symbol_tree: Option<OpenTree>,
+    pub(super) symbols_row: Rc<Cell<Bounds<Pixels>>>,
     _window_activation: Subscription,
     _takod: [Subscription; 3],
+    _theme: Subscription,
 }
 
 impl Writing {
@@ -145,8 +152,11 @@ impl EditorView {
             ask_error: None,
             menu: None,
             language: LanguageTools::default(),
+            symbol_tree: None,
+            symbols_row: Rc::default(),
             _window_activation: window_activation,
             _takod: takod,
+            _theme: cx.observe_global::<Theme>(EditorView::unlight_every_symbol),
         }
     }
 
@@ -182,6 +192,7 @@ impl EditorView {
     pub fn go_behind_the_thread(&mut self, cx: &mut Context<EditorView>) {
         self.is_behind_the_thread = true;
         self.menu = None;
+        self.symbol_tree = None;
         cx.notify();
     }
 
@@ -353,6 +364,7 @@ impl EditorView {
         if let (Some(at), Some(file)) = (opening.target.at, self.shown_file()) {
             let start = file.text.clone().update(cx, |text, cx| {
                 let position = position_of(text.text(), at);
+                text.unfold_at(position, cx);
                 text.set_cursor_position(position, window, cx);
                 offset_of(text.text(), at)
             });
@@ -431,7 +443,9 @@ impl EditorView {
         if let Some(file) = self.files.get_mut(key) {
             let now = file.now(cx);
             file.compare_with_saved(&now);
+            file.symbols.edited();
         }
+        self.follow_the_caret(cx);
     }
 
     fn save_shown_file(&mut self, cx: &mut Context<EditorView>) {
@@ -668,6 +682,7 @@ impl EditorView {
         let place_in_the_text = labels::place_in_the_text(caret.line, caret.character);
         div()
             .child(self.render_head(shown, cx))
+            .children(self.render_names_row(file, cx))
             .children(save_error.map(|error| self.save_banner(file, error, cx)))
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
@@ -681,8 +696,12 @@ impl EditorView {
     fn render_text(&self, file: &OpenFile, cx: &Context<EditorView>) -> impl IntoElement {
         let palette = cx.palette();
         let view = cx.weak_entity();
+        let gap = match file.has_fold_arrows() {
+            true => folding::GAP_BEFORE_THE_TEXT,
+            false => GAP_AFTER_THE_LINE_NUMBER,
+        };
         let gutter = GutterStyle::default()
-            .with_gap(px(GAP_AFTER_THE_LINE_NUMBER))
+            .with_gap(px(gap))
             .with_line_number_color(hsla(palette.muted))
             .with_active_line_number_color(hsla(palette.muted));
         let editor = Editor::new(&file.text)
@@ -805,6 +824,11 @@ impl Render for EditorView {
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|view, _: &SaveFile, _, cx| view.save_shown_file(cx)))
             .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
+            .on_action(
+                cx.listener(|view, _: &ShowSymbols, window, cx| view.toggle_the_tree(window, cx)),
+            )
+            .on_action(cx.listener(|view, _: &Fold, window, cx| view.fold_here(window, cx)))
+            .on_action(cx.listener(|view, _: &Unfold, _, cx| view.unfold_here(cx)))
             .capture_key_down(
                 cx.listener(|view, event, window, cx| view.key_pressed(event, window, cx)),
             )

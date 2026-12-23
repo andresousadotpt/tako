@@ -15,6 +15,7 @@ use crate::editor::view::{EditorView, OpenInEditor};
 use crate::workspace::Selection;
 
 mod arm_cli;
+mod folding;
 mod language_server;
 mod leaving;
 mod markdown;

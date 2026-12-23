@@ -214,6 +214,9 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Places         | `language_server/places.rs`                                               | Byte columns to the library's positions and back. Pure                                             |
 | Language link  | `language_server/link.rs`                                                 | One task per open text that sends its calls in order. Shows the problems                           |
 | Go to          | `language_server/go_to.rs`, `lookup.rs`, `place_list.rs`, `place_rows.rs` | Cmd+click, F12, and the list of places ([TDD 0015](0015-code-intelligence.md#parts))               |
+| Same symbol    | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                       |
+| Symbols        | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                  |
+| Folding        | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                        |
 | Hover card     | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                              |
 | Server's state | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                   |
 | Choice         | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                 |
@@ -224,22 +227,23 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In `takod`:**
 
-| Part             | Where                                                       | Job                                                                                                 |
-| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                         |
-| Registry         | `language_servers.rs`                                       | Every server and open text. The methods talk to it                                                  |
-| Pool             | `language_servers/pool.rs`                                  | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument |
-| Server           | `language_servers/server.rs`, `running.rs`                  | One task per worktree and language: check, start, answer, stop, and start again                     |
-| Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                |
-| Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests             |
-| Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                        |
-| Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                              |
-| Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                   |
-| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure                 |
-| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                        |
-| Documents        | `language_servers/documents.rs`, `texts.rs`                 | A copy of each open text, and the change from byte to UTF-16 columns                                |
-| Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                          |
-| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                                     |
+| Part             | Where                                                       | Job                                                                                                  |
+| ---------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                          |
+| Registry         | `language_servers.rs`                                       | Every server and open text. The methods talk to it                                                   |
+| Pool             | `language_servers/pool.rs`                                  | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument  |
+| Server           | `language_servers/server.rs`, `running.rs`                  | One task per worktree and language: check, start, answer, stop, and start again                      |
+| Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                 |
+| Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests              |
+| Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                         |
+| Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                               |
+| Symbols          | `language_servers/symbols.rs`, `same_symbol.rs`             | Check and cap the names in a file, and the uses of one ([TDD 0015](0015-code-intelligence.md#parts)) |
+| Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                    |
+| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure                  |
+| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                         |
+| Documents        | `language_servers/documents.rs`, `texts.rs`                 | A copy of each open text, and the change from byte to UTF-16 columns                                 |
+| Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                           |
+| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                                      |
 
 ### Open a file
 
@@ -540,6 +544,8 @@ syntax_theme:
 
 **A changed word is harder to read in the other themes.** On `added_word` and `removed_word`, tako's own colors stay at 4.63 or more. The other themes keep their published colors, and go down to 3.92 in GitHub, 3.76 in Light+, 3.97 in Dark+, and 4.37 in Catppuccin Mocha. @andresousadotpt agreed to that on 2026-12-22.
 
+**A lit use of a name is a bit harder to read in the other themes too.** On `nav_highlight`, tako's own colors stay at 5.22 or more, and Catppuccin Mocha's at 4.92. In GitHub and Dark+, only colors that no name has miss 4.5:1, like keywords and comments. In Light+, types go down to 4.33. @andresousadotpt hasn't decided yet if that's fine.
+
 **What the built-in files leave out.** A name whose published color misses 4.5:1 on the other backgrounds gets `text`: attributes and escapes in Light+, regular expressions in Dark+, headings in GitHub, and `hint` and `predictive` in Catppuccin Mocha. VS Code uses two colors for keywords, and gpui-component has one name for them. Light+ and Dark+ use the color of `import` and `return` for all of them, so `const` and `function` aren't blue as screen 79 draws them. @andresousadotpt agreed to that on 2026-12-22.
 
 **The library decides what a word is.** Screen 79 draws `MAX_DELAY` as a constant, `Math` and `Error` as types, and the parameter `fn` as a function. gpui-component marks the first three as variables and the parameter as nothing, so they get those colors. @andresousadotpt agreed to that on 2026-12-22. Comments in Catppuccin Mocha are italic once tako ships JetBrains Mono Italic ([TDD 0016](0016-terminal.md)).
@@ -581,7 +587,7 @@ tako writes [these files](../../crates/app/src/theme/syntax/README.md) itself fr
 - **A file tako can't read** keeps the last good colors. Settings shows the error with its line, and **Ask an agent**. `tako check` reports it too.
 - **Low contrast is allowed in your own file.** Settings warns: "3 colors are hard to read on tako's background".
 
-**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on the backgrounds that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. It checks tako's own colors on `added_word` and `removed_word` too. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
+**How it fits [TDD 0009](0009-theme.md#color-roles).** Syntax colors aren't color roles. They live in theme files, so no view holds a hex value. A unit test checks each built-in color at 4.5:1 on the backgrounds that code sits on: `background`, `raised`, `subtle`, `fill`, `ice`, `success_box`, and `error_box`. It checks tako's own colors on `added_word`, `removed_word`, and `nav_highlight` too. `appearance` picks the light or the dark one, in the same frame as the rest of the app.
 
 **VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 
@@ -644,18 +650,20 @@ language_servers:
 
 `PROTOCOL` goes up in each plan step that adds a message. A place in the text is a line and a byte column, both from 0. `takod` changes them to UTF-16 for the server.
 
-| Method                    | Params                                                                             | Result                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `language_server.open`    | `session`, `path`, `version`, `text`                                               | A `LanguageServer`                                                                                                                |
-| `language_server.edit`    | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`             | Nothing                                                                                                                           |
-| `language_server.save`    | `path`                                                                             | Nothing                                                                                                                           |
-| `language_server.close`   | `path`                                                                             | Nothing                                                                                                                           |
-| `language_server.places`  | `path`, `version`, `at`, `kind` ([TDD 0015](0015-code-intelligence.md#interfaces)) | `version`, `total`, and `places`: each a `path`, an `at`, the line's `text`, and the `name` in it                                 |
-| `language_server.hover`   | `path`, `version`, `at`                                                            | `version`, and `text` in Markdown, or `null`                                                                                      |
-| `language_server.choices` | `session`, `path`                                                                  | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
-| `language_server.choose`  | `session`, `path`, `run_in`, `repo_code`, `digest`                                 | A `LanguageServer`                                                                                                                |
-| `language_server.start`   | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
-| `ghost_prediction.ask`    | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
+| Method                        | Params                                                                             | Result                                                                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.open`        | `session`, `path`, `version`, `text`                                               | A `LanguageServer`                                                                                                                |
+| `language_server.edit`        | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`             | Nothing                                                                                                                           |
+| `language_server.save`        | `path`                                                                             | Nothing                                                                                                                           |
+| `language_server.close`       | `path`                                                                             | Nothing                                                                                                                           |
+| `language_server.places`      | `path`, `version`, `at`, `kind` ([TDD 0015](0015-code-intelligence.md#interfaces)) | `version`, `total`, and `places`: each a `path`, an `at`, the line's `text`, and the `name` in it                                 |
+| `language_server.same_symbol` | `path`, `version`, `at`                                                            | `version`, and at most 1,000 `spans`                                                                                              |
+| `language_server.symbols`     | `path`, `version`                                                                  | `version`, and `symbols`, a tree of at most 2,000 ([TDD 0015](0015-code-intelligence.md#interfaces))                              |
+| `language_server.hover`       | `path`, `version`, `at`                                                            | `version`, and `text` in Markdown, or `null`                                                                                      |
+| `language_server.choices`     | `session`, `path`                                                                  | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
+| `language_server.choose`      | `session`, `path`, `run_in`, `repo_code`, `digest`                                 | A `LanguageServer`                                                                                                                |
+| `language_server.start`       | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
+| `ghost_prediction.ask`        | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
 
 | Notification               | What it carries                                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------ |

@@ -1,11 +1,12 @@
-use gpui::{App, Context, Window};
+use gpui::{Action, App, Context, Window};
 use gpui_kit_assets::IconName;
 
 use crate::actions::{
-    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+    FindUses, Fold, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+    ShowSymbols, Unfold,
 };
 use crate::editor::labels;
-use crate::editor::language_server::go_to::Wanted;
+use crate::editor::language_server::go_to::wanted_by;
 use crate::editor::view::EditorView;
 use crate::palette::registry::{OpenCode, PaletteAction, When};
 
@@ -45,23 +46,60 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         when: When::OnCode,
         action: || Box::new(FindUses),
     },
+    PaletteAction {
+        name: labels::SYMBOLS_IN_THE_FILE,
+        keywords: &["outline"],
+        icon: IconName::ListTree,
+        when: When::InAFileWithSymbols,
+        action: || Box::new(ShowSymbols),
+    },
+    PaletteAction {
+        name: labels::FOLD,
+        keywords: &["collapse"],
+        icon: IconName::FoldVertical,
+        when: When::OnABlockToFold,
+        action: || Box::new(Fold),
+    },
+    PaletteAction {
+        name: labels::UNFOLD,
+        keywords: &["expand"],
+        icon: IconName::UnfoldVertical,
+        when: When::OnAFoldedBlock,
+        action: || Box::new(Unfold),
+    },
 ];
+
+pub fn is_for_the_editor(action: &dyn Action) -> bool {
+    let mut listed = PALETTE_ACTIONS.iter();
+    listed.any(|entry| (entry.action)().partial_eq(action))
+}
 
 impl EditorView {
     pub fn open_code(&self, cx: &App) -> Option<OpenCode> {
         self.shown_file().map(|file| OpenCode {
             is_rust: file.language.is_rust(),
             a_server_answers: self.a_server_answers(cx),
+            has_symbols: file.has_symbols(),
+            can_fold: self.can_fold(cx),
+            can_unfold: self.can_unfold(cx),
         })
     }
 
-    pub fn go_to_from_the_palette(
+    pub fn run_from_the_palette(
         &mut self,
-        wanted: Wanted,
+        action: &dyn Action,
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
         self.come_to_the_front(window, cx);
-        self.go_to_from_here(wanted, window, cx);
+        if let Some(wanted) = wanted_by(action) {
+            self.go_to_from_here(wanted, window, cx);
+        } else if action.partial_eq(&ShowSymbols) {
+            self.open_the_tree(window, cx);
+        } else if action.partial_eq(&Fold) {
+            self.fold_here(window, cx);
+        } else if action.partial_eq(&Unfold) {
+            self.unfold_here(cx);
+        }
     }
 }

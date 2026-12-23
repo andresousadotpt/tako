@@ -17,6 +17,7 @@ use crate::editor::view::OpenInEditor;
 use super::*;
 
 mod language_server;
+mod symbols;
 
 const NET: &str = "lib/net.ts";
 const TIME: &str = "lib/time.ts";
@@ -454,7 +455,7 @@ const REPLACE: (f32, f32) = (1226., 104.);
 const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
 const IN_THE_NARROW_TEXT: (f32, f32) = (500., 220.);
 const FROM_THE_RIGHT_CLICK_TO_DEFINITION: f32 = 113.;
-const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 234.);
+const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 271.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]

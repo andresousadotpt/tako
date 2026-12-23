@@ -7,8 +7,12 @@ use std::time::{Duration, Instant};
 use gpui::{AnyWindowHandle, AppContext, Entity, HeadlessAppContext, WindowHandle, px, size};
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
+use tako_protocol::language_server::{
+    FileSymbol, MAX_SAME_SYMBOL, MAX_SYMBOLS, SymbolKind, TextPlace, TextSpan,
+};
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
+use tako_testkit::FakeTakod;
 
 use crate::assets;
 use crate::connector::Connector;
@@ -21,6 +25,7 @@ use crate::shell;
 use crate::workspace::{Selection, Workspace};
 
 const TARGET: Duration = Duration::from_millis(16);
+const YOUR_CARET_RESTS: Duration = Duration::from_millis(150);
 const SAMPLES: [&str; 4] = [
     "lines-1000.rs",
     "lines-34000.rs",
@@ -32,6 +37,45 @@ fn write_samples(folder: &Path) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/typing-samples.sh");
     let written = Command::new(script).arg(folder).status().unwrap();
     assert!(written.success());
+}
+
+fn first_letter_of(line: usize) -> TextSpan {
+    let place = |column| TextPlace {
+        line: line as u32,
+        column,
+    };
+    TextSpan {
+        start: place(0),
+        end: place(1),
+    }
+}
+
+fn a_symbol_on(line: usize) -> FileSymbol {
+    FileSymbol {
+        name: format!("call_{line}"),
+        kind: SymbolKind::Function,
+        span: first_letter_of(line),
+        at: first_letter_of(line).start,
+        children: Vec::new(),
+    }
+}
+
+fn answer_as_much_as_a_server_may(takod: &FakeTakod, file: &Path) {
+    takod.set_reply(
+        method::LANGUAGE_SERVER_OPEN,
+        json!({
+            "worktree": file.parent(),
+            "language": "rust",
+            "program": "rust-analyzer",
+            "state": "running",
+            "reason": null,
+            "file": null,
+            "install": null,
+            "repo_code": false,
+        }),
+    );
+    takod.set_symbols((0..MAX_SYMBOLS).map(a_symbol_on).collect());
+    takod.set_same_symbol((0..MAX_SAME_SYMBOL).map(first_letter_of).collect());
 }
 
 struct Screen {
@@ -53,6 +97,7 @@ impl Screen {
                 "arms": [sample_arm("writer", "codex", true)],
             }),
         );
+        answer_as_much_as_a_server_may(&takod, file);
         let mut cx = HeadlessAppContext::with_asset_source(
             Arc::new(AppleTextSystem::new()),
             Arc::new(assets::source()),
@@ -137,6 +182,8 @@ impl Screen {
                 })
                 .unwrap();
             times.push(time);
+            self.cx.run_until_parked();
+            self.cx.advance_clock(YOUR_CARET_RESTS);
             self.cx.run_until_parked();
         }
         Summary::of(times).unwrap()

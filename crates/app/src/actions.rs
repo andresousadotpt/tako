@@ -22,6 +22,9 @@ actions!(
         GoToTypeDefinition,
         GoToImplementations,
         FindUses,
+        ShowSymbols,
+        Fold,
+        Unfold,
         NewSession,
         AddFolder,
         OpenInTerminal,
@@ -55,6 +58,9 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("f12", GoToDefinition, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("shift-f12", FindUses, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("shift-cmd-o", ShowSymbols, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("alt-cmd-[", Fold, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("alt-cmd-]", Unfold, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new("cmd-v", PasteIntoTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new(
@@ -66,6 +72,7 @@ pub fn register(cx: &mut App) {
     free_the_key_of_text_search(cx);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
+    editor::symbols::bind_keys(cx);
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);

@@ -56,6 +56,13 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 
 140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
 
+**Screens 143 and 144, as built.** What differs, and why:
+
+- **A folded block's arrow is on a gray box.** Screen 144 draws only the arrow. The library draws the box, and gives no way to change it.
+- **"⌘T looks in the whole repo."** isn't under "No name matches" yet. It comes with ⌘T, in step 5.
+- **The row shows `SyncQueue > add` with your caret before the last `}` of `add`.** Screen 144 draws only `SyncQueue` there, but shows the function's name after a last `}`. tako shows the name in both places.
+- **More than 12 rows scroll.** The mockups draw no tree that long.
+
 ### What the language servers can do
 
 Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.
@@ -223,14 +230,33 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **While the list waits.** It shows after 200 ms, so a fast answer never makes it flash. If you type, tako drops the request. If you move the caret or open another file, the answer fills the list, but tako opens nothing on its own.
 - **After ↵,** the text gets the focus, and the name you opened is lit until you type, open another place, or close the list.
 - **Where lists show.** The list of places, the problems list, and Calls share one place at the bottom of the editor, one at a time. ↵ opens a row, and the list stays open. × or Esc closes it.
-- **Symbols in the file** is the tree of names, with a word for each kind, like "method". The names around your caret show in a row under the file's path. A click on that row opens the tree there. Without a server, tree-sitter's `tags.scm` gives a flat list.
-- **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) gets `nav_highlight` too.
-- **Folding** is the library's. A folded block shows how many lines it hides, like "4 lines".
+- **Symbols in the file** is the tree of names, with a word for each kind, like "method". The names around your caret show in a row under the file's path. A click on that row opens the tree there. See [Symbols in the file](#symbols-in-the-file).
+- **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) has `nav_highlight` too. tako asks only when your caret is on a name: `tsc` also answers on a keyword. One use alone lights nothing.
+- **Folding** is the library's, from tree-sitter, in every language with highlighting. In a file with highlighting off, the arrows and their column are gone. A folded block shows how many lines it hides, like "4 lines". Folding moves your caret to the end of the block's first line when it would be hidden. A place that opens in a folded block unfolds it.
 - **Problems list.** All problems of the files you have open in this session. Both servers give problems for open files only, so tako says "in open files". Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 moves your caret to the next problem and opens a card with its message. The status line says "Problem 2 of 3".
 - **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types. ⌘T opens the palette with only this group. ⌘K shows its first rows, with "⌘T shows more". It shows no total.
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it.
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
 - **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
+
+### Symbols in the file
+
+The row and the tree show in Rust, TypeScript, and JavaScript files with highlighting on. Other files don't have them.
+
+**When tako asks.** Once when the server is ready, and then each time your caret rests for 150 ms after an edit. Until the new names come, the row keeps the old ones. A request never starts a server that is off. It does start one that stopped to save memory, like every use of it ([TDD 0012](0012-editor.md#language-servers)).
+
+**What the tree leaves out.** `tsc` sends more than you need. `takod` drops local variables, parameters, and callbacks with no name, unless a named symbol is inside. It also uses the words of the language: an interface in Rust is a "trait". Nobody has tested rust-analyzer's symbols yet.
+
+**The limits, in `takod`:** 2,000 symbols, 16 levels, and 200 characters in a name. Over 2,000, the innermost level goes first. For the same symbol, it sends the 1,000 uses nearest to your caret. A place that isn't in the file is dropped. So is a use with another text than the name at your caret.
+
+**Without a server,** tako lists the names itself, with tree-sitter:
+
+- **The list is flat,** and the row shows only the innermost name. The tree replaces it when the server answers.
+- **tako has its own queries,** in `symbols/tags/`. The `tags.scm` files of the grammars don't fit: Rust's calls a struct a "class" and leaves out constants, and TypeScript's leaves out classes and functions.
+- **Fields and properties stay out.** In a flat list, you can't tell whose they are.
+- **"The tree shows when rust-analyzer has read the repo."** shows under the list only while the server starts.
+
+**With no names in the file,** the tree says "No symbols in this file". "It only passes on names from other files." shows only when every line passes on names, like `export * from './sync'`.
 
 ### Go to definition, or find uses
 
@@ -354,24 +380,28 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File                                                                   | Job                                                                       |
-| -------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer |
-| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                 |
-| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn    |
-| Symbols        | `symbols.rs`                                                           | The tree of names in the file, and the names around your caret            |
-| Problems list  | `problems.rs`                                                          | The list, and the step to the next one                                    |
-| Calls          | `calls.rs`                                                             | The tree of callers and callees                                           |
-| Completion     | `completion.rs`                                                        | When to ask. Fill the library's list                                      |
-| Signature help | `signature.rs`                                                         | The card above your caret                                                 |
-| Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in   |
-| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)  |
+| Part           | File                                                                   | Job                                                                                                  |
+| -------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer                            |
+| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                                            |
+| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn                               |
+| Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter |
+| Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                       |
+| Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                     |
+| Problems list  | `problems.rs`                                                          | The list, and the step to the next one                                                               |
+| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                      |
+| Completion     | `completion.rs`                                                        | When to ask. Fill the library's list                                                                 |
+| Signature help | `signature.rs`                                                         | The card above your caret                                                                            |
+| Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in                              |
+| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                             |
 
 **In `takod`:**
 
 | Part         | Where                              | Job                                                            |
 | ------------ | ---------------------------------- | -------------------------------------------------------------- |
 | Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one |
+| Same symbol  | `language_servers/same_symbol.rs`  | Check the uses, and keep the ones nearest to your caret. Pure  |
+| Symbols      | `language_servers/symbols.rs`      | Turn a server's symbols into tako's tree, and cap it. Pure     |
 | Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one            |
 | Features     | `language_servers/features.rs`     | What each server can do, from its answer at start              |
 | Completion   | `language_servers/completion.rs`   | Filter, rank, and cap. Pure                                    |
@@ -398,7 +428,7 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | ------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | `language_server.places`       | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`  | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`         |
 | `language_server.same_symbol`  | `at`                                                                                             | `spans`                                                                                        |
-| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, and `children`                                                 |
+| `language_server.symbols`      |                                                                                                  | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                    |
 | `language_server.find_symbols` | `session` and `query`, with no `path`                                                            | At most 50: `name`, `kind`, `path`, and `at`                                                   |
 | `language_server.calls`        | `at`, `direction`: `callers` or `callees`                                                        | `places`, each with its function's name                                                        |
 | `language_server.complete`     | `at`, `asked`: `typing` or `key`                                                                 | At most 50 `items`: `label`, `kind`, `detail`, `span`, and `text`                              |
@@ -468,6 +498,13 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
+**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols and the most uses of one name arrive. The time to put an answer on the screen isn't in the numbers. On an M4 Pro with other builds running, on 2026-12-23:
+
+| File                       | Key, median | Key, 99th percentile | Slowest key |
+| -------------------------- | ----------- | -------------------- | ----------- |
+| Rust, 1,000 lines          | 1.5 ms      | 3.8 ms               | 4.1 ms      |
+| Rust, 34,000 lines, 999 KB | 2.4 ms      | 8.4 ms               | 8.7 ms      |
+
 Also measured, as targets and not as a gate: completion shows within 100 ms of the key, and the list of uses within 300 ms, once the server is ready.
 
 **Memory.** rust-analyzer needs 2.6 to 5.1 GB on tako's repo. TDD 0012 limits how many run. These features add no server.
@@ -485,6 +522,7 @@ Also measured, as targets and not as a gate: completion shows within 100 ms of t
 - **Unit, edit sets:** random edits in random order give the same text as one by one. Overlaps, an emoji before the edit, `\r\n`, a new file, a renamed file, a path outside, and a link that leaves the worktree. The caret stays on its word. Undo gives back the exact text.
 - **Go to definition, or find uses:** a click on a use, on a definition with several uses, with one use, and with none. Each one with Cmd+click and with F12, with a server that answers the definition's own place, and with one that answers nothing.
 - **Format with Prettier or Biome:** the menu has no **Format**, ⇧⌥F changes nothing and says why, and a Rust file still formats.
+- **Symbols, same symbol, and folding:** the names around your caret, the filter, the flat list, a server that stops, an old answer, the limits, and places outside the file. A caret on a keyword and on a name with one use. A caret in a block you fold.
 - **Unit, completion:** filter, ranking, the cap, and what opens the list, also in a blank.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
@@ -513,7 +551,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places (step 2), the tree, and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree (step 3), and the small card above the caret. They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

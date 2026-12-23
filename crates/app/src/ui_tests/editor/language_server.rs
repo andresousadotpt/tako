@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use gpui::{Bounds, Modifiers, Pixels, Point};
+use gpui_component::input::Position;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     FilePlace, LanguageServer, LineSpan, PlaceKind, RUST_ANALYZER_TOML, TextPlace,
@@ -16,6 +17,8 @@ mod hover;
 mod list;
 mod menu;
 mod palette;
+mod same_symbol;
+mod symbols;
 mod sync;
 
 const RETRY: &str = "src/retry.rs";

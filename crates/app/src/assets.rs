@@ -6,7 +6,18 @@ use gpui_kit_assets::{Assets as ComponentIcons, icon_assets};
 icon_assets!(
     TakoIcons,
     [
-        Circle, Contrast, GitBranch, LogOut, Maximize2, Minimize2, Trash, X, Zap
+        Circle,
+        Contrast,
+        FoldVertical,
+        GitBranch,
+        ListTree,
+        LogOut,
+        Maximize2,
+        Minimize2,
+        Trash,
+        UnfoldVertical,
+        X,
+        Zap
     ]
 );
 

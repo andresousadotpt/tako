@@ -12,7 +12,10 @@ use crate::editor::compare::Compare;
 use crate::editor::disk_look::{DiskText, Stamp};
 use crate::editor::file_store::{CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
+use crate::editor::folding;
+use crate::editor::language_server::same_symbol::LitSymbol;
 use crate::editor::languages::{self, Language, TextMode};
+use crate::editor::symbols::FileSymbols;
 use crate::editor::view::EditorView;
 use crate::editor::who::Moment;
 use crate::labels;
@@ -52,6 +55,8 @@ pub struct OpenFile {
     pub matched_the_disk: Moment,
     pub turn: Arc<Mutex<()>>,
     pub lit_lines: Option<LineDecorationCollection>,
+    pub symbols: FileSymbols,
+    pub same_symbol: Option<LitSymbol>,
     has_your_text: bool,
     saved: Rope,
     _subscriptions: [Subscription; 2],
@@ -79,15 +84,20 @@ impl OpenFile {
         } else {
             language.grammar
         };
+        let can_fold = grammar != languages::PLAIN_TEXT.grammar;
         let state = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(grammar)
                 .tab_size(indent)
                 .soft_wrap(mode.wraps)
-                .folding(false)
+                .folding(can_fold)
                 .indent_guides(false)
                 .default_value(text)
         });
+        if can_fold {
+            folding::say_how_many_lines_are_hidden(&state, cx);
+            folding::put_the_arrows_next_to_the_text(&state, cx);
+        }
         let saved = state.read(cx).text().clone();
         let changed = key.clone();
         let subscriptions = [
@@ -112,10 +122,16 @@ impl OpenFile {
             matched_the_disk: now,
             turn: Arc::default(),
             lit_lines: None,
+            symbols: FileSymbols::default(),
+            same_symbol: None,
             has_your_text: false,
             saved,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn has_fold_arrows(&self) -> bool {
+        self.grammar() != languages::PLAIN_TEXT.grammar
     }
 
     pub fn grammar(&self) -> &'static str {
@@ -198,6 +214,10 @@ impl OpenFiles {
 
     pub fn get_mut(&mut self, key: &FileKey) -> Option<&mut OpenFile> {
         self.oldest_first.iter_mut().find(|file| &file.key == key)
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut OpenFile> {
+        self.oldest_first.iter_mut()
     }
 
     pub fn put(&mut self, file: OpenFile) {
