@@ -36,23 +36,25 @@
     (subpath (param "P26"))
     (subpath (param "P27"))
     (subpath (param "P28"))
-    (literal (param "P29"))
-    (literal (param "P30"))
-    (subpath (param "P31"))
-    (regex (string-append "^" (param "P32"))))
-(allow file-read*
+    (subpath (param "P29"))
+    (subpath (param "P30"))
+    (literal (param "P31"))
+    (literal (param "P32"))
     (subpath (param "P33"))
-    (subpath (param "P34"))
-    (subpath (param "P35")))
+    (regex (string-append "^" (param "P34"))))
+(allow file-read*
+    (subpath (param "P35"))
+    (subpath (param "P36"))
+    (subpath (param "P37")))
 (allow file-read-metadata
-    (literal (param "P36"))
-    (literal (param "P37"))
     (literal (param "P38"))
     (literal (param "P39"))
     (literal (param "P40"))
-    (literal (param "P41")))
+    (literal (param "P41"))
+    (literal (param "P42"))
+    (literal (param "P43")))
 (deny network-outbound
-    (literal (param "P42")))
+    (literal (param "P44")))
 
 P0=/Users/example/.tako/worktrees/r1/s1/bot
 P1=/Users/example/.tako/memory/bot
@@ -82,18 +84,20 @@ P24=/Users/example/.claude/projects/-Users-example--tako-worktrees-r1-s1-bot
 P25=/Users/example/.ssh
 P26=/Users/example/.aws
 P27=/Users/example/.config/gh
-P28=/Users/example/.gnupg
-P29=/Users/example/.cargo/credentials.toml
-P30=/Users/example/.cargo/credentials
-P31=/Users/example/.tako
-P32=/dev/ttys
-P33=/Users/example/.tako/adapters/claude-agent-acp-0.118.1
-P34=/Users/example/.tako/worktrees/r1/s1/bot
-P35=/Users/example/.tako/memory/bot
-P36=/Users/example/.tako
-P37=/Users/example/.tako/adapters
-P38=/Users/example/.tako/memory
-P39=/Users/example/.tako/worktrees
-P40=/Users/example/.tako/worktrees/r1
-P41=/Users/example/.tako/worktrees/r1/s1
-P42=/Users/example/.tako/takod.sock
+P28=/Users/example/.config/glab-cli
+P29=/Users/example/Library/Application Support/glab-cli
+P30=/Users/example/.gnupg
+P31=/Users/example/.cargo/credentials.toml
+P32=/Users/example/.cargo/credentials
+P33=/Users/example/.tako
+P34=/dev/ttys
+P35=/Users/example/.tako/adapters/claude-agent-acp-0.118.1
+P36=/Users/example/.tako/worktrees/r1/s1/bot
+P37=/Users/example/.tako/memory/bot
+P38=/Users/example/.tako
+P39=/Users/example/.tako/adapters
+P40=/Users/example/.tako/memory
+P41=/Users/example/.tako/worktrees
+P42=/Users/example/.tako/worktrees/r1
+P43=/Users/example/.tako/worktrees/r1/s1
+P44=/Users/example/.tako/takod.sock

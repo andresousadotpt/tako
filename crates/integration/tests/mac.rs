@@ -222,6 +222,23 @@ fn a_bot_cant_read_your_cargo_logins() {
 
 #[test]
 #[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_read_the_logins_of_your_git_hosts() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    for folder in [
+        ".config/gh",
+        ".config/glab-cli",
+        "Library/Application Support/glab-cli",
+    ] {
+        let login = mac.home(folder).join("config.yml");
+        fs::create_dir_all(login.parent().unwrap()).unwrap();
+        fs::write(&login, CANARY).unwrap();
+        assert!(!can_read(&policy, &login), "{folder}");
+    }
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
 fn a_bot_cant_start_or_control_other_apps() {
     let mac = FakeMac::new();
     let policy = mac.bot_policy();

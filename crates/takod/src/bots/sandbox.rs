@@ -224,6 +224,8 @@ pub mod tests {
                 folder("/Users/example/.ssh"),
                 folder("/Users/example/.aws"),
                 folder("/Users/example/.config/gh"),
+                folder("/Users/example/.config/glab-cli"),
+                folder("/Users/example/Library/Application Support/glab-cli"),
                 folder("/Users/example/.gnupg"),
                 PathRule::File(PathBuf::from("/Users/example/.cargo/credentials.toml")),
                 PathRule::File(PathBuf::from("/Users/example/.cargo/credentials")),

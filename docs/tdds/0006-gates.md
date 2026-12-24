@@ -603,16 +603,16 @@ pub enum PathRule {
 
 **The policy for a bot:**
 
-| Field             | Holds                                                                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writes`          | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                  |
-| `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config) |
-| `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                           |
-| `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.tako`, Cargo's logins (`~/.cargo/credentials.toml`), and your other terminals (`/dev/ttys*`)                                            |
-| `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                      |
-| `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                             |
-| `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                  |
-| `env`             | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                              |
+| Field             | Holds                                                                                                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writes`          | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                                       |
+| `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config)                      |
+| `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                                                |
+| `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/glab-cli`, `~/Library/Application Support/glab-cli`, `~/.gnupg`, `~/.tako`, Cargo's logins (`~/.cargo/credentials.toml`), and your other terminals (`/dev/ttys*`) |
+| `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                                           |
+| `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                                                  |
+| `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                                       |
+| `env`             | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                                                   |
 
 Every path is a real path: `/private/var/…`, not `/var/…` ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)). The backend finds the real path of `blocked_sockets` itself, so a linked `TAKO_HOME` can't open the socket. If it can't find the folder, the bot doesn't start.
 

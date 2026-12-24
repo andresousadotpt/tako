@@ -1,4 +1,4 @@
-pub const SHIPPED_DENY: [&str; 8] = [
+pub const SHIPPED_DENY: [&str; 9] = [
     "run(git push *)",
     "run(gh *)",
     "run(glab *)",
@@ -7,4 +7,5 @@ pub const SHIPPED_DENY: [&str; 8] = [
     "read(~/.aws/**)",
     "read(~/.config/gh/**)",
     "read(~/.config/glab-cli/**)",
+    "read(~/Library/Application Support/glab-cli/**)",
 ];

@@ -79,6 +79,7 @@ permissions:
         - read(~/.aws/**)
         - read(~/.config/gh/**)
         - read(~/.config/glab-cli/**)
+        - read(~/Library/Application Support/glab-cli/**)
 ```
 
 ### Untrusted text
@@ -105,14 +106,14 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 
 **2. tako's sandbox (bots only).** tako starts each bot's agent with `/usr/bin/sandbox-exec`, which comes with macOS. It covers the agent process, its MCP servers, and every tool.
 
-| What     | Rule                                                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Writes   | The bot's worktree, its memory folder, and temp                                                                                                                                |
-| No reads | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, Cargo's logins (`~/.cargo/credentials.toml`), the rest of `~/.tako`, except the bot's pinned adapter, and your other terminals |
-| Network  | All hosts. Seatbelt can't block one host, so a bot's `fetch()` deny rules hold only for the agent's web tool, not its shell commands. tako warns                               |
-| Apps     | No start of another app, with `open` or in another way, and no Apple Events                                                                                                    |
-| Sockets  | No connection to `takod`'s socket. Every other local socket works                                                                                                              |
-| Linux    | bubblewrap, later                                                                                                                                                              |
+| What     | Rule                                                                                                                                                                                                                                           |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writes   | The bot's worktree, its memory folder, and temp                                                                                                                                                                                                |
+| No reads | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/glab-cli`, `~/Library/Application Support/glab-cli`, `~/.gnupg`, Cargo's logins (`~/.cargo/credentials.toml`), the rest of `~/.tako`, except the bot's pinned adapter, and your other terminals |
+| Network  | All hosts. Seatbelt can't block one host, so a bot's `fetch()` deny rules hold only for the agent's web tool, not its shell commands. tako warns                                                                                               |
+| Apps     | No start of another app, with `open` or in another way, and no Apple Events                                                                                                                                                                    |
+| Sockets  | No connection to `takod`'s socket. Every other local socket works                                                                                                                                                                              |
+| Linux    | bubblewrap, later                                                                                                                                                                                                                              |
 
 - **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off with the profile's `sandbox.off` field, and tako's profile plus your 0013 rules hold instead.
 - **Fallback.** If `sandbox-exec` is missing or fails to start the agent, the bot runs with the agent's own sandbox (layer 1) and your rules. Like in a session, your agent settings decide whether a command in that sandbox asks. The bot shows "Agent sandbox only". An agent with no sandbox of its own, like OpenCode, has no layer 1, so its bot doesn't start ([TDD 0006](../tdds/0006-gates.md#fallback)).
@@ -170,6 +171,8 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
     (subpath (string-append (param "HOME") "/.ssh"))
     (subpath (string-append (param "HOME") "/.aws"))
     (subpath (string-append (param "HOME") "/.config/gh"))
+    (subpath (string-append (param "HOME") "/.config/glab-cli"))
+    (subpath (string-append (param "HOME") "/Library/Application Support/glab-cli"))
     (subpath (string-append (param "HOME") "/.gnupg"))
     (literal (string-append (param "HOME") "/.cargo/credentials.toml"))
     (literal (string-append (param "HOME") "/.cargo/credentials"))
@@ -339,6 +342,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-23:** @andresousadotpt decided that repo trust also covers where a link out of the repo leads: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
 - **2026-12-23:** @andresousadotpt decided that an arm you open in its own CLI doesn't get the git setting that makes a push fail. You type there, and tako's rules don't apply either. See [Only `takod` pushes](#only-takod-pushes).
 - **2026-12-24:** @andresousadotpt decided to hide Cargo's logins from bots and language servers.
+- **2026-12-24:** @andresousadotpt decided to hide the login of GitLab's CLI, `glab`, too. On macOS, it can be in two folders.
 - **2026-12-24:** A program in tako's sandbox can't start or control other apps. The profile has a rule for each.
 - **2026-12-24:** @andresousadotpt decided that both language servers always run in tako's sandbox. Rust's server gets a Cargo folder of its own per repo, in `~/.tako`, and may write the repo's `Cargo.lock`. See [Language servers](#language-servers) and [the test](#language-servers-in-the-sandbox).
 - **2026-12-24:** @andresousadotpt decided that `takod` fetches Rust libraries outside the sandbox, so private ones load too. The server can only read its Cargo folder.
@@ -375,6 +379,7 @@ Read on 2026-12-18.
 Read or run on 2026-12-19, for the [spike](#spike-results):
 
 - Claude Code `CLAUDE_CODE_TMPDIR` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`: https://code.claude.com/docs/en/env-vars
+- `glab` configuration, where its login is on each system: https://docs.gitlab.com/cli/configuration/
 - Apple forum, Node 22.23.4 under a `(deny default)` profile, the `dyld` crash: https://developer.apple.com/forums/thread/854443
 - `sandbox-exec` on macOS 26.5.1: the "host must be \* or localhost" error, and `sandbox_apply: Operation not permitted` when nested. Run
 - Node 22.24.0, official darwin-arm64 build: https://nodejs.org/dist/latest-v22.x/
