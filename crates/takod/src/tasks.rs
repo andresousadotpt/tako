@@ -261,7 +261,7 @@ fn waits_for(task: &Task) -> Option<WaitsFor> {
     let plan_waits = task
         .plan
         .as_ref()
-        .is_some_and(|plan| plan.state == PlanState::Waiting);
+        .is_some_and(|plan| matches!(plan.state, PlanState::Waiting | PlanState::Stopped));
     if plan_waits {
         Some(WaitsFor::Plan)
     } else if task.compares.iter().any(needs_reading) {
@@ -461,6 +461,11 @@ mod tests {
         let plan = changed.task.plan.unwrap();
         assert_eq!(plan.state, PlanState::Stopped);
         assert_eq!(plan.steps, sample_plan().steps);
+        let state: SessionStateChanged = fixture.next_as(method::SESSION_STATE);
+        assert_eq!(
+            (state.state, state.waits_for),
+            (SessionState::NeedsYou, Some(WaitsFor::Plan))
+        );
         fixture.forget_notifications();
         arm_ended(&fixture.daemon, &splitter());
         assert_eq!(fixture.next(), None);

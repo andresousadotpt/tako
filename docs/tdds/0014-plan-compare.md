@@ -253,7 +253,7 @@ Changes to what exists:
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `session.get` and `session.changed`           | `task`: the session's newest task, or `null`                                                                                                        |
 | `session.list` and `session.state`            | `waits_for`: `permission`, `plan`, `compare`, or `null`, so the sidebar can say why a session needs you. With several, the first in this order wins |
-| [Session state](0005-agents.md#session-state) | A plan that waits, or an open compare, makes a session `needs_you`. A compare where you guessed right doesn't                                       |
+| [Session state](0005-agents.md#session-state) | A plan that waits or stopped, or an open compare, makes a session `needs_you`. A compare where you guessed right doesn't                            |
 
 New messages:
 
@@ -308,7 +308,7 @@ The runner takes the next `waiting` step from the store each time. So a step you
 
 #### A stopped plan
 
-A plan is `stopped` when the arm in `by` ended before the plan was done. `takod` sets it when that arm stops, fails, or restarts. It also does when it loads a plan that was `writing`, because nothing writes it after a restart. The plan keeps the steps it has, and its `revision` goes up.
+A plan is `stopped` when the arm in `by` ended before the plan was done. `takod` sets it when that arm stops, fails, or restarts. It also does when it loads a plan that was `writing`, because nothing writes it after a restart. The plan keeps the steps it has, and its `revision` goes up. The session moves to Needs you, as "Plan waiting for you".
 
 There are three ways out:
 
@@ -583,6 +583,10 @@ What @andresousadotpt decided on 2026-12-21:
 - **An open compare puts the session under Needs you,** until **Got it** or the session's next task. A compare where you guessed right doesn't: it needs no reading. A compare never sends a notification, as [Settings](../product/settings.md) says for guesses.
 - **The green dot on step 3 in screen 2** means done, with an open compare. **Got it** turns it into a ✓.
 - **Space folds and opens the compare card.** A right guess starts folded, like [screen 59](../../design/previews/ship-a-feature/59-compare-folded.png).
+
+What @andresousadotpt decided on 2026-12-24:
+
+- **A [stopped plan](#a-stopped-plan) puts the session under Needs you.** It waits for you like any other plan.
 
 What @andresousadotpt decided on 2026-12-23:
 

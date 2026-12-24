@@ -208,12 +208,10 @@ fn a_plan_nobody_writes_anymore_waits_once_you_use_its_steps() {
     ));
     let stopped = loaded.plan();
     assert_eq!(stopped.state, PlanState::Stopped);
-    assert_eq!(loaded.listed(), (SessionState::Done, None));
+    let waits_for_you = (SessionState::NeedsYou, Some(WaitsFor::Plan));
+    assert_eq!(loaded.listed(), waits_for_you);
     loaded.change(PlanChange::UseSteps);
-    assert_eq!(
-        loaded.next_state(),
-        (SessionState::NeedsYou, Some(WaitsFor::Plan))
-    );
+    assert_eq!(loaded.listed(), waits_for_you);
     assert_eq!(loaded.plan().state, PlanState::Waiting);
     assert_eq!(loaded.plan().steps, stopped.steps);
 }
