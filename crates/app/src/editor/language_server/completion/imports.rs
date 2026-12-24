@@ -7,6 +7,7 @@ use tako_protocol::language_server::{CompletionRowDocs, SpanEdit};
 use super::rows::{Import, RowName, Taken};
 use crate::editor::edit_sets::OneEdit;
 use crate::editor::keep_place::Moved;
+use crate::editor::language_server::edits::put_in_one_step;
 use crate::editor::language_server::places::offset_of;
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
@@ -53,7 +54,9 @@ impl EditorView {
             offset,
             line: |line| edit.moved_line(line, before, &after),
         };
-        self.put_in_one_step(edit, &moved, window, cx);
+        if let Some(file) = self.shown_file() {
+            put_in_one_step(&file.text, edit, &moved, window, cx);
+        }
     }
 
     pub(super) fn wait_for_its_import(

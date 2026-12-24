@@ -1,3 +1,6 @@
+pub mod changes;
+pub mod disk_steps;
+
 use std::ops::Range;
 use std::path::Path;
 
@@ -115,6 +118,24 @@ impl OneEdit {
         new.offset_to_point(start).row
     }
 
+    pub fn back(self, before: &Rope, after: &Rope) -> OneEdit {
+        let end = self.replaced.start + self.text.len();
+        let turned = self.moves.into_iter().map(|edit| Move {
+            old: edit.new,
+            new: edit.old,
+        });
+        let back = OneEdit {
+            replaced: self.replaced.start..end,
+            text: before.slice(self.replaced).to_string(),
+            moves: turned.collect(),
+        };
+        back.that_never_looks_typed(after)
+    }
+
+    pub fn moves(&self) -> impl Iterator<Item = (&Range<usize>, &Range<usize>)> {
+        self.moves.iter().map(|edit| (&edit.old, &edit.new))
+    }
+
     pub fn apply(&self, text: &Rope) -> Rope {
         let mut after = text.clone();
         after.replace(self.replaced.clone(), &self.text);
@@ -201,6 +222,10 @@ mod tests {
             let changed = OneEdit::of(&edits, &text).unwrap();
             let changed = changed.map_or(text.clone(), |one| one.apply(&text));
             assert_eq!(changed.to_string(), expected, "{round}: {edits:?}");
+            if let Some(one) = OneEdit::of(&edits, &text).unwrap() {
+                let back = one.back(&text, &changed);
+                assert_eq!(back.apply(&changed), text, "{round}: {edits:?}");
+            }
         }
     }
 

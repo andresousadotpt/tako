@@ -1,9 +1,8 @@
 use gpui::{App, AppContext, AsyncWindowContext, Context, Task, WeakEntity, Window};
-use tako_protocol::language_server::{EditAction, Language, ServerState};
+use tako_protocol::language_server::{EditAction, Language};
 
 use super::{NotMade, labels};
 use crate::editor::formatter::Formatter;
-use crate::editor::language_server::labels::why_no_answer;
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
@@ -103,9 +102,10 @@ impl EditorView {
         }));
     }
 
-    fn file_to_change(&self) -> Option<FileKey> {
+    pub(super) fn file_to_change(&self) -> Option<FileKey> {
         let file = self.shown_file().filter(|file| !file.is_read_only())?;
-        (!self.compares_the_shown_file()).then(|| file.key.clone())
+        let is_covered = self.compares_the_shown_file() || self.shown_preview().is_some();
+        (!is_covered).then(|| file.key.clone())
     }
 
     fn can_ask_in(&self, file: &FileKey, cx: &App) -> bool {
@@ -151,16 +151,11 @@ impl EditorView {
                 return self.say_for_a_moment(file, says, cx);
             }
             Err(NotMade::Refused(Some(why))) => why,
-            Err(NotMade::NoAnswer) => match self.server_of(&file.path, cx) {
-                Some(server) if server.state == ServerState::Running => {
-                    why_no_answer(server.language, false)
-                }
-                Some(server) if server.state == ServerState::Stopped => {
-                    why_no_answer(server.language, true)
-                }
-                _ => return,
+            Err(NotMade::NoAnswer) => match self.why_no_answer_about(&file.path, cx) {
+                Some(why) => why,
+                None => return,
             },
-            Err(NotMade::Refused(None) | NotMade::TheTextChanged) => {
+            Err(NotMade::Refused(None) | NotMade::TheTextChanged | NotMade::HasUnsavedText(_)) => {
                 labels::THE_FILE_CHANGED.to_string()
             }
         };

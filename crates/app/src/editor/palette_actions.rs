@@ -3,8 +3,8 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::{
     FindUses, Fold, Format, GoToDeclaration, GoToDefinition, GoToImplementations,
-    GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, ShowCompletion,
-    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, Unfold,
+    GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, Rename, ShowCompletion,
+    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
@@ -98,6 +98,20 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         action: || Box::new(ShowQuickFixes),
     },
     PaletteAction {
+        name: labels::RENAME,
+        keywords: &["refactor"],
+        icon: IconName::TextCursorInput,
+        when: When::OnCode,
+        action: || Box::new(Rename),
+    },
+    PaletteAction {
+        name: labels::UNDO_RENAME,
+        keywords: &["refactor", "take back"],
+        icon: IconName::ArrowLeft,
+        when: When::AfterARename,
+        action: || Box::new(UndoRename),
+    },
+    PaletteAction {
         name: labels::FORMAT,
         keywords: &["rustfmt"],
         icon: IconName::ArrowRight,
@@ -134,7 +148,9 @@ pub fn is_for_the_editor(action: &dyn Action) -> bool {
 
 impl EditorView {
     pub fn open_code(&self, cx: &App) -> Option<OpenCode> {
-        self.shown_file().map(|file| OpenCode {
+        let file = self.shown_file();
+        let file = file.filter(|_| self.shown_preview().is_none());
+        file.map(|file| OpenCode {
             is_rust: file.language.is_rust(),
             a_server_answers: self.a_server_answers(cx),
             has_symbols: file.has_symbols(),
@@ -143,6 +159,7 @@ impl EditorView {
             lists_problems: self.lists_problems(cx),
             completion_is_off: self.completion_is_off(cx),
             another_formatter: file.another_formatter,
+            can_undo_a_rename: self.can_undo_a_rename(),
         })
     }
 
@@ -169,6 +186,10 @@ impl EditorView {
             self.show_signature(cx);
         } else if action.partial_eq(&ShowQuickFixes) {
             self.show_fixes(cx);
+        } else if action.partial_eq(&Rename) {
+            self.rename(window, cx);
+        } else if action.partial_eq(&UndoRename) {
+            self.undo_the_rename(window, cx);
         } else if action.partial_eq(&Format) {
             self.format_the_file(window, cx);
         } else if action.partial_eq(&OrganizeImports) {

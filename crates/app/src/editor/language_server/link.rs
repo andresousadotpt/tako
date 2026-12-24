@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
+use futures::future::join_all;
 use gpui::{App, AppContext, Context, Entity, EntityId, SharedString, Subscription, Task};
 use gpui_component::Rope;
 use gpui_component::highlighter::{Diagnostic, DiagnosticSeverity};
@@ -232,6 +233,7 @@ impl EditorView {
         for waiting in self.language.wait_for_takod.drain(..) {
             let _ = waiting.send(());
         }
+        self.show_what_the_arm_does(cx);
         let shown = Shown {
             is_connected,
             server: self.shown_server(cx).cloned(),
@@ -389,6 +391,19 @@ impl EditorView {
     pub(super) fn sent_version_of(&self, file: &Path) -> Option<i32> {
         let link = self.language.links.get(file)?;
         link.has_an_owner().then(|| link.sync.sent_version())?
+    }
+
+    pub(super) fn version_in_takod(&self, file: &OpenFile) -> Option<i32> {
+        let link = self.language.links.get(&file.key.path)?;
+        link.is_of(file).then(|| link.sync.sent_version())?
+    }
+
+    pub(super) fn when_every_text_is_sent(&mut self) -> impl Future<Output = ()> + use<> {
+        let links = self.language.links.values_mut();
+        let sending: Vec<_> = links.map(Link::when_sent).collect();
+        async move {
+            join_all(sending).await;
+        }
     }
 
     pub(super) fn underline(

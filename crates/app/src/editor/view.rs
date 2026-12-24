@@ -9,7 +9,9 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
-use gpui_component::input::{Editor, Enter, Escape, GutterStyle, IndentInline, MoveDown, MoveUp};
+use gpui_component::input::{
+    Editor, Enter, Escape, GutterStyle, IndentInline, MoveDown, MoveUp, Redo, Undo,
+};
 use gpui_component::{Rope, Theme};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -18,8 +20,8 @@ use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
 use crate::actions::{
-    Fold, Format, GoBackAFile, NextProblem, OrganizeImports, PreviousProblem, SaveFile,
-    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, Unfold,
+    Fold, Format, GoBackAFile, NextProblem, OrganizeImports, PreviousProblem, Rename, SaveFile,
+    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
 };
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
@@ -209,7 +211,11 @@ impl EditorView {
     }
 
     pub fn is_expanded(&self) -> bool {
-        self.is_expanded
+        self.is_expanded || self.shown_preview().is_some()
+    }
+
+    pub(super) fn has_the_whole_area(&self) -> bool {
+        self.has_the_whole_area
     }
 
     pub fn is_behind_the_thread(&self) -> bool {
@@ -247,6 +253,10 @@ impl EditorView {
 
     pub fn shows(&self, file: &FileKey) -> bool {
         matches!(self.shown_now(), Some(Shown::File(shown)) if shown == file)
+    }
+
+    pub(super) fn is_shown_in_its_session(&self, file: &FileKey) -> bool {
+        self.shown.get(&file.session) == Some(&Shown::File(file.clone()))
     }
 
     pub(super) fn shown_file_mut(&mut self) -> Option<&mut OpenFile> {
@@ -293,6 +303,13 @@ impl EditorView {
     #[cfg(test)]
     pub fn kept_files(&self) -> Vec<PathBuf> {
         self.files.paths()
+    }
+
+    #[cfg(test)]
+    pub fn kept_texts(&self, session: &SessionId, cx: &App) -> Vec<(PathBuf, String)> {
+        let files = self.files.of_session(session);
+        let texts = files.map(|file| (file.key.path.clone(), file.now(cx).to_string()));
+        texts.collect()
     }
 
     pub fn open(&mut self, file: OpenInEditor, window: &Window, cx: &mut Context<EditorView>) {
@@ -461,6 +478,14 @@ impl EditorView {
     pub(super) fn show_instead(&mut self, key: &FileKey, shown: Shown) {
         if self.shown.get(&key.session) == Some(&Shown::File(key.clone())) {
             self.shown.insert(key.session.clone(), shown);
+        }
+    }
+
+    pub(super) fn follow_the_moved_file(&mut self, old: &FileKey, new: &FileKey) {
+        self.show_instead(old, Shown::File(new.clone()));
+        let before = self.before.get_mut(&old.session).into_iter().flatten();
+        for path in before.filter(|path| **path == old.path) {
+            path.clone_from(&new.path);
         }
     }
 
@@ -633,6 +658,9 @@ impl EditorView {
     }
 
     pub(super) fn focus_the_text(&self, window: &mut Window, cx: &mut Context<EditorView>) {
+        if self.focus_the_preview(window, cx) {
+            return;
+        }
         if let Some(file) = self.shown_file() {
             file.text
                 .clone()
@@ -894,6 +922,9 @@ impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
         self.refresh_the_problems(cx);
         self.close_what_needs_your_caret(window, cx);
+        if let Some(preview) = self.render_the_preview(cx) {
+            return preview;
+        }
         let content = match self.shown_now() {
             Some(Shown::File(key)) => self.files.get(key).map(|file| self.render_file(file, cx)),
             Some(Shown::CantOpen(file)) => Some(self.render_cant_open(file, cx)),
@@ -931,6 +962,16 @@ impl Render for EditorView {
             .on_action(cx.listener(|view, _: &ShowCompletion, _, cx| view.show_completion(cx)))
             .on_action(cx.listener(|view, _: &ShowSignature, _, cx| view.show_signature(cx)))
             .on_action(cx.listener(|view, _: &ShowQuickFixes, _, cx| view.show_fixes(cx)))
+            .on_action(cx.listener(|view, _: &Rename, window, cx| view.rename(window, cx)))
+            .on_action(cx.listener(|view, _: &UndoRename, window, cx| {
+                view.undo_the_rename(window, cx);
+            }))
+            .capture_action(cx.listener(|view, _: &Undo, window, cx| {
+                view.undo_takes_back_the_whole_set(window, cx);
+            }))
+            .capture_action(cx.listener(|view, _: &Redo, window, cx| {
+                view.redo_brings_back_no_half_set(window, cx);
+            }))
             .on_action(cx.listener(|view, _: &Format, window, cx| view.format_the_file(window, cx)))
             .on_action(cx.listener(|view, _: &OrganizeImports, window, cx| {
                 view.organize_the_imports(window, cx);
@@ -941,10 +982,12 @@ impl Render for EditorView {
             .capture_action(cx.listener(|view, enter: &Enter, window, cx| {
                 view.enter_takes_a_name(enter, window, cx);
                 view.enter_takes_a_fix(enter, window, cx);
+                view.enter_renames(enter, window, cx);
             }))
-            .capture_action(cx.listener(|view, _: &Escape, _, cx| {
+            .capture_action(cx.listener(|view, _: &Escape, window, cx| {
                 view.escape_closes_the_names(cx);
                 view.escape_closes_the_fixes(cx);
+                view.escape_closes_the_field(window, cx);
             }))
             .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
                 view.move_in_the_names(-1, cx);
@@ -969,5 +1012,6 @@ impl Render for EditorView {
             .child(self.render_cards_at_the_line(cx))
             .children(self.render_card(cx))
             .children(self.render_menu(cx))
+            .into_any_element()
     }
 }

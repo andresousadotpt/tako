@@ -4,15 +4,16 @@ use std::path::PathBuf;
 use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::language_server::{
-    EditSet, Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
-    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
-    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams,
+    EditSet, Language, LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams,
+    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams,
 };
 use tako_protocol::types::Empty;
 
@@ -236,6 +237,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerFixes, CallError>> {
         self.call(cx, move |takod| takod.find_fixes(&params))
+    }
+
+    pub fn can_rename(
+        &self,
+        params: LanguageServerCanRenameParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerCanRename, CallError>> {
+        self.call(cx, move |takod| takod.can_rename(&params))
     }
 
     pub fn make_edits(

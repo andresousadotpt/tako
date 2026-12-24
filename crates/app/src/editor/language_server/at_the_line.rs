@@ -66,6 +66,7 @@ impl EditorView {
                         view.render_names(window, cx),
                         view.render_reason(window, cx),
                         view.render_fixes(window, cx),
+                        view.render_the_rename_field(window, cx),
                     ]
                 });
                 let mut cards: Vec<AnyElement> = cards.into_iter().flatten().collect();

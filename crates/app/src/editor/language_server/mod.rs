@@ -4,7 +4,7 @@ mod change;
 mod choice;
 mod choice_card;
 pub mod completion;
-mod edits;
+pub mod edits;
 mod failed_save;
 pub mod go_to;
 mod hover;

@@ -20,6 +20,7 @@ mod completion;
 mod edits;
 mod language_server;
 mod problems;
+mod renames;
 mod signature;
 mod symbols;
 
@@ -125,27 +126,31 @@ impl Files {
 
     fn takod(&self) -> Arc<FakeTakod> {
         let takod = sample_takod();
+        takod.set_reply(method::SESSION_GET, self.session(true));
+        takod
+    }
+
+    fn session(&self, writer_is_in_turn: bool) -> Value {
         let arm = |arm: &str, repo: &str, in_turn: bool| {
             let mut sample = sample_arm(arm, "claude-code", in_turn);
             sample["repo"] = json!(format!("github.com/acme/{repo}"));
             sample["worktree"] = json!(self.root.join(repo));
             sample
         };
-        takod.set_reply(
-            method::SESSION_GET,
-            json!({
-                "session": SAMPLE_SESSION,
-                "folders": [sample_folder("sync-service"), sample_folder("web")],
-                "repos": [
-                    {"repo": "github.com/acme/sync-service", "folder": sample_folder("sync-service")},
-                    {"repo": "github.com/acme/web", "folder": sample_folder("web")},
-                ],
-                "mode": "ask",
-                "model": null,
-                "arms": [arm("writer", "sync-service", true), arm("tester", "web", false)],
-            }),
-        );
-        takod
+        json!({
+            "session": SAMPLE_SESSION,
+            "folders": [sample_folder("sync-service"), sample_folder("web")],
+            "repos": [
+                {"repo": "github.com/acme/sync-service", "folder": sample_folder("sync-service")},
+                {"repo": "github.com/acme/web", "folder": sample_folder("web")},
+            ],
+            "mode": "ask",
+            "model": null,
+            "arms": [
+                arm("writer", "sync-service", writer_is_in_turn),
+                arm("tester", "web", false),
+            ],
+        })
     }
 }
 

@@ -20,6 +20,7 @@ mod list;
 mod menu;
 mod palette;
 mod problems;
+mod renames;
 mod repo_symbols;
 mod same_symbol;
 mod signature;

@@ -8,6 +8,7 @@ pub mod http;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;
+mod sample_edits;
 mod sample_pull_requests;
 mod sample_task;
 
@@ -19,6 +20,7 @@ use tempfile::TempDir;
 pub use fake_takod::{FAKE_PID, FakeTakod};
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
+pub use sample_edits::{places_of, rename_in};
 pub use sample_pull_requests::{
     SAMPLE_SUMMARY, sample_failed_step, sample_opened, sample_pull_requests, sample_secret,
 };

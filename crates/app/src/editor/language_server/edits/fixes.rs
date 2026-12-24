@@ -1,11 +1,12 @@
 use std::time::Duration;
 
-use gpui::{Context, ScrollHandle, Task, Window};
+use gpui::{App, Context, ScrollHandle, Task, Window};
 use gpui_component::input::Enter;
-use tako_protocol::language_server::{EditAction, Fix, LanguageServerFixesParams, TextSpan};
+use tako_protocol::language_server::{Fix, FixKind, Language, LanguageServerFixesParams};
 
-use super::{Made, NotMade, labels};
-use crate::editor::language_server::places::place_at;
+use super::asking::{Asked, Wanted};
+use super::fixes_view::place_in_the_menu;
+use super::{NotMade, labels};
 use crate::editor::language_server::reason::{AskedFor, Reason, WhyNot};
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
@@ -35,11 +36,9 @@ impl EditorView {
         let Some(file) = self.shown_file() else {
             return;
         };
-        let (key, text, state) = (file.key.clone(), file.now(cx), file.text.read(cx));
-        let (caret, selected) = (state.cursor(), state.selected_range());
-        let span = TextSpan {
-            start: place_at(&text, selected.start),
-            end: place_at(&text, selected.end),
+        let (key, caret) = (file.key.clone(), file.text.read(cx).cursor());
+        let Some(span) = self.selected_span(cx) else {
+            return;
         };
         self.close_hover_card(cx);
         self.close_the_names(cx);
@@ -102,10 +101,14 @@ impl EditorView {
         };
         let caret = menu.caret;
         match fixes {
-            Some(fixes) if !fixes.is_empty() => menu.shows = Shows::Fixes { fixes, picked: 0 },
+            Some(mut fixes) if !fixes.is_empty() => {
+                fixes.sort_by_key(|fix| fix.kind == FixKind::Refactoring);
+                menu.shows = Shows::Fixes { fixes, picked: 0 };
+            }
             Some(_) => {
                 self.language.edits.menu = None;
-                let none = Reason::new(labels::NO_FIXES_HERE, AskedFor::Fixes);
+                let none = Reason::new(labels::NO_FIXES_HERE, AskedFor::Fixes)
+                    .because(self.why_no_refactorings(cx));
                 self.show_the_reason(none, caret, cx);
             }
             None => {
@@ -116,6 +119,13 @@ impl EditorView {
         cx.notify();
     }
 
+    fn why_no_refactorings(&self, cx: &App) -> Option<String> {
+        let file = self.shown_file()?;
+        let is_typescript = Language::of(&file.key.path) == Some(Language::Typescript);
+        let has_selection = !file.text.read(cx).selected_range().is_empty();
+        (is_typescript && has_selection).then(|| labels::TYPESCRIPT_HAS_NO_REFACTORINGS.to_string())
+    }
+
     pub(in crate::editor) fn move_in_the_fixes(&mut self, by: isize, cx: &mut Context<EditorView>) {
         let Some(menu) = &mut self.language.edits.menu else {
             return;
@@ -124,7 +134,8 @@ impl EditorView {
             return;
         };
         *picked = (*picked as isize + by).rem_euclid(fixes.len() as isize) as usize;
-        menu.scroll.scroll_to_item(*picked);
+        menu.scroll
+            .scroll_to_item(place_in_the_menu(fixes, *picked));
         cx.stop_propagation();
         cx.notify();
     }
@@ -174,49 +185,32 @@ impl EditorView {
         let Shows::Fixes { fixes, .. } = &menu.shows else {
             return;
         };
-        let Some(id) = fixes.get(index).map(|fix| fix.id) else {
+        let Some(fix) = fixes.get(index).cloned() else {
             return;
         };
-        let file = menu.file;
-        let Some(making) = self.make_edits(&file.path, EditAction::Fix { id }, cx) else {
-            return;
+        let asked = Asked {
+            file: menu.file,
+            wanted: Wanted::Fix(fix),
         };
-        self.language.edits.making = Some(cx.spawn_in(window, async move |view, cx| {
-            let made = making.await;
-            view.update_in(cx, |view, window, cx| {
-                view.apply_the_fix(&file, made, window, cx);
-            })
-            .ok();
-        }));
+        self.make_and_show_a_set(asked, window, cx);
     }
 
-    fn apply_the_fix(
+    pub(super) fn say_why_the_fix_didnt_apply(
         &mut self,
-        file: &FileKey,
-        made: Result<Option<Made>, NotMade>,
-        window: &mut Window,
+        why: NotMade,
         cx: &mut Context<EditorView>,
     ) {
-        if !self.shows(file) {
-            return;
-        }
-        let applied = made.and_then(|made| match made {
-            Some(made) => self.apply(file, &made, window, cx),
-            None => Ok(()),
-        });
         let caret = self
             .shown_file()
             .map(|file| file.text.read(cx).cursor())
             .unwrap_or_default();
-        let detail = match applied {
-            Ok(()) => return,
-            Err(NotMade::NoAnswer) => {
+        let detail = match why {
+            NotMade::NoAnswer => {
                 return self.say_why_not(WhyNot::NoAnswer, AskedFor::Fixes, caret, cx);
             }
-            Err(NotMade::TheTextChanged) => {
-                Some(labels::CHANGED_WHILE_THE_FIX_WAS_MADE.to_string())
-            }
-            Err(NotMade::Refused(why)) => why,
+            NotMade::TheTextChanged => Some(labels::CHANGED_WHILE_THE_FIX_WAS_MADE.to_string()),
+            NotMade::HasUnsavedText(path) => Some(labels::save_it_first(&path)),
+            NotMade::Refused(why) => why,
         };
         let reason = Reason::new(labels::DIDNT_APPLY_THE_FIX, AskedFor::Fixes).because(detail);
         self.show_the_reason(reason, caret, cx);

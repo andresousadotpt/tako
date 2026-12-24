@@ -26,7 +26,7 @@ use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
-use crate::parts::fix_menu::{fix_menu, fix_row};
+use crate::parts::fix_menu::{FixGroup, fix_menu, fix_row};
 use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::hover_card;
 use crate::parts::key_cap::key_cap;
@@ -811,16 +811,30 @@ fn completion_lists(cx: &App) -> Div {
 }
 
 fn menus_of_fixes(cx: &App) -> Div {
-    let titles = [
+    let quick_fixes = [
         "Change spelling to 'tries'",
         "Add import from './time'",
         "Add 'retries' to type 'QueueOptions' with an optional value",
     ];
-    let rows = titles.into_iter().enumerate();
-    let rows = rows.map(|(index, title)| fix_row(index, title.into(), index == 0, cx));
+    let refactorings = ["Extract into variable", "Extract into function"];
+    let titles = quick_fixes.into_iter().chain(refactorings).enumerate();
+    let rows = titles
+        .map(|(index, title)| fix_row(index, title.into(), index == 0, cx).into_any_element());
+    let mut quick_fixes_first: Vec<_> = rows.collect();
+    let refactorings = quick_fixes_first.split_off(quick_fixes.len());
+    let groups = vec![
+        FixGroup {
+            heading: "Quick fixes",
+            rows: quick_fixes_first,
+        },
+        FixGroup {
+            heading: "Refactorings",
+            rows: refactorings,
+        },
+    ];
     section(
-        "Menu of quick fixes",
-        row().child(fix_menu(rows, &ScrollHandle::new(), px(400.), cx)),
+        "Menu of quick fixes and refactorings",
+        row().child(fix_menu(groups, &ScrollHandle::new(), px(400.), cx)),
         cx,
     )
 }

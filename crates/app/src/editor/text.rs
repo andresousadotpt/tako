@@ -72,6 +72,11 @@ impl LineEnds {
 }
 
 impl Format {
+    pub const OF_A_NEW_FILE: Format = Format {
+        line_ends: LineEnds::Unix,
+        has_byte_order_mark: false,
+    };
+
     pub fn bytes_of(self, text: &str) -> Vec<u8> {
         let mark = if self.has_byte_order_mark {
             BYTE_ORDER_MARK

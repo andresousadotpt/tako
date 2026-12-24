@@ -191,6 +191,10 @@ impl OpenFile {
         self.text.read(cx).text().clone()
     }
 
+    pub fn saved(&self) -> &Rope {
+        &self.saved
+    }
+
     pub fn compare_with_saved(&mut self, now: &Rope) {
         self.has_your_text = *now != self.saved;
     }

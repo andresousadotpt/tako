@@ -88,7 +88,7 @@ pub fn file_row(repo: &str, path: SharedString, note: Option<FileNote>, cx: &App
         .children(note.map(|note| file_note(note, cx)))
 }
 
-fn header(repo: &str, cx: &App) -> Div {
+pub fn header(repo: &str, cx: &App) -> Div {
     div()
         .flex()
         .items_center()

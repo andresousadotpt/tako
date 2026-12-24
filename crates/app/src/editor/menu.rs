@@ -9,8 +9,8 @@ use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
     FindUses, Format, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, OrganizeImports, PreviousProblem, SearchSymbols, SearchText, ShowCompletion,
-    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols,
+    NextProblem, OrganizeImports, PreviousProblem, Rename, SearchSymbols, SearchText,
+    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
@@ -39,6 +39,7 @@ pub struct OpenMenu {
     has_symbols: bool,
     lists_problems: bool,
     completion_is_off: bool,
+    can_undo_a_rename: bool,
     new_terminal: Option<NewTerminalHere>,
 }
 
@@ -251,7 +252,18 @@ impl OpenMenu {
                 || Box::new(OrganizeImports),
             )
         });
-        format.into_iter().chain(organize).collect()
+        let rename = row("editor-rename", labels::RENAME, "F2", || Box::new(Rename));
+        let undo_rename = Row {
+            shown: MenuRow {
+                id: "editor-undo-rename",
+                label: labels::UNDO_RENAME,
+                keys: "",
+                is_on: self.can_undo_a_rename,
+            },
+            action: || Box::new(UndoRename),
+        };
+        let renames = [rename, undo_rename].into_iter();
+        renames.chain(format).chain(organize).collect()
     }
 
     fn render(&self, has_another_formatter: bool, cx: &Context<EditorView>) -> AnyElement {
@@ -343,6 +355,7 @@ impl EditorView {
             has_symbols,
             lists_problems: self.lists_problems(cx),
             completion_is_off: self.completion_is_off(cx),
+            can_undo_a_rename: self.can_undo_a_rename(),
             new_terminal,
         });
         cx.notify();

@@ -28,6 +28,7 @@ pub enum When {
     WhereNamesComplete,
     WhereFormatFits,
     InATypescriptFile,
+    AfterARename,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,7 @@ pub struct OpenCode {
     pub lists_problems: bool,
     pub completion_is_off: bool,
     pub another_formatter: Option<Formatter>,
+    pub can_undo_a_rename: bool,
 }
 
 pub struct PaletteAction {
@@ -103,6 +105,7 @@ impl OpenCode {
             When::WhereFormatFits if let Some(another) = self.another_formatter => {
                 (false, another.this_repo_uses_it())
             }
+            When::AfterARename => (self.can_undo_a_rename, labels::NO_RENAME_TO_UNDO),
             When::OnRustCode if !self.is_rust => (false, labels::ONLY_IN_A_RUST_FILE),
             _ => (self.a_server_answers, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
         };
@@ -143,7 +146,8 @@ impl When {
             | When::WhereProblemsShow
             | When::WhereNamesComplete
             | When::WhereFormatFits
-            | When::InATypescriptFile => match now.open_code {
+            | When::InATypescriptFile
+            | When::AfterARename => match now.open_code {
                 Some(code) => code.blocked(self).map(str::to_string),
                 None => Some(labels::OPEN_A_FILE_FIRST.to_string()),
             },
@@ -160,7 +164,9 @@ mod tests {
 
     use super::*;
 
-    const LEFT_OUT: [&str; 6] = [
+    const LEFT_OUT: [&str; 8] = [
+        "tako::ApplyTheEdits",
+        "tako::CancelTheEdits",
         "tako::ClearTerminal",
         "tako::CopyFromTerminal",
         "tako::GoBackAFile",
@@ -189,7 +195,7 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 14] = [
+    const NEEDS_A_SESSION: [When; 15] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
@@ -204,6 +210,7 @@ mod tests {
         When::WhereNamesComplete,
         When::WhereFormatFits,
         When::InATypescriptFile,
+        When::AfterARename,
     ];
 
     const RUST_CODE: OpenCode = OpenCode {
@@ -215,6 +222,7 @@ mod tests {
         lists_problems: true,
         completion_is_off: false,
         another_formatter: None,
+        can_undo_a_rename: true,
     };
 
     fn in_a_session() -> Now {
@@ -353,6 +361,7 @@ mod tests {
             lists_problems: false,
             completion_is_off: true,
             another_formatter: None,
+            can_undo_a_rename: false,
         };
         let shown = |when, open_code| {
             let now = Now {

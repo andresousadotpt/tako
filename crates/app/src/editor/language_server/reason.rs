@@ -20,6 +20,7 @@ pub enum AskedFor {
     Completion,
     Signature,
     Fixes,
+    Rename,
 }
 
 impl AskedFor {
@@ -28,13 +29,14 @@ impl AskedFor {
             AskedFor::Completion => labels::COMPLETION_KEYS,
             AskedFor::Signature => labels::SIGNATURE_KEYS,
             AskedFor::Fixes => labels::QUICK_FIXES_KEYS,
+            AskedFor::Rename => labels::RENAME_KEYS,
         }
     }
 
     fn side(self) -> Side {
         match self {
             AskedFor::Completion | AskedFor::Fixes => Side::Below,
-            AskedFor::Signature => Side::Above,
+            AskedFor::Signature | AskedFor::Rename => Side::Above,
         }
     }
 }

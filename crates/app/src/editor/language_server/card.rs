@@ -191,6 +191,7 @@ impl EditorView {
             Act::Copy(command) => cx.write_to_clipboard(ClipboardItem::new_string(command)),
             Act::TryAgain => self.start_the_shown_server(cx),
             Act::OpenATerminal => self.open_a_terminal_here(cx),
+            Act::UndoRename => self.undo_the_rename(window, cx),
         }
     }
 

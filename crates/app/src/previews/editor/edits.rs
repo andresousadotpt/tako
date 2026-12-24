@@ -38,7 +38,12 @@ fn remove_the_first_letter(line: u32) -> SpanEdit {
 }
 
 impl Preview {
-    fn open_at(&mut self, (file, text): (&str, &str), (line, column): (u32, u32), shown: &Shown) {
+    pub(super) fn open_at(
+        &mut self,
+        (file, text): (&str, &str),
+        (line, column): (u32, u32),
+        shown: &Shown,
+    ) {
         self.files.write("sync-service", file, text.as_bytes());
         if file == QUEUE {
             self.takod.set_symbols(queue_symbols());

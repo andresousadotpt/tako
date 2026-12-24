@@ -30,6 +30,8 @@ actions!(
         ShowCompletion,
         ShowSignature,
         ShowQuickFixes,
+        Rename,
+        UndoRename,
         Format,
         OrganizeImports,
         Fold,
@@ -87,6 +89,7 @@ pub fn register(cx: &mut App) {
             Some(editor::view::KEY_CONTEXT),
         ),
         KeyBinding::new("cmd-.", ShowQuickFixes, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("f2", Rename, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("shift-alt-f", Format, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("alt-cmd-[", Fold, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("alt-cmd-]", Unfold, Some(editor::view::KEY_CONTEXT)),
@@ -102,6 +105,7 @@ pub fn register(cx: &mut App) {
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
     editor::symbols::bind_keys(cx);
+    editor::language_server::edits::preview::bind_keys(cx);
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);

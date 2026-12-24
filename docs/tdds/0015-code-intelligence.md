@@ -415,8 +415,8 @@ The blank and its rule ship with the learning loop.
 
 - **Quick fixes and refactorings** share one menu at your caret, under two headings.
 - **Rename** opens a field over the name. If the name can't change, the reason shows under it.
-- **Extract into variable** opens the same field on the new name.
-- **The status line** says what an action did, like "Formatted 4 lines · ⌘Z undoes it".
+- **Extract into variable** opens the same field on the new name. ↵ renames it, and Esc keeps it.
+- **The status line** says what an action did, like "Formatted 4 lines · ⌘Z undoes it" or "Renamed in 5 places · ⌘Z undoes it". After a rename in many files, it says "Renamed in 3 files", with **Undo rename**.
 
 Rename, quick fixes, refactorings, organize imports, and format all work the same way. The server sends edits, `takod` turns them into an **edit set**, and the app checks and applies it.
 
@@ -426,7 +426,7 @@ An **edit set** is one change that can touch many files. It holds, per file, the
 
 1. It asks the server about the open text, and notes its version.
 2. It refuses the whole set if a path is outside this worktree, if the set changes another file, or if two edits overlap.
-3. If the text changed since point 1, it answers `changed`. For **Format**, the app asks again, once.
+3. If the text changed since point 1, it answers `changed`. For **Format** and **Rename**, the app asks again, once.
 
 **How it's made for many files,** in `takod`:
 
@@ -460,7 +460,9 @@ A set can also create or rename a file, like when you rename a Rust module. tako
 | Only the file you're in | It applies at once. One undo step. Your caret stays on its word                                                                                                                                                         |
 | Any other file          | You see the [edit preview](../../design/previews/code-intelligence/153-edit-preview.png) first, with **Apply** (⌘↵) and **Cancel**. It takes the editor's place. No part can be left out: half a rename breaks the code |
 
-**Apply** checks every file again before it writes any. If one changed, nothing is written, and tako makes a new set and a new preview.
+**The edit preview** belongs to the file you asked from. It stays when you go to another session and come back. It closes when you open another file there. While tako makes a set again, it says "Making the preview…".
+
+**Apply** checks every file again before it writes any, and checks each one once more right before its own write. If one changed, tako makes a new set and a new preview. The preview then says "net.ts changed. Look again."
 
 | The file                | What happens to it                                                                                                               |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -470,13 +472,15 @@ A set can also create or rename a file, like when you rename a Rust module. tako
 
 A server only knows the unsaved text of files in its own language. If a set touches another file with unsaved text, like `Cargo.toml`, tako asks you to save that file first.
 
-If a write fails in the middle, tako puts the written files back and says which one failed.
+If a write fails in the middle, tako puts the written files back and says which one failed. That file then shows first in the preview, with **Try again** and **Ask an agent**.
 
 **Files an arm is writing.** While an arm is in a turn in this worktree, a set that touches more than the file you're in can't be applied. The preview says "Writer is working here", with **Show it when it's done** and **Cancel**. When the turn ends, tako makes the set again, since the code changed, and shows you the new preview. An arm in another worktree doesn't matter: its files are its own.
 
 **Undo.** ⌘Z right after, or **Undo rename** in the editor's menu, takes back the whole set in every file. It works only while every file still has the text the set left. If one changed, tako undoes nothing and names that file. The old texts stay in memory until you quit. In one file, ⌘Z works like any other undo.
 
-**Quick fixes** (⌘.) asks for the fixes at your caret, or in what you selected. tako shows at most 50. With none, a small card says "No quick fixes here". When a fix can't apply, a card says "tako didn't apply this fix" and why.
+⌘Z takes back the whole set only when your text is the one the set left. If you typed since, ⌘Z first takes back what you typed. After the whole set is back, ⌘Z and ⇧⌘Z step over it: they never leave you with half a rename. So ⇧⌘Z can't bring a rename back. Press F2 again.
+
+**Quick fixes** (⌘.) asks for the fixes at your caret, or in what you selected. tako shows at most 50. With none, a small card says "No quick fixes here". If you selected code in a TypeScript file, it adds "TypeScript has no refactorings. An arm can do them." When a fix can't apply, a card says "tako didn't apply this fix" and why.
 
 **Organize imports** is only for TypeScript: rust-analyzer can't do it. A Rust file has no such row. With nothing to change, the status line says "Already organized" for 3 seconds. When it can't, it says "tako can't organize the imports" and why.
 
@@ -489,24 +493,25 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File                                                                   | Job                                                                                                            |
-| -------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer                                      |
-| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                                                      |
-| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn                                         |
-| Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter           |
-| Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                                 |
-| Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                               |
-| Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                    |
-| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                                |
-| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                               |
-| Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                           |
-| Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                                |
-| Edits          | `language_server/edits/`                                               | Ask for an edit set and apply it: the menu of fixes, format, organize imports, and the note in the status line |
-| Edit sets      | `edit_sets.rs`                                                         | Turn the edits of one file into one change, and say where your caret goes. Pure. Step 10 adds other files      |
-| Keep the place | `keep_place.rs`                                                        | Change the text, and keep your caret and your scroll                                                           |
-| Formatter      | `formatter.rs`                                                         | Find a Prettier or Biome config in the repo                                                                    |
-| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                                       |
+| Part           | File                                                                   | Job                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer                                                                      |
+| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                                                                                      |
+| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn                                                                         |
+| Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter                                           |
+| Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                                                                 |
+| Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                                                               |
+| Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                                                    |
+| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                                                                |
+| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                                                               |
+| Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                                                           |
+| Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                                                                |
+| Edits          | `language_server/edits/`                                               | Ask for an edit set and apply it: the field for a new name, the menu of fixes, format, organize imports, undo, and the note in the status line |
+| Edit sets      | `edit_sets.rs`, `edit_sets/`                                           | Turn the edits of one file into one change, and say where your caret goes. Read each file of a set, write them all, or put them back           |
+| Whole files    | `file_store/whole_files.rs`                                            | Check a file on disk, and make, move, or remove one                                                                                            |
+| Keep the place | `keep_place.rs`                                                        | Change the text, and keep your caret and your scroll                                                                                           |
+| Formatter      | `formatter.rs`                                                         | Find a Prettier or Biome config in the repo                                                                                                    |
+| Edit preview   | `language_server/edits/preview/`                                       | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                                                                       |
 
 In `crates/app/src/palette/`, for the two groups that have their own key:
 
@@ -603,32 +608,35 @@ An edit set is `files` and `new_name`:
 
 ### Errors
 
-| What fails                                         | What you see                                                                                                                                                                                        |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu                                                                                                                       |
-| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done                                                                                                                        |
-| No uses, or no symbols                             | "No uses found", in the same place as the list                                                                                                                                                      |
-| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                                                                                                                                        |
-| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                                                                                                                         |
-| No quick fixes                                     | "No quick fixes here", in a small card at your caret                                                                                                                                                |
-| A fix can't apply                                  | "tako didn't apply this fix" and why, in a small card at your caret                                                                                                                                 |
-| Format fails                                       | "tako can't format retry.rs: " and why, in red in the status line, until you type or move your caret                                                                                                |
-| The name can't be renamed                          | The server's reason, next to the field                                                                                                                                                              |
-| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that."                                                                                                                       |
-| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                                                                                                                                                  |
-| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                                                                                                                                       |
-| No server runs, with ⌘T                            | "No language server runs in this session", and when one starts                                                                                                                                      |
-| A server is still reading its repo, with ⌘T        | "rust-analyzer is reading api…" under the symbols of the others                                                                                                                                     |
-| A server stopped to save memory, with ⌘T           | "rust-analyzer stopped to save memory, so no symbols from api show." in gray, with **Start it again** ([screen 201](../../design/previews/code-intelligence/201-server-stopped-to-save-memory.png)) |
-| A server failed, with ⌘T                           | "rust-analyzer stopped, so no symbols from api show.", with **Try again**, which starts it                                                                                                          |
-| A server doesn't answer in 10 seconds, with ⌘T     | "rust-analyzer didn't answer, so no symbols from api show.", with **Try again**                                                                                                                     |
-| No symbol matches                                  | "No symbol matches “retyr”". "⇧⌘F looks for it in the text of every file."                                                                                                                          |
-| The search for symbols fails                       | "tako can't find symbols: " and the error, with **Try again**                                                                                                                                       |
-| ⌘T has no link to `takod`                          | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
-| A search pattern is wrong                          | What's wrong and where, under the search field                                                                                                                                                      |
-| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**                                                                                                                                 |
-| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                                                                                                                                        |
-| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
+| What fails                                            | What you see                                                                                                                                                                                        |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No server runs here                                   | The same line as in TDD 0012. The features that need one are gray in the menu                                                                                                                       |
+| The server is still reading the repo                  | "rust-analyzer is reading the repo…" in the list, which fills when it's done                                                                                                                        |
+| No uses, or no symbols                                | "No uses found", in the same place as the list                                                                                                                                                      |
+| No type definition, implementation, or declaration    | "No implementations found" in the status line, for 3 seconds                                                                                                                                        |
+| The server stops, or doesn't answer in 10 seconds     | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                                                                                                                         |
+| No quick fixes                                        | "No quick fixes here", in a small card at your caret                                                                                                                                                |
+| A fix can't apply                                     | "tako didn't apply this fix" and why, in a small card at your caret                                                                                                                                 |
+| Format fails                                          | "tako can't format retry.rs: " and why, in red in the status line, until you type or move your caret                                                                                                |
+| The name can't be renamed                             | "You can't rename this" and why, in a small card over the line. If only the new name is wrong, the reason shows in the field                                                                        |
+| A rename would change a file outside                  | "This rename also changes 2 files outside this worktree. tako can't do that."                                                                                                                       |
+| Another file has unsaved text the server doesn't know | "Cargo.toml changes too, and has unsaved text. Save it first, then rename." in the field                                                                                                            |
+| A file changed before you picked **Apply**            | "api.ts changed. Look again." with the new preview                                                                                                                                                  |
+| A write fails                                         | "tako can't save api.ts: permission denied. Nothing changed." with **Ask an agent** and **Try again**                                                                                               |
+| tako can't put a file back                            | "tako can't put these files back: api.ts." under the reason                                                                                                                                         |
+| A file changed since a rename                         | "tako can't undo the rename: lib/api.ts changed since. Nothing changed." in red in the status line                                                                                                  |
+| No server runs, with ⌘T                               | "No language server runs in this session", and when one starts                                                                                                                                      |
+| A server is still reading its repo, with ⌘T           | "rust-analyzer is reading api…" under the symbols of the others                                                                                                                                     |
+| A server stopped to save memory, with ⌘T              | "rust-analyzer stopped to save memory, so no symbols from api show." in gray, with **Start it again** ([screen 201](../../design/previews/code-intelligence/201-server-stopped-to-save-memory.png)) |
+| A server failed, with ⌘T                              | "rust-analyzer stopped, so no symbols from api show.", with **Try again**, which starts it                                                                                                          |
+| A server doesn't answer in 10 seconds, with ⌘T        | "rust-analyzer didn't answer, so no symbols from api show.", with **Try again**                                                                                                                     |
+| No symbol matches                                     | "No symbol matches “retyr”". "⇧⌘F looks for it in the text of every file."                                                                                                                          |
+| The search for symbols fails                          | "tako can't find symbols: " and the error, with **Try again**                                                                                                                                       |
+| ⌘T has no link to `takod`                             | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
+| A search pattern is wrong                             | What's wrong and where, under the search field                                                                                                                                                      |
+| Text search can't read a folder                       | "tako can't read ~/code/api: permission denied", with **Try again**                                                                                                                                 |
+| Text search fails                                     | "tako can't search text: " and the error, with **Try again**                                                                                                                                        |
+| Text search has no link to `takod`                    | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
 
 ## Options
 
