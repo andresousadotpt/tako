@@ -281,6 +281,12 @@ fn hidden_characters_in_pull_requests_screens() {
             review,
         ),
         shot(
+            "188-hidden-characters",
+            "188-push-changes",
+            hidden_characters_in_a_commit_message,
+            review,
+        ),
+        shot(
             "166-hidden-characters",
             "166-push-stopped",
             commit_fails_on_hidden_characters,

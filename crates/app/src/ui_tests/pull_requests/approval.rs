@@ -67,6 +67,24 @@ fn a_title_you_just_typed_goes_out_with_the_push(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_title_with_hidden_characters_says_so_and_goes_out_as_it_is(cx: &mut TestAppContext) {
+    let harness = review(sample(), cx);
+    let (note, other_note) = (
+        "pr-title-web-hidden-characters",
+        "pr-title-api-hidden-characters",
+    );
+    assert!(!harness.is_on_screen(note, cx));
+    harness.click("pr-title-web", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-a");
+    type_text(&harness, "Say\u{200b} when", cx);
+    assert!(harness.is_on_screen(note, cx));
+    assert!(!harness.is_on_screen(other_note, cx));
+    harness.click("push-and-open", cx);
+    assert_eq!(edits(&harness)[0]["title"], "Say\u{200b} when");
+}
+
+#[gpui::test]
 fn a_change_you_didnt_see_isnt_pushed(cx: &mut TestAppContext) {
     let harness = review(sample(), cx);
     let mut changed = newer_changes();

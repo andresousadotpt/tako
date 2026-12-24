@@ -18,6 +18,7 @@ use tako_protocol::types::SessionId;
 use crate::connection::Connection;
 use crate::labels::{self, push};
 use crate::parts::check_box::{CheckBoxState, check_box};
+use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
 use crate::pull_requests::card::{
     Act, Card, Facts, PushState, Review, ReviewLine, ReviewRow, RowHead, Told, ToldTone,
@@ -429,7 +430,7 @@ impl ReviewCard {
         draw::why_it_cant_be_in(why, link, cx).into_any_element()
     }
 
-    fn field(&self, row: &ReviewRow, name: &str, edits: Edits, cx: &App) -> Option<Stateful<Div>> {
+    fn field(&self, row: &ReviewRow, name: &str, edits: Edits, cx: &App) -> Option<Div> {
         let palette = cx.palette();
         let field = self.fields.get(&row.worktree)?;
         let text = match (edits == Edits::Off, row.included) {
@@ -442,30 +443,38 @@ impl ReviewCard {
         } else {
             palette.background
         };
-        let selector = match field.holds {
-            RowHead::CommitMessage => format!("commit-message-{name}"),
-            _ => format!("pr-title-{name}"),
+        let (selector, name_of_the_text) = match field.holds {
+            RowHead::CommitMessage => (format!("commit-message-{name}"), push::COMMIT_MESSAGE),
+            _ => (format!("pr-title-{name}"), push::TITLE),
         };
+        let note = hidden_characters_note(
+            format!("{selector}-hidden-characters"),
+            labels::hidden_characters_in(name_of_the_text, &field.input.read(cx).value()),
+            cx,
+        );
+        let text_box = div()
+            .id(id_of("pr-title", &row.worktree))
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .h(px(26.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(fill))
+            .child(
+                Input::new(&field.input)
+                    .appearance(false)
+                    .readonly(edits != Edits::On)
+                    .p_0()
+                    .text_role(TextRole::Body, cx)
+                    .text_color(hsla(text)),
+            );
         Some(
             div()
-                .id(id_of("pr-title", &row.worktree))
-                .debug_selector(move || selector)
-                .flex()
-                .items_center()
-                .h(px(26.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(hsla(palette.border))
-                .bg(hsla(fill))
-                .child(
-                    Input::new(&field.input)
-                        .appearance(false)
-                        .readonly(edits != Edits::On)
-                        .p_0()
-                        .text_role(TextRole::Body, cx)
-                        .text_color(hsla(text)),
-                ),
+                .child(text_box)
+                .children(note.map(|note| note.pt(px(4.)).pl(px(9.)))),
         )
     }
 }

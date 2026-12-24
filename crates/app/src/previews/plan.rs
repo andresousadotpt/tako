@@ -519,6 +519,31 @@ fn hidden_characters_in_a_plan_screens() {
     );
 }
 
+fn hidden_characters_in_the_loop() -> Task {
+    let mut task = repos_change_two_arms();
+    let plan = task.plan.as_mut().expect("the sample has a plan");
+    plan.loop_choice.runs = "fea\u{200b}ture".to_string();
+    for level in &mut plan.loop_choice.levels {
+        level.name = level.name.take().map(|name| format!("{name}\u{3164}"));
+    }
+    plan.found.area = Some("src/\u{200b}sync/".to_string());
+    plan.arms[0].name = "Rea\u{200b}der".to_string();
+    plan.arms[4].swaps[0].name = "api\u{3164}-reviewer".to_string();
+    task
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn hidden_characters_in_the_loop_screens() {
+    let scene = || Scene::of(hidden_characters_in_the_loop());
+    preview_scene("10-hidden-characters-loop", "10-plan", scene());
+    preview_scene(
+        "186-hidden-characters",
+        "186-loop-tab",
+        scene().with_terminals_and(Tab::Loop),
+    );
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn unfinished_plan_screens() {

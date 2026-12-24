@@ -5,6 +5,8 @@ use tako_terminal::visible;
 use super::listed;
 
 pub const SUMMARY: &str = "summary";
+pub const TITLE: &str = "title";
+pub const COMMIT_MESSAGE: &str = "commit message";
 pub const WRITE_IT_YOURSELF: &str = "Write the PR summary yourself";
 pub const SAY_WHAT_CHANGED: &str = "Say what changed and why, in your words.";
 pub const NEEDS_PROTECTION: &str = "You can write it when System Integrity Protection is on.";

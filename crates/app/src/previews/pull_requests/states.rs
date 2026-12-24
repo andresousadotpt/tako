@@ -355,6 +355,14 @@ pub fn with_hidden_characters() -> PullRequests {
     let sync = &mut state.draft.repos[SYNC_SERVICE];
     sync.branch = "tako/re\u{200b}try".to_string();
     sync.files_to_commit[0] = "src/sync/cli\u{3164}ent.ts".to_string();
+    sync.title = "Try uploads\u{200b} again".to_string();
+    state
+}
+
+pub fn hidden_characters_in_a_commit_message() -> PullRequests {
+    let mut state = changes_to_push();
+    let message = "Return 409 when\u{3164} the key was used before";
+    state.draft.repos[API].commit_message = message.to_string();
     state
 }
 

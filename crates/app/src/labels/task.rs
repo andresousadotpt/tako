@@ -193,7 +193,7 @@ pub fn new_step(repo: Option<&str>) -> String {
 }
 
 pub fn loop_name(name: &str) -> String {
-    format!("{} loop", capitalized(name))
+    format!("{} loop", capitalized(&visible(name)))
 }
 
 pub fn why_this_loop(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
@@ -239,7 +239,7 @@ pub fn level_value(level: &LoopLevel, choice: &LoopChoice, name_of: NameOfRepo<'
         (LoopSource::Repo, None) => "set in the repo's settings".to_string(),
         (LoopSource::You, _) => "your settings".to_string(),
     };
-    format!("{} · {how}", capitalized(name))
+    format!("{} · {how}", capitalized(&visible(name)))
 }
 
 fn not_set(level: LoopSource, choice: &LoopChoice) -> String {
@@ -252,12 +252,17 @@ fn not_set(level: LoopSource, choice: &LoopChoice) -> String {
     }
 }
 
+pub fn stage(arm: &PlanArm) -> String {
+    visible(&arm.stage)
+}
+
 pub fn arm_in_the_loop(arm: &PlanArm, name_of: NameOfRepo<'_>) -> String {
+    let name = visible(&arm.name);
     let name = match arm.repos.len() {
         repos if repos > 1 && arm.stage == WRITE_STAGE => {
-            format!("{} × {repos}, one per repo", arm.name)
+            format!("{name} × {repos}, one per repo")
         }
-        _ => arm.name.clone(),
+        _ => name,
     };
     match arm.swaps.as_slice() {
         [] => name,
@@ -272,7 +277,7 @@ pub fn swapped_in(arm: &PlanArm, name_of: NameOfRepo<'_>) -> Option<String> {
         [only] => Some(format!(
             "{} swaps in its own {}.",
             name_of(&only.repo),
-            arm.name.to_lowercase()
+            visible(&arm.name.to_lowercase())
         )),
         [first, second] => Some(format!(
             "{}, {}",
@@ -288,7 +293,7 @@ pub fn swapped_in(arm: &PlanArm, name_of: NameOfRepo<'_>) -> Option<String> {
 }
 
 fn swapped_arm(swap: &ArmSwap, name_of: NameOfRepo<'_>) -> String {
-    format!("{} in {}", swap.name, name_of(&swap.repo))
+    format!("{} in {}", visible(&swap.name), name_of(&swap.repo))
 }
 
 pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> String {
@@ -296,8 +301,8 @@ pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> St
         Some(ArmOff::Session) => "off for this session".to_string(),
         Some(ArmOff::Repo(repo)) => format!("off in {}'s settings", name_of(repo)),
         None => super::model_and_source(
-            planned_model(&arm.model, agents),
-            arm.model.effort.clone(),
+            visible(&planned_model(&arm.model, agents)),
+            arm.model.effort.as_deref().map(visible),
             arm.model_from,
         ),
     }
@@ -333,8 +338,8 @@ pub fn intent(found: &Found) -> &'static str {
     }
 }
 
-pub fn area(found: &Found) -> &str {
-    found.area.as_deref().unwrap_or("whole repo")
+pub fn area(found: &Found) -> String {
+    visible(found.area.as_deref().unwrap_or("whole repo"))
 }
 
 pub fn how_known(found: &Found) -> &'static str {
@@ -438,6 +443,50 @@ mod tests {
         ] {
             assert!(shown.contains(name), "{shown}");
         }
+    }
+
+    #[test]
+    fn hidden_characters_show_in_the_loop_line_and_the_loop_panel() {
+        let mut plan = plan("plan-waiting");
+        let hidden = |name: &str| format!("{name}\u{200b}x");
+        let shown = |name: &str| format!("{name}<U+200B>x");
+        assert_eq!(loop_name(&hidden("fast")), shown("Fast") + " loop");
+        assert_eq!(loop_name("\u{200b}fast"), "<U+200B>fast loop");
+        for mut level in plan.loop_choice.levels.clone() {
+            level.name = Some(hidden("fast"));
+            let value = level_value(&level, &plan.loop_choice, &name_of);
+            assert!(value.starts_with(&shown("Fast")), "{value}");
+        }
+        plan.found.area = Some(hidden("src/sync"));
+        assert_eq!(area(&plan.found), shown("src/sync"));
+
+        let mut arm = plan.arms.remove(0);
+        arm.name = hidden("Writer");
+        arm.stage = hidden("Write");
+        arm.off = None;
+        arm.model.agent = None;
+        arm.model.name = Some(hidden("model"));
+        arm.model.effort = Some(hidden("high"));
+        let swap = |repo_name: &str| ArmSwap {
+            repo: repo(repo_name).unwrap(),
+            name: hidden("ui"),
+        };
+        assert_eq!(stage(&arm), shown("Write"));
+        let model = format!("{} · {}", shown("model"), shown("high"));
+        assert!(arm_model(&arm, &[], &name_of).starts_with(&model));
+        arm.swaps = vec![swap("web")];
+        let expected = format!("{}  ·  {} in web", shown("Writer"), shown("ui"));
+        assert_eq!(arm_in_the_loop(&arm, &name_of), expected);
+        let note = swapped_in(&arm, &name_of).unwrap();
+        assert_eq!(note, format!("web swaps in its own {}.", shown("writer")));
+        arm.swaps.push(swap("docs"));
+        let note = swapped_in(&arm, &name_of).unwrap();
+        assert_eq!(note, format!("{0} in web, {0} in docs", shown("ui")));
+        arm.stage = WRITE_STAGE.to_string();
+        arm.swaps.clear();
+        arm.repos = vec![repo("web").unwrap(), repo("docs").unwrap()];
+        let expected = format!("{} × 2, one per repo", shown("Writer"));
+        assert_eq!(arm_in_the_loop(&arm, &name_of), expected);
     }
 
     #[test]
@@ -572,13 +621,12 @@ mod tests {
     #[test]
     fn the_found_row_names_the_area_and_if_you_know_it() {
         let mut found = plan("plan-waiting").found;
-        assert_eq!((area(&found), how_known(&found)), ("src/sync/", "new area"));
+        assert_eq!(area(&found), "src/sync/");
+        assert_eq!(how_known(&found), "new area");
         found.area = None;
         found.known = true;
-        assert_eq!(
-            (area(&found), how_known(&found)),
-            ("whole repo", "you know it")
-        );
+        assert_eq!(area(&found), "whole repo");
+        assert_eq!(how_known(&found), "you know it");
     }
 
     #[test]

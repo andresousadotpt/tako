@@ -82,6 +82,18 @@ fn a_change_needs_a_commit_message(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_message_with_hidden_characters_says_so_and_goes_out_as_it_is(cx: &mut TestAppContext) {
+    let harness = review_changes(changes_with_no_message(), cx);
+    let note = "commit-message-api-hidden-characters";
+    assert!(!harness.is_on_screen(note, cx));
+    harness.click("commit-message-api", cx);
+    type_text(&harness, "Retry\u{3164} writes", cx);
+    assert!(harness.is_on_screen(note, cx));
+    harness.click("push-and-open", cx);
+    assert_eq!(edits(&harness)[0]["text"], "Retry\u{3164} writes");
+}
+
+#[gpui::test]
 fn a_repo_you_uncheck_needs_no_message(cx: &mut TestAppContext) {
     let harness = review_changes(changes_with_no_message(), cx);
     harness.click("include-api", cx);

@@ -298,7 +298,7 @@ fn arm_row(
                 .truncate()
                 .text_role(TextRole::Section, cx)
                 .text_color(hsla(palette.muted))
-                .child(arm.stage.clone()),
+                .child(labels::task::stage(arm)),
         )
         .child(arm_name(arm, cx).children(is_tight.then(model)))
         .children((!is_tight).then(|| model().flex_none()))

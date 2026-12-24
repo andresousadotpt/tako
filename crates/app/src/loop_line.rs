@@ -79,7 +79,7 @@ fn what_tako_found(found: &Found, pick_stakes: Option<&OnPickStakes>, cx: &App) 
             div()
                 .text_role(TextRole::MonoSmall, cx)
                 .line_height(px(15.))
-                .child(labels::task::area(found).to_string()),
+                .child(labels::task::area(found)),
         )
         .child(with_chevron(labels::task::how_known(found), has_menus));
     div()
