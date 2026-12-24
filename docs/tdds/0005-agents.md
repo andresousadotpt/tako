@@ -401,6 +401,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Context text:** each arm's `context`, the text sent as tako's server instructions and the `systemPrompt`. `session/load` and `session/resume` send it again ([TDD 0007](0007-mcp.md#context-text)).
 - **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).
 - **First prompt:** `first_prompt`, the start of the first prompt you sent, redacted. The diff story shows it as the why ([TDD 0011](0011-git.md#no-story-file)).
+- **Titles:** `title`, the title you gave the session, and `error_title`, the one from **Ask an agent**. See [Session title](#session-title).
 - **Tasks:** each task has its own file in `~/.tako/sessions/<session>/`, not in the session file ([TDD 0014](0014-plan-compare.md#data)).
 - **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
 - **Agent session ID:** `agent_session` starts with a letter or digit. It holds only letters, digits, `-`, `_`, `.`, and `:`, and has 200 characters at most. `takod` checks the rule before it saves an ID, and again before it loads the agent session or [attaches](#attach) the arm. An agent that sends any other ID fails to start. An arm whose saved ID breaks the rule keeps its record, worktree, and `queue`. It gets a new agent session when it comes back, and the transcript says so.
@@ -410,6 +411,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 
 ```yaml
 session: api-2
+title: Retry sync writes
 mode: accept_edits
 folders: [~/repos/api, ~/repos/web]
 repos:
@@ -436,6 +438,24 @@ arms:
 3. If a session file or a folder of tasks with that name exists, add `-2`, then `-3`, and so on, until the name is free.
 
 The name never changes, even when you add folders. It's safe as a file name and as a part of a git branch name. You type it in `tako attach api-2`, and the usage log keeps it.
+
+### Session title
+
+A session's title tells two tasks in one folder apart. The app shows the first of these:
+
+1. **Your title,** from **Rename** ([TDD 0008](0008-session-view.md#rename-a-session)).
+2. **The title of an error.** A session that **Ask an agent** opened is called "Ask an agent: Weekly stale branches failed" ([TDD 0010](0010-ask-an-agent.md#data)).
+3. **The first line of your first prompt.** `takod` reads it from `first_prompt`, so an old session has one too.
+4. **The folder names,** until you send a prompt.
+
+- **What `takod` sends:** `title` in `session.list`, `session.get`, and `session.changed`. It holds `yours`, or `null`, and `given`, or `null`. `given` has the `text` and `from`: `prompt` or `error`. The app needs both titles, since the rename field shows what you get back when you empty it.
+- **`session.rename`** saves your title in the session file, then sends `session.changed`. An empty title clears yours. When the file can't be written, the old title stays and you get the reason.
+- **Your title is one line,** at most 200 characters. `takod` redacts it before it saves it.
+- **The session ID stays the same,** so branches, worktrees, and `tako attach` do too.
+
+What @andresousadotpt decided on 2026-12-24:
+
+- **[Screen 203](../../design/previews/ship-a-feature/203-rename-session.png) is approved.**
 
 ### Session state
 
@@ -534,8 +554,9 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | `agent.list`         | Request      | none                                                     | `agents`: each with `name`, `shown_name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                                                                       |
 | `agent.fetch`        | Request      | `agent`                                                  | `{}` at once. Progress in `agent.changed`                                                                                                                                 |
 | `agent.changed`      | Notification |                                                          | One agent, in the `agent.list` shape                                                                                                                                      |
-| `session.get`        | Request      | `session`                                                | Folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below                                               |
+| `session.get`        | Request      | `session`                                                | Title, folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below                                        |
 | `session.add_folder` | Request      | `session`, `folder`                                      | `repo`: its repo ID, or `null`                                                                                                                                            |
+| `session.rename`     | Request      | `session`, `title`: empty clears yours                   | `{}`. `session.changed` follows. See [Session title](#session-title)                                                                                                      |
 | `session.set_mode`   | Request      | `session`, `mode`                                        | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                                                                                                     |
 | `session.set_model`  | Request      | `session`, `model`: a [model setting](#models) or `null` | `{}`. Arms that start after it use it. `session.changed` follows                                                                                                          |
 | `session.stop`       | Request      | `session`                                                | `arms` stopped                                                                                                                                                            |

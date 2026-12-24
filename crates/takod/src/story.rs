@@ -17,7 +17,7 @@ use tako_protocol::story::{DiffStory, StoryEntry};
 use tako_protocol::worktree::ChangedFile;
 
 pub use self::file::StoryFile;
-pub use self::why::from_prompt;
+pub use self::why::{from_prompt, plain_text};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {

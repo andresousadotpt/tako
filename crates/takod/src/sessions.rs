@@ -1,6 +1,7 @@
 pub mod file;
 pub mod name;
 pub mod state;
+pub mod title;
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -70,9 +71,11 @@ impl Sessions {
         folders: Vec<PathBuf>,
         mode: PermissionMode,
         first_message: FirstMessage,
+        title: Option<String>,
     ) -> io::Result<Opened> {
         let mut new = SessionFile::new(self.free_id(&folders), mode, folders);
         new.first_message = Some(first_message);
+        new.error_title = title;
         self.add(new)
     }
 
@@ -135,6 +138,7 @@ impl Sessions {
                 let standing = state::of(states, &file.session);
                 SessionSummary {
                     session: file.session.clone(),
+                    title: title::of(file),
                     folders: file.folders.clone(),
                     state: standing.state,
                     waits_for: standing.waits_for,
@@ -204,6 +208,25 @@ impl Sessions {
             tracing::warn!(%error, session = %file.session, "can't write a session file");
         }
         Some(file.clone())
+    }
+
+    pub fn rename(
+        &mut self,
+        session: &SessionId,
+        title: Option<String>,
+    ) -> Option<io::Result<SessionFile>> {
+        let file = self
+            .newest_first
+            .iter_mut()
+            .find(|file| file.session == *session)?;
+        let renamed = SessionFile {
+            title,
+            ..file.clone()
+        };
+        Some(file::write(&self.folder, &renamed).map(|()| {
+            file.clone_from(&renamed);
+            renamed
+        }))
     }
 
     pub fn take_out(&mut self, session: &SessionId) -> Option<TakenOut> {
@@ -334,6 +357,21 @@ mod tests {
     }
 
     #[test]
+    fn a_title_that_cant_be_written_changes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        let api = open(&mut sessions, &["/repos/api"]).session;
+        let renamed = sessions.rename(&api, Some("Retry".to_string()));
+        assert_eq!(renamed.unwrap().unwrap().title.as_deref(), Some("Retry"));
+        fs::remove_dir_all(home.path().join(SESSIONS)).unwrap();
+        fs::write(home.path().join(SESSIONS), "").unwrap();
+        let failed = sessions.rename(&api, Some("Sync".to_string()));
+        assert!(failed.unwrap().is_err());
+        let kept = sessions.get(&api).unwrap().title.as_deref();
+        assert_eq!(kept, Some("Retry"));
+    }
+
+    #[test]
     fn names_a_session_from_its_first_folder() {
         let home = tempfile::tempdir().unwrap();
         let mut sessions = sessions(home.path());
@@ -382,7 +420,7 @@ mod tests {
             removed: 0,
         };
         let asking = sessions
-            .open_with_first_message(folders(&["/repos/api"]), DEFAULT_MODE, first_message)
+            .open_with_first_message(folders(&["/repos/api"]), DEFAULT_MODE, first_message, None)
             .unwrap();
         assert_eq!(asking.session.0, "api-2");
         assert!(asking.is_new);

@@ -12,7 +12,8 @@ use tako_app::transcript::Entry;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::types::{
-    MismatchData, RunningTerminal, SessionId, SessionState, SessionSummary, Status, TerminalId,
+    MismatchData, RunningTerminal, SessionId, SessionState, SessionSummary, SessionTitle, Status,
+    TerminalId,
 };
 use tako_protocol::{Outcome, PROTOCOL, RpcError, code, method};
 use tako_testkit::FakeTakod;
@@ -47,6 +48,7 @@ mod palette;
 mod permission_box;
 mod plan;
 mod pull_requests;
+mod rename_session;
 mod restart;
 mod shortcut;
 mod side_pane;
@@ -150,6 +152,7 @@ impl Harness {
 fn session(id: &str, folder: &str) -> SessionSummary {
     SessionSummary {
         session: SessionId(id.to_string()),
+        title: SessionTitle::default(),
         folders: vec![PathBuf::from(folder)],
         state: SessionState::Done,
         waits_for: None,

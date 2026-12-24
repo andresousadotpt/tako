@@ -70,7 +70,8 @@ use tako_protocol::rule::{
 use tako_protocol::session::{
     ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, SessionAddFolderParams,
     SessionAddFolderResult, SessionArm, SessionDeleteParams, SessionDeleteResult, SessionGetParams,
-    SessionInfo, SessionRepo, SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
+    SessionInfo, SessionRenameParams, SessionRepo, SubmoduleCommits, UncommittedChangesData,
+    UncommittedWorktree,
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
@@ -97,10 +98,11 @@ use tako_protocol::trust::{
     TrustItem, TrustPlace, TrustState,
 };
 use tako_protocol::types::{
-    ClientKind, Empty, HelloParams, HelloResult, MismatchData, RunningCli, RunningTerminal,
-    SecretCheckResult, SecretNameParams, SecretSetParams, SessionId, SessionListResult,
-    SessionOpenParams, SessionOpenResult, SessionState, SessionStateChanged, SessionSummary,
-    ShowSessionParams, Status, StopAllResult, StopReason, Stopping, TerminalId, WaitsFor,
+    ClientKind, Empty, GivenTitle, HelloParams, HelloResult, MismatchData, RunningCli,
+    RunningTerminal, SecretCheckResult, SecretNameParams, SecretSetParams, SessionId,
+    SessionListResult, SessionOpenParams, SessionOpenResult, SessionState, SessionStateChanged,
+    SessionSummary, SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
+    TerminalId, TitleFrom, WaitsFor,
 };
 use tako_protocol::worktree::{
     ChangedFile, FailedRead, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
@@ -121,6 +123,16 @@ fn value(message: impl Serialize) -> Value {
 
 fn session() -> SessionId {
     SessionId("api".to_string())
+}
+
+fn session_title() -> SessionTitle {
+    SessionTitle {
+        yours: Some("Retry sync writes".to_string()),
+        given: Some(GivenTitle {
+            text: "Add retry to sync client".to_string(),
+            from: TitleFrom::Prompt,
+        }),
+    }
 }
 
 fn folders() -> Vec<PathBuf> {
@@ -2159,6 +2171,7 @@ fn worktree() -> PathBuf {
 fn session_info() -> SessionInfo {
     SessionInfo {
         session: session(),
+        title: session_title(),
         folders: vec![
             PathBuf::from("/Users/example/repos/api"),
             PathBuf::from("/Users/example/repos/web"),
@@ -2983,12 +2996,24 @@ fn core_messages() -> Vec<(&'static str, String)> {
             result(SessionListResult {
                 sessions: vec![SessionSummary {
                     session: session(),
+                    title: session_title(),
                     folders: folders(),
                     state: SessionState::NeedsYou,
                     waits_for: Some(WaitsFor::Plan),
                 }],
             }),
         ),
+        (
+            "session-rename-request",
+            request(
+                method::SESSION_RENAME,
+                Some(value(SessionRenameParams {
+                    session: session(),
+                    title: "Retry sync writes".to_string(),
+                })),
+            ),
+        ),
+        ("session-rename-result", result(Empty {})),
         (
             "session-state",
             notification(

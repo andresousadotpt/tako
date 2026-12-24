@@ -132,11 +132,20 @@ pub const MOVE_HINT: &str = "↑↓ move";
 pub const OPEN_HINT: &str = "↵ open";
 pub const RUN_HINT: &str = "↵ run";
 pub const START_HINT: &str = "↵ start";
+pub const SAVE_HINT: &str = "↵ save";
+pub const USE_YOUR_PROMPT_HINT: &str = "↵ use your prompt";
+pub const TRY_AGAIN_HINT: &str = "↵ try again";
+pub const ESC_CANCEL_HINT: &str = "esc cancel";
+pub const RENAME: &str = "Rename";
 pub const PICK_HINT: &str = "↵ pick";
 pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
 pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
 pub const CHANGE_SHORTCUT: &str = "Change shortcut";
+
+pub fn title_not_saved(error: &CallError) -> String {
+    format!("tako couldn't save the title:\n{error}")
+}
 
 pub fn now_opens_tako(shortcut: &impl fmt::Display) -> String {
     format!("{shortcut} now opens tako.")

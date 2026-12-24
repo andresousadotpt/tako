@@ -109,9 +109,36 @@ pub struct SessionOpenResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSummary {
     pub session: SessionId,
+    pub title: SessionTitle,
     pub folders: Vec<PathBuf>,
     pub state: SessionState,
     pub waits_for: Option<WaitsFor>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTitle {
+    pub yours: Option<String>,
+    pub given: Option<GivenTitle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GivenTitle {
+    pub text: String,
+    pub from: TitleFrom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleFrom {
+    Prompt,
+    Error,
+}
+
+impl SessionTitle {
+    pub fn shown(&self) -> Option<&str> {
+        let given = self.given.as_ref().map(|given| given.text.as_str());
+        self.yours.as_deref().or(given)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,7 +6,7 @@ use tako_protocol::RpcError;
 use tako_protocol::model::SessionSetModelParams;
 use tako_protocol::session::{
     ArmState, SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionGetParams,
-    SessionInfo,
+    SessionInfo, SessionRenameParams,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::ArmConfig;
@@ -19,6 +19,7 @@ use crate::params::field;
 use crate::repo_id;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::sessions::title;
 use crate::trust_methods;
 
 pub type Identified = Vec<(PathBuf, Option<RepoId>)>;
@@ -26,6 +27,7 @@ pub type Identified = Vec<(PathBuf, Option<RepoId>)>;
 pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
     SessionInfo {
         session: file.session.clone(),
+        title: title::of(file),
         folders: file.folders.clone(),
         repos: file.repos.clone(),
         mode: file.mode,
@@ -88,6 +90,15 @@ pub fn set_model(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcEr
     };
     daemon.session_file(&params.session)?;
     daemon.change_session(&params.session, |file| file.model = params.model);
+    Ok(Empty {})
+}
+
+pub fn rename(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = SessionRenameParams {
+        session: field(params, "session")?,
+        title: field(params, "title")?,
+    };
+    daemon.rename_session(&params.session, &params.title)?;
     Ok(Empty {})
 }
 

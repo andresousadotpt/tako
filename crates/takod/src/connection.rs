@@ -459,6 +459,7 @@ impl Connection {
             method::SESSION_SET_MODEL => {
                 self.reply(id, session_methods::set_model(&self.daemon, params))
             }
+            method::SESSION_RENAME => self.reply(id, session_methods::rename(&self.daemon, params)),
             method::SESSION_STOP => self.reply_later(
                 id,
                 arm_methods::stop_session(Arc::clone(&self.daemon), params.cloned()),

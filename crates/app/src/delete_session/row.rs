@@ -62,13 +62,14 @@ pub fn state_line(summary: &SessionSummary, state: DeleteState, cx: &App) -> Div
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::types::{SessionId, SessionState};
+    use tako_protocol::types::{SessionId, SessionState, SessionTitle};
 
     use super::*;
 
     fn summary(id: &str) -> SessionSummary {
         SessionSummary {
             session: SessionId(id.to_string()),
+            title: SessionTitle::default(),
             folders: Vec::new(),
             state: SessionState::Done,
             waits_for: None,

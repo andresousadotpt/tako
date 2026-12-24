@@ -86,6 +86,7 @@ pub trait Takod: Send + Sync {
         session: &SessionId,
         model: Option<ModelSetting>,
     ) -> Result<Empty, CallError>;
+    fn rename_session(&self, session: &SessionId, title: &str) -> Result<Empty, CallError>;
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError>;
     fn change_plan(
         &self,
@@ -297,6 +298,10 @@ impl Takod for Client {
         model: Option<ModelSetting>,
     ) -> Result<Empty, CallError> {
         Client::set_session_model(self, session, model)
+    }
+
+    fn rename_session(&self, session: &SessionId, title: &str) -> Result<Empty, CallError> {
+        Client::rename_session(self, session, title)
     }
 
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {

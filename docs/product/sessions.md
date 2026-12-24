@@ -21,6 +21,8 @@ You can also start one in the app. Press ⌘N, pick a folder, type what you want
 
 You can add a folder from the UI while the session runs.
 
+A session's title is the first line of your first prompt. To change it, right-click the session in the sidebar and pick **Rename**. Empty the title to get your prompt back.
+
 When you start a session, you can pick a model for it. Arms that don't set their own use it. You can change it later: arms that start after the change use the new model, and running arms keep theirs. See [ADR 0016](../adrs/0016-model-settings.md).
 
 ## Open in a terminal

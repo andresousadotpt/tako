@@ -222,7 +222,7 @@ mod tests {
 
     use tako_protocol::arm::ArmId;
     use tako_protocol::storage::RepoId;
-    use tako_protocol::types::{SessionId, SessionState, TerminalId};
+    use tako_protocol::types::{SessionId, SessionState, SessionTitle, TerminalId};
 
     use super::*;
 
@@ -239,6 +239,7 @@ mod tests {
     fn sessions() -> Vec<SessionSummary> {
         vec![SessionSummary {
             session: SessionId("1".to_string()),
+            title: SessionTitle::default(),
             folders: vec![
                 PathBuf::from("/Users/example/repos/api"),
                 PathBuf::from("/Users/example/repos/web"),

@@ -644,6 +644,8 @@ mod tests {
     use tako_protocol::trust::ArmConfig;
     use tako_testkit::sample_task;
 
+    use tako_protocol::types::SessionTitle;
+
     use super::*;
 
     fn session_id() -> SessionId {
@@ -686,6 +688,7 @@ mod tests {
     fn session_info(arms: Vec<SessionArm>) -> SessionInfo {
         SessionInfo {
             session: session_id(),
+            title: SessionTitle::default(),
             folders: vec![PathBuf::from("/Users/example/repos/api")],
             repos: Vec::new(),
             mode: PermissionMode::Ask,

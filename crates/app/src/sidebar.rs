@@ -18,14 +18,19 @@ use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
 use crate::parts::button::shortcut_hint;
+use crate::parts::hover_text::hover_text;
 use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
+use crate::rename_session::RenameSession;
 use crate::session_status::{StatusLine, Tone};
 use crate::sessions;
+use crate::text_width::text_width;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::workspace::{Selection, Workspace};
 
 pub const WIDTH: f32 = 260.;
+const AROUND_A_TITLE: f32 = 2. * (12. + 8.) + 1.;
+const ROOM_FOR_A_TITLE: f32 = WIDTH - AROUND_A_TITLE;
 const TRAFFIC_LIGHTS_HEIGHT: f32 = 46.;
 const ICON_SIZE: f32 = 14.;
 
@@ -40,7 +45,9 @@ pub struct SidebarData<'a> {
     pub search: &'a Entity<InputState>,
     pub lines: &'a BTreeMap<SessionId, StatusLine>,
     pub deletes: &'a DeleteSession,
+    pub rename: &'a Entity<RenameSession>,
     pub arms: u32,
+    pub window: &'a Window,
 }
 
 pub fn session_element_id(summary: &SessionSummary) -> SharedString {
@@ -75,7 +82,8 @@ const GROUP_ORDER: [SessionState; 3] = [
 
 pub fn matches_search(summary: &SessionSummary, query: &str) -> bool {
     let query = query.trim().to_lowercase();
-    query.is_empty() || sessions::title(summary).to_lowercase().contains(&query)
+    let is_named = |name: &String| name.to_lowercase().contains(&query);
+    query.is_empty() || sessions::names_to_search(summary).iter().any(is_named)
 }
 
 pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
@@ -309,13 +317,9 @@ fn group(
     }
     let rows = sessions.iter().map(|summary| {
         let selector = group_row_id(summary);
-        div().debug_selector(move || selector).child(session_item(
-            summary,
-            data.selection,
-            data.lines.get(&summary.session),
-            data.deletes.state(&summary.session),
-            cx,
-        ))
+        div()
+            .debug_selector(move || selector)
+            .child(session_item(summary, data, cx))
     });
     let group_selector = format!("group-{}", group_id(state));
     Some(
@@ -332,16 +336,18 @@ fn group(
 
 fn session_item(
     summary: &SessionSummary,
-    selection: &Selection,
-    line: Option<&StatusLine>,
-    delete: Option<DeleteState>,
+    data: &SidebarData,
     cx: &Context<Workspace>,
 ) -> AnyElement {
-    let is_selected = selection == &Selection::Session(summary.session.clone());
-    match delete {
+    let is_selected = data.selection == &Selection::Session(summary.session.clone());
+    let line = data.lines.get(&summary.session);
+    match data.deletes.state(&summary.session) {
         Some(DeleteState::Deleting) => deleting_item(summary, cx),
         Some(DeleteState::Failed) if !is_selected => failed_item(summary, cx),
-        _ => usual_item(summary, is_selected, line, cx),
+        _ if data.rename.read(cx).is_renaming(&summary.session) => {
+            data.rename.clone().into_any_element()
+        }
+        _ => usual_item(summary, is_selected, line, data.window, cx),
     }
 }
 
@@ -412,6 +418,7 @@ fn usual_item(
     summary: &SessionSummary,
     selected: bool,
     line: Option<&StatusLine>,
+    window: &Window,
     cx: &Context<Workspace>,
 ) -> AnyElement {
     let session = summary.session.clone();
@@ -431,16 +438,33 @@ fn usual_item(
         .flex_col()
         .gap_1()
         .py(px(7.))
-        .child(
-            div()
-                .text_role(title_role, cx)
-                .text_color(hsla(cx.palette().text))
-                .truncate()
-                .child(sessions::title(summary)),
-        )
+        .child(session_title(summary, title_role, window, cx))
         .child(folder_chips(summary, cx))
         .children(line.map(|line| status_line(summary, line, cx)))
         .into_any_element()
+}
+
+fn session_title(
+    summary: &SessionSummary,
+    role: TextRole,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
+    let title = sessions::title(summary);
+    let is_cut = text_width(&title, role, window, cx) > ROOM_FOR_A_TITLE;
+    let selector = format!("title-of-{}", summary.session);
+    let shown = div()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .text_role(role, cx)
+        .text_color(hsla(cx.palette().text))
+        .truncate()
+        .child(title.clone());
+    if is_cut {
+        shown.tooltip(hover_text(title))
+    } else {
+        shown
+    }
 }
 
 fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl IntoElement {
@@ -465,7 +489,7 @@ fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl In
         .child(div().truncate().child(line.text.clone()))
 }
 
-fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {
+pub fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {
     div()
         .flex()
         .gap_1()
@@ -572,11 +596,12 @@ mod tests {
 
     use super::*;
 
-    use tako_protocol::types::SessionId;
+    use tako_protocol::types::{SessionId, SessionTitle};
 
     fn summary(folders: &[&str]) -> SessionSummary {
         SessionSummary {
             session: SessionId("s".to_string()),
+            title: SessionTitle::default(),
             folders: folders.iter().map(PathBuf::from).collect(),
             state: SessionState::Done,
             waits_for: None,
@@ -586,6 +611,7 @@ mod tests {
     fn in_state(id: &str, state: SessionState) -> SessionSummary {
         SessionSummary {
             session: SessionId(id.to_string()),
+            title: SessionTitle::default(),
             folders: Vec::new(),
             state,
             waits_for: None,

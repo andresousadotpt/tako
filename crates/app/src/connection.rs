@@ -597,6 +597,15 @@ impl Connection {
         })
     }
 
+    pub fn rename_session(
+        &mut self,
+        session: SessionId,
+        title: String,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.rename_session(&session, &title))
+    }
+
     pub fn delete_session(
         &mut self,
         params: SessionDeleteParams,
@@ -804,13 +813,14 @@ impl Connection {
         }
     }
 
-    fn set_session_folders(&mut self, info: &SessionInfo) {
+    fn update_summary(&mut self, info: &SessionInfo) {
         let listed = self
             .sessions
             .iter_mut()
             .find(|summary| summary.session == info.session);
         if let Some(summary) = listed {
             summary.folders.clone_from(&info.folders);
+            summary.title.clone_from(&info.title);
         }
     }
 
@@ -915,7 +925,7 @@ impl Connection {
         if !known {
             self.list_repos(cx);
         }
-        self.set_session_folders(&info);
+        self.update_summary(&info);
         self.follow_arm_trust(&info, cx);
         self.live.apply_session(info);
         self.forget_approvals_of_working_sessions();

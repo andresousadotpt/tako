@@ -115,7 +115,7 @@ impl Harness {
             .center()
     }
 
-    fn right_click(&self, selector: &'static str, cx: &mut TestAppContext) {
+    pub(super) fn right_click(&self, selector: &'static str, cx: &mut TestAppContext) {
         let position = self.middle_of(selector, cx);
         let mut window = VisualTestContext::from_window(self.window(cx).into(), cx);
         window.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
@@ -167,7 +167,7 @@ impl Harness {
         self.press_keys("cmd-k", cx);
     }
 
-    fn press_keys(&self, keys: &str, cx: &mut TestAppContext) {
+    pub(super) fn press_keys(&self, keys: &str, cx: &mut TestAppContext) {
         let window = self.window(cx);
         cx.simulate_keystrokes(window.into(), keys);
         cx.run_until_parked();

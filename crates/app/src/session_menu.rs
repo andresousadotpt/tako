@@ -1,13 +1,14 @@
 use gpui::{
-    Anchor, AnyElement, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, StatefulInteractiveElement,
-    Styled, Subscription, Window, anchored, deferred, div, px,
+    Anchor, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Point, Render, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window, anchored, deferred, div, px,
 };
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::delete_session::has_a_busy_arm;
 use crate::delete_session::question::{DELETE_SESSION, STOP_ITS_ARMS_FIRST};
+use crate::labels::RENAME;
 use crate::parts::menu::menu_box;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -19,6 +20,10 @@ const PRIORITY: usize = 200;
 pub struct DeletePicked(pub SessionId);
 
 impl EventEmitter<DeletePicked> for SessionMenu {}
+
+pub struct RenamePicked(pub SessionId);
+
+impl EventEmitter<RenamePicked> for SessionMenu {}
 
 struct Open {
     session: SessionId,
@@ -80,6 +85,12 @@ impl SessionMenu {
         Some(open.session)
     }
 
+    fn pick_rename(&mut self, window: &mut Window, cx: &mut Context<SessionMenu>) {
+        if let Some(session) = self.close(window, cx) {
+            cx.emit(RenamePicked(session));
+        }
+    }
+
     fn pick_delete(&mut self, window: &mut Window, cx: &mut Context<SessionMenu>) {
         if let Some(session) = self.close(window, cx) {
             cx.emit(DeletePicked(session));
@@ -98,6 +109,8 @@ impl SessionMenu {
             .on_mouse_down_out(cx.listener(|menu, _, window, cx| {
                 menu.close(window, cx);
             }))
+            .gap(px(2.))
+            .child(rename_row(cx))
             .child(if is_busy {
                 busy_row(cx)
             } else {
@@ -115,19 +128,30 @@ impl SessionMenu {
     }
 }
 
-fn delete_row(cx: &Context<SessionMenu>) -> AnyElement {
-    let palette = cx.palette();
-    let hover = hsla(palette.fill);
+fn row(id: &'static str, cx: &App) -> Stateful<Div> {
+    let hover = hsla(cx.palette().fill);
     div()
-        .id("delete-session")
-        .debug_selector(|| "delete-session".to_string())
+        .id(id)
+        .debug_selector(move || id.to_string())
         .px_2()
         .py(px(7.))
         .rounded(px(6.))
         .text_role(TextRole::Body, cx)
-        .text_color(hsla(palette.error))
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
+}
+
+fn rename_row(cx: &Context<SessionMenu>) -> AnyElement {
+    row("rename-session", cx)
+        .text_color(hsla(cx.palette().text))
+        .on_click(cx.listener(|menu, _, window, cx| menu.pick_rename(window, cx)))
+        .child(RENAME)
+        .into_any_element()
+}
+
+fn delete_row(cx: &Context<SessionMenu>) -> AnyElement {
+    row("delete-session", cx)
+        .text_color(hsla(cx.palette().error))
         .on_click(cx.listener(|menu, _, window, cx| menu.pick_delete(window, cx)))
         .child(DELETE_SESSION)
         .into_any_element()

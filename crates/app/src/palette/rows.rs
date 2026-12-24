@@ -315,7 +315,7 @@ fn related(words: &BTreeSet<String>, lists: &Lists) -> Group {
     let rows = by_urgency(lists)
         .into_iter()
         .filter(|summary| {
-            self::words(&sessions::title(summary))
+            self::words(&sessions::names_to_search(summary).join(" "))
                 .iter()
                 .any(|word| word.chars().count() >= SHORTEST_SHARED_WORD && words.contains(word))
         })
@@ -464,7 +464,7 @@ fn session_candidates(lists: &Lists) -> Vec<Candidate> {
     by_urgency(lists)
         .into_iter()
         .map(|summary| Candidate {
-            names: vec![sessions::title(summary)],
+            names: sessions::names_to_search(summary),
             row: session_row(summary, lists),
         })
         .collect()
@@ -672,11 +672,14 @@ mod tests {
     use tako_protocol::agent::PermissionMode;
     use tako_protocol::storage::RepoId;
 
+    use tako_protocol::types::SessionTitle;
+
     use super::*;
 
     fn session(folder: &str, state: SessionState) -> SessionSummary {
         SessionSummary {
             session: SessionId(folder.to_string()),
+            title: SessionTitle::default(),
             folders: vec![PathBuf::from(format!("/Users/example/code/{folder}"))],
             state,
             waits_for: None,

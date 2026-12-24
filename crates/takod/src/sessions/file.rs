@@ -32,6 +32,10 @@ pub struct SessionFile {
     #[serde(default)]
     pub repos: Vec<SessionRepo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_message: Option<FirstMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_prompt: Option<String>,
@@ -78,6 +82,8 @@ impl SessionFile {
             folders,
             model: None,
             repos: Vec::new(),
+            title: None,
+            error_title: None,
             first_message: None,
             first_prompt: None,
             arms: Vec::new(),

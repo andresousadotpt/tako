@@ -15,7 +15,9 @@ use std::sync::atomic::Ordering;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::permission::PermissionId;
-use tako_protocol::types::{SessionId, SessionState, SessionSummary};
+use tako_protocol::types::{
+    GivenTitle, SessionId, SessionState, SessionSummary, SessionTitle, TitleFrom,
+};
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
@@ -46,6 +48,7 @@ mod palette_stage;
 mod permission_files;
 mod plan;
 pub mod pull_requests;
+mod rename_session;
 mod repo_symbols;
 pub mod right_pane;
 mod start_again;
@@ -212,9 +215,31 @@ fn sample_folder(name: &str) -> PathBuf {
     Path::new(SAMPLE_HOME).join(name)
 }
 
+fn sample_prompt(session: &str) -> Option<&'static str> {
+    match session {
+        SAMPLE_SESSION => Some("Add retry to sync client"),
+        "flaky" => Some("Fix flaky login test"),
+        "cache" => Some("Why is the cache cold?"),
+        "users" => Some("Rename users table"),
+        "eslint" => Some("Bump eslint to v10"),
+        _ => None,
+    }
+}
+
+fn sample_title(session: &str) -> SessionTitle {
+    SessionTitle {
+        yours: None,
+        given: sample_prompt(session).map(|prompt| GivenTitle {
+            text: prompt.to_string(),
+            from: TitleFrom::Prompt,
+        }),
+    }
+}
+
 fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSummary {
     SessionSummary {
         session: SessionId(id.to_string()),
+        title: sample_title(id),
         folders: folders.iter().map(|name| sample_folder(name)).collect(),
         state,
         waits_for: None,

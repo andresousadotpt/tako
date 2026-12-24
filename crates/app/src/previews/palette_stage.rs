@@ -45,6 +45,7 @@ impl Stage {
         let folders: Vec<PathBuf> = REPOS.iter().map(|name| root.join(name)).collect();
         let session = SessionSummary {
             session: SessionId(SAMPLE_SESSION.to_string()),
+            title: SessionTitle::default(),
             folders: folders.clone(),
             state: SessionState::Running,
             waits_for: None,

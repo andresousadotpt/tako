@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"sessions":[{"folders":["/Users/example/repos/api"],"session":"api","state":"needs_you","waits_for":"plan"}]}}
+{"id":1,"jsonrpc":"2.0","result":{"sessions":[{"folders":["/Users/example/repos/api"],"session":"api","state":"needs_you","title":{"given":{"from":"prompt","text":"Add retry to sync client"},"yours":"Retry sync writes"},"waits_for":"plan"}]}}

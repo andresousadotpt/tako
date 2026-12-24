@@ -124,7 +124,7 @@ mod tests {
     use tako_protocol::session::SessionInfo;
     use tako_protocol::storage::RepoId;
     use tako_protocol::trust::ArmConfig;
-    use tako_protocol::types::SessionState;
+    use tako_protocol::types::{SessionState, SessionTitle};
     use tako_testkit::sample_task;
 
     use super::*;
@@ -162,6 +162,7 @@ mod tests {
         let mut live = LiveSessions::default();
         live.apply_session(SessionInfo {
             session: api(),
+            title: SessionTitle::default(),
             folders: Vec::new(),
             repos: Vec::new(),
             mode: PermissionMode::Ask,
@@ -181,6 +182,7 @@ mod tests {
     fn waiting_for(waits_for: WaitsFor) -> SessionSummary {
         SessionSummary {
             session: api(),
+            title: SessionTitle::default(),
             folders: Vec::new(),
             state: SessionState::NeedsYou,
             waits_for: Some(waits_for),

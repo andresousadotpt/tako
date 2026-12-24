@@ -13,8 +13,11 @@ use tako_protocol::arm::{ArmFailed, ArmId, ArmPaused, ArmStartParams, ArmStarted
 use tako_protocol::mode::ArmMode;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
+use tako_protocol::types::{
+    ClientKind, GivenTitle, SessionId, SessionSummary, SessionTitle, TitleFrom,
+};
 use tako_protocol::{code, method};
-use tako_testkit::TempHome;
+use tako_testkit::{TempHome, sample};
 use takod::Config;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -488,4 +491,90 @@ fn a_restored_arm_starts_in_the_saved_session_mode() {
     arms.app.arm_history(&arm).unwrap();
     let mode: ArmMode = arms.next_of(method::ARM_MODE, &arm);
     assert_eq!(mode.mode, Some(PermissionMode::Ask));
+}
+
+fn titles(takod: &TestTakod) -> Vec<(String, SessionTitle)> {
+    let sessions = takod.connect_as(ClientKind::Test).list_sessions().unwrap();
+    let title_of = |session: SessionSummary| (session.session.0, session.title);
+    sessions.sessions.into_iter().map(title_of).collect()
+}
+
+fn from_your_prompt(text: &str) -> SessionTitle {
+    SessionTitle {
+        yours: None,
+        given: Some(GivenTitle {
+            text: text.to_string(),
+            from: TitleFrom::Prompt,
+        }),
+    }
+}
+
+#[test]
+fn two_tasks_in_one_folder_have_their_own_titles_after_a_restart() {
+    let home = Arc::new(TempHome::new());
+    let api = repo_with_readme("# api\n");
+    let script = one_turn();
+    let arms = start(Arc::clone(&home), &[fake(&script)], &[api.path()], |_| {});
+    let first = arms.start("fake", "Add retry to sync client\nIt fails on Wi-Fi.");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &first);
+    let folders = vec![api.path().to_path_buf()];
+    let second = arms.app.open_new_session(folders, None).unwrap().session;
+    assert_ne!(second, arms.session);
+    let prompt = ArmStartParams {
+        session: second.clone(),
+        ..arms.params(None, "fake", "Rename users table")
+    };
+    let other = arms.app.start_arm(&prompt).unwrap().arm;
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &other);
+    arms.app.rename_session(&second, "Users table").unwrap();
+    let renamed = SessionTitle {
+        yours: Some("Users table".to_string()),
+        ..from_your_prompt("Rename users table")
+    };
+    let expected = [
+        (second.0.clone(), renamed),
+        (
+            arms.session.0.clone(),
+            from_your_prompt("Add retry to sync client"),
+        ),
+    ];
+    assert_eq!(titles(&arms.takod), expected);
+    drop(arms);
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    assert_eq!(titles(&takod), expected);
+}
+
+#[test]
+fn a_rename_reaches_every_app_and_an_empty_title_brings_your_prompt_back() {
+    let api = repo_with_readme("# api\n");
+    let script = one_turn();
+    let home = Arc::new(TempHome::new());
+    let arms = start(home, &[fake(&script)], &[api.path()], |_| {});
+    let arm = arms.start("fake", "Add retry");
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let token = sample::github_token();
+    arms.app
+        .rename_session(&arms.session, &format!("Use {token}"))
+        .unwrap();
+    let changed = arms.next_where(|notification| {
+        notification.method == method::SESSION_CHANGED
+            && params::<SessionInfo>(notification).title.yours.is_some()
+    });
+    let yours = params::<SessionInfo>(&changed).title.yours.unwrap();
+    assert!(!yours.contains(&token), "{yours}");
+    assert!(!session_file(&arms).contains(&token));
+    arms.app.rename_session(&arms.session, "  ").unwrap();
+    let session = arms.app.get_session(&arms.session).unwrap();
+    assert_eq!(session.title, from_your_prompt("Add retry"));
+}
+
+#[test]
+fn renaming_a_session_nobody_knows_is_not_found() {
+    let api = repo_with_readme("# api\n");
+    let script = one_turn();
+    let home = Arc::new(TempHome::new());
+    let arms = start(home, &[fake(&script)], &[api.path()], |_| {});
+    let unknown = SessionId("nope".to_string());
+    let error = rpc_error(arms.app.rename_session(&unknown, "Retry"));
+    assert_eq!(error.code, code::NOT_FOUND);
 }

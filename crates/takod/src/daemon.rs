@@ -27,6 +27,7 @@ use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::diff::cache::DiffCache;
+use crate::error::without_code;
 use crate::files::FileLists;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
@@ -37,7 +38,7 @@ use crate::repo_methods;
 use crate::secrets::cache::CachedStore;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
-use crate::sessions::{self, Opened, Sessions, TakenOut};
+use crate::sessions::{self, Opened, Sessions, TakenOut, title};
 use crate::storage::Storage;
 use crate::story;
 use crate::tasks::{Tasks, redact_task};
@@ -304,6 +305,16 @@ impl Daemon {
         Some(changed)
     }
 
+    pub fn rename_session(&self, session: &SessionId, typed: &str) -> Result<(), RpcError> {
+        let title = title::from_you(typed, &self.secret_values());
+        let renamed = self.shared().sessions.rename(session, title);
+        let file = renamed
+            .ok_or_else(|| RpcError::not_found("session", &session.0))?
+            .map_err(|error| RpcError::internal(without_code(&error)))?;
+        self.notify_session_changed(&file);
+        Ok(())
+    }
+
     pub fn take_out_session(&self, session: &SessionId) -> Option<TakenOut> {
         let taken = self.shared().sessions.take_out(session);
         self.worktrees.plan_again();
@@ -518,9 +529,10 @@ impl Daemon {
         &self,
         folder: PathBuf,
         first_message: FirstMessage,
+        title: Option<String>,
     ) -> Result<SessionId, RpcError> {
         self.open_session_file(vec![folder], |sessions, folders, mode| {
-            sessions.open_with_first_message(folders, mode, first_message)
+            sessions.open_with_first_message(folders, mode, first_message, title)
         })
     }
 

@@ -50,7 +50,7 @@ use tako_protocol::trust::{
 };
 use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, SessionState,
-    SessionSummary, Status, StopAllResult, TerminalId,
+    SessionSummary, SessionTitle, Status, StopAllResult, TerminalId,
 };
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
@@ -109,6 +109,7 @@ impl State {
         let session = SessionId(format!("opened-{}", self.sessions.len() + 1));
         let opened = SessionSummary {
             session: session.clone(),
+            title: SessionTitle::default(),
             folders: folders.to_vec(),
             state: SessionState::Done,
             waits_for: None,
@@ -555,6 +556,11 @@ impl Takod for FakeTakod {
     ) -> Result<Empty, CallError> {
         let params = json!({"session": session, "model": model});
         self.answer(method::SESSION_SET_MODEL, params, || Ok(Empty {}))
+    }
+
+    fn rename_session(&self, session: &SessionId, title: &str) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "title": title});
+        self.answer(method::SESSION_RENAME, params, || Ok(Empty {}))
     }
 
     fn stop_session(&self, session: &SessionId) -> Result<SessionStopResult, CallError> {

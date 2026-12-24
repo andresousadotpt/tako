@@ -23,6 +23,7 @@ use crate::session_header::fit::{Shape, Widths};
 use crate::session_header::folders::{BarFolder, folder_badge, more_folders};
 use crate::session_header::widths::{BarContent, widths};
 use crate::session_header::{self, StopAll};
+use crate::sessions;
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -58,7 +59,7 @@ impl SessionView {
         window: &Window,
         cx: &Context<SessionView>,
     ) -> impl IntoElement {
-        let title = session.to_string();
+        let title = sessions::title_of(session, self.connection.read(cx).sessions());
         let Some(info) = info else {
             return session_header::top_bar(session_header::title(title, None, cx), cx)
                 .debug_selector(|| "session-header".to_string())

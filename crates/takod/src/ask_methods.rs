@@ -13,7 +13,7 @@ use crate::ask::template::{self, ErrorReport};
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::session_methods;
-use crate::sessions::check_folders;
+use crate::sessions::{check_folders, title};
 
 pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ErrorAskResult, RpcError> {
     let params = ErrorAskParams {
@@ -38,9 +38,10 @@ pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ErrorAskR
         .clone()
         .ok_or_else(|| RpcError::no_folder(&params.source))?;
     let known_values = daemon.secret_values();
+    let title = title::about_an_error(&report.headline, &known_values);
     let message = first_message(report, &known_values, env::home_dir().as_deref());
     let removed = message.removed;
-    let session = daemon.open_session_to_ask(folder, message)?;
+    let session = daemon.open_session_to_ask(folder, message, title)?;
     session_methods::opened(&daemon, session.clone());
     let shown = daemon.show_in_app(session.clone()).await;
     Ok(ErrorAskResult {

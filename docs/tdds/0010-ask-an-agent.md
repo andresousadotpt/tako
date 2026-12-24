@@ -34,7 +34,7 @@ Read in the code at commit `9e1ee88`:
 
 - **`session.open` needs at least one folder,** each an absolute folder that exists ([`sessions.rs`](../../crates/takod/src/sessions.rs) `check_folders`). `takod` sends `app.show_session` and waits for the app to show the session before it replies.
 - **An arm needs a repo.** `arm.start` with no `repo` takes the first folder's repo. A session whose folders have no repo gets `-32602` on `arm.start` ([`arm_methods.rs`](../../crates/takod/src/arm_methods.rs) `chosen_repo`).
-- **Sessions have no title.** The app shows a session's folder names ([`sessions.rs`](../../crates/app/src/sessions.rs) `title`).
+- **Sessions had no title.** The app showed a session's folder names. #169 added the [session title](0005-agents.md#session-title).
 - **The composer is one `TextareaState`** for every session ([`session_view.rs`](../../crates/app/src/session_view.rs)). The view keeps each session's unsent text in memory and puts it back when you return ([TDD 0008](0008-session-view.md#the-screen)). It grows from 1 to 8 lines.
 - **`set_value` sends no event.** gpui-base 1.0.0's `InputState::set_value` turns events off while it replaces the text, and resets the selection to `0..0` for a multi-line input. Only the Enter key sends `PressEnter`, which the composer treats as send.
 - **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update`, `arm.failed`, and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
@@ -75,7 +75,6 @@ Errors that get the button later, each with the screen that shows it:
 ## Non-goals
 
 - **The debug loop.** Loops don't exist yet. The session opens with no loop. When #45 ships the debug loop, `error.ask` sets it.
-- **A session title.** The header shows the folder, not "Ask an agent: …". See [Open](#open).
 - **Edit tako's message.** The message card is read only. You add what you know in the composer under it.
 - **Keep your notes after you quit.** Like all [unsent text](0008-session-view.md#the-screen), they stay when you pick another session, but only in memory.
 - **The button on errors with no screen yet.** Each later screen adds its source.
@@ -116,19 +115,20 @@ Errors that get the button later, each with the screen that shows it:
 
 ### Data
 
-The session file gets one field. It goes away when the first arm starts.
+The session file gets two fields. `first_message` goes away when the first arm starts. `error_title` stays: it's the [session title](0005-agents.md#session-title), until you rename the session.
 
 ```yaml
 session: sync-service
 mode: accept_edits
 folders: [~/code/sync-service]
+error_title: "Ask an agent: The arm “claude-code-1” failed"
 first_message:
     text: "**The arm “claude-code-1” failed.** Please find the cause and fix it.\n\n…"
     removed: 1
 arms: []
 ```
 
-`takod` keeps the text already redacted, so the file holds no secret.
+`takod` keeps both texts already redacted, so the file holds no secret.
 
 Without `new`, `session.open` with the same folders reuses the newest session, but never one that still has a `first_message`. So `tako <folder>` doesn't open an error you haven't sent yet.
 
@@ -383,7 +383,7 @@ Each step ships on its own and leaves tako working.
 What @andresousadotpt decided on 2026-12-21:
 
 - **Call errors** don't get the button. It goes on failures of work that ran: an arm, a file, a schedule, a bot, a push, an index. A call error already says what to do.
-- **Session titles** come later, in their own issue, for every session. `error.ask` sets one then.
+- **Session titles** come in their own issue (#169), for every session. `error.ask` sets one, like "Ask an agent: Weekly stale branches failed".
 - **The message shows as a card,** as in screen 23, with your notes in the composer under it.
 - **The marker stays `[REDACTED]`.** Screen 23 shows it too.
 - **Global errors** open in `~/.tako` once an arm can run in a folder with no repo. Until then, the folder picker.
@@ -401,7 +401,7 @@ What @andresousadotpt decided on 2026-12-23:
 
 What @andresousadotpt decided on 2026-12-24:
 
-- **A session's title is the first line of your first prompt,** and you can rename it. #169 builds it, after a drawing of the rename.
+- **A session's title is the first line of your first prompt,** and you can rename it. See [Session title](0005-agents.md#session-title).
 
 ## Sources
 

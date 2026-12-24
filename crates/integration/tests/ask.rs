@@ -138,6 +138,8 @@ fn a_failed_arm_opens_a_session_with_the_error_and_no_secret() {
     let info = asking.arms.app.get_session(&asked.session).unwrap();
     assert_eq!(info.folders, [asking.repo.path()]);
     assert!(info.arms.is_empty());
+    let title = info.title.shown();
+    assert_eq!(title, Some("Ask an agent: The arm “fake-1” failed"));
     let message = info.first_message.unwrap();
     assert_eq!(message.removed, 2);
     assert_eq!(message.text.matches(REDACTED).count(), 2);

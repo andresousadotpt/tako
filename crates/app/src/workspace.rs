@@ -34,8 +34,9 @@ use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::PickedFile;
 use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
+use crate::rename_session::RenameSession;
 use crate::restart_question::RestartQuestion;
-use crate::session_menu::{DeletePicked, SessionMenu};
+use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::sidebar::{self, SidebarData};
@@ -68,6 +69,7 @@ pub struct Workspace {
     session_view: Entity<SessionView>,
     new_session_view: Entity<NewSessionView>,
     session_menu: Entity<SessionMenu>,
+    rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
     restart_question: Entity<RestartQuestion>,
     save_question: Entity<SaveQuestion>,
@@ -92,6 +94,7 @@ impl Workspace {
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
+        let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
         let save_question = cx.new(|_| SaveQuestion::default());
         let restart_question = cx
@@ -101,6 +104,16 @@ impl Workspace {
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
             cx.observe(&delete_session, |_, _, cx| cx.notify()),
+            cx.observe(&rename_session, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &session_menu,
+                window,
+                |workspace, _, picked: &RenamePicked, window, cx| {
+                    workspace
+                        .rename_session
+                        .update(cx, |rename, cx| rename.open(&picked.0, window, cx))
+                },
+            ),
             cx.subscribe_in(
                 &session_view,
                 window,
@@ -167,6 +180,7 @@ impl Workspace {
             session_view,
             new_session_view,
             session_menu,
+            rename_session,
             delete_session,
             restart_question,
             save_question,
@@ -187,6 +201,11 @@ impl Workspace {
     #[cfg(test)]
     pub fn deleting(&self) -> &Entity<DeleteSession> {
         &self.delete_session
+    }
+
+    #[cfg(test)]
+    pub fn renaming(&self) -> &Entity<RenameSession> {
+        &self.rename_session
     }
 
     #[cfg(test)]
@@ -861,7 +880,7 @@ fn ask_before_the_window_closes(window: &Window, cx: &mut Context<Workspace>) {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         let connection = self.connection.read(cx);
         let deletes = self.delete_session.read(cx);
         let sessions = deletes.with_deleting(connection.sessions().to_vec());
@@ -894,7 +913,9 @@ impl Render for Workspace {
                     search: &self.search,
                     lines: &lines,
                     deletes,
+                    rename: &self.rename_session,
                     arms,
+                    window,
                 },
                 cx,
             ))
