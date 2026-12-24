@@ -127,3 +127,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 123. [200-changes-not-shown-dark.png](200-changes-not-shown-dark.png): edge case: the same in dark
 124. [202-permission-several-files.png](202-permission-several-files.png): edge case: a permission prompt for several files, and for a long command
 125. [202-permission-several-files-dark.png](202-permission-several-files-dark.png): edge case: the same in dark
+126. [203-rename-session.png](203-rename-session.png): edge case: rename a session, and the states of its title
+127. [203-rename-session-dark.png](203-rename-session-dark.png): edge case: the same in dark
+128. [204-characters-in-a-diff.png](204-characters-in-a-diff.png): edge case: a row under a changed line shows its hidden characters
+129. [204-characters-in-a-diff-dark.png](204-characters-in-a-diff-dark.png): edge case: the same in dark
