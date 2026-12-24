@@ -5,10 +5,11 @@ use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use tako_platform::sandbox::{Command, Sandbox, SandboxPolicy, SandboxState, Seatbelt};
@@ -25,6 +26,8 @@ const CLAUDE_CODE: &str = include_str!("../../takod/agents/claude-code.yaml");
 const SHELL: &str = "/bin/sh";
 const CANARY: &str = "fake key";
 const NOT_PERMITTED: &str = "operation not permitted";
+const AN_APP_STARTS: Duration = Duration::from_secs(2);
+const APP_WITH_NO_WINDOW: &str = r#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>example</string><key>CFBundleIdentifier</key><string>com.example.sandbox-test</string><key>CFBundlePackageType</key><string>APPL</string><key>LSBackgroundOnly</key><true/></dict></plist>"#;
 const DEVICE_NAME_LIMIT: usize = 128;
 
 struct FakeMac {
@@ -65,12 +68,14 @@ impl FakeMac {
             folders.memory.clone(),
             folders.tmp(),
             folders.home.join(".ssh"),
+            folders.home.join(".cargo"),
             folders.home.join(".claude/hooks"),
             folders.home.join(".claude/projects"),
         ] {
             fs::create_dir_all(folder).unwrap();
         }
         fs::write(self.home(".ssh/id_ed25519"), CANARY).unwrap();
+        fs::write(self.home(".cargo/credentials.toml"), CANARY).unwrap();
         fs::write(self.home(".claude/statusline.sh"), "#!/bin/sh\n").unwrap();
         let settings =
             r#"{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh --short"}}"#;
@@ -203,6 +208,36 @@ fn a_bot_cant_read_your_keys() {
     assert!(!allowed(&policy, "test -r \"$1\"", &[&key]));
     let link = mac.folders.worktree.join("key");
     assert!(!allowed(&policy, "ln \"$1\" \"$2\"", &[&key, &link]));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_read_your_cargo_logins() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    assert!(!can_read(&policy, &mac.home(".cargo/credentials.toml")));
+    fs::write(mac.home(".cargo/config.toml"), "").unwrap();
+    assert!(can_read(&policy, &mac.home(".cargo/config.toml")));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_start_or_control_other_apps() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    let app = mac.folders.worktree.join("Example.app");
+    let program = app.join("Contents/MacOS/example");
+    let ran = mac.home("ran.txt");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(app.join("Contents/Info.plist"), APP_WITH_NO_WINDOW).unwrap();
+    fs::write(&program, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!allowed(&policy, "/usr/bin/open -g -j \"$1\"", &[&app]));
+    thread::sleep(AN_APP_STARTS);
+    assert!(!ran.exists());
+    let ask_finder =
+        "/usr/bin/osascript -e 'tell application id \"com.apple.finder\" to count windows'";
+    assert!(!allowed(&policy, ask_finder, &[]));
 }
 
 #[test]

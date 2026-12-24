@@ -123,18 +123,18 @@ pub mod tests {
 
     use crate::agents::profile::Protect;
 
-    const TAKO: &str = "/Users/a/.tako";
-    const WORKTREE: &str = "/Users/a/.tako/worktrees/r1/s1/bot";
+    const TAKO: &str = "/Users/example/.tako";
+    const WORKTREE: &str = "/Users/example/.tako/worktrees/r1/s1/bot";
     const TMP: &str = "/private/var/t/tako/arms/bot-1/tmp";
 
     pub fn folders() -> BotFolders {
         BotFolders {
-            home: PathBuf::from("/Users/a"),
+            home: PathBuf::from("/Users/example"),
             tako_home: PathBuf::from(TAKO),
             worktree: PathBuf::from(WORKTREE),
-            memory: PathBuf::from("/Users/a/.tako/memory/bot"),
+            memory: PathBuf::from("/Users/example/.tako/memory/bot"),
             adapter: Some(PathBuf::from(
-                "/Users/a/.tako/adapters/claude-agent-acp-0.118.1",
+                "/Users/example/.tako/adapters/claude-agent-acp-0.118.1",
             )),
             arm_temp: PathBuf::from("/private/var/t/tako/arms/bot-1"),
         }
@@ -163,12 +163,14 @@ pub mod tests {
         let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         let mut expected = vec![
             folder(WORKTREE),
-            folder("/Users/a/.tako/memory/bot"),
+            folder("/Users/example/.tako/memory/bot"),
             folder(TMP),
         ];
         expected.extend(device_writes());
-        expected.push(folder("/Users/a/.claude"));
-        expected.push(PathRule::Prefix(PathBuf::from("/Users/a/.claude.json")));
+        expected.push(folder("/Users/example/.claude"));
+        expected.push(PathRule::Prefix(PathBuf::from(
+            "/Users/example/.claude.json",
+        )));
         assert_eq!(policy.writes, expected);
     }
 
@@ -178,27 +180,27 @@ pub mod tests {
         assert_eq!(
             policy.protect,
             [
-                folder("/Users/a/.claude/hooks"),
-                folder("/Users/a/.claude/projects"),
-                PathRule::File(PathBuf::from("/Users/a/.claude")),
+                folder("/Users/example/.claude/hooks"),
+                folder("/Users/example/.claude/projects"),
+                PathRule::File(PathBuf::from("/Users/example/.claude")),
             ]
         );
     }
 
     #[test]
     fn protects_each_script_and_the_folders_above_it() {
-        let script = PathBuf::from("/Users/a/bin/status/line.sh");
+        let script = PathBuf::from("/Users/example/bin/status/line.sh");
         let policy = bot_policy(&claude_code(), &folders(), std::slice::from_ref(&script)).unwrap();
         assert!(policy.protect.contains(&PathRule::File(script)));
         assert!(
             policy
                 .protect
-                .contains(&PathRule::File(PathBuf::from("/Users/a/bin/status")))
+                .contains(&PathRule::File(PathBuf::from("/Users/example/bin/status")))
         );
         assert!(
             policy
                 .protect
-                .contains(&PathRule::File(PathBuf::from("/Users/a/bin")))
+                .contains(&PathRule::File(PathBuf::from("/Users/example/bin")))
         );
     }
 
@@ -208,7 +210,7 @@ pub mod tests {
         assert_eq!(
             policy.except,
             [folder(
-                "/Users/a/.claude/projects/-Users-a--tako-worktrees-r1-s1-bot"
+                "/Users/example/.claude/projects/-Users-example--tako-worktrees-r1-s1-bot"
             )]
         );
     }
@@ -219,10 +221,12 @@ pub mod tests {
         assert_eq!(
             policy.hidden,
             [
-                folder("/Users/a/.ssh"),
-                folder("/Users/a/.aws"),
-                folder("/Users/a/.config/gh"),
-                folder("/Users/a/.gnupg"),
+                folder("/Users/example/.ssh"),
+                folder("/Users/example/.aws"),
+                folder("/Users/example/.config/gh"),
+                folder("/Users/example/.gnupg"),
+                PathRule::File(PathBuf::from("/Users/example/.cargo/credentials.toml")),
+                PathRule::File(PathBuf::from("/Users/example/.cargo/credentials")),
                 folder(TAKO),
                 PathRule::Prefix(PathBuf::from("/dev/ttys")),
             ]
@@ -230,9 +234,9 @@ pub mod tests {
         assert_eq!(
             policy.readable,
             [
-                "/Users/a/.tako/adapters/claude-agent-acp-0.118.1",
+                "/Users/example/.tako/adapters/claude-agent-acp-0.118.1",
                 WORKTREE,
-                "/Users/a/.tako/memory/bot",
+                "/Users/example/.tako/memory/bot",
             ]
             .map(PathBuf::from)
         );
@@ -240,7 +244,7 @@ pub mod tests {
 
     #[test]
     fn blocks_takods_socket_for_a_bot_and_its_mcp_servers() {
-        let socket = [PathBuf::from("/Users/a/.tako/takod.sock")];
+        let socket = [PathBuf::from("/Users/example/.tako/takod.sock")];
         let bot = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(bot.blocked_sockets, socket);
         assert_eq!(mcp_server_policy(&folders()).blocked_sockets, socket);
@@ -253,11 +257,11 @@ pub mod tests {
             policy.folders,
             [
                 TAKO,
-                "/Users/a/.tako/adapters",
-                "/Users/a/.tako/memory",
-                "/Users/a/.tako/worktrees",
-                "/Users/a/.tako/worktrees/r1",
-                "/Users/a/.tako/worktrees/r1/s1",
+                "/Users/example/.tako/adapters",
+                "/Users/example/.tako/memory",
+                "/Users/example/.tako/worktrees",
+                "/Users/example/.tako/worktrees/r1",
+                "/Users/example/.tako/worktrees/r1/s1",
             ]
             .map(PathBuf::from)
         );
@@ -300,7 +304,7 @@ pub mod tests {
         let mut writes = vec![folder(TMP)];
         writes.extend(device_writes());
         assert_eq!(policy.writes, writes);
-        assert!(policy.hidden.contains(&folder("/Users/a/.ssh")));
+        assert!(policy.hidden.contains(&folder("/Users/example/.ssh")));
         assert!(policy.hidden.contains(&terminal_devices()));
         assert!(policy.readable.is_empty());
         assert!(policy.protect.is_empty());

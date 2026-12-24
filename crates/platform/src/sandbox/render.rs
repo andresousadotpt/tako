@@ -2,7 +2,13 @@ use std::path::PathBuf;
 
 use super::{PathRule, SandboxError, SandboxPolicy, checked_path};
 
-const HEADER: [&str; 3] = ["(version 1)", "(allow default)", "(deny file-write*)"];
+const HEADER: [&str; 5] = [
+    "(version 1)",
+    "(allow default)",
+    "(deny lsopen)",
+    "(deny appleevent-send)",
+    "(deny file-write*)",
+];
 const REGEX_SPECIAL: &str = "\\.^$|?*+()[]{}";
 const INDENT: &str = "    ";
 
@@ -125,6 +131,8 @@ mod tests {
 
     const EXPECTED: &str = r#"(version 1)
 (allow default)
+(deny lsopen)
+(deny appleevent-send)
 (deny file-write*)
 (allow file-write*
     (subpath (param "P0"))
@@ -154,6 +162,8 @@ mod tests {
         };
         let expected = r#"(version 1)
 (allow default)
+(deny lsopen)
+(deny appleevent-send)
 (deny file-write*)
 (allow file-write*
     (literal (param "P0")))

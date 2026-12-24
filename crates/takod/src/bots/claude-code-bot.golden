@@ -1,5 +1,7 @@
 (version 1)
 (allow default)
+(deny lsopen)
+(deny appleevent-send)
 (deny file-write*)
 (allow file-write*
     (subpath (param "P0"))
@@ -34,60 +36,64 @@
     (subpath (param "P26"))
     (subpath (param "P27"))
     (subpath (param "P28"))
-    (subpath (param "P29"))
-    (regex (string-append "^" (param "P30"))))
-(allow file-read*
+    (literal (param "P29"))
+    (literal (param "P30"))
     (subpath (param "P31"))
-    (subpath (param "P32"))
-    (subpath (param "P33")))
+    (regex (string-append "^" (param "P32"))))
+(allow file-read*
+    (subpath (param "P33"))
+    (subpath (param "P34"))
+    (subpath (param "P35")))
 (allow file-read-metadata
-    (literal (param "P34"))
-    (literal (param "P35"))
     (literal (param "P36"))
     (literal (param "P37"))
     (literal (param "P38"))
-    (literal (param "P39")))
+    (literal (param "P39"))
+    (literal (param "P40"))
+    (literal (param "P41")))
 (deny network-outbound
-    (literal (param "P40")))
+    (literal (param "P42")))
 
-P0=/Users/a/.tako/worktrees/r1/s1/bot
-P1=/Users/a/.tako/memory/bot
+P0=/Users/example/.tako/worktrees/r1/s1/bot
+P1=/Users/example/.tako/memory/bot
 P2=/private/var/t/tako/arms/bot-1/tmp
 P3=/dev/null
 P4=/dev/zero
 P5=/dev/dtracehelper
 P6=/dev/tty
 P7=/dev/fd/
-P8=/Users/a/.claude
-P9=/Users/a/\.claude\.json
-P10=/Users/a/Library/Caches/claude-cli-nodejs
-P11=/Users/a/Library/Keychains/login\.keychain-db
-P12=/Users/a/.claude/settings.json
-P13=/Users/a/.claude/settings.local.json
-P14=/Users/a/.claude/CLAUDE.md
-P15=/Users/a/.claude/hooks
-P16=/Users/a/.claude/rules
-P17=/Users/a/.claude/agents
-P18=/Users/a/.claude/commands
-P19=/Users/a/.claude/skills
-P20=/Users/a/.claude/plugins
-P21=/Users/a/.claude/projects
-P22=/Users/a/.claude/local
-P23=/Users/a/.claude
-P24=/Users/a/.claude/projects/-Users-a--tako-worktrees-r1-s1-bot
-P25=/Users/a/.ssh
-P26=/Users/a/.aws
-P27=/Users/a/.config/gh
-P28=/Users/a/.gnupg
-P29=/Users/a/.tako
-P30=/dev/ttys
-P31=/Users/a/.tako/adapters/claude-agent-acp-0.118.1
-P32=/Users/a/.tako/worktrees/r1/s1/bot
-P33=/Users/a/.tako/memory/bot
-P34=/Users/a/.tako
-P35=/Users/a/.tako/adapters
-P36=/Users/a/.tako/memory
-P37=/Users/a/.tako/worktrees
-P38=/Users/a/.tako/worktrees/r1
-P39=/Users/a/.tako/worktrees/r1/s1
-P40=/Users/a/.tako/takod.sock
+P8=/Users/example/.claude
+P9=/Users/example/\.claude\.json
+P10=/Users/example/Library/Caches/claude-cli-nodejs
+P11=/Users/example/Library/Keychains/login\.keychain-db
+P12=/Users/example/.claude/settings.json
+P13=/Users/example/.claude/settings.local.json
+P14=/Users/example/.claude/CLAUDE.md
+P15=/Users/example/.claude/hooks
+P16=/Users/example/.claude/rules
+P17=/Users/example/.claude/agents
+P18=/Users/example/.claude/commands
+P19=/Users/example/.claude/skills
+P20=/Users/example/.claude/plugins
+P21=/Users/example/.claude/projects
+P22=/Users/example/.claude/local
+P23=/Users/example/.claude
+P24=/Users/example/.claude/projects/-Users-example--tako-worktrees-r1-s1-bot
+P25=/Users/example/.ssh
+P26=/Users/example/.aws
+P27=/Users/example/.config/gh
+P28=/Users/example/.gnupg
+P29=/Users/example/.cargo/credentials.toml
+P30=/Users/example/.cargo/credentials
+P31=/Users/example/.tako
+P32=/dev/ttys
+P33=/Users/example/.tako/adapters/claude-agent-acp-0.118.1
+P34=/Users/example/.tako/worktrees/r1/s1/bot
+P35=/Users/example/.tako/memory/bot
+P36=/Users/example/.tako
+P37=/Users/example/.tako/adapters
+P38=/Users/example/.tako/memory
+P39=/Users/example/.tako/worktrees
+P40=/Users/example/.tako/worktrees/r1
+P41=/Users/example/.tako/worktrees/r1/s1
+P42=/Users/example/.tako/takod.sock

@@ -608,7 +608,7 @@ pub enum PathRule {
 | `writes`          | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                  |
 | `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config) |
 | `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                           |
-| `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.tako`, and your other terminals (`/dev/ttys*`)                                                                                          |
+| `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.tako`, Cargo's logins (`~/.cargo/credentials.toml`), and your other terminals (`/dev/ttys*`)                                            |
 | `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                      |
 | `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                             |
 | `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                  |
@@ -664,7 +664,7 @@ protect:
 
 #### Seatbelt backend
 
-1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny a link at each `never_links` path, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`, deny connections to `blocked_sockets`.
+1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny other apps, deny writes, allow `writes`, deny a link at each `never_links` path, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`, deny connections to `blocked_sockets`.
 2. **No path in the text.** Each path goes in as a parameter, `-D P0=/Users/…`, and the profile names `(param "P0")`. A `Prefix` becomes `(regex (string-append "^" (param "P3")))`, so `takod` escapes regex characters in that value: `.` becomes `\.`.
 3. **Write** the profile to `sandbox.sb` in the arm's temp folder, mode `0600`.
 4. **Wrap:** the program becomes `/usr/bin/sandbox-exec`, with `-f sandbox.sb`, the `-D` values, `--`, then the old program and its args. The start plan's env gets `policy.env`. The agent's own sandbox goes off with the profile's `sandbox.off`, since a sandbox can't start inside another.

@@ -104,13 +104,14 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 
 **2. tako's sandbox (bots only).** tako starts each bot's agent with `/usr/bin/sandbox-exec`, which comes with macOS. It covers the agent process, its MCP servers, and every tool.
 
-| What     | Rule                                                                                                                                             |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Writes   | The bot's worktree, its memory folder, and temp                                                                                                  |
-| No reads | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, the rest of `~/.tako`, except the bot's pinned adapter, and your other terminals                 |
-| Network  | All hosts. Seatbelt can't block one host, so a bot's `fetch()` deny rules hold only for the agent's web tool, not its shell commands. tako warns |
-| Sockets  | No connection to `takod`'s socket. Every other local socket works                                                                                |
-| Linux    | bubblewrap, later                                                                                                                                |
+| What     | Rule                                                                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Writes   | The bot's worktree, its memory folder, and temp                                                                                                                                |
+| No reads | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, Cargo's logins (`~/.cargo/credentials.toml`), the rest of `~/.tako`, except the bot's pinned adapter, and your other terminals |
+| Network  | All hosts. Seatbelt can't block one host, so a bot's `fetch()` deny rules hold only for the agent's web tool, not its shell commands. tako warns                               |
+| Apps     | No start of another app, with `open` or in another way, and no Apple Events                                                                                                    |
+| Sockets  | No connection to `takod`'s socket. Every other local socket works                                                                                                              |
+| Linux    | bubblewrap, later                                                                                                                                                              |
 
 - **No nesting.** A sandboxed process can't start a second Seatbelt sandbox. Inside tako's sandbox, tako turns the agent's own sandbox off with the profile's `sandbox.off` field, and tako's profile plus your 0013 rules hold instead.
 - **Fallback.** If `sandbox-exec` is missing or fails to start the agent, the bot runs with the agent's own sandbox (layer 1) and your rules. Like in a session, your agent settings decide whether a command in that sandbox asks. The bot shows "Agent sandbox only". An agent with no sandbox of its own, like OpenCode, has no layer 1, so its bot doesn't start ([TDD 0006](../tdds/0006-gates.md#fallback)).
@@ -132,6 +133,9 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
 ```scheme
 (version 1)
 (allow default)
+
+(deny lsopen)
+(deny appleevent-send)
 
 (deny file-write*)
 (allow file-write*
@@ -166,6 +170,8 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
     (subpath (string-append (param "HOME") "/.aws"))
     (subpath (string-append (param "HOME") "/.config/gh"))
     (subpath (string-append (param "HOME") "/.gnupg"))
+    (literal (string-append (param "HOME") "/.cargo/credentials.toml"))
+    (literal (string-append (param "HOME") "/.cargo/credentials"))
     (subpath (string-append (param "HOME") "/.tako"))
     (regex #"^/dev/ttys[0-9]+$"))
 (allow file-read*
@@ -185,6 +191,7 @@ tako writes this Seatbelt profile for each bot and runs `sandbox-exec -f <file> 
 - **Order matters.** When two rules match, the last one wins. So each `allow` comes after the `deny` it makes a hole in.
 - **Start from `(allow default)`.** A profile that starts from `(deny default)` must allow a read of `/`, or every program stops in `dyld` before it starts. See [spike results](#spike-results).
 - **Real paths.** Seatbelt matches the path after symlinks. Pass `/private/var/…`, not `/var/…`.
+- **Other apps.** macOS starts an app outside the sandbox of the program that asks. So the profile denies `lsopen` and `appleevent-send`.
 - **`takod`'s socket.** A connection to a Unix socket is a network rule in Seatbelt, not a file rule. So denying reads and writes in `~/.tako` doesn't block it, and the profile needs its own rule. `takod` could otherwise act for the bot outside the sandbox. `takod` finds the socket's real path itself, and doesn't start the bot if it can't.
 - **Folders in `~/.tako`.** The adapter, the worktree, and the memory folder all live in `~/.tako` ([TDD 0005](../tdds/0005-agents.md#worktrees)), so the profile lets the bot read them. Node checks each folder in a path when it starts. So `file-read-metadata` lists every folder between `~/.tako` and each of the three, like `~/.tako/worktrees/<repo ID>/<session>`. Without it, Node stops with `EPERM`.
 - **Other terminals.** The profile allows writes to `/dev/tty`, the process's own terminal, but no reads or writes of `/dev/ttys*`. Those are every terminal you have open, so a bot could draw false text in one, or read what you type.
@@ -331,6 +338,8 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-22:** @andresousadotpt decided that an agent whose profile has no [`untrusted`](0003-agents.md#untrusted) doesn't start in a repo you haven't trusted. In an arm's worktree the rule is the same.
 - **2026-12-23:** @andresousadotpt decided that repo trust also covers where a link out of the repo leads: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
 - **2026-12-23:** @andresousadotpt decided that an arm you open in its own CLI doesn't get the git setting that makes a push fail. You type there, and tako's rules don't apply either. See [Only `takod` pushes](#only-takod-pushes).
+- **2026-12-24:** @andresousadotpt decided to hide Cargo's logins from bots and language servers.
+- **2026-12-24:** A program in tako's sandbox can't start or control other apps. The profile has a rule for each.
 - **2026-12-24:** @andresousadotpt decided that both language servers always run in tako's sandbox. Rust's server gets a Cargo folder of its own per repo, in `~/.tako`, and may write the repo's `Cargo.lock`. See [Language servers](#language-servers) and [the test](#language-servers-in-the-sandbox).
 
 ## Sources
