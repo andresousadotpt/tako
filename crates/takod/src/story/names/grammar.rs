@@ -143,13 +143,15 @@ impl Tags {
                 continue;
             };
             let text = &source.text[name.node.byte_range()];
+            let is_changed = source.is_changed(name.node.start_position().row);
             match role {
-                Role::Reference => {
-                    names.used.insert(text.to_string());
+                Role::Reference if is_changed => {
+                    names.used_in_changed_lines.insert(text.to_string());
                 }
+                Role::Reference => {}
                 Role::Definition => {
                     names.defined.insert(text.to_string());
-                    if source.is_changed(name.node.start_position().row) {
+                    if is_changed {
                         names.defined_in_changed_lines.insert(text.to_string());
                     }
                 }
@@ -207,7 +209,7 @@ mod tests {
     fn defined_and_used(path: &str, text: &str) -> (String, String) {
         let names = read(path, text, &[EVERY_LINE]);
         assert_eq!(names.defined, names.defined_in_changed_lines);
-        (joined(&names.defined), joined(&names.used))
+        (joined(&names.defined), joined(&names.used_in_changed_lines))
     }
 
     fn pair(defined: &str, used: &str) -> (String, String) {
@@ -304,15 +306,15 @@ mod tests {
 
     #[test]
     fn a_name_is_in_a_changed_line_only_when_its_own_line_changed() {
-        let text = "fn one() {\n    send();\n}\nfn two() {}\nfn three() {}\n";
-        let names = read("a.rs", text, &[1..2, 3..4]);
+        let text = "fn one() {\n    send();\n    wait();\n}\nfn two() {}\nfn three() {}\n";
+        let names = read("a.rs", text, &[1..2, 4..5]);
         assert_eq!(joined(&names.defined), "one three two");
         assert_eq!(joined(&names.defined_in_changed_lines), "two");
-        assert_eq!(joined(&names.used), "send");
-        assert_eq!(
-            joined(&read("a.rs", text, &[]).defined_in_changed_lines),
-            ""
-        );
+        assert_eq!(joined(&names.used_in_changed_lines), "send");
+        let unchanged = read("a.rs", text, &[]);
+        assert_eq!(joined(&unchanged.defined), "one three two");
+        assert_eq!(joined(&unchanged.defined_in_changed_lines), "");
+        assert_eq!(joined(&unchanged.used_in_changed_lines), "");
     }
 
     #[test]
@@ -320,7 +322,7 @@ mod tests {
         let text = "fn one() { send(); }\nfn (((\nfn two() {}\n";
         let names = read("a.rs", text, &[EVERY_LINE]);
         assert!(names.defined.contains("one"), "{names:?}");
-        assert!(names.used.contains("send"), "{names:?}");
+        assert!(names.used_in_changed_lines.contains("send"), "{names:?}");
         let nothing = read("a.rs", "}}}} \u{0} ((((", &[EVERY_LINE]);
         assert!(nothing.defined.is_empty());
     }

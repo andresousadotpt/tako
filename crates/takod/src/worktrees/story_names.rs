@@ -288,6 +288,14 @@ mod tests {
     }
 
     #[test]
+    fn a_use_in_an_unchanged_line_doesnt_count() {
+        let setup = worktree_with(&[("client.rs", "fn send() {}\n"), ("index.rs", USES_RETRY)]);
+        setup.write("client.rs", DEFINES_RETRY);
+        setup.write("index.rs", &format!("{USES_RETRY}fn list() {{}}\n"));
+        assert!(read_after(&setup, None, NO_LIMITS).users().is_empty());
+    }
+
+    #[test]
     fn a_renamed_file_defines_only_its_new_lines() {
         let old: String = (0..9).map(|n| format!("fn step{n}() {{}}\n")).collect();
         let setup = worktree_with(&[("old.rs", &old)]);

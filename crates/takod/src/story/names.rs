@@ -24,7 +24,7 @@ pub struct Names {
     pub language: Language,
     pub defined: BTreeSet<String>,
     pub defined_in_changed_lines: BTreeSet<String>,
-    pub used: BTreeSet<String>,
+    pub used_in_changed_lines: BTreeSet<String>,
 }
 
 impl Names {
@@ -33,7 +33,7 @@ impl Names {
             language,
             defined: BTreeSet::new(),
             defined_in_changed_lines: BTreeSet::new(),
-            used: BTreeSet::new(),
+            used_in_changed_lines: BTreeSet::new(),
         }
     }
 }
@@ -83,7 +83,7 @@ pub fn count_users(files: &NamesByPath) -> BTreeMap<String, usize> {
 fn users_of_each_name<'a>(files: &NamesByPath<'a>) -> HashMap<Name<'a>, Vec<&'a str>> {
     let mut users: HashMap<Name, Vec<&str>> = HashMap::new();
     for (path, names) in files {
-        for name in &names.used {
+        for name in &names.used_in_changed_lines {
             users.entry((names.language, name)).or_default().push(path);
         }
     }
@@ -122,7 +122,7 @@ mod tests {
 
     fn uses(names: &[&str]) -> Names {
         Names {
-            used: set(names),
+            used_in_changed_lines: set(names),
             ..Names::none_in(Language::Rust)
         }
     }
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn a_name_used_only_in_its_own_file_doesnt_count() {
         let alone = Names {
-            used: set(&["retry"]),
+            used_in_changed_lines: set(&["retry"]),
             ..defines(&["retry"])
         };
         assert_eq!(users(&[("client.rs", alone)]), []);
