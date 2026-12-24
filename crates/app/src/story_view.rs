@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
+    AnyElement, App, AppContext, Bounds, Context, Div, ElementId, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition,
@@ -32,7 +32,9 @@ use crate::connection::Connection;
 use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::link_state::LinkState;
+use crate::marked_lines::MarkedLine;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
+use crate::parts::marked_row::{code_column, marked_row, more_marked_row};
 use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
@@ -63,6 +65,7 @@ pub struct StoryView {
     contents: HashMap<SharedString, ReadContent>,
     reading: HashMap<SharedString, u64>,
     rows: ChangedRows,
+    marks: Marks,
     pins: Pins,
     diff: Entity<DiffState>,
     top_row: Rc<RefCell<Option<TopRow>>>,
@@ -81,6 +84,39 @@ struct Seen {
     worktrees: Vec<(PathBuf, u64, Watching)>,
     working: Vec<ArmId>,
     is_open_in_a_cli: bool,
+}
+
+#[derive(Default)]
+struct Marks {
+    lines: HashMap<DiffLinePosition, MarkedLine>,
+    rows: Vec<DiffAnnotation>,
+    widest_number: usize,
+}
+
+impl Marks {
+    fn of(shown: &[&TextDiff]) -> Marks {
+        let mut marks = Marks::default();
+        for text in shown {
+            marks.widest_number = marks.widest_number.max(text.widest_number);
+            for marked in &text.marked {
+                marks.add(marked);
+            }
+        }
+        marks
+    }
+
+    fn add(&mut self, marked: &MarkedLine) {
+        let line = &marked.line;
+        let mut add_row = |row| {
+            self.rows
+                .push(DiffAnnotation::line(id_at(row, line), line.clone()));
+        };
+        add_row("marks");
+        if marked.more_below > 0 {
+            add_row("more");
+        }
+        self.lines.insert(line.clone(), marked.clone());
+    }
 }
 
 #[derive(Default)]
@@ -150,6 +186,7 @@ impl StoryView {
             contents: HashMap::new(),
             reading: HashMap::new(),
             rows: ChangedRows::default(),
+            marks: Marks::default(),
             pins: Pins::default(),
             diff,
             top_row: Rc::default(),
@@ -738,7 +775,9 @@ impl StoryView {
                 shown.push(text);
             }
         }
+        let marks = Marks::of(&shown);
         self.rows = ChangedRows::of(shown.into_iter());
+        self.marks = marks;
         self.place_pins();
         self.diff.update(cx, |diff, cx| diff.set_files(files, cx));
         self.go_to(reading, cx);
@@ -842,6 +881,32 @@ impl StoryView {
             .collect()
     }
 
+    fn rows_under_lines(&self) -> Vec<DiffAnnotation> {
+        let mut rows = self.marks.rows.clone();
+        rows.extend(self.lines_with_pins());
+        rows
+    }
+
+    fn render_row_under(&self, row: &DiffAnnotation, window: &Window, cx: &App) -> AnyElement {
+        let Some(line) = row.position() else {
+            return div().into_any_element();
+        };
+        let marked = self.marks.lines.get(line);
+        let is = |kind: &str| row.id() == &ElementId::from(id_at(kind, line));
+        let column = code_column(self.marks.widest_number, window);
+        let width = self.width.get();
+        match marked {
+            Some(marked) if is("marks") => {
+                marked_row(id_at("marks", line), marked, column, width, window, cx)
+                    .into_any_element()
+            }
+            Some(marked) if is("more") => {
+                more_marked_row(marked, column, width, window, cx).into_any_element()
+            }
+            _ => self.render_pins(line, window, cx),
+        }
+    }
+
     fn lines_with_pins(&self) -> Vec<DiffAnnotation> {
         let mut lines: Vec<&DiffLinePosition> = Vec::new();
         for placed in &self.pins.placed {
@@ -853,7 +918,7 @@ impl StoryView {
         }
         lines
             .into_iter()
-            .map(|line| DiffAnnotation::line(id_of_pins_at(line), line.clone()))
+            .map(|line| DiffAnnotation::line(id_at("pins", line), line.clone()))
             .collect()
     }
 
@@ -870,7 +935,7 @@ impl StoryView {
         }
         marks.sort();
         let pins = marks.into_iter().enumerate().map(|(number, mark)| {
-            let id = format!("{}-{number}", id_of_pins_at(at));
+            let id = format!("{}-{number}", id_at("pins", at));
             pin(id.into(), mark, PinText::Name, cx)
         });
         pin_row(pins, under, self.width.get(), window, cx).into_any_element()
@@ -1030,12 +1095,12 @@ impl StoryView {
     }
 }
 
-fn id_of_pins_at(line: &DiffLinePosition) -> SharedString {
+fn id_at(row: &str, line: &DiffLinePosition) -> SharedString {
     let side = match line.side() {
         DiffSide::Original => "old",
         DiffSide::Modified => "new",
     };
-    format!("pins-{side}-{}-{}", line.line(), line.path()).into()
+    format!("{row}-{side}-{}-{}", line.line(), line.path()).into()
 }
 
 fn source_of(entry: &Entry) -> ErrorSource {
@@ -1116,7 +1181,7 @@ impl Render for StoryView {
             .map(|side| self.diff.read(cx).top_visible_line(side));
         let near = self.rows.near(tops.iter().flatten());
         let view = cx.entity();
-        let with_pins = view.clone();
+        let with_rows = view.clone();
         div().size_full().child(self.measure_width()).child(
             Diff::new(&self.diff)
                 .border_0()
@@ -1125,14 +1190,10 @@ impl Render for StoryView {
                 .change_background(false)
                 .decorations(near.iter().map(|row| line_color(row, cx)))
                 .span_highlights(near.iter().flat_map(|row| word_colors(row, cx)))
-                .annotations(self.lines_with_pins())
+                .annotations(self.rows_under_lines())
                 .render_annotation(move |annotation, window, cx| {
-                    let view = with_pins.read(cx);
-                    let line = annotation.position();
-                    line.map_or_else(
-                        || div().into_any_element(),
-                        |line| view.render_pins(line, window, cx),
-                    )
+                    let view = with_rows.read(cx);
+                    view.render_row_under(annotation, window, cx)
                 })
                 .notice(move |file, window, cx| {
                     let row = view.update(cx, |view, cx| {

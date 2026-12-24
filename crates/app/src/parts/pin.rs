@@ -1,10 +1,11 @@
 use gpui::{
     App, Div, InteractiveElement, ParentElement, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px, rems,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::labels;
 use crate::parts::hover_text::hover_text;
+use crate::parts::row_under::row_under;
 use crate::pins::PinMark;
 use crate::story_files::LineKind;
 use crate::text_width::text_width;
@@ -20,8 +21,6 @@ const BORDERS: f32 = 2.;
 const HEIGHT: f32 = 21.;
 const PLACE_AT_THE_RIGHT: f32 = 106.;
 const RIGHT_EDGE: f32 = 4.;
-const LIBRARY_PADDING_REMS: f32 = 0.75;
-const LIBRARY_BORDER: f32 = 1.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PinText {
@@ -96,33 +95,12 @@ pub fn pin_row(
     window: &Window,
     cx: &App,
 ) -> Div {
-    let palette = cx.palette();
-    let fill = match under {
-        LineKind::Removed => palette.error_box,
-        LineKind::Added => palette.success_box,
-        LineKind::Unchanged => palette.background,
-    };
-    let padding = rems(LIBRARY_PADDING_REMS).to_pixels(window.rem_size());
-    let above = padding + px(LIBRARY_BORDER);
-    div().relative().h_0().child(
+    let content = div().justify_end().pr(px(RIGHT_EDGE)).child(
         div()
-            .absolute()
-            .top(-above)
-            .left(-padding)
             .flex()
-            .items_center()
-            .justify_end()
-            .w(width)
-            .h(above * 2.)
-            .pr(px(RIGHT_EDGE))
-            .bg(hsla(fill))
-            .block_mouse_except_scroll()
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .min_w(px(PLACE_AT_THE_RIGHT))
-                    .children(pins),
-            ),
-    )
+            .gap_2()
+            .min_w(px(PLACE_AT_THE_RIGHT))
+            .children(pins),
+    );
+    row_under(content, under, width, window, cx)
 }

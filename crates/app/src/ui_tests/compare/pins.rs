@@ -55,7 +55,11 @@ fn on_the_header(number: usize, path: &str) -> String {
     format!("pin-header-{number}-{WORKTREE}/{path}")
 }
 
-fn bounds(harness: &Harness, selector: String, cx: &mut TestAppContext) -> Option<Bounds<Pixels>> {
+pub(super) fn bounds(
+    harness: &Harness,
+    selector: String,
+    cx: &mut TestAppContext,
+) -> Option<Bounds<Pixels>> {
     let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
     window.debug_bounds(selector.leak())
 }

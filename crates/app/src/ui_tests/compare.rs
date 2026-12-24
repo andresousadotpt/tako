@@ -12,6 +12,7 @@ use super::side_pane::narrow::resize;
 use super::{Harness, listed_arm, type_in_composer};
 use crate::session_view::SessionView;
 
+mod marks;
 mod pins;
 
 const WORKTREE: &str = "/w/.worktrees/writer-1";

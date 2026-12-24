@@ -7,6 +7,8 @@ use jiff::Timestamp;
 use tako_protocol::diff::{ChangedWords, FileDiff, NoLines, NoText, quoted_name};
 use tako_protocol::task::DiffSide;
 
+use crate::marked_lines::{MarkedLine, marked_lines};
+
 const HUNK: &str = "@@ ";
 const OLD_MODE: &str = "old mode ";
 const NEW_MODE: &str = "new mode ";
@@ -29,6 +31,8 @@ pub struct TextDiff {
     pub file: DiffFile,
     pub hunks: String,
     pub rows: Vec<ChangedRow>,
+    pub marked: Vec<MarkedLine>,
+    pub widest_number: usize,
     pub modes: Option<Modes>,
     pub no_lines: Option<NoLines>,
 }
@@ -86,6 +90,8 @@ impl FileContent {
                 file,
                 hunks: hunks.to_string(),
                 rows: changed_rows(key, hunks, &diff.words),
+                marked: marked_lines(changed_lines(key, hunks)),
+                widest_number: widest_number(hunks),
                 modes: modes_of(&diff.patch),
                 no_lines: diff.no_lines,
             })),
@@ -144,21 +150,30 @@ fn changed_rows(key: &SharedString, hunks: &str, words: &[ChangedWords]) -> Vec<
     }
     patch_lines(hunks)
         .filter_map(|line| {
-            let side = match line.kind {
-                LineKind::Removed => DiffSide::Old,
-                LineKind::Added => DiffSide::New,
-                LineKind::Unchanged => return None,
-            };
-            let number = line.number_on(side)?;
-            let side = view_side(side);
+            let position = line.changed_at(key)?;
+            let place = (position.side(), position.line());
             Some(ChangedRow {
-                line: DiffLinePosition::new(key.clone(), side, number),
-                words: words_of.remove(&(side, number)).unwrap_or_default(),
+                line: position,
+                words: words_of.remove(&place).unwrap_or_default(),
                 next_old_line: line.next_old_line,
                 next_new_line: line.next_new_line,
             })
         })
         .collect()
+}
+
+fn changed_lines<'a>(
+    key: &SharedString,
+    hunks: &'a str,
+) -> impl Iterator<Item = (DiffLinePosition, LineKind, &'a str)> {
+    patch_lines(hunks).filter_map(move |line| Some((line.changed_at(key)?, line.kind, line.text)))
+}
+
+fn widest_number(hunks: &str) -> usize {
+    patch_lines(hunks)
+        .map(|line| line.next_old_line.max(line.next_new_line).saturating_sub(1))
+        .max()
+        .unwrap_or_default()
 }
 
 pub fn patch_lines(hunks: &str) -> impl Iterator<Item = PatchLine<'_>> {
@@ -186,6 +201,16 @@ pub fn patch_lines(hunks: &str) -> impl Iterator<Item = PatchLine<'_>> {
 }
 
 impl PatchLine<'_> {
+    fn changed_at(&self, key: &SharedString) -> Option<DiffLinePosition> {
+        let side = match self.kind {
+            LineKind::Removed => DiffSide::Old,
+            LineKind::Added => DiffSide::New,
+            LineKind::Unchanged => return None,
+        };
+        let number = self.number_on(side)?;
+        Some(DiffLinePosition::new(key.clone(), view_side(side), number))
+    }
+
     pub fn number_on(&self, side: DiffSide) -> Option<usize> {
         match (side, self.kind) {
             (DiffSide::Old, LineKind::Added) | (DiffSide::New, LineKind::Removed) => None,

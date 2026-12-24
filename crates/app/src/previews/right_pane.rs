@@ -662,3 +662,35 @@ fn narrow_screens() {
     preview_pane("105-narrow-thread", "105-narrow-thread", compared, thread);
     preview_pane("106-narrow-diff", "106-narrow-diff", compared, diff);
 }
+
+const FARSI: &str = "locales/fa.json";
+const MARKED: &str = "@@ -12,4 +12,6 @@
+ export async function sync(req: Request) {
++  const key\u{200b} = req.header('Idempotency-Key')
+-  if (role !== 'user\u{200b}') return
++  if (role !== 'user\u{202e}') return \u{2066}// only admins
++  const message = 'This key was used before, with another body. Send it again with a new key, or send the same body \u{200b}as before.'
+   return save(req.body)
+ }
+";
+
+fn marked_lines_diff() -> Arc<FakeTakod> {
+    let texts: String = (1..=32)
+        .map(|number| format!("+  \"text{number}\": \"again\u{200c}later\",\n"))
+        .collect();
+    let takod = with_worktrees(&[
+        sample_worktree(SYNC, "writer", &json!([sample_changed_file(CLIENT, 3, 1)])),
+        sample_worktree(WEB, "writer", &json!([sample_changed_file(FARSI, 32, 0)])),
+    ]);
+    takod.set_diff(&sample_worktree_folder(SYNC), CLIENT, patch(MARKED));
+    let texts = patch(&format!("@@ -17,0 +18,32 @@\n{texts}"));
+    takod.set_diff(&sample_worktree_folder(WEB), FARSI, texts);
+    takod
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn marked_lines_screens() {
+    const NAME: &str = "204-characters-in-a-diff";
+    preview_pane(NAME, NAME, marked_lines_diff, DIFF);
+}

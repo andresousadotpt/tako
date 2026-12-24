@@ -19,6 +19,7 @@ mod loop_line;
 mod loop_panel;
 mod main_area;
 mod markdown;
+mod marked_lines;
 mod measure;
 mod menus;
 mod message_card;

@@ -206,7 +206,7 @@ fn bounds(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) ->
         .unwrap_or_else(|| panic!("nothing on screen is named {selector}"))
 }
 
-fn scroll(harness: &Harness, distance: f32, cx: &mut TestAppContext) {
+pub(super) fn scroll(harness: &Harness, distance: f32, cx: &mut TestAppContext) {
     let pane = bounds(harness, "side-pane", cx);
     scroll_at(harness, pane.center(), distance, cx);
 }

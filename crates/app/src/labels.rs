@@ -143,6 +143,13 @@ pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
 pub const CHANGE_SHORTCUT: &str = "Change shortcut";
 
+pub fn more_lines_have_hidden_characters(more: usize) -> String {
+    match more {
+        1 => "1 more line has hidden characters".to_string(),
+        _ => format!("{more} more lines have hidden characters"),
+    }
+}
+
 pub fn title_not_saved(error: &CallError) -> String {
     format!("tako couldn't save the title:\n{error}")
 }
