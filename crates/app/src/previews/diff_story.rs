@@ -1,5 +1,6 @@
 use super::right_pane::*;
 use super::*;
+use crate::side_pane::Tab;
 
 pub(super) const TEST: &str = "src/sync/client.test.ts";
 pub(super) const CLIENT: &str = "src/sync/client.ts";
@@ -258,6 +259,21 @@ fn no_story() -> Arc<FakeTakod> {
     takod
 }
 
+fn with_hidden_characters() -> Arc<FakeTakod> {
+    const HIDDEN_CLIENT: &str = "src/sync/cli\u{200b}ent.ts";
+    const HIDDEN_TEST: &str = "src/sync/\u{202e}client.test.ts";
+    let files = json!([
+        sample_changed_file(HIDDEN_CLIENT, 2, 1),
+        sample_changed_file(HIDDEN_TEST, 42, 0),
+    ]);
+    let takod = at_rest(&[sample_worktree(SYNC, "tester", &files)]);
+    let main = vec![entry(SYNC, None, &[HIDDEN_CLIENT])];
+    let what = Some("4 new\u{3164} tests 👨\u{200d}👩\u{200d}👧");
+    let side_effects = vec![entry(SYNC, what, &[HIDDEN_TEST])];
+    let why = from_the_prompt("Add retry\u{200b} with backoff to the sync client.");
+    tell(takod, why, main, side_effects)
+}
+
 fn gone_worktree() -> Arc<FakeTakod> {
     let mut gone = sample_worktree(SYNC, "writer", &json!([]));
     gone["watching"] = json!("gone");
@@ -281,6 +297,19 @@ fn diff_story_screens() {
         whole_story,
         narrow,
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn hidden_characters_in_a_story_screens() {
+    let files = Look {
+        tab: Some(Tab::Files),
+        ..DIFF
+    };
+    let story = "137-hidden-characters";
+    preview_pane(story, "137-diff-story", with_hidden_characters, DIFF);
+    let list = "101-hidden-characters";
+    preview_pane(list, "101-files-tab", with_hidden_characters, files);
 }
 
 #[test]

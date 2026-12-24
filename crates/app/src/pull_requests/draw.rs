@@ -7,7 +7,7 @@ use gpui::{
 };
 use gpui_component::{Icon, IconName};
 use tako_protocol::storage::RepoId;
-use tako_terminal::address_to_open;
+use tako_terminal::{address_to_open, visible};
 
 use crate::labels::push;
 use crate::parts::button::{ButtonKind, button};
@@ -274,7 +274,6 @@ pub fn block(place: usize, block: &Block, cx: &App) -> AnyElement {
 }
 
 fn sign_in_command(place: usize, command: String, cx: &App) -> impl IntoElement {
-    let copied = command.clone();
     code_box("push-command", cx)
         .flex_row()
         .items_center()
@@ -286,13 +285,13 @@ fn sign_in_command(place: usize, command: String, cx: &App) -> impl IntoElement 
                 .min_w_0()
                 .text_role(TextRole::Mono, cx)
                 .text_color(hsla(cx.palette().text))
-                .child(command),
+                .child(visible(&command)),
         )
         .child(
             blue_text(("copy-the-command", place), push::COPY, cx)
                 .debug_selector(|| "copy-the-command".to_string())
                 .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))
+                    cx.write_to_clipboard(ClipboardItem::new_string(command.clone()))
                 }),
         )
 }

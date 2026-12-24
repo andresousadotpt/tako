@@ -88,8 +88,7 @@ impl PlanCard {
         };
         let hidden = hidden_characters_note(
             "step-hidden-characters".to_string(),
-            labels::task::STEP,
-            &edit.input.read(cx).value(),
+            labels::hidden_characters_in(labels::task::STEP, &edit.input.read(cx).value()),
             cx,
         );
         let field = div()

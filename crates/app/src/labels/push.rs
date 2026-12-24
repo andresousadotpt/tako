@@ -1,8 +1,10 @@
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{LfsServer, PullRequestEnd, PushPlace, SendStep};
+use tako_terminal::visible;
 
 use super::listed;
 
+pub const SUMMARY: &str = "summary";
 pub const WRITE_IT_YOURSELF: &str = "Write the PR summary yourself";
 pub const SAY_WHAT_CHANGED: &str = "Say what changed and why, in your words.";
 pub const NEEDS_PROTECTION: &str = "You can write it when System Integrity Protection is on.";
@@ -149,6 +151,7 @@ pub fn is_in_no_pr(branch: &str, commits: u32) -> String {
         0 | 1 => "Your commit is".to_string(),
         count => format!("Your {count} commits are"),
     };
+    let branch = visible(branch);
     format!("{work} on {branch}, but in no PR. Review again to open a new one.")
 }
 
@@ -185,14 +188,16 @@ pub fn some_are_open(open: usize, count: usize) -> String {
 }
 
 pub fn where_it_goes(branch: &str, project: Option<&str>, base: Option<&str>) -> String {
-    let to: Vec<&str> = project.into_iter().chain(base).collect();
+    let branch = visible(branch);
+    let to: Vec<String> = project.into_iter().chain(base).map(visible).collect();
     if to.is_empty() {
-        return branch.to_string();
+        return branch;
     }
     format!("{branch} → {}", to.join(" "))
 }
 
 pub fn files_to_commit(first: &str, count: usize) -> String {
+    let first = visible(first);
     match count {
         1 => format!("1 file to commit: {first}"),
         count => format!("{count} files to commit: {first} and {} more", count - 1),
@@ -200,14 +205,15 @@ pub fn files_to_commit(first: &str, count: usize) -> String {
 }
 
 pub fn the_branch_goes_to(place: &str) -> String {
-    format!("The branch goes to {place},")
+    format!("The branch goes to {},", visible(place))
 }
 
 pub fn not_to(place: &str) -> String {
-    format!("not {place}")
+    format!("not {}", visible(place))
 }
 
 pub fn own_commits(count: u32, base: &str) -> String {
+    let base = visible(base);
     match count {
         1 => format!("1 commit of yours isn't on {base} yet"),
         count => format!("{count} commits of yours aren't on {base} yet"),
@@ -217,7 +223,10 @@ pub fn own_commits(count: u32, base: &str) -> String {
 pub fn large_files(server: &LfsServer) -> Option<String> {
     match server {
         LfsServer::None => None,
-        LfsServer::Other { place } => Some(format!("Its large files (Git LFS) go to {place}")),
+        LfsServer::Other { place } => Some(format!(
+            "Its large files (Git LFS) go to {}",
+            visible(place)
+        )),
         LfsServer::Unknown => {
             Some("tako can't tell which server gets its large files (Git LFS)".to_string())
         }
@@ -227,7 +236,7 @@ pub fn large_files(server: &LfsServer) -> Option<String> {
 pub fn is_working_in(arm: &str, repo: &str) -> String {
     format!(
         "{} is working in {repo}. Wait until it's done, or stop it.",
-        with_a_capital(arm)
+        with_a_capital(&visible(arm))
     )
 }
 
@@ -238,6 +247,7 @@ pub fn with_a_capital(text: &str) -> String {
 }
 
 pub fn is_on_another_branch(repo: &str, branch: &str) -> String {
+    let branch = visible(branch);
     format!("{repo}'s worktree isn't on {branch}. Switch it back, or uncheck {repo}.")
 }
 
@@ -289,7 +299,7 @@ pub fn couldnt_check_your_login(host_type: HostType) -> Option<String> {
 }
 
 pub fn what_runs(host: &str) -> String {
-    format!("What runs {host}?")
+    format!("What runs {}?", visible(host))
 }
 
 pub fn cant_tell_the_host(repo: &str) -> String {
@@ -309,7 +319,7 @@ pub fn runs_on(host_type: HostType) -> &'static str {
 }
 
 pub fn opens_no_prs_on(host: &str) -> String {
-    format!("tako opens no PRs on {host}.")
+    format!("tako opens no PRs on {}.", visible(host))
 }
 
 pub fn has_no_remote(repo: &str) -> String {
@@ -334,7 +344,7 @@ pub fn how_to_install(cli: &str) -> String {
 }
 
 pub fn isnt_signed_in(cli: &str, host: &str) -> String {
-    format!("{cli} isn't signed in to {host}")
+    format!("{cli} isn't signed in to {}", visible(host))
 }
 
 pub fn possible_secret_in(place: &str) -> String {
@@ -361,6 +371,7 @@ pub fn possible_secrets_in_repos(count: usize, repos: usize) -> String {
 }
 
 pub fn place_of_a_secret(path: &str, line: u32, commit: Option<&str>) -> String {
+    let path = visible(path);
     match commit {
         Some(commit) => {
             let short: String = commit.chars().take(SHORT_COMMIT).collect();
@@ -371,7 +382,7 @@ pub fn place_of_a_secret(path: &str, line: u32, commit: Option<&str>) -> String 
 }
 
 pub fn added_line(text: &str) -> String {
-    format!("+ {text}")
+    format!("+ {}", visible(text))
 }
 
 pub fn what_to_do_with_secrets(count: usize, in_a_new_commit: bool) -> &'static str {
@@ -384,7 +395,7 @@ pub fn what_to_do_with_secrets(count: usize, in_a_new_commit: bool) -> &'static 
 }
 
 pub fn someone_else_pushed(branch: &str, repo: &str) -> String {
-    format!("Someone else pushed to {branch} in {repo}")
+    format!("Someone else pushed to {} in {repo}", visible(branch))
 }
 
 pub fn couldnt_commit(repo: &str) -> String {
@@ -481,11 +492,11 @@ pub fn number_with_an_arrow(number: u64) -> String {
 }
 
 pub fn you_saw(place: &str) -> String {
-    format!("You saw  {place}")
+    format!("You saw  {}", visible(place))
 }
 
 pub fn now(place: &str) -> String {
-    format!("Now      {place}")
+    format!("Now      {}", visible(place))
 }
 
 #[cfg(test)]
@@ -520,6 +531,40 @@ mod tests {
             get_a_link(&names(&["api"]), 2),
             "The PR of api gets a link to these."
         );
+    }
+
+    #[test]
+    fn hidden_characters_show_in_every_name() {
+        const NAME: &str = "re\u{200b}try";
+        let elsewhere = LfsServer::Other {
+            place: NAME.to_string(),
+        };
+        for shown in [
+            where_it_goes(NAME, None, None),
+            where_it_goes("main", Some(NAME), None),
+            where_it_goes("main", None, Some(NAME)),
+            files_to_commit(NAME, 1),
+            files_to_commit(NAME, 2),
+            the_branch_goes_to(NAME),
+            not_to(NAME),
+            own_commits(1, NAME),
+            own_commits(2, NAME),
+            large_files(&elsewhere).unwrap(),
+            is_working_in(NAME, "api"),
+            is_on_another_branch("api", NAME),
+            is_in_no_pr(NAME, 1),
+            what_runs(NAME),
+            opens_no_prs_on(NAME),
+            isnt_signed_in("gh", NAME),
+            place_of_a_secret(NAME, 3, None),
+            place_of_a_secret(NAME, 3, Some("3f2a91c0d4")),
+            added_line(NAME),
+            someone_else_pushed(NAME, "api"),
+            you_saw(NAME),
+            now(NAME),
+        ] {
+            assert!(shown.to_lowercase().contains("re<u+200b>try"), "{shown}");
+        }
     }
 
     #[test]

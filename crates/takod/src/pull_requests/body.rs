@@ -107,6 +107,22 @@ mod tests {
     }
 
     #[test]
+    fn hidden_characters_go_out_as_they_are() {
+        let what = Some("New\u{200b} tests");
+        let story = DiffStory {
+            main: vec![
+                entry("/w/api", None, &["a\u{3164}.ts"]),
+                entry("/w/api", what, &["b.ts"]),
+            ],
+            ..DiffStory::default()
+        };
+        assert_eq!(
+            text("Re\u{200b}try", Some(&story), Path::new("/w/api")),
+            "Re\u{200b}try\n\n**In this repo**\n\n- `a\u{3164}.ts`\n- New\u{200b} tests\n"
+        );
+    }
+
+    #[test]
     fn a_long_list_ends_with_how_many_more() {
         let paths: Vec<String> = (0..30).map(|number| format!("{number}.rs")).collect();
         let paths: Vec<&str> = paths.iter().map(String::as_str).collect();

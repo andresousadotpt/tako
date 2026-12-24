@@ -1,6 +1,7 @@
 use gpui::{
     App, Div, InteractiveElement, ParentElement, SharedString, Stateful, Styled, Window, div, px,
 };
+use tako_terminal::visible;
 
 use crate::labels;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
@@ -53,7 +54,7 @@ pub fn width_with_no_pins(path: &str, note: Option<&FileNote>, window: &Window, 
         }
         FileNote::WorkingOnIt(who) => text_width(who, TextRole::Detail, window, cx),
     });
-    let path = mono(path.to_string());
+    let path = mono(visible(path));
     SIDES + BADGE + GAP + path + note.map_or(0., |note| GAP + note)
 }
 
@@ -108,7 +109,7 @@ pub fn path_text(path: SharedString, cx: &App) -> Div {
         .truncate()
         .text_role(TextRole::Mono, cx)
         .text_color(hsla(cx.palette().text_soft))
-        .child(path)
+        .child(visible(&path))
 }
 
 pub fn file_note(note: FileNote, cx: &App) -> Div {

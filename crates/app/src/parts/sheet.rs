@@ -149,10 +149,10 @@ fn an_error_line(cx: &App) -> Div {
 
 fn hidden_characters_in_a_field(cx: &App) -> Div {
     let id = "sheet-hidden-characters".to_string();
-    let rule = "run(npm\u{200b} test *)";
+    let note = labels::hidden_characters_in(labels::RULE, "run(npm\u{200b} test *)");
     section(
         "Hidden characters",
-        div().children(hidden_characters_note(id, labels::RULE, rule, cx)),
+        div().children(hidden_characters_note(id, note, cx)),
         cx,
     )
 }

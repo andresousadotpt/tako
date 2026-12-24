@@ -81,18 +81,28 @@ fn a_pin_whose_line_goes_moves_to_the_header(cx: &mut TestAppContext) {
     assert!(bounds(&harness, on_the_header(0, CLIENT), cx).is_some());
 }
 
+fn width_of_a_header_pin(path: &str, cx: &mut TestAppContext) -> Pixels {
+    let mut one_pin = lines_gone(path);
+    one_pin.compares[0].pins.truncate(1);
+    let harness = show(&one_pin, path, cx);
+    resize(&harness, 1_440., cx);
+    let pin = bounds(&harness, on_the_header(0, path), cx).unwrap();
+    pin.size.width
+}
+
 #[gpui::test]
 fn pins_on_the_header_get_short_when_the_path_needs_the_room(cx: &mut TestAppContext) {
-    let width = |path: &str, cx: &mut TestAppContext| {
-        let mut one_pin = lines_gone(path);
-        one_pin.compares[0].pins.truncate(1);
-        let harness = show(&one_pin, path, cx);
-        resize(&harness, 1_440., cx);
-        let pin = bounds(&harness, on_the_header(0, path), cx).unwrap();
-        pin.size.width
-    };
-    let whole = width(SHORT_PATH, cx);
-    let short = width(LONG_PATH, cx);
+    let whole = width_of_a_header_pin(SHORT_PATH, cx);
+    let short = width_of_a_header_pin(LONG_PATH, cx);
+    assert!(short < whole, "{short} is not under {whole}");
+}
+
+#[gpui::test]
+fn hidden_characters_in_the_path_take_room_from_the_pins(cx: &mut TestAppContext) {
+    let whole = width_of_a_header_pin(SHORT_PATH, cx);
+    let marks_as_long_as_the_path = LONG_PATH.len() / "<U+200B>".len();
+    let hidden = "\u{200b}".repeat(marks_as_long_as_the_path);
+    let short = width_of_a_header_pin(&format!("{hidden}{SHORT_PATH}"), cx);
     assert!(short < whole, "{short} is not under {whole}");
 }
 

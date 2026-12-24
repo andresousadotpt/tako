@@ -1,5 +1,6 @@
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::{Why, WhyFrom};
+use tako_terminal::visible_lines;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct WhyLine<'a> {
@@ -28,6 +29,10 @@ impl<'a> WhyLine<'a> {
         }
     }
 
+    pub fn shown_text(&self) -> String {
+        visible_lines(self.text)
+    }
+
     pub fn is_your_prompt(&self) -> bool {
         self.from == WhyFrom::Prompt
     }
@@ -52,7 +57,7 @@ mod tests {
     fn shown(whys: &[Why]) -> Vec<String> {
         let show = |line: &WhyLine| {
             let repos: Vec<&str> = line.repos.iter().map(|repo| repo.0.as_str()).collect();
-            format!("{}: {}", repos.join(" "), line.text)
+            format!("{}: {}", repos.join(" "), line.shown_text())
         };
         of(whys).iter().map(show).collect()
     }
@@ -81,6 +86,19 @@ mod tests {
         assert_eq!(
             shown(&whys),
             ["api: Add retry", "web: Add retry", "docs: Add retry"]
+        );
+    }
+
+    #[test]
+    fn a_why_shows_hidden_characters_and_keeps_its_line_breaks() {
+        let why = why(
+            "api",
+            "Add\u{200b} retry\nand a \u{3164}test",
+            WhyFrom::Writer,
+        );
+        assert_eq!(
+            shown(&[why]),
+            ["api: Add<U+200B> retry\nand a <U+3164>test"]
         );
     }
 

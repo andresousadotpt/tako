@@ -266,6 +266,31 @@ fn review_card_screens() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn hidden_characters_in_pull_requests_screens() {
+    preview(&[
+        shot(
+            "11-hidden-characters",
+            "11-diff-story",
+            with_hidden_characters,
+            nothing_more,
+        ),
+        shot(
+            "50-hidden-characters",
+            "50-review-card",
+            with_hidden_characters,
+            review,
+        ),
+        shot(
+            "166-hidden-characters",
+            "166-push-stopped",
+            commit_fails_on_hidden_characters,
+            nothing_more,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn push_place_and_protection_screens() {
     const PLACE: &str = "177-push-place-and-protection";
     const LARGE_FILES: &str = "181-push-large-files";

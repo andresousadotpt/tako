@@ -1,4 +1,4 @@
-use tako_protocol::git_host::NotReadyReason;
+use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
 
 use crate::pull_requests::card::{Block, PushState, Review, ReviewLine};
 use crate::session_status::Tone;
@@ -74,6 +74,50 @@ fn the_review_card_says_what_goes_where(cx: &mut TestAppContext) {
     for selector in ["pr-title-api", "pr-title-sync-service", "pr-title-web"] {
         assert!(harness.is_on_screen(selector, cx));
     }
+}
+
+#[gpui::test]
+fn hidden_characters_show_in_a_file_and_a_branch(cx: &mut TestAppContext) {
+    let harness = review(with_hidden_characters(), cx);
+    let review = reviewed(&harness, cx);
+    let shown = [
+        ReviewLine::Branch("tako/re<U+200B>try → acme/sync-service main".to_string()),
+        ReviewLine::Files("5 files to commit: src/sync/cli<U+3164>ent.ts and 4 more".to_string()),
+    ];
+    assert_eq!(review.rows[SYNC_SERVICE].lines[..2], shown);
+}
+
+#[gpui::test]
+fn output_shows_hidden_characters_and_an_agent_gets_it_as_it_is(cx: &mut TestAppContext) {
+    let harness = open(commit_fails_on_hidden_characters(), cx);
+    let told = told(&harness, cx);
+    let output = Block::Output {
+        first: Some("git com<U+200B>mit".to_string()),
+        rest: "error: bad path\nfatal: src/cli<U+3164>ent.ts".to_string(),
+    };
+    assert_eq!(told.blocks, [output]);
+    let ask = told.buttons.into_iter().find_map(|act| match act {
+        Act::AskAnAgent { output, .. } => Some(output),
+        _ => None,
+    });
+    assert_eq!(
+        ask.as_deref(),
+        Some("git com\u{200b}mit\nerror: bad path\nfatal: src/cli\u{3164}ent.ts")
+    );
+}
+
+#[gpui::test]
+fn the_last_line_of_the_output_shows_hidden_characters(cx: &mut TestAppContext) {
+    let mut state = second_pr_fails();
+    for repo in &mut state.draft.repos {
+        if let Some(failed) = &mut repo.failed {
+            failed.output = "HTTP 422\nbad ti\u{200b}tle".to_string();
+        }
+    }
+    let harness = open(state, cx);
+    let rows = rows_of(&told(&harness, cx));
+    let shown = RepoState::Output("bad ti<U+200B>tle".to_string());
+    assert!(rows.contains(&(RepoMark::Failed, shown)));
 }
 
 #[gpui::test]
@@ -217,6 +261,18 @@ fn when_gh_is_signed_out_you_can_copy_the_command(cx: &mut TestAppContext) {
     harness.click("copy-the-command", cx);
     let copied = cx.read_from_clipboard().and_then(|copied| copied.text());
     assert_eq!(copied.as_deref(), Some("gh auth login"));
+}
+
+#[gpui::test]
+fn you_copy_the_command_as_it_is(cx: &mut TestAppContext) {
+    let error = RpcError::host_not_ready(HostNotReadyData {
+        host: Some("git\u{200b}.example.com".to_string()),
+        ..not_ready(NotReadyReason::SignedOut).data_as().unwrap()
+    });
+    let harness = refused(error, cx);
+    harness.click("copy-the-command", cx);
+    let copied = cx.read_from_clipboard().and_then(|copied| copied.text());
+    assert!(copied.unwrap().ends_with(" git\u{200b}.example.com"));
 }
 
 #[gpui::test]

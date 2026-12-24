@@ -4,6 +4,7 @@ use std::slice;
 use gpui::SharedString;
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::{DiffStory, StoryEntry};
+use tako_terminal::visible;
 
 use crate::story_list::{self, Entry, StoryList};
 
@@ -270,7 +271,7 @@ impl Sections {
             .iter()
             .map(|entry| SideEffect {
                 repo: entry.repo.clone(),
-                what: entry.what.clone().map(SharedString::from),
+                what: entry.what.as_deref().map(|what| visible(what).into()),
                 files: listed_files(entry),
             })
             .filter(|side_effect| !side_effect.files.is_empty())
@@ -424,6 +425,19 @@ mod tests {
         assert_eq!(
             shown(&files, &told),
             ["1 why", "2 MainChange", lines[0], lines[1]]
+        );
+    }
+
+    #[test]
+    fn hidden_characters_show_in_a_side_effect() {
+        let files = [changed("sync", &["a.ts", "a.test.ts"])];
+        let told = story(
+            vec![entry("sync", None, &["a.ts"])],
+            vec![entry("sync", Some("One\u{200b} new test"), &["a.test.ts"])],
+        );
+        assert_eq!(
+            shown(&files, &told).last().unwrap(),
+            "One<U+200B> new test, open: false"
         );
     }
 

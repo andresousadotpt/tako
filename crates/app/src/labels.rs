@@ -332,7 +332,7 @@ pub fn no_text(reason: NoText) -> &'static str {
 }
 
 pub fn no_lines(old_path: Option<&str>, modes: Option<&Modes>, why: Option<NoLines>) -> String {
-    let renamed = old_path.map(|path| format!("Renamed from {path}."));
+    let renamed = old_path.map(|path| format!("Renamed from {}.", visible(path)));
     let mode = modes.map(|modes| format!("Mode changed from {} to {}.", modes.old, modes.new));
     let lines = match why {
         None => "No lines changed.",
@@ -882,6 +882,16 @@ pub fn prompt_meta(arm: &ArmId, tool_call: &Value) -> String {
 pub fn hidden_characters_in(name_of_the_text: &str, text: &str) -> Option<String> {
     let shown = visible(text);
     (shown != text).then(|| format!("This {name_of_the_text} has hidden characters: {shown}"))
+}
+
+pub fn hidden_characters_in_lines(name_of_the_text: &str, text: &str) -> Option<String> {
+    let changed = text.lines().filter_map(|line| {
+        let shown = visible(line);
+        (shown != line).then_some(shown)
+    });
+    let changed: Vec<String> = changed.collect();
+    let shown = changed.join("\n");
+    (!changed.is_empty()).then(|| format!("This {name_of_the_text} has hidden characters: {shown}"))
 }
 
 pub fn no_one_time_yes(agent: &str) -> String {
@@ -1437,6 +1447,22 @@ mod tests {
             Some("This rule has hidden characters: run(npm<U+200B> test *)")
         );
         assert_eq!(hidden_characters_in(RULE, "run(echo é 字 *)"), None);
+    }
+
+    #[test]
+    fn a_text_of_many_lines_shows_only_the_ones_with_hidden_characters() {
+        let hidden = |text| hidden_characters_in_lines("summary", text);
+        assert_eq!(
+            hidden("Retry\u{200b} writes\nOnly push()\r\nStop\u{3164}").as_deref(),
+            Some("This summary has hidden characters: Retry<U+200B> writes\nStop<U+3164>")
+        );
+        assert_eq!(hidden("Retry writes\r\nOnly push()\n"), None);
+    }
+
+    #[test]
+    fn the_old_path_of_a_file_shows_hidden_characters() {
+        let shown = no_lines(Some("old\u{200b}.ts"), None, None);
+        assert!(shown.starts_with("Renamed from old<U+200B>.ts."), "{shown}");
     }
 
     #[test]

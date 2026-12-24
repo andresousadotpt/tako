@@ -348,6 +348,28 @@ pub fn commit_fails() -> PullRequests {
     )
 }
 
+pub fn with_hidden_characters() -> PullRequests {
+    let mut state = sample();
+    state.draft.summary =
+        "Uploads try again when the network drops.\nThey stop\u{200b} after 5 tries.".to_string();
+    let sync = &mut state.draft.repos[SYNC_SERVICE];
+    sync.branch = "tako/re\u{200b}try".to_string();
+    sync.files_to_commit[0] = "src/sync/cli\u{3164}ent.ts".to_string();
+    state
+}
+
+pub fn commit_fails_on_hidden_characters() -> PullRequests {
+    let output = "error: bad path\nfatal: src/cli\u{3164}ent.ts";
+    let step = sample_failed_step(SendStep::Commit, FailedStepReason::Command, output);
+    failed(
+        SYNC_SERVICE,
+        FailedStep {
+            command: Some("git com\u{200b}mit".to_string()),
+            ..step
+        },
+    )
+}
+
 pub fn secret_in_the_new_commit() -> PullRequests {
     let mut secret = sample_secret(&sample().draft.repos[SYNC_SERVICE], "one");
     secret.commit = Some("3f2a91c0d4".to_string());

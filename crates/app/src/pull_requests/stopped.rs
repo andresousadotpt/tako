@@ -7,6 +7,7 @@ use tako_protocol::pull_request::{
     PushChange, SendStep,
 };
 use tako_protocol::storage::RepoId;
+use tako_terminal::{visible, visible_lines};
 
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
@@ -130,7 +131,7 @@ fn cli_failed(data: &HostNotReadyData, latest: &PullRequests) -> Option<Told> {
         tone: ToldTone::Failed,
         title: push::couldnt_check_your_login(data.host_type?)?,
         blocks: vec![Block::Output {
-            first: Some(command.clone()),
+            first: Some(visible(&command)),
             rest: last_lines(&output),
         }],
         notes: so_far
@@ -261,7 +262,7 @@ impl Stopped<'_> {
 
     fn output(&self) -> Block {
         Block::Output {
-            first: self.failed.command.clone(),
+            first: self.failed.command.as_deref().map(visible),
             rest: last_lines(&self.failed.output),
         }
     }
@@ -429,7 +430,7 @@ impl Stopped<'_> {
         if let Some(url) = url {
             let address = Block::Output {
                 first: None,
-                rest: url.to_string(),
+                rest: visible(url),
             };
             return Told {
                 blocks: vec![rows, address],
@@ -489,11 +490,11 @@ fn repo_row(repo: &DraftRepo, mark: RepoMark, state: RepoState) -> RepoRow {
 fn last_line(output: &str) -> String {
     let mut lines = output.lines().rev().map(str::trim);
     let last = lines.find(|line| !line.is_empty());
-    last.unwrap_or_default().to_string()
+    visible(last.unwrap_or_default())
 }
 
 fn last_lines(output: &str) -> String {
     let lines: Vec<&str> = output.trim().lines().collect();
     let first = lines.len().saturating_sub(LAST_LINES);
-    lines[first..].join("\n")
+    visible_lines(&lines[first..].join("\n"))
 }

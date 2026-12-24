@@ -53,6 +53,18 @@ fn the_summary_saves_when_you_stop_typing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_summary_with_hidden_characters_says_so_and_saves_the_exact_text(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    assert!(!harness.is_on_screen("summary-hidden-characters", cx));
+    harness.click("pr-summary-box", cx);
+    type_text(&harness, "Retry\u{200b} writes", cx);
+    assert!(harness.is_on_screen("summary-hidden-characters", cx));
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+    assert_eq!(edits(&harness), [summary("Retry\u{200b} writes")]);
+}
+
+#[gpui::test]
 fn enter_in_the_summary_starts_a_new_line(cx: &mut TestAppContext) {
     let harness = open(no_summary(), cx);
     harness.click("pr-summary-box", cx);

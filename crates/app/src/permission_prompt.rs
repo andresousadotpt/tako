@@ -465,8 +465,7 @@ fn rule_field(
     let error_selector = rule_error_id(permission, index);
     let hidden = hidden_characters_note(
         hidden_characters_id(permission, index),
-        labels::RULE,
-        &field.input.read(cx).value(),
+        labels::hidden_characters_in(labels::RULE, &field.input.read(cx).value()),
         cx,
     );
     div()

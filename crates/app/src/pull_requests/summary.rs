@@ -9,8 +9,9 @@ use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
-use crate::labels::push;
+use crate::labels::{self, push};
 use crate::link_state::LinkState;
+use crate::parts::hidden_characters::hidden_characters_note;
 use crate::pull_requests::flow::PushFlow;
 use crate::pull_requests::{has_prs_to_open, what_you_can_push};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -220,6 +221,11 @@ impl Render for SummaryView {
                 text.set_placeholder(placeholder, window, cx);
             });
         }
+        let hidden = hidden_characters_note(
+            "summary-hidden-characters".to_string(),
+            labels::hidden_characters_in_lines(push::SUMMARY, &self.text.read(cx).value()),
+            cx,
+        );
         let palette = cx.palette();
         let (fill, border, text, radius) = if is_off {
             (palette.subtle, palette.border, palette.muted, 8.)
@@ -265,5 +271,6 @@ impl Render for SummaryView {
                             .text_color(hsla(text)),
                     ),
             )
+            .children(hidden.map(|note| note.pt(px(6.))))
     }
 }

@@ -57,7 +57,7 @@ fn has_its_own_badge_line(line: &WhyLine) -> bool {
 }
 
 fn why_line(place: usize, line: &WhyLine, badges_width: f32, mark: Option<Div>, cx: &App) -> Div {
-    let text = why_text(place, line.text, cx);
+    let text = why_text(place, line.shown_text(), cx);
     if line.repos.is_empty() {
         return div().flex().child(text).children(mark);
     }
@@ -90,14 +90,14 @@ fn badges(place: usize, repos: &[&RepoId], cx: &App) -> Div {
         .children(repos.iter().enumerate().map(badge))
 }
 
-fn why_text(place: usize, text: &str, cx: &App) -> Div {
+fn why_text(place: usize, text: String, cx: &App) -> Div {
     div()
         .flex_1()
         .min_w_0()
         .text_role(TextRole::Body, cx)
         .line_height(px(LINE_HEIGHT))
         .text_color(hsla(cx.palette().text))
-        .child(text.to_string())
+        .child(text)
         .debug_selector(|| format!("why-text-{place}"))
 }
 
