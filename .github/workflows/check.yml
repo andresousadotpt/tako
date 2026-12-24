@@ -63,6 +63,13 @@ jobs:
             - name: Check the speed budget
               run: make check-speed MEASURE_START=--measure-start-window START_LIMIT_MS=600 TYPING_LIMIT_MS=30 FILE_PATHS_LIMIT_MS=30
 
+            - name: Keep only the libraries in the cache
+              run: |
+                  cargo clean --workspace
+                  cargo clean --workspace --release
+                  du -sh target
+                  df -h /
+
     linux:
         if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
         runs-on: ubuntu-24.04
