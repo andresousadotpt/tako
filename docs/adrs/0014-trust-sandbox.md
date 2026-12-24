@@ -49,7 +49,7 @@ A language server can run the repo's own code, even in a repo with no config. So
 - **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
 - **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
 - **The choice lives in `~/.tako`.** A repo file can't set it.
-- **No sandbox yet.** A server runs with your rights. tako tests its sandbox with both servers once they work ([TDD 0012](../tdds/0012-editor.md#plan)).
+- **No sandbox yet.** A server runs with your rights. A [test](#language-servers-in-the-sandbox) showed that both servers work in tako's sandbox. @andresousadotpt still decides whether they run there ([Open](#open)).
 
 ### Secrets
 
@@ -252,6 +252,36 @@ What else the spike found:
 - **Commit signing.** A commit signed with an SSH key in `~/.ssh` fails in tako's sandbox: git can't read the key.
 - **Hosts.** The spike didn't check which hosts each agent reaches. tako's sandbox can't limit them.
 
+#### Language servers in the sandbox
+
+A second throwaway spike, on 2026-12-24, ran both language servers in tako's sandbox ([#154](https://github.com/andresousadotpt/tako/issues/154)). Its code isn't in the repo.
+
+- **Versions:** macOS 26.5.1 (25F80), Apple silicon. rust-analyzer 1.96.0, with Rust 1.96.0 and 1.100.1. TypeScript 7.1.2.
+- **Settings:** the ones `takod` sends, with the repo's own code on, unless a row says off.
+- **The profile:** a bot's, with fewer writes. A server gets its own temp folder and, for Rust, `target/rust-analyzer`. It can't write to the rest of the repo or to Cargo's folder.
+- **The test repo** has a build script, a proc macro, a library, and a content mapper. Each of the three programs tries to write to the repo, write outside it, read a hidden folder, and reach the network.
+
+| Check                                       | rust-analyzer                                                 | `tsc`                 |
+| ------------------------------------------- | ------------------------------------------------------------- | --------------------- |
+| Starts, and goes to a definition            | Pass                                                          | Pass                  |
+| Sees a file that changes on disk            | Pass, in 0.1 seconds                                          | Pass, in 0.2 seconds  |
+| Shows a type error                          | Pass, from `cargo check`                                      | Pass                  |
+| The repo's own code runs                    | Pass: build script and proc macro                             | Pass: content mapper  |
+| That code writes to the repo, or outside it | Denied                                                        | Denied                |
+| That code reads a hidden folder             | Denied                                                        | Denied                |
+| Time to load, next to no sandbox            | The same: 10.5 and 10.3 seconds                               | The same: 0.1 seconds |
+| With the repo's own code off                | Pass, with no write to `target`                               | Not run               |
+| With no network                             | Pass, when every library is already on the Mac                | Pass                  |
+| Libraries that aren't on the Mac yet        | **Fails:** Cargo can't save them                              | Doesn't download any  |
+| No `Cargo.lock` in the repo                 | **Fails:** no errors from `cargo check`. The rest still works | Doesn't apply         |
+
+- **tako's own repo passes.** `cargo check` of the whole workspace, with GPUI and the C code of the grammars, ended with no error in 68 seconds. Cargo's folder was read-only.
+- **Two more writes fix both fails.** With writes to `registry/`, `git/`, and the lock files in Cargo's folder, a server that starts with no libraries gets them. With a write to the repo's `Cargo.lock`, the check works.
+- **Your own Cargo folder isn't safe to share.** Every repo builds from the library sources in `~/.cargo/registry`. A build script that can write there can change the code that your next build of another repo runs, outside the sandbox `[AI INFERRED]`.
+- **A build script that writes to the repo fails,** like one that puts generated code in `src/`. That's the point of the sandbox, but the editor then shows errors that `cargo build` in a terminal doesn't.
+- **The network stays open,** as for bots. So the repo's own code can still send out what it can read. It can read everything but the hidden folders.
+- **`launchd` doesn't help it out.** From inside the sandbox, `launchctl submit` fails. Outside, the same command works.
+
 ## Options
 
 | Option                                      | Verdict                                                                                                                        |
@@ -280,6 +310,12 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 
 - **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
 - **macOS 26.6.** Not tested. Run the release check on it.
+
+From the [language server spike](#language-servers-in-the-sandbox):
+
+- **Do language servers run in tako's sandbox?** Suggested: yes, for both, always. It closes the [small gap](../tdds/0012-editor.md#what-tako-sends). What breaks: the two fails above, and build scripts that write to the repo.
+- **Where does a server in the sandbox save new libraries?** Suggested: in a Cargo folder of its own per repo, in `~/.tako`. It downloads them again, but can't touch what your own builds use. The other way: it saves nothing, and tako says "Run `cargo fetch` in a terminal".
+- **May it write `Cargo.lock`?** Suggested: yes. Cargo does that today too, and you see the change in the diff.
 
 ## Changes
 
@@ -334,3 +370,5 @@ Read or run on 2026-12-19, for the [spike](#spike-results):
 - Node 22.24.0, official darwin-arm64 build: https://nodejs.org/dist/latest-v22.x/
 
 Read on 2026-12-20, for what each agent's sandbox lets run without asking: the sources in [0013](0013-permission-modes.md#sources).
+
+Run on 2026-12-24, for the [language servers](#language-servers-in-the-sandbox): `sandbox-exec`, `launchctl submit`, rust-analyzer 1.96.0, TypeScript 7.1.2, and Cargo 1.96.0 and 1.100.1, on macOS 26.5.1.

@@ -125,7 +125,7 @@ Tested with rust-analyzer 0.3.3154 and `tsc` 7.1.2, in small sample repos:
 - **rust-analyzer needs a lot of memory.** On tako's own repo, one server peaked at 5.1 GB. With `cachePriming.enable: false`, it peaked at 2.6 GB, but the first hover took 6.4 seconds. Four at once wouldn't fit on many Macs.
 - **rust-analyzer watches files itself** when the client doesn't offer to ([config.rs][ra-config]).
 - **TypeScript 7 has its own language server:** `tsc --lsp --stdio`. Run with 7.1.2: ready in 81 ms, and a definition in 36 ms. Its npm README doesn't mention the flag.
-- **`tsc` watches files itself** when the client doesn't offer to. Our test ran in a sandbox that blocks macOS file events, so `tsc` kept the old text. After `workspace/didChangeWatchedFiles`, it had the new one. Its own watcher isn't tested.
+- **`tsc` watches files itself** when the client doesn't offer to. Our test ran in a sandbox that blocks macOS file events, so `tsc` kept the old text. After `workspace/didChangeWatchedFiles`, it had the new one. Outside that sandbox, its own watcher saw a change in 0.2 seconds, in [tako's sandbox](../adrs/0014-trust-sandbox.md#language-servers-in-the-sandbox) too.
 - **On your `PATH` doesn't mean installed.** `rustup` puts a `rust-analyzer` there that fails with exit code 1 when the component is missing.
 - **`async-lsp` 0.2.4 uses `lsp-types` 0.95,** and gpui-component uses 0.97. Rust treats them as different types.
 
@@ -455,7 +455,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 **`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
 
-**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. @andresousadotpt decided to test tako's sandbox after the servers work ([Plan](#plan), step 9).
+**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. The [test](../adrs/0014-trust-sandbox.md#language-servers-in-the-sandbox) of step 9 showed that both servers work in tako's sandbox. @andresousadotpt still [decides](../adrs/0014-trust-sandbox.md#open) whether they run there.
 
 **The pool** follows [ADR 0004](../adrs/0004-code-views.md#language-servers):
 
