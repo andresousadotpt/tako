@@ -73,7 +73,7 @@ pub fn places(file: &SessionFile) -> Vec<Place> {
         .collect()
 }
 
-fn real_file(path: &Path) -> Option<PathBuf> {
+pub(super) fn real_file(path: &Path) -> Option<PathBuf> {
     let is_plain = path.is_absolute()
         && path
             .components()

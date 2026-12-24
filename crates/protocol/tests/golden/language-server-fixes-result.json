@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"fixes":[{"id":7,"kind":"quick_fix","title":"Import `std::time::Duration`"}],"version":2}}

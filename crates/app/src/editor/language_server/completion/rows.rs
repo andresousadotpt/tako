@@ -150,6 +150,7 @@ mod tests {
                 end: place(4),
             },
             text: label.to_string(),
+            needs_import: false,
         }
     }
 
@@ -170,6 +171,7 @@ mod tests {
             detail: Some("number".to_string()),
             code: None,
             docs: Some(docs.to_string()),
+            import: Vec::new(),
         }
     }
 

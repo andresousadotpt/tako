@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.make_edits","params":{"action":{"fix":{"id":7}},"path":"/Users/example/repos/api/src/retry.rs","version":2}}

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::edits;
 use super::text::{self, apply, find, word_at};
 use super::{
     Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, INCOMPLETE,
@@ -15,6 +16,7 @@ use super::{
 
 const CONFIGURATION: u64 = 1;
 const WATCH: u64 = 2;
+const CHANGE_NOBODY_ASKED_FOR: u64 = 3;
 const TEXT_REQUESTS: &str = "textDocument/";
 
 struct Server<'a, O> {
@@ -40,7 +42,7 @@ pub fn serve(
         let method = message["method"].as_str().unwrap_or("response").to_string();
         let params = match message.get("params") {
             Some(params) => params.clone(),
-            None => message["result"].clone(),
+            None => message.get("error").unwrap_or(&message["result"]).clone(),
         };
         files.note(&method, &params)?;
         if method == "exit" {
@@ -93,12 +95,30 @@ impl<O: Write> Server<'_, O> {
                 if self.word(params) == NEVER_ANSWERS {
                     return Ok(());
                 }
+                let mut items = text::names(self.text(params));
+                items.extend(edits::names_to_import(
+                    self.text(params),
+                    self.is_for_rust(),
+                ));
                 json!({
                     "isIncomplete": self.word(params).starts_with(INCOMPLETE),
-                    "items": text::names(self.text(params)),
+                    "items": items,
                 })
             }
             "completionItem/resolve" => resolved(params),
+            "textDocument/codeAction" => {
+                let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+                let change = edits::change_nobody_asked_for(uri);
+                self.request(CHANGE_NOBODY_ASKED_FOR, "workspace/applyEdit", &change)?;
+                edits::actions(uri, self.text(params), params, self.is_for_rust())
+            }
+            "codeAction/resolve" => edits::resolved(params),
+            "textDocument/formatting" => {
+                if self.text(params).contains(NEVER_ANSWERS) {
+                    return Ok(());
+                }
+                edits::without_spaces_at_the_end(self.text(params))
+            }
             "textDocument/signatureHelp" => text::signature(self.text(params), &params["position"]),
             "textDocument/hover" => {
                 let word = self.word(params);
@@ -111,7 +131,9 @@ impl<O: Write> Server<'_, O> {
                 json!({ "contents": { "kind": "markdown", "value": format!("hover {word}") } })
             }
             "textDocument/diagnostic" => {
-                json!({ "kind": "full", "items": problems_in(self.text(params)) })
+                let mut problems = problems_in(self.text(params));
+                problems.extend(edits::syntax_errors(self.text(params)));
+                json!({ "kind": "full", "items": problems })
             }
             _ => Value::Null,
         };
@@ -315,6 +337,10 @@ fn uri_of(path: &Path) -> String {
 fn resolved(item: &Value) -> Value {
     let name = item["data"]["name"].as_str().unwrap_or_default();
     let mut item = item.clone();
+    if let Some(import) = edits::import_of(&item) {
+        item["additionalTextEdits"] = import;
+        return item;
+    }
     item["detail"] = json!(format!("function {name}(ms: number): void"));
     item["documentation"] = json!(format!("Docs of {name}."));
     item

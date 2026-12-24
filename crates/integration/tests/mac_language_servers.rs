@@ -1,6 +1,5 @@
 #![cfg(target_os = "macos")]
 
-use std::env;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -65,9 +64,7 @@ fn project(files: &[(&str, &str)]) -> Project {
         server: Path::new(env!("CARGO_BIN_EXE_fake-language-server")),
         agent: Path::new(env!("CARGO_BIN_EXE_fake-agent")),
     };
-    let editor = Editor::open_with(&fakes, repo.path(), |config| {
-        config.agent_env.launch_path = env::var_os("PATH").unwrap_or_default();
-    });
+    let editor = Editor::open_with_your_programs(&fakes, repo.path());
     Project { editor, repo }
 }
 

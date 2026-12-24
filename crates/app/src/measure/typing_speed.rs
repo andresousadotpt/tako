@@ -93,6 +93,7 @@ fn a_name_at(caret: TextPlace, number: usize) -> CompletionRow {
             end: caret,
         },
         text: name,
+        needs_import: false,
     }
 }
 
@@ -104,6 +105,7 @@ fn docs_of_a_name() -> CompletionRowDocs {
         detail: None,
         code: Some("pub fn call(input: &str) -> Result<usize, Error>".to_string()),
         docs: Some(PART_OF_THE_DOCS.repeat(LONGEST_DOCS / PART_OF_THE_DOCS.len())),
+        import: Vec::new(),
     }
 }
 

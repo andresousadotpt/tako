@@ -4,6 +4,7 @@ use lsp_types::{
 use tako_protocol::language_server::{CompletionRow, TextSpan};
 use tako_protocol::name_match::{HowWell, is_part_of_a_word, match_name};
 
+use super::imports::{needs_an_import, where_it_comes_from};
 use super::kept::Word;
 use crate::language_servers::answers::shortened;
 use crate::language_servers::documents::to_place;
@@ -11,7 +12,6 @@ use crate::language_servers::documents::to_place;
 const LONGEST_LABEL: usize = 200;
 const LONGEST_DETAIL: usize = 200;
 const ARGUMENTS: char = '(';
-const NEEDS_AN_IMPORT: &str = "autoImport";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Name {
@@ -20,6 +20,7 @@ pub struct Name {
     filter: String,
     text: String,
     span: TextSpan,
+    pub needs_import: bool,
 }
 
 pub fn names(answer: CompletionResponse, word: &Word) -> Vec<Name> {
@@ -34,7 +35,7 @@ pub fn names(answer: CompletionResponse, word: &Word) -> Vec<Name> {
 }
 
 fn name(item: CompletionItem, word: &Word) -> Option<Name> {
-    if is_more_than_a_name(&item) {
+    if is_a_snippet(&item) {
         return None;
     }
     let (span, text) = match &item.text_edit {
@@ -60,23 +61,14 @@ fn name(item: CompletionItem, word: &Word) -> Option<Name> {
         label,
         text,
         span,
+        needs_import: needs_an_import(&item),
         item,
     })
 }
 
-fn is_more_than_a_name(item: &CompletionItem) -> bool {
-    let is_a_snippet = item.kind == Some(CompletionItemKind::SNIPPET)
-        || item.insert_text_format == Some(InsertTextFormat::SNIPPET);
-    let edits_elsewhere = item
-        .additional_text_edits
-        .as_ref()
-        .is_some_and(|edits| !edits.is_empty());
-    let import = item
-        .data
-        .as_ref()
-        .and_then(|data| data.get(NEEDS_AN_IMPORT));
-    let needs_an_import = import.is_some_and(|import| !import.is_null());
-    is_a_snippet || edits_elsewhere || needs_an_import
+fn is_a_snippet(item: &CompletionItem) -> bool {
+    item.kind == Some(CompletionItemKind::SNIPPET)
+        || item.insert_text_format == Some(InsertTextFormat::SNIPPET)
 }
 
 fn without_arguments(item: &CompletionItem, text: String) -> String {
@@ -132,16 +124,17 @@ impl Name {
             detail: self.detail(),
             span,
             text: self.text.clone(),
+            needs_import: self.needs_import,
         }
     }
 
     fn detail(&self) -> Option<String> {
         let details = self.item.label_details.as_ref();
-        let detail = self
-            .item
-            .detail
-            .as_deref()
-            .or_else(|| details?.description.as_deref())?;
+        let source = self.needs_import.then(|| where_it_comes_from(&self.item));
+        let detail = source
+            .flatten()
+            .or_else(|| self.item.detail.clone())
+            .or_else(|| details?.description.clone())?;
         let on_one_line: Vec<&str> = detail.split_whitespace().collect();
         let detail = shortened(&on_one_line.join(" "), LONGEST_DETAIL);
         (!detail.is_empty()).then_some(detail)
@@ -150,7 +143,7 @@ impl Name {
 
 #[cfg(test)]
 mod tests {
-    use lsp_types::{Position, Range, TextEdit};
+    use lsp_types::{CompletionItemLabelDetails, Position, Range, TextEdit};
     use serde_json::json;
     use tako_protocol::language_server::{MAX_COMPLETION_ROWS, TextPlace};
 
@@ -226,24 +219,25 @@ mod tests {
             insert_text: Some("fn a() {\n}".to_string()),
             ..item("fnlines")
         };
-        let edit = TextEdit::new(Range::default(), "use std::fs;".to_string());
-        let with_an_import = CompletionItem {
-            additional_text_edits: Some(vec![edit]),
-            ..item("fnimport")
-        };
-        let auto_import = CompletionItem {
-            data: Some(json!({ "autoImport": { "name": "a" } })),
-            ..item("fnauto")
-        };
-        let items = vec![
-            snippet,
-            filled_in,
-            lines,
-            with_an_import,
-            auto_import,
-            item("fnname"),
-        ];
+        let items = vec![snippet, filled_in, lines, item("fnname")];
         assert_eq!(labels(items, "fn"), ["fnname"]);
+    }
+
+    #[test]
+    fn a_name_you_must_import_says_where_it_comes_from() {
+        let import = CompletionItem {
+            data: Some(json!({ "autoImport": { "name": "sleep" } })),
+            detail: Some("function".to_string()),
+            label_details: Some(CompletionItemLabelDetails {
+                detail: None,
+                description: Some("./time".to_string()),
+            }),
+            ..item("sleep")
+        };
+        let rows = shown(vec![item("sleeping"), import], "sl");
+        assert_eq!((&*rows[0].label, rows[0].needs_import), ("sleep", true));
+        assert_eq!(rows[0].detail.as_deref(), Some("./time"));
+        assert!(!rows[1].needs_import);
     }
 
     #[test]

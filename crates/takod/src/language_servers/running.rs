@@ -16,8 +16,8 @@ use lsp_types::{
 };
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, CompletionRowDocs, FileSymbol, Language, PlaceKind, Signature,
-    TextPlace, TextSpan,
+    CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FileSymbol, Fix,
+    Language, PlaceKind, Signature, TextPlace, TextSpan,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -26,6 +26,8 @@ use super::client::{Client, Event, url};
 use super::closed_files::ClosedFiles;
 use super::completion::{Kept, KeptCompletion, ShownRow, Word, context, row_docs};
 use super::documents::{Document, to_position};
+use super::fixes::KeptFixes;
+use super::format;
 use super::found_places::{Files, FoundPlaces, found_places, locations, without};
 use super::place::Place;
 use super::pool::ServerKey;
@@ -47,6 +49,8 @@ pub enum Question {
     Complete(CompletionAsked),
     CompletionDocs,
     Signature,
+    Fixes(TextSpan),
+    MakeEdits(EditAction),
 }
 
 impl Question {
@@ -57,8 +61,15 @@ impl Question {
     pub fn family(self) -> Question {
         match self {
             Question::Complete(_) => Question::Complete(CompletionAsked::Typing),
+            Question::Fixes(_) => Question::Fixes(TextSpan::default()),
+            Question::MakeEdits(_) => Question::MakeEdits(EditAction::OrganizeImports),
             question => question,
         }
+    }
+
+    pub fn may_run_a_program(self, language: Language) -> bool {
+        let is_format = matches!(self, Question::MakeEdits(EditAction::Format { .. }));
+        is_format && format::runs_a_program(language)
     }
 }
 
@@ -71,6 +82,8 @@ pub enum Answer {
     Completion(Vec<CompletionRow>),
     CompletionDocs(Vec<CompletionRowDocs>),
     Signature(Option<Signature>),
+    Fixes(Vec<Fix>),
+    EditSet(EditSet),
 }
 
 pub struct Ask {
@@ -105,6 +118,7 @@ pub struct Running {
     problem_requests: Option<ProblemRequests>,
     closed_files: Option<ClosedFiles>,
     completion: KeptCompletion,
+    fixes: KeptFixes,
     requests: Requests,
 }
 
@@ -131,6 +145,7 @@ impl Running {
             problem_requests,
             closed_files,
             completion: KeptCompletion::default(),
+            fixes: KeptFixes::default(),
             requests: Requests::default(),
         }
     }
@@ -213,6 +228,7 @@ impl Running {
     pub fn close(&mut self, file: &Path) {
         if self.opened.remove(file).is_some() {
             self.requests.close(file);
+            self.fixes.close(file);
             self.client.close(file);
         }
     }
@@ -238,6 +254,7 @@ impl Running {
             client: self.client.clone(),
             place: place.clone(),
             completion: self.completion.clone(),
+            fixes: self.fixes.clone(),
         };
         let (daemon, key) = (Arc::clone(daemon), key.clone());
         let (file, question) = (ask.file.clone(), ask.question);
@@ -250,15 +267,16 @@ impl Running {
     }
 }
 
-struct Request {
-    language: Language,
-    daemon: Arc<Daemon>,
-    client: Client,
-    place: Place,
+pub(super) struct Request {
+    pub language: Language,
+    pub daemon: Arc<Daemon>,
+    pub client: Client,
+    pub place: Place,
+    pub fixes: KeptFixes,
     completion: KeptCompletion,
 }
 
-struct Gone;
+pub(super) struct Gone;
 
 pub struct OpenFiles {
     pub daemon: Arc<Daemon>,
@@ -315,6 +333,8 @@ impl Request {
             Question::Complete(asked) => self.complete(asked, ask, at).await,
             Question::CompletionDocs => self.completion_docs(ask).await,
             Question::Signature => self.signature(at).await,
+            Question::Fixes(span) => self.fixes(span, ask, at.text_document).await,
+            Question::MakeEdits(action) => self.make_edits(action, ask, at.text_document).await,
         }
     }
 
@@ -470,16 +490,25 @@ impl Request {
     }
 
     async fn docs_of(&self, row: ShownRow) -> (usize, CompletionRowDocs) {
-        let docs = match row.docs {
-            Some(docs) => docs,
-            None if start_options::sends_docs_only_when_asked(self.language) => {
-                let item = self.client.request::<ResolveCompletionItem>(row.item).await;
-                item.map(|item| row_docs(self.language, &item))
-                    .unwrap_or_default()
-            }
-            None => row_docs(self.language, &row.item),
+        let ShownRow {
+            index,
+            item,
+            needs_import,
+            word,
+            docs,
+        } = row;
+        if let Some(docs) = docs {
+            return (index, docs);
+        }
+        let asks_for_the_import = needs_import && item.additional_text_edits.is_none();
+        let asks = asks_for_the_import || start_options::sends_docs_only_when_asked(self.language);
+        let item = if asks {
+            let answer = self.client.request::<ResolveCompletionItem>(item).await;
+            answer.unwrap_or_default()
+        } else {
+            item
         };
-        (row.index, docs)
+        (index, row_docs(self.language, &item, needs_import, &word))
     }
 
     async fn signature(
@@ -508,7 +537,7 @@ pub async fn blocking<T: Send + 'static>(
         .map_err(|error| RpcError::internal(error.to_string()))
 }
 
-fn or_nothing<T>(answer: async_lsp::Result<Option<T>>) -> Result<Option<T>, Gone> {
+pub fn or_nothing<T>(answer: async_lsp::Result<Option<T>>) -> Result<Option<T>, Gone> {
     match answer {
         Ok(found) => Ok(found),
         Err(async_lsp::Error::ServiceStopped) => Err(Gone),

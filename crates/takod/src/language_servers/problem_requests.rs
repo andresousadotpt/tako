@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use lsp_types::request::{DocumentDiagnosticRequest, Request};
 use lsp_types::{
-    DocumentDiagnosticReport, DocumentDiagnosticReportResult, PublishDiagnosticsParams, Url,
+    Diagnostic, DocumentDiagnosticReport, DocumentDiagnosticReportResult, PublishDiagnosticsParams,
+    Url,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -46,23 +47,23 @@ impl ProblemRequests {
                 let Some(uri) = url(&file) else {
                     continue;
                 };
-                if let Some(problems) = ask(&client, uri, version).await {
-                    let _ = events.send(Event::Problems(problems));
+                if let Some(diagnostics) = problems(&client, &uri).await {
+                    let _ = events.send(Event::Problems(PublishDiagnosticsParams {
+                        uri,
+                        diagnostics,
+                        version: Some(version),
+                    }));
                 }
             }
         });
     }
 }
 
-async fn ask(client: &Client, uri: Url, version: i32) -> Option<PublishDiagnosticsParams> {
+pub async fn problems(client: &Client, uri: &Url) -> Option<Vec<Diagnostic>> {
     let params = json!({ "textDocument": { "uri": uri } });
     match client.request::<ProblemsWithNoEmptyFields>(params).await {
         Ok(DocumentDiagnosticReportResult::Report(DocumentDiagnosticReport::Full(report))) => {
-            Some(PublishDiagnosticsParams {
-                uri,
-                diagnostics: report.full_document_diagnostic_report.items,
-                version: Some(version),
-            })
+            Some(report.full_document_diagnostic_report.items)
         }
         other => {
             tracing::info!(?other, "a language server didn't list its problems");

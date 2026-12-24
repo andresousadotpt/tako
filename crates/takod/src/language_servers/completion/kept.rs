@@ -69,6 +69,7 @@ pub struct Kept {
     opening: u64,
     version: i32,
     asked: Word,
+    now: Word,
     is_complete: bool,
     names: Vec<Name>,
     shown: Vec<usize>,
@@ -92,6 +93,7 @@ impl Kept {
             file,
             opening,
             version: 0,
+            now: asked.clone(),
             asked,
             is_complete,
             names,
@@ -109,6 +111,7 @@ impl Kept {
 
     pub fn rows(&mut self, version: i32, word: &Word) -> Vec<CompletionRow> {
         self.version = version;
+        self.now = word.clone();
         self.shown = best(&self.names, word.typed(), MAX_COMPLETION_ROWS);
         self.shown
             .iter()
@@ -123,6 +126,8 @@ pub struct KeptCompletion(Arc<Mutex<Option<Kept>>>);
 pub struct ShownRow {
     pub index: usize,
     pub item: CompletionItem,
+    pub needs_import: bool,
+    pub word: Word,
     pub docs: Option<CompletionRowDocs>,
 }
 
@@ -143,6 +148,8 @@ impl KeptCompletion {
         let rows = kept.shown.iter().map(|index| ShownRow {
             index: *index,
             item: kept.names[*index].item.clone(),
+            needs_import: kept.names[*index].needs_import,
+            word: kept.now.clone(),
             docs: kept.docs.get(index).cloned(),
         });
         rows.collect()

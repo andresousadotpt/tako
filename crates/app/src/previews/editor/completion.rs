@@ -59,11 +59,13 @@ impl Preview {
             detail: some(detail),
             span,
             text: label.to_string(),
+            needs_import: false,
         });
         let docs = rows.iter().map(|(_, _, code, docs)| CompletionRowDocs {
             detail: None,
             code: some(code),
             docs: some(docs),
+            import: Vec::new(),
         });
         self.takod.set_completion(names.collect(), docs.collect());
     }

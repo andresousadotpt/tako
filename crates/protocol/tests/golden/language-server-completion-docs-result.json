@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"rows":[{"code":"function sleep(ms: number): Promise<void>","detail":"(ms: number): Promise<void>","docs":"Waits."}],"version":2}}
+{"id":1,"jsonrpc":"2.0","result":{"rows":[{"code":"function sleep(ms: number): Promise<void>","detail":"(ms: number): Promise<void>","docs":"Waits.","import":[{"span":{"end":{"column":0,"line":0},"start":{"column":0,"line":0}},"text":"import { sleep } from \"./time\";\n"}]}],"version":2}}

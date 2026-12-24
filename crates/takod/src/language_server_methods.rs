@@ -4,11 +4,11 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerChoices, LanguageServerChooseParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
-    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerPlaces,
-    LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols, MAX_TEXT_BYTES,
-    PlaceKind, ProgramFile, RunIn, TextPlace,
+    EditAction, EditSet, Language, LanguageServer, LanguageServerChoices,
+    LanguageServerChooseParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerEditParams, LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHover,
+    LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
+    MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -102,6 +102,17 @@ pub fn ask_completion_docs(daemon: &Daemon, params: Option<&Value>) -> Result<As
 
 pub fn ask_signature(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
     ask(daemon, params, field(params, "at")?, Question::Signature)
+}
+
+pub fn ask_fixes(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let span: TextSpan = field(params, "span")?;
+    ask(daemon, params, span.start, Question::Fixes(span))
+}
+
+pub fn ask_edits(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let action: EditAction = field(params, "action")?;
+    let question = Question::MakeEdits(action);
+    ask(daemon, params, TextPlace::default(), question)
 }
 
 fn ask(
@@ -201,6 +212,28 @@ pub async fn signature(
         return Err(another_answer());
     };
     Ok(LanguageServerSignature { version, signature })
+}
+
+pub async fn fixes(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerFixes, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Fixes(fixes) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerFixes { version, fixes })
+}
+
+pub async fn edits(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<EditSet, RpcError> {
+    let Answer::EditSet(set) = answer(&daemon, asked?).await? else {
+        return Err(another_answer());
+    };
+    Ok(set)
 }
 
 pub fn search_symbols(

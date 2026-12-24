@@ -1,3 +1,4 @@
+mod edits;
 mod framing;
 mod server;
 mod text;
@@ -10,6 +11,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use self::edits::{COMMAND, FIX, FIX_OUTSIDE, FIX_WITH_A_COMMAND};
+
 pub const CRASHES_WHEN_OPEN: &str = "crash_when_open";
 pub const CRASHES_ON_HOVER: &str = "crash_on_hover";
 pub const NEVER_ANSWERS: &str = "never_answers";
@@ -17,6 +20,10 @@ pub const INCOMPLETE: &str = "in";
 pub const HAS_NO_DEFINITION: &str = "no_definition";
 pub const PROBLEM: &str = "a_problem";
 pub const PROBLEM_CODE: u32 = 2304;
+pub const FIXED: &str = "fixed";
+pub const CANT_FORMAT: &str = "a_syntax_error";
+pub const SYNTAX_ERROR_CODE: &str = "syntax-error";
+pub const NAME_ELSEWHERE: &str = "// elsewhere: ";
 pub const OUTSIDE_THE_REPO: &str = "/elsewhere/src/lib.rs";
 pub const LAST_WORDS: &str = "The fake server broke.";
 pub const STARTED: &str = "started";

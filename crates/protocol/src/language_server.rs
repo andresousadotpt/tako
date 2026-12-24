@@ -20,6 +20,7 @@ pub const MAX_SAME_SYMBOL: usize = 1_000;
 pub const MAX_SYMBOLS: usize = 2_000;
 pub const MAX_FOUND_SYMBOLS: usize = 50;
 pub const MAX_COMPLETION_ROWS: usize = 50;
+pub const MAX_FIXES: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,13 +109,15 @@ pub struct LanguageServer {
     pub repo_code: bool,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct TextPlace {
     pub line: u32,
     pub column: u32,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextSpan {
     pub start: TextPlace,
     pub end: TextPlace,
@@ -311,6 +314,7 @@ pub struct CompletionRow {
     pub detail: Option<String>,
     pub span: TextSpan,
     pub text: String,
+    pub needs_import: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -330,6 +334,7 @@ pub struct CompletionRowDocs {
     pub detail: Option<String>,
     pub code: Option<String>,
     pub docs: Option<String>,
+    pub import: Vec<SpanEdit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,6 +362,97 @@ pub struct Signature {
 pub struct LanguageServerSignature {
     pub version: i32,
     pub signature: Option<Signature>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpanEdit {
+    pub span: TextSpan,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FixId(pub u64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixKind {
+    QuickFix,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerFixesParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub span: TextSpan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fix {
+    pub id: FixId,
+    pub title: String,
+    pub kind: FixKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerFixes {
+    pub version: i32,
+    pub fixes: Vec<Fix>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Indent {
+    Tabs,
+    Spaces(u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditAction {
+    Fix { id: FixId },
+    Format { indent: Indent },
+    OrganizeImports,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerMakeEditsParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub action: EditAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditBase {
+    Version(i32),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileEdits {
+    pub path: PathBuf,
+    pub base: EditBase,
+    pub edits: Vec<SpanEdit>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditSet {
+    pub files: Vec<FileEdits>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CantEditReason {
+    OutsideWorktree,
+    Overlap,
+    Changed,
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CantMakeEdit {
+    pub reason: CantEditReason,
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -450,6 +546,17 @@ impl RpcError {
         )
         .with_data(server)
     }
+
+    pub fn cant_make_edit(
+        reason: CantEditReason,
+        path: &Path,
+        message: impl Into<String>,
+    ) -> RpcError {
+        RpcError::new(code::CANT_MAKE_EDIT, message).with_data(CantMakeEdit {
+            reason,
+            path: path.to_path_buf(),
+        })
+    }
 }
 
 impl Client {
@@ -530,6 +637,17 @@ impl Client {
         params: &LanguageServerSignatureParams,
     ) -> Result<LanguageServerSignature, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SIGNATURE, params)
+    }
+
+    pub fn find_fixes(
+        &self,
+        params: &LanguageServerFixesParams,
+    ) -> Result<LanguageServerFixes, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_FIXES, params)
+    }
+
+    pub fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_MAKE_EDITS, params)
     }
 
     pub fn language_server_choices(

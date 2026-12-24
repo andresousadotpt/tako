@@ -22,6 +22,7 @@ fn row(label: &str, detail: Option<&str>, typed: u32) -> CompletionRow {
             end: place(typed),
         },
         text: label.to_string(),
+        needs_import: false,
     }
 }
 
@@ -30,6 +31,7 @@ fn docs(detail: &str) -> CompletionRowDocs {
         detail: Some(detail.to_string()),
         code: Some(format!("const it: {detail}")),
         docs: Some(format!("A {detail}.")),
+        import: Vec::new(),
     }
 }
 

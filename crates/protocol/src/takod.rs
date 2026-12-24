@@ -9,14 +9,15 @@ use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
-    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    EditSet, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
+    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
     LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
-    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
-    LanguageServerSymbolsParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -181,6 +182,11 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerSignatureParams,
     ) -> Result<LanguageServerSignature, CallError>;
+    fn find_fixes(
+        &self,
+        params: &LanguageServerFixesParams,
+    ) -> Result<LanguageServerFixes, CallError>;
+    fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError>;
     fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -529,6 +535,17 @@ impl Takod for Client {
         params: &LanguageServerSignatureParams,
     ) -> Result<LanguageServerSignature, CallError> {
         Client::signature(self, params)
+    }
+
+    fn find_fixes(
+        &self,
+        params: &LanguageServerFixesParams,
+    ) -> Result<LanguageServerFixes, CallError> {
+        Client::find_fixes(self, params)
+    }
+
+    fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {
+        Client::make_edits(self, params)
     }
 
     fn language_server_choices(

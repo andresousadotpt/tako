@@ -49,6 +49,10 @@ pub fn sends_docs_only_when_asked(language: Language) -> bool {
     language == Language::Typescript
 }
 
+pub fn fixes_only_problems_it_gets(language: Language) -> bool {
+    language == Language::Typescript
+}
+
 pub fn sends_problems_only_when_asked(language: Language) -> bool {
     language == Language::Typescript
 }
@@ -60,6 +64,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
         "workspace": {
             "configuration": is_typescript,
             "workspaceFolders": true,
+            "workspaceEdit": { "documentChanges": true },
             "didChangeWatchedFiles": {
                 "dynamicRegistration": is_typescript,
                 "relativePatternSupport": is_typescript,
@@ -75,8 +80,18 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
                     "snippetSupport": false,
                     "labelDetailsSupport": true,
                     "documentationFormat": ["markdown", "plaintext"],
+                    "resolveSupport": { "properties": ["additionalTextEdits"] },
                 },
             },
+            "codeAction": {
+                "codeActionLiteralSupport": {
+                    "codeActionKind": { "valueSet": ["quickfix", "source.organizeImports"] },
+                },
+                "dataSupport": true,
+                "disabledSupport": true,
+                "resolveSupport": { "properties": ["edit"] },
+            },
+            "formatting": { "dynamicRegistration": false },
             "signatureHelp": {
                 "signatureInformation": {
                     "documentationFormat": ["markdown", "plaintext"],
@@ -96,7 +111,7 @@ pub fn configuration(section: Option<&str>) -> Value {
     match section {
         Some("js/ts") => json!({
             "tsserver": { "automaticTypeAcquisition": { "enabled": false } },
-            "suggest": { "autoImports": false },
+            "suggest": { "autoImports": true },
         }),
         _ => Value::Null,
     }
@@ -152,15 +167,28 @@ mod tests {
     }
 
     #[test]
-    fn completion_leaves_out_snippets_and_imports() {
+    fn completion_has_names_to_import_and_no_snippets() {
         for language in [Language::Rust, Language::Typescript] {
             let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
             let item = &params["capabilities"]["textDocument"]["completion"]["completionItem"];
             assert_eq!(item["snippetSupport"], false);
-            assert_eq!(item["resolveSupport"], Value::Null);
+            let with_an_import = json!({ "properties": ["additionalTextEdits"] });
+            assert_eq!(item["resolveSupport"], with_an_import);
         }
         let settings = configuration(Some("js/ts"));
-        assert_eq!(settings["suggest"]["autoImports"], false);
+        assert_eq!(settings["suggest"]["autoImports"], true);
+    }
+
+    #[test]
+    fn takod_takes_edits_and_no_commands() {
+        for language in [Language::Rust, Language::Typescript] {
+            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            let workspace = &params["capabilities"]["workspace"];
+            assert_eq!(workspace["applyEdit"], Value::Null);
+            assert_eq!(workspace["executeCommand"], Value::Null);
+            let fixes = &params["capabilities"]["textDocument"]["codeAction"];
+            assert_eq!(fixes["resolveSupport"]["properties"], json!(["edit"]));
+        }
     }
 
     #[test]

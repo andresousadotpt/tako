@@ -70,7 +70,7 @@ pub fn end_of_the_word(text: &str, start: &Value) -> Value {
 const NAME_STARTS: [&str; 3] = ["fn ", "function ", "const "];
 const FUNCTION_COMPLETION: u32 = 3;
 
-pub fn names(text: &str) -> Value {
+pub fn names(text: &str) -> Vec<Value> {
     let names = declared_names(text).enumerate().map(|(order, name)| {
         json!({
             "label": name,

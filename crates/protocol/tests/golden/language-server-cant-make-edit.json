@@ -1,0 +1,1 @@
+{"error":{"code":-32029,"data":{"path":"/Users/example/repos/api/src/retry.rs","reason":"outside_worktree"},"message":"It changes a file outside this worktree."},"id":1,"jsonrpc":"2.0"}

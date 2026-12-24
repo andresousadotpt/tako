@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"files":[{"base":{"version":2},"edits":[{"span":{"end":{"column":0,"line":0},"start":{"column":0,"line":0}},"text":"use std::time::Duration;\n"}],"path":"/Users/example/repos/api/src/retry.rs"}]}}

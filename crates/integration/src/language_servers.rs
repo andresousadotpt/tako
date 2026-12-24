@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer,
-    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerCompleteParams, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerFindSymbolsParams, LanguageServerFoundSymbols, LanguageServerHoverParams,
+    CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FilePlace, FileSymbol,
+    Fix, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHoverParams, LanguageServerMakeEditsParams,
     LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
     LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
     LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace,
@@ -57,6 +58,12 @@ fn path_with(bin: &Path) -> OsString {
 impl Editor {
     pub fn open(fakes: &Fakes<'_>, folder: &Path) -> Editor {
         Editor::open_with(fakes, folder, |_| {})
+    }
+
+    pub fn open_with_your_programs(fakes: &Fakes<'_>, folder: &Path) -> Editor {
+        Editor::open_with(fakes, folder, |config| {
+            config.agent_env.launch_path = env::var_os("PATH").unwrap_or_default();
+        })
     }
 
     pub fn open_with(fakes: &Fakes<'_>, folder: &Path, change: impl FnOnce(&mut Config)) -> Editor {
@@ -290,6 +297,29 @@ impl Editor {
         let found = self.app().signature(&params)?;
         assert_eq!(found.version, version);
         Ok(found.signature)
+    }
+
+    pub fn fixes(&self, path: &Path, version: i32, span: TextSpan) -> Result<Vec<Fix>, CallError> {
+        let params = LanguageServerFixesParams {
+            path: path.to_path_buf(),
+            version,
+            span,
+        };
+        self.app().find_fixes(&params).map(|found| found.fixes)
+    }
+
+    pub fn make_edits(
+        &self,
+        path: &Path,
+        version: i32,
+        action: EditAction,
+    ) -> Result<EditSet, CallError> {
+        let params = LanguageServerMakeEditsParams {
+            path: path.to_path_buf(),
+            version,
+            action,
+        };
+        self.app().make_edits(&params)
     }
 
     pub fn next_state(&self, state: ServerState) -> LanguageServer {

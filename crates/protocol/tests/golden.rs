@@ -28,17 +28,19 @@ use tako_protocol::index::{
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, Language,
+    CantEditReason, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditBase,
+    EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId, FixKind, Indent, Language,
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
     LanguageServerOpenParams, LanguageServerPathParams, LanguageServerPlaces,
     LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
     LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
     LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
     OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer,
-    ServerState, Severity, Signature, SymbolKind, TextEdit, TextPlace, TextSpan,
+    ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -672,6 +674,7 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     detail: Some("fn(u64) -> Duration".to_string()),
                     span: span(place(6, 9), place(6, 11)),
                     text: "from_secs".to_string(),
+                    needs_import: false,
                 }],
             }),
         ),
@@ -693,6 +696,10 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     detail: Some("(ms: number): Promise<void>".to_string()),
                     code: Some("function sleep(ms: number): Promise<void>".to_string()),
                     docs: Some("Waits.".to_string()),
+                    import: vec![SpanEdit {
+                        span: span(place(0, 0), place(0, 0)),
+                        text: "import { sleep } from \"./time\";\n".to_string(),
+                    }],
                 }],
             }),
         ),
@@ -718,6 +725,73 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     docs: Some("How long to wait.".to_string()),
                 }),
             }),
+        ),
+        (
+            "language-server-fixes-request",
+            request(
+                method::LANGUAGE_SERVER_FIXES,
+                Some(value(LanguageServerFixesParams {
+                    path: rust_file(),
+                    version: 2,
+                    span: span(place(6, 9), place(6, 11)),
+                })),
+            ),
+        ),
+        (
+            "language-server-fixes-result",
+            result(LanguageServerFixes {
+                version: 2,
+                fixes: vec![Fix {
+                    id: FixId(7),
+                    title: "Import `std::time::Duration`".to_string(),
+                    kind: FixKind::QuickFix,
+                }],
+            }),
+        ),
+        (
+            "language-server-make-edits-request",
+            request(
+                method::LANGUAGE_SERVER_MAKE_EDITS,
+                Some(value(LanguageServerMakeEditsParams {
+                    path: rust_file(),
+                    version: 2,
+                    action: EditAction::Fix { id: FixId(7) },
+                })),
+            ),
+        ),
+        (
+            "language-server-format-request",
+            request(
+                method::LANGUAGE_SERVER_MAKE_EDITS,
+                Some(value(LanguageServerMakeEditsParams {
+                    path: rust_file(),
+                    version: 2,
+                    action: EditAction::Format {
+                        indent: Indent::Spaces(4),
+                    },
+                })),
+            ),
+        ),
+        (
+            "language-server-make-edits-result",
+            result(EditSet {
+                files: vec![FileEdits {
+                    path: rust_file(),
+                    base: EditBase::Version(2),
+                    edits: vec![SpanEdit {
+                        span: span(place(0, 0), place(0, 0)),
+                        text: "use std::time::Duration;\n".to_string(),
+                    }],
+                }],
+            }),
+        ),
+        (
+            "language-server-cant-make-edit",
+            error(RpcError::cant_make_edit(
+                CantEditReason::OutsideWorktree,
+                &rust_file(),
+                "It changes a file outside this worktree.",
+            )),
         ),
         (
             "language-server-choices-request",

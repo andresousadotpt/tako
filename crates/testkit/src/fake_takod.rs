@@ -18,14 +18,16 @@ use tako_protocol::file::{
 };
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
-    CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFoundSymbols,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, TextSpan,
+    CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix,
+    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -89,6 +91,8 @@ struct State {
     completion_rows: Vec<CompletionRow>,
     completion_docs: Vec<CompletionRowDocs>,
     signature: Option<Signature>,
+    fixes: Vec<Fix>,
+    made_edits: Vec<SpanEdit>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -243,6 +247,14 @@ impl FakeTakod {
 
     pub fn set_signature(&self, signature: Option<Signature>) {
         self.state().signature = signature;
+    }
+
+    pub fn set_fixes(&self, fixes: Vec<Fix>) {
+        self.state().fixes = fixes;
+    }
+
+    pub fn set_made_edits(&self, edits: Vec<SpanEdit>) {
+        self.state().made_edits = edits;
     }
 
     pub fn set_symbols(&self, symbols: Vec<FileSymbol>) {
@@ -924,6 +936,32 @@ impl Takod for FakeTakod {
                 })
             },
         )
+    }
+
+    fn find_fixes(
+        &self,
+        params: &LanguageServerFixesParams,
+    ) -> Result<LanguageServerFixes, CallError> {
+        self.answer(method::LANGUAGE_SERVER_FIXES, json!(params), || {
+            Ok(LanguageServerFixes {
+                version: params.version,
+                fixes: self.state().fixes.clone(),
+            })
+        })
+    }
+
+    fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {
+        self.answer(method::LANGUAGE_SERVER_MAKE_EDITS, json!(params), || {
+            let file = FileEdits {
+                path: params.path.clone(),
+                base: EditBase::Version(params.version),
+                edits: self.state().made_edits.clone(),
+            };
+            let changed = (!file.edits.is_empty()).then_some(file);
+            Ok(EditSet {
+                files: changed.into_iter().collect(),
+            })
+        })
     }
 
     fn signature(

@@ -113,6 +113,7 @@ pub struct Server {
     running: Option<Running>,
     ending: Option<Ending>,
     waiting: Vec<Ask>,
+    wait_for_a_check: Vec<Ask>,
     replies: Vec<Reply>,
     with_problems: WithProblems,
 }
@@ -153,6 +154,7 @@ impl Server {
             running: None,
             ending: None,
             waiting: Vec::new(),
+            wait_for_a_check: Vec::new(),
             replies: Vec::new(),
             with_problems: WithProblems::default(),
         };
@@ -278,6 +280,29 @@ impl Server {
     }
 
     fn ask(&mut self, daemon: &Arc<Daemon>, ask: Ask) {
+        let is_ready = self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.is_ready);
+        if is_ready && ask.question.may_run_a_program(self.key.language) {
+            self.ask_after_a_check(daemon, ask);
+        } else {
+            self.ask_now(daemon, ask);
+        }
+    }
+
+    fn ask_after_a_check(&mut self, daemon: &Arc<Daemon>, ask: Ask) {
+        self.wait_for_a_check
+            .retain(|older| !ask.is_newer_than(older));
+        self.wait_for_a_check.push(ask);
+        if self.step.is_some() {
+            self.check_again = true;
+        } else {
+            self.check(daemon, Intent::OnlyLook);
+        }
+    }
+
+    fn ask_now(&mut self, daemon: &Arc<Daemon>, ask: Ask) {
         match &mut self.running {
             Some(running) if running.is_ready => {
                 running.ask(daemon, &self.place, &self.key, ask);
@@ -345,6 +370,9 @@ impl Server {
                     self.check(daemon, intent);
                 } else {
                     self.act_on(daemon, checked.outcome);
+                    for ask in std::mem::take(&mut self.wait_for_a_check) {
+                        self.ask_now(daemon, ask);
+                    }
                 }
             }
             StepDone::HasRoom { .. } if self.check_again => self.check(daemon, Intent::Start),
@@ -574,7 +602,8 @@ impl Server {
         }
         if self.step.is_none() && self.running.is_none() {
             daemon.language_servers().left(&self.key);
-            for ask in std::mem::take(&mut self.waiting) {
+            let waiting = std::mem::take(&mut self.waiting).into_iter();
+            for ask in waiting.chain(std::mem::take(&mut self.wait_for_a_check)) {
                 let _ = ask.reply.send(Err(self.not_ready()));
             }
         }
