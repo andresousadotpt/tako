@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 use tako_integration::TestTakod;
@@ -14,8 +14,6 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::types::{SessionState, SessionStateChanged};
 use tako_protocol::{Notification, code, method};
 use tako_testkit::TempHome;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -288,19 +286,14 @@ fn a_rate_limited_turn_ends_and_session_get_holds_the_pause() {
     assert!(!session.arms[0].in_turn);
 }
 
-fn resets_in(wait: Duration) -> String {
-    (OffsetDateTime::now_utc() + wait).format(&Rfc3339).unwrap()
-}
-
 fn is_turn_started_of(notification: &Notification, arm: &ArmId) -> bool {
     notification.method == method::ARM_TURN_STARTED && arm_of(notification) == Some(arm.0.as_str())
 }
 
 #[test]
 fn a_prompt_to_a_paused_arm_starts_its_turn_after_the_resume() {
-    let resets_at = resets_in(Duration::from_secs(3));
     let limited = format!(
-        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: {{ resetsAt: \"{resets_at}\" }}\n    - expect: session/prompt\n    - end_turn\n    - expect: session/prompt\n    - end_turn\n"
+        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          resets_in_seconds: 3\n    - expect: session/prompt\n    - end_turn\n    - expect: session/prompt\n    - end_turn\n"
     );
     let arms = one_agent(&limited);
     let arm = arms.start("fake", "Fix the bug");

@@ -7257,7 +7257,6 @@ dependencies = [
  "tako-trace",
  "takod",
  "tempfile",
- "time",
  "tokio",
  "tracing",
 ]
@@ -7336,6 +7335,7 @@ dependencies = [
  "tako-platform",
  "tako-protocol",
  "tempfile",
+ "time",
  "tokio",
 ]
 

@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, script_path, write_agents};
@@ -10,8 +9,6 @@ use tako_protocol::arm::{
 };
 use tako_protocol::method;
 use tako_testkit::TempHome;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -19,7 +16,7 @@ const HANDSHAKE: &str = "steps:\n    - expect: initialize\n    - expect: session
 
 const TURN: &str = "    - expect: session/prompt\n    - end_turn\n";
 
-const PAST: &str = "2000-01-01T00:00:00Z";
+const PAST: &str = "data: { resetsAt: \"2000-01-01T00:00:00Z\" }";
 
 struct Running {
     arms: Arms,
@@ -78,9 +75,9 @@ fn running() -> Running {
     }
 }
 
-fn limited_until(resets_at: &str, then: &str) -> String {
+fn limited_until(resets: &str, then: &str) -> String {
     format!(
-        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: {{ resetsAt: \"{resets_at}\" }}\n{then}"
+        "{HANDSHAKE}    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          {resets}\n{then}"
     )
 }
 
@@ -90,8 +87,8 @@ fn calm_arm(arms: &Running) -> ArmId {
     calm
 }
 
-fn limited_arm(arms: &Running, resets_at: &str, then: &str) -> ArmId {
-    let limited = arms.start_with_script("fake", &limited_until(resets_at, then));
+fn limited_arm(arms: &Running, resets: &str, then: &str) -> ArmId {
+    let limited = arms.start_with_script("fake", &limited_until(resets, then));
     let _: ArmPaused = arms.next_of(method::ARM_PAUSED, &limited);
     limited
 }
@@ -149,10 +146,7 @@ fn canceling_the_first_turn_after_a_limit_lets_every_arm_go_on() {
 fn canceling_the_first_turn_while_it_waits_for_the_worktree_lets_the_other_arm_go_on() {
     let arms = running();
     let calm = calm_arm(&arms);
-    let resets_at = (OffsetDateTime::now_utc() + Duration::from_secs(4))
-        .format(&Rfc3339)
-        .unwrap();
-    let limited = limited_arm(&arms, &resets_at, TURN);
+    let limited = limited_arm(&arms, "resets_in_seconds: 4", TURN);
     arms.write_script(
         "other",
         &format!(

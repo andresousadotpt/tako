@@ -19,6 +19,8 @@ use futures::future::{self, Either};
 use futures::{FutureExt, StreamExt};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::script::{
     Answer, ElicitAnswer, ElicitUrl, Expect, Method, OFFERED_ANSWERS, Permission, Script,
@@ -438,7 +440,12 @@ fn script_failed(message: String) -> Error {
 
 impl ScriptedError {
     fn into_error(self) -> Error {
-        Error::new(self.code, self.message).data(self.data)
+        let resets_at = self.resets_in_seconds.and_then(|seconds| {
+            let resets_at = OffsetDateTime::now_utc() + Duration::from_secs(seconds);
+            resets_at.format(&Rfc3339).ok()
+        });
+        let data = resets_at.map(|resets_at| json!({ "resetsAt": resets_at }));
+        Error::new(self.code, self.message).data(data.or(self.data))
     }
 }
 

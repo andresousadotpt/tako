@@ -173,6 +173,8 @@ pub struct ScriptedError {
     pub message: String,
     #[serde(default)]
     pub data: Option<Value>,
+    #[serde(default)]
+    pub resets_in_seconds: Option<u64>,
 }
 
 #[derive(Debug)]
