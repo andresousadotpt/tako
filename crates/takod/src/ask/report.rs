@@ -11,9 +11,10 @@ use time::format_description::well_known::Rfc3339;
 
 use super::template::ErrorReport;
 use crate::attach_methods::arm_record;
+use crate::comeback_methods::worktree_of;
 use crate::daemon::Daemon;
 use crate::file_methods;
-use crate::sessions::file::SessionFile;
+use crate::sessions::file::{ArmRecord, SessionFile};
 
 const REPO_CONFIG_FOLDERS: [&str; 2] = [".tako", ".agents"];
 const GIT_ENTRY: &str = ".git";
@@ -79,10 +80,10 @@ fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorR
         (Err(not_found), None) => return Err(not_found),
     };
     let steps = work.map(|work| work.steps).unwrap_or_default();
-    let steps = match &record {
-        Some(record) => steps
+    let steps = match record.as_ref().and_then(ArmRecord::worktree_folder) {
+        Some(worktree) => steps
             .iter()
-            .map(|step| inside_worktree(step, &record.worktree))
+            .map(|step| inside_worktree(step, worktree))
             .collect(),
         None => steps,
     };
@@ -91,7 +92,7 @@ fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorR
         what: format!("the arm {arm} in the session {}", file.session),
         folder: folder_on_disk(&file, &repo),
         repo: Some(repo),
-        branch: record.map(|record| record.branch),
+        branch: record.as_ref().and_then(branch_of),
         steps,
         versions: versions(agent_version(daemon, &agent)),
         ..empty
@@ -114,7 +115,7 @@ fn worktree_report(
     let record = file
         .arms
         .iter()
-        .find(|record| record.worktree == worktree)
+        .find(|record| record.works_in(worktree))
         .ok_or_else(not_found)?;
     let (arm, session) = (&record.arm, &file.session);
     let (headline, what) = match path {
@@ -135,7 +136,7 @@ fn worktree_report(
         what,
         folder: folder_on_disk(&file, &record.repo),
         repo: Some(record.repo.clone()),
-        branch: Some(record.branch.clone()),
+        branch: branch_of(record),
         files: path.map(str::to_string).into_iter().collect(),
         versions: versions(agent_version(daemon, &record.agent)),
         ..empty
@@ -194,7 +195,7 @@ fn terminal_report(
     empty: ErrorReport,
 ) -> Result<ErrorReport, RpcError> {
     let file = daemon.session_file(session)?;
-    let record = file.arms.iter().find(|record| record.worktree == folder);
+    let record = file.arms.iter().find(|record| record.works_in(folder));
     let is_the_sessions = file.folders.iter().any(|known| known == folder);
     if record.is_none() && !is_the_sessions {
         return Err(RpcError::not_found("folder", &folder.display().to_string()));
@@ -216,7 +217,7 @@ fn terminal_report(
         ),
         folder: opens_in,
         repo,
-        branch: record.map(|record| record.branch.clone()),
+        branch: record.and_then(branch_of),
         versions: versions(None),
         ..empty
     })
@@ -232,11 +233,11 @@ fn push_report(
     let record = file
         .arms
         .iter()
-        .find(|record| record.worktree == worktree)
+        .find(|record| record.works_in(worktree))
         .ok_or_else(|| RpcError::not_found("worktree", &worktree.display().to_string()))?;
     let saved = daemon.pull_requests().saved(session);
     let failed = saved.repo(worktree).and_then(|repo| repo.failed.as_ref());
-    let branch = &record.branch;
+    let branch = &worktree_of(record)?.branch;
     Ok(ErrorReport {
         headline: format!("tako couldn't push “{branch}” and open its pull request."),
         what: format!("the pull request of the branch {branch} in the session {session}"),
@@ -255,6 +256,10 @@ fn stays_inside(path: &str) -> bool {
         && Path::new(path)
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
+}
+
+fn branch_of(record: &ArmRecord) -> Option<String> {
+    record.branch().map(str::to_string)
 }
 
 fn folder_on_disk(file: &SessionFile, repo: &RepoId) -> Option<PathBuf> {
@@ -359,7 +364,7 @@ mod tests {
     use super::*;
     use crate::agents::env::AgentEnv;
     use crate::config::Config;
-    use crate::sessions::file::ArmRecord;
+    use crate::worktrees::Worktree;
 
     struct Setup {
         daemon: Daemon,
@@ -422,9 +427,11 @@ mod tests {
             agent: "fake".to_string(),
             agent_session: None,
             repo: repo(),
-            worktree: PathBuf::from("/worktrees/fake-1"),
-            branch: format!("tako/api/{arm}"),
-            base: "9f2c1e0".to_string(),
+            worktree: Some(Worktree {
+                worktree: PathBuf::from("/worktrees/fake-1"),
+                branch: format!("tako/api/{arm}"),
+                base: "9f2c1e0".to_string(),
+            }),
             context: None,
             queue: Vec::new(),
             model: None,
@@ -581,7 +588,7 @@ mod tests {
         setup
             .daemon
             .change_session(&session, |file| file.arms.push(record(&arm)));
-        record(&arm).worktree
+        record(&arm).worktree.unwrap().worktree
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -46,8 +46,8 @@ pub struct SessionArm {
     pub arm: ArmId,
     pub agent: String,
     pub repo: RepoId,
-    pub worktree: PathBuf,
-    pub branch: String,
+    pub worktree: Option<PathBuf>,
+    pub branch: Option<String>,
     pub state: ArmState,
     pub mode: Option<ArmMode>,
     pub model: Option<ArmModel>,
@@ -62,6 +62,12 @@ pub struct SessionArm {
     pub prompt_waits: bool,
     #[serde(default)]
     pub config: ArmConfig,
+}
+
+impl SessionArm {
+    pub fn works_in(&self, folder: &Path) -> bool {
+        self.worktree.as_deref() == Some(folder)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

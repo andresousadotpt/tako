@@ -51,6 +51,7 @@ pub struct LiveArm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Starting {
     pub goes_on: bool,
+    pub has_worktree: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -503,6 +504,7 @@ impl LiveSession {
         let can_start = info.state == ArmState::Failed || uses_trusted_config;
         (can_start && self.starting(arm).is_none()).then_some(Starting {
             goes_on: info.goes_on,
+            has_worktree: info.worktree.is_some(),
         })
     }
 
@@ -664,8 +666,10 @@ mod tests {
             arm: arm_id(),
             agent: "claude-code".to_string(),
             repo: RepoId("github.com/acme/api".to_string()),
-            worktree: PathBuf::from("/Users/example/.tako/worktrees/api/claude-code-1"),
-            branch: "tako/api/claude-code-1".to_string(),
+            worktree: Some(PathBuf::from(
+                "/Users/example/.tako/worktrees/api/claude-code-1",
+            )),
+            branch: Some("tako/api/claude-code-1".to_string()),
             state: ArmState::Running,
             mode: None,
             model: None,
@@ -839,6 +843,27 @@ mod tests {
             json!(session_info(Vec::new())),
         );
         assert!(session(&live).arm(&arm_id()).is_none());
+    }
+
+    #[test]
+    fn a_start_knows_whether_the_arm_has_a_worktree() {
+        for (worktree, has_worktree) in [(arm_info().worktree, true), (None, false)] {
+            let failed = SessionArm {
+                state: ArmState::Failed,
+                goes_on: true,
+                worktree,
+                ..arm_info()
+            };
+            let mut live = LiveSessions::default();
+            live.apply_session(session_info(vec![failed]));
+            assert!(live.start_again(&arm_id()));
+            let starting = Starting {
+                goes_on: true,
+                has_worktree,
+            };
+            let session = live.session(&session_id()).unwrap();
+            assert_eq!(session.starting(&arm_id()), Some(starting));
+        }
     }
 
     #[test]

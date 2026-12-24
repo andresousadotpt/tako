@@ -428,10 +428,10 @@ impl TerminalBox {
     }
 
     fn ask_an_agent(&mut self, message: String, at: Timestamp, cx: &mut Context<TerminalBox>) {
-        let (Some(session), Some(arm)) = (self.session.clone(), self.picked(cx)) else {
+        let worktree = self.picked(cx).and_then(|arm| arm.worktree.clone());
+        let (Some(session), Some(folder)) = (self.session.clone(), worktree) else {
             return;
         };
-        let folder = arm.worktree.clone();
         cx.emit(AskAnAgent {
             folder: None,
             source: ErrorSource::Terminal { session, folder },

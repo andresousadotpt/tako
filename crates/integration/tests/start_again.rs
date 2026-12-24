@@ -179,7 +179,7 @@ fn a_takod_restart_keeps_the_way_back() {
 #[test]
 fn a_missing_worktree_refuses_the_start() {
     let (agent, arms, arm) = crashed(CRASH_AFTER_AN_UPDATE);
-    let worktree = listed_arm(&arms, &arm).worktree;
+    let worktree = listed_arm(&arms, &arm).worktree.unwrap();
     fs::remove_dir_all(&worktree).unwrap();
     let refused = rpc_error(arms.app.start_arm_again(&arm));
     assert_eq!(refused.code, code::NOT_FOUND);
@@ -302,13 +302,13 @@ fn an_agent_session_id_that_breaks_the_rule_isnt_saved() {
 #[test]
 fn a_failed_arm_whose_saved_id_breaks_the_rule_gets_a_new_agent_session() {
     let (agent, arms, arm) = crashed(CRASH_AFTER_AN_UPDATE);
-    let worktree = listed_arm(&arms, &arm).worktree;
+    let worktree = listed_arm(&arms, &arm).worktree.unwrap();
     let arms = reopened_with_an_id_that_breaks_the_rule(&agent, arms);
     assert_still_failed(&agent, &arms, &arm);
     agent.write_script(&format!("{LOADS}{NEW}{TURN}"));
     start_again_and_end_the_turn(&arms, &arm);
     assert_eq!(agent.prompts_sent(), ["Fix the bug", "Fix the bug"]);
-    assert_eq!(listed_arm(&arms, &arm).worktree, worktree);
+    assert_eq!(listed_arm(&arms, &arm).worktree, Some(worktree));
     assert!(agent.saved(&arms).contains("agent_session: fake-session"));
 }
 
@@ -322,7 +322,7 @@ fn a_stopped_arm_whose_saved_id_breaks_the_rule_keeps_its_worktree() {
     let arms = agent.open();
     let arm = arms.start("fake", "Fix the bug");
     let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-    let worktree = listed_arm(&arms, &arm).worktree;
+    let worktree = listed_arm(&arms, &arm).worktree.unwrap();
     let arms = reopened_with_an_id_that_breaks_the_rule(&agent, arms);
     let cli = arms.takod.connect_as(ClientKind::Cli);
     let refused = rpc_error(cli.attach_arm(&arm));

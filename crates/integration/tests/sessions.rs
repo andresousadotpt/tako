@@ -112,8 +112,8 @@ fn two_agents_in_two_repos_each_edit_only_their_own_worktree() {
     let reader = arms.start_in(Some(web_repo.clone()), "other", "Write notes");
     let _: Vec<ArmTurnEnded> = arms.each_of(method::ARM_TURN_ENDED, &[&writer, &reader]);
     let session = arms.app.get_session(&arms.session).unwrap();
-    let writer_worktree = session.arms[0].worktree.clone();
-    let reader_worktree = session.arms[1].worktree.clone();
+    let writer_worktree = session.arms[0].worktree.clone().unwrap();
+    let reader_worktree = session.arms[1].worktree.clone().unwrap();
     let expected = arms
         .takod
         .home()

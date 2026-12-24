@@ -23,6 +23,7 @@ use crate::arms::agent_session::AgentSessionId;
 use crate::arms::attach::{Owner, arm_works};
 use crate::arms::holder::{Holder, ProcessMark};
 use crate::clients::ConnectionId;
+use crate::comeback_methods::{no_worktree, worktree_of};
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::session_methods::identify_folders;
@@ -159,7 +160,7 @@ pub async fn close_agent_session(
     refuse_waiting_prompts(daemon, arm)?;
     let session = FilledIn {
         agent_session: saved_agent_session(daemon, arm)?,
-        worktree: &ready.record.worktree,
+        worktree: &worktree_of(&ready.record)?.worktree,
     };
     Ok(filled(ready.command, &session, &ready.env))
 }
@@ -269,9 +270,10 @@ async fn refuse_an_untrusted_repo(
             None => return Ok(()),
         }
     };
-    Err(RpcError::not_trusted(
-        untrusted.as_deref().unwrap_or(&record.worktree),
-    ))
+    match untrusted.as_deref().or(record.worktree_folder()) {
+        Some(folder) => Err(RpcError::not_trusted(folder)),
+        None => Err(no_worktree(&record.arm)),
+    }
 }
 
 async fn checked_folders_of(

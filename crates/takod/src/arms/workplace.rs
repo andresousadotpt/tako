@@ -52,19 +52,26 @@ impl Workplace {
 }
 
 pub async fn prepare(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<PathBuf, String> {
+    let worktree = find_worktree(daemon, spec).await;
+    match &spec.workplace {
+        Workplace::Create(_) => keep_in_session(daemon, spec, worktree.as_ref().ok()),
+        Workplace::Join(joined) => keep_in_session(daemon, spec, Some(joined)),
+        Workplace::Restore { .. } => {}
+    }
+    worktree.map(|worktree| worktree.worktree)
+}
+
+async fn find_worktree(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Worktree, String> {
     temp::create(&spec.temp)
         .map_err(|error| format!("Can't create the arm's temp folder: {error}."))?;
-    let worktree = match &spec.workplace {
+    match &spec.workplace {
         Workplace::Create(new) => {
             let worktree = create_worktree(daemon, new).await?;
             trust_methods::arm::remember_new_worktree(daemon, spec, &worktree.worktree).await;
-            worktree
+            Ok(worktree)
         }
-        Workplace::Join(worktree) => worktree.clone(),
-        Workplace::Restore { worktree, .. } => return Ok(worktree.worktree.clone()),
-    };
-    add_to_session(daemon, spec, &worktree);
-    Ok(worktree.worktree)
+        Workplace::Join(worktree) | Workplace::Restore { worktree, .. } => Ok(worktree.clone()),
+    }
 }
 
 async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree, String> {
@@ -79,22 +86,27 @@ async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree,
     Err(format!("Can't create the worktree: {message}"))
 }
 
-fn add_to_session(daemon: &Daemon, spec: &ArmSpec, worktree: &Worktree) {
-    let record = ArmRecord {
+fn keep_in_session(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) {
+    let record = new_record(daemon, spec, worktree);
+    daemon.change_session(&spec.session, |file| match file.arm_mut(&spec.arm) {
+        Some(known) => known.worktree = record.worktree,
+        None => file.arms.push(record),
+    });
+}
+
+fn new_record(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) -> ArmRecord {
+    ArmRecord {
         arm: spec.arm.clone(),
         agent: spec.agent.clone(),
         agent_session: None,
         repo: spec.repo.clone(),
-        worktree: worktree.worktree.clone(),
-        branch: worktree.branch.clone(),
-        base: worktree.base.clone(),
+        worktree: worktree.cloned(),
         context: None,
         queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),
         model: spec.model.resolved.clone(),
         failure: None,
         attached: None,
-    };
-    daemon.change_session(&spec.session, |file| file.arms.push(record));
+    }
 }
 
 pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &AgentSessionId) {

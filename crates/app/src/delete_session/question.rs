@@ -99,7 +99,7 @@ impl RepoFolders {
         let worktrees = info
             .arms
             .iter()
-            .map(|arm| (arm.repo.clone(), arm.worktree.clone()));
+            .filter_map(|arm| Some((arm.repo.clone(), arm.worktree.clone()?)));
         RepoFolders {
             repos: repos.collect(),
             worktrees: worktrees.collect(),

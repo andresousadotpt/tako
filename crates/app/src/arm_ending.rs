@@ -144,7 +144,7 @@ fn starting_again(arm: &ArmId, starting: Starting, cx: &App) -> AnyElement {
         .child(
             div()
                 .text_color(hsla(palette.muted))
-                .child(labels::how_it_starts(arm, starting.goes_on)),
+                .child(labels::how_it_starts(arm, starting)),
         )
         .into_any_element()
 }

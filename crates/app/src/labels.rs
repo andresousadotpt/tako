@@ -6,6 +6,7 @@ use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
+use tako_app::live_sessions::Starting;
 use tako_protocol::agent::{Agent, PermissionMode, model_name, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::diff::{NoLines, NoText};
@@ -181,6 +182,7 @@ pub const STOPPING: &str = "Stopping…";
 pub const START_AGAIN: &str = "Start again";
 pub const STARTING_AGAIN: &str = "Starting again…";
 pub const SAME_WORKTREE_AND_MODEL: &str = "Same worktree, same model.";
+pub const NEW_WORKTREE_AND_SAME_MODEL: &str = "New worktree, same model.";
 pub const EMPTY_TRANSCRIPT: &str =
     "takod restarted, so this transcript is empty. Start again loads it from the agent.";
 pub const TURN_FAILED: &str = "The turn failed.";
@@ -791,11 +793,14 @@ pub fn arm_is_starting(arm: &ArmId) -> String {
     format!("{arm} starting")
 }
 
-pub fn how_it_starts(arm: &ArmId, goes_on: bool) -> String {
-    if goes_on {
-        format!("{SAME_WORKTREE_AND_MODEL} Then {arm} goes on with the turn that failed.")
-    } else {
-        SAME_WORKTREE_AND_MODEL.to_string()
+pub fn how_it_starts(arm: &ArmId, starting: Starting) -> String {
+    match (starting.has_worktree, starting.goes_on) {
+        (true, true) => {
+            format!("{SAME_WORKTREE_AND_MODEL} Then {arm} goes on with the turn that failed.")
+        }
+        (true, false) => SAME_WORKTREE_AND_MODEL.to_string(),
+        (false, true) => format!("{NEW_WORKTREE_AND_SAME_MODEL} Then {arm} gets your prompt."),
+        (false, false) => NEW_WORKTREE_AND_SAME_MODEL.to_string(),
     }
 }
 
@@ -962,8 +967,8 @@ mod tests {
             arm: ArmId("claude-code-1".to_string()),
             agent: "claude-code".to_string(),
             repo: RepoId("github.com/acme/api".to_string()),
-            worktree: PathBuf::from(WORKTREE),
-            branch: "tako/api/claude-code-1".to_string(),
+            worktree: Some(PathBuf::from(WORKTREE)),
+            branch: Some("tako/api/claude-code-1".to_string()),
             state,
             mode: None,
             model: None,
@@ -1524,11 +1529,26 @@ mod tests {
     #[test]
     fn a_start_says_what_goes_on() {
         let arm = ArmId("codex-1".to_string());
+        let starting = |has_worktree, goes_on| Starting {
+            goes_on,
+            has_worktree,
+        };
         assert_eq!(
-            how_it_starts(&arm, true),
+            how_it_starts(&arm, starting(true, true)),
             "Same worktree, same model. Then codex-1 goes on with the turn that failed."
         );
-        assert_eq!(how_it_starts(&arm, false), "Same worktree, same model.");
+        assert_eq!(
+            how_it_starts(&arm, starting(true, false)),
+            "Same worktree, same model."
+        );
+        assert_eq!(
+            how_it_starts(&arm, starting(false, true)),
+            "New worktree, same model. Then codex-1 gets your prompt."
+        );
+        assert_eq!(
+            how_it_starts(&arm, starting(false, false)),
+            "New worktree, same model."
+        );
         assert_eq!(
             cant_start_again("The worktree is gone."),
             "Can't start again. The worktree is gone."

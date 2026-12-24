@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -55,8 +55,8 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         arm: record.arm.clone(),
         agent: record.agent.clone(),
         repo: record.repo.clone(),
-        worktree: record.worktree.clone(),
-        branch: record.branch.clone(),
+        worktree: record.worktree_folder().map(Path::to_path_buf),
+        branch: record.branch().map(str::to_string),
         state,
         mode: live.mode,
         model: live.model,

@@ -2071,7 +2071,9 @@ impl SessionView {
                 let prompt = Prompt {
                     asked,
                     agent: info.map_or("", |info| shown_name(&self.agents, &info.agent)),
-                    worktree: info.map_or(Path::new(""), |info| info.worktree.as_path()),
+                    worktree: info
+                        .and_then(|info| info.worktree.as_deref())
+                        .unwrap_or(Path::new("")),
                     mode: info
                         .and_then(|info| info.mode.as_ref())
                         .and_then(|mode| mode.mode),

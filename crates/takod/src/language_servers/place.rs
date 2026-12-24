@@ -52,10 +52,11 @@ pub fn places(file: &SessionFile) -> Vec<Place> {
             .map(|entry| entry.repo.clone());
         (folder, FolderKind::YourFolder, repo, folder.as_path())
     });
-    let arms_worktrees = file.arms.iter().map(|arm| {
-        let trusted_as = file.folder_of(&arm.repo).unwrap_or(&arm.worktree);
+    let arms_worktrees = file.arms.iter().filter_map(|arm| {
+        let worktree = &arm.worktree.as_ref()?.worktree;
+        let trusted_as = file.folder_of(&arm.repo).unwrap_or(worktree);
         let repo = Some(arm.repo.clone());
-        (&arm.worktree, FolderKind::ArmsWorktree, repo, trusted_as)
+        Some((worktree, FolderKind::ArmsWorktree, repo, trusted_as))
     });
     your_folders
         .chain(arms_worktrees)
@@ -101,6 +102,7 @@ mod tests {
 
     use super::*;
     use crate::sessions::file::ArmRecord;
+    use crate::worktrees::Worktree;
 
     struct Setup {
         _folder: tempfile::TempDir,
@@ -114,9 +116,11 @@ mod tests {
             agent: "claude-code".to_string(),
             agent_session: None,
             repo: repo(),
-            worktree: worktree.to_path_buf(),
-            branch: "tako/1/writer-1".to_string(),
-            base: "HEAD".to_string(),
+            worktree: Some(Worktree {
+                worktree: worktree.to_path_buf(),
+                branch: "tako/1/writer-1".to_string(),
+                base: "HEAD".to_string(),
+            }),
             context: None,
             queue: Vec::new(),
             model: None,

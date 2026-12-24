@@ -70,6 +70,44 @@ fn failed() -> Arc<FakeTakod> {
     takod_with(SessionState::NeedsYou, failed_reader(), true)
 }
 
+fn reader_with_no_worktree() -> Value {
+    let mut reader = failed_reader();
+    reader["worktree"] = json!(null);
+    reader["branch"] = json!(null);
+    reader["failure"] = failure(
+        "Can't create the worktree: fatal: could not create leading directories of '/Users/example/.tako/worktrees/github.com/acme/sync-service/add-retry/reader-1/.git': Permission denied",
+        "",
+    );
+    reader
+}
+
+fn takod_with_no_worktree(state: SessionState, others_work: bool) -> Arc<FakeTakod> {
+    let takod = takod_with(state, reader_with_no_worktree(), others_work);
+    let updates = json!([{
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": YOUR_PROMPT},
+    }]);
+    takod.set_reply(
+        method::ARM_HISTORY,
+        json!({"updates": updates, "lost": false}),
+    );
+    takod
+}
+
+fn failed_with_no_worktree() -> Arc<FakeTakod> {
+    takod_with_no_worktree(SessionState::NeedsYou, true)
+}
+
+fn no_worktree_after_a_restart() -> Arc<FakeTakod> {
+    let takod = takod_with_no_worktree(SessionState::NeedsYou, false);
+    takod.set_reply(method::ARM_HISTORY, json!({"updates": [], "lost": true}));
+    takod
+}
+
+fn starting_with_a_new_worktree() -> Arc<FakeTakod> {
+    takod_with_no_worktree(SessionState::Running, true)
+}
+
 fn starting() -> Arc<FakeTakod> {
     takod_with(SessionState::Running, failed_reader(), true)
 }
@@ -238,6 +276,29 @@ fn starting_again_screens() {
         "82-new-agent-session",
         running,
         Step::NewAgentSession,
+    );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn no_worktree_screens() {
+    preview_step(
+        "42-no-worktree",
+        "42-failed-arm",
+        failed_with_no_worktree,
+        Step::Look,
+    );
+    preview_step(
+        "83-no-worktree-after-restart",
+        "83-failed-arm-after-restart",
+        no_worktree_after_a_restart,
+        Step::Look,
+    );
+    preview_step(
+        "80-new-worktree",
+        "80-starting-again",
+        starting_with_a_new_worktree,
+        Step::Press,
     );
 }
 

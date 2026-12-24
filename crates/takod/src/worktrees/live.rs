@@ -219,18 +219,21 @@ impl LiveWorktrees {
 pub fn targets(file: &SessionFile) -> Vec<Target> {
     let mut targets: Vec<Target> = Vec::new();
     for record in &file.arms {
+        let Some(worktree) = &record.worktree else {
+            continue;
+        };
         let shared = targets
             .iter_mut()
-            .find(|target| target.worktree == record.worktree);
+            .find(|target| target.worktree == worktree.worktree);
         match shared {
             Some(target) => target.arms.push(record.arm.clone()),
             None => targets.push(Target {
-                worktree: record.worktree.clone(),
+                worktree: worktree.worktree.clone(),
                 session: file.session.clone(),
                 repo: record.repo.clone(),
                 arms: vec![record.arm.clone()],
-                branch: record.branch.clone(),
-                base: record.base.clone(),
+                branch: worktree.branch.clone(),
+                base: worktree.base.clone(),
             }),
         }
     }

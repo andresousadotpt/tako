@@ -46,7 +46,7 @@ impl Moment {
         live.info()
             .arms
             .iter()
-            .filter(|arm| arm.worktree == worktree.folder.path)
+            .filter(|arm| arm.works_in(&worktree.folder.path))
             .map(|arm| &arm.arm)
             .find(|arm| changed_it(arm))
             .cloned()
@@ -63,7 +63,7 @@ pub fn who_wrote(path: &Path, worktree: &Path, live: &LiveSession) -> Option<Arm
         })
     };
     let arms = live.info().arms.iter();
-    arms.filter(|arm| arm.worktree == worktree)
+    arms.filter(|arm| arm.works_in(worktree))
         .map(|arm| &arm.arm)
         .find(|arm| wrote_it(arm))
         .cloned()

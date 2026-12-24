@@ -429,8 +429,8 @@ mod tests {
             arm: ArmId(name.to_string()),
             agent: "claude-code".to_string(),
             repo: RepoId("github.com/acme/api".to_string()),
-            worktree: PathBuf::from("/Users/example/.tako/worktrees/api").join(name),
-            branch: format!("tako/api/{name}"),
+            worktree: Some(PathBuf::from("/Users/example/.tako/worktrees/api").join(name)),
+            branch: Some(format!("tako/api/{name}")),
             state: ArmState::Running,
             mode: None,
             model: Some(ArmModel {

@@ -46,9 +46,8 @@ pub struct ArmRecord {
     #[serde(default)]
     pub agent_session: Option<String>,
     pub repo: RepoId,
-    pub worktree: PathBuf,
-    pub branch: String,
-    pub base: String,
+    #[serde(flatten)]
+    pub worktree: Option<Worktree>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     #[serde(default)]
@@ -138,12 +137,20 @@ impl SessionFile {
 }
 
 impl ArmRecord {
-    pub fn worktree(&self) -> Worktree {
-        Worktree {
-            worktree: self.worktree.clone(),
-            branch: self.branch.clone(),
-            base: self.base.clone(),
-        }
+    pub fn works_in(&self, folder: &Path) -> bool {
+        self.worktree_folder() == Some(folder)
+    }
+
+    pub fn worktree_folder(&self) -> Option<&Path> {
+        self.worktree
+            .as_ref()
+            .map(|worktree| worktree.worktree.as_path())
+    }
+
+    pub fn branch(&self) -> Option<&str> {
+        self.worktree
+            .as_ref()
+            .map(|worktree| worktree.branch.as_str())
     }
 }
 
@@ -207,9 +214,11 @@ mod tests {
             agent: "claude-code".to_string(),
             agent_session: Some("0199a2f4".to_string()),
             repo: RepoId("github.com/acme/api".to_string()),
-            worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),
-            branch: "tako/api-2/writer-1".to_string(),
-            base: "9f2c1e0".to_string(),
+            worktree: Some(Worktree {
+                worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),
+                branch: "tako/api-2/writer-1".to_string(),
+                base: "9f2c1e0".to_string(),
+            }),
             context: Some("Call tako's search tool first.".to_string()),
             queue: vec![QueuedPrompt::Yours("Fix it".to_string()).going_on()],
             model: Some(Resolved {
@@ -281,6 +290,27 @@ mod tests {
         assert_eq!(file.model, None);
         assert!(file.repos.is_empty());
         assert_eq!(file.first_message, None);
+    }
+
+    #[test]
+    fn an_arm_with_no_worktree_is_read_back_with_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut file = sample();
+        file.arms[0].worktree = None;
+        write(folder.path(), &file).unwrap();
+        assert_eq!(read_all(folder.path())[0].0, file);
+    }
+
+    #[test]
+    fn reads_the_worktree_of_an_arm_from_three_keys() {
+        let text = "session: api\nmode: ask\nfolders: [/repos/api]\narms:\n  - arm: fake-1\n    agent: fake\n    repo: local/abc\n    worktree: /w\n    branch: tako/api/fake-1\n    base: abc\n";
+        let file: SessionFile = yaml::parse(Path::new("api.yaml"), text).unwrap();
+        let worktree = Worktree {
+            worktree: PathBuf::from("/w"),
+            branch: "tako/api/fake-1".to_string(),
+            base: "abc".to_string(),
+        };
+        assert_eq!(file.arms[0].worktree, Some(worktree));
     }
 
     #[test]

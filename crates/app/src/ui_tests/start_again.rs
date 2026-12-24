@@ -22,6 +22,30 @@ fn session_with_a_failed_arm(cx: &mut TestAppContext) -> Harness {
     open_api_session(vec![failed_arm(true)], cx)
 }
 
+fn arm_with_no_worktree() -> Value {
+    let mut arm = failed_arm(true);
+    arm["worktree"] = json!(null);
+    arm["branch"] = json!(null);
+    arm
+}
+
+#[gpui::test]
+fn an_arm_with_no_worktree_shows_its_error_and_both_buttons(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![arm_with_no_worktree()], cx);
+    assert!(harness.is_on_screen("failed-api", cx));
+    assert_eq!(chip_state(&harness, cx).as_deref(), Some("Failed"));
+    assert!(harness.is_on_screen("ask-an-agent", cx));
+    harness.click("start-again", cx);
+    assert_eq!(
+        harness.takod.sent(method::ARM_START_AGAIN),
+        [json!({"arm": ARM})]
+    );
+    assert!(harness.is_on_screen("starting-again", cx));
+    notify(&harness, method::ARM_FAILED, failure("No space left"), cx);
+    assert!(!harness.is_on_screen("starting-again", cx));
+    assert!(harness.is_on_screen("start-again", cx));
+}
+
 fn started() -> Value {
     json!({"arm": ARM, "session": "api", "agent": "codex", "worktree": "/worktrees/codex-1"})
 }

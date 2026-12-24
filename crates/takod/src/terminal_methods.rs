@@ -221,7 +221,7 @@ fn usable_size(params: Option<&Value>) -> Result<GridSize, RpcError> {
 
 fn require_folder(file: &SessionFile, folder: &Path) -> Result<(), RpcError> {
     let is_the_sessions = file.folders.iter().any(|known| known == folder)
-        || file.arms.iter().any(|arm| arm.worktree == folder);
+        || file.arms.iter().any(|arm| arm.works_in(folder));
     if is_the_sessions && folder.is_dir() {
         Ok(())
     } else {

@@ -460,7 +460,7 @@ Each arm gets its own worktree and branch in the repo it edits, so parallel arms
 
 1. **When:** the arm starts. Not when the session opens, so `session.open` stays fast.
 2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder.
-3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it.
+3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it. If this fails, `takod` removes the folder and the branch that the call made, and nothing that was there before.
 4. **Share:** an arm can start in another arm's worktree, like a Tester after a Writer. Only one turn writes a worktree at a time: the second arm's prompt waits until the first arm's turn ends.
 5. **Remove:** when the branch merges, or you delete the session with `session.delete` ([TDD 0011](0011-git.md#removing-worktrees)). If it has changes that aren't committed, tako asks first ([ADR 0004](../adrs/0004-code-views.md#worktrees)).
 
@@ -568,7 +568,7 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **One update is tako's own:** `{"sessionUpdate": "_tako/new_agent_session"}`. `takod` puts it in an arm's history when the arm [starts again](#start-again) with a new agent session after earlier work. The prompts it sends next follow it.
-- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call. `has_agent_session` says whether the arm has an agent session that its CLI can open. `prompt_waits` says whether a prompt waits for the arm.
+- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call. `worktree` and `branch` are `null` for an arm that [got no worktree](#no-worktree). `has_agent_session` says whether the arm has an agent session that its CLI can open. `prompt_waits` says whether a prompt waits for the arm.
 - **Your prompts** go into the arm's history as `user_message_chunk` updates. `arm.prompt` sends one as `arm.update` at once. The prompt of `arm.start` comes as `arm.update` right after `arm.started`.
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` is the profile's CLI: its `command`, whether it's `on_path`, and its `note`. It's `null` when the profile has no `attach`. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
@@ -615,7 +615,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 | The agent exits during a turn            | `arm.failed` with its last stderr lines, and **Start again**                                                 |
 | The agent answers a prompt with an error | `arm.turn_failed` with its message. The arm still runs. A rate limit [pauses](#pause-queue) instead          |
 | The agent sends an ID tako can't use     | `arm.failed`: "Claude Code sent an agent session ID that tako can't use."                                    |
-| `git worktree add` fails                 | The arm doesn't start. The chip shows git's message                                                          |
+| `git worktree add` fails                 | The arm fails, with git's message. See [No worktree](#no-worktree)                                           |
 | The mode isn't offered                   | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
 
 #### Not signed in
@@ -789,11 +789,19 @@ One `PROTOCOL` bump covers these:
 | `takod` restarted after the arm failed | The error and the button come back from the session file. The transcript is empty until you press **Start again**, since tako saves no transcript               |
 | `takod` itself crashed during a turn   | As today: the arm is `stopped`, not `failed`, and comes back when you use it. The turn that ran is lost                                                         |
 
-An arm that fails before it has a worktree isn't in the session file, so it has no **Start again**.
+### No worktree
+
+When `takod` can't create an arm's worktree, the arm stays in the session as a failed arm. This is issue #159.
+
+- **What you see:** git's message, **Start again**, and **Ask an agent**, like [screen 42](../../design/previews/fix-an-error/42-failed-arm.png). When `takod` can't make the parent folder, the message names that folder.
+- **In the session file:** the arm has an entry with no `worktree`, `branch`, or `base`. So it's still there after `takod` or the app restarts.
+- **What leaves it out:** the **Diff** and **Files** tabs, the terminal menu, and the pull requests. Another arm can't join it: `arm.start` with its `worktree_of` gets `-32004`, "reader has no worktree."
+- **Start again** tries to create the worktree again, from the folder's `HEAD` now, then sends your prompt. A new prompt does the same, and goes last in the queue.
+- **`session.delete`** has nothing to remove for it. It still removes the other arms' worktrees.
 
 ### Screens
 
-- **Starting again** ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)): a gray box replaces the red one, its buttons go, and the session moves to Running. The box names the turn that failed only when `goes_on` is true. Else it says only "Same worktree, same model." ([screen 108](../../design/previews/fix-an-error/108-starting-again-between-turns.png)).
+- **Starting again** ([screen 80](../../design/previews/fix-an-error/80-starting-again.png)): a gray box replaces the red one, its buttons go, and the session moves to Running. The box names the turn that failed only when `goes_on` is true. Else it says only "Same worktree, same model." ([screen 108](../../design/previews/fix-an-error/108-starting-again-between-turns.png)). An arm with [no worktree](#no-worktree) gets "New worktree, same model. Then reader gets your prompt."
 - **Refused** ([screen 81](../../design/previews/fix-an-error/81-start-again-refused.png)): the first error stays, with the reason under it. When the worktree is gone, **Start again** goes away and **Ask an agent** stays.
 - **A new agent session** ([screen 82](../../design/previews/fix-an-error/82-new-agent-session.png)): your last prompt shows again under the line that says so.
 - **After `takod` restarted** ([screen 83](../../design/previews/fix-an-error/83-failed-arm-after-restart.png)): a gray line says why the transcript is empty.
@@ -834,6 +842,12 @@ Each step also updates the text it changes: [When the agent exits](#acp-client),
 
 1. **An arm that failed between turns** gets screen 80's gray box with only "Same worktree, same model.", since it has no turn to go on with.
 2. **Screen 83 keeps its text,** also when "Start again loads it from the agent" can't come true. If the agent lost its old agent session, the line of screen 82 says so. If the arm never had one, the agent did no work, so only your prompts show again.
+
+@andresousadotpt decided on 2026-12-24:
+
+1. **An arm whose worktree can't be created shows as a failed arm,** with git's message and **Ask an agent**, as in screen 42. It has no worktree, so the right pane leaves that out.
+2. **Start again tries to create the worktree again,** then sends your prompt.
+3. **Screen 83 keeps its text for this arm too,** also when the agent never started.
 
 ## Sources
 

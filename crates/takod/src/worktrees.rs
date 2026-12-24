@@ -15,6 +15,7 @@ mod test_worktree;
 mod watch;
 
 use std::fs::DirBuilder;
+use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,8 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
-use crate::git::{CHECKOUT_LIMIT, Git, GitError};
+use self::place::is_missing;
+use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT};
 use crate::layout::FOLDER_MODE;
 
 pub const WORKTREES: &str = "worktrees";
@@ -66,9 +68,11 @@ impl NewWorktree {
 pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let base = git.read_line(&new.folder, &["rev-parse", "HEAD"])?;
     make_parent(&new.worktree)?;
+    let leftovers = Leftovers::of(git, new, &base)?;
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
-    git.write(&new.folder, &add, CHECKOUT_LIMIT)?;
+    git.write(&new.folder, &add, CHECKOUT_LIMIT)
+        .inspect_err(|_| leftovers.remove(git))?;
     keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {
         worktree: new.worktree.clone(),
@@ -83,6 +87,49 @@ fn keep_handoffs_out_of_git(worktree: &Path) {
     }
 }
 
+struct Leftovers<'a> {
+    new: &'a NewWorktree,
+    base: &'a str,
+    branch: String,
+    may_remove_the_folder: bool,
+    may_remove_the_branch: bool,
+}
+
+impl Leftovers<'_> {
+    fn of<'a>(git: &Git, new: &'a NewWorktree, base: &'a str) -> Result<Leftovers<'a>, GitError> {
+        let branch = format!("refs/heads/{}", new.branch);
+        let find_branch = ["rev-parse", "--verify", "--quiet", &branch];
+        let has_branch = git.read_lines(&new.folder, &find_branch)?.is_some();
+        Ok(Leftovers {
+            new,
+            base,
+            branch,
+            may_remove_the_folder: is_missing(&new.worktree),
+            may_remove_the_branch: !has_branch,
+        })
+    }
+
+    fn remove(&self, git: &Git) {
+        let folder = &self.new.folder;
+        if self.may_remove_the_folder && !is_missing(&self.new.worktree) {
+            let path = self.new.worktree.to_string_lossy();
+            let remove = ["worktree", "remove", "--force", "--force", &path];
+            warn_if_kept(git.write(folder, &remove, CHECKOUT_LIMIT));
+        }
+        let is_in_use = self.may_remove_the_folder && !is_missing(&self.new.worktree);
+        if self.may_remove_the_branch && !is_in_use {
+            let delete = ["update-ref", "-d", &self.branch, self.base];
+            warn_if_kept(git.write(folder, &delete, LOCAL_LIMIT));
+        }
+    }
+}
+
+fn warn_if_kept(removed: Result<(), GitError>) {
+    if let Err(error) = removed {
+        tracing::warn!(%error, "can't remove what a failed worktree left");
+    }
+}
+
 fn make_parent(worktree: &Path) -> Result<(), GitError> {
     let Some(parent) = worktree.parent() else {
         return Ok(());
@@ -91,11 +138,19 @@ fn make_parent(worktree: &Path) -> Result<(), GitError> {
         .recursive(true)
         .mode(FOLDER_MODE)
         .create(parent)
-        .map_err(GitError::Files)
+        .map_err(|error| GitError::Files(cant_create(parent, &error)))
+}
+
+fn cant_create(folder: &Path, error: &io::Error) -> io::Error {
+    let message = format!("Can't create {}: {error}", folder.display());
+    io::Error::new(error.kind(), message)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
     use crate::git::test_repo::{self, TestRepo, git_in};
 
@@ -133,6 +188,65 @@ mod tests {
         );
         let listed = repo.git(&["worktree", "list", "--porcelain"]);
         assert!(listed.contains("locked"), "{listed}");
+    }
+
+    fn fail_the_checkout(repo: &TestRepo) {
+        let hook = repo.path().join(".git/hooks/post-checkout");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_failed_worktree_leaves_no_folder_and_no_branch() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        fail_the_checkout(&repo);
+        let new = new_worktree(home.path(), repo.path());
+        create(&test_repo::git(), &new).unwrap_err();
+        assert!(!new.worktree.exists());
+        assert_eq!(repo.git(&["branch", "--list", &new.branch]), "");
+        assert_eq!(repo.git(&["worktree", "list"]).lines().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_worktree_keeps_a_branch_that_was_there() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        let new = new_worktree(home.path(), repo.path());
+        repo.git(&["branch", &new.branch]);
+        create(&test_repo::git(), &new).unwrap_err();
+        assert!(
+            repo.git(&["branch", "--list", &new.branch])
+                .contains(&new.branch)
+        );
+    }
+
+    #[test]
+    fn a_failed_worktree_keeps_a_folder_that_was_there() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        let new = new_worktree(home.path(), repo.path());
+        let notes = new.worktree.join("notes.txt");
+        fs::create_dir_all(&new.worktree).unwrap();
+        fs::write(&notes, "yours").unwrap();
+        create(&test_repo::git(), &new).unwrap_err();
+        assert_eq!(fs::read_to_string(&notes).unwrap(), "yours");
+        assert_eq!(repo.git(&["branch", "--list", &new.branch]), "");
+    }
+
+    #[test]
+    fn a_worktrees_folder_tako_cant_create_is_named_in_the_error() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        fs::write(home.path().join(WORKTREES), "").unwrap();
+        let new = new_worktree(home.path(), repo.path());
+        let error = create(&test_repo::git(), &new).unwrap_err().to_string();
+        let folder = new.worktree.parent().unwrap().display().to_string();
+        assert!(
+            error.starts_with(&format!("Can't create {folder}: ")),
+            "{error}"
+        );
     }
 
     #[test]

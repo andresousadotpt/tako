@@ -23,30 +23,30 @@ pub fn session_folders(info: &SessionInfo) -> Vec<Place> {
 
 pub fn worktrees(info: &SessionInfo) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::new();
-    for arm in &info.arms {
-        if places.iter().all(|place| place.folder != arm.worktree) {
-            places.push(worktree_of(arm));
+    for worktree in info.arms.iter().filter_map(worktree_of) {
+        if places.iter().all(|place| place.folder != worktree.folder) {
+            places.push(worktree);
         }
     }
     places
 }
 
 pub fn place_of(folder: &Path, info: Option<&SessionInfo>) -> Place {
-    let arm = info.and_then(|info| info.arms.iter().find(|arm| arm.worktree == folder));
-    match (arm, info) {
-        (Some(arm), _) => worktree_of(arm),
+    let arm = info.and_then(|info| info.arms.iter().find(|arm| arm.works_in(folder)));
+    match (arm.and_then(worktree_of), info) {
+        (Some(worktree), _) => worktree,
         (None, Some(info)) => session_folder(folder, info),
         (None, None) => folder_alone(folder),
     }
 }
 
-fn worktree_of(arm: &SessionArm) -> Place {
-    Place {
-        folder: arm.worktree.clone(),
+fn worktree_of(arm: &SessionArm) -> Option<Place> {
+    Some(Place {
+        folder: arm.worktree.clone()?,
         badge: arm.repo.0.clone(),
         name: arm.arm.to_string(),
-        detail: arm.branch.clone(),
-    }
+        detail: arm.branch.clone().unwrap_or_default(),
+    })
 }
 
 fn session_folder(folder: &Path, info: &SessionInfo) -> Place {

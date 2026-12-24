@@ -37,15 +37,16 @@ impl Place {
 
 impl SessionFolders {
     pub fn of(info: &SessionInfo) -> SessionFolders {
-        let worktrees = info.arms.iter().map(|arm| {
+        let worktrees = info.arms.iter().filter_map(|arm| {
+            let worktree = arm.worktree.clone()?;
             let repo = info.repos.iter().find(|repo| repo.repo == arm.repo);
-            SessionFolder {
-                path: arm.worktree.clone(),
+            Some(SessionFolder {
+                ask_from: repo.map_or_else(|| worktree.clone(), |repo| repo.folder.clone()),
+                path: worktree,
                 badge: arm.repo.0.clone(),
                 repo: Some(arm.repo.clone()),
                 is_worktree: true,
-                ask_from: repo.map_or_else(|| arm.worktree.clone(), |repo| repo.folder.clone()),
-            }
+            })
         });
         let folders = info.folders.iter().map(|folder| {
             let repo = info.repos.iter().find(|repo| &repo.folder == folder);

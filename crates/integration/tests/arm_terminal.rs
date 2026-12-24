@@ -101,7 +101,7 @@ impl Setup {
     }
 
     fn worktree(&self) -> PathBuf {
-        listed_arm(&self.arms, &self.arm).worktree
+        listed_arm(&self.arms, &self.arm).worktree.unwrap()
     }
 
     fn file(&self, name: &str) -> PathBuf {

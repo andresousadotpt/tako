@@ -20,6 +20,7 @@ use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::worktrees::{NewWorktree, Worktree};
 
 pub enum Revived {
     Now(Option<Value>),
@@ -50,6 +51,7 @@ async fn restart(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
     let (file, record) = arm_record(daemon, arm)?;
     let identified = identify_folders(daemon, file.folders.clone()).await;
     let coming_back = ComingBack {
+        file: &file,
         record: &record,
         identified: &identified,
         new_prompt: None,
@@ -92,7 +94,7 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
         return;
     }
     let identified = identify_folders(daemon, file.folders.clone()).await;
-    restore_arm(daemon, &record, &identified).await;
+    restore_arm(daemon, &file, &record, &identified).await;
 }
 
 pub async fn restore_queued_arms(
@@ -107,7 +109,7 @@ pub async fn restore_queued_arms(
             && !is_live(daemon, &record.arm)
     });
     for record in queued {
-        restore_arm(daemon, record, identified).await;
+        restore_arm(daemon, file, record, identified).await;
     }
 }
 
@@ -115,8 +117,14 @@ fn is_live(daemon: &Daemon, arm: &ArmId) -> bool {
     daemon.arms().is_running(arm) || daemon.arms().is_attached(arm)
 }
 
-async fn restore_arm(daemon: &Arc<Daemon>, record: &ArmRecord, identified: &Identified) {
+async fn restore_arm(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+    identified: &Identified,
+) {
     let coming_back = ComingBack {
+        file,
         record,
         identified,
         new_prompt: None,
@@ -128,6 +136,7 @@ async fn restore_arm(daemon: &Arc<Daemon>, record: &ArmRecord, identified: &Iden
 }
 
 struct ComingBack<'a> {
+    file: &'a SessionFile,
     record: &'a ArmRecord,
     identified: &'a Identified,
     new_prompt: Option<&'a str>,
@@ -138,7 +147,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let record = coming_back.record;
     let may_be_new = coming_back.restarts || record.failure.is_some();
     let agent_session = old_agent_session(record, may_be_new)?;
-    refuse_a_missing_worktree(&record.worktree)?;
+    let place = place_of(daemon, coming_back.file, record)?;
     let plan = arm_methods::plan(daemon, &record.agent).await?;
     let wanted = Wanted {
         record,
@@ -148,13 +157,17 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
         Claim::Won(won) => *won,
         Claim::Taken => return Ok(Revived::Taken),
     };
-    let placement = Placement {
-        repo: won.record.repo.clone(),
-        workplace: Workplace::Restore {
-            worktree: won.record.worktree(),
+    let workplace = match place {
+        Place::Kept(worktree) => Workplace::Restore {
+            worktree,
             agent_session,
             context: won.record.context.clone(),
         },
+        Place::New(new) => Workplace::Create(new),
+    };
+    let placement = Placement {
+        repo: won.record.repo.clone(),
+        workplace,
         additional_directories: arm_methods::other_folders(
             coming_back.identified,
             &won.record.repo,
@@ -181,6 +194,7 @@ async fn revive_from_file(
     let (file, record) = arm_record(daemon, arm)?;
     let identified = identify_folders(daemon, file.folders.clone()).await;
     let coming_back = ComingBack {
+        file: &file,
         record: &record,
         identified: &identified,
         new_prompt,
@@ -196,7 +210,57 @@ fn old_agent_session(record: &ArmRecord, may_be_new: bool) -> Result<OldAgentSes
     }
 }
 
-pub fn refuse_a_missing_worktree(worktree: &Path) -> Result<(), RpcError> {
+enum Place {
+    Kept(Worktree),
+    New(NewWorktree),
+}
+
+fn place_of(daemon: &Daemon, file: &SessionFile, record: &ArmRecord) -> Result<Place, RpcError> {
+    if record.worktree.is_none() {
+        return first_worktree(daemon, file, record).map(Place::New);
+    }
+    Ok(Place::Kept(worktree_on_disk(record)?.clone()))
+}
+
+fn first_worktree(
+    daemon: &Daemon,
+    file: &SessionFile,
+    record: &ArmRecord,
+) -> Result<NewWorktree, RpcError> {
+    let folder = file
+        .folder_of(&record.repo)
+        .ok_or_else(|| RpcError::not_found("repo", &record.repo.0))?;
+    Ok(NewWorktree::for_arm(
+        &daemon.config().home,
+        folder,
+        &record.repo,
+        &file.session,
+        &record.arm,
+    ))
+}
+
+pub fn worktree_on_disk(record: &ArmRecord) -> Result<&Worktree, RpcError> {
+    let worktree = worktree_of(record)?;
+    refuse_a_missing_worktree(&worktree.worktree)?;
+    Ok(worktree)
+}
+
+pub fn worktree_of(record: &ArmRecord) -> Result<&Worktree, RpcError> {
+    record
+        .worktree
+        .as_ref()
+        .ok_or_else(|| no_worktree(&record.arm))
+}
+
+pub fn no_worktree(arm: &ArmId) -> RpcError {
+    let missing = NotFoundData {
+        kind: WORKTREE.to_string(),
+        id: arm.to_string(),
+    };
+    RpcError::new(code::NOT_FOUND, format!("{arm} has no worktree.")).with_data(missing)
+}
+
+fn refuse_a_missing_worktree(worktree: &Path) -> Result<(), RpcError> {
     if worktree.is_dir() {
         return Ok(());
     }

@@ -12,7 +12,7 @@ use crate::agents::start::StartPlan;
 use crate::arms::failure::Failure;
 use crate::arms::runner::ArmSpec;
 use crate::attach_methods::arm_record;
-use crate::comeback_methods::refuse_a_missing_worktree;
+use crate::comeback_methods::worktree_on_disk;
 use crate::daemon::Daemon;
 use crate::sessions::file::SessionFile;
 use crate::trust::change::Compared;
@@ -48,8 +48,8 @@ pub async fn fit_plan(
 
 pub async fn refuse_a_changed_worktree(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
     let (_, record) = arm_record(daemon, arm)?;
-    let is_gone = refuse_a_missing_worktree(&record.worktree).is_err();
-    if is_gone {
+    let has_no_worktree = worktree_on_disk(&record).is_err();
+    if has_no_worktree {
         return Ok(());
     }
     let place = placed(daemon, arm)?;
@@ -158,7 +158,7 @@ async fn note_others_in(daemon: &Arc<Daemon>, trusted: &ArmId, worktree: &Path) 
     };
     let others = file.arms.iter().filter(|record| {
         record.arm != *trusted
-            && record.worktree == worktree
+            && record.works_in(worktree)
             && daemon.trust().arm_config(&record.arm) == ArmConfig::Off
     });
     for other in others {
@@ -224,14 +224,8 @@ async fn look(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(ArmPlace, Look), Rpc
 
 fn placed(daemon: &Daemon, arm: &ArmId) -> Result<ArmPlace, RpcError> {
     let (file, record) = arm_record(daemon, arm)?;
-    refuse_a_missing_worktree(&record.worktree)?;
-    Ok(place(
-        daemon,
-        &file,
-        &record.agent,
-        &record.repo,
-        &record.worktree,
-    ))
+    let worktree = &worktree_on_disk(&record)?.worktree;
+    Ok(place(daemon, &file, &record.agent, &record.repo, worktree))
 }
 
 fn place(

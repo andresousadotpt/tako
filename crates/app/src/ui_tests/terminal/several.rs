@@ -1,5 +1,6 @@
 use gpui::{Modifiers, MouseMoveEvent};
 
+use super::super::API_WORKTREE;
 use super::*;
 
 const WEB_FOLDER: &str = "/Users/example/repos/web";
@@ -171,6 +172,28 @@ fn new_lists_the_folders_and_the_worktrees(cx: &mut TestAppContext) {
     let params = harness.takod.sent(method::TERMINAL_OPEN).pop().unwrap();
     assert_eq!(params["start"]["kind"], "shell");
     assert_ne!(params["start"]["folder"], API_FOLDER);
+}
+
+#[gpui::test]
+fn new_leaves_out_an_arm_with_no_worktree(cx: &mut TestAppContext) {
+    let takod = takod_with(&[terminal("1")]);
+    let mut failed = listed_arm("reader", "claude-code", false);
+    failed["state"] = json!("failed");
+    failed["worktree"] = json!(null);
+    failed["branch"] = json!(null);
+    let writer = listed_arm("writer", "claude-code", false);
+    takod.set_reply(method::SESSION_GET, api_session(vec![failed, writer]));
+    cx.executor().allow_parking();
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("session-api", cx);
+    show_the_tab(&harness, cx);
+    harness.click("plus-new", cx);
+    assert!(harness.is_on_screen("folder-row-1", cx));
+    assert!(!harness.is_on_screen("folder-row-2", cx));
+    harness.click("folder-row-1", cx);
+    let params = harness.takod.sent(method::TERMINAL_OPEN).pop().unwrap();
+    let folder = format!("{API_WORKTREE}/writer");
+    assert_eq!(params["start"]["folder"], folder);
 }
 
 #[gpui::test]

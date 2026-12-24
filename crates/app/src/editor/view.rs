@@ -683,7 +683,7 @@ impl EditorView {
         let connection = self.connection.read(cx);
         let live = connection.live_sessions().session(self.session.as_ref()?)?;
         let arms = live.info().arms.iter();
-        let mut in_the_worktree = arms.filter(|arm| &arm.worktree == folder);
+        let mut in_the_worktree = arms.filter(|arm| arm.works_in(folder));
         let first = in_the_worktree.next()?;
         let works_on_it = [first]
             .into_iter()

@@ -114,7 +114,7 @@ impl Sessions {
     pub fn with_worktree(&self, worktree: &Path) -> Option<&SessionFile> {
         self.newest_first
             .iter()
-            .find(|file| file.arms.iter().any(|record| record.worktree == worktree))
+            .find(|file| file.arms.iter().any(|record| record.works_in(worktree)))
     }
 
     pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {

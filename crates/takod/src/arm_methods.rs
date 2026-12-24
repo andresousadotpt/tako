@@ -24,7 +24,7 @@ use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
-use crate::comeback_methods::{self, Revived};
+use crate::comeback_methods::{self, Revived, worktree_of};
 use crate::daemon::Daemon;
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
@@ -107,7 +107,7 @@ fn target(
             let record = file
                 .arm(other)
                 .ok_or_else(|| RpcError::not_found("arm", &other.0))?;
-            (record.repo.clone(), Some(record.worktree()))
+            (record.repo.clone(), Some(worktree_of(record)?.clone()))
         }
         None => (chosen_repo(params.repo.as_ref(), identified)?, None),
     };

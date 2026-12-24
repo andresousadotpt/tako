@@ -119,7 +119,7 @@ impl Rows {
         let arm_of = ArmOf {
             worktree: live
                 .arm_info(&self.arm)
-                .map(|info| info.worktree.clone())
+                .and_then(|info| info.worktree.clone())
                 .unwrap_or_default(),
             folders: SessionFolders::of(live.info()),
         };

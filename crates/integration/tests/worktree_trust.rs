@@ -351,7 +351,7 @@ fn trust_refuses_a_worktree_that_changed_while_you_looked() {
     let (session, writer, reviewer) = Session::with_a_changed_worktree(SKIPS);
     session.asked(&reviewer);
     let report = session.arms.app.get_repo_trust(&reviewer).unwrap();
-    let worktree = listed_arm(&session.arms, &writer).worktree;
+    let worktree = listed_arm(&session.arms, &writer).worktree.unwrap();
     write(&worktree, HOOK, "#!/bin/sh\nnpm run lint\n");
     let refused = session.arms.app.set_repo_trust(&reviewer, &report.digest);
     let error = rpc_error(refused);
@@ -448,7 +448,7 @@ fn an_arm_in_a_repo_you_havent_trusted_skips_its_worktree_and_doesnt_ask_about_i
             && params::<RepoTrustNotice>(notification).arm.is_some()
     });
     assert!(!asked_about_an_arm);
-    let worktree = listed_arm(&session.arms, &arm).worktree;
+    let worktree = listed_arm(&session.arms, &arm).worktree.unwrap();
     assert_eq!(
         session.folders_the_agent_skips("session/new"),
         spellings(&[session.folder(), &worktree])
