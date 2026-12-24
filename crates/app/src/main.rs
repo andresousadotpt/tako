@@ -10,6 +10,7 @@ mod composer;
 mod connection;
 mod connector;
 mod delete_session;
+mod diff_colors;
 mod editor;
 mod install_cli;
 mod labels;

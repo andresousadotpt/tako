@@ -6,13 +6,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Div, ElementId, Entity, EventEmitter,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
+    AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLinePosition,
-    DiffLineRange, DiffSide, DiffSpanHighlight, DiffState,
+    Diff, DiffAnnotation, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffSide, DiffState,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -29,12 +28,11 @@ use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
 
 use crate::connection::Connection;
+use crate::diff_colors::{Marks, id_at, line_color, word_colors};
 use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::link_state::LinkState;
-use crate::marked_lines::MarkedLine;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
-use crate::parts::marked_row::{code_column, marked_row, more_marked_row};
 use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
@@ -43,10 +41,9 @@ use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
 use crate::pull_requests::merge_order::{self, Chip, merge_order};
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
-use crate::story_files::{self, ChangedRow, ChangedRows, FileContent, LineKind, TextDiff};
+use crate::story_files::{self, ChangedRows, FileContent, LineKind, TextDiff};
 use crate::story_list::{self, Entry, LineCounts, StoryFile, StoryList};
 use crate::story_order::{Fold, Row, StoryOrder, Told};
-use crate::theme::{TakoTheme, hsla};
 use crate::unlisted_changes;
 
 const LINES_AROUND_A_CHANGE: usize = 3;
@@ -84,39 +81,6 @@ struct Seen {
     worktrees: Vec<(PathBuf, u64, Watching)>,
     working: Vec<ArmId>,
     is_open_in_a_cli: bool,
-}
-
-#[derive(Default)]
-struct Marks {
-    lines: HashMap<DiffLinePosition, MarkedLine>,
-    rows: Vec<DiffAnnotation>,
-    widest_number: usize,
-}
-
-impl Marks {
-    fn of(shown: &[&TextDiff]) -> Marks {
-        let mut marks = Marks::default();
-        for text in shown {
-            marks.widest_number = marks.widest_number.max(text.widest_number);
-            for marked in &text.marked {
-                marks.add(marked);
-            }
-        }
-        marks
-    }
-
-    fn add(&mut self, marked: &MarkedLine) {
-        let line = &marked.line;
-        let mut add_row = |row| {
-            self.rows
-                .push(DiffAnnotation::line(id_at(row, line), line.clone()));
-        };
-        add_row("marks");
-        if marked.more_below > 0 {
-            add_row("more");
-        }
-        self.lines.insert(line.clone(), marked.clone());
-    }
 }
 
 #[derive(Default)]
@@ -891,20 +855,10 @@ impl StoryView {
         let Some(line) = row.position() else {
             return div().into_any_element();
         };
-        let marked = self.marks.lines.get(line);
-        let is = |kind: &str| row.id() == &ElementId::from(id_at(kind, line));
-        let column = code_column(self.marks.widest_number, window);
-        let width = self.width.get();
-        match marked {
-            Some(marked) if is("marks") => {
-                marked_row(id_at("marks", line), marked, column, width, window, cx)
-                    .into_any_element()
-            }
-            Some(marked) if is("more") => {
-                more_marked_row(marked, column, width, window, cx).into_any_element()
-            }
-            _ => self.render_pins(line, window, cx),
-        }
+        let marked = self
+            .marks
+            .render_row(row, line, self.width.get(), window, cx);
+        marked.unwrap_or_else(|| self.render_pins(line, window, cx))
     }
 
     fn lines_with_pins(&self) -> Vec<DiffAnnotation> {
@@ -1095,14 +1049,6 @@ impl StoryView {
     }
 }
 
-fn id_at(row: &str, line: &DiffLinePosition) -> SharedString {
-    let side = match line.side() {
-        DiffSide::Original => "old",
-        DiffSide::Modified => "new",
-    };
-    format!("{row}-{side}-{}-{}", line.line(), line.path()).into()
-}
-
 fn source_of(entry: &Entry) -> ErrorSource {
     match entry {
         Entry::File(file) => ErrorSource::Worktree {
@@ -1143,34 +1089,6 @@ fn read_content(
             content: FileContent::failed(why_it_failed(&error)),
         }),
     }
-}
-
-fn line_color(row: &ChangedRow, cx: &App) -> DiffDecoration {
-    let palette = cx.palette();
-    let color = if row.is_removed() {
-        palette.error_box
-    } else {
-        palette.success_box
-    };
-    let line = DiffLineRange::new(
-        row.line.path().clone(),
-        row.line.side(),
-        row.line.line(),
-        row.line.line(),
-    );
-    DiffDecoration::new(line).with_background(hsla(color))
-}
-
-fn word_colors(row: &ChangedRow, cx: &App) -> impl Iterator<Item = DiffSpanHighlight> {
-    let palette = cx.palette();
-    let color = hsla(if row.is_removed() {
-        palette.removed_word
-    } else {
-        palette.added_word
-    });
-    row.words.iter().map(move |word| {
-        DiffSpanHighlight::new(row.line.clone(), word.clone()).with_background(color)
-    })
 }
 
 impl Render for StoryView {
