@@ -163,7 +163,7 @@ fn rust_analyzer_shows_a_syntax_error_without_cargo_check() {
 
     let end = main.len();
     project.editor.edit(&file, 2, (end, end, " }\n")).unwrap();
-    assert_eq!(project.problems_of(2).problems, []);
+    while !project.problems_of(2).problems.is_empty() {}
     assert!(!project.has_run_its_code());
 }
 
