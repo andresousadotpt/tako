@@ -399,6 +399,10 @@ What @andresousadotpt decided on 2026-12-23:
 
 - **When `takod` can't find the agent's own version,** the line says "Claude Code adapter 0.118.1".
 
+What @andresousadotpt decided on 2026-12-24:
+
+- **A session's title is the first line of your first prompt,** and you can rename it. #169 builds it, after a drawing of the rename.
+
 ## Sources
 
 Read on 2026-12-21.

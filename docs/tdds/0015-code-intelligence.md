@@ -317,7 +317,7 @@ VS Code and Zed do the same by default. VS Code finds the uses when the definiti
 | A name with two definitions, on one | Both places, its own too |
 | A blank space                       | Nothing                  |
 
-Nobody has tested rust-analyzer yet. `make test-mac` has the test. tako handles both answers: the definition's own place, and nothing.
+With rust-analyzer 1.96.0, `make test-mac` passed on 2026-12-24: it finds a definition from a use, and the uses from a definition. What it answers on a definition isn't written down yet. tako handles both answers: the definition's own place, and nothing.
 
 **Uses without the definition.** When `tsc` leaves out the definition, it also leaves out the imports. So `takod` asks for the definition first, then for the uses with the definition in them, and takes it out itself. With no definition, it asks the server to leave it out.
 
