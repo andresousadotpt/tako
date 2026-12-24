@@ -49,7 +49,8 @@ A language server can run the repo's own code, even in a repo with no config. So
 - **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
 - **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
 - **The choice lives in `~/.tako`.** A repo file can't set it.
-- **No sandbox yet.** A server runs with your rights. A [test](#language-servers-in-the-sandbox) showed that both servers work in tako's sandbox. @andresousadotpt still decides whether they run there ([Open](#open)).
+- **Always in tako's sandbox.** Both servers work there ([test](#language-servers-in-the-sandbox)). It isn't built yet, so today a server runs with your rights.
+- **What a server may write:** its own temp folder. rust-analyzer also gets `target/rust-analyzer`, the repo's `Cargo.lock`, and a Cargo folder of its own per repo, in `~/.tako`. It downloads libraries again, but the repo's code can't change the ones your own builds use.
 
 ### Secrets
 
@@ -311,12 +312,6 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
 - **macOS 26.6.** Not tested. Run the release check on it.
 
-From the [language server spike](#language-servers-in-the-sandbox):
-
-- **Do language servers run in tako's sandbox?** Suggested: yes, for both, always. It closes the [small gap](../tdds/0012-editor.md#what-tako-sends). What breaks: the two fails above, and build scripts that write to the repo.
-- **Where does a server in the sandbox save new libraries?** Suggested: in a Cargo folder of its own per repo, in `~/.tako`. It downloads them again, but can't touch what your own builds use. The other way: it saves nothing, and tako says "Run `cargo fetch` in a terminal".
-- **May it write `Cargo.lock`?** Suggested: yes. Cargo does that today too, and you see the change in the diff.
-
 ## Changes
 
 - **2026-12-19:** @andresousadotpt decided that bots can't change the agent's own program or the scripts its config runs. A bot could rewrite `~/.claude/local`, which can hold the `claude` program, or a status line script in `~/.claude`, and that code would run later outside the sandbox. Now tako denies writes to both: `~/.claude/local` through [`sandbox.bot.protect`](0003-agents.md#sandbox), and each script the settings name through its new `scripts` field ([TDD 0006](../tdds/0006-gates.md#agent-config)).
@@ -332,6 +327,7 @@ From the [language server spike](#language-servers-in-the-sandbox):
 - **2026-12-22:** @andresousadotpt decided that an agent whose profile has no [`untrusted`](0003-agents.md#untrusted) doesn't start in a repo you haven't trusted. In an arm's worktree the rule is the same.
 - **2026-12-23:** @andresousadotpt decided that repo trust also covers where a link out of the repo leads: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
 - **2026-12-23:** @andresousadotpt decided that an arm you open in its own CLI doesn't get the git setting that makes a push fail. You type there, and tako's rules don't apply either. See [Only `takod` pushes](#only-takod-pushes).
+- **2026-12-24:** @andresousadotpt decided that both language servers always run in tako's sandbox. Rust's server gets a Cargo folder of its own per repo, in `~/.tako`, and may write the repo's `Cargo.lock`. See [Language servers](#language-servers) and [the test](#language-servers-in-the-sandbox).
 
 ## Sources
 

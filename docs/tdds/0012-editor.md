@@ -455,7 +455,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 **`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
 
-**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. The [test](../adrs/0014-trust-sandbox.md#language-servers-in-the-sandbox) of step 9 showed that both servers work in tako's sandbox. @andresousadotpt still [decides](../adrs/0014-trust-sandbox.md#open) whether they run there.
+**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. So both servers will [run in tako's sandbox](../adrs/0014-trust-sandbox.md#language-servers), always.
 
 **The pool** follows [ADR 0004](../adrs/0004-code-views.md#language-servers):
 
