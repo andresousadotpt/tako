@@ -69,6 +69,10 @@ pub fn renamed_in_files(files: usize) -> String {
     format!("Renamed in {}", counted(files, "file"))
 }
 
+pub fn changed_files(files: usize) -> String {
+    format!("Changed {}", counted(files, "file"))
+}
+
 pub fn extracted(refactoring: &str) -> Option<String> {
     let into = refactoring.strip_prefix(EXTRACT)?;
     Some(format!("Extracted {into} · ⌘Z undoes it"))

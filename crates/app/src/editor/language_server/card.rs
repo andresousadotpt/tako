@@ -192,6 +192,7 @@ impl EditorView {
             Act::TryAgain => self.start_the_shown_server(cx),
             Act::OpenATerminal => self.open_a_terminal_here(cx),
             Act::UndoRename => self.undo_the_rename(window, cx),
+            Act::UndoRefactoring => self.undo_the_refactoring(window, cx),
         }
     }
 

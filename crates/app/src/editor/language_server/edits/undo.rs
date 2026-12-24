@@ -53,10 +53,10 @@ impl AppliedSets {
             .rposition(|set| !set.is_undone && set.left(file, text))
     }
 
-    fn newest_rename(&self, file: &FileKey) -> Option<usize> {
-        self.newest_last.iter().rposition(|set| {
-            !set.is_undone && set.kind == SetKind::Rename && set.is_in_the_session_of(file)
-        })
+    fn newest(&self, kind: SetKind, file: &FileKey) -> Option<usize> {
+        self.newest_last
+            .iter()
+            .rposition(|set| !set.is_undone && set.kind == kind && set.is_in_the_session_of(file))
     }
 
     fn is_half_of_an_undone_set(&self, file: &FileKey, text: &Rope) -> bool {
@@ -87,13 +87,17 @@ impl EditorView {
         });
     }
 
-    pub(super) fn say_that_it_renamed(&mut self, file: &FileKey, cx: &mut Context<EditorView>) {
+    pub(super) fn say_what_it_changed(&mut self, file: &FileKey, cx: &mut Context<EditorView>) {
         let newest = self.language.edits.applied.newest_last.last();
-        let is_it = |set: &&AppliedSet| set.kind == SetKind::Rename && set.asked_in == *file;
-        if let Some(set) = newest.filter(is_it) {
+        if let Some(set) = newest.filter(|set| set.asked_in == *file) {
+            let files = set.files.len();
+            let (text, undo) = match set.kind {
+                SetKind::Rename => (labels::renamed_in_files(files), Act::UndoRename),
+                SetKind::Fix => (labels::changed_files(files), Act::UndoRefactoring),
+            };
             let says = ServerNote {
-                act: Some(Act::UndoRename),
-                ..ServerNote::plain(labels::renamed_in_files(set.files.len()))
+                act: Some(undo),
+                ..ServerNote::plain(text)
             };
             self.say_until_you_move(file, says, cx);
         }
@@ -102,7 +106,7 @@ impl EditorView {
     pub(in crate::editor) fn can_undo_a_rename(&self) -> bool {
         let applied = &self.language.edits.applied;
         let file = self.shown_file().map(|file| &file.key);
-        file.is_some_and(|file| applied.newest_rename(file).is_some())
+        file.is_some_and(|file| applied.newest(SetKind::Rename, file).is_some())
     }
 
     pub(in crate::editor) fn undo_the_rename(
@@ -110,9 +114,26 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
+        self.undo_the_newest(SetKind::Rename, window, cx);
+    }
+
+    pub(in crate::editor) fn undo_the_refactoring(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.undo_the_newest(SetKind::Fix, window, cx);
+    }
+
+    fn undo_the_newest(
+        &mut self,
+        kind: SetKind,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
         let applied = &self.language.edits.applied;
         let file = self.shown_file().map(|file| &file.key);
-        if let Some(set) = file.and_then(|file| applied.newest_rename(file)) {
+        if let Some(set) = file.and_then(|file| applied.newest(kind, file)) {
             self.undo_the_set(set, window, cx);
         }
     }

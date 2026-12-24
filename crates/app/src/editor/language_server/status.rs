@@ -2,7 +2,7 @@ use tako_protocol::language_server::{Language, LanguageServer, OffReason, Server
 
 use super::labels;
 use super::problems::ProblemCount;
-use crate::editor::labels::{NEW_TERMINAL_HERE, UNDO_RENAME};
+use crate::editor::labels::{NEW_TERMINAL_HERE, UNDO, UNDO_RENAME};
 use crate::parts::status_line::StatusTone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub enum Act {
     TryAgain,
     OpenATerminal,
     UndoRename,
+    UndoRefactoring,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +37,7 @@ impl Act {
             Act::TryAgain => labels::TRY_AGAIN,
             Act::OpenATerminal => NEW_TERMINAL_HERE,
             Act::UndoRename => UNDO_RENAME,
+            Act::UndoRefactoring => UNDO,
         }
     }
 }

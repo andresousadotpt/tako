@@ -416,7 +416,7 @@ The blank and its rule ship with the learning loop.
 - **Quick fixes and refactorings** share one menu at your caret, under two headings.
 - **Rename** opens a field over the name. If the name can't change, the reason shows under it.
 - **Extract into variable** opens the same field on the new name. ↵ renames it, and Esc keeps it.
-- **The status line** says what an action did, like "Formatted 4 lines · ⌘Z undoes it" or "Renamed in 5 places · ⌘Z undoes it". After a rename in many files, it says "Renamed in 3 files", with **Undo rename**.
+- **The status line** says what an action did, like "Formatted 4 lines · ⌘Z undoes it" or "Renamed in 5 places · ⌘Z undoes it". After a rename in many files, it says "Renamed in 3 files", with **Undo rename**. After a refactoring in many files, it says "Changed 2 files", with **Undo**.
 
 Rename, quick fixes, refactorings, organize imports, and format all work the same way. The server sends edits, `takod` turns them into an **edit set**, and the app checks and applies it.
 

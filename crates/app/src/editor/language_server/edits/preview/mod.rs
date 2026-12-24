@@ -254,7 +254,7 @@ impl EditorView {
                 view.applied(&asked, changed, window, cx)
             });
             if let Ok(Some(shown)) = shown {
-                view.update(cx, |view, cx| view.say_that_it_renamed(&shown, cx))
+                view.update(cx, |view, cx| view.say_what_it_changed(&shown, cx))
                     .ok();
             }
         });

@@ -33,6 +33,7 @@ pub const COMPLETION: &str = "Completion";
 pub const QUICK_FIXES: &str = "Quick fixes and refactorings";
 pub const RENAME: &str = "Rename";
 pub const UNDO_RENAME: &str = "Undo rename";
+pub const UNDO: &str = "Undo";
 pub const FORMAT: &str = "Format";
 pub const ORGANIZE_IMPORTS: &str = "Organize imports";
 pub const SIGNATURE_HELP: &str = "Signature help";

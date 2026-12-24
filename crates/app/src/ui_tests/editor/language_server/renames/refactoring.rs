@@ -140,6 +140,9 @@ fn a_fix_that_changes_another_file_shows_the_preview(cx: &mut TestAppContext) {
     repo.press("cmd-enter", cx);
     let changed = POLL_TEXT.replacen("sleep", "pause", 1);
     assert_eq!(repo.on_disk(POLL), changed);
+    assert_eq!(repo.status(cx).as_deref(), Some("Changed 1 file"));
+    repo.click(BUTTON, cx);
+    assert_eq!(repo.on_disk(POLL), POLL_TEXT);
 }
 
 #[gpui::test]

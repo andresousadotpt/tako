@@ -305,7 +305,7 @@ fn edit_preview_file_screens() {
         preview.answers_with(vec![moved, main]);
         preview.rename_to("backoff");
     });
-    state("new-file", |preview| {
+    let extract_a_module = |preview: &mut Preview| {
         preview.writer_is_in_its_turn(false);
         let module = "mod time {\n    pub fn wait(ms: u64) {\n        std::thread::sleep(Duration::from_millis(ms));\n    }\n}\n";
         let text = format!("use std::time::Duration;\nmod jobs;\n{module}\nfn main() {{}}\n");
@@ -335,6 +335,11 @@ fn edit_preview_file_screens() {
         preview.a_second_later();
         preview.press("enter");
         preview.a_second_later();
+    };
+    state("new-file", extract_a_module);
+    state("refactored", |preview| {
+        extract_a_module(preview);
+        preview.press("cmd-enter");
     });
 }
 
