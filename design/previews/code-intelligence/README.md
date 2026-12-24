@@ -48,3 +48,5 @@ Exports of the page "15 Code intelligence" in [mockups.figcraft](../../mockups.f
 44. [161-settings-editor-dark.png](161-settings-editor-dark.png): the same in dark
 45. [162-settings-editor-states.png](162-settings-editor-states.png): the choices for completion, and the other two settings on
 46. [162-settings-editor-states-dark.png](162-settings-editor-states-dark.png): the same in dark
+47. [201-server-stopped-to-save-memory.png](201-server-stopped-to-save-memory.png): ⌘T when a server stopped to save memory
+48. [201-server-stopped-to-save-memory-dark.png](201-server-stopped-to-save-memory-dark.png): the same in dark
