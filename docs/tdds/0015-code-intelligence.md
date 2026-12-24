@@ -69,6 +69,13 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 - **Symbols go by best match.** The mockup draws them by folder.
 - **The Text group in ⌘K shows lines under their file,** like screen 148.
 
+**Screens 152 to 156, as built.** @andresousadotpt decided these on 2026-12-24:
+
+- **The second line of a red banner is gray,** like in [screen 76](../../design/previews/editor/76-limits-and-failed-save.png). Screen 154 draws it red.
+- **A file with unsaved text says "Stays unsaved",** like in screens 153 and 155. Screen 154 adds "with your text".
+- **After a refactoring in many files,** the status line says "Changed 2 files", with **Undo**. No screen draws it.
+- **Texts that no screen draws** are approved: why a name can't be used, what tako says when a change or an undo fails, and "No rename to undo".
+
 ### What the language servers can do
 
 Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.
