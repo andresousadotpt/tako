@@ -121,8 +121,12 @@ fn an_arm_runs_on_its_own_model_and_another_on_the_sessions() {
     );
 }
 
-fn session_changed(arms: &Arms) -> SessionInfo {
-    params(&arms.next(method::SESSION_CHANGED))
+fn wait_for_the_sessions_model(arms: &Arms, name: &str) {
+    let model = named(name);
+    arms.next_where(|notification| {
+        notification.method == method::SESSION_CHANGED
+            && params::<SessionInfo>(notification).model == model
+    });
 }
 
 fn model_of(info: &SessionInfo, arm: &tako_protocol::arm::ArmId) -> Option<String> {
@@ -145,7 +149,7 @@ fn a_new_session_model_reaches_only_the_arms_that_start_after_it() {
     arms.app
         .set_session_model(&arms.session, named("small"))
         .unwrap();
-    assert_eq!(session_changed(&arms).model, named("small"));
+    wait_for_the_sessions_model(&arms, "small");
     let writer = start_arm(&arms, "fake", None);
     let model: ArmModel = arms.next_of(method::ARM_MODEL, &writer);
     assert_eq!(
