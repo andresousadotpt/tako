@@ -125,3 +125,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 121. [199-pr-opened-again-or-ended-dark.png](199-pr-opened-again-or-ended-dark.png): edge case: the same in dark
 122. [200-changes-not-shown.png](200-changes-not-shown.png): edge case: files that git counts lines for, but tako can't show
 123. [200-changes-not-shown-dark.png](200-changes-not-shown-dark.png): edge case: the same in dark
+124. [202-permission-several-files.png](202-permission-several-files.png): edge case: a permission prompt for several files, and for a long command
+125. [202-permission-several-files-dark.png](202-permission-several-files-dark.png): edge case: the same in dark
