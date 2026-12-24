@@ -74,6 +74,10 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 - **The second line of a red banner is gray,** like in [screen 76](../../design/previews/editor/76-limits-and-failed-save.png). Screen 154 draws it red.
 - **A file with unsaved text says "Stays unsaved",** like in screens 153 and 155. Screen 154 adds "with your text".
 - **After a refactoring in many files,** the status line says "Changed 2 files", with **Undo**. No screen draws it.
+- **⇧⌘Z never brings back a rename in many files** that you undid. **Undo rename** is gray after a rename in one file, because ⌘Z takes that back.
+- **tako refuses a rename that moves a folder,** and a change to another file if that file is a program.
+- **Cancel and Apply are gray while tako writes.**
+- **"TypeScript has no refactorings"** shows only when code is selected.
 - **Texts that no screen draws** are approved: why a name can't be used, what tako says when a change or an undo fails, and "No rename to undo".
 
 ### What the language servers can do
