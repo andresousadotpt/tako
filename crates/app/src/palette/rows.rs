@@ -671,8 +671,7 @@ fn session_row(summary: &SessionSummary, lists: &Lists) -> Row {
 mod tests {
     use tako_protocol::agent::PermissionMode;
     use tako_protocol::storage::RepoId;
-
-    use tako_protocol::types::SessionTitle;
+    use tako_protocol::types::{GivenTitle, SessionTitle, TitleFrom};
 
     use super::*;
 
@@ -1099,6 +1098,35 @@ mod tests {
         let row = &groups[0].rows[0];
         assert_eq!(row.detail.as_deref(), Some("Pick a folder"));
         assert!(row.badges.is_empty());
+    }
+
+    fn asked(session_id: &str, prompt: &str) -> SessionSummary {
+        SessionSummary {
+            session: SessionId(session_id.to_string()),
+            title: SessionTitle {
+                yours: None,
+                given: Some(GivenTitle {
+                    text: prompt.to_string(),
+                    from: TitleFrom::Prompt,
+                }),
+            },
+            ..session("api", SessionState::Done)
+        }
+    }
+
+    #[test]
+    fn a_session_is_found_by_its_title_and_by_its_folder() {
+        let sessions = [asked("api", "Add retry"), asked("api-2", "Rename users")];
+        let found = |query: &str| -> Vec<String> {
+            listed(query, &Now::default(), &sessions)
+                .into_iter()
+                .filter(|group| group.heading.as_ref() == labels::SESSIONS)
+                .flat_map(|group| group.rows)
+                .map(|row| row.title)
+                .collect()
+        };
+        assert_eq!(found("retry"), ["Add retry"]);
+        assert_eq!(found("api"), ["Add retry", "Rename users"]);
     }
 
     #[test]
