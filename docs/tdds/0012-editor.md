@@ -450,10 +450,10 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 **Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. There it runs on each save.
 
-- **Without it,** the editor misses most Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
+- **Without it,** the editor shows syntax errors, but misses most other Rust errors, like borrow errors `[AI INFERRED]`. So the status line never says "No problems" for Rust. It says "No problems · cargo check is off".
 - **What it costs:** CPU on each save, and disk space. With `cargo.targetDir`, the check gets its own build folder in each worktree, so it doesn't make an arm's build wait.
 
-**`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
+**`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself, but only to an editor that doesn't say it asks. So `takod` tells only `tsc` that it asks. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
 
 **A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. So both servers will [run in tako's sandbox](../adrs/0014-trust-sandbox.md#language-servers), always.
 

@@ -149,6 +149,25 @@ fn tsc_runs_a_content_mapper_only_when_you_allowed_it() {
 }
 
 #[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_shows_a_syntax_error_without_cargo_check() {
+    let project = project(&RUST);
+    let file = project.path("src/main.rs");
+    let main = "mod tools;\nfn main() { tools::delay()";
+    write(project.repo.path(), "src/main.rs", main);
+    project.editor.open_text(&file);
+    project.editor.choose(&file, RunIn::YourFolder, RunIn::Off);
+    let found = project.problems_of(1).problems;
+    assert_eq!(found[0].severity, Severity::Error);
+    assert_eq!(found[0].code.as_deref(), Some("syntax-error"));
+
+    let end = main.len();
+    project.editor.edit(&file, 2, (end, end, " }\n")).unwrap();
+    assert_eq!(project.problems_of(2).problems, []);
+    assert!(!project.has_run_its_code());
+}
+
+#[test]
 #[ignore = "needs TypeScript 7 on your PATH"]
 fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
     let project = project(&TYPESCRIPT);

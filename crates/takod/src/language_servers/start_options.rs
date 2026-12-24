@@ -59,6 +59,7 @@ pub fn sends_problems_only_when_asked(language: Language) -> bool {
 
 fn capabilities(language: Language, repo_code: bool) -> Value {
     let is_typescript = language == Language::Typescript;
+    let asks_for_problems = sends_problems_only_when_asked(language);
     json!({
         "general": { "positionEncodings": ["utf-16"] },
         "workspace": {
@@ -101,7 +102,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             },
             "hover": { "contentFormat": ["markdown", "plaintext"] },
             "publishDiagnostics": { "versionSupport": true },
-            "diagnostic": { "dynamicRegistration": false },
+            "diagnostic": asks_for_problems.then(|| json!({ "dynamicRegistration": false })),
         },
         "experimental": { "serverStatusNotification": !is_typescript },
     })
@@ -189,6 +190,18 @@ mod tests {
             let fixes = &params["capabilities"]["textDocument"]["codeAction"];
             assert_eq!(fixes["resolveSupport"]["properties"], json!(["edit"]));
         }
+    }
+
+    #[test]
+    fn rust_analyzer_sends_its_own_problems() {
+        let asks = |language| {
+            let params = initialize_params(language, Path::new("/repos/api"), false).unwrap();
+            !params["capabilities"]["textDocument"]["diagnostic"].is_null()
+        };
+        for language in [Language::Rust, Language::Typescript] {
+            assert_eq!(asks(language), sends_problems_only_when_asked(language));
+        }
+        assert!(!asks(Language::Rust));
     }
 
     #[test]
