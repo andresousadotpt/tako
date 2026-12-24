@@ -4,6 +4,7 @@ use super::language_server::{Shown, rust, typescript};
 use super::symbols::{QUEUE, QUEUE_TEXT, RETRY, RETRY_TEXT, queue_symbols};
 use super::*;
 
+const LOW: (f32, f32) = (1_440., 480.);
 const COMPLETION: &str = "code-intelligence/149-completion";
 const AWAIT: u32 = 22;
 const BATCHES: u32 = 20;
@@ -129,6 +130,51 @@ fn typed_near_the_right_edge(preview: &mut Preview) {
     preview.type_on(QUEUE, &line, &typescript("running"));
 }
 
+const DOCS_WITH_CODE: &str = "Makes a new [`Duration`](https://doc.rust-lang.org/core/time/struct.Duration.html) from the specified number of whole seconds. It **never** panics.
+
+# Examples
+
+```rust
+use std::time::Duration;
+
+let duration = Duration::from_secs(5);
+
+assert_eq!(5, duration.as_secs());
+```";
+
+fn typed_a_path_with_code_in_the_docs(preview: &mut Preview) {
+    let line = Line {
+        number: WAIT,
+        before: "        let wait = Duration:",
+        typed: ":",
+    };
+    let makes_one = "fn(u64) -> Duration";
+    let rows = [
+        ("from_secs", makes_one, "", DOCS_WITH_CODE),
+        ("from_millis", makes_one, "", DOCS_WITH_CODE),
+    ];
+    preview.offers_names(&line, "", &rows);
+    preview.type_on(RETRY, &line, &rust("running"));
+}
+
+fn typed_with_many_names(preview: &mut Preview) {
+    let line = Line {
+        number: AWAIT,
+        before: "      await ",
+        typed: "w",
+    };
+    let names: Vec<String> = (1..=30).map(|number| format!("worker{number}")).collect();
+    let long = "Runs a job. ".repeat(40);
+    let code = "const worker: Worker<Job, Result<Batch, SyncError>, Options>";
+    let rows: Vec<(&str, &str, &str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "Worker", code, long.trim()))
+        .collect();
+    preview.offers_names(&line, "w", &rows);
+    preview.type_on(QUEUE, &line, &typescript("running"));
+    preview.press("up");
+}
+
 fn typed_a_path(preview: &mut Preview) {
     let line = Line {
         number: WAIT,
@@ -185,6 +231,29 @@ fn completion_list_screens() {
         typed_near_the_right_edge,
     );
     preview_editor("149-rust-after-a-path", COMPLETION, WINDOW, typed_a_path);
+    preview_editor("149-docs-with-code", COMPLETION, WINDOW, |preview| {
+        typed_a_path_with_code_in_the_docs(preview);
+        preview.expand();
+        preview.a_second_later();
+    });
+    preview_editor(
+        "149-docs-with-code-narrow",
+        COMPLETION,
+        WINDOW,
+        typed_a_path_with_code_in_the_docs,
+    );
+    preview_editor("149-many-names", COMPLETION, WINDOW, |preview| {
+        typed_with_many_names(preview);
+        preview.expand();
+        preview.point_at(520., 690.);
+        preview.a_second_later();
+    });
+    preview_editor("149-above-the-line", COMPLETION, LOW, |preview| {
+        typed_wi(preview);
+        preview.expand();
+        preview.a_second_later();
+    });
+    preview_editor("149-above-the-line-narrow", COMPLETION, LOW, typed_a_dot);
 }
 
 #[test]

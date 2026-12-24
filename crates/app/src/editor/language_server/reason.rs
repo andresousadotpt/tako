@@ -1,24 +1,13 @@
-use gpui::{
-    Anchor, AnyElement, App, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
-    Pixels, SharedString, Window, anchored, deferred, point, px,
-};
+use gpui::{AnyElement, App, Context, InteractiveElement, Pixels, SharedString, Window, px};
 use tako_protocol::language_server::ServerState;
 
+use super::at_the_line::{Side, at_the_line};
 use super::labels;
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
-use crate::parts::reason_card::{TEXT_STARTS_AT, reason_card};
+use crate::parts::reason_card::reason_card;
 
-const UNDER_THE_LINE: Pixels = px(3.);
-const OVER_THE_LINE: Pixels = px(5.);
-const PRIORITY: usize = 150;
 const TALLEST: Pixels = px(60.);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Above,
-    Below,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhyNot {
@@ -124,7 +113,7 @@ impl EditorView {
         }
     }
 
-    pub(in crate::editor) fn render_reason(
+    pub(super) fn render_reason(
         &self,
         window: &Window,
         cx: &Context<EditorView>,
@@ -154,18 +143,4 @@ impl EditorView {
         let detail = reason.detail.iter().map(|detail| format!("\n{detail}"));
         Some(detail.fold(reason.text.to_string(), |text, detail| text + &detail))
     }
-}
-
-pub(super) fn at_the_line(text: Bounds<Pixels>, side: Side, card: impl IntoElement) -> AnyElement {
-    let left = text.left() - px(TEXT_STARTS_AT);
-    let (anchor, corner) = match side {
-        Side::Above => (Anchor::BottomLeft, point(left, text.top() - OVER_THE_LINE)),
-        Side::Below => (Anchor::TopLeft, point(left, text.bottom() + UNDER_THE_LINE)),
-    };
-    let card = anchored()
-        .position(corner)
-        .anchor(anchor)
-        .snap_to_window_with_margin(px(8.))
-        .child(card);
-    deferred(card).with_priority(PRIORITY).into_any_element()
 }

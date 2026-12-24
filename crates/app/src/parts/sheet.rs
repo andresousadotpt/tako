@@ -14,6 +14,9 @@ use crate::labels;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::check_box::{CheckBoxState, check_box};
+use crate::parts::completion_list::{
+    NameRow, WIDTH as LIST_WIDTH, completion_list, docs_beside_the_list, line_of_docs, name_row,
+};
 use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
@@ -54,7 +57,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 2150.0;
+pub const HEIGHT: f32 = 2560.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -120,6 +123,7 @@ impl Render for PartsSheet {
             .child(places(cx))
             .child(problems(cx))
             .child(signatures_and_reasons(cx))
+            .child(completion_lists(cx))
             .child(trees(cx))
     }
 }
@@ -755,6 +759,43 @@ fn signatures_and_reasons(cx: &App) -> Div {
                 Some(waits.into()),
                 cx,
             )),
+        cx,
+    )
+}
+
+fn completion_lists(cx: &App) -> Div {
+    let name = |name: &'static str, detail: &'static str, is_picked| {
+        let row = NameRow {
+            name: name.into(),
+            lit: iter::once(0..2).collect(),
+            detail: Some(detail.into()),
+            is_picked,
+        };
+        name_row(row, cx)
+    };
+    let rows = [
+        name("withRetry", "<T>(fn, tries?): Promise<T>", true),
+        name("width", "number", false),
+        name("window", "Window", false),
+    ];
+    let count = rows.len();
+    let rows = div().flex().flex_col().w_full().children(rows);
+    let code = "function withRetry<T>(\n  fn: () => Promise<T>, tries = 3\n)";
+    let docs = "Tries a call again when it fails. Waits longer each time.";
+    let tallest = px(240.);
+    section(
+        "Completion list and its docs",
+        row()
+            .items_start()
+            .child(completion_list(rows, count, LIST_WIDTH, cx))
+            .child(docs_beside_the_list(
+                Some(code.into()),
+                Some(crate::markdown::markdown("completion-docs-sample", docs)),
+                LIST_WIDTH,
+                tallest,
+                cx,
+            ))
+            .child(line_of_docs(docs.into(), LIST_WIDTH, cx)),
         cx,
     )
 }

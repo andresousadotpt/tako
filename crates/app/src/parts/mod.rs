@@ -1,6 +1,7 @@
 pub mod banner;
 pub mod button;
 pub mod check_box;
+pub mod completion_list;
 pub mod composed_text;
 pub mod context_card;
 pub mod context_ring;

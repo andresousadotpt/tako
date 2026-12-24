@@ -1,9 +1,10 @@
 use gpui::{
     App, Div, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, div, px, rems,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::text::{TextView, TextViewStyle};
 
+use crate::markdown::{code_in_a_card, in_a_card};
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -38,24 +39,15 @@ pub fn hover_card(
 
 fn text(about: TextView, cx: &App) -> impl IntoElement {
     let palette = cx.palette();
-    let role = TextRole::MonoSmall;
-    let code = gpui::StyleRefinement::default()
-        .bg(gpui::transparent_black())
-        .p_0()
-        .border_0()
-        .rounded_none()
-        .font_family(role.font(cx).family)
-        .text_size(px(role.style().size));
-    let style = TextViewStyle::default()
-        .paragraph_gap(rems(0.375))
-        .code_block(code);
+    let code = code_in_a_card(px(TextRole::MonoSmall.style().size), cx);
+    let style = TextViewStyle::default().code_block(code);
     div()
         .id("hover-text")
         .max_h(px(TALLEST_TEXT))
         .overflow_y_scroll()
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(palette.text))
-        .child(about.style(style).code_block_actions(|_, _, _| gpui::Empty))
+        .child(in_a_card(about, style))
 }
 
 pub fn main_action(keys: &'static str, label: &'static str, cx: &App) -> Stateful<Div> {

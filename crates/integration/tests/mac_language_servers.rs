@@ -225,7 +225,7 @@ const SLEEP_IN_RUST: [(&str, &str); 3] = [
     ("Cargo.toml", CARGO),
     (
         "src/tools.rs",
-        "/// Waits.\npub fn sleep(ms: u64, why: &str) {}\n",
+        "/// Waits like [`Timer`].\n///\n/// ```\n/// sleep(1);\n/// ```\npub fn sleep(ms: u64, why: &str) {}\npub struct Timer;\n",
     ),
     (
         "src/main.rs",
@@ -241,7 +241,8 @@ fn rust_analyzer_completes_a_name_and_shows_its_signature() {
     project.definition(&main, place(2, 12));
     let (detail, docs) = project.row_docs(&main, place(3, 11), "sleep");
     assert_eq!(detail.as_deref(), Some("fn(u64, &str)"));
-    assert_eq!(docs, "Waits.");
+    assert!(docs.starts_with("Waits like [`Timer`].\n"), "{docs}");
+    assert!(docs.ends_with("```rust\nsleep(1);\n```"), "{docs}");
     let signature = project.editor.signature(&main, 1, place(2, 20)).unwrap();
     let signature = signature.unwrap();
     assert_eq!((signature.parameters.len(), signature.active), (2, Some(1)));

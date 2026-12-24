@@ -1,6 +1,12 @@
-use gpui::{App, Hsla, SharedString, TextRun, Window, px};
+use gpui::{App, Hsla, Pixels, SharedString, TextRun, Window, px};
 
 use crate::theme::type_scale::TextRole;
+
+pub fn letter_width(size: Pixels, cx: &App) -> Pixels {
+    let text = cx.text_system();
+    let font = text.resolve_font(&TextRole::Mono.font(cx));
+    text.ch_advance(font, size).unwrap_or(size)
+}
 
 pub fn text_width(text: &str, role: TextRole, window: &Window, cx: &App) -> f32 {
     let text = SharedString::from(text.to_string());

@@ -3,6 +3,8 @@ use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, TextSpan}
 use super::*;
 use crate::ui_tests::editor::menu::right_click_in_the_text;
 
+mod list;
+
 const COMPLETE: &str = method::LANGUAGE_SERVER_COMPLETE;
 const DOCS: &str = method::LANGUAGE_SERVER_COMPLETION_DOCS;
 const LAST_LINE: u32 = 3;
@@ -110,6 +112,26 @@ fn the_arrows_pick_another_row(cx: &mut TestAppContext) {
     repo.press("down", cx);
     repo.press_and_wait("tab", cx);
     assert_eq!(repo.last_line(cx), "window");
+}
+
+#[gpui::test]
+fn only_a_plain_enter_takes_a_row(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_names(cx);
+    repo.type_and_wait("w", cx);
+    repo.press("cmd-enter", cx);
+    assert_eq!(repo.last_line(cx), "w");
+}
+
+#[gpui::test]
+fn a_row_with_the_same_text_leaves_the_next_word_alone(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_names(cx);
+    repo.finds_names(&["w", "window"], 1);
+    repo.type_and_wait("w", cx);
+    repo.press_and_wait("enter", cx);
+    assert_eq!(repo.last_line(cx), "w");
+    assert_eq!(repo.list_of_names(cx), None);
+    repo.type_and_wait(" w", cx);
+    assert!(repo.list_of_names(cx).is_some());
 }
 
 #[gpui::test]
@@ -276,8 +298,8 @@ fn the_docs_come_after_the_list(cx: &mut TestAppContext) {
     let shown = ["wait number", "window Window"];
     assert_eq!(repo.list_of_names(cx).unwrap(), shown);
     let editor = repo.editor(cx);
-    let first = cx.read_entity(&editor, |editor, cx| editor.first_docs(cx));
-    assert!(first.unwrap().ends_with("A number."));
+    let first = cx.read_entity(&editor, |editor, cx| editor.picked_docs(cx));
+    assert_eq!(first.as_deref(), Some("A number."));
     assert_eq!(repo.sent(DOCS).len(), 1);
     assert_eq!(
         repo.sent(DOCS)[0]["version"],

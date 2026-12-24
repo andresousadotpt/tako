@@ -1,13 +1,21 @@
 mod address_box;
 
+use std::ops::Range;
+use std::panic::catch_unwind;
+
+use ::markdown::mdast::Node;
+use ::markdown::{ParseOptions, to_mdast};
 use gpui::{
-    App, ClickEvent, ElementId, ImageCacheError, ImageSource, SharedString, SharedUri, Window,
+    App, ClickEvent, ElementId, ImageCacheError, ImageSource, Pixels, SharedString, SharedUri,
+    StyleRefinement, Styled, Window, rems, transparent_black,
 };
-use gpui_component::text::TextView;
+use gpui_component::text::{TextView, TextViewStyle};
 use tako_terminal::address_to_open;
 
 use self::address_box::address_box;
+use crate::theme::type_scale::TextRole;
 
+const CODE_IN_BRACKETS: &str = "[`";
 const NO_IMAGES_YET: &str = "messages don't show images yet";
 
 pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
@@ -15,6 +23,92 @@ pub fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Text
         .on_link_click(open_web_and_mail_links)
         .link_tooltip(address_box)
         .image_source(no_image)
+}
+
+pub fn in_a_card(text: TextView, style: TextViewStyle) -> TextView {
+    text.style(style.paragraph_gap(rems(0.375)))
+        .code_block_actions(|_, _, _| gpui::Empty)
+}
+
+pub fn code_in_a_card(size: Pixels, cx: &App) -> StyleRefinement {
+    StyleRefinement::default()
+        .bg(transparent_black())
+        .p_0()
+        .border_0()
+        .rounded_none()
+        .font_family(TextRole::Mono.font(cx).family)
+        .text_size(size)
+}
+
+pub fn first_part_without_marks(text: &str) -> String {
+    let Some(document) = parsed(text) else {
+        return on_one_line(text);
+    };
+    let mut parts = document
+        .children()
+        .into_iter()
+        .flatten()
+        .map(|part| on_one_line(&words_in(part)));
+    parts.find(|part| !part.is_empty()).unwrap_or_default()
+}
+
+pub fn without_brackets_of_dead_links(text: &str) -> String {
+    let document = text.contains(CODE_IN_BRACKETS).then(|| parsed(text));
+    let Some(document) = document.flatten() else {
+        return text.to_string();
+    };
+    let mut kept = String::with_capacity(text.len());
+    let mut copied = 0;
+    for code in code_outside_links(&document) {
+        let (before, after) = (&text[copied..code.start], &text[code.end..]);
+        let Some((before, link)) = before.strip_suffix('[').zip(end_of_a_link(after)) else {
+            continue;
+        };
+        kept.push_str(before);
+        kept.push_str(&text[code.clone()]);
+        copied = code.end + link;
+    }
+    kept.push_str(&text[copied..]);
+    kept
+}
+
+fn end_of_a_link(after_the_name: &str) -> Option<usize> {
+    let after = after_the_name.strip_prefix(']')?;
+    let target = after.strip_prefix('[').and_then(|target| target.find(']'));
+    Some(target.map_or(1, |target| target + 3))
+}
+
+fn code_outside_links(node: &Node) -> Vec<Range<usize>> {
+    match (node, node.children()) {
+        (Node::Link(_) | Node::LinkReference(_), _) => Vec::new(),
+        (Node::InlineCode(code), _) => {
+            let place = code.position.iter();
+            place.map(|at| at.start.offset..at.end.offset).collect()
+        }
+        (_, children) => children
+            .into_iter()
+            .flatten()
+            .flat_map(code_outside_links)
+            .collect(),
+    }
+}
+
+fn parsed(text: &str) -> Option<Node> {
+    catch_unwind(|| to_mdast(text, &ParseOptions::gfm()))
+        .ok()?
+        .ok()
+}
+
+fn words_in(node: &Node) -> String {
+    match (node, node.children()) {
+        (Node::Break(_), _) => " ".to_string(),
+        (_, Some(children)) => children.iter().map(words_in).collect(),
+        (_, None) => node.to_string(),
+    }
+}
+
+fn on_one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn no_image(_: &SharedUri) -> ImageSource {
@@ -160,6 +254,52 @@ mod tests {
         assert_eq!(press_enter_on("ssh://example.com"), None);
         let opened = press_enter_on("https://example.com/a");
         assert_eq!(opened.as_deref(), Some("https://example.com/a"));
+    }
+
+    #[test]
+    fn the_first_part_has_no_marks() {
+        for (text, expected) in [
+            ("Waits.", "Waits."),
+            (
+                "Makes a [`Duration`](https://example.com/a) from\n**whole** _seconds_.\n\nMore.",
+                "Makes a Duration from whole seconds.",
+            ),
+            (
+                "Holds a `Vec<T>` and `*const T`.",
+                "Holds a Vec<T> and *const T.",
+            ),
+            ("Waits.  \nThen runs.", "Waits. Then runs."),
+            ("# Examples\n\nMore.", "Examples"),
+            ("```rust\nlet a = 1;\na\n```", "let a = 1; a"),
+            (
+                "![A red dot](https://example.com/dot.png)\n\nText.",
+                "Text.",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(first_part_without_marks(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_link_that_goes_nowhere_loses_its_brackets() {
+        for (text, expected) in [
+            ("Like [`Timer`], é [`a`][crate::a].", "Like `Timer`, é `a`."),
+            ("- **See [`Timer`]**", "- **See `Timer`**"),
+            (
+                "[`Timer`](https://example.com)",
+                "[`Timer`](https://example.com)",
+            ),
+            (
+                "[`Timer`]\n\n[`Timer`]: https://example.com",
+                "[`Timer`]\n\n[`Timer`]: https://example.com",
+            ),
+            ("```\n[`Timer`]\n```", "```\n[`Timer`]\n```"),
+            ("Takes [0, 1] and `[a]`.", "Takes [0, 1] and `[a]`."),
+            ("", ""),
+        ] {
+            assert_eq!(without_brackets_of_dead_links(text), expected, "{text}");
+        }
     }
 
     const WEB_IMAGE: &str = "![A red dot](https://example.com/dot.png)";

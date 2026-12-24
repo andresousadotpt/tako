@@ -1,15 +1,14 @@
 mod keys;
 mod list;
 mod opens;
-mod room;
+mod place;
 mod rows;
 pub mod setting;
+mod view;
 
 use std::path::Path;
-use std::rc::Rc;
 
-use gpui::{App, Context, Pixels, Task};
-use gpui_component::input::EditorState;
+use gpui::{App, Context, ScrollStrategy, Task, UniformListScrollHandle};
 use tako_protocol::language_server::{
     CompletionAsked, CompletionRow, Language, LanguageServerCompleteParams,
     LanguageServerCompletionDocsParams,
@@ -17,7 +16,7 @@ use tako_protocol::language_server::{
 use tako_protocol::name_match::word_before;
 
 use self::opens::Typing;
-use self::rows::{Rows, matched_letters};
+use self::rows::Rows;
 use self::setting::CompletionSetting;
 use super::change::{Change, line_before};
 use super::labels;
@@ -31,7 +30,6 @@ pub struct Completion {
     open: Option<OpenWord>,
     closed_in: Option<(FileKey, usize)>,
     takes_a_row: bool,
-    window_width: Pixels,
 }
 
 struct OpenWord {
@@ -41,6 +39,7 @@ struct OpenWord {
     edits_seen: u64,
     asked: CompletionAsked,
     rows: Rows,
+    scroll: UniformListScrollHandle,
     you_moved: bool,
     _asking: Task<()>,
     _reading_docs: Option<Task<()>>,
@@ -57,12 +56,11 @@ impl OpenWord {
     fn is_at(&self, asked: &AskedAt) -> bool {
         self.file == asked.file && self.caret == asked.caret && self.edits_seen == asked.edits_seen
     }
-}
 
-pub fn light_the_letters_you_typed(state: &mut EditorState) {
-    state
-        .lsp_mut()
-        .set_completion_highlighter(Rc::new(matched_letters));
+    fn show_the_picked_row(&self) {
+        let picked = self.rows.picked();
+        self.scroll.scroll_to_item(picked, ScrollStrategy::Nearest);
+    }
 }
 
 impl EditorView {
@@ -182,11 +180,12 @@ impl EditorView {
             edits_seen,
             asked,
             rows: same_word.map(|open| open.rows).unwrap_or_default(),
+            scroll: UniformListScrollHandle::new(),
             you_moved: false,
             _asking: asking,
             _reading_docs: None,
         });
-        self.present_the_names(cx);
+        self.show_the_names(cx);
     }
 
     fn found_names(
@@ -229,7 +228,8 @@ impl EditorView {
             self.close_the_names(cx);
             return;
         }
-        self.present_the_names(cx);
+        open.show_the_picked_row();
+        cx.notify();
         self.read_the_docs(about.clone(), cx);
     }
 
@@ -261,9 +261,7 @@ impl EditorView {
                     return;
                 };
                 open.rows.learned(found.rows);
-                if !open.you_moved && view.names_show(cx) {
-                    view.present_the_names(cx);
-                }
+                cx.notify();
             })
             .ok();
         });

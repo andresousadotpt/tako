@@ -2,15 +2,17 @@ use lsp_types::{CompletionItem, Documentation};
 use tako_protocol::language_server::{CompletionRowDocs, Language};
 use tako_protocol::name_match::is_part_of_a_word;
 
-use crate::language_servers::answers::{first_part, shortened};
+use crate::language_servers::answers::shortened;
 
 const LONGEST_CODE: usize = 300;
 const LONGEST_DETAIL: usize = 200;
+const LONGEST_DOCS: usize = 2_000;
+const BLANK_LINE: &str = "\n\n";
 
 pub fn row_docs(language: Language, item: &CompletionItem) -> CompletionRowDocs {
     let docs = item.documentation.as_ref().map(|docs| match docs {
-        Documentation::String(text) => first_part(text),
-        Documentation::MarkupContent(markup) => first_part(&markup.value),
+        Documentation::String(text) => whole_parts(text),
+        Documentation::MarkupContent(markup) => whole_parts(&markup.value),
     });
     let code = item
         .detail
@@ -20,6 +22,17 @@ pub fn row_docs(language: Language, item: &CompletionItem) -> CompletionRowDocs 
         detail: code.and_then(|code| type_in(code, &item.label)),
         code: code.map(|code| shortened(code, LONGEST_CODE)),
         docs: docs.filter(|docs| !docs.is_empty()),
+    }
+}
+
+fn whole_parts(docs: &str) -> String {
+    let docs = docs.trim();
+    let Some((end, _)) = docs.char_indices().nth(LONGEST_DOCS) else {
+        return docs.to_string();
+    };
+    match docs[..end].rfind(BLANK_LINE) {
+        Some(blank_line) => format!("{}{BLANK_LINE}…", &docs[..blank_line]),
+        None => shortened(docs, LONGEST_DOCS),
     }
 }
 
@@ -65,6 +78,18 @@ mod tests {
     }
 
     #[test]
+    fn docs_keep_their_marks_and_end_after_a_whole_part() {
+        let docs = "Makes a [`Duration`](https://example.com/a).\n\n```rust\nwait()\n```";
+        assert_eq!(whole_parts(&format!("\n{docs}\n")), docs);
+        let link = "[`Duration`](https://example.com/a)";
+        let long = format!("{}\n\n{}", "a".repeat(LONGEST_DOCS - 10), link);
+        let cut = whole_parts(&long);
+        assert_eq!(cut, format!("{}\n\n…", "a".repeat(LONGEST_DOCS - 10)));
+        let one_part = whole_parts(&"é".repeat(LONGEST_DOCS + 1));
+        assert_eq!(one_part, format!("{}…", "é".repeat(LONGEST_DOCS)));
+    }
+
+    #[test]
     fn only_tsc_sends_code() {
         let item = CompletionItem {
             label: "sleep".to_string(),
@@ -75,7 +100,7 @@ mod tests {
         let docs = row_docs(Language::Typescript, &item);
         assert_eq!(docs.detail.as_deref(), Some("(ms: number): void"));
         assert_eq!(docs.code, item.detail);
-        assert_eq!(docs.docs.as_deref(), Some("Waits."));
+        assert_eq!(docs.docs.as_deref(), Some("Waits.\n\nMore."));
         let docs = row_docs(Language::Rust, &item);
         assert_eq!((docs.detail, docs.code), (None, None));
         let empty = CompletionItem {

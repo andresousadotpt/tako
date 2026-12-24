@@ -1,14 +1,9 @@
-use gpui::{App, Context, Entity, Focusable, Window, px};
-use gpui_component::Rope;
-use gpui_component::input::EditorState;
+use editor_lsp_types::CompletionItem;
+use gpui::{App, Bounds, Context, Focusable, Pixels, Window};
 
-use super::room::Room;
-use super::rows::Word;
+use super::OpenWord;
+use crate::editor::language_server::places::offset_of;
 use crate::editor::view::EditorView;
-
-fn shows_a_list(text: &Entity<EditorState>, cx: &App) -> bool {
-    text.read(cx).completion_menu_state().open
-}
 
 impl EditorView {
     pub(super) fn typed_word(&self, cx: &App) -> Option<String> {
@@ -17,52 +12,62 @@ impl EditorView {
         Some(text.slice(open.start..open.caret).to_string())
     }
 
-    pub(super) fn present_the_names(&mut self, cx: &mut Context<EditorView>) {
-        let (Some(open), Some(typed)) = (&self.language.completion.open, self.typed_word(cx))
-        else {
-            return;
-        };
-        let Some(file) = self.files.get(&open.file) else {
-            return;
-        };
-        let text: Rope = file.now(cx);
-        let bounds = file
-            .text
-            .read(cx)
-            .range_to_bounds(&(open.caret..open.caret));
-        let caret = bounds.map_or(px(0.), |bounds| bounds.left());
-        let room = Room::right_of(caret, self.language.completion.window_width, cx);
-        let word = Word {
-            text: &text,
-            typed: &typed,
-            grammar: file.language.grammar,
-            room,
-        };
-        let items = open.rows.items(&word);
-        let (state, start) = (file.text.clone(), open.start);
-        state.update(cx, |state, cx| {
-            state.lsp_mut().completion_menu.max_width = room.width;
-            state.present_completion_items(start, typed, items, cx);
-        });
+    pub(super) fn show_the_names(&mut self, cx: &mut Context<EditorView>) {
+        let typed = self.typed_word(cx);
+        if let (Some(open), Some(typed)) = (&mut self.language.completion.open, typed) {
+            open.rows.narrow_to(&typed);
+            open.show_the_picked_row();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn names_and_their_word(&self, cx: &App) -> Option<(&OpenWord, Bounds<Pixels>)> {
+        let open = self.language.completion.open.as_ref()?;
+        let file = self.shown_file().filter(|file| file.key == open.file)?;
+        let text = file.text.read(cx);
+        let word = text.range_to_bounds(&(open.start..open.start))?;
+        let is_on_screen = text.input_bounds().contains(&word.center());
+        (is_on_screen && !open.rows.is_empty()).then_some((open, word))
     }
 
     pub(in crate::editor::language_server) fn names_show(&self, cx: &App) -> bool {
-        let open = self.language.completion.open.as_ref();
-        open.and_then(|open| self.files.get(&open.file))
-            .is_some_and(|file| shows_a_list(&file.text, cx))
+        self.names_and_their_word(cx).is_some()
+    }
+
+    pub(super) fn take_the_name(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        let typed = self.typed_word(cx).unwrap_or_default();
+        let Some(open) = &self.language.completion.open else {
+            return;
+        };
+        let (Some(file), Some((span, name))) =
+            (self.files.get(&open.file), open.rows.edit(index, &typed))
+        else {
+            return;
+        };
+        let (state, text) = (file.text.clone(), file.now(cx));
+        let replaced = offset_of(&text, span.start)..offset_of(&text, span.end);
+        self.close_the_names(cx);
+        self.language.completion.takes_a_row = true;
+        let name = CompletionItem {
+            label: name,
+            ..CompletionItem::default()
+        };
+        state.update(cx, |state, cx| {
+            state.insert_completion(&name, replaced, window, cx);
+        });
     }
 
     pub(in crate::editor::language_server) fn close_the_names(
         &mut self,
         cx: &mut Context<EditorView>,
     ) {
-        let Some(open) = self.language.completion.open.take() else {
-            return;
-        };
-        if let Some(file) = self.files.get(&open.file) {
-            file.text
-                .clone()
-                .update(cx, |state, cx| state.dismiss_completion_overlay(cx));
+        if self.language.completion.open.take().is_some() {
+            cx.notify();
         }
     }
 
@@ -86,7 +91,6 @@ impl EditorView {
         window: &Window,
         cx: &mut Context<EditorView>,
     ) {
-        self.language.completion.window_width = window.viewport_size().width;
         let has_your_caret = self
             .shown_file()
             .is_some_and(|file| file.text.focus_handle(cx).is_focused(window));
@@ -99,22 +103,25 @@ impl EditorView {
 
     #[cfg(test)]
     pub fn names_text(&self, cx: &App) -> Option<Vec<String>> {
-        let file = self.shown_file().filter(|_| self.names_show(cx))?;
-        let shown = file.text.read(cx).completion_menu_state();
-        let rows = shown.items.iter().map(|item| {
-            let detail = item.detail.iter().map(|detail| format!(" {detail}"));
-            detail.fold(item.label.clone(), |row, detail| row + &detail)
+        let (open, _) = self.names_and_their_word(cx)?;
+        let rows = (0..open.rows.len()).filter_map(|index| open.rows.row(index));
+        let text = rows.map(|row| {
+            let detail = row.detail.iter().map(|detail| format!(" {detail}"));
+            detail.fold(row.name.to_string(), |text, detail| text + &detail)
         });
-        Some(rows.collect())
+        Some(text.collect())
     }
 
     #[cfg(test)]
-    pub fn first_docs(&self, cx: &App) -> Option<String> {
-        let file = self.shown_file()?;
-        let shown = file.text.read(cx).completion_menu_state();
-        match shown.items.first()?.documentation.as_ref()? {
-            editor_lsp_types::Documentation::String(docs) => Some(docs.clone()),
-            editor_lsp_types::Documentation::MarkupContent(docs) => Some(docs.value.clone()),
-        }
+    pub fn picked_name(&self, cx: &App) -> Option<String> {
+        let (open, _) = self.names_and_their_word(cx)?;
+        let row = open.rows.row(open.rows.picked())?;
+        Some(row.name.to_string())
+    }
+
+    #[cfg(test)]
+    pub fn picked_docs(&self, cx: &App) -> Option<String> {
+        let (open, _) = self.names_and_their_word(cx)?;
+        open.rows.docs_of_the_picked()?.docs.clone()
     }
 }

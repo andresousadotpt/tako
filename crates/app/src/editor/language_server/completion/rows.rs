@@ -1,36 +1,31 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use editor_lsp_types::{
-    CompletionItem, CompletionTextEdit, Documentation, Range as ShownRange, TextEdit,
-};
-use gpui_component::Rope;
 use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, TextSpan};
 use tako_protocol::name_match::match_name;
 
-use super::room::{DocsGo, Room, shortened};
-use crate::editor::language_server::places::position_of;
-
-const LETTERS_BETWEEN: usize = 2;
-
-pub struct Word<'a> {
-    pub text: &'a Rope,
-    pub typed: &'a str,
-    pub grammar: &'a str,
-    pub room: Room,
-}
+use crate::markdown::{first_part_without_marks, without_brackets_of_dead_links};
+use crate::parts::completion_list::NameRow;
 
 #[derive(Default)]
 pub struct Rows {
     rows: Vec<CompletionRow>,
     typed_when_asked: String,
     docs: HashMap<String, CompletionRowDocs>,
+    matching: Vec<Matching>,
+    picked: usize,
+}
+
+struct Matching {
+    row: usize,
+    lit: Vec<Range<usize>>,
 }
 
 impl Rows {
     pub fn found(&mut self, rows: Vec<CompletionRow>, typed: &str) {
         self.rows = rows;
         self.typed_when_asked = typed.to_string();
+        self.narrow_to(typed);
     }
 
     pub fn learned(&mut self, docs: Vec<CompletionRowDocs>) {
@@ -47,27 +42,70 @@ impl Rows {
         self.rows.iter().all(|row| row.text == typed)
     }
 
-    pub fn items(&self, word: &Word<'_>) -> Vec<CompletionItem> {
-        let mut ranges: HashMap<(u32, u32), ShownRange> = HashMap::new();
-        let matching = self
-            .rows
-            .iter()
-            .filter(|row| self.is_new_for(word) || match_name(word.typed, &row.label).is_some());
-        matching
-            .map(|row| {
-                let span = self.span_now(row.span, word.typed);
-                let columns = (span.start.column, span.end.column);
-                let range = *ranges.entry(columns).or_insert_with(|| ShownRange {
-                    start: position_of(word.text, span.start),
-                    end: position_of(word.text, span.end),
-                });
-                item(row, self.docs.get(&key(row)), range, word)
+    pub fn narrow_to(&mut self, typed: &str) {
+        let is_new = self.typed_when_asked == typed;
+        let rows = self.rows.iter().enumerate();
+        let matching = rows.filter_map(|(row, found)| {
+            let lit = lit_letters(typed, &found.label);
+            (is_new || lit.is_some()).then(|| Matching {
+                row,
+                lit: lit.unwrap_or_default(),
             })
-            .collect()
+        });
+        self.matching = matching.collect();
+        self.picked = 0;
     }
 
-    fn is_new_for(&self, word: &Word<'_>) -> bool {
-        self.typed_when_asked == word.typed
+    pub fn len(&self) -> usize {
+        self.matching.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.matching.is_empty()
+    }
+
+    pub fn picked(&self) -> usize {
+        self.picked
+    }
+
+    pub fn move_by(&mut self, by: isize) {
+        let count = self.len().max(1) as isize;
+        self.picked = (self.picked as isize + by).rem_euclid(count) as usize;
+    }
+
+    pub fn row(&self, index: usize) -> Option<NameRow> {
+        let row = self.found_at(index)?;
+        let docs = || self.docs.get(&key(row));
+        let detail = row.detail.as_ref().or_else(|| docs()?.detail.as_ref());
+        Some(NameRow {
+            name: row.label.clone().into(),
+            lit: self.matching[index].lit.clone(),
+            detail: detail.map(|detail| detail.clone().into()),
+            is_picked: index == self.picked,
+        })
+    }
+
+    pub fn docs_of_the_picked(&self) -> Option<&CompletionRowDocs> {
+        self.docs.get(&key(self.found_at(self.picked)?))
+    }
+
+    pub fn docs_in_markdown(&self) -> Option<String> {
+        let docs = self.docs_of_the_picked()?.docs.as_ref()?;
+        Some(without_brackets_of_dead_links(docs))
+    }
+
+    pub fn docs_on_one_line(&self) -> Option<String> {
+        let line = first_part_without_marks(&self.docs_in_markdown()?);
+        (!line.is_empty()).then_some(line)
+    }
+
+    pub fn edit(&self, index: usize, typed: &str) -> Option<(TextSpan, String)> {
+        let row = self.found_at(index)?;
+        Some((self.span_now(row.span, typed), row.text.clone()))
+    }
+
+    fn found_at(&self, index: usize) -> Option<&CompletionRow> {
+        self.rows.get(self.matching.get(index)?.row)
     }
 
     fn span_now(&self, mut span: TextSpan, typed: &str) -> TextSpan {
@@ -87,74 +125,20 @@ fn key(row: &CompletionRow) -> String {
     )
 }
 
-fn item(
-    row: &CompletionRow,
-    docs: Option<&CompletionRowDocs>,
-    range: ShownRange,
-    word: &Word<'_>,
-) -> CompletionItem {
-    let detail = row.detail.as_ref().or_else(|| docs?.detail.as_ref());
-    let taken = row.label.chars().count() + LETTERS_BETWEEN;
-    let room_for_detail = word.room.letters_in_a_row.saturating_sub(taken);
-    CompletionItem {
-        label: row.label.clone(),
-        detail: detail.map(|detail| shortened(detail, room_for_detail)),
-        documentation: docs
-            .and_then(|docs| shown_docs(docs, word))
-            .map(Documentation::String),
-        text_edit: Some(CompletionTextEdit::Edit(TextEdit {
-            range,
-            new_text: row.text.clone(),
-        })),
-        ..CompletionItem::default()
-    }
-}
-
-fn shown_docs(docs: &CompletionRowDocs, word: &Word<'_>) -> Option<String> {
-    let code = docs.code.as_deref();
-    let text = docs.docs.as_deref();
-    match word.room.docs_go {
-        DocsGo::Beside => {
-            let code = code.map(|code| format!("```{}\n{code}\n```", word.grammar));
-            let parts: Vec<String> = code.into_iter().chain(text.map(str::to_string)).collect();
-            (!parts.is_empty()).then(|| parts.join("\n\n"))
-        }
-        DocsGo::Under { letters } => text.map(|text| shortened(first_line(text), letters)),
-    }
-}
-
-fn first_line(text: &str) -> &str {
-    text.lines().next().unwrap_or_default()
-}
-
-pub fn matched_letters(typed: &str, item: &CompletionItem) -> Vec<Range<usize>> {
-    let label = &item.label;
-    let found = match_name(typed, label).map(|found| found.letters);
-    let letters = found.unwrap_or_default().into_iter();
-    letters
-        .map(|start| {
-            let letter = label[start..].chars().next();
-            start..start + letter.map_or(0, char::len_utf8)
-        })
-        .collect()
+fn lit_letters(typed: &str, name: &str) -> Option<Vec<Range<usize>>> {
+    let letters = match_name(typed, name)?.letters.into_iter();
+    let lit = letters.map(|start| {
+        let letter = name[start..].chars().next();
+        start..start + letter.map_or(0, char::len_utf8)
+    });
+    Some(lit.collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::px;
     use tako_protocol::language_server::TextPlace;
 
     use super::*;
-
-    const BESIDE: Room = Room {
-        width: px(320.),
-        docs_go: DocsGo::Beside,
-        letters_in_a_row: 12,
-    };
-    const UNDER: Room = Room {
-        docs_go: DocsGo::Under { letters: 7 },
-        ..BESIDE
-    };
 
     fn row(label: &str, detail: Option<&str>) -> CompletionRow {
         let place = |column| TextPlace { line: 0, column };
@@ -169,93 +153,112 @@ mod tests {
         }
     }
 
-    fn word<'a>(text: &'a Rope, typed: &'a str, room: Room) -> Word<'a> {
-        Word {
-            text,
-            typed,
-            grammar: "typescript",
-            room,
-        }
+    fn found(labels: &[&str], typed: &str) -> Rows {
+        let mut rows = Rows::default();
+        let found = labels.iter().map(|label| row(label, None));
+        rows.found(found.collect(), typed);
+        rows
     }
 
-    fn docs(code: Option<&str>, docs: Option<&str>) -> CompletionRowDocs {
+    fn names(rows: &Rows) -> Vec<String> {
+        let shown = (0..rows.len()).map(|index| rows.row(index).unwrap().name.to_string());
+        shown.collect()
+    }
+
+    fn docs(docs: &str) -> CompletionRowDocs {
         CompletionRowDocs {
             detail: Some("number".to_string()),
-            code: code.map(str::to_string),
-            docs: docs.map(str::to_string),
+            code: None,
+            docs: Some(docs.to_string()),
         }
     }
 
     #[test]
     fn the_next_letter_narrows_the_rows_before_the_answer_comes() {
-        let mut rows = Rows::default();
-        rows.found(vec![row("width", None), row("while", None)], "w");
-        let text = Rope::from("é wi");
-        let items = rows.items(&word(&text, "wi", BESIDE));
-        let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
-        assert_eq!(labels, ["width", "while"]);
-        let items = rows.items(&word(&text, "wid", BESIDE));
-        assert_eq!(items.len(), 1);
-        let Some(CompletionTextEdit::Edit(edit)) = &items[0].text_edit else {
-            panic!("a row has no edit");
-        };
-        assert_eq!(edit.range.start.character, 2);
+        let mut rows = found(&["width", "while"], "w");
+        assert_eq!(names(&rows), ["width", "while"]);
+        rows.move_by(1);
+        rows.narrow_to("wid");
+        assert_eq!(names(&rows), ["width"]);
+        assert_eq!(rows.picked(), 0);
+        rows.narrow_to("wz");
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn a_new_answer_shows_every_row_even_one_that_doesnt_match() {
+        let rows = found(&["width", "Element"], "w");
+        assert_eq!(names(&rows), ["width", "Element"]);
+        assert!(rows.row(1).unwrap().lit.is_empty());
     }
 
     #[test]
     fn a_row_replaces_what_you_typed_since_the_answer() {
-        let mut rows = Rows::default();
-        rows.found(vec![row("width", None)], "w");
-        let text = Rope::from("é wid");
-        let items = rows.items(&word(&text, "wid", BESIDE));
-        let Some(CompletionTextEdit::Edit(edit)) = &items[0].text_edit else {
-            panic!("a row has no edit");
-        };
-        let characters = (edit.range.start.character, edit.range.end.character);
-        assert_eq!(characters, (2, 5));
+        let rows = found(&["width"], "w");
+        let (span, text) = rows.edit(0, "wid").unwrap();
+        assert_eq!((span.start.column, span.end.column), (3, 6));
+        assert_eq!(text, "width");
+        assert_eq!(rows.edit(1, "wid"), None);
     }
 
     #[test]
-    fn docs_go_beside_the_list_or_on_one_line_under_it() {
+    fn the_arrows_go_around_the_ends() {
+        let mut rows = found(&["a", "b", "c"], "");
+        let mut after = |by| {
+            rows.move_by(by);
+            rows.picked()
+        };
+        assert_eq!([after(-1), after(1), after(1)], [2, 0, 1]);
+        let mut none = Rows::default();
+        none.move_by(1);
+        assert_eq!(none.picked(), 0);
+    }
+
+    #[test]
+    fn docs_that_come_later_keep_the_picked_row() {
         let mut rows = Rows::default();
         rows.found(vec![row("width", None), row("wide", Some("u8"))], "w");
         assert!(rows.need_docs());
-        rows.learned(vec![
-            docs(Some("const width: number"), Some("How wide.")),
-            docs(None, None),
-        ]);
+        assert_eq!(rows.row(0).unwrap().detail, None);
+        rows.move_by(1);
+        rows.learned(vec![docs("How wide."), docs("Is it wide?")]);
         assert!(!rows.need_docs());
-        let text = Rope::from("é w");
-        let shown = |room| {
-            let items = rows.items(&word(&text, "w", room));
-            assert_eq!(items[0].detail.as_deref(), Some("numb…"));
-            assert_eq!(items[1].detail.as_deref(), Some("u8"));
-            assert_eq!(items[1].documentation, None);
-            items[0].documentation.clone()
-        };
-        let beside = "```typescript\nconst width: number\n```\n\nHow wide.";
-        let expected = |text: &str| Some(Documentation::String(text.to_string()));
-        assert_eq!(shown(BESIDE), expected(beside));
-        assert_eq!(shown(UNDER), expected("How wi…"));
+        assert_eq!(rows.picked(), 1);
+        let detail = |index| rows.row(index).unwrap().detail.unwrap();
+        assert_eq!([detail(0), detail(1)], ["number", "u8"]);
+        let shown = rows.docs_of_the_picked().unwrap().docs.as_deref();
+        assert_eq!(shown, Some("Is it wide?"));
+    }
+
+    #[test]
+    fn docs_on_one_line_have_no_marks() {
+        let mut rows = found(&["wait", "wake"], "wa");
+        rows.learned(vec![
+            docs("Like [`sleep`](https://example.com) or [`Timer`].\n\nMore."),
+            docs(""),
+        ]);
+        assert_eq!(
+            rows.docs_on_one_line().as_deref(),
+            Some("Like sleep or Timer.")
+        );
+        assert_eq!(
+            rows.docs_in_markdown().as_deref(),
+            Some("Like [`sleep`](https://example.com) or `Timer`.\n\nMore.")
+        );
+        rows.move_by(1);
+        assert_eq!(rows.docs_on_one_line(), None);
     }
 
     #[test]
     fn a_word_you_finished_has_nothing_to_take() {
-        let mut rows = Rows::default();
-        rows.found(vec![row("width", None)], "width");
-        assert!(rows.change_nothing("width"));
-        rows.found(vec![row("width", None), row("widths", None)], "width");
-        assert!(!rows.change_nothing("width"));
+        assert!(found(&["width"], "width").change_nothing("width"));
+        assert!(!found(&["width", "widths"], "width").change_nothing("width"));
     }
 
     #[test]
     fn the_letters_you_typed_light_up() {
-        let item = |label: &str| CompletionItem {
-            label: label.to_string(),
-            ..CompletionItem::default()
-        };
-        assert_eq!(matched_letters("fs", &item("from_secs")), [0..1, 5..6]);
-        assert_eq!(matched_letters("ét", &item("été")), [0..2, 2..3]);
-        assert!(matched_letters("z", &item("from_secs")).is_empty());
+        assert_eq!(lit_letters("fs", "from_secs").unwrap(), [0..1, 5..6]);
+        assert_eq!(lit_letters("ét", "été").unwrap(), [0..2, 2..3]);
+        assert_eq!(lit_letters("z", "from_secs"), None);
     }
 }

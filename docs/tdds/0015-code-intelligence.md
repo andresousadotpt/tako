@@ -117,19 +117,19 @@ rust-analyzer on tako's own repo (329 files), on an M4 Pro with other builds run
 
 Read in the source of gpui-base 1.0.0 (`src/input/editor/`) and gpui-component 1.0.0.
 
-| Feature                              | The library has                                                                                                                                                                         | tako builds                                             |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Folding                              | All of it, from tree-sitter                                                                                                                                                             | Shortcuts                                               |
-| Search in the file, bracket pairs    | All of it                                                                                                                                                                               | Nothing                                                 |
-| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't, so tako adds Tab. It ignores the extra edits of an item, like an import | Filter, ranking, and limits, in `takod`                 |
-| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                                          | The edit itself                                         |
-| Hover, definition, inlay hints       | A hook for each                                                                                                                                                                         | The data                                                |
-| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                                        | The map from a server's names to the theme's            |
-| Problems                             | Lines under the text                                                                                                                                                                    | The list, and stepping through it                       |
-| Same symbol                          | Range decorations, to light up a span                                                                                                                                                   | When to ask, and the spans                              |
-| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                                   | The views and the data                                  |
-| Signature help, rename, format       | **Nothing**                                                                                                                                                                             | All of it                                               |
-| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                                             | One replace that covers them all, so it's one undo step |
+| Feature                              | The library has                                                                                                                                                       | tako builds                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Folding                              | All of it, from tree-sitter                                                                                                                                           | Shortcuts                                                        |
+| Search in the file, bracket pairs    | All of it                                                                                                                                                             | Nothing                                                          |
+| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't. It ignores the extra edits of an item, like an import | The list, its keys, and, in `takod`, filter, ranking, and limits |
+| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                        | The edit itself                                                  |
+| Hover, definition, inlay hints       | A hook for each                                                                                                                                                       | The data                                                         |
+| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                      | The map from a server's names to the theme's                     |
+| Problems                             | Lines under the text                                                                                                                                                  | The list, and stepping through it                                |
+| Same symbol                          | Range decorations, to light up a span                                                                                                                                 | When to ask, and the spans                                       |
+| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                 | The views and the data                                           |
+| Signature help, rename, format       | **Nothing**                                                                                                                                                           | All of it                                                        |
+| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                           | One replace that covers them all, so it's one undo step          |
 
 ### What other editors do
 
@@ -371,15 +371,21 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 5. With no names, nothing opens while you type. After ⌃Space, a small card says "No names found". It also says when the server still reads the repo, when none runs, and when it didn't answer.
 6. The docs of the rows come in a second request, after the list shows. `tsc` sends the types only then, so in TypeScript they show a moment later.
 
-**The library draws the list,** and it differs from [screen 149](../../design/previews/code-intelligence/149-completion.png):
+**tako draws the list itself,** so it looks like [screen 149](../../design/previews/code-intelligence/149-completion.png). @andresousadotpt approved this on 2026-12-24. The library's own list never opens.
 
-- **The type is at the right edge of the row,** not next to the name.
-- **The docs have the color of normal text,** and the code in them has syntax colors.
-- **Near the right edge of the window, the list gets narrower.** It doesn't move to the left. It's at least 120 px wide.
+How it works where the screen shows nothing. @andresousadotpt saw the renders and approved these states on 2026-12-24: more than 9 rows, the list above your line, the list near the right edge, and the darker row under the pointer.
+
+- **The list is 320 px wide,** and its names start under the word you type. With no room at the right, it moves to the left. Only a window under 336 px makes it narrower.
+- **It goes above your line** when it doesn't fit below, and there's more room above.
+- **It shows up to 9 rows.** With more, it scrolls. With less room, it shows fewer.
+- **The docs of the picked row** are beside the list when both fit in the window. When they don't, one line of docs is under the list, or over it when the list is above your line.
+- **The docs are Markdown,** drawn like the hover card: links, code, and bold text. Only `https` links open. A name in brackets that links nowhere, like ``[`Timer`]`` in Rust docs, loses its brackets. The one line shows the first part of the docs, with no marks. `takod` sends at most 2,000 characters for each row, and cuts longer docs after a whole paragraph.
+- **A click** takes a row. A click outside closes the list.
+- **When you scroll your line away,** the list hides, and the keys go to the text.
 
 **What it leaves out:** whole lines, code snippets, and filled-in arguments.
 
-**Names you must import first** come with [step 9](#plan). Then the row says where the name comes from, and taking it adds the import, like in an IDE. That's an [edit from the server](#edits-from-the-server), and the library ignores those. Until then, the list leaves these names out.
+**Names you must import first** come with [step 9](#plan). Then the row says where the name comes from, and taking it adds the import, like in an IDE. That's an [edit from the server](#edits-from-the-server). Until then, the list leaves these names out.
 
 **Next to tako's learning ideas:**
 
@@ -467,7 +473,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                     |
 | Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card          |
 | Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                      |
-| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, its keys, and the setting. Fills the library's list          |
+| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                     |
 | Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                 |
 | Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                      |
 | Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in                              |
@@ -524,7 +530,7 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                      | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                           |
 | `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                                                         |
 | `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `rows`: `label`, `detail`, `span`, and `text`                                                                        |
-| `language_server.completion_docs` |                                                                                                            | `rows`, one for each row of the last list: `detail`, `code`, and `docs`                                                         |
+| `language_server.completion_docs` |                                                                                                            | `rows`, one for each row of the last list: `detail`, `code`, and `docs` in Markdown                                             |
 | `language_server.signature`       | `at`                                                                                                       | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs. Or `null` |
 | `language_server.hints`           | `lines`                                                                                                    | `hints`: `at` and `text`                                                                                                        |
 | `language_server.colors`          | `lines`                                                                                                    | Spans with a name from the syntax theme                                                                                         |
@@ -674,7 +680,7 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Format with Prettier or Biome:** the menu has no **Format**, ⇧⌥F changes nothing and says why, and a Rust file still formats.
 - **Problems list:** F8 and ⇧F8 through several files, past the last one, and with two problems in one place. A closed file, a file you didn't open, an old answer, a new `takod`, and each reason for no problems.
 - **Symbols, same symbol, and folding:** the names around your caret, the filter, the flat list, a server that stops, an old answer, the limits, and places outside the file. A caret on a keyword and on a name with one use. A caret in a block you fold.
-- **Completion:** filter, ranking, the cap, and what opens the list, also in a blank. Tab, Enter, Esc, and ⌃Space, each value of the setting, a late answer, and a row you take before the next answer.
+- **Completion:** filter, ranking, the cap, and what opens the list, also in a blank. Tab, Enter, Esc, and ⌃Space, each value of the setting, a late answer, and a row you take before the next answer. Where the list is: near the right edge, near the bottom, in a narrow editor, and next to the signature card. A click, a click outside, and scrolling. Docs with links and code: a click and a drag on them, long code, and one line with no marks.
 - **Signature help:** after `(` and `,`, with ⇧⌘Space, in a call inside a call, outside a call, and a late answer.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
@@ -704,7 +710,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), and the signature card and the reason card (steps 7 and 8). They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), the completion list and the reason card (step 7), and the signature card (step 8). They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

@@ -9,15 +9,16 @@ use tako_protocol::language_server::{Language, LanguageServerSignatureParams, Si
 
 use self::call::{Call, call_at};
 use self::lines::{colors, on_one_line, one_per_line};
+use super::at_the_line::{Side, at_the_line};
 use super::change::Change;
 use super::labels;
-use super::letters::letter_width;
 use super::places::place_at;
-use super::reason::{AskedFor, Reason, Side, WhyNot, at_the_line};
+use super::reason::{AskedFor, Reason, WhyNot};
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
 use crate::parts::reason_card::TEXT_STARTS_AT;
 use crate::parts::signature_card::{Styles, signature_card};
+use crate::text_width::letter_width;
 use crate::theme::type_scale::TextRole;
 
 const OPENS: [char; 2] = ['(', ','];
@@ -25,9 +26,6 @@ const FROM_THE_EDGE: f32 = 16.;
 const AROUND_THE_LINES: f32 = 20.;
 const DOCS: f32 = 18.;
 const LINE: f32 = 18.;
-const ROW_OF_THE_LIST: f32 = 28.;
-const TALLEST_LIST: f32 = 240.;
-const DOCS_UNDER_THE_LIST: f32 = 40.;
 
 pub struct OpenSignature {
     file: FileKey,
@@ -204,7 +202,7 @@ impl EditorView {
         }
     }
 
-    pub(in crate::editor) fn render_signature(
+    pub(super) fn render_signature(
         &self,
         window: &Window,
         cx: &Context<EditorView>,
@@ -246,7 +244,7 @@ impl EditorView {
         window: &Window,
         cx: &App,
     ) -> Option<Side> {
-        let list = self.side_of_the_names(line, window, cx);
+        let list = self.side_of_the_names(window, cx);
         let has_room_above = line.top() - height >= area.top();
         match list {
             Some(Side::Above) => Some(Side::Below),
@@ -254,18 +252,6 @@ impl EditorView {
             Some(Side::Below) => None,
             None => Some(Side::Below),
         }
-    }
-
-    fn side_of_the_names(&self, line: Bounds<Pixels>, window: &Window, cx: &App) -> Option<Side> {
-        if !self.names_show(cx) {
-            return None;
-        }
-        let rows = self.shown_file()?.text.read(cx).completion_menu_state();
-        let rows = rows.items.len() as f32 * ROW_OF_THE_LIST;
-        let height = px(rows.min(TALLEST_LIST) + DOCS_UNDER_THE_LIST);
-        let below = window.viewport_size().height - line.bottom();
-        let fits_below = height <= below || line.top() <= below;
-        Some(if fits_below { Side::Below } else { Side::Above })
     }
 
     #[cfg(test)]

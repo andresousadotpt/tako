@@ -16,7 +16,6 @@ use gpui_component::input::{DefinitionProvider, EditorState, HoverProvider, Rope
 use tako_protocol::language_server::{FilePlace, LanguageServerHoverParams, PlaceKind};
 use tako_terminal::address_to_open;
 
-use super::completion::light_the_letters_you_typed;
 use super::go_to::{Wanted, is_the_place};
 use super::labels;
 use super::lookup::AskedBy;
@@ -69,7 +68,6 @@ impl Hooks {
             lsp.hover_provider = Some(hooks.clone());
             lsp.definition_provider = Some(hooks);
             lsp.show_document = Some(Rc::new(|_, _, _| true));
-            light_the_letters_you_typed(state);
         });
     }
 }
@@ -396,7 +394,12 @@ fn path_of(place: &FilePlace, folders: &SessionFolders) -> SharedString {
     shown_path(folders.place_of(&path).as_ref(), &path)
 }
 
-fn open_https_links(address: &SharedString, click: &ClickEvent, _: &mut Window, cx: &mut App) {
+pub(super) fn open_https_links(
+    address: &SharedString,
+    click: &ClickEvent,
+    _: &mut Window,
+    cx: &mut App,
+) {
     let opens_links = click.standard_click() || click.is_middle_click();
     let address = opens_links.then(|| address_to_open(address)).flatten();
     if let Some(address) = address.filter(|address| address.starts_with("https://")) {
