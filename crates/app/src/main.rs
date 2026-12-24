@@ -88,6 +88,7 @@ use tako_crash::Program;
 use tako_protocol::home;
 use tako_trace::Output;
 
+use crate::appearance::MacMemory;
 use crate::connector::{SocketConnector, start_policy};
 use crate::launch::{Launch, StartMeasure};
 use crate::shortcut::host::Mac;
@@ -137,6 +138,7 @@ fn main() -> ExitCode {
             None => {
                 let mac = Mac::new(cx);
                 shortcut::start(mac, home, cx);
+                appearance::keep_in(MacMemory, cx);
                 shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
             }
         }

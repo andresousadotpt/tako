@@ -31,6 +31,7 @@ use crate::theme::palette::{DARK, LIGHT, Palette};
 use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
+mod appearance;
 mod ask_an_agent;
 mod attach;
 mod compare;

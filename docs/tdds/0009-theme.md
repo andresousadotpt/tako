@@ -88,7 +88,7 @@ One palette in Rust code holds every color role, with a light and a dark value. 
 | Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                                                                   |
 | Syntax theme | `theme/syntax/`            | tako's colors for code and the other built-in ones, in Zed's format, for gpui-component's `highlight_theme` ([TDD 0012](0012-editor.md#syntax-themes)) |
 | Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                                                                    |
-| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, and calls `theme::apply`                                                                                                  |
+| Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, keeps the last appearance, and calls `theme::apply`                                                                       |
 | Shared parts | `parts/*.rs`               | The reusable views in [Shared parts](#shared-parts)                                                                                                    |
 | Parts sheet  | `parts/sheet.rs`           | A dev-only view that draws every shared part, for the visual check. `tako-app --parts-sheet` opens it                                                  |
 | Previews     | `previews.rs` (tests only) | Renders the parts sheet and screens 1 and 8 to PNGs, with no window. See [Visual check](#visual-check)                                                 |
@@ -423,6 +423,7 @@ What others do, read on 2026-12-21:
 2. You pick **Same as macOS**: `cx.set_window_appearance(None)` first, so macOS's own appearance comes back. Then `Theme::change` with `cx.window_appearance()`.
 3. macOS changes while you follow it: `observe_window_appearance` calls `follow_macos`, as today.
 4. The setting changes in `settings.yaml`: `Connection` reads it and calls `appearance::choose`, as today.
+5. tako starts: it uses the last appearance until `takod` sends the settings. After an update, an old `takod` can't send them, and tako keeps your mode. The app keeps the last appearance in macOS's user defaults, because only `takod` writes in `~/.tako`.
 
 `Theme::change` refreshes every window, so the next frame draws in the new mode.
 

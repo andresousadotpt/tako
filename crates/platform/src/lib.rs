@@ -2,6 +2,8 @@ pub mod account;
 pub mod caller;
 pub mod files;
 #[cfg(target_os = "macos")]
+pub mod kept_text;
+#[cfg(target_os = "macos")]
 pub mod launch_agent;
 pub mod only_holder;
 #[cfg(target_os = "macos")]

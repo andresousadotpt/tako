@@ -1,7 +1,8 @@
 use gpui::{App, Global, WindowAppearance};
 use gpui_component::ThemeMode;
 use gpui_kit_assets::IconName;
-use serde_json::Value;
+use serde_json::{Value, json};
+use tako_platform::kept_text;
 
 use crate::actions::{UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs};
 use crate::palette::registry::{PaletteAction, When};
@@ -16,6 +17,8 @@ pub enum Appearance {
 }
 
 pub const SETTING: &str = "appearance";
+
+const LAST_APPEARANCE: &str = "last_appearance";
 
 const KEYWORDS: &[&str] = &["theme", "color", "mode"];
 
@@ -66,9 +69,41 @@ struct ChosenAppearance(Appearance);
 
 impl Global for ChosenAppearance {}
 
+pub trait Memory {
+    fn last(&self) -> Option<String>;
+    fn keep(&self, appearance: &str);
+}
+
+pub struct MacMemory;
+
+impl Memory for MacMemory {
+    fn last(&self) -> Option<String> {
+        kept_text::read(LAST_APPEARANCE)
+    }
+
+    fn keep(&self, appearance: &str) {
+        kept_text::keep(LAST_APPEARANCE, appearance);
+    }
+}
+
+struct KeptIn(Box<dyn Memory>);
+
+impl Global for KeptIn {}
+
+pub fn keep_in(memory: impl Memory + 'static, cx: &mut App) {
+    cx.set_global(KeptIn(Box::new(memory)));
+}
+
 pub fn init(cx: &mut App) {
-    cx.set_global(ChosenAppearance::default());
+    cx.set_global(ChosenAppearance(last(cx)));
     apply(cx);
+}
+
+fn last(cx: &App) -> Appearance {
+    cx.try_global::<KeptIn>()
+        .and_then(|kept| kept.0.last())
+        .map(|last| Appearance::from_setting(&json!(last)))
+        .unwrap_or_default()
 }
 
 pub fn chosen(cx: &App) -> Appearance {
@@ -79,6 +114,9 @@ pub fn chosen(cx: &App) -> Appearance {
 
 pub fn choose(appearance: Appearance, cx: &mut App) {
     cx.set_global(ChosenAppearance(appearance));
+    if let Some(kept) = cx.try_global::<KeptIn>() {
+        kept.0.keep(appearance.setting());
+    }
     apply(cx);
 }
 
@@ -113,8 +151,6 @@ fn forced_window_appearance(appearance: Appearance) -> Option<WindowAppearance> 
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
