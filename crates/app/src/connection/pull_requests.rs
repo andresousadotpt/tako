@@ -5,8 +5,10 @@ use futures::future::OptionFuture;
 use gpui::{Context, Task};
 use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{
-    Draft, DraftChange, PullRequestEditParams, PullRequestOpenParams, PullRequests,
+    DeleteWorktreeParams, Draft, DraftChange, KeepWorktreeParams, PullRequestEditParams,
+    PullRequestOpenParams, PullRequests,
 };
+use tako_protocol::session::ConfirmedWorktree;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, RpcError};
@@ -447,6 +449,61 @@ impl Connection {
             if let Ok(Some(opening)) = opening {
                 opening.await;
             }
+        })
+        .detach();
+    }
+
+    pub fn keep_a_worktree(
+        &mut self,
+        session: SessionId,
+        worktree: PathBuf,
+        cx: &mut Context<Connection>,
+    ) {
+        let params = KeepWorktreeParams {
+            session: session.clone(),
+            worktree,
+        };
+        let keeping = self.call(cx, move |takod| takod.keep_worktree(&params));
+        self.take_what_is_left(session, keeping, cx);
+    }
+
+    pub fn delete_a_worktree(
+        &mut self,
+        session: SessionId,
+        discard: ConfirmedWorktree,
+        cx: &mut Context<Connection>,
+    ) {
+        let params = DeleteWorktreeParams {
+            session: session.clone(),
+            discard,
+        };
+        let deleting = self.call(cx, move |takod| takod.delete_worktree(&params));
+        self.take_what_is_left(session, deleting, cx);
+    }
+
+    fn take_what_is_left(
+        &mut self,
+        session: SessionId,
+        answer: Task<Result<PullRequests, CallError>>,
+        cx: &mut Context<Connection>,
+    ) {
+        let heard = self.flow_mut(&session).heard();
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            this.update(cx, |connection, cx| {
+                if connection.generation != generation {
+                    return;
+                }
+                connection.note_whether_pushes_work(&answer);
+                let flow = connection.flow_mut(&session);
+                match answer {
+                    Ok(state) => flow.take_answer(state, heard),
+                    Err(error) => flow.fail(error.to_string()),
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }

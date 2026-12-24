@@ -97,6 +97,7 @@ fn wanted(daemon: &Daemon) -> BTreeMap<PathBuf, Target> {
         .filter_map(|arm| target_of(daemon, &arm));
     viewed
         .chain(in_turn)
+        .filter(|target| target.merged.is_none())
         .map(|target| (target.worktree.clone(), target))
         .collect()
 }

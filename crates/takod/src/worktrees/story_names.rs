@@ -36,6 +36,15 @@ pub struct StoryNames {
     read: BTreeMap<String, Option<Arc<Names>>>,
 }
 
+impl StoryNames {
+    pub fn with_users(users: BTreeMap<String, usize>) -> StoryNames {
+        StoryNames {
+            users,
+            read: BTreeMap::new(),
+        }
+    }
+}
+
 type LinesByPath = BTreeMap<String, Vec<Range<usize>>>;
 
 struct Unread<'a> {

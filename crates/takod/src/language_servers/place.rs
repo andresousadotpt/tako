@@ -121,6 +121,7 @@ mod tests {
                 branch: "tako/1/writer-1".to_string(),
                 base: "HEAD".to_string(),
             }),
+            merged_at: None,
             context: None,
             queue: Vec::new(),
             model: None,

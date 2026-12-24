@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tako_protocol::storage::FileError;
 
 use super::Group;
@@ -12,7 +12,7 @@ pub const MAX_BYTES: usize = 64 * 1024;
 const MAX_WHY: usize = 1_000;
 const MAX_WHAT: usize = 200;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoryFile {
     pub(super) why: Option<String>,
     pub(super) main: Vec<String>,

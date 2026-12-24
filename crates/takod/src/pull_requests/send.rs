@@ -323,6 +323,7 @@ impl Sending {
             let saved = saved.repo_mut(worktree);
             saved.pull_request = Some(opened);
             saved.ended = None;
+            saved.keeps_worktree = false;
         });
         Ok(())
     }

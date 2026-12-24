@@ -61,10 +61,11 @@ use tako_protocol::permission::{
     PermissionListResult,
 };
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, FailedStepReason,
-    LfsServer, OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams,
-    PullRequestEditParams, PullRequestEnd, PullRequestGetParams, PullRequestOpenParams,
-    PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
+    CantOpenData, CantOpenReason, DeleteWorktreeParams, Draft, DraftChange, DraftRepo,
+    EndedPullRequest, FailedStep, FailedStepReason, KeepWorktreeParams, LfsServer,
+    OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams, PullRequestEditParams,
+    PullRequestEnd, PullRequestGetParams, PullRequestOpenParams, PullRequests, PushChange,
+    PushPlace, RepoProgress, SendStep,
 };
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -1242,6 +1243,26 @@ fn pull_requests() -> PullRequests {
             branch: draft.branch,
             commit: "4e1c9a7".to_string(),
         }],
+        ended: Vec::new(),
+        left_worktrees: Vec::new(),
+    }
+}
+
+fn uncommitted_worktree() -> UncommittedWorktree {
+    UncommittedWorktree {
+        worktree: changed_worktree().worktree,
+        repo: changed_worktree().repo,
+        revision: 1_787_300_000_250,
+        files: vec!["src/sync/client.ts".to_string()],
+        more_files: 0,
+        added: 12,
+        removed: 3,
+        ignored: vec![".env".to_string()],
+        more_ignored: 0,
+        submodules: vec![SubmoduleCommits {
+            path: "vendor/proto".to_string(),
+            commits: 2,
+        }],
     }
 }
 
@@ -1252,6 +1273,12 @@ fn after_a_merge() -> PullRequests {
     state.draft.repos[0].failed = None;
     state.progress[0].had_ended = true;
     state.progress[0].doing = None;
+    state.ended = vec![EndedPullRequest {
+        url: state.pull_requests[0].url.clone(),
+        how: PullRequestEnd::Merged,
+        at: Some("2026-12-21T10:00:00Z".to_string()),
+    }];
+    state.left_worktrees = vec![uncommitted_worktree()];
     state
 }
 
@@ -1315,6 +1342,29 @@ fn pull_request_messages() -> Vec<(&'static str, String)> {
                     session: session(),
                     revision: 1_785_000_000_001,
                     passed_secrets: vec!["7c1e".to_string()],
+                })),
+            ),
+        ),
+        (
+            "pull-request-keep-worktree-request",
+            request(
+                method::PULL_REQUEST_KEEP_WORKTREE,
+                Some(value(KeepWorktreeParams {
+                    session: session(),
+                    worktree: worktree(),
+                })),
+            ),
+        ),
+        (
+            "pull-request-delete-worktree-request",
+            request(
+                method::PULL_REQUEST_DELETE_WORKTREE,
+                Some(value(DeleteWorktreeParams {
+                    session: session(),
+                    discard: ConfirmedWorktree {
+                        worktree: worktree(),
+                        revision: 7,
+                    },
                 })),
             ),
         ),
@@ -1505,21 +1555,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "error-uncommitted-changes",
             error(RpcError::uncommitted_changes(UncommittedChangesData {
-                worktrees: vec![UncommittedWorktree {
-                    worktree: changed_worktree().worktree,
-                    repo: changed_worktree().repo,
-                    revision: 1_787_300_000_250,
-                    files: vec!["src/sync/client.ts".to_string()],
-                    more_files: 0,
-                    added: 12,
-                    removed: 3,
-                    ignored: vec![".env".to_string()],
-                    more_ignored: 0,
-                    submodules: vec![SubmoduleCommits {
-                        path: "vendor/proto".to_string(),
-                        commits: 2,
-                    }],
-                }],
+                worktrees: vec![uncommitted_worktree()],
                 gone: vec![GoneRepo {
                     repo: RepoId("github.com/acme/web".to_string()),
                     folder: PathBuf::from("/Users/example/code/web"),

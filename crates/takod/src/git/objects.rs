@@ -29,19 +29,42 @@ fn object(commit: &str, path: &str) -> String {
 }
 
 pub fn has_filter(git: &Git, worktree: &Path, paths: &[&str]) -> Result<bool, GitError> {
-    let filters = filters(git, worktree, paths)?;
-    Ok(filters
+    Ok(is_any_set(&filters(git, worktree, paths)?))
+}
+
+pub fn has_filter_in(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    paths: &[&str],
+) -> Result<bool, GitError> {
+    let source = format!("--source={commit}");
+    let filters = filters_with(git, folder, &[&source], paths)?;
+    Ok(is_any_set(&filters))
+}
+
+fn is_any_set(filters: &[String]) -> bool {
+    filters
         .iter()
-        .any(|value| !NO_FILTER.contains(&value.as_str())))
+        .any(|value| !NO_FILTER.contains(&value.as_str()))
 }
 
 pub fn filters(git: &Git, worktree: &Path, paths: &[&str]) -> Result<Vec<String>, GitError> {
+    filters_with(git, worktree, &[], paths)
+}
+
+fn filters_with(
+    git: &Git,
+    folder: &Path,
+    options: &[&str],
+    paths: &[&str],
+) -> Result<Vec<String>, GitError> {
     let extra = Extra {
         input: Some(fields::joined(paths.iter().copied())),
         ..Extra::default()
     };
-    let args = ["check-attr", "-z", "--stdin", "filter"];
-    let printed = git.read_with(worktree, &args, extra)?;
+    let args = [&["check-attr"], options, &["-z", "--stdin", "filter"]].concat();
+    let printed = git.read_with(folder, &args, extra)?;
     Ok(Fields::new(&printed).skip(2).step_by(3).collect())
 }
 
@@ -67,5 +90,19 @@ mod tests {
         let has = |paths: &[&str]| has_filter(&test_repo::git(), repo.path(), paths).unwrap();
         assert!(has(&["a.txt", "two\nlines.psd"]));
         assert!(!has(&["a.txt", "README.md"]));
+    }
+
+    #[test]
+    fn finds_the_filters_a_commit_has() {
+        let repo = TestRepo::with_a_commit();
+        repo.write(".gitattributes", "*.psd filter=lfs\n");
+        repo.commit("Large files");
+        repo.write(".gitattributes", "*.txt filter=lfs\n");
+        let has = |commit: &str, path: &str| {
+            has_filter_in(&test_repo::git(), repo.path(), commit, &[path]).unwrap()
+        };
+        assert!(has("HEAD", "a.psd"));
+        assert!(!has("HEAD", "a.txt"));
+        assert!(!has("HEAD~1", "a.psd"));
     }
 }

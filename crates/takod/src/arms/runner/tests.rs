@@ -157,6 +157,7 @@ fn record(worktree: &Path) -> ArmRecord {
             branch: "tako/api/codex-1".to_string(),
             base: "main".to_string(),
         }),
+        merged_at: None,
         context: None,
         queue: Vec::new(),
         model: None,

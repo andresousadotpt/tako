@@ -39,6 +39,7 @@ mod tests {
             arms: Vec::new(),
             branch: "tako/retry".to_string(),
             base: String::new(),
+            merged: None,
         }
     }
 

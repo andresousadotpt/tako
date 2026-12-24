@@ -4,6 +4,7 @@ use std::sync::Arc;
 use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{ArmConfig, RepoTrust, RepoTrustNotice, TrustState};
+use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, code, method};
 
 use super::{cant_read, in_background};
@@ -69,9 +70,9 @@ fn ask(daemon: &Daemon, arm: &ArmId, place: &ArmPlace) {
     daemon.notify_apps(method::REPO_TRUST_ASKED, notice);
 }
 
-pub async fn remember_new_worktree(daemon: &Arc<Daemon>, spec: &ArmSpec, worktree: &Path) {
+pub async fn remember_new_worktree(daemon: &Arc<Daemon>, session: &SessionId, worktree: &Path) {
     let agents = daemon.agents().repo_config();
-    let session = spec.session.clone();
+    let session = session.clone();
     let worktree = worktree.to_path_buf();
     let changing = Arc::clone(daemon);
     let written = in_background(move || {

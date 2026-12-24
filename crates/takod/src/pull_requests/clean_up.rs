@@ -1,0 +1,314 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tako_protocol::RpcError;
+use tako_protocol::pull_request::PullRequestEnd;
+use tako_protocol::session::{ConfirmedWorktree, UncommittedWorktree};
+use tako_protocol::types::SessionId;
+
+use super::file::{Saved, SavedRepo};
+use super::send::tell_apps;
+use crate::attach_methods::stop_runner;
+use crate::daemon::Daemon;
+use crate::git::{Git, GitError, commit};
+use crate::git_host_methods::in_background;
+use crate::session_delete::{in_the_worktree, removal_of};
+use crate::sessions::file::SessionFile;
+use crate::worktree_methods::git_failed_in;
+use crate::worktrees;
+use crate::worktrees::live::{self, Target};
+use crate::worktrees::loss::{self, Loss};
+use crate::worktrees::merged;
+use crate::worktrees::remove::{self, Removal};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Outcome {
+    Removed,
+    InUse,
+    HasNewCommits,
+    WouldLose(Box<UncommittedWorktree>),
+    Unchecked,
+}
+
+#[derive(Default)]
+pub struct CleanUps {
+    last: HashMap<PathBuf, Outcome>,
+}
+
+impl CleanUps {
+    pub async fn run(&mut self, daemon: &Arc<Daemon>) {
+        let merged = daemon.pull_requests().merged_worktrees();
+        self.last
+            .retain(|worktree, _| merged.iter().any(|(_, known)| known == worktree));
+        for (session, worktree) in merged {
+            if self.is_due(daemon, &session, &worktree) {
+                let outcome = try_one(daemon, &session, &worktree).await;
+                self.last.insert(worktree, outcome);
+            }
+        }
+    }
+
+    fn is_due(&self, daemon: &Daemon, session: &SessionId, worktree: &Path) -> bool {
+        match self.last.get(worktree) {
+            None | Some(Outcome::InUse) => true,
+            Some(Outcome::Removed) => false,
+            Some(Outcome::HasNewCommits | Outcome::WouldLose(_) | Outcome::Unchecked) => {
+                !daemon.worktrees().viewers_of(session).is_empty()
+            }
+        }
+    }
+}
+
+async fn try_one(daemon: &Arc<Daemon>, session: &SessionId, worktree: &Path) -> Outcome {
+    let turn = daemon.pull_requests().turn(session);
+    let outcome = {
+        let Ok(_no_push) = turn.try_lock() else {
+            return Outcome::InUse;
+        };
+        remove_if_safe(daemon, session, worktree, None).await
+    };
+    let outcome = outcome.unwrap_or_else(|error| {
+        tracing::warn!(message = error.message, worktree = %worktree.display(), "can't remove a merged worktree");
+        Outcome::Unchecked
+    });
+    if remember(daemon, session, worktree, &outcome) {
+        tell_apps(daemon, session).await;
+    }
+    outcome
+}
+
+pub async fn remove_and_lose(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    confirmed: &ConfirmedWorktree,
+) -> Result<(), RpcError> {
+    let worktree = &confirmed.worktree;
+    let turn = daemon.pull_requests().turn(session);
+    let outcome = {
+        let _no_push = turn.lock().await;
+        remove_if_safe(daemon, session, worktree, Some(confirmed.revision)).await?
+    };
+    remember(daemon, session, worktree, &outcome);
+    match outcome {
+        Outcome::Removed => Ok(()),
+        Outcome::WouldLose(_) => Err(RpcError::invalid_request(
+            "The worktree changed. Look again before you delete it.",
+        )),
+        Outcome::InUse => Err(RpcError::invalid_request(
+            "An arm or a shell still uses the worktree.",
+        )),
+        Outcome::HasNewCommits => Err(RpcError::invalid_request(
+            "The worktree has commits its pull request doesn't have.",
+        )),
+        Outcome::Unchecked => Err(RpcError::invalid_request(
+            "tako can't check the worktree, because the repo's folder is gone.",
+        )),
+    }
+}
+
+fn remember(daemon: &Daemon, session: &SessionId, worktree: &Path, outcome: &Outcome) -> bool {
+    let left = match outcome {
+        Outcome::WouldLose(work) => Some((**work).clone()),
+        _ => None,
+    };
+    let is_news = daemon
+        .pull_requests()
+        .leave_worktree(session, worktree, left);
+    is_news || *outcome == Outcome::Removed
+}
+
+async fn remove_if_safe(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    worktree: &Path,
+    may_lose: Option<u64>,
+) -> Result<Outcome, RpcError> {
+    let file = daemon.session_file(session)?;
+    let saved = daemon.pull_requests().saved(session);
+    let Some((target, repo)) = merged_target(&file, &saved, worktree) else {
+        return Ok(Outcome::Removed);
+    };
+    if is_in_use(daemon, &file, &target) {
+        return Ok(Outcome::InUse);
+    }
+    let removal = removal_of(daemon, &file, &target);
+    let check = Check {
+        removal: removal.clone(),
+        merged: [Some(&repo.last_commit), repo.pushed.as_ref()]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect(),
+        may_lose,
+    };
+    let commit = match check.run(daemon).await? {
+        Ok(commit) => commit,
+        Err(outcome) => return Ok(outcome),
+    };
+    keep_the_change(daemon, &target, &removal, &commit).await?;
+    mark(daemon, &target, Some(&commit));
+    let removed = stop_and_remove(daemon, &target, &check).await;
+    if !matches!(removed, Ok(Outcome::Removed)) {
+        mark(daemon, &target, None);
+        return removed;
+    }
+    daemon.worktrees().forget(worktree);
+    if let Err(error) = live::read(
+        daemon,
+        &live::target_of_worktree(daemon, worktree).unwrap_or(target),
+        None,
+    )
+    .await
+    {
+        tracing::warn!(%error, "can't read a merged change");
+    }
+    removed
+}
+
+struct MergedRepo {
+    last_commit: String,
+    pushed: Option<String>,
+}
+
+fn merged_target(
+    file: &SessionFile,
+    saved: &Saved,
+    worktree: &Path,
+) -> Option<(Target, MergedRepo)> {
+    let repo = saved.repo(worktree).filter(|repo| is_merged(repo))?;
+    let target = live::targets(file)
+        .into_iter()
+        .find(|target| target.worktree == worktree && target.merged.is_none())?;
+    let merged = MergedRepo {
+        last_commit: repo.ended.as_ref()?.last_commit.clone(),
+        pushed: repo.pushed.clone(),
+    };
+    Some((target, merged))
+}
+
+pub fn is_merged(repo: &SavedRepo) -> bool {
+    repo.how_it_ended() == Some(PullRequestEnd::Merged)
+}
+
+fn is_in_use(daemon: &Daemon, file: &SessionFile, target: &Target) -> bool {
+    let arms = daemon.arms();
+    let working = arms.working();
+    let arm_is_in_use = target.arms.iter().any(|arm| {
+        let has_a_queue = file.arm(arm).is_some_and(|record| !record.queue.is_empty());
+        has_a_queue || arms.is_attached(arm) || working.contains(arm)
+    });
+    let shells = daemon.terminals().running_in(&file.session);
+    let shell_is_open = shells
+        .iter()
+        .any(|shell| shell.folder.starts_with(&target.worktree));
+    arm_is_in_use || shell_is_open
+}
+
+#[derive(Clone)]
+struct Check {
+    removal: Removal,
+    merged: Vec<String>,
+    may_lose: Option<u64>,
+}
+
+impl Check {
+    async fn run(&self, daemon: &Daemon) -> Result<Result<String, Outcome>, RpcError> {
+        let git = daemon.git().await;
+        let check = self.clone();
+        in_the_worktree(daemon, &self.removal.repo, move || check.with(&git)).await
+    }
+
+    fn with(&self, git: &Git) -> Result<Result<String, Outcome>, GitError> {
+        match loss::of(git, &self.removal)? {
+            Loss::Work(work) if self.may_lose != Some(work.revision) => {
+                return Ok(Err(Outcome::WouldLose(Box::new(work))));
+            }
+            Loss::Unchecked(_) => return Ok(Err(Outcome::Unchecked)),
+            Loss::Work(_) | Loss::Nothing => {}
+        }
+        let worktree = &self.removal.worktree;
+        let head = commit::head(git, worktree)?;
+        let is_on_its_branch =
+            commit::branch(git, worktree)?.as_ref() == Some(&self.removal.branch);
+        if is_on_its_branch && self.merged.contains(&head) {
+            Ok(Ok(head))
+        } else {
+            Ok(Err(Outcome::HasNewCommits))
+        }
+    }
+
+    fn remove(&self, git: &Git) -> Result<Outcome, GitError> {
+        let last_commit = match self.with(git)? {
+            Ok(last_commit) => last_commit,
+            Err(outcome) => return Ok(outcome),
+        };
+        remove::remove(git, &self.removal)?;
+        remove::delete_branch_at(git, &self.removal, &last_commit)?;
+        worktrees::make_folder(&self.removal.worktree)?;
+        Ok(Outcome::Removed)
+    }
+}
+
+async fn keep_the_change(
+    daemon: &Arc<Daemon>,
+    target: &Target,
+    removal: &Removal,
+    commit: &str,
+) -> Result<(), RpcError> {
+    let inputs = live::story_inputs(daemon, target)
+        .await
+        .map_err(|error| git_failed_in(daemon, &target.repo, &error))?;
+    let story = target.merged_story(&daemon.config().home);
+    in_background(move || {
+        if let Some(path) = story {
+            merged::save_story(&path, &inputs).map_err(|error| {
+                RpcError::internal(format!("Can't save the merged story: {error}"))
+            })?;
+        }
+        Ok(())
+    })
+    .await?;
+    let git = daemon.git().await;
+    let (removal, commit) = (removal.clone(), commit.to_string());
+    in_the_worktree(daemon, &target.repo, move || {
+        merged::keep_commits(
+            &git,
+            &removal.folder,
+            &removal.branch,
+            &removal.base,
+            &commit,
+        )
+    })
+    .await
+}
+
+fn mark(daemon: &Daemon, target: &Target, commit: Option<&str>) {
+    daemon.change_session(&target.session, |file| {
+        for arm in &target.arms {
+            if let Some(record) = file.arm_mut(arm) {
+                record.merged_at = commit.map(str::to_string);
+            }
+        }
+    });
+}
+
+async fn stop_and_remove(
+    daemon: &Arc<Daemon>,
+    target: &Target,
+    check: &Check,
+) -> Result<Outcome, RpcError> {
+    for arm in &target.arms {
+        if stop_runner(daemon, arm).await.is_err() {
+            return Ok(Outcome::InUse);
+        }
+    }
+    let real: Vec<PathBuf> = fs::canonicalize(&target.worktree).into_iter().collect();
+    daemon.language_servers().hold(&real).await;
+    let git = daemon.git().await;
+    let check = check.clone();
+    let removed = in_the_worktree(daemon, &target.repo, move || check.remove(&git)).await;
+    daemon.language_servers().forget(&real);
+    removed
+}

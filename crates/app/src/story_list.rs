@@ -13,6 +13,7 @@ pub struct StoryFile {
     pub repo: RepoId,
     pub arms: Vec<ArmId>,
     pub changed: ChangedFile,
+    pub is_on_disk: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +211,7 @@ fn entries_of(worktree: &Worktree) -> Vec<Entry> {
             repo: worktree.repo.clone(),
             arms: worktree.arms.clone(),
             changed: changed.clone(),
+            is_on_disk: worktree.watching != Watching::Merged,
         })
     });
     files.collect()
@@ -283,6 +285,21 @@ mod tests {
 
     fn keys(list: &StoryList) -> Vec<&str> {
         list.keys().map(SharedString::as_str).collect()
+    }
+
+    #[test]
+    fn a_merged_file_isnt_on_disk() {
+        let live = worktree("api", vec![changed("a.ts", 1, 0)]);
+        let merged = Worktree {
+            watching: Watching::Merged,
+            ..live.clone()
+        };
+        let is_on_disk = |worktree| {
+            let list = StoryList::a_to_z(&[worktree]);
+            list.file_at(0).unwrap().is_on_disk
+        };
+        assert!(is_on_disk(live));
+        assert!(!is_on_disk(merged));
     }
 
     #[test]

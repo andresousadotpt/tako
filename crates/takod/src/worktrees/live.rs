@@ -10,6 +10,8 @@ use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{FailedRead, GitFailedData, Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
+use super::file_diff::NewSide;
+use super::merged::{self, MergedWork};
 use super::reading;
 use super::snapshot::{Snapshot, milliseconds_now};
 use super::stories::{self, Stories};
@@ -18,7 +20,7 @@ use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::git::changes::Change;
 use crate::git::{Git, GitError};
-use crate::sessions::file::SessionFile;
+use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::story;
 use crate::timestamp;
 use crate::worktree_methods::git_failure_in;
@@ -33,6 +35,26 @@ pub struct Target {
     pub arms: Vec<ArmId>,
     pub branch: String,
     pub base: String,
+    pub merged: Option<MergedWork>,
+}
+
+impl Target {
+    pub fn text_folder(&self) -> &Path {
+        self.merged
+            .as_ref()
+            .map_or(&self.worktree, |merged| &merged.folder)
+    }
+
+    pub fn new_side(&self) -> NewSide<'_> {
+        self.merged
+            .as_ref()
+            .map_or(NewSide::OnDisk, |merged| NewSide::InCommit(&merged.commit))
+    }
+
+    pub fn merged_story(&self, home: &Path) -> Option<PathBuf> {
+        let arm = self.arms.first()?;
+        Some(merged::story_path(home, &self.session, arm))
+    }
 }
 
 struct GoodRead {
@@ -42,7 +64,23 @@ struct GoodRead {
 }
 
 impl GoodRead {
-    fn read(
+    fn merged(
+        git: &Git,
+        target: &Target,
+        work: &MergedWork,
+        before: Option<&GoodRead>,
+        story: Option<&Path>,
+    ) -> Result<GoodRead, GitError> {
+        let reading = merged::read(git, &target.base, work)?;
+        let snapshot_before = before.map(|good| &good.snapshot);
+        Ok(GoodRead {
+            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
+            story: story.map(merged::read_story).unwrap_or_default(),
+            at: timestamp::now(),
+        })
+    }
+
+    fn on_disk(
         git: &Git,
         target: &Target,
         before: Option<&GoodRead>,
@@ -235,10 +273,18 @@ pub fn targets(file: &SessionFile) -> Vec<Target> {
                 arms: vec![record.arm.clone()],
                 branch: worktree.branch.clone(),
                 base: worktree.base.clone(),
+                merged: merged_work(file, record),
             }),
         }
     }
     targets
+}
+
+fn merged_work(file: &SessionFile, record: &ArmRecord) -> Option<MergedWork> {
+    Some(MergedWork {
+        commit: record.merged_at.clone()?,
+        folder: file.folder_of(&record.repo)?.to_path_buf(),
+    })
 }
 
 pub fn target_of_worktree(daemon: &Daemon, worktree: &Path) -> Option<Target> {
@@ -271,6 +317,14 @@ pub async fn changed_file(
     }))
 }
 
+pub async fn story_inputs(daemon: &Daemon, target: &Target) -> Result<StoryInputs, GitError> {
+    read(daemon, target, None).await?;
+    let known = daemon.worktrees().known(&target.worktree);
+    let known = known.lock().await;
+    let good = known.good.as_deref();
+    Ok(good.map(|good| good.story.clone()).unwrap_or_default())
+}
+
 pub async fn read_if_not_followed(daemon: &Daemon, target: &Target) -> Result<(), GitError> {
     let live = daemon.worktrees();
     let is_followed = live.state().watching.contains_key(&target.worktree);
@@ -291,8 +345,10 @@ pub async fn read(
     let git = daemon.git().await;
     let (reads, before) = (target.clone(), known.good.clone());
     let known_values = daemon.secret_values();
-    let good = tokio::task::spawn_blocking(move || {
-        GoodRead::read(&git, &reads, before.as_deref(), &known_values)
+    let story = target.merged_story(&daemon.config().home);
+    let good = tokio::task::spawn_blocking(move || match &reads.merged {
+        Some(work) => GoodRead::merged(&git, &reads, work, before.as_deref(), story.as_deref()),
+        None => GoodRead::on_disk(&git, &reads, before.as_deref(), &known_values),
     })
     .await
     .unwrap_or_else(|error| Err(GitError::Io(error.into())));
@@ -365,10 +421,10 @@ fn worktree_of(
         files: snapshot.files(),
         more_files: snapshot.more_files(),
         revision: snapshot.revision,
-        watching: if reading.is_gone {
-            Watching::Gone
-        } else {
-            watching
+        watching: match target.merged {
+            Some(_) => Watching::Merged,
+            None if reading.is_gone => Watching::Gone,
+            None => watching,
         },
         read_at: good.at.clone(),
         failed,

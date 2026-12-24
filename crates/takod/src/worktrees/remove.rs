@@ -169,6 +169,23 @@ fn delete_if_merged(
     Ok(None)
 }
 
+pub fn delete_branch_at(git: &Git, removal: &Removal, commit: &str) -> Result<(), GitError> {
+    let reference = format!("refs/heads/{}", removal.branch);
+    let is_there = git.read_lines(
+        &removal.folder,
+        &["rev-parse", "--verify", "--quiet", &reference],
+    )?;
+    let checked_out = checked_out_in(git, &removal.folder, &reference)?;
+    if is_there.is_none() || checked_out.is_some_and(|worktree| !worktree.is_empty()) {
+        return Ok(());
+    }
+    git.write(
+        &removal.folder,
+        &["update-ref", "-d", &reference, commit],
+        LOCAL_LIMIT,
+    )
+}
+
 fn checked_out_in(git: &Git, folder: &Path, reference: &str) -> Result<Option<String>, GitError> {
     let format = "--format=%(refname):%(worktreepath)";
     let listed = git.read_lines(folder, &["for-each-ref", format, reference])?;
@@ -258,6 +275,23 @@ mod tests {
         setup.repo.git(&["merge", "-q", "--no-ff", BRANCH]);
         assert_eq!(setup.remove(), []);
         assert_eq!(setup.branches(), "main");
+    }
+
+    #[test]
+    fn a_merged_branch_goes_only_at_the_commit_that_was_merged() {
+        let setup = TestWorktree::new();
+        let merged = setup.git(&["rev-parse", "HEAD"]);
+        setup.commit_file("later.txt");
+        let last = setup.git(&["rev-parse", "HEAD"]);
+        let delete = |commit: &str| delete_branch_at(&test_repo::git(), &setup.removal, commit);
+        delete(&last).unwrap();
+        assert!(setup.branches().contains(BRANCH), "it's checked out");
+        setup.git(&["switch", "-q", "--detach"]);
+        assert!(delete(&merged).is_err());
+        assert!(setup.branches().contains(BRANCH));
+        delete(&last).unwrap();
+        assert_eq!(setup.branches(), "main");
+        delete(&last).unwrap();
     }
 
     #[test]

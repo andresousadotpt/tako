@@ -113,7 +113,8 @@ async fn read_repo(
             has_a_pull_request: repo.pull_request.is_some(),
         });
     let has_nothing_to_show = worktree.files.is_empty() && !known.has_a_pull_request;
-    if has_nothing_to_show || worktree.watching == Watching::Gone {
+    let has_no_folder = matches!(worktree.watching, Watching::Gone | Watching::Merged);
+    if has_nothing_to_show || has_no_folder {
         return Ok(None);
     }
     let folder = RepoFolder::of_worktree(

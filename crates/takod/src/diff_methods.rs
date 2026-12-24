@@ -30,8 +30,10 @@ pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<FileDiff,
         Some(diff) => diff,
         None => {
             let git = daemon.git().await;
-            let folder = key.worktree.clone();
-            let read = move || file_diff::read(&git, &folder, &target.base, &file.change);
+            let read = move || {
+                let folder = target.text_folder();
+                file_diff::read(&git, folder, &target.base, target.new_side(), &file.change)
+            };
             let diff = tokio::task::spawn_blocking(read)
                 .await
                 .unwrap_or_else(|error| Err(GitError::Io(error.into())))

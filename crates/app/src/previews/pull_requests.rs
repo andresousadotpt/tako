@@ -410,6 +410,31 @@ fn after_a_merge_screens() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn left_worktree_screens() {
+    preview(&[
+        shot(
+            "86-worktree-kept",
+            "86-worktree-kept",
+            merged_with_an_env_file,
+            nothing_more,
+        ),
+        shot(
+            "87-worktree-question",
+            "87-worktree-question",
+            merged_with_changes,
+            nothing_more,
+        ),
+        shot(
+            "107-submodule-commits",
+            "107-worktree-submodule-commits",
+            merged_with_submodule_commits,
+            nothing_more,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn closed_or_merged_screens() {
     const ENDED: &str = "197-pr-closed-or-merged";
     preview(&[

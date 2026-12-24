@@ -24,7 +24,7 @@ const ONLY_IGNORED_IN_THE_OTHER_REPOS: &str =
 const IN_THE_OTHER_REPOS: &str = " in the other repos";
 const BRANCHES_IN_THE_OTHER_REPOS: &str =
     "In the other repos, tako keeps a branch with commits that aren't merged, and tells you which.";
-const IGNORED_TOO: &str = "Files git ignores, like .env, are deleted too.";
+pub const IGNORED_TOO: &str = "Files git ignores, like .env, are deleted too.";
 pub const YOUR_FOLDERS_STAY: &str = "Your own repo folders stay as they are.";
 const PUSH_THEM: &str = "To keep them, push them from each submodule first.";
 const PUSH_IT: &str = "To keep it, push it from the submodule first.";

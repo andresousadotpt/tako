@@ -12,6 +12,7 @@ use crate::pull_requests::card::{Act, Block, Card, RepoMark, RepoState, Review, 
 use crate::session_status::{self, StatusLine, Tone};
 use crate::shell;
 
+mod after_merge;
 mod approval;
 mod cards;
 mod changes;

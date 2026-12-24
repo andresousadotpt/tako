@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::git_host::HostType;
+use crate::session::{ConfirmedWorktree, UncommittedWorktree};
 use crate::storage::RepoId;
 use crate::types::SessionId;
 use crate::{code, method};
@@ -50,12 +51,33 @@ pub struct PullRequestOpenParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeepWorktreeParams {
+    pub session: SessionId,
+    pub worktree: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteWorktreeParams {
+    pub session: SessionId,
+    pub discard: ConfirmedWorktree,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequests {
     pub session: SessionId,
     pub draft: Draft,
     pub sending: bool,
     pub progress: Vec<RepoProgress>,
     pub pull_requests: Vec<OpenedPullRequest>,
+    pub ended: Vec<EndedPullRequest>,
+    pub left_worktrees: Vec<UncommittedWorktree>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndedPullRequest {
+    pub url: String,
+    pub how: PullRequestEnd,
+    pub at: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,6 +339,17 @@ impl Client {
         params: &PullRequestEditParams,
     ) -> Result<PullRequests, CallError> {
         self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_EDIT, params)
+    }
+
+    pub fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {
+        self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_KEEP_WORKTREE, params)
+    }
+
+    pub fn delete_worktree(
+        &self,
+        params: &DeleteWorktreeParams,
+    ) -> Result<PullRequests, CallError> {
+        self.call_as_app_within(OPEN_TIMEOUT, method::PULL_REQUEST_DELETE_WORKTREE, params)
     }
 
     pub fn open_pull_requests(

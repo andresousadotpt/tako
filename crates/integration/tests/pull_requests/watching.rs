@@ -10,10 +10,10 @@ const OFTEN: Duration = Duration::from_millis(100);
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
 const MERGED_AT: &str = "2026-12-21T10:00:00Z";
 const HEADERS: &str = "headers:\n";
-const GH_ETAG: &str = r#"\"5b1f0c2e\""#;
+pub const GH_ETAG: &str = r#"\"5b1f0c2e\""#;
 const GLAB_ETAG: &str = r#"W/\"5b1f0c2e\""#;
 
-fn both_are_watched() -> Setup {
+pub fn both_are_watched() -> Setup {
     let setup = Setup::that_polls_every(OFTEN);
     setup.write_summary();
     let setup = open_both(setup);
@@ -32,7 +32,7 @@ fn polls_with_the_etag(cli: &FakeCli) -> usize {
     cli.calls().iter().filter(|call| has_the_etag(call)).count()
 }
 
-fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+pub fn wait_until(what: &str, is_so: impl Fn() -> bool) {
     let started = Instant::now();
     while !is_so() {
         assert!(started.elapsed() < LONG_ENOUGH, "never: {what}");
@@ -40,7 +40,7 @@ fn wait_until(what: &str, is_so: impl Fn() -> bool) {
     }
 }
 
-fn is_merged_on_the_host(cli: &FakeCli, name: &str, etag: &str) {
+pub fn is_merged_on_the_host(cli: &FakeCli, name: &str, etag: &str) {
     let with_the_etag = format!("    - \"--header\"\n    - \"If-None-Match: {etag}\"\n{HEADERS}");
     cli.remove("read-not-modified");
     cli.add(name, "read-merged", &[(HEADERS, &with_the_etag)]);

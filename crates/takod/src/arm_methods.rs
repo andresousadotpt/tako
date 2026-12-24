@@ -28,6 +28,7 @@ use crate::comeback_methods::{self, Revived, worktree_of};
 use crate::daemon::Daemon;
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
+use crate::pull_requests::go_on;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::{NewWorktree, Worktree};
@@ -57,6 +58,9 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         model: field(params.as_ref(), "model")?,
     };
     daemon.refuse_new_work()?;
+    if let Some(other) = &params.worktree_of {
+        go_on::after_a_merge(&daemon, other).await?;
+    }
     let folders = daemon.session_folders(&params.session)?;
     let identified = identify_folders(&daemon, folders).await;
     daemon.add_repos(&params.session, &identified);
@@ -213,6 +217,7 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
+    go_on::after_a_merge(&daemon, &params.arm).await?;
     let update = match comeback_methods::prompt_an_ended_arm(&daemon, &params).await? {
         Revived::Now(Some(shown)) => shown,
         Revived::Now(None) | Revived::Taken => {

@@ -67,6 +67,15 @@ pub fn since(
     read(git, worktree, base, &index_env(copy.path()))
 }
 
+pub fn between(
+    git: &Git,
+    folder: &Path,
+    base: &str,
+    commit: &str,
+) -> Result<Vec<Change>, GitError> {
+    read_against(git, folder, &[base, commit], &[])
+}
+
 pub fn index_env(index: &Path) -> [(&'static str, &OsStr); 1] {
     [("GIT_INDEX_FILE", index.as_os_str())]
 }
@@ -77,13 +86,21 @@ fn read(
     base: &str,
     env: &[(&str, &OsStr)],
 ) -> Result<Vec<Change>, GitError> {
-    let mut args = DIFF.to_vec();
-    args.push(base);
+    read_against(git, worktree, &[base], env)
+}
+
+fn read_against(
+    git: &Git,
+    folder: &Path,
+    commits: &[&str],
+    env: &[(&str, &OsStr)],
+) -> Result<Vec<Change>, GitError> {
+    let args = [&DIFF[..], commits, &["--"]].concat();
     let extra = Extra {
         env,
         ..Extra::default()
     };
-    let printed = git.read_with(worktree, &args, extra)?;
+    let printed = git.read_with(folder, &args, extra)?;
     parse(&printed).ok_or_else(|| fields::unreadable(&args))
 }
 

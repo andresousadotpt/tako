@@ -4,7 +4,7 @@ pub mod failure;
 mod failure_body;
 mod notice;
 pub mod question;
-mod question_body;
+pub mod question_body;
 pub mod row;
 mod terminals;
 

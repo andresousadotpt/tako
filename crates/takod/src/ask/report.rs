@@ -432,6 +432,7 @@ mod tests {
                 branch: format!("tako/api/{arm}"),
                 base: "9f2c1e0".to_string(),
             }),
+            merged_at: None,
             context: None,
             queue: Vec::new(),
             model: None,

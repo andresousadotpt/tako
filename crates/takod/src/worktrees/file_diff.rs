@@ -16,10 +16,22 @@ const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 const PLAIN_FILE: &str = "100644";
 const NO_MODE: &str = "000000";
 
-pub fn read(git: &Git, worktree: &Path, base: &str, change: &Change) -> Result<FileDiff, GitError> {
-    Ok(match versions(git, worktree, base, change)? {
+#[derive(Debug, Clone, Copy)]
+pub enum NewSide<'a> {
+    OnDisk,
+    InCommit(&'a str),
+}
+
+pub fn read(
+    git: &Git,
+    folder: &Path,
+    base: &str,
+    new_side: NewSide,
+    change: &Change,
+) -> Result<FileDiff, GitError> {
+    Ok(match versions(git, folder, base, new_side, change)? {
         Ok(versions) => FileDiff {
-            no_lines: why_no_lines(git, worktree, base, change, &versions)?,
+            no_lines: why_no_lines(git, folder, base, change, &versions)?,
             ..diff(change, &versions)
         },
         Err(reason) => without_text(reason),
@@ -56,22 +68,33 @@ fn why_no_lines(
 
 fn versions(
     git: &Git,
-    worktree: &Path,
+    folder: &Path,
     base: &str,
+    new_side: NewSide,
     change: &Change,
 ) -> Result<Result<Versions, NoText>, GitError> {
     if change.is_submodule() || change.path.ends_with('/') {
         return Ok(Err(NoText::Submodule));
     }
     let old_path = change.path_in_the_base();
-    if objects::has_filter(git, worktree, &[old_path, &change.path])? {
+    let paths = [old_path, change.path.as_str()];
+    let has_filter = match new_side {
+        NewSide::OnDisk => objects::has_filter(git, folder, &paths)?,
+        NewSide::InCommit(commit) => objects::has_filter_in(git, folder, commit, &paths)?,
+    };
+    if has_filter {
         return Ok(Err(NoText::Filtered));
     }
-    let old = match old_bytes(git, worktree, base, change, old_path)? {
+    let old = match old_bytes(git, folder, base, change, old_path)? {
         Ok(old) => old,
         Err(reason) => return Ok(Err(reason)),
     };
-    let new = match new_bytes(&worktree.join(&change.path)).map_err(GitError::Files)? {
+    let new = match new_side {
+        NewSide::OnDisk => new_bytes(&folder.join(&change.path)).map_err(GitError::Files)?,
+        NewSide::InCommit(_) if change.status == FileStatus::Deleted => Ok(None),
+        NewSide::InCommit(commit) => committed_bytes(git, folder, commit, &change.path)?,
+    };
+    let new = match new {
         Ok(new) => new,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -104,10 +127,25 @@ fn old_bytes(
         }
         size => size?,
     };
+    text_of_size(git, worktree, base, path, size)
+}
+
+fn committed_bytes(git: &Git, folder: &Path, commit: &str, path: &str) -> Result<Bytes, GitError> {
+    let size = objects::size(git, folder, commit, path)?;
+    text_of_size(git, folder, commit, path, size)
+}
+
+fn text_of_size(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    path: &str,
+    size: u64,
+) -> Result<Bytes, GitError> {
     if size > MAX_FILE_BYTES {
         return Ok(Err(NoText::TooBig));
     }
-    Ok(Ok(Some(objects::content(git, worktree, base, path)?)))
+    Ok(Ok(Some(objects::content(git, folder, commit, path)?)))
 }
 
 fn new_bytes(path: &Path) -> io::Result<Bytes> {
@@ -193,7 +231,7 @@ mod tests {
         let git = test_repo::git();
         let reading = reading::read(&git, repo.path(), "HEAD").unwrap();
         let file = reading.files.get(path).expect("the file has no change");
-        read(&git, repo.path(), "HEAD", &file.change).unwrap()
+        read(&git, repo.path(), "HEAD", NewSide::OnDisk, &file.change).unwrap()
     }
 
     fn reason(repo: &TestRepo, path: &str) -> Option<NoText> {

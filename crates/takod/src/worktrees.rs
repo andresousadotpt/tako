@@ -3,6 +3,7 @@ pub mod follow;
 mod handoffs;
 pub mod live;
 pub mod loss;
+pub mod merged;
 pub mod place;
 mod reading;
 mod record;
@@ -44,6 +45,7 @@ pub struct NewWorktree {
     pub folder: PathBuf,
     pub worktree: PathBuf,
     pub branch: String,
+    pub base: Option<String>,
 }
 
 impl NewWorktree {
@@ -62,12 +64,16 @@ impl NewWorktree {
                 .join(&session.0)
                 .join(&arm.0),
             branch: format!("{BRANCH_PREFIX}/{session}/{arm}"),
+            base: None,
         }
     }
 }
 
 pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
-    let base = git.read_line(&new.folder, &["rev-parse", "HEAD"])?;
+    let base = match &new.base {
+        Some(base) => base.clone(),
+        None => git.read_line(&new.folder, &["rev-parse", "HEAD"])?,
+    };
     make_parent(&new.worktree)?;
     let leftovers = Leftovers::of(git, new, &base)?;
     let path = new.worktree.to_string_lossy();
@@ -80,6 +86,20 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
         branch: new.branch.clone(),
         base,
     })
+}
+
+pub fn next_branch(git: &Git, folder: &Path, first: &str) -> Result<String, GitError> {
+    let list = ["for-each-ref", "--format=%(refname)"];
+    let taken = git.read_lines(folder, &list)?.unwrap_or_default();
+    let is_taken = |branch: &str| {
+        let (itself, merged) = (format!("/{branch}"), format!("/{branch}/{}", merged::LAST));
+        let mut names = taken.iter();
+        names.any(|name| name.ends_with(&itself) || name.ends_with(&merged))
+    };
+    let mut branches = (2_u32..).map(|number| format!("{first}-{number}"));
+    Ok(branches
+        .find(|branch| !is_taken(branch))
+        .unwrap_or_else(|| first.to_string()))
 }
 
 fn keep_handoffs_out_of_git(worktree: &Path) {
@@ -132,14 +152,15 @@ fn warn_if_kept(removed: Result<(), GitError>) {
 }
 
 fn make_parent(worktree: &Path) -> Result<(), GitError> {
-    let Some(parent) = worktree.parent() else {
-        return Ok(());
-    };
+    worktree.parent().map_or(Ok(()), make_folder)
+}
+
+pub fn make_folder(folder: &Path) -> Result<(), GitError> {
     DirBuilder::new()
         .recursive(true)
         .mode(FOLDER_MODE)
-        .create(parent)
-        .map_err(|error| GitError::Files(cant_create(parent, &error)))
+        .create(folder)
+        .map_err(|error| GitError::Files(cant_create(folder, &error)))
 }
 
 fn cant_create(folder: &Path, error: &io::Error) -> io::Error {
@@ -189,6 +210,23 @@ mod tests {
         );
         let listed = repo.git(&["worktree", "list", "--porcelain"]);
         assert!(listed.contains("locked"), "{listed}");
+    }
+
+    #[test]
+    fn the_next_branch_is_the_first_name_nothing_has() {
+        const FIRST: &str = "tako/api/fake-1";
+        let repo = TestRepo::with_a_commit();
+        let next = || next_branch(&test_repo::git(), repo.path(), FIRST).unwrap();
+        let add = |reference: &str| repo.git(&["update-ref", reference, "HEAD"]);
+        assert_eq!(next(), "tako/api/fake-1-2");
+        add("refs/heads/tako/api/fake-1-2");
+        assert_eq!(next(), "tako/api/fake-1-3");
+        add("refs/remotes/origin/tako/api/fake-1-3");
+        assert_eq!(next(), "tako/api/fake-1-4");
+        add("refs/tako/merged/tako/api/fake-1-4/last");
+        assert_eq!(next(), "tako/api/fake-1-5");
+        add("refs/heads/tako/api/fake-1-50");
+        assert_eq!(next(), "tako/api/fake-1-5");
     }
 
     fn fail_the_checkout(repo: &TestRepo) {

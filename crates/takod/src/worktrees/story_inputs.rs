@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
@@ -20,6 +20,21 @@ pub struct StoryInputs {
     pub names: StoryNames,
     file_on_disk: Option<OnDisk>,
     say_generated: BTreeSet<String>,
+}
+
+impl StoryInputs {
+    pub fn saved(
+        story_file: Option<StoryFile>,
+        generated: BTreeSet<String>,
+        users: BTreeMap<String, usize>,
+    ) -> StoryInputs {
+        StoryInputs {
+            story_file,
+            generated,
+            names: StoryNames::with_users(users),
+            ..StoryInputs::default()
+        }
+    }
 }
 
 pub struct Before<'a> {

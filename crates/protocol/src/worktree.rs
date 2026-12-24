@@ -70,6 +70,7 @@ pub enum Watching {
     Events,
     Polling,
     Gone,
+    Merged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

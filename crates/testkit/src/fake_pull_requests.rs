@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{
@@ -76,6 +76,14 @@ impl FakePullRequests {
         }
     }
 
+    pub fn settle(&mut self, session: &SessionId, worktree: &Path) -> PullRequests {
+        let state = self.of(session);
+        state
+            .left_worktrees
+            .retain(|left| left.worktree != worktree);
+        state.clone()
+    }
+
     fn of(&mut self, session: &SessionId) -> &mut PullRequests {
         self.sessions
             .entry(session.clone())
@@ -85,6 +93,8 @@ impl FakePullRequests {
                 sending: false,
                 progress: Vec::new(),
                 pull_requests: Vec::new(),
+                ended: Vec::new(),
+                left_worktrees: Vec::new(),
             })
     }
 }

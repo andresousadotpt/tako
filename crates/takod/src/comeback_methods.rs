@@ -20,7 +20,7 @@ use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::{ArmRecord, SessionFile};
-use crate::worktrees::{NewWorktree, Worktree};
+use crate::worktrees::{self, NewWorktree, Worktree};
 
 pub enum Revived {
     Now(Option<Value>),
@@ -219,7 +219,15 @@ fn place_of(daemon: &Daemon, file: &SessionFile, record: &ArmRecord) -> Result<P
     if record.worktree.is_none() {
         return first_worktree(daemon, file, record).map(Place::New);
     }
+    if record.merged_at.is_some() {
+        make_empty_folder(&worktree_of(record)?.worktree)?;
+    }
     Ok(Place::Kept(worktree_on_disk(record)?.clone()))
+}
+
+fn make_empty_folder(worktree: &Path) -> Result<(), RpcError> {
+    worktrees::make_folder(worktree)
+        .map_err(|error| RpcError::internal(format!("Can't open the arm again: {error}")))
 }
 
 fn first_worktree(

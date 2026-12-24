@@ -244,6 +244,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         agent_session: None,
         repo: repo_id(name),
         worktree: Some(created),
+        merged_at: None,
         context: None,
         queue: Vec::new(),
         model: None,

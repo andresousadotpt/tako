@@ -3,13 +3,15 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::pull_request::{DraftChange, PullRequestOpenParams, PullRequests};
+use tako_protocol::pull_request::{
+    DeleteWorktreeParams, DraftChange, KeepWorktreeParams, PullRequestOpenParams, PullRequests,
+};
 use tako_protocol::types::SessionId;
 
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::file::Saved;
-use crate::pull_requests::{draft, ended, open};
+use crate::pull_requests::{clean_up, draft, ended, open};
 use crate::worktrees::live;
 
 pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {
@@ -46,6 +48,37 @@ pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequ
     open::open(daemon, params).await
 }
 
+pub async fn keep_worktree(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PullRequests, RpcError> {
+    let params = KeepWorktreeParams {
+        session: field(params.as_ref(), "session")?,
+        worktree: field(params.as_ref(), "worktree")?,
+    };
+    refuse_unknown(&daemon, &params.session, &[&params.worktree])?;
+    let store = daemon.pull_requests();
+    store.change(&params.session, |saved| {
+        saved.repo_mut(&params.worktree).keeps_worktree = true;
+    });
+    store.leave_worktree(&params.session, &params.worktree, None);
+    tell_apps(&daemon, &params.session).await
+}
+
+pub async fn delete_worktree(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PullRequests, RpcError> {
+    let params = DeleteWorktreeParams {
+        session: field(params.as_ref(), "session")?,
+        discard: field(params.as_ref(), "discard")?,
+    };
+    refuse_unknown(&daemon, &params.session, &[&params.discard.worktree])?;
+    let removed = clean_up::remove_and_lose(&daemon, &params.session, &params.discard).await;
+    let state = tell_apps(&daemon, &params.session).await?;
+    removed.map(|()| state)
+}
+
 async fn tell_apps(daemon: &Arc<Daemon>, session: &SessionId) -> Result<PullRequests, RpcError> {
     let state = draft::read(daemon, session).await?.state;
     daemon.pull_requests_changed(&state);
@@ -57,7 +90,6 @@ fn refuse_other_worktrees(
     session: &SessionId,
     change: &DraftChange,
 ) -> Result<(), RpcError> {
-    let targets = live::targets(&daemon.session_file(session)?);
     let named: Vec<&Path> = match change {
         DraftChange::Summary { .. } => Vec::new(),
         DraftChange::Title { worktree, .. }
@@ -67,9 +99,14 @@ fn refuse_other_worktrees(
         }
         DraftChange::Order { worktrees } => worktrees.iter().map(AsRef::as_ref).collect(),
     };
+    refuse_unknown(daemon, session, &named)
+}
+
+fn refuse_unknown(daemon: &Daemon, session: &SessionId, named: &[&Path]) -> Result<(), RpcError> {
+    let targets = live::targets(&daemon.session_file(session)?);
     let unknown = named
-        .into_iter()
-        .find(|named| !targets.iter().any(|target| target.worktree == *named));
+        .iter()
+        .find(|named| !targets.iter().any(|target| target.worktree == **named));
     match unknown {
         Some(worktree) => Err(RpcError::not_found(
             "worktree",

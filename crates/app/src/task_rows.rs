@@ -12,6 +12,7 @@ pub enum TaskRow {
     Plan,
     Compares,
     Summary,
+    AfterMerge,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,6 +52,11 @@ impl TaskRows {
 
     pub fn with_the_summary(mut self, is_shown: bool) -> TaskRows {
         self.last.extend(is_shown.then_some(TaskRow::Summary));
+        self
+    }
+
+    pub fn with_a_merge(mut self, is_shown: bool) -> TaskRows {
+        self.last.extend(is_shown.then_some(TaskRow::AfterMerge));
         self
     }
 

@@ -572,6 +572,14 @@ impl Connection {
                 id,
                 pull_request_methods::open(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::PULL_REQUEST_KEEP_WORKTREE => self.reply_later(
+                id,
+                pull_request_methods::keep_worktree(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PULL_REQUEST_DELETE_WORKTREE => self.reply_later(
+                id,
+                pull_request_methods::delete_worktree(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::WORKTREE_WATCH => self.reply_later(
                 id,
                 worktree_methods::watch(Arc::clone(&self.daemon), self.id, params.cloned()),

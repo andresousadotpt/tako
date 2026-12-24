@@ -1,8 +1,11 @@
 use std::path::Path;
+use std::time::Duration;
 
+use super::hooks::Hooks;
 use super::{Git, GitError, fields};
 
 const BRANCHES: &str = "refs/heads/";
+const FETCH_LIMIT: Duration = Duration::from_secs(30);
 
 pub fn known(git: &Git, folder: &Path, remote: &str) -> Result<Option<String>, GitError> {
     let head = tracked(remote, "HEAD");
@@ -21,6 +24,32 @@ pub fn ask(git: &Git, folder: &Path, remote: &str) -> Result<String, GitError> {
         .and_then(|name| name.strip_prefix(BRANCHES))
         .map(str::to_string)
         .ok_or_else(|| fields::unreadable(&args))
+}
+
+pub fn fetch(git: &Git, folder: &Path, remote: &str, branch: &str) -> Result<(), GitError> {
+    let refspec = format!("+{BRANCHES}{branch}:{}", tracked(remote, branch));
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--no-recurse-submodules",
+        "--",
+        remote,
+        &refspec,
+    ];
+    git.write_with(folder, Hooks::Off.options(), &args, FETCH_LIMIT)
+}
+
+pub fn commit_of(
+    git: &Git,
+    folder: &Path,
+    remote: &str,
+    branch: &str,
+) -> Result<Option<String>, GitError> {
+    let commit = format!("{}^{{commit}}", tracked(remote, branch));
+    let lines = git.read_lines(folder, &["rev-parse", "--verify", "--quiet", &commit])?;
+    Ok(lines.and_then(|lines| lines.into_iter().next()))
 }
 
 pub fn commits_it_lacks(
@@ -71,6 +100,24 @@ mod tests {
         remote.git(&["branch", "-m", "trunk"]);
         let repo = with_remote(&remote);
         assert_eq!(ask(&git, repo.path(), "origin").unwrap(), "trunk");
+    }
+
+    #[test]
+    fn gets_the_newest_commit_of_a_branch() {
+        let git = test_repo::git();
+        let remote = TestRepo::with_a_commit();
+        remote.git(&["branch", "-m", "trunk"]);
+        let repo = with_remote(&remote);
+        let known = || commit_of(&git, repo.path(), "origin", "trunk").unwrap();
+        assert_eq!(known(), None);
+        fetch(&git, repo.path(), "origin", "trunk").unwrap();
+        assert_eq!(known(), Some(remote.git(&["rev-parse", "HEAD"])));
+        remote.write("theirs.txt", "theirs\n");
+        remote.commit("Theirs");
+        fetch(&git, repo.path(), "origin", "trunk").unwrap();
+        assert_eq!(known(), Some(remote.git(&["rev-parse", "HEAD"])));
+        assert!(fetch(&git, repo.path(), "origin", "gone").is_err());
+        assert!(!repo.path().join(".git/FETCH_HEAD").exists());
     }
 
     #[test]

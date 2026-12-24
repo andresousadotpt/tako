@@ -2,10 +2,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tako_protocol::pull_request::{Draft, OpenedPullRequest, PullRequests};
+use tako_protocol::pull_request::{Draft, EndedPullRequest, OpenedPullRequest, PullRequests};
+use tako_protocol::session::UncommittedWorktree;
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 use tokio::sync::Mutex as Turn;
 
+use super::clean_up::is_merged;
 use super::file::{self, Saved, SavedRepo};
 use super::scan::IdKey;
 use crate::sessions::SESSIONS;
@@ -17,6 +19,7 @@ struct Known {
     is_sending: bool,
     told: Draft,
     passed_secrets: BTreeSet<String>,
+    left_worktrees: Vec<UncommittedWorktree>,
 }
 
 #[derive(Default)]
@@ -113,6 +116,34 @@ impl PullRequestStore {
             .collect()
     }
 
+    pub fn merged_worktrees(&self) -> Vec<(SessionId, PathBuf)> {
+        let state = self.state();
+        let at_rest = state.known.iter().filter(|(_, known)| !known.is_sending);
+        at_rest
+            .flat_map(|(session, known)| {
+                let repos = known.saved.repos.iter();
+                let to_remove = repos.filter(|repo| is_merged(repo) && !repo.keeps_worktree);
+                to_remove.map(|repo| (session.clone(), repo.worktree.clone()))
+            })
+            .collect()
+    }
+
+    pub fn leave_worktree(
+        &self,
+        session: &SessionId,
+        worktree: &Path,
+        left: Option<UncommittedWorktree>,
+    ) -> bool {
+        self.with(session, |known| {
+            let before = known.left_worktrees.clone();
+            known
+                .left_worktrees
+                .retain(|work| work.worktree != worktree);
+            known.left_worktrees.extend(left);
+            known.left_worktrees != before
+        })
+    }
+
     pub fn ended(&self) -> Vec<(SessionId, PullRequestsEnded)> {
         let state = self.state();
         let known = state.known.iter();
@@ -144,6 +175,7 @@ impl PullRequestStore {
             is_sending: false,
             told: Draft::default(),
             passed_secrets: BTreeSet::new(),
+            left_worktrees: Vec::new(),
         });
         work(known)
     }
@@ -160,7 +192,18 @@ fn told(session: &SessionId, known: &Known) -> PullRequests {
         sending: known.is_sending,
         progress: known.saved.progress.clone(),
         pull_requests: in_draft_order(known),
+        ended: known.saved.repos.iter().filter_map(ended_one).collect(),
+        left_worktrees: known.left_worktrees.clone(),
     }
+}
+
+fn ended_one(repo: &SavedRepo) -> Option<EndedPullRequest> {
+    let ended = repo.ended.as_ref()?;
+    Some(EndedPullRequest {
+        url: repo.pull_request.as_ref()?.url.clone(),
+        how: ended.how,
+        at: ended.at.clone(),
+    })
 }
 
 fn in_draft_order(known: &Known) -> Vec<OpenedPullRequest> {

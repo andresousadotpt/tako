@@ -12,6 +12,7 @@ mod why;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::{DiffStory, StoryEntry};
 use tako_protocol::worktree::ChangedFile;
@@ -35,7 +36,7 @@ struct Order {
     side_effects: Vec<Group>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Group {
     what: Option<String>,
     paths: Vec<String>,

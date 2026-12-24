@@ -24,7 +24,10 @@ use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
-use crate::pull_request::{PullRequestEditParams, PullRequestOpenParams, PullRequests};
+use crate::pull_request::{
+    DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestOpenParams,
+    PullRequests,
+};
 use crate::rule::PermissionRuleChangeParams;
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -122,6 +125,8 @@ pub trait Takod: Send + Sync {
     fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn edit_pull_requests(&self, params: &PullRequestEditParams)
     -> Result<PullRequests, CallError>;
+    fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError>;
+    fn delete_worktree(&self, params: &DeleteWorktreeParams) -> Result<PullRequests, CallError>;
     fn open_pull_requests(&self, params: &PullRequestOpenParams)
     -> Result<PullRequests, CallError>;
     fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError>;
@@ -388,6 +393,14 @@ impl Takod for Client {
         params: &PullRequestOpenParams,
     ) -> Result<PullRequests, CallError> {
         Client::open_pull_requests(self, params)
+    }
+
+    fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {
+        Client::keep_worktree(self, params)
+    }
+
+    fn delete_worktree(&self, params: &DeleteWorktreeParams) -> Result<PullRequests, CallError> {
+        Client::delete_worktree(self, params)
     }
 
     fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError> {

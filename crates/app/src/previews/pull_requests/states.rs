@@ -1,9 +1,11 @@
 use tako_protocol::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, DraftRepo, FailedStep, FailedStepReason, LfsServer,
-    PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
+    CantOpenData, CantOpenReason, DraftRepo, EndedPullRequest, FailedStep, FailedStepReason,
+    LfsServer, PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress,
+    SendStep,
 };
+use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
 use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
 
 use crate::previews::diff_story::{
@@ -569,4 +571,60 @@ pub fn every_one_is_merged() -> PullRequests {
     sync.new_commits = 0;
     sync.is_pushed = true;
     state
+}
+
+pub fn all_merged() -> PullRequests {
+    let mut state = all_open();
+    state.ended = state
+        .pull_requests
+        .iter()
+        .map(|opened| EndedPullRequest {
+            url: opened.url.clone(),
+            how: PullRequestEnd::Merged,
+            at: None,
+        })
+        .collect();
+    state.draft.repos.clear();
+    state.progress.clear();
+    state
+}
+
+fn all_merged_but_left(change: impl FnOnce(&mut UncommittedWorktree)) -> PullRequests {
+    let mut state = all_merged();
+    let sync = &all_open().draft.repos[SYNC_SERVICE];
+    let mut left = UncommittedWorktree {
+        worktree: sync.worktree.clone(),
+        repo: sync.repo.clone(),
+        revision: 7,
+        files: Vec::new(),
+        more_files: 0,
+        added: 0,
+        removed: 0,
+        ignored: vec![".env".to_string()],
+        more_ignored: 0,
+        submodules: Vec::new(),
+    };
+    change(&mut left);
+    state.left_worktrees = vec![left];
+    state
+}
+
+pub fn merged_with_an_env_file() -> PullRequests {
+    all_merged_but_left(|_| {})
+}
+
+pub fn merged_with_changes() -> PullRequests {
+    all_merged_but_left(|left| {
+        left.files = vec!["src/sync/client.ts".to_string(), "README.md".to_string()];
+        (left.added, left.removed) = (6, 2);
+    })
+}
+
+pub fn merged_with_submodule_commits() -> PullRequests {
+    all_merged_but_left(|left| {
+        left.submodules = vec![SubmoduleCommits {
+            path: "vendor/proto".to_string(),
+            commits: 2,
+        }];
+    })
 }

@@ -34,7 +34,8 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::pull_request::{
-    PullRequestEditParams, PullRequestEnd, PullRequestOpenParams, PullRequests,
+    DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestEnd,
+    PullRequestOpenParams, PullRequests,
 };
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
@@ -629,6 +630,25 @@ impl Takod for FakeTakod {
         });
         self.answer(method::PULL_REQUEST_OPEN, sent, || {
             Ok(self.state().pull_requests.open(&params.session))
+        })
+    }
+
+    fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {
+        let sent = json!({"session": params.session, "worktree": params.worktree});
+        self.answer(method::PULL_REQUEST_KEEP_WORKTREE, sent, || {
+            let mut state = self.state();
+            Ok(state
+                .pull_requests
+                .settle(&params.session, &params.worktree))
+        })
+    }
+
+    fn delete_worktree(&self, params: &DeleteWorktreeParams) -> Result<PullRequests, CallError> {
+        let sent = json!({"session": params.session, "discard": params.discard});
+        self.answer(method::PULL_REQUEST_DELETE_WORKTREE, sent, || {
+            let mut state = self.state();
+            let worktree = &params.discard.worktree;
+            Ok(state.pull_requests.settle(&params.session, worktree))
         })
     }
 

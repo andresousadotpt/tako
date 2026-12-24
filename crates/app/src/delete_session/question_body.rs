@@ -113,6 +113,17 @@ fn rows(part: usize, rows: &[Row], look: &Look, cx: &App) -> impl IntoElement {
         }))
 }
 
+pub fn listed(listed: &[Row], cx: &App) -> Div {
+    let palette = cx.palette();
+    let look = QuestionKind::LoseWork.look();
+    div()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+        .children(listed.iter().map(|listed| row(listed, &look, cx)))
+}
+
 fn row(row: &Row, look: &Look, cx: &App) -> Div {
     let palette = cx.palette();
     div()

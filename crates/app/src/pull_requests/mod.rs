@@ -6,6 +6,8 @@ use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::PushFlow;
 use crate::pull_requests::push_kind::{PushKind, a_pr_has_new_work, left_out};
 
+pub mod after_merge;
+pub mod after_merge_view;
 pub mod card;
 mod draw;
 pub mod flow;

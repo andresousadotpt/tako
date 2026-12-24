@@ -49,6 +49,8 @@ pub fn sample_pull_requests(session: &str, worktree_of: impl Fn(&str) -> PathBuf
         sending: false,
         progress: Vec::new(),
         pull_requests: Vec::new(),
+        ended: Vec::new(),
+        left_worktrees: Vec::new(),
     }
 }
 

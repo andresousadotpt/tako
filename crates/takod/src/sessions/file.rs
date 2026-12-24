@@ -53,6 +53,8 @@ pub struct ArmRecord {
     #[serde(flatten)]
     pub worktree: Option<Worktree>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     #[serde(default)]
     pub queue: Vec<QueuedPrompt>,
@@ -225,6 +227,7 @@ mod tests {
                 branch: "tako/api-2/writer-1".to_string(),
                 base: "9f2c1e0".to_string(),
             }),
+            merged_at: None,
             context: Some("Call tako's search tool first.".to_string()),
             queue: vec![QueuedPrompt::Yours("Fix it".to_string()).going_on()],
             model: Some(Resolved {

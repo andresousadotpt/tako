@@ -480,7 +480,7 @@ Each session has a state. The sidebar groups sessions by it, like screen 1.
 Each arm gets its own worktree and branch in the repo it edits, so parallel arms never write the same files (#23). It lives in `~/.tako/worktrees/<repo ID>/<session>/<arm>` ([TDD 0003](0003-storage.md#tako)).
 
 1. **When:** the arm starts. Not when the session opens, so `session.open` stays fast.
-2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder.
+2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder. An arm that goes on after a merge starts from the newest base branch instead ([TDD 0011](0011-git.md#after-a-pull-request-merges)).
 3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it. If this fails, `takod` removes the folder and the branch that the call made, and nothing that was there before.
 4. **Share:** an arm can start in another arm's worktree, like a Tester after a Writer. Only one turn writes a worktree at a time: the second arm's prompt waits until the first arm's turn ends.
 5. **Remove:** when the branch merges, or you delete the session with `session.delete` ([TDD 0011](0011-git.md#removing-worktrees)). If it has changes that aren't committed, tako asks first ([ADR 0004](../adrs/0004-code-views.md#worktrees)).

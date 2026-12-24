@@ -34,7 +34,7 @@ impl Body {
             Some(FileContent::Failed(failure)) => {
                 Some(Body::Failed(failure.message.clone().into()))
             }
-            Some(FileContent::NoText(NoText::TooBig)) => Some(Body::TooBig),
+            Some(FileContent::NoText(NoText::TooBig)) if file.is_on_disk => Some(Body::TooBig),
             Some(FileContent::NoText(reason)) => {
                 Some(Body::NoLines(labels::no_text(*reason).into()))
             }

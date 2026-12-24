@@ -8,6 +8,7 @@ use tako_protocol::pull_request::OpenedPullRequest;
 use tako_protocol::types::SessionId;
 use tokio::time::{Instant, sleep};
 
+use super::clean_up::CleanUps;
 use super::ended;
 use super::file::Ended;
 use super::send::tell_apps;
@@ -58,6 +59,7 @@ pub fn start(daemon: &Arc<Daemon>) {
 async fn keep_polling(daemon: Arc<Daemon>) {
     let every = daemon.config().poll_pull_requests_every;
     let mut watches: HashMap<String, Watch> = HashMap::new();
+    let mut clean_ups = CleanUps::default();
     loop {
         let open = daemon.pull_requests().open_ones();
         watches.retain(|url, _| open.iter().any(|(_, opened)| opened.url == *url));
@@ -78,6 +80,7 @@ async fn keep_polling(daemon: Arc<Daemon>) {
                 take(&daemon, answer, watch, every).await;
             }
         }
+        clean_ups.run(&daemon).await;
         sleep(every).await;
     }
 }

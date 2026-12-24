@@ -67,7 +67,8 @@ async fn find_worktree(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Worktree,
     match &spec.workplace {
         Workplace::Create(new) => {
             let worktree = create_worktree(daemon, new).await?;
-            trust_methods::arm::remember_new_worktree(daemon, spec, &worktree.worktree).await;
+            trust_methods::arm::remember_new_worktree(daemon, &spec.session, &worktree.worktree)
+                .await;
             Ok(worktree)
         }
         Workplace::Join(worktree) | Workplace::Restore { worktree, .. } => Ok(worktree.clone()),
@@ -89,7 +90,10 @@ async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree,
 fn keep_in_session(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) {
     let record = new_record(daemon, spec, worktree);
     daemon.change_session(&spec.session, |file| match file.arm_mut(&spec.arm) {
-        Some(known) => known.worktree = record.worktree,
+        Some(known) => {
+            known.worktree = record.worktree;
+            known.merged_at = None;
+        }
         None => file.arms.push(record),
     });
 }
@@ -101,6 +105,7 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) -> A
         agent_session: None,
         repo: spec.repo.clone(),
         worktree: worktree.cloned(),
+        merged_at: None,
         context: None,
         queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),
         model: spec.model.resolved.clone(),

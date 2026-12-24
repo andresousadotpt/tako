@@ -26,6 +26,7 @@ use crate::clients::ConnectionId;
 use crate::comeback_methods::{no_worktree, worktree_of};
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::pull_requests::go_on;
 use crate::session_methods::identify_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::trust_methods;
@@ -135,6 +136,7 @@ pub async fn attach(
 }
 
 pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcError> {
+    go_on::after_a_merge(daemon, arm).await?;
     let (file, record) = arm_record(daemon, arm)?;
     let env = daemon.agents().env().await;
     let command = attach_command(daemon, &record.agent, &env)?;
@@ -315,7 +317,7 @@ fn refuse_waiting_prompts(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> 
     }
 }
 
-async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
+pub async fn stop_runner(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
     let (done, closed) = oneshot::channel();
     if daemon.arms().send(arm, Command::Attach(done)).is_err() {
         return Ok(());

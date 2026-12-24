@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "macos", debug_assertions))]
 
+mod merged;
 mod watching;
 
 use std::fs::{self, Permissions};

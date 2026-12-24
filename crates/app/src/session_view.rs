@@ -50,6 +50,7 @@ use crate::permission_prompt::subject_box::SubjectBox;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
 use crate::pull_requests::Offer;
+use crate::pull_requests::after_merge_view::AfterMergeView;
 use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
 use crate::session_header::{self, StopAll};
@@ -132,6 +133,7 @@ pub struct SessionView {
     plan_card: Entity<PlanCard>,
     compare_cards: Entity<CompareCards>,
     summary: Entity<SummaryView>,
+    after_merge: Entity<AfterMergeView>,
     review_card: Entity<ReviewCard>,
     task_controls: TaskControls,
     session: Option<SessionId>,
@@ -201,9 +203,11 @@ impl SessionView {
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
+        let after_merge = cx.new(|cx| AfterMergeView::new(connection.clone(), cx));
         let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
         let subscriptions = vec![
             cx.observe(&summary, |view, _, cx| view.remeasure_the_task(cx)),
+            cx.observe(&after_merge, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&review_card, |_, _, ask: &AskAnAgent, cx| {
                 cx.emit(ask.clone())
             }),
@@ -260,6 +264,7 @@ impl SessionView {
             plan_card,
             compare_cards,
             summary,
+            after_merge,
             review_card,
             task_controls: TaskControls::default(),
             session: None,
@@ -311,6 +316,7 @@ impl SessionView {
             .update(cx, |cards, cx| cards.show(None, cx));
         self.summary
             .update(cx, |summary, cx| summary.show(None, cx));
+        self.after_merge.update(cx, |rows, cx| rows.show(None, cx));
         self.review_card.update(cx, |card, cx| card.show(None, cx));
         self.terminal_box
             .update(cx, |terminal_box, cx| terminal_box.show_session(None, cx));
@@ -328,6 +334,10 @@ impl SessionView {
         &self.summary
     }
 
+    pub fn after_merge(&self) -> &Entity<AfterMergeView> {
+        &self.after_merge
+    }
+
     fn take_the_offer(&mut self, offer: Offer, cx: &mut Context<SessionView>) {
         if let Some(session) = self.session.clone() {
             self.connection.update(cx, |connection, cx| match offer {
@@ -338,7 +348,9 @@ impl SessionView {
     }
 
     fn task_rows(&self, cx: &App) -> TaskRows {
-        TaskRows::of(self.task(cx)).with_the_summary(self.summary.read(cx).is_shown(cx))
+        TaskRows::of(self.task(cx))
+            .with_the_summary(self.summary.read(cx).is_shown(cx))
+            .with_a_merge(!self.after_merge.read(cx).shown(cx).is_empty())
     }
 
     #[cfg(test)]
@@ -514,6 +526,8 @@ impl SessionView {
             .update(cx, |cards, cx| cards.show(Some(session.clone()), cx));
         self.summary
             .update(cx, |summary, cx| summary.show(Some(session.clone()), cx));
+        self.after_merge
+            .update(cx, |rows, cx| rows.show(Some(session.clone()), cx));
         self.review_card
             .update(cx, |card, cx| card.show(Some(session.clone()), cx));
         self.terminal_box.update(cx, |terminal_box, cx| {

@@ -54,6 +54,8 @@ pub struct SavedRepo {
     pub ended: Option<Ended>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_worktree: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

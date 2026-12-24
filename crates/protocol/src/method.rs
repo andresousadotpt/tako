@@ -119,6 +119,8 @@ pub const PULL_REQUEST_GET: &str = "pull_request.get";
 pub const PULL_REQUEST_CHECK_ENDED: &str = "pull_request.check_ended";
 pub const PULL_REQUEST_EDIT: &str = "pull_request.edit";
 pub const PULL_REQUEST_OPEN: &str = "pull_request.open";
+pub const PULL_REQUEST_KEEP_WORKTREE: &str = "pull_request.keep_worktree";
+pub const PULL_REQUEST_DELETE_WORKTREE: &str = "pull_request.delete_worktree";
 pub const PULL_REQUEST_CHANGED: &str = "pull_request.changed";
 pub const APP_CHECK_START: &str = "app_check.start";
 pub const APP_CHECK_FINISH: &str = "app_check.finish";
@@ -153,7 +155,14 @@ pub fn is_about_pull_requests(method: &str) -> bool {
 }
 
 pub fn is_only_for_the_app(method: &str) -> bool {
-    method.starts_with(TERMINAL_METHODS) || matches!(method, PULL_REQUEST_EDIT | PULL_REQUEST_OPEN)
+    method.starts_with(TERMINAL_METHODS)
+        || matches!(
+            method,
+            PULL_REQUEST_EDIT
+                | PULL_REQUEST_OPEN
+                | PULL_REQUEST_KEEP_WORKTREE
+                | PULL_REQUEST_DELETE_WORKTREE
+        )
 }
 
 #[cfg(test)]
@@ -173,6 +182,8 @@ mod tests {
         assert!(is_only_for_the_app(TERMINAL_OPEN));
         assert!(is_only_for_the_app(PULL_REQUEST_EDIT));
         assert!(is_only_for_the_app(PULL_REQUEST_OPEN));
+        assert!(is_only_for_the_app(PULL_REQUEST_KEEP_WORKTREE));
+        assert!(is_only_for_the_app(PULL_REQUEST_DELETE_WORKTREE));
         assert!(!is_only_for_the_app(PULL_REQUEST_GET));
         assert!(!is_only_for_the_app(PULL_REQUEST_CHECK_ENDED));
     }

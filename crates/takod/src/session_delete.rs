@@ -25,6 +25,8 @@ use crate::worktree_methods::git_failed_in;
 use crate::worktrees::WORKTREES;
 use crate::worktrees::live::{self, Target};
 use crate::worktrees::loss::{self, Loss};
+use crate::worktrees::merged;
+use crate::worktrees::place::is_missing;
 use crate::worktrees::remove::{self, Removal};
 
 pub async fn delete(
@@ -211,6 +213,18 @@ fn remove_if_confirmed(
     removal: &Removal,
     params: &SessionDeleteParams,
 ) -> Result<Option<Vec<KeptBranch>>, GitError> {
+    let removed = remove_what_is_confirmed(git, removal, params)?;
+    if removed.is_some() && !is_missing(&removal.folder) {
+        merged::forget_commits_of(git, &removal.folder, &removal.session)?;
+    }
+    Ok(removed)
+}
+
+fn remove_what_is_confirmed(
+    git: &Git,
+    removal: &Removal,
+    params: &SessionDeleteParams,
+) -> Result<Option<Vec<KeptBranch>>, GitError> {
     match loss::of(git, removal)? {
         Loss::Work(work) if !is_discarded(&work, params) => Ok(None),
         Loss::Unchecked(gone) if !is_given_up(&gone, params) => Ok(None),
@@ -219,7 +233,7 @@ fn remove_if_confirmed(
     }
 }
 
-fn removal_of(daemon: &Daemon, file: &SessionFile, target: &Target) -> Removal {
+pub fn removal_of(daemon: &Daemon, file: &SessionFile, target: &Target) -> Removal {
     let folder = file.folder_of(&target.repo).unwrap_or(&target.worktree);
     Removal {
         worktrees: daemon.config().home.join(WORKTREES),
@@ -232,7 +246,7 @@ fn removal_of(daemon: &Daemon, file: &SessionFile, target: &Target) -> Removal {
     }
 }
 
-async fn in_the_worktree<T: Send + 'static>(
+pub async fn in_the_worktree<T: Send + 'static>(
     daemon: &Daemon,
     repo: &RepoId,
     work: impl FnOnce() -> Result<T, GitError> + Send + 'static,
