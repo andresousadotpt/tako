@@ -12,6 +12,7 @@ mod edit_sets;
 mod fixes;
 mod format;
 mod found_places;
+mod hints;
 mod installed;
 mod list;
 mod making_edits;

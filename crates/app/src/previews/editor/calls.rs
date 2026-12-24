@@ -84,7 +84,7 @@ impl Preview {
         });
     }
 
-    fn found_no_problems(&mut self, file: &str) {
+    pub(super) fn found_no_problems(&mut self, file: &str) {
         self.found_problems(file, json!([]));
     }
 

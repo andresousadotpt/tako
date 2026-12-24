@@ -22,6 +22,8 @@ pub const MAX_FOUND_SYMBOLS: usize = 50;
 pub const MAX_COMPLETION_ROWS: usize = 50;
 pub const MAX_FIXES: usize = 50;
 pub const MAX_CALLS: usize = 500;
+pub const MAX_HINTS: usize = 2_000;
+pub const MAX_HINT_LINES: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -518,6 +520,51 @@ pub struct LanguageServerCalls {
     pub calls: Vec<FunctionCall>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LineRange {
+    pub first: u32,
+    pub last: u32,
+}
+
+impl LineRange {
+    pub fn contains(&self, line: u32) -> bool {
+        self.first <= line && line <= self.last
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerHintsParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub lines: LineRange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HintKind {
+    Type,
+    ParameterName,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hint {
+    pub at: TextPlace,
+    pub text: String,
+    pub kind: HintKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerHints {
+    pub version: i32,
+    pub hints: Vec<Hint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerHintsChanged {
+    pub worktree: PathBuf,
+    pub language: Language,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoicesParams {
     pub session: SessionId,
@@ -725,6 +772,13 @@ impl Client {
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CALLS, params)
+    }
+
+    pub fn find_hints(
+        &self,
+        params: &LanguageServerHintsParams,
+    ) -> Result<LanguageServerHints, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_HINTS, params)
     }
 
     pub fn language_server_choices(

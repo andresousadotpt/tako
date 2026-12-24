@@ -166,12 +166,16 @@ pub fn has_no_name(name: &str) -> bool {
 }
 
 pub fn shown_name(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
+    on_one_line(name, LONGEST_NAME)
+}
+
+pub fn on_one_line(text: &str, longest: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
     words
         .join(" ")
         .chars()
         .filter(|letter| !letter.is_control())
-        .take(LONGEST_NAME)
+        .take(longest)
         .collect()
 }
 

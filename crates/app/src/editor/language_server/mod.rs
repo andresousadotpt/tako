@@ -9,6 +9,7 @@ pub mod completion;
 pub mod edits;
 mod failed_save;
 pub mod go_to;
+pub mod hints;
 mod hover;
 mod kept_answers;
 mod labels;
@@ -26,6 +27,7 @@ mod signature;
 mod status;
 mod sync;
 
+use gpui::EntityId;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -61,6 +63,7 @@ pub struct LanguageTools {
     calls: Calls,
     lit_name: Option<LitName>,
     problems: Problems,
+    hints_show_in: Option<EntityId>,
     completion: Completion,
     signature: Option<OpenSignature>,
     reason: Option<ShownReason>,
@@ -72,4 +75,5 @@ pub struct LanguageTools {
 struct Shown {
     is_connected: bool,
     server: Option<LanguageServer>,
+    inlay_hints: bool,
 }

@@ -37,6 +37,7 @@ pub const UNDO_RENAME: &str = "Undo rename";
 pub const UNDO: &str = "Undo";
 pub const FORMAT: &str = "Format";
 pub const ORGANIZE_IMPORTS: &str = "Organize imports";
+pub const INLAY_HINTS: &str = "Inlay hints";
 pub const SIGNATURE_HELP: &str = "Signature help";
 pub const FOLD: &str = "Fold";
 pub const UNFOLD: &str = "Unfold";

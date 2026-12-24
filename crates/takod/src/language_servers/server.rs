@@ -8,7 +8,8 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use lsp_types::{PublishDiagnosticsParams, TextDocumentContentChangeEvent};
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerProblems, OffReason, ServerState,
+    Language, LanguageServer, LanguageServerHintsChanged, LanguageServerProblems, OffReason,
+    ServerState,
 };
 use tako_protocol::{RpcError, method};
 use tokio::sync::{mpsc, oneshot};
@@ -500,9 +501,23 @@ impl Server {
             Event::ProblemsInAClosedFile(file) => {
                 return self.show_problems_of_a_closed_file(daemon, file);
             }
+            Event::HintsChanged => {
+                if running.shows_hints {
+                    self.say_that_the_hints_changed(daemon);
+                }
+                return;
+            }
             Event::Ended => return self.crashed(daemon),
         }
         self.answer_waiting_if_ready(daemon);
+    }
+
+    fn say_that_the_hints_changed(&self, daemon: &Arc<Daemon>) {
+        let changed = LanguageServerHintsChanged {
+            worktree: self.shown.worktree.clone(),
+            language: self.shown.language,
+        };
+        daemon.notify_apps(method::LANGUAGE_SERVER_HINTS_CHANGED, changed);
     }
 
     fn answer_waiting_if_ready(&mut self, daemon: &Arc<Daemon>) {

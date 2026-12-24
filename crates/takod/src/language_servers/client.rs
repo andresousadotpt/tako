@@ -10,7 +10,9 @@ use lsp_types::notification::{
     DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument, DidOpenTextDocument,
     DidSaveTextDocument, Exit, Initialized, Notification, PublishDiagnostics,
 };
-use lsp_types::request::{RegisterCapability, Request, Shutdown, UnregisterCapability};
+use lsp_types::request::{
+    InlayHintRefreshRequest, RegisterCapability, Request, Shutdown, UnregisterCapability,
+};
 use lsp_types::{
     DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, FileChangeType, InitializedParams,
@@ -57,6 +59,7 @@ pub enum Event {
     HasReadTheRepo,
     Problems(PublishDiagnosticsParams),
     ProblemsInAClosedFile(ClosedFile),
+    HintsChanged,
     Ended,
 }
 
@@ -271,6 +274,10 @@ impl FromServer {
             }
             UnregisterCapability::METHOD => {
                 locked(&self.watched_files).unregister(&params(request.params)?);
+                Ok(Value::Null)
+            }
+            InlayHintRefreshRequest::METHOD => {
+                let _ = self.events.send(Event::HintsChanged);
                 Ok(Value::Null)
             }
             NEW_PROGRESS => Ok(Value::Null),

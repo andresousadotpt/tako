@@ -47,8 +47,8 @@ struct About {
 }
 
 pub struct Hooks {
-    view: WeakEntity<EditorView>,
-    file: FileKey,
+    pub(super) view: WeakEntity<EditorView>,
+    pub(super) file: FileKey,
 }
 
 struct Asked {
@@ -66,7 +66,8 @@ impl Hooks {
         text.update(cx, |state, _| {
             let lsp = state.lsp_mut();
             lsp.hover_provider = Some(hooks.clone());
-            lsp.definition_provider = Some(hooks);
+            lsp.definition_provider = Some(hooks.clone());
+            lsp.inlay_hint_provider = Some(hooks);
             lsp.show_document = Some(Rc::new(|_, _, _| true));
         });
     }

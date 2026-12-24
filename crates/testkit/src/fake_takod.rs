@@ -19,17 +19,17 @@ use tako_protocol::file::{
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits,
-    FilePlace, FileSymbol, Fix, FunctionCall, LanguageServer, LanguageServerCalls,
+    FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer, LanguageServerCalls,
     LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
     LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
     LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
-    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
-    LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
+    LanguageServerHints, LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -101,6 +101,7 @@ struct State {
     name_to_rename: TextSpan,
     function_calls: HashMap<(Option<CallId>, CallDirection), Vec<FunctionCall>>,
     total_calls: Option<usize>,
+    hints: Vec<Hint>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -277,6 +278,10 @@ impl FakeTakod {
         calls: Vec<FunctionCall>,
     ) {
         self.state().function_calls.insert((of, direction), calls);
+    }
+
+    pub fn set_hints(&self, hints: Vec<Hint>) {
+        self.state().hints = hints;
     }
 
     pub fn set_total_calls(&self, total: usize) {
@@ -1026,6 +1031,21 @@ impl Takod for FakeTakod {
             Ok(EditSet {
                 files: changed.into_iter().collect(),
                 new_name: None,
+            })
+        })
+    }
+
+    fn find_hints(
+        &self,
+        params: &LanguageServerHintsParams,
+    ) -> Result<LanguageServerHints, CallError> {
+        self.answer(method::LANGUAGE_SERVER_HINTS, json!(params), || {
+            let state = self.state();
+            let hints = state.hints.iter();
+            let in_view = hints.filter(|hint| params.lines.contains(hint.at.line));
+            Ok(LanguageServerHints {
+                version: params.version,
+                hints: in_view.cloned().collect(),
             })
         })
     }

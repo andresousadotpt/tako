@@ -85,6 +85,10 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 - **A function shows its arrow until you open it.** Screen 157 draws `push` with no arrow, but tako asks for a level only when you open it. An empty level loses its arrow then. A function outside the session's folders has no arrow from the start.
 - **Texts that no screen draws:** "No callees found" with "flush calls no other function.", "No function here" when there's no name at your caret, and the lines for a level that fails or is cut. See [Calls](#calls).
 
+**Screen 158, as built.** What differs, and why:
+
+- **rust-analyzer leaves out names that say little.** Screen 158 draws `other:` in `wait.min(other: MAX_DELAY)`. rust-analyzer sends no hint there.
+
 ### What the language servers can do
 
 Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.
@@ -258,7 +262,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Problems list.** All problems of the files you have open in this session. Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 goes to the next one, also in another file. See [Problems list](#problems-list).
 - **Symbols in the repo** is a group in the palette, from the servers that run now. ⌘T opens the palette with only this group. See [Symbols in the repo](#symbols-in-the-repo).
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it. See [Calls](#calls).
-- **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
+- **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. See [Inlay hints](#inlay-hints).
 - **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
 
 ### Symbols in the file
@@ -318,6 +322,19 @@ Nobody has tested the whole repo's problems with the real rust-analyzer yet.
 - **`tsc` finds only functions.** On a parameter, a variable, or a property, the card says "tries isn't a function".
 
 **The limits, in `takod`:** 500 functions in a level, with the full count, and 200 characters in a name. It keeps the last 5,000 functions it sent, so a list can go deeper. For a name with several definitions, it asks about the first 10. It leaves out a function that isn't in a file.
+
+### Inlay hints
+
+**Inlay hints** are gray text between your code: the type of a name, and the name of a parameter. They're off until you turn on the switch in the editor's menu, **Inlay hints** in the palette, or the [setting](#data). The menu stays open after a click on the switch.
+
+- **Hints aren't text.** They're never in what you copy or save, or in what tako sends to a server. A place in the file never counts them.
+- **Only the lines on your screen** get hints. tako asks when you open a file or come back to it. It also asks 100 ms after you stop typing or scrolling. While the setting is off, it asks nothing.
+- **A server can say that its hints changed.** `takod` tells the app only after the app asked for some, and tako asks again. rust-analyzer says it after every edit. So tako ignores it while your last edit waits for its own hints.
+- **Old hints stay** until new ones come: when the server doesn't answer, answers for an older text, or starts again. Hints never start a server that stopped.
+- **`tsc` needs a setting** to send hints, and `takod` sends it. rust-analyzer needs none.
+- **Only types and names of parameters.** `takod` leaves out other kinds, like the name of a function after its last `}`.
+
+**The limits, in `takod`:** 1,000 lines in a request, 2,000 hints in an answer, and 100 characters in a hint. A line break in a hint becomes a space.
 
 ### Go to definition, or find uses
 
@@ -532,6 +549,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                                                               |
 | Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                                                    |
 | Calls          | `language_server/calls/`                                               | The tree of callers and callees: what to ask and when, its rows, and how it's drawn                                                            |
+| Inlay hints    | `language_server/hints/`                                               | When to ask, for which lines, and the setting                                                                                                  |
 | What you asked | `language_server/asked.rs`                                             | The name and the text you asked from, and whether that's still where you are. The list of places and Calls use it                              |
 | Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                                                               |
 | Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                                                           |
@@ -564,6 +582,7 @@ In `crates/app/src/palette/`, for the two groups that have their own key:
 | Closed files    | `language_servers/closed_files.rs`    | Read the problems of files you didn't open, and cap them                                   |
 | Requests        | `language_servers/requests.rs`        | One request per kind and file. Cancel the older one                                        |
 | Calls           | `language_servers/calls.rs`           | Ask for one level, cap it, and keep each function for the next level                       |
+| Inlay hints     | `language_servers/hints.rs`           | Keep types and names of parameters in the lines you see, and cap them                      |
 | Features        | `language_servers/features.rs`        | What each server can do, from its answer at start                                          |
 | Completion      | `language_servers/completion/`        | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
 | Signature       | `language_servers/signature.rs`       | Turn a server's signature into tako's. Pure                                                |
@@ -584,7 +603,7 @@ inlay_hints: off
 semantic_colors: off
 ```
 
-`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. With `off`, ⌃Space does nothing, and Completion is gray in the menu and the palette. The setting doesn't change signature help. In [Settings](../product/settings.md#general), they are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
+`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. With `off`, ⌃Space does nothing, and Completion is gray in the menu and the palette. The setting doesn't change signature help. `inlay_hints` is `on` or `off`. The switch writes `true` or `false`, which mean the same. In [Settings](../product/settings.md#general), the values of `completion` are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
 
 ### Interfaces
 
@@ -600,16 +619,17 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                                                          | At most 50 `rows`: `label`, `detail`, `span`, `text`, and `needs_import`                                                                                                |
 | `language_server.completion_docs` |                                                                                                                                           | `rows`, one for each row of the last list: `detail`, `code`, `docs` in Markdown, and the edits of its `import`                                                          |
 | `language_server.signature`       | `at`                                                                                                                                      | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null`                            |
-| `language_server.hints`           | `lines`                                                                                                                                   | `hints`: `at` and `text`                                                                                                                                                |
+| `language_server.hints`           | `lines`: the `first` and the `last`, at most 1,000                                                                                        | At most 2,000 `hints`: `at`, `text`, and `kind`: `type` or `parameter_name`                                                                                             |
 | `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                                                 |
 | `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                                             |
 | `language_server.can_rename`      | `at`                                                                                                                                      | `name`: the span of the name at `at`. Or an error that says why it can't change                                                                                         |
 | `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                                             |
 | `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                                                         |
 
-| Notification      | What it carries                                                   |
-| ----------------- | ----------------------------------------------------------------- |
-| `file.text_found` | `search`, `files`, `searching`, `failed`, `cut_short`, and `done` |
+| Notification                    | What it carries                                                   |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `file.text_found`               | `search`, `files`, `searching`, `failed`, `cut_short`, and `done` |
+| `language_server.hints_changed` | `worktree` and `language`                                         |
 
 **`file.search_text`** gives one connection one search. The ID is new for each search, and only that connection gets its `file.text_found`. `limit` is the most lines: 1,000 at most, and by default. An empty `query` only cancels the search that runs. A wrong pattern gives `-32602`, with what's wrong and where. An unknown session gives `-32004`.
 
@@ -653,6 +673,7 @@ An edit set is `files` and `new_name`:
 | A level of Calls has no answer                        | "No answer. Open this level again." under the function. The first level says "tako can't find the callers", like the list of uses                                                                   |
 | The code changed since you opened Calls               | "The code changed. Open Calls again." under the function                                                                                                                                            |
 | A level of Calls has more than 500 functions          | "Shows 500 of 1,204." after its last one                                                                                                                                                            |
+| No answer for inlay hints                             | Nothing new. The old hints stay                                                                                                                                                                     |
 | No quick fixes                                        | "No quick fixes here", in a small card at your caret                                                                                                                                                |
 | A fix can't apply                                     | "tako didn't apply this fix" and why, in a small card at your caret                                                                                                                                 |
 | Format fails                                          | "tako can't format retry.rs: " and why, in red in the status line, until you type or move your caret                                                                                                |
@@ -721,6 +742,13 @@ The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` wi
 | Rust, 1,000 lines          | 2.0 ms                             | 2.8 ms                              | 9.4 ms                        |
 | Rust, 34,000 lines, 999 KB | 5.4 ms                             | 8.5 ms                              | 33.9 ms                       |
 
+**Calls and inlay hints** have their own run too: a key while 500 callers show, and 2,000 hints of 100 characters arrive after each key. On an M4 Pro on 2026-12-24:
+
+| File                       | Key, median | Key, 99th percentile | Slowest key |
+| -------------------------- | ----------- | -------------------- | ----------- |
+| Rust, 1,000 lines          | 1.7 ms      | 3.4 ms               | 4.3 ms      |
+| Rust, 34,000 lines, 999 KB | 2.8 ms      | 4.9 ms               | 5.7 ms      |
+
 **Measure on a Mac that does nothing else.** Next to several big builds, the 99th percentile went over 16 ms, with and without problems. The keys waited for a free core.
 
 **From a key to the list of names,** the target is 100 ms at the 99th percentile, and `make check-typing` fails above it. The time includes the longest wait before the app sends your edit, 50 ms, and drawing the list. It doesn't include the server and `takod`. `takod` needs 14 ms to read, filter, and rank 10,000 names.
@@ -779,9 +807,10 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
 - **Calls:** callers, callees, three levels, the last level, and the keys. A function called at the top level of a file, one in a library, one with several definitions, and a word that's no function. A level that waits, fails, or is out of date, the limits, typing in between, and one list at a time.
+- **Inlay hints:** off at first with no request, the switch, the palette, and the setting. Only the lines you see, one request after fast typing or scrolling, a server that says its hints changed, stops, or starts, an old answer, and a failed one. What you copy, save, and send has no hints in it, and an edit from the server lands in the right place. The limits.
 - **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
-- **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, inlay hints, a rename over two files from a use and from the definition, a quick fix, and a format.
 
 ## Plan
 

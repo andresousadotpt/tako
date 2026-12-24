@@ -5,21 +5,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, AppContext, Entity, HeadlessAppContext, Keystroke, WindowHandle, px, size,
+    Action, AnyWindowHandle, AppContext, Entity, HeadlessAppContext, Keystroke, WindowHandle, px,
+    size,
 };
 use gpui_component::input::RopeExt;
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
 use tako_protocol::language_server::{
-    CompletionRow, CompletionRowDocs, FileSymbol, Fix, FixId, FixKind, LanguageServerProblems,
-    LineSpan, MAX_COMPLETION_ROWS, MAX_FIXES, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES,
-    MAX_SAME_SYMBOL, MAX_SYMBOLS, Problem, Severity, Signature, SpanEdit, SymbolKind, TextPlace,
-    TextSpan,
+    CallDirection, CallId, CompletionRow, CompletionRowDocs, FileSymbol, Fix, FixId, FixKind,
+    FunctionCall, Hint, HintKind, LanguageServerProblems, LineSpan, MAX_CALLS, MAX_COMPLETION_ROWS,
+    MAX_FIXES, MAX_HINTS, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES, MAX_SAME_SYMBOL, MAX_SYMBOLS,
+    Problem, Severity, Signature, SpanEdit, SymbolKind, TextPlace, TextSpan,
 };
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
 use tako_testkit::FakeTakod;
 
+use crate::actions::{ShowCalls, SwitchInlayHints};
 use crate::assets;
 use crate::connector::Connector;
 use crate::editor::view::{EditorView, OpenInEditor};
@@ -38,6 +40,10 @@ const EVERY_WORD_YOU_TYPE: &str = "let_value_call_first_second_if_return";
 const FORMATS: usize = 20;
 const KEYS_AFTER_EACH_FORMAT: usize = 5;
 const KEYS_WITH_THE_FIXES_OPEN: usize = 100;
+const KEYS_WITH_CALLS_AND_HINTS: usize = 200;
+const HINTS_ON_A_LINE: usize = 40;
+const LONGEST_HINT: usize = 100;
+const HINTS_COME_AFTER: Duration = Duration::from_millis(400);
 const WITH_A_SERVER: [&str; 2] = ["lines-1000.rs", "lines-34000.rs"];
 const WITH_NO_SERVER: [&str; 2] = ["lines-2000.md", "one-long-line.rs"];
 
@@ -127,6 +133,29 @@ fn as_many_fixes_as_a_server_may() -> Vec<Fix> {
         kind: FixKind::QuickFix,
     });
     fixes.collect()
+}
+
+fn as_many_calls_as_a_server_may(file: &Path) -> Vec<FunctionCall> {
+    let calls = (0..MAX_CALLS).map(|number| FunctionCall {
+        id: CallId(number as u64 + 1),
+        name: format!("call_{number}"),
+        path: file.to_path_buf(),
+        at: first_letter_of(number),
+    });
+    calls.collect()
+}
+
+fn as_many_hints_as_a_server_may(middle: usize) -> Vec<Hint> {
+    let first = middle - MAX_HINTS / HINTS_ON_A_LINE / 2;
+    let hints = (0..MAX_HINTS).map(|number| Hint {
+        at: TextPlace {
+            line: (first + number / HINTS_ON_A_LINE) as u32,
+            column: 0,
+        },
+        text: "h".repeat(LONGEST_HINT),
+        kind: HintKind::Type,
+    });
+    hints.collect()
 }
 
 fn an_edit_on_each_line(lines: usize, indents: bool) -> Vec<SpanEdit> {
@@ -406,6 +435,51 @@ impl Screen {
         Summary::of(times).unwrap()
     }
 
+    fn run(&mut self, action: &dyn Action) {
+        let editor = self.editor();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                editor.update(cx, |editor, cx| {
+                    editor.run_from_the_palette(action, window, cx);
+                });
+            })
+            .unwrap();
+        self.settle();
+    }
+
+    fn type_in_the_text_again(&mut self) {
+        let editor = self.editor();
+        self.cx
+            .update_window(self.window.into(), |_, window, cx| {
+                editor.update(cx, |editor, cx| editor.come_to_the_front(window, cx));
+            })
+            .unwrap();
+        self.settle();
+    }
+
+    fn press_keys_with_calls_and_hints(&mut self) -> (Summary, Summary) {
+        let calls = as_many_calls_as_a_server_may(&self.file);
+        self.takod.set_calls(None, CallDirection::Callers, calls);
+        let middle = middle_line(&self.file).unwrap() as usize;
+        self.takod.set_hints(as_many_hints_as_a_server_may(middle));
+        self.run(&ShowCalls);
+        self.run(&SwitchInlayHints);
+        self.type_in_the_text_again();
+        let editor = self.editor();
+        let (mut keys, mut answers) = (Vec::new(), Vec::new());
+        for number in 0..KEYS_WITH_CALLS_AND_HINTS {
+            let listed = self.cx.update(|cx| editor.read(cx).calls_text());
+            assert!(listed.is_some_and(|rows| rows.len() >= MAX_CALLS));
+            self.cx.advance_clock(HINTS_COME_AFTER);
+            answers.push(self.answer_and_draw());
+            let asked = self.takod.sent(method::LANGUAGE_SERVER_HINTS).len();
+            assert!(asked > number, "{asked} of {number}");
+            keys.push(self.time_of("x"));
+        }
+        let keys = Summary::of(keys).unwrap();
+        (keys, Summary::of(answers).unwrap())
+    }
+
     fn press_keys_after_each_format(&mut self) -> (Summary, Summary) {
         let (mut keys, mut formats) = (Vec::new(), Vec::new());
         for number in 0..FORMATS {
@@ -524,6 +598,22 @@ fn a_key_shows_in_under_16_ms_with_the_largest_edits() {
         println!("{sample}, the format itself: {}", format.as_line());
         assert!(with_fixes.percentile_99 < TARGET, "{sample}");
         assert!(after_a_format.percentile_99 < TARGET, "{sample}");
+    }
+}
+
+#[test]
+#[ignore = "measures a release build with macOS's fonts: run with make check-typing"]
+fn a_key_shows_in_under_16_ms_with_the_most_calls_and_hints() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    write_samples(&folder);
+    for sample in WITH_A_SERVER {
+        let mut screen = Screen::open(&folder.join(sample));
+        let (keys, answers) = screen.press_keys_with_calls_and_hints();
+        let with = format!("{MAX_CALLS} calls and {MAX_HINTS} hints");
+        println!("{sample}, with {with}: {}", keys.as_line());
+        println!("{sample}, the hints arrive: {}", answers.as_line());
+        assert!(keys.percentile_99 < TARGET, "{sample}");
     }
 }
 

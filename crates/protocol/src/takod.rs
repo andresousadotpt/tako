@@ -14,11 +14,12 @@ use crate::language_server::{
     LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
     LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
     LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
-    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerSameSymbol,
-    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHints,
+    LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -201,6 +202,10 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError>;
+    fn find_hints(
+        &self,
+        params: &LanguageServerHintsParams,
+    ) -> Result<LanguageServerHints, CallError>;
     fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -582,6 +587,13 @@ impl Takod for Client {
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError> {
         Client::find_calls(self, params)
+    }
+
+    fn find_hints(
+        &self,
+        params: &LanguageServerHintsParams,
+    ) -> Result<LanguageServerHints, CallError> {
+        Client::find_hints(self, params)
     }
 
     fn language_server_choices(

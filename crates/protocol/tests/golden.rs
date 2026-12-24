@@ -30,19 +30,21 @@ use tako_protocol::index::{
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, CantEditReason, CompletionAsked, CompletionRow,
     CompletionRowDocs, EditAction, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId,
-    FixKind, FunctionCall, Indent, Language, LanguageServer, LanguageServerCalls,
+    FixKind, FunctionCall, Hint, HintKind, Indent, Language, LanguageServer, LanguageServerCalls,
     LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
     LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
     LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHints, LanguageServerHintsChanged, LanguageServerHintsParams,
     LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
     LanguageServerOpenParams, LanguageServerPathParams, LanguageServerPlaces,
     LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
     LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
-    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer,
-    ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineRange,
+    LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn,
+    SearchedServer, ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace,
+    TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -896,6 +898,45 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     },
                 }],
             }),
+        ),
+        (
+            "language-server-hints-request",
+            request(
+                method::LANGUAGE_SERVER_HINTS,
+                Some(value(LanguageServerHintsParams {
+                    path: rust_file(),
+                    version: 2,
+                    lines: LineRange { first: 6, last: 48 },
+                })),
+            ),
+        ),
+        (
+            "language-server-hints-result",
+            result(LanguageServerHints {
+                version: 2,
+                hints: vec![
+                    Hint {
+                        at: place(6, 16),
+                        text: ": Duration".to_string(),
+                        kind: HintKind::Type,
+                    },
+                    Hint {
+                        at: place(6, 40),
+                        text: "exp: ".to_string(),
+                        kind: HintKind::ParameterName,
+                    },
+                ],
+            }),
+        ),
+        (
+            "language-server-hints-changed",
+            notification(
+                method::LANGUAGE_SERVER_HINTS_CHANGED,
+                value(LanguageServerHintsChanged {
+                    worktree: trust_folder(),
+                    language: Language::Rust,
+                }),
+            ),
         ),
         (
             "language-server-choices-request",

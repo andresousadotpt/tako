@@ -9,16 +9,19 @@ use serde_json::{Value, json};
 
 use super::calls;
 use super::edits;
+use super::hints;
 use super::renames::{self, Asked};
 use super::text::{self, apply, find, word_at};
 use super::{
-    Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, INCOMPLETE,
-    LAST_WORDS, NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, framing,
+    Behavior, CHANGES_THE_HINTS, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION,
+    INCOMPLETE, LAST_WORDS, NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, REFUSES_HINTS,
+    framing,
 };
 
 const CONFIGURATION: u64 = 1;
 const WATCH: u64 = 2;
 const CHANGE_NOBODY_ASKED_FOR: u64 = 3;
+const HINTS_CHANGED: u64 = 4;
 const TEXT_REQUESTS: &str = "textDocument/";
 
 struct Server<'a, O> {
@@ -120,6 +123,15 @@ impl<O: Write> Server<'_, O> {
             "callHierarchy/outgoingCalls" => {
                 calls::callees(&self.texts_in_the_repo()?, &params["item"])
             }
+            "textDocument/inlayHint" => {
+                if self.text(params).contains(NEVER_ANSWERS) {
+                    return Ok(());
+                }
+                if self.text(params).contains(REFUSES_HINTS) {
+                    return self.refuse(id, "content modified");
+                }
+                hints::hints(self.text(params))
+            }
             "textDocument/completion" => {
                 if self.word(params) == NEVER_ANSWERS {
                     return Ok(());
@@ -195,6 +207,9 @@ impl<O: Write> Server<'_, O> {
             }
             "textDocument/didSave" => return self.check_the_closed_files(),
             _ => return Ok(()),
+        }
+        if self.texts[&uri].contains(CHANGES_THE_HINTS) {
+            self.request(HINTS_CHANGED, "workspace/inlayHint/refresh", &Value::Null)?;
         }
         self.publish_problems(&uri, &document["version"])
     }

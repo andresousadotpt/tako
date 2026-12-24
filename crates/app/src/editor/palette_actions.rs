@@ -4,7 +4,8 @@ use gpui_kit_assets::IconName;
 use crate::actions::{
     FindUses, Fold, Format, GoToDeclaration, GoToDefinition, GoToImplementations,
     GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, Rename, ShowCalls,
-    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
+    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, SwitchInlayHints,
+    UndoRename, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
@@ -133,6 +134,13 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         action: || Box::new(OrganizeImports),
     },
     PaletteAction {
+        name: labels::INLAY_HINTS,
+        keywords: &["types", "parameter names"],
+        icon: IconName::TextCursorInput,
+        when: When::OnCode,
+        action: || Box::new(SwitchInlayHints),
+    },
+    PaletteAction {
         name: labels::FOLD,
         keywords: &["collapse"],
         icon: IconName::FoldVertical,
@@ -203,6 +211,8 @@ impl EditorView {
             self.format_the_file(window, cx);
         } else if action.partial_eq(&OrganizeImports) {
             self.organize_the_imports(window, cx);
+        } else if action.partial_eq(&SwitchInlayHints) {
+            self.switch_the_inlay_hints(cx);
         } else if action.partial_eq(&Fold) {
             self.fold_here(window, cx);
         } else if action.partial_eq(&Unfold) {

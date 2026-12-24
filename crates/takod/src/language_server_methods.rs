@@ -7,9 +7,9 @@ use tako_protocol::language_server::{
     CallsOf, EditAction, EditSet, Language, LanguageServer, LanguageServerCalls,
     LanguageServerCanRename, LanguageServerChoices, LanguageServerChooseParams,
     LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
-    LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHover, LanguageServerPlaces,
-    LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols, MAX_TEXT_BYTES,
-    PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
+    LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHover,
+    LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
+    MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -131,6 +131,11 @@ pub fn ask_calls(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcEr
         CallsOf::Call(_) => TextPlace::default(),
     };
     ask(daemon, params, at, Question::Calls { of, direction })
+}
+
+pub fn ask_hints(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let question = Question::Hints(field(params, "lines")?);
+    ask(daemon, params, TextPlace::default(), question)
 }
 
 fn ask(
@@ -281,6 +286,18 @@ pub async fn calls(
         total: found.total,
         calls: found.calls,
     })
+}
+
+pub async fn hints(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerHints, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Hints(hints) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerHints { version, hints })
 }
 
 pub fn search_symbols(

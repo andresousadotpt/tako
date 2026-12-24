@@ -24,7 +24,9 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
 };
-use tako_protocol::language_server::{LanguageServer, LanguageServerProblems};
+use tako_protocol::language_server::{
+    LanguageServer, LanguageServerHintsChanged, LanguageServerProblems,
+};
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
@@ -58,6 +60,7 @@ pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
 use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
+use crate::editor::language_server::hints::setting as inlay_hints;
 use crate::link_state::LinkState;
 use crate::menus;
 use crate::parts::repo_badge;
@@ -79,6 +82,7 @@ pub enum ConnectionEvent {
     AskToRestart,
     AgentChanged(Box<Agent>),
     LanguageServerProblems(Box<LanguageServerProblems>),
+    HintsChanged(ServerKey),
     TextFound(Box<TextFound>),
 }
 
@@ -104,6 +108,7 @@ pub struct Connection {
     appearance_shown: Value,
     your_model: Option<ModelSetting>,
     completion_setting: CompletionSetting,
+    inlay_hints_shown: Value,
     trust: TrustReports,
     live: LiveSessions,
     changes_heard: u64,
@@ -132,6 +137,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::INDEX_PROGRESS
             | method::LANGUAGE_SERVER_CHANGED
             | method::LANGUAGE_SERVER_PROBLEMS
+            | method::LANGUAGE_SERVER_HINTS_CHANGED
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
@@ -164,6 +170,7 @@ impl Connection {
             appearance_shown: Value::Null,
             your_model: None,
             completion_setting: CompletionSetting::default(),
+            inlay_hints_shown: Value::Null,
             trust: TrustReports::default(),
             live: LiveSessions::default(),
             changes_heard: 0,
@@ -236,6 +243,10 @@ impl Connection {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    pub fn shows_inlay_hints(&self) -> bool {
+        inlay_hints::from_setting(Some(&self.inlay_hints_shown))
     }
 
     pub fn completion_setting(&self) -> CompletionSetting {
@@ -935,10 +946,28 @@ impl Connection {
 
     pub fn save_appearance(&mut self, appearance: Appearance, cx: &mut Context<Connection>) {
         let value = json!(appearance.setting());
+        let shown = std::mem::replace(&mut self.appearance_shown, value.clone());
+        self.save_a_setting(appearance::SETTING, value, shown, cx);
+    }
+
+    pub fn show_inlay_hints(&mut self, is_on: bool, cx: &mut Context<Connection>) {
+        let value = json!(is_on);
+        let shown = std::mem::replace(&mut self.inlay_hints_shown, value.clone());
+        self.save_a_setting(inlay_hints::SETTING, value, shown, cx);
+        cx.notify();
+    }
+
+    fn save_a_setting(
+        &mut self,
+        name: &str,
+        value: Value,
+        shown: Value,
+        cx: &mut Context<Connection>,
+    ) {
         let params = SettingsSetParams {
-            key: vec![appearance::SETTING.to_string()],
-            value: value.clone(),
-            shown: std::mem::replace(&mut self.appearance_shown, value),
+            key: vec![name.to_string()],
+            value,
+            shown,
         };
         let saving = self.call(cx, move |takod| takod.set_setting(&params));
         cx.spawn(async move |this, cx| {
@@ -974,6 +1003,8 @@ impl Connection {
         menus::set(cx);
         shortcut::use_setting(values.get(shortcut::SETTING), cx);
         self.completion_setting = CompletionSetting::from_setting(values.get(completion::SETTING));
+        let hints = values.get(inlay_hints::SETTING);
+        self.inlay_hints_shown = hints.cloned().unwrap_or(Value::Null);
         self.appearance_shown = shown;
         self.your_model = values
             .get(YOUR_MODEL)
@@ -1188,6 +1219,16 @@ impl Connection {
                     cx.emit(ConnectionEvent::LanguageServerProblems(Box::new(problems)));
                 }
             }
+            method::LANGUAGE_SERVER_HINTS_CHANGED => {
+                if let Some(changed) =
+                    read_params::<LanguageServerHintsChanged>(notification.params)
+                {
+                    cx.emit(ConnectionEvent::HintsChanged(ServerKey {
+                        worktree: changed.worktree,
+                        language: changed.language,
+                    }));
+                }
+            }
             method::FILE_TEXT_FOUND => {
                 if let Some(found) = read_params::<TextFound>(notification.params) {
                     cx.emit(ConnectionEvent::TextFound(Box::new(found)));
@@ -1295,7 +1336,7 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 7] = [
+const SETTINGS_THE_APP_USES: [&str; 8] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
@@ -1303,6 +1344,7 @@ const SETTINGS_THE_APP_USES: [&str; 7] = [
     shortcut::SETTING,
     YOUR_MODEL,
     completion::SETTING,
+    inlay_hints::SETTING,
 ];
 
 fn touches_the_app(changed: &SettingsChanged) -> bool {

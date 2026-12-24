@@ -16,6 +16,7 @@ mod cards;
 mod completion;
 mod definition;
 mod edits;
+mod hints;
 mod hover;
 mod list;
 mod menu;

@@ -411,6 +411,7 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
         ConnectionEvent::AgentChanged(_)
         | ConnectionEvent::LanguageServerProblems(_)
+        | ConnectionEvent::HintsChanged(_)
         | ConnectionEvent::TextFound(_) => {}
     }
 }

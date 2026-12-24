@@ -32,7 +32,7 @@ use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::hover_card;
 use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
-use crate::parts::menu::{MenuRow, menu_box, menu_row};
+use crate::parts::menu::{MenuRow, MenuSwitch, menu_box, menu_row, menu_switch};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
 use crate::parts::place_list::{self, Head, PlaceLine};
@@ -59,7 +59,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 2750.0;
+pub const HEIGHT: f32 = 3060.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -487,6 +487,33 @@ fn editor_parts(cx: &App) -> Div {
                 label: "Paste",
                 keys: "⌘V",
                 is_on: true,
+            },
+            cx,
+        ))
+        .child(menu_switch(
+            MenuSwitch {
+                id: "sheet-hints",
+                label: "Inlay hints",
+                is_on: true,
+                is_checked: false,
+            },
+            cx,
+        ))
+        .child(menu_switch(
+            MenuSwitch {
+                id: "sheet-hints-on",
+                label: "Inlay hints",
+                is_on: true,
+                is_checked: true,
+            },
+            cx,
+        ))
+        .child(menu_switch(
+            MenuSwitch {
+                id: "sheet-hints-gray",
+                label: "Inlay hints",
+                is_on: false,
+                is_checked: false,
             },
             cx,
         ));

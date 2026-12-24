@@ -17,7 +17,7 @@ use lsp_types::{
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
-    FileSymbol, Fix, Language, PlaceKind, Signature, TextPlace, TextSpan,
+    FileSymbol, Fix, Hint, Language, LineRange, PlaceKind, Signature, TextPlace, TextSpan,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -58,6 +58,7 @@ pub enum Question {
         of: CallsOf,
         direction: CallDirection,
     },
+    Hints(LineRange),
 }
 
 impl Question {
@@ -77,6 +78,7 @@ impl Question {
                 },
                 direction: CallDirection::default(),
             },
+            Question::Hints(_) => Question::Hints(LineRange::default()),
             question => question.clone(),
         }
     }
@@ -100,6 +102,7 @@ pub enum Answer {
     CanRename(TextSpan),
     EditSet(EditSet),
     Calls(FoundCalls),
+    Hints(Vec<Hint>),
 }
 
 pub struct Ask {
@@ -127,6 +130,7 @@ pub struct Running {
     pub client: Client,
     pub repo_code: bool,
     pub is_ready: bool,
+    pub shows_hints: bool,
     events: mpsc::UnboundedReceiver<Event>,
     is_initialized: bool,
     has_read_the_repo: bool,
@@ -157,6 +161,7 @@ impl Running {
             client,
             repo_code,
             is_ready: false,
+            shows_hints: false,
             events,
             is_initialized: false,
             has_read_the_repo: language == Language::Typescript,
@@ -281,6 +286,7 @@ impl Running {
             let _ = ask.reply.send(Err(RpcError::invalid_params("version")));
             return;
         }
+        self.shows_hints |= matches!(ask.question, Question::Hints(_));
         let request = Request {
             language: key.language,
             key: key.clone(),
@@ -374,6 +380,7 @@ impl Request {
             Question::CanRename => self.can_rename(ask, at).await,
             Question::MakeEdits(action) => self.make_edits(action, ask, at.text_document).await,
             Question::Calls { of, direction } => self.calls(of, direction, ask, at).await,
+            Question::Hints(lines) => self.hints(lines, ask, at.text_document).await,
         }
     }
 

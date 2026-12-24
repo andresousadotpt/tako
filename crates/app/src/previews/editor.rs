@@ -19,6 +19,7 @@ use super::*;
 mod calls;
 mod completion;
 mod edits;
+mod hints;
 mod language_server;
 mod problems;
 mod renames;
@@ -462,7 +463,7 @@ const REPLACE: (f32, f32) = (1226., 104.);
 const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
 const IN_THE_NARROW_TEXT: (f32, f32) = (500., 165.);
 const FROM_THE_RIGHT_CLICK_TO_DEFINITION: f32 = 113.;
-const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 607.);
+const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 681.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]

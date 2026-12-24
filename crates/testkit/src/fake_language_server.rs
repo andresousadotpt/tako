@@ -1,6 +1,7 @@
 mod calls;
 mod edits;
 mod framing;
+mod hints;
 mod refactorings;
 mod renames;
 mod server;
@@ -34,6 +35,9 @@ pub const IN_FILES_OUTSIDE: &str = "outside_name";
 pub const READ_FROM_AN_OLD_TEXT: &str = "stale_name";
 pub const CHANGES_A_FILE_ONCE: &str = "busy_name";
 pub const CHANGES_A_FILE_EVERY_TIME: &str = "always_busy_name";
+pub const CHANGES_THE_HINTS: &str = "new_hints";
+pub const REFUSES_HINTS: &str = "no_hints";
+pub const HINT_WITH_A_LINE_BREAK: &str = "long_type";
 pub const LAST_WORDS: &str = "The fake server broke.";
 pub const STARTED: &str = "started";
 

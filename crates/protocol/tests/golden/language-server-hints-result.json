@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"hints":[{"at":{"column":16,"line":6},"kind":"type","text":": Duration"},{"at":{"column":40,"line":6},"kind":"parameter_name","text":"exp: "}],"version":2}}

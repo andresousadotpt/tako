@@ -24,6 +24,7 @@ actions!(
         GoToImplementations,
         FindUses,
         ShowCalls,
+        SwitchInlayHints,
         ShowSymbols,
         ShowProblems,
         NextProblem,

@@ -76,6 +76,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
         "workspace": {
             "configuration": is_typescript,
             "workspaceFolders": true,
+            "inlayHint": { "refreshSupport": true },
             "workspaceEdit": {
                 "documentChanges": true,
                 "resourceOperations": ["create", "rename"],
@@ -89,6 +90,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             "synchronization": { "didSave": takes_saves(language, repo_code) },
             "definition": { "linkSupport": false },
             "callHierarchy": { "dynamicRegistration": false },
+            "inlayHint": { "dynamicRegistration": false },
             "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
             "completion": {
                 "contextSupport": true,
@@ -131,6 +133,19 @@ pub fn configuration(section: Option<&str>) -> Value {
         Some("js/ts") => json!({
             "tsserver": { "automaticTypeAcquisition": { "enabled": false } },
             "suggest": { "autoImports": true },
+            "inlayHints": {
+                "parameterNames": {
+                    "enabled": "all",
+                    "suppressWhenArgumentMatchesName": false,
+                },
+                "parameterTypes": { "enabled": true },
+                "variableTypes": {
+                    "enabled": true,
+                    "suppressWhenTypeMatchesName": false,
+                },
+                "propertyDeclarationTypes": { "enabled": true },
+                "functionLikeReturnTypes": { "enabled": true },
+            },
         }),
         _ => Value::Null,
     }
@@ -183,6 +198,33 @@ mod tests {
         );
         assert_eq!(configuration(Some("editor")), Value::Null);
         assert_eq!(configuration(None), Value::Null);
+    }
+
+    #[test]
+    fn tsc_shows_every_type_and_parameter_name_that_the_code_leaves_out() {
+        let shown = configuration(Some("js/ts"))["inlayHints"].clone();
+        assert_eq!(shown["parameterNames"]["enabled"], "all");
+        let names = &shown["parameterNames"];
+        assert_eq!(names["suppressWhenArgumentMatchesName"], false);
+        let types = &shown["variableTypes"];
+        assert_eq!(types["suppressWhenTypeMatchesName"], false);
+        for kind in [
+            "parameterTypes",
+            "variableTypes",
+            "propertyDeclarationTypes",
+            "functionLikeReturnTypes",
+        ] {
+            assert_eq!(shown[kind]["enabled"], true, "{kind}");
+        }
+    }
+
+    #[test]
+    fn both_servers_say_when_their_hints_change() {
+        for language in [Language::Rust, Language::Typescript] {
+            let params = initialize_params(language, Path::new("/repos/api"), false).unwrap();
+            let hints = &params["capabilities"]["workspace"]["inlayHint"];
+            assert_eq!(hints["refreshSupport"], true);
+        }
     }
 
     #[test]

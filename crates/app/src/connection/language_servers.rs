@@ -9,11 +9,12 @@ use tako_protocol::language_server::{
     LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
     LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
     LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
-    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerSameSymbol,
-    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHints,
+    LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams,
 };
 use tako_protocol::types::Empty;
 
@@ -164,6 +165,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerCalls, CallError>> {
         self.call(cx, move |takod| takod.find_calls(&params))
+    }
+
+    pub fn find_hints(
+        &self,
+        params: LanguageServerHintsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerHints, CallError>> {
+        self.call(cx, move |takod| takod.find_hints(&params))
     }
 
     pub fn hover(

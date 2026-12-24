@@ -10,15 +10,16 @@ use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
     CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
-    FilePlace, FileSymbol, Fix, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
-    LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixesParams,
-    LanguageServerFoundSymbols, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    FilePlace, FileSymbol, Fix, Hint, LanguageServer, LanguageServerCalls,
+    LanguageServerCallsParams, LanguageServerCanRenameParams, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHintsChanged,
+    LanguageServerHintsParams, LanguageServerHoverParams, LanguageServerMakeEditsParams,
     LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
     LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
-    LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace,
-    TextSpan,
+    LanguageServerSymbolsParams, LineRange, PlaceKind, RunIn, ServerState, Signature, TextEdit,
+    TextPlace, TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -376,6 +377,34 @@ impl Editor {
         let found = self.app().find_calls(&params)?;
         assert_eq!(found.version, version);
         Ok(found)
+    }
+
+    pub fn hints(
+        &self,
+        path: &Path,
+        version: i32,
+        lines: LineRange,
+    ) -> Result<Vec<Hint>, CallError> {
+        let params = LanguageServerHintsParams {
+            path: path.to_path_buf(),
+            version,
+            lines,
+        };
+        let found = self.app().find_hints(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.hints)
+    }
+
+    pub fn hint_changes_within(&self, time: Duration) -> Vec<LanguageServerHintsChanged> {
+        let heard = self.app().notifications();
+        let ends = Instant::now() + time;
+        std::iter::from_fn(|| {
+            let left = ends.saturating_duration_since(Instant::now());
+            heard.recv_timeout(left).ok()
+        })
+        .filter(|heard| heard.method == method::LANGUAGE_SERVER_HINTS_CHANGED)
+        .map(|heard| params(&heard))
+        .collect()
     }
 
     pub fn next_state(&self, state: ServerState) -> LanguageServer {

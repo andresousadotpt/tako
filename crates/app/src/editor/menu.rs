@@ -17,7 +17,7 @@ use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
 use crate::labels::symbol_search::SYMBOLS_IN_THE_REPO;
 use crate::labels::text_search::TEXT_SEARCH;
-use crate::parts::menu::{MenuRow, menu_box, menu_line, menu_row};
+use crate::parts::menu::{MenuRow, MenuSwitch, menu_box, menu_line, menu_row, menu_switch};
 
 const WIDTH: f32 = 280.;
 const WINDOW_MARGIN: f32 = 8.;
@@ -267,7 +267,27 @@ impl OpenMenu {
         renames.chain(format).chain(organize).collect()
     }
 
-    fn render(&self, has_another_formatter: bool, cx: &Context<EditorView>) -> AnyElement {
+    fn hints_row(&self, shows_hints: bool, cx: &Context<EditorView>) -> impl IntoElement {
+        let is_on = self.a_server_answers;
+        let row = MenuSwitch {
+            id: "editor-inlay-hints",
+            label: labels::INLAY_HINTS,
+            is_on,
+            is_checked: shows_hints,
+        };
+        menu_switch(row, cx).on_click(cx.listener(move |view, _, _, cx| {
+            if is_on {
+                view.switch_the_inlay_hints(cx);
+            }
+        }))
+    }
+
+    fn render(
+        &self,
+        has_another_formatter: bool,
+        shows_hints: bool,
+        cx: &Context<EditorView>,
+    ) -> AnyElement {
         let edits = self.edit_rows(has_another_formatter);
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
@@ -288,6 +308,8 @@ impl OpenMenu {
             .children(self.typing_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .children(edits.into_iter().map(|row| row.render(cx)))
+            .child(menu_line(cx))
+            .child(self.hints_row(shows_hints, cx))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -324,7 +346,7 @@ impl EditorView {
     pub(super) fn render_menu(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
         let formatter = self.shown_file().and_then(|file| file.another_formatter);
         let menu = self.menu.as_ref()?;
-        Some(menu.render(formatter.is_some(), cx))
+        Some(menu.render(formatter.is_some(), self.shows_inlay_hints(cx), cx))
     }
 
     pub(super) fn open_a_terminal_here(&self, cx: &mut Context<EditorView>) {
