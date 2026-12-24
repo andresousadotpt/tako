@@ -24,6 +24,12 @@ jobs:
               with:
                   persist-credentials: false
 
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
             - name: Install the Rust toolchain
               run: rustup toolchain install
 
