@@ -49,6 +49,10 @@ impl OnDisk {
         self.mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFREG)
     }
 
+    pub fn is_file_up_to(self, bytes: u64) -> bool {
+        self.is_file() && self.size <= bytes
+    }
+
     pub fn of(path: &Path) -> Option<OnDisk> {
         let metadata = fs::symlink_metadata(path).ok()?;
         Some(OnDisk {

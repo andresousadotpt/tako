@@ -10,18 +10,30 @@ pub fn order(change: &Change) -> Order {
         .files
         .iter()
         .partition(|file| goes_last(change, &file.path));
-    let candidates = if first.is_empty() { &last } else { &first };
-    let Some(main) = most_changed(candidates) else {
-        return Order::default();
-    };
+    let mut main = used_by_others(change, &first);
+    if main.is_empty() {
+        let candidates = if first.is_empty() { &last } else { &first };
+        main.extend(most_changed(candidates));
+    }
     let side_effects = by_folder(first).into_iter().chain(by_folder(last));
     Order {
-        main: vec![main.path.clone()],
         side_effects: side_effects
-            .filter(|file| file.path != main.path)
+            .filter(|file| !main.contains(file))
             .map(|file| Group::of_one(&file.path))
             .collect(),
+        main: main.into_iter().map(|file| file.path.clone()).collect(),
     }
+}
+
+fn used_by_others<'a>(change: &Change, files: &[&'a ChangedFile]) -> Vec<&'a ChangedFile> {
+    let users = |file: &ChangedFile| change.users.get(&file.path).copied();
+    let mut used: Vec<&ChangedFile> = files
+        .iter()
+        .copied()
+        .filter(|file| users(file).is_some())
+        .collect();
+    used.sort_by_key(|file| (Reverse(users(file)), most_changed_first(file)));
+    used
 }
 
 fn goes_last(change: &Change, path: &str) -> bool {
@@ -31,8 +43,12 @@ fn goes_last(change: &Change, path: &str) -> bool {
 fn most_changed<'a>(files: &[&'a ChangedFile]) -> Option<&'a ChangedFile> {
     files
         .iter()
-        .min_by_key(|file| (Reverse(changed_lines(file)), &file.path))
         .copied()
+        .min_by_key(|file| most_changed_first(file))
+}
+
+fn most_changed_first(file: &ChangedFile) -> (Reverse<u64>, &str) {
+    (Reverse(changed_lines(file)), &file.path)
 }
 
 fn changed_lines(file: &ChangedFile) -> u64 {
@@ -58,9 +74,19 @@ mod tests {
     }
 
     fn order_of(files: Vec<ChangedFile>, generated: &[&str]) -> (String, String) {
+        order_with_users(files, generated, &[])
+    }
+
+    fn order_with_users(
+        files: Vec<ChangedFile>,
+        generated: &[&str],
+        users: &[(&str, usize)],
+    ) -> (String, String) {
+        let users = users.iter().map(|(path, users)| (path.to_string(), *users));
         let order = order(&Change {
             files,
             generated: generated.iter().map(|path| path.to_string()).collect(),
+            users: users.collect(),
             ..change("api", &[])
         });
         let side_effects: Vec<String> = order
@@ -138,5 +164,42 @@ mod tests {
     #[test]
     fn no_file_gives_no_order() {
         assert_eq!(order_of(Vec::new(), &[]), placed("", ""));
+    }
+
+    #[test]
+    fn the_files_that_others_use_are_the_main_change_most_used_first() {
+        let files = vec![
+            with_lines("a.rs", 90, 0),
+            with_lines("b.rs", 1, 0),
+            with_lines("c.rs", 2, 0),
+            with_lines("d.rs", 3, 0),
+            with_lines("e.rs", 2, 0),
+        ];
+        let users = [("b.rs", 2), ("c.rs", 1), ("d.rs", 1), ("e.rs", 1)];
+        assert_eq!(
+            order_with_users(files, &[], &users),
+            placed("b.rs d.rs c.rs e.rs", "a.rs")
+        );
+    }
+
+    #[test]
+    fn a_file_that_goes_last_stays_there_when_others_use_it() {
+        let files = vec![
+            with_lines("src/api.pb.rs", 5, 0),
+            with_lines("src/client.rs", 1, 0),
+            with_lines("src/index.rs", 9, 0),
+            with_lines("tests/setup.rs", 5, 0),
+        ];
+        let generated = ["src/api.pb.rs"];
+        let mut users = vec![("src/api.pb.rs", 7), ("tests/setup.rs", 8)];
+        assert_eq!(
+            order_with_users(files.clone(), &generated, &users),
+            placed("src/index.rs", "src/client.rs src/api.pb.rs tests/setup.rs")
+        );
+        users.push(("src/client.rs", 1));
+        assert_eq!(
+            order_with_users(files, &generated, &users),
+            placed("src/client.rs", "src/index.rs src/api.pb.rs tests/setup.rs")
+        );
     }
 }

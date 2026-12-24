@@ -7394,6 +7394,12 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
  "url",
  "yaml-edit",
 ]

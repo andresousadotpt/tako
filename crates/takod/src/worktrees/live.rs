@@ -56,6 +56,7 @@ impl GoodRead {
         let story = story_inputs::read(
             git,
             &target.worktree,
+            &target.base,
             &reading,
             inputs_before.as_ref(),
             known_values,
@@ -336,6 +337,7 @@ fn change_of(worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
         worktree: worktree.worktree.clone(),
         files: worktree.files.clone(),
         generated: inputs.generated.clone(),
+        users: inputs.names.users.clone(),
         story_file: inputs.story_file.clone(),
     }
 }

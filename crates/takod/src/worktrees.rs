@@ -10,6 +10,7 @@ pub mod remove;
 pub mod snapshot;
 pub mod stories;
 mod story_inputs;
+mod story_names;
 #[cfg(test)]
 mod test_worktree;
 mod watch;

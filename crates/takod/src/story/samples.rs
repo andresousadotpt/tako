@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use tako_protocol::storage::RepoId;
@@ -32,6 +32,7 @@ pub fn change(repo: &str, files: &[&str]) -> Change {
         worktree: PathBuf::from(format!("/worktrees/{repo}")),
         files: files.iter().map(|path| changed(path)).collect(),
         generated: BTreeSet::new(),
+        users: BTreeMap::new(),
         story_file: None,
     }
 }

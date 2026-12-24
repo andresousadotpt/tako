@@ -114,6 +114,26 @@ fn a_change_with_no_story_file_gets_an_order_and_your_first_prompt() {
 }
 
 #[test]
+fn the_file_that_others_use_becomes_the_main_change_after_an_edit() {
+    let setup = Setup::with_repos(1);
+    let worktree = setup.run(0, "Retry failed writes");
+    setup.view();
+    assert_eq!(paths(&setup.story().main), ["client.rs"]);
+    let code = [
+        ("index.rs", "fn retry() {}\n"),
+        ("client.rs", "fn main() {\n    retry();\n}\n"),
+    ];
+    for (path, text) in code {
+        fs::write(worktree.join(path), text).unwrap();
+    }
+    while paths(&setup.story().main) != ["index.rs"] {
+        assert!(setup.next_method(WAIT).is_some(), "{:?}", setup.story());
+    }
+    let side_effects = paths(&setup.story().side_effects);
+    assert_eq!(side_effects, ["client.rs", "client_test.rs"]);
+}
+
+#[test]
 fn a_story_file_changes_the_story_in_under_a_second() {
     let setup = Setup::with_repos(1);
     let worktree = setup.run(0, "Retry failed writes");

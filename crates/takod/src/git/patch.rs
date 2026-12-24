@@ -1,3 +1,60 @@
+use std::ops::Range;
+use std::path::Path;
+use std::time::Duration;
+
+use super::changes::{index_env, index_with};
+use super::{Extra, Git, GitError};
+
+pub(super) const PATCH: [&str; 11] = [
+    "--patch",
+    "--unified=0",
+    "--find-renames",
+    "--text",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--submodule=short",
+    "--ignore-submodules=none",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+pub(super) const PLAIN_PATHS: [&str; 2] = ["-c", "core.quotePath=false"];
+
+pub struct Since<'a> {
+    pub commit: &'a str,
+    pub new_files: &'a [&'a str],
+    pub only: &'a [&'a str],
+}
+
+pub fn added_since(
+    git: &Git,
+    worktree: &Path,
+    since: &Since,
+    limit: Duration,
+) -> Result<Vec<AddedLines>, GitError> {
+    let index = if since.new_files.is_empty() {
+        None
+    } else {
+        Some(index_with(git, worktree, since.new_files)?)
+    };
+    let env = index.as_ref().map(|index| index_env(index.path()));
+    let args = [
+        &PLAIN_PATHS[..],
+        &["--literal-pathspecs", "diff"],
+        &PATCH,
+        &[since.commit, "--"],
+        since.only,
+    ]
+    .concat();
+    let extra = Extra {
+        env: env.as_ref().map_or(&[], |env| env),
+        limit: Some(limit),
+        ..Extra::default()
+    };
+    let printed = git.read_with(worktree, &args, extra)?;
+    Ok(added_lines(&printed))
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AddedLines {
     pub commit: Option<String>,
@@ -80,6 +137,11 @@ impl Reader {
 }
 
 impl AddedLines {
+    pub fn rows(&self) -> Range<usize> {
+        let row = |line: u32| line.saturating_sub(1) as usize;
+        row(self.first_line)..row(self.next_line())
+    }
+
     fn next_line(&self) -> u32 {
         let count = self.text.matches('\n').count();
         self.first_line + u32::try_from(count).unwrap_or(u32::MAX)
@@ -115,7 +177,9 @@ fn is_commit(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::test_repo::{self, TestRepo};
 
+    const LIMIT: Duration = Duration::from_secs(60);
     const COMMIT: &str = "d3280da95dbf7e73a9b8d424eacd4c868585fcf8";
 
     fn found(patch: &str) -> Vec<(String, u32, String)> {
@@ -167,5 +231,50 @@ mod tests {
             (added[0].first_line, added[0].text.as_str()),
             (1, "both\nmine\nmerged\n")
         );
+    }
+
+    fn places_since(repo: &TestRepo, since: &Since) -> Vec<(String, u32)> {
+        let added = added_since(&test_repo::git(), repo.path(), since, LIMIT).unwrap();
+        let place = |added: AddedLines| (added.path, added.first_line);
+        added.into_iter().map(place).collect()
+    }
+
+    #[test]
+    fn gives_the_lines_added_since_a_commit_in_only_the_files_you_name() {
+        let repo = TestRepo::with_a_commit();
+        for name in ["a.rs", "[ab].rs", "b.rs"] {
+            repo.write(name, "one\ntwo\n");
+        }
+        repo.commit("Second");
+        for name in ["a.rs", "[ab].rs", "b.rs"] {
+            repo.write(name, "one\nnew\ntwo\n");
+        }
+        let mut since = Since {
+            commit: "HEAD",
+            new_files: &[],
+            only: &["[ab].rs"],
+        };
+        assert_eq!(places_since(&repo, &since), [("[ab].rs".to_string(), 2)]);
+        since.only = &[];
+        assert_eq!(places_since(&repo, &since).len(), 3);
+    }
+
+    #[test]
+    fn a_renamed_file_that_isnt_in_git_yet_adds_only_its_new_lines() {
+        let repo = TestRepo::with_a_commit();
+        let text = "one\ntwo\nthree\nfour\nfive\nsix\n";
+        repo.write("old.rs", text);
+        repo.commit("Second");
+        std::fs::remove_file(repo.path().join("old.rs")).unwrap();
+        repo.write("new.rs", format!("{text}seven\n"));
+        let since = Since {
+            commit: "HEAD",
+            new_files: &["new.rs"],
+            only: &["old.rs", "new.rs"],
+        };
+        let expected = [("new.rs".to_string(), 7)];
+        assert_eq!(places_since(&repo, &since), expected);
+        repo.git(&["add", "--all"]);
+        assert_eq!(places_since(&repo, &since), expected);
     }
 }

@@ -187,26 +187,26 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 
 Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/tdds/0011-git.md#git-module)).
 
-| File             | Job                                                                                                               |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `git.rs`         | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR` |
-| `process.rs`     | Run a program in its own process group, and stop the whole group at the time limit                                |
-| `writes.rs`      | One write at a time per repo. Worktrees of one repo share the lock                                                |
-| `fields.rs`      | Split and join NUL-separated text                                                                                 |
-| `status.rs`      | Parse `git status`: the head, each file that isn't committed, and the ignored files when asked                    |
-| `submodules.rs`  | List the submodules checked out in a worktree, and the commits in submodules that aren't pushed                   |
-| `changes.rs`     | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                  |
-| `unpushed.rs`    | The commits no remote has, and the lines they and the uncommitted files add                                       |
-| `patch.rs`       | Read the added lines of a patch, each run with its file, line, and commit                                         |
-| `commit.rs`      | Commit everything in a worktree, and read its head and branch                                                     |
-| `push.rs`        | Push one commit to one branch, never with force, and tell a rejected push from another failure                    |
-| `hooks.rs`       | Turn git hooks off, and find whether a repo has one that would run                                                |
-| `lfs.rs`         | Find Git LFS files, and push them                                                                                 |
-| `lfs_server.rs`  | Read which server gets the Git LFS files, from the same settings as `git-lfs`                                     |
-| `remote_head.rs` | A remote's default branch, and how many commits it lacks                                                          |
-| `ignored.rs`     | Ask git whether it ignores every path in a list                                                                   |
-| `attributes.rs`  | Ask git which files `.gitattributes` marks as generated, or as not generated                                      |
-| `objects.rs`     | Read a file as it was in a commit, and check whether a file has a git filter                                      |
+| File             | Job                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `git.rs`         | `Git`: `read` and `write`, with your `PATH`, with prompts and `fsmonitor` off, and without an inherited `GIT_DIR`     |
+| `process.rs`     | Run a program in its own process group, and stop the whole group at the time limit                                    |
+| `writes.rs`      | One write at a time per repo. Worktrees of one repo share the lock                                                    |
+| `fields.rs`      | Split and join NUL-separated text                                                                                     |
+| `status.rs`      | Parse `git status`: the head, each file that isn't committed, and the ignored files when asked                        |
+| `submodules.rs`  | List the submodules checked out in a worktree, and the commits in submodules that aren't pushed                       |
+| `changes.rs`     | Parse `git diff`: each file since a commit, with its counts. New files go in a copy of the index                      |
+| `unpushed.rs`    | The commits no remote has, and the lines they and the uncommitted files add                                           |
+| `patch.rs`       | Read the added lines of a patch, each run with its file, line, and commit. Ask git for the lines added since a commit |
+| `commit.rs`      | Commit everything in a worktree, and read its head and branch                                                         |
+| `push.rs`        | Push one commit to one branch, never with force, and tell a rejected push from another failure                        |
+| `hooks.rs`       | Turn git hooks off, and find whether a repo has one that would run                                                    |
+| `lfs.rs`         | Find Git LFS files, and push them                                                                                     |
+| `lfs_server.rs`  | Read which server gets the Git LFS files, from the same settings as `git-lfs`                                         |
+| `remote_head.rs` | A remote's default branch, and how many commits it lacks                                                              |
+| `ignored.rs`     | Ask git whether it ignores every path in a list                                                                       |
+| `attributes.rs`  | Ask git which files `.gitattributes` marks as generated, or as not generated                                          |
+| `objects.rs`     | Read a file as it was in a commit, and check whether a file has a git filter                                          |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 
@@ -261,7 +261,8 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `follow.rs`       | Pick which worktrees to follow, and read each one again after a hint, or every 2 seconds while its reads fail                                |
 | `file_diff.rs`    | Read both texts of a changed file for the `diff` module, or say why there's no text                                                          |
 | `handoffs.rs`     | Make the handoff folder with its `.gitignore`, only inside the worktree. Read its story file                                                 |
-| `story_inputs.rs` | Read what the diff story needs: the story file, and which changed files are generated                                                        |
+| `story_inputs.rs` | Read what the diff story needs: the story file, which changed files are generated, and their names                                           |
+| `story_names.rs`  | Read the names in each changed file, within the limits, and keep them until the file changes                                                 |
 | `stories.rs`      | Keep each worktree's change and each session's last diff story, and send `story.changed` when the story is new                               |
 | `place.rs`        | Check that a worktree is in the session's own folder, with no symlink on the way                                                             |
 | `record.rs`       | Find what git keeps about a worktree whose folder is gone                                                                                    |
@@ -276,14 +277,15 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 
 The `story` module orders a change ([TDD 0011](../docs/tdds/0011-git.md#the-diff-story)). It reads no files and runs no `git`. The [`worktrees`](#worktrees) module gives it each change.
 
-| File            | Job                                                                                          |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| `story.rs`      | Order each worktree's change, and join them: all the main changes, then all the side effects |
-| `file.rs`       | Parse a story file, up to 64 KB. Redact and cut its texts                                    |
-| `check.rs`      | The story check: place each changed file once, where the story file puts it                  |
-| `no_file.rs`    | Order a change with no story file                                                            |
-| `shown_last.rs` | Say which files are tests, lockfiles, or generated                                           |
-| `why.rs`        | One why for all repos, or one per repo when they differ                                      |
+| File            | Job                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `story.rs`      | Order each worktree's change, and join them: all the main changes, then all the side effects      |
+| `file.rs`       | Parse a story file, up to 64 KB. Redact and cut its texts                                         |
+| `check.rs`      | The story check: place each changed file once, where the story file puts it                       |
+| `no_file.rs`    | Order a change with no story file                                                                 |
+| `names.rs`      | Count the changed files that use a name of each file. `names/grammar.rs` finds the names on macOS |
+| `shown_last.rs` | Say which files are tests, lockfiles, or generated                                                |
+| `why.rs`        | One why for all repos, or one per repo when they differ                                           |
 
 - **Tests.** Unit tests cover each rule. `random_tests.rs` makes 3,000 random changes and story files, and checks that every changed file shows once. [integration/tests/stories.rs](integration/tests/stories.rs) checks `story.get` and `story.changed` over the socket.
 
@@ -819,7 +821,7 @@ make check
 - **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, yaml-edit `=0.3.6`, and agent-client-protocol `=5.9.0`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, the [comment check](#code-comments), then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
-- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
+- **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-crash`, and `tako-trace` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. `takod`'s tree-sitter grammars are macOS-only dependencies, because they're C code ([TDD 0011](../docs/tdds/0011-git.md#no-story-file)). The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux.
 - **`make test-mac`** runs the ignored tests in [integration/tests/mac.rs](integration/tests/mac.rs): `sandbox-exec` on a fake home, with fake keys. It also runs [integration/tests/mac_language_servers.rs](integration/tests/mac_language_servers.rs), which needs `rust-analyzer` and TypeScript 7 on your `PATH`: definitions, uses, types, implementations, symbols in the repo, completion, signature help, and whether the project's own code runs. Run it from a plain terminal on a real Mac: a sandbox can't start inside another one, so it fails inside an agent's sandbox.
 - **Prettier** runs the Markdown check. `make` installs the version in `package-lock.json` with `npm ci`, so you need Node.
 - **`make previews`** renders the parts sheet and screens 1, 2, 6, 8, 10 to 12, 23, 37 to 40, 42 to 52, 54, 56 to 62, 68 to 71, 73 to 77, 89 to 91, 101 to 107, 112 to 117, 122 to 126, 133 to 150, 164 to 190, and 192 to 199 offscreen, in light and dark, and next to their mockups, as PNGs in `target/previews/`. A person compares them. It needs Metal, so run it outside a sandbox that hides the GPU ([TDD 0009](../docs/tdds/0009-theme.md#visual-check)).

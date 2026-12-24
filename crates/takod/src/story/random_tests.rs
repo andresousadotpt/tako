@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -54,6 +55,16 @@ impl Random {
         files
     }
 
+    fn users(&mut self) -> BTreeMap<String, usize> {
+        let mut users = BTreeMap::new();
+        for name in NAMES {
+            if self.one_in(4) {
+                users.insert(name.to_string(), 1 + self.below(3));
+            }
+        }
+        users
+    }
+
     fn paths(&mut self) -> String {
         let count = self.below(5);
         let paths: Vec<String> = (0..count)
@@ -87,6 +98,7 @@ impl Random {
             StoryFile::parse(Path::new("story.yaml"), text.as_bytes(), &[] as &[&str]).ok();
         Change {
             files: self.changed_files(),
+            users: self.users(),
             story_file: story_file.filter(|_| has_story_file),
             generated: std::iter::once("src/api.pb.rs".to_string()).collect(),
             ..change(repo, &[])

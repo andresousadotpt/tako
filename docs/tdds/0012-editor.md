@@ -284,7 +284,7 @@ One file shows at a time. ⌃- goes back to the one before. tako keeps every fil
 
 No error has **Try again**: click the path again to open the file again.
 
-**Highlighting** covers Rust, TypeScript, JavaScript, JSON, YAML, TOML, Markdown, Python, Go, Bash, HTML, and CSS. Other files open as plain text with everything else on. The grammars go in the app only, so `make check-linux` doesn't have to compile their C code (#105).
+**Highlighting** covers Rust, TypeScript, JavaScript, JSON, YAML, TOML, Markdown, Python, Go, Bash, HTML, and CSS. Other files open as plain text with everything else on. The grammars build only on macOS, in the app and in [`takod`](0011-git.md#no-story-file), so `make check-linux` doesn't have to compile their C code (#105).
 
 #33 asks for highlighting on a background thread. The library first tries for up to 2 ms on the main thread, so most edits get their colors in the same frame. tako keeps that: it fits in the 16 ms.
 

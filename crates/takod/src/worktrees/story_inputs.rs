@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::handoffs::{self, STORY_FILE};
 use super::reading::{MAX_FILES, OnDisk, Reading};
+use super::story_names::{self, StoryNames};
 use crate::git::{Git, attributes};
 use crate::story::StoryFile;
 use crate::story::shown_last::says_generated;
@@ -16,6 +17,7 @@ const FIRST_BYTES: u64 = 4 * 1024;
 pub struct StoryInputs {
     pub story_file: Option<StoryFile>,
     pub generated: BTreeSet<String>,
+    pub names: StoryNames,
     file_on_disk: Option<OnDisk>,
     say_generated: BTreeSet<String>,
 }
@@ -28,6 +30,7 @@ pub struct Before<'a> {
 pub fn read(
     git: &Git,
     worktree: &Path,
+    base: &str,
     reading: &Reading,
     before: Option<&Before>,
     known_values: &[String],
@@ -49,6 +52,7 @@ pub fn read(
     StoryInputs {
         story_file,
         generated,
+        names: story_names::read(git, worktree, base, reading, before),
         file_on_disk,
         say_generated,
     }
@@ -154,7 +158,8 @@ mod tests {
             reading: &before.reading,
             inputs: &before.inputs,
         });
-        let inputs = read(&git, setup.path(), &reading, before.as_ref(), &[]);
+        let base = &setup.removal.base;
+        let inputs = read(&git, setup.path(), base, &reading, before.as_ref(), &[]);
         Read { reading, inputs }
     }
 

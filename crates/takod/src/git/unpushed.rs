@@ -1,24 +1,9 @@
 use std::path::Path;
 
-use super::changes::{index_env, index_with};
-use super::patch::{self, AddedLines};
+use super::patch::{self, AddedLines, PATCH, PLAIN_PATHS, Since};
 use super::status::{self, Kind};
 use super::{CHECKOUT_LIMIT, Extra, Git, GitError, lfs};
 
-const PATCH: [&str; 11] = [
-    "--patch",
-    "--unified=0",
-    "--find-renames",
-    "--text",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--submodule=short",
-    "--ignore-submodules=none",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-];
-const PLAIN_PATHS: [&str; 2] = ["-c", "core.quotePath=false"];
 const OF_EACH_COMMIT: [&str; 5] = ["diff-tree", "--stdin", "-r", "--root", "--cc"];
 
 pub fn commits(git: &Git, worktree: &Path, head: &str) -> Result<Vec<String>, GitError> {
@@ -114,15 +99,12 @@ pub fn lines_not_committed(git: &Git, worktree: &Path) -> Result<Vec<AddedLines>
         .filter(|entry| entry.kind == Kind::Untracked && !entry.path.ends_with('/'))
         .map(|entry| entry.path.as_str())
         .collect();
-    let index = index_with(git, worktree, &new_files)?;
-    let args = [&PLAIN_PATHS[..], &["diff"], &PATCH, &["HEAD", "--"]].concat();
-    let extra = Extra {
-        env: &index_env(index.path()),
-        limit: Some(CHECKOUT_LIMIT),
-        ..Extra::default()
+    let since = Since {
+        commit: "HEAD",
+        new_files: &new_files,
+        only: &[],
     };
-    let printed = git.read_with(worktree, &args, extra)?;
-    Ok(patch::added_lines(&printed))
+    patch::added_since(git, worktree, &since, CHECKOUT_LIMIT)
 }
 
 #[cfg(test)]

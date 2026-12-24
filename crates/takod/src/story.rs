@@ -1,5 +1,6 @@
 mod check;
 pub mod file;
+pub mod names;
 mod no_file;
 #[cfg(test)]
 mod random_tests;
@@ -8,7 +9,7 @@ pub(crate) mod samples;
 pub mod shown_last;
 mod why;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use tako_protocol::storage::RepoId;
@@ -24,6 +25,7 @@ pub struct Change {
     pub worktree: PathBuf,
     pub files: Vec<ChangedFile>,
     pub generated: BTreeSet<String>,
+    pub users: BTreeMap<String, usize>,
     pub story_file: Option<StoryFile>,
 }
 
