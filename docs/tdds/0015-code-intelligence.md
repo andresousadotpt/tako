@@ -373,7 +373,7 @@ The index of `code.search` isn't used here. It finds words, and a search in an e
 
 **tako draws the list itself,** so it looks like [screen 149](../../design/previews/code-intelligence/149-completion.png). @andresousadotpt approved this on 2026-12-24. The library's own list never opens.
 
-How it works where the screen shows nothing. @andresousadotpt saw the renders and approved these states on 2026-12-24: more than 9 rows, the list above your line, the list near the right edge, and the darker row under the pointer.
+How it works where the screen shows nothing. @andresousadotpt saw the renders and approved these states on 2026-12-24: more than 9 rows, the list above your line, the list near the right edge, the darker row under the pointer, and docs with links and code.
 
 - **The list is 320 px wide,** and its names start under the word you type. With no room at the right, it moves to the left. Only a window under 336 px makes it narrower.
 - **It goes above your line** when it doesn't fit below, and there's more room above.

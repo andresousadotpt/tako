@@ -563,7 +563,7 @@ What @andresousadotpt decided on 2026-12-23:
 
 What @andresousadotpt decided on 2026-12-24:
 
-- **A permission prompt shows every path,** and a box with more than 8 lines scrolls. [Screen 202](../../design/previews/ship-a-feature/202-permission-several-files.png) is approved.
+- **A permission prompt shows every path,** and a box with more than 8 lines scrolls. [Screen 202](../../design/previews/ship-a-feature/202-permission-several-files.png) is approved. Many rules under **Always allow** scroll too. That has no drawing, and stays as built.
 - **Words in Persian and Indian languages can get marks for hidden characters,** and so can the flags of England, Scotland, and Wales.
 
 ## Sources
