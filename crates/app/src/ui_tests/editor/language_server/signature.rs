@@ -132,3 +132,29 @@ fn an_answer_about_older_text_never_shows(cx: &mut TestAppContext) {
     assert_eq!(repo.sent(SIGNATURE).len(), 1);
     assert_eq!(repo.signature(cx), None);
 }
+
+#[gpui::test]
+fn the_docs_show_with_no_marks(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_call(cx);
+    let long = "é".repeat(301);
+    let cut = format!("{}…", "é".repeat(300));
+    for (docs, expected) in [
+        (
+            "Makes a [`Duration`](https://example.com/a) from **seconds**.",
+            Some("Makes a Duration from seconds."),
+        ),
+        ("Calls [`run`] again.", Some("Calls run again.")),
+        (long.as_str(), Some(cut.as_str())),
+        ("", None),
+    ] {
+        let signature = Signature {
+            docs: Some(docs.to_string()),
+            ..with_retry(Some(0))
+        };
+        repo.harness.takod.set_signature(Some(signature));
+        repo.type_and_wait("push(", cx);
+        let editor = repo.editor(cx);
+        let shown = cx.read_entity(&editor, |editor, _| editor.signature_docs());
+        assert_eq!(shown.as_deref(), expected);
+    }
+}

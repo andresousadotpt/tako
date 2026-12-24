@@ -16,6 +16,7 @@ use super::places::place_at;
 use super::reason::{AskedFor, Reason, WhyNot};
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
+use crate::markdown::{first_part_without_marks, without_brackets_of_dead_links};
 use crate::parts::reason_card::TEXT_STARTS_AT;
 use crate::parts::signature_card::{Styles, signature_card};
 use crate::text_width::letter_width;
@@ -26,6 +27,7 @@ const FROM_THE_EDGE: f32 = 16.;
 const AROUND_THE_LINES: f32 = 20.;
 const DOCS: f32 = 18.;
 const LINE: f32 = 18.;
+const LONGEST_DOCS: usize = 300;
 
 pub struct OpenSignature {
     file: FileKey,
@@ -38,17 +40,32 @@ pub struct OpenSignature {
 }
 
 struct Shown {
+    docs: Option<SharedString>,
     signature: Signature,
     styles: Styles,
 }
 
 impl Shown {
-    fn docs(&self) -> Option<SharedString> {
-        if self.signature.parameters.is_empty() {
-            return Some(labels::NO_PARAMETERS.into());
+    fn new(signature: Signature) -> Shown {
+        Shown {
+            docs: docs_of(&signature),
+            signature,
+            styles: Styles::default(),
         }
-        self.signature.docs.clone().map(SharedString::from)
     }
+}
+
+fn docs_of(signature: &Signature) -> Option<SharedString> {
+    if signature.parameters.is_empty() {
+        return Some(labels::NO_PARAMETERS.into());
+    }
+    let docs = without_brackets_of_dead_links(signature.docs.as_ref()?);
+    let docs = first_part_without_marks(&docs);
+    let docs = match docs.char_indices().nth(LONGEST_DOCS) {
+        Some((end, _)) => format!("{}…", &docs[..end]),
+        None => docs,
+    };
+    (!docs.is_empty()).then(|| docs.into())
 }
 
 impl EditorView {
@@ -153,10 +170,7 @@ impl EditorView {
         cx.notify();
         match found {
             Some(Some(signature)) => {
-                open.shown = Some(Shown {
-                    signature,
-                    styles: Styles::default(),
-                });
+                open.shown = Some(Shown::new(signature));
                 self.color_the_signature(cx);
             }
             Some(None) => {
@@ -226,7 +240,7 @@ impl EditorView {
         } else {
             one_per_line(&shown.signature, &shown.styles)
         };
-        let docs = shown.docs();
+        let docs = shown.docs.clone();
         let height =
             AROUND_THE_LINES + LINE * lines.len() as f32 + docs.as_ref().map_or(0., |_| DOCS);
         let side = self.side_of_the_signature(px(height), line, area, window, cx)?;
@@ -252,6 +266,12 @@ impl EditorView {
             Some(Side::Below) => None,
             None => Some(Side::Below),
         }
+    }
+
+    #[cfg(test)]
+    pub fn signature_docs(&self) -> Option<String> {
+        let shown = self.language.signature.as_ref()?.shown.as_ref()?;
+        shown.docs.as_ref().map(ToString::to_string)
     }
 
     #[cfg(test)]

@@ -129,7 +129,7 @@ mod tests {
             (shown.label.as_str(), shown.active),
             ("fn b(x: u8)", Some(0))
         );
-        assert_eq!(shown.docs.as_deref(), Some("Waits. Then runs. It waits."));
+        assert_eq!(shown.docs.as_deref(), Some("Waits. Then `runs`. It waits."));
         both.active_signature = Some(9);
         assert_eq!(signature(Some(both)).unwrap().label, "fn b(x: u8)");
     }

@@ -13,10 +13,9 @@ const FILE: &str = "file";
 const LONGEST_MESSAGE: usize = 1_000;
 const LONGEST_CODE: usize = 100;
 const LONGEST_HOVER: usize = 100_000;
-const LONGEST_PART: usize = 300;
+const LONGEST_PART: usize = 2_000;
 const HEADING: &str = "#";
 const CODE_BLOCK: &str = "```";
-const CODE: char = '`';
 const BIGGEST_FILE: u64 = 20 * 1024 * 1024;
 
 pub fn file_path(url: &Url) -> Option<PathBuf> {
@@ -50,7 +49,7 @@ pub fn first_part(docs: &str) -> String {
     let text = lines.take_while(|line| {
         !line.is_empty() && !line.starts_with(HEADING) && !line.starts_with(CODE_BLOCK)
     });
-    let text = text.collect::<Vec<_>>().join(" ").replace(CODE, "");
+    let text = text.collect::<Vec<_>>().join(" ");
     shortened(&text, LONGEST_PART)
 }
 
@@ -136,8 +135,11 @@ mod tests {
 
     #[test]
     fn the_first_part_of_the_docs_is_one_paragraph() {
-        let docs = "\nMakes a `Duration`\nfrom seconds.\n\n# Examples\n";
-        assert_eq!(first_part(docs), "Makes a Duration from seconds.");
+        let docs = "\nMakes a [`Duration`](https://example.com)\nfrom seconds.\n\n# Examples\n";
+        assert_eq!(
+            first_part(docs),
+            "Makes a [`Duration`](https://example.com) from seconds."
+        );
         assert_eq!(first_part("Waits.\n```rust\nwait()\n```"), "Waits.");
         assert_eq!(first_part("# Panics"), "");
         let long = first_part(&"word ".repeat(LONGEST_PART));
