@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy, SandboxState};
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
     CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FilePlace, FileSymbol,
@@ -28,10 +29,28 @@ use crate::{TestTakod, WAIT};
 
 const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n";
 const POLL: Duration = Duration::from_millis(20);
+const SERVER_TEMP_PREFIX: &str = "tako-language-server-";
 
 pub struct Fakes<'a> {
     pub server: &'a Path,
     pub agent: &'a Path,
+}
+
+#[derive(Debug)]
+struct RunsDirectly;
+
+impl Sandbox for RunsDirectly {
+    fn check(&self) -> SandboxState {
+        SandboxState::Ready
+    }
+
+    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        Ok(command)
+    }
+
+    fn failed_to_start(&self, _: &str) -> bool {
+        false
+    }
 }
 
 pub struct Editor {
@@ -63,6 +82,7 @@ impl Editor {
     pub fn open_with_your_programs(fakes: &Fakes<'_>, folder: &Path) -> Editor {
         Editor::open_with(fakes, folder, |config| {
             config.agent_env.launch_path = env::var_os("PATH").unwrap_or_default();
+            config.sandbox = sandbox::of_this_system();
         })
     }
 
@@ -81,6 +101,7 @@ impl Editor {
             config.shipped_agents = Vec::new();
             config.agent_env.launch_path = path_with(bin.path());
             config.language_servers.version = WAIT;
+            config.sandbox = Arc::new(RunsDirectly);
             change(config);
         });
         Editor {
@@ -346,4 +367,20 @@ pub fn wait_until(what: &str, is_true: impl Fn() -> bool) {
 pub fn is_alive(process: &serde_json::Value) -> bool {
     let process = libc::pid_t::try_from(process.as_i64().unwrap()).unwrap();
     unsafe { libc::kill(process, 0) == 0 }
+}
+
+pub fn written_by_the_repos_code(repo: &Path, name: &str) -> Option<String> {
+    let repo = fs::canonicalize(repo).ok()?;
+    let first_line = format!("{}\n", repo.display());
+    fs::read_dir(env::temp_dir())
+        .ok()?
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(SERVER_TEMP_PREFIX)
+        })
+        .filter_map(|entry| fs::read_to_string(entry.path().join("tmp").join(name)).ok())
+        .find_map(|text| text.strip_prefix(&first_line).map(str::to_string))
 }

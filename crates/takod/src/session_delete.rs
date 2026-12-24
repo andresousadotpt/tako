@@ -16,6 +16,7 @@ use crate::arm_methods;
 use crate::arms::attach::arm_works;
 use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
+use crate::language_servers;
 use crate::params::field;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
@@ -51,6 +52,7 @@ pub async fn delete(
         Ok(kept_branches) => {
             daemon.language_servers().forget(&worktrees);
             daemon.session_deleted(&params.session);
+            language_servers::remove_unused_cargo_folders(&daemon, &taken.file).await;
             Ok(SessionDeleteResult { kept_branches })
         }
         Err(error) => {

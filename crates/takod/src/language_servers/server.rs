@@ -20,9 +20,9 @@ use super::list;
 use super::place::Place;
 use super::pool::{AfterCrash, ServerKey};
 use super::running::Running;
+use super::sandbox::SandboxedPlan;
 use super::start_options;
 use super::watch::Change;
-use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 
 pub use super::running::{Answer, Ask, Question};
@@ -77,7 +77,7 @@ enum Step {
     },
     MakeRoom {
         repo_code: bool,
-        plan: StartPlan,
+        plan: SandboxedPlan,
         room: BoxFuture<'static, ()>,
     },
     HearLastWords(BoxFuture<'static, Option<String>>),
@@ -85,7 +85,10 @@ enum Step {
 
 enum StepDone {
     Checked(Intent, Checked),
-    HasRoom { repo_code: bool, plan: StartPlan },
+    HasRoom {
+        repo_code: bool,
+        plan: SandboxedPlan,
+    },
     LastWords(Option<String>),
 }
 
@@ -428,7 +431,7 @@ impl Server {
         }
     }
 
-    fn make_room(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: StartPlan) {
+    fn make_room(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: SandboxedPlan) {
         self.take_down(daemon);
         let one_too_many = daemon.language_servers().admit(&self.key);
         let ending = self.ending.clone();
@@ -449,7 +452,7 @@ impl Server {
         self.show(daemon, ServerState::Starting, None);
     }
 
-    fn start_program(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: &StartPlan) {
+    fn start_program(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: &SandboxedPlan) {
         let (sender, events) = mpsc::unbounded_channel();
         let start = Start {
             language: self.key.language,

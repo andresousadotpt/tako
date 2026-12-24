@@ -49,8 +49,10 @@ A language server can run the repo's own code, even in a repo with no config. So
 - **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
 - **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
 - **The choice lives in `~/.tako`.** A repo file can't set it.
-- **Always in tako's sandbox.** Both servers work there ([test](#language-servers-in-the-sandbox)). It isn't built yet, so today a server runs with your rights.
+- **Always in tako's sandbox.** Both servers work there ([test](#language-servers-in-the-sandbox)). With no sandbox, no server runs.
 - **What a server may write:** its own temp folder. rust-analyzer also gets `target/rust-analyzer`, the repo's `Cargo.lock`, and a Cargo folder of its own per repo, in `~/.tako`. It downloads libraries again, but the repo's code can't change the ones your own builds use.
+- **What a server can't read:** the same folders as a bot, and `takod`'s socket.
+- **Private libraries don't load yet.** A library that needs your SSH key or a registry login fails: `~/.ssh` is hidden, and the server's Cargo folder has no logins. See [Open](#open).
 
 ### Secrets
 
@@ -281,6 +283,7 @@ A second throwaway spike, on 2026-12-24, ran both language servers in tako's san
 - **Your own Cargo folder isn't safe to share.** Every repo builds from the library sources in `~/.cargo/registry`. A build script that can write there can change the code that your next build of another repo runs, outside the sandbox `[AI INFERRED]`.
 - **A build script that writes to the repo fails,** like one that puts generated code in `src/`. That's the point of the sandbox, but the editor then shows errors that `cargo build` in a terminal doesn't.
 - **The network stays open,** as for bots. So the repo's own code can still send out what it can read. It can read everything but the hidden folders.
+- **A link at `Cargo.lock` is refused.** Else the repo's code could point it at one of your files, and your next `cargo build` would write there. A hard link to a file outside is refused too.
 - **`launchd` doesn't help it out.** From inside the sandbox, `launchctl submit` fails. Outside, the same command works.
 
 ## Options
@@ -309,6 +312,7 @@ A second throwaway spike, on 2026-12-24, ran both language servers in tako's san
 
 From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its other points: host rules, agent config a bot can change, commits in a bot's worktree, and Codex's MCP servers.
 
+- **Private libraries in the editor.** How rust-analyzer gets a library that needs your SSH key or a registry login. One way: `takod` runs `cargo fetch` outside the sandbox, which runs no code from the repo `[AI INFERRED]`.
 - **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
 - **macOS 26.6.** Not tested. Run the release check on it.
 

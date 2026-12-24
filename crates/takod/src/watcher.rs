@@ -12,13 +12,14 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::load::agents_folder;
+use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
 use crate::sessions::SESSIONS;
 use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-pub const SKIPPED: [&str; 3] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES];
+pub const SKIPPED: [&str; 4] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES, CARGO_FOLDERS];
 
 pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 pub type CodeWatcher = Debouncer<RecommendedWatcher, NoCache>;
@@ -128,13 +129,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drops_paths_in_worktrees_adapters_and_sessions() {
+    fn drops_paths_in_worktrees_adapters_sessions_and_cargo_folders() {
         let home = Path::new("/home/.tako");
         let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
         let note = home.join("notes/idea.md");
         let change = Change::Paths(vec![
             home.join("worktrees/local/abc/api/fake-1/src/lib.rs"),
             home.join("adapters/codex-acp@2.16.1/package.json"),
+            home.join("cargo/local/abc/registry/src/lib.rs"),
             home.join("sessions/api.yaml"),
             note.clone(),
         ]);

@@ -108,6 +108,7 @@ It follows these docs:
 ├── sessions/<session>/pull-requests.yaml  its PR draft and pull requests
 ├── adapters/                    npm adapters, in <package>@<version>/
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
+├── cargo/<repo ID>/             the Rust libraries of a repo, for its language server (TDD 0012)
 └── crashes/                     crash reports
 ```
 
@@ -134,6 +135,7 @@ Each file, its format, and who writes it:
 | `sessions/<session>/`          | YAML: one file per task, with your prompt, its plan, and its compares ([TDD 0014](0014-plan-compare.md#data)), and `pull-requests.yaml` ([TDD 0011](0011-git.md#push-and-pull-requests)). Goes with its session | `takod`                                  | Tasks, pull requests |
 | `adapters/`                    | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                                                                                        | `takod`                                  | Adapters             |
 | `worktrees/`                   | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees)). Each goes with its session                                                                                                                   | `git`, and the arms                      | Arms, code views     |
+| `cargo/<repo ID>/`             | Cargo's own folder format: `registry/` and `git/` ([TDD 0012](0012-editor.md#in-takos-sandbox)). Goes with the repo's last session                                                                              | rust-analyzer                            | rust-analyzer        |
 | `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md)). See [crates/](../../crates/README.md#crash-reports)                                                                        | The crash handler                        | Settings › Privacy   |
 
 A repo's folder, `~/.tako/repos/github.com/acme/api/`:
@@ -267,7 +269,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
-- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, and `worktrees/` (#23). It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
+- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, `worktrees/` (#23), and `cargo/`. It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
 - **What #28 built.** Repo trust has its own watcher on each session folder. It keeps only `.tako/` and `.agents/mcp.json`, and sends them to repo trust ([TDD 0006](0006-gates.md#repo-trust)).
 - **Router.**
 

@@ -1,17 +1,15 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes, terminal_devices};
-use tako_protocol::home::SOCKET_FILE;
+use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes};
 
 use super::paths::{self, Slots, TMP_SLOT};
 use crate::agents::profile::BotNeeds;
+use crate::sandbox_rules::{
+    PROFILE_FILE, TMP_FOLDER, hidden, metadata_folders, takods_socket, temp_env,
+};
 
-pub const HIDDEN: [&str; 4] = [".ssh", ".aws", ".config/gh", ".gnupg"];
-pub const PROFILE_FILE: &str = "sandbox.sb";
 pub const MCP_PROFILE_FILE: &str = "mcp-sandbox.sb";
-pub const TMP_FOLDER: &str = "tmp";
-pub const ZSH_TMP_PREFIX: &str = "zsh";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotFolders {
@@ -48,12 +46,13 @@ pub fn bot_policy(
     Ok(SandboxPolicy {
         profile_file: folders.arm_temp.join(PROFILE_FILE),
         writes,
+        never_links: Vec::new(),
         protect: with_parents(protected, &folders.home),
         except: paths::rules(&needs.protect.except, &slots)?,
-        hidden: hidden(folders),
+        hidden: hidden(&folders.home, &folders.tako_home),
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
-        blocked_sockets: vec![takods_socket(folders)],
+        blocked_sockets: vec![takods_socket(&folders.tako_home)],
         env: bot_env(needs, &tmp),
     })
 }
@@ -65,8 +64,8 @@ pub fn mcp_server_policy(folders: &BotFolders) -> SandboxPolicy {
     SandboxPolicy {
         profile_file: folders.arm_temp.join(MCP_PROFILE_FILE),
         writes,
-        hidden: hidden(folders),
-        blocked_sockets: vec![takods_socket(folders)],
+        hidden: hidden(&folders.home, &folders.tako_home),
+        blocked_sockets: vec![takods_socket(&folders.tako_home)],
         env: temp_env(&tmp),
         ..SandboxPolicy::default()
     }
@@ -94,20 +93,6 @@ fn with_parents(protected: Vec<PathRule>, home: &Path) -> Vec<PathRule> {
     rules
 }
 
-fn hidden(folders: &BotFolders) -> Vec<PathRule> {
-    let mut hidden: Vec<PathRule> = HIDDEN
-        .iter()
-        .map(|folder| PathRule::Folder(folders.home.join(folder)))
-        .collect();
-    hidden.push(PathRule::Folder(folders.tako_home.clone()));
-    hidden.push(terminal_devices());
-    hidden
-}
-
-fn takods_socket(folders: &BotFolders) -> PathBuf {
-    folders.tako_home.join(SOCKET_FILE)
-}
-
 fn readable(folders: &BotFolders) -> Vec<PathBuf> {
     folders
         .adapter
@@ -115,17 +100,6 @@ fn readable(folders: &BotFolders) -> Vec<PathBuf> {
         .chain([&folders.worktree, &folders.memory])
         .cloned()
         .collect()
-}
-
-fn metadata_folders(tako_home: &Path, readable: &[PathBuf]) -> Vec<PathBuf> {
-    let folders: BTreeSet<PathBuf> = readable
-        .iter()
-        .filter(|path| path.starts_with(tako_home))
-        .flat_map(|path| path.ancestors().skip(1))
-        .filter(|folder| folder.starts_with(tako_home))
-        .map(Path::to_path_buf)
-        .collect();
-    folders.into_iter().collect()
 }
 
 fn bot_env(needs: &BotNeeds, tmp: &Path) -> Vec<(String, String)> {
@@ -140,21 +114,13 @@ fn bot_env(needs: &BotNeeds, tmp: &Path) -> Vec<(String, String)> {
     env
 }
 
-fn temp_env(tmp: &Path) -> Vec<(String, String)> {
-    vec![
-        ("TMPDIR".to_string(), tmp.to_string_lossy().into_owned()),
-        (
-            "TMPPREFIX".to_string(),
-            tmp.join(ZSH_TMP_PREFIX).to_string_lossy().into_owned(),
-        ),
-    ]
-}
-
 #[cfg(test)]
 pub mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use tako_platform::sandbox::terminal_devices;
+
     use crate::agents::profile::Protect;
 
     const TAKO: &str = "/Users/a/.tako";

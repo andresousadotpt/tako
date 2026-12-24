@@ -47,6 +47,7 @@ mod tests {
     use super::*;
     use crate::agents::profile::{BotNeeds, Delivery};
 
+    #[derive(Debug)]
     struct FakeBackend;
 
     impl Backend for FakeBackend {

@@ -7,13 +7,14 @@ use std::ffi::OsString;
 use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
 pub use self::render::{Rendered, escape_regex, render};
 #[cfg(target_os = "macos")]
 pub use self::seatbelt::{CHECK_LIMIT, SANDBOX_EXEC, Seatbelt};
 
-pub trait Sandbox: Send + Sync {
+pub trait Sandbox: fmt::Debug + Send + Sync {
     fn check(&self) -> SandboxState;
     fn wrap(&self, command: Command, policy: &SandboxPolicy) -> Result<Command, SandboxError>;
     fn failed_to_start(&self, stderr: &str) -> bool;
@@ -36,6 +37,7 @@ pub struct Command {
 pub struct SandboxPolicy {
     pub profile_file: PathBuf,
     pub writes: Vec<PathRule>,
+    pub never_links: Vec<PathBuf>,
     pub protect: Vec<PathRule>,
     pub except: Vec<PathRule>,
     pub hidden: Vec<PathRule>,
@@ -54,6 +56,7 @@ pub enum PathRule {
 
 #[derive(Debug)]
 pub enum SandboxError {
+    Unavailable,
     BadPath(PathBuf),
     NotUnicode(PathBuf),
     Write { file: PathBuf, error: io::Error },
@@ -65,6 +68,33 @@ impl PathRule {
         match self {
             Self::Folder(path) | Self::Prefix(path) | Self::File(path) => path,
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn of_this_system() -> Arc<dyn Sandbox> {
+    Arc::new(Seatbelt::default())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn of_this_system() -> Arc<dyn Sandbox> {
+    Arc::new(NoSandbox)
+}
+
+#[derive(Debug)]
+pub struct NoSandbox;
+
+impl Sandbox for NoSandbox {
+    fn check(&self) -> SandboxState {
+        SandboxState::Missing("This system has none.".to_string())
+    }
+
+    fn wrap(&self, _: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        Err(SandboxError::Unavailable)
+    }
+
+    fn failed_to_start(&self, _: &str) -> bool {
+        false
     }
 }
 
@@ -96,6 +126,7 @@ pub fn checked_path(path: &Path) -> Result<&str, SandboxError> {
 impl fmt::Display for SandboxError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Unavailable => formatter.write_str("tako's sandbox isn't available."),
             Self::BadPath(path) => write!(
                 formatter,
                 "tako's sandbox needs a full path with no `..`, but got {}.",

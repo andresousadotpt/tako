@@ -14,6 +14,7 @@ use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::language_servers::Limits;
 use crate::mcp::relay;
 use crate::peer;
+use tako_platform::sandbox::{self, Sandbox};
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const GIT: &str = "/usr/bin/git";
@@ -42,6 +43,7 @@ pub struct Config {
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
     pub language_servers: Limits,
+    pub sandbox: Arc<dyn Sandbox>,
 }
 
 impl Config {
@@ -67,6 +69,7 @@ impl Config {
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,
             language_servers: Limits::default(),
+            sandbox: sandbox::of_this_system(),
         }
     }
 

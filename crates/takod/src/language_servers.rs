@@ -1,4 +1,5 @@
 mod answers;
+mod cargo_folder;
 pub mod check;
 pub mod choices;
 mod client;
@@ -20,6 +21,7 @@ mod repo_symbols;
 mod requests;
 mod running;
 mod same_symbol;
+mod sandbox;
 mod server;
 mod session_servers;
 mod signature;
@@ -49,6 +51,7 @@ use self::texts::{OpenText, Texts};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 
+pub use self::cargo_folder::{CARGO_FOLDERS, remove_unused as remove_unused_cargo_folders};
 pub use self::found_places::FoundPlaces;
 pub use self::server::{Answer, Question};
 pub use self::symbol_search::{NewestSymbolSearch, SymbolSearch};

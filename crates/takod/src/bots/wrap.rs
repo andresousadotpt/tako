@@ -99,6 +99,7 @@ mod tests {
 
     const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
+    #[derive(Debug)]
     struct FakeBackend;
 
     impl Backend for FakeBackend {

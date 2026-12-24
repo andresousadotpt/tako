@@ -22,6 +22,7 @@ pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
     let mut builder = Builder::default();
     builder.lines.extend(HEADER.map(String::from));
     builder.block("allow file-write*", &policy.writes)?;
+    builder.keep_links_out(&policy.never_links)?;
     builder.block("deny file-write*", &policy.protect)?;
     builder.block("allow file-write*", &policy.except)?;
     builder.block("deny file-read*", &policy.hidden)?;
@@ -46,6 +47,16 @@ pub fn escape_regex(text: &str) -> String {
 }
 
 impl Builder {
+    fn keep_links_out(&mut self, paths: &[PathBuf]) -> Result<(), SandboxError> {
+        for rule in files(paths) {
+            let filter = self.filter(&rule)?;
+            self.lines.push(format!(
+                "(deny file-write-create\n{INDENT}(require-all {filter} (vnode-type SYMLINK)))"
+            ));
+        }
+        Ok(())
+    }
+
     fn block(&mut self, operation: &str, rules: &[PathRule]) -> Result<(), SandboxError> {
         if rules.is_empty() {
             return Ok(());
@@ -101,6 +112,7 @@ mod tests {
                 PathRule::Prefix(PathBuf::from("/Users/a/.claude.json")),
                 PathRule::File(PathBuf::from("/dev/null")),
             ],
+            never_links: Vec::new(),
             protect: vec![folder("/Users/a/.claude/hooks")],
             except: vec![folder("/Users/a/.claude/projects/-a")],
             hidden: vec![folder("/Users/a/.ssh")],
@@ -131,6 +143,25 @@ mod tests {
 (deny network-outbound
     (literal (param "P8")))
 "#;
+
+    #[test]
+    fn a_path_that_is_never_a_link_gets_its_own_rule_after_the_writes() {
+        let lock = PathBuf::from("/repos/api/Cargo.lock");
+        let policy = SandboxPolicy {
+            writes: vec![PathRule::File(lock.clone())],
+            never_links: vec![lock],
+            ..SandboxPolicy::default()
+        };
+        let expected = r#"(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write*
+    (literal (param "P0")))
+(deny file-write-create
+    (require-all (literal (param "P1")) (vnode-type SYMLINK)))
+"#;
+        assert_eq!(render(&policy).unwrap().text, expected);
+    }
 
     #[test]
     fn renders_the_blocks_in_order() {

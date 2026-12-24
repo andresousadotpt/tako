@@ -14,12 +14,12 @@ tako has no release yet. Until the first one, the maintainers can turn a low-sev
 
 ## In scope
 
-| Part             | For example                                                                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `takod`          | Its socket, the Keychain, or redaction that lets a secret through. See [ADR 0006](docs/adrs/0006-system.md)                                     |
-| Sandbox          | A bot that writes outside its worktree or reads your keys. See [ADR 0014](docs/adrs/0014-trust-sandbox.md#sandbox)                              |
-| Repo trust       | Repo config that runs before you trust the repo, or fills in a Keychain value. See [ADR 0014](docs/adrs/0014-trust-sandbox.md#repo-trust)       |
-| Release pipeline | A workflow, signing secret, update, or Homebrew cask that someone could use to ship code as tako. See [ADR 0011](docs/adrs/0011-ci-security.md) |
+| Part             | For example                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `takod`          | Its socket, the Keychain, or redaction that lets a secret through. See [ADR 0006](docs/adrs/0006-system.md)                                       |
+| Sandbox          | A bot that writes outside its worktree, or a bot or language server that reads your keys. See [ADR 0014](docs/adrs/0014-trust-sandbox.md#sandbox) |
+| Repo trust       | Repo config that runs before you trust the repo, or fills in a Keychain value. See [ADR 0014](docs/adrs/0014-trust-sandbox.md#repo-trust)         |
+| Release pipeline | A workflow, signing secret, update, or Homebrew cask that someone could use to ship code as tako. See [ADR 0011](docs/adrs/0011-ci-security.md)   |
 
 ## Out of scope
 

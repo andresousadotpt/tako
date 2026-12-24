@@ -579,6 +579,7 @@ pub enum SandboxState {
 pub struct SandboxPolicy {
     pub profile_file: PathBuf,
     pub writes: Vec<PathRule>,
+    pub never_links: Vec<PathBuf>,
     pub protect: Vec<PathRule>,
     pub except: Vec<PathRule>,
     pub hidden: Vec<PathRule>,
@@ -663,7 +664,7 @@ protect:
 
 #### Seatbelt backend
 
-1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`, deny connections to `blocked_sockets`.
+1. **Render** ADR 0014's [profile](../adrs/0014-trust-sandbox.md#the-profile) from the policy, in its order: `(allow default)`, deny writes, allow `writes`, deny a link at each `never_links` path, deny `protect`, allow `except`, deny reads of `hidden`, allow `readable`, allow metadata of `folders`, deny connections to `blocked_sockets`.
 2. **No path in the text.** Each path goes in as a parameter, `-D P0=/Users/…`, and the profile names `(param "P0")`. A `Prefix` becomes `(regex (string-append "^" (param "P3")))`, so `takod` escapes regex characters in that value: `.` becomes `\.`.
 3. **Write** the profile to `sandbox.sb` in the arm's temp folder, mode `0600`.
 4. **Wrap:** the program becomes `/usr/bin/sandbox-exec`, with `-f sandbox.sb`, the `-D` values, `--`, then the old program and its args. The start plan's env gets `policy.env`. The agent's own sandbox goes off with the profile's `sandbox.off`, since a sandbox can't start inside another.

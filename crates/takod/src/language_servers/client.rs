@@ -24,10 +24,10 @@ use tokio::time::timeout;
 
 use super::closed_files::ClosedFile;
 use super::documents::Document;
+use super::sandbox::SandboxedPlan;
 use super::start_options;
 use super::watched_files::WatchedFiles;
 use crate::acp::process::{self, AgentProcess};
-use crate::agents::start::StartPlan;
 
 pub const INITIALIZE_LIMIT: Duration = Duration::from_secs(60);
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(2);
@@ -56,7 +56,7 @@ pub struct Start<'a> {
     pub language: Language,
     pub folder: &'a Path,
     pub repo_code: bool,
-    pub plan: &'a StartPlan,
+    pub plan: &'a SandboxedPlan,
 }
 
 #[derive(Clone)]
@@ -79,7 +79,7 @@ impl Client {
         let params =
             start_options::initialize_params(start.language, start.folder, start.repo_code)
                 .ok_or_else(|| io::Error::other("the folder's path isn't absolute"))?;
-        let piped = process::spawn_piped(start.plan, start.folder)?;
+        let piped = process::spawn_piped(&start.plan.plan, start.folder)?;
         let watched_files = Arc::new(Mutex::new(WatchedFiles::default()));
         let from_server = FromServer {
             folder: start.folder.to_path_buf(),
@@ -96,12 +96,15 @@ impl Client {
         };
         let messages = tokio::spawn(main_loop.run_buffered(piped.stdout, piped.stdin));
         let (process, ended) = (client.process.clone(), events.clone());
+        let own_folder = Arc::clone(&start.plan.own_folder);
         tokio::spawn(async move {
             tokio::select! {
                 result = messages => tracing::info!(?result, "a language server's messages ended"),
                 () = process.exited() => {}
             }
             let _ = ended.send(Event::Ended);
+            process.gone().await;
+            tokio::task::spawn_blocking(move || drop(own_folder));
         });
         tokio::spawn(client.clone().initialize(params, events));
         Ok(client)

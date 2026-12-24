@@ -11,6 +11,7 @@ use super::choices::{self, Facts, FolderKind, Verdict};
 use super::installed;
 use super::place::Place;
 use super::program_files::accepted::Accepted;
+use super::sandbox::{self, SandboxedPlan};
 use super::watch::{Change, FolderWatch};
 use crate::agents::env::AgentEnv;
 use crate::agents::start::StartPlan;
@@ -25,10 +26,12 @@ pub struct Checked {
     pub outcome: Outcome,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Verdict(Verdict),
-    MayStart { repo_code: bool, plan: StartPlan },
+    MayStart {
+        repo_code: bool,
+        plan: SandboxedPlan,
+    },
     NotInstalled,
     Failed(String),
 }
@@ -83,12 +86,28 @@ impl Check {
             &self.place.real_folder,
             self.daemon.config().language_servers.version,
         );
-        Ok(
-            plan.map_or(Outcome::NotInstalled, |plan| Outcome::MayStart {
-                repo_code,
-                plan,
-            }),
-        )
+        let Some(plan) = plan else {
+            return Ok(Outcome::NotInstalled);
+        };
+        Ok(match self.in_the_sandbox(plan, repo_code) {
+            Ok(plan) => Outcome::MayStart { repo_code, plan },
+            Err(reason) => Outcome::Failed(reason),
+        })
+    }
+
+    fn in_the_sandbox(&self, plan: StartPlan, repo_code: bool) -> Result<SandboxedPlan, String> {
+        let repo = self.place.repo.as_ref().ok_or("the folder has no repo")?;
+        let config = self.daemon.config();
+        let top_folder =
+            top_folder(&Git::new(&config.git), &self.place).map_err(|error| error.to_string())?;
+        let place = sandbox::Place {
+            language: self.language,
+            repo,
+            folder: &self.place.real_folder,
+            top_folder: &top_folder,
+            repo_code,
+        };
+        sandbox::wrap(&*config.sandbox, &config.home, &place, plan)
     }
 
     fn verdict(&mut self) -> notify::Result<Verdict> {

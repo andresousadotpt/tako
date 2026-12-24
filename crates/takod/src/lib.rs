@@ -45,6 +45,7 @@ mod repo_methods;
 mod repo_settings;
 mod rule_methods;
 mod rules;
+mod sandbox_rules;
 pub mod secrets;
 mod serve;
 mod session_delete;

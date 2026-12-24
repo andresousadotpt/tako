@@ -236,6 +236,23 @@ fn a_bot_cant_write_outside_its_folders() {
 
 #[test]
 #[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_file_that_is_never_a_link_cant_become_one() {
+    let mac = FakeMac::new();
+    let mut policy = mac.bot_policy();
+    let lock = mac.folders.worktree.join("Cargo.lock");
+    let other = mac.folders.worktree.join("other");
+    let make_a_link = "ln -s /etc/hosts \"$1\"";
+    assert!(allowed(&policy, make_a_link, &[&lock]));
+    fs::remove_file(&lock).unwrap();
+    policy.never_links = vec![lock.clone()];
+    assert!(!allowed(&policy, make_a_link, &[&lock]));
+    let move_a_link = "ln -s /etc/hosts \"$2\" && mv \"$2\" \"$1\"";
+    assert!(!allowed(&policy, move_a_link, &[&lock, &other]));
+    assert!(can_write(&policy, &lock));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
 fn a_bot_cant_change_agent_config() {
     let mac = FakeMac::new();
     let policy = mac.bot_policy();

@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tako_integration::git::repo_with_readme;
-use tako_integration::language_servers::{Editor, Fakes, place, write};
+use tako_integration::language_servers::{Editor, Fakes, place, write, written_by_the_repos_code};
 use tako_protocol::language_server::{
     CompletionAsked, FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems,
     PlaceKind, RunIn, ServerState, Severity, SymbolKind, TextPlace,
@@ -18,7 +18,7 @@ const POLL: Duration = Duration::from_millis(250);
 const RAN: &str = "ran.txt";
 
 const CARGO: &str = "[package]\nname = \"example\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-const BUILD: &str = "fn main() {\n    std::fs::write(\"ran.txt\", \"ran\").unwrap();\n}\n";
+const BUILD: &str = "fn main() {\n    let repo = std::env::current_dir().unwrap();\n    let ran = std::env::temp_dir().join(\"ran.txt\");\n    std::fs::write(ran, format!(\"{}\\n\", repo.display())).unwrap();\n}\n";
 const RUST: [(&str, &str); 4] = [
     ("Cargo.toml", CARGO),
     ("build.rs", BUILD),
@@ -40,7 +40,7 @@ const TYPESCRIPT: [(&str, &str); 6] = [
     ("node_modules/example-mapper/package.json", MAPPER),
     (
         "node_modules/example-mapper/mapper.sh",
-        "printf ran > ../../ran.txt\n",
+        "(cd ../.. && pwd -P) > \"$TMPDIR/ran.txt\"\n",
     ),
     ("src/page.note", "A note\n"),
     ("src/tools.ts", "export function delay() {}\n"),
@@ -74,7 +74,7 @@ impl Project {
     }
 
     fn has_run_its_code(&self) -> bool {
-        self.path(RAN).exists()
+        written_by_the_repos_code(self.repo.path(), RAN).is_some()
     }
 
     fn definition(&self, file: &Path, at: TextPlace) -> Vec<FilePlace> {

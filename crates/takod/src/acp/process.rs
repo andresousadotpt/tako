@@ -159,6 +159,10 @@ impl AgentProcess {
         self.reached(Phase::Exited).await;
     }
 
+    pub async fn gone(&self) {
+        self.reached(Phase::Gone).await;
+    }
+
     pub fn has_exited(&self) -> bool {
         *self.phase.borrow() >= Phase::Exited
     }

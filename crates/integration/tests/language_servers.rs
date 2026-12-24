@@ -1,6 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use serde_json::Value;
 use tako_integration::arms::rpc_error;
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, is_alive, place, wait_until, write};
+use tako_platform::sandbox::NoSandbox;
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerStartParams, MAX_TEXT_BYTES, RunIn, ServerState,
 };
@@ -416,4 +418,30 @@ fn a_closed_text_answers_nothing_and_shows_no_problems() {
     let later = setup.editor.app().notifications().recv_timeout(SOON);
     let later = later.map(|notification| notification.method);
     assert_ne!(later.as_deref(), Ok(method::LANGUAGE_SERVER_PROBLEMS));
+}
+
+#[test]
+fn a_server_stays_off_when_the_sandbox_is_missing() {
+    let setup = setup_with(|config| config.sandbox = Arc::new(NoSandbox));
+    setup
+        .editor
+        .choose(&setup.rust, RunIn::Everywhere, RunIn::Off);
+    setup.editor.open_text(&setup.rust);
+    let server = setup.editor.next_state(ServerState::Failed);
+    let reason = server.reason.unwrap();
+    assert_eq!(reason, "tako's sandbox isn't available.");
+    assert_eq!(setup.editor.rust.starts().len(), 0);
+}
+
+#[test]
+fn a_repos_cargo_folder_goes_with_its_last_session() {
+    let setup = setup();
+    setup.run_rust();
+    let folders = setup.editor.home().join("cargo/local");
+    let only = fs::read_dir(&folders).unwrap().next().unwrap().unwrap();
+    assert!(only.path().join("registry").is_dir());
+    let process = setup.rust_process();
+    setup.delete(&[]).unwrap();
+    assert!(!only.path().exists());
+    assert!(!is_alive(&process));
 }

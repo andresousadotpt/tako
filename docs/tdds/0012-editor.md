@@ -237,6 +237,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Pool             | `language_servers/pool.rs`                                                   | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument            |
 | Server           | `language_servers/server.rs`, `running.rs`                                   | One task per worktree and language: check, start, answer, stop, and start again                                |
 | Check            | `language_servers/check.rs`, `installed.rs`                                  | Ask the rules, then find the program and its version                                                           |
+| Sandbox          | `language_servers/sandbox.rs`, `cargo_folder.rs`                             | What a server may write and read, and Rust's own Cargo folder per repo                                         |
 | Client           | `language_servers/client.rs`, `start_options.rs`                             | One program over `async-lsp`: what tako sends at the start, the texts, and the requests                        |
 | Problem requests | `language_servers/problem_requests.rs`                                       | Ask `tsc` for the problems of each open text                                                                   |
 | Closed files     | `language_servers/closed_files.rs`                                           | Read the problems of files you didn't open, and cap them                                                       |
@@ -435,6 +436,24 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **The choice names them** under each program file, at most 20: "Runs tools/rustc.sh, a program from this repo". It also says what your answer does: with **Never**, the server stays off here. With **In your folder**, it starts there and stays off in worktrees ([screen 183](../../design/previews/editor/183-language-server-repo-program.png)).
 - **When `takod` can't tell where a value points, it counts.** Examples: a program after `sh`, or a relative path in a compiler flag or a variable.
 
+#### In tako's sandbox
+
+Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#language-servers). `takod` wraps the program with the same `Sandbox` interface as a bot ([TDD 0006](0006-gates.md#seatbelt-backend)), each time it starts one.
+
+| A server may write                                          | Which |
+| ----------------------------------------------------------- | ----- |
+| Its own temp folder, gone when the server ends              | Both  |
+| `target/rust-analyzer`, only when the repo's own code is on | Rust  |
+| The repo's `Cargo.lock`, but never as a link                | Rust  |
+| `registry/`, `git/`, and the lock files of its Cargo folder | Rust  |
+
+- **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`. The server gets it as `CARGO_HOME`. It can't write `config.toml` there: that file can name a program, and it would run also when the repo's own code is off.
+- **Your Cargo settings still count.** Cargo also reads `~/.cargo/config.toml` for every repo inside your home folder. A repo on another disk doesn't get them.
+- **No compiler wrapper.** `takod` sets `RUSTC_WRAPPER` to nothing. A wrapper like `sccache` can hand the work to its own server, outside the sandbox.
+- **Which projects:** the folder's own `Cargo.toml` and each one above it in the repo. With none, the ones in the folders right inside. That's where rust-analyzer looks too. A `target` that's a link gets no writes, so `cargo check` fails there.
+- **It goes with the last session.** When you delete a session, `takod` stops the servers of each repo that no other session has, and deletes every Cargo folder that no repo uses.
+- **No sandbox, no server.** When `sandbox-exec` is missing, the server doesn't start.
+
 #### What tako sends
 
 | Server          | Setting                                         | When the repo's own code is off | When it's on  |
@@ -455,7 +474,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 **`tsc` sends problems only when asked,** with `textDocument/diagnostic`. `takod` asks for each open text 150 ms after you open one, type, or a file in the repo changes. rust-analyzer sends its problems by itself, but only to an editor that doesn't say it asks. So `takod` tells only `tsc` that it asks. Where `cargo check` runs, `takod` also passes on the problems of files you didn't open.
 
-**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. Only a sandbox closes this gap. So both servers will [run in tako's sandbox](../adrs/0014-trust-sandbox.md#language-servers), always.
+**A small gap remains.** rust-analyzer watches files itself. So it can read a program file an arm just wrote before `takod` stops it. The [sandbox](#in-takos-sandbox) limits what such a program can do.
 
 **The pool** follows [ADR 0004](../adrs/0004-code-views.md#language-servers):
 
@@ -724,6 +743,7 @@ language_servers:
 | The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                              |
 | tako can't save your choice of a language server     | "tako couldn't save your choice: " and why. Your answers stay in the card. **Ask an agent**, **Cancel**, and **Try again**                                                |
 | tako can't save your answer about a program file     | "tako couldn't save your answer: " and why. The server stays off. **Ask an agent**, **Try again**, and **Not now**                                                        |
+| tako's sandbox is missing                            | "rust-analyzer stopped: tako's sandbox isn't available.", with **Try again**. No mockup shows this text yet                                                               |
 | The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                         |
 | A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                               |
 | The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                  |
@@ -792,7 +812,8 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 ### Security and privacy
 
 - **No repo code runs before you say so,** and you say how much. See [Language servers](#language-servers).
-- **What stays open:** a server you allowed runs outside any sandbox, with your rights, like in every other editor. The [small gap](#what-tako-sends) stays too.
+- **A server runs in [tako's sandbox](#in-takos-sandbox),** always. It writes only to the places in that table, and can't read your keys.
+- **What stays open:** the network, and every file that isn't hidden. So the repo's own code, once you allowed it, can send your files out. The [small gap](#what-tako-sends) stays too.
 - **Only `takod` writes your choices.** They sit in `~/.tako`, outside every worktree, so an arm needs your approval to change them ([ADR 0013](../adrs/0013-permission-modes.md)).
 - **The ghost prediction sends code to the agent's provider,** the one the arm already uses. It goes through redaction and respects `read()` deny rules.
 - **Answers are data.** The agent's line and a server's text are drawn, never run. Links in a hover card open only `https`.
