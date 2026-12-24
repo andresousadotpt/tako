@@ -108,6 +108,10 @@ pub fn rule_error_id(permission: &PermissionId, index: usize) -> String {
     format!("rule-error-{permission}-{index}")
 }
 
+pub fn hidden_characters_id(permission: &PermissionId, index: usize) -> String {
+    format!("rule-hidden-characters-{permission}-{index}")
+}
+
 pub fn scope_id(permission: &PermissionId, scope: RuleScope) -> String {
     match scope {
         RuleScope::Repo => format!("scope-repo-{permission}"),
@@ -458,6 +462,8 @@ fn rule_field(
 ) -> impl IntoElement {
     let selector = rule_field_id(permission, index);
     let error_selector = rule_error_id(permission, index);
+    let hidden_selector = hidden_characters_id(permission, index);
+    let hidden = labels::hidden_characters_in(&field.input.read(cx).value());
     div()
         .flex()
         .flex_col()
@@ -472,6 +478,11 @@ fn rule_field(
                         .disabled(field.added || !free),
                 ),
         )
+        .children(hidden.map(|hidden| {
+            div()
+                .debug_selector(move || hidden_selector)
+                .child(note(hidden, cx))
+        }))
         .children(field.error.clone().map(|error| {
             div()
                 .debug_selector(move || error_selector)

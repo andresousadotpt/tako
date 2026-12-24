@@ -1348,6 +1348,48 @@ fn a_bad_rule_shows_in_its_field_and_sends_no_answer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_rule_with_hidden_characters_says_so_until_you_remove_them(cx: &mut TestAppContext) {
+    let harness = open_rule_editor(
+        asked_with_rules(
+            json!(["run(pnpm test *)", "run(git\u{200b} status *)"]),
+            None,
+            claude_options(),
+        ),
+        cx,
+    );
+    assert!(!harness.is_on_screen("rule-hidden-characters-p1-0", cx));
+    assert!(harness.is_on_screen("rule-hidden-characters-p1-1", cx));
+    harness.click("rule-field-p1-1", cx);
+    let window = harness.window(cx);
+    cx.simulate_keystrokes(window.into(), "cmd-a");
+    cx.simulate_input(window.into(), "run(git status *)");
+    cx.run_until_parked();
+    assert!(!harness.is_on_screen("rule-hidden-characters-p1-1", cx));
+}
+
+#[gpui::test]
+fn the_error_of_a_bad_rule_shows_hidden_characters(cx: &mut TestAppContext) {
+    let rule = "run(git\u{200b} *";
+    let harness = open_rule_editor(asked_with_rules(json!([rule]), None, claude_options()), cx);
+    harness.takod.fail_with(
+        method::PERMISSION_RULE_ADD,
+        RpcError::bad_rule(rule, "a rule ends with )"),
+    );
+    harness.click("add-and-allow-p1", cx);
+    let error = harness.window(cx).read_with(cx, |workspace, cx| {
+        let view = workspace.session_view().read(cx);
+        let editor = view
+            .rule_editor(&tako_protocol::permission::PermissionId("p1".to_string()))
+            .unwrap();
+        editor.fields[0].error.clone()
+    });
+    assert_eq!(
+        error.unwrap().as_deref(),
+        Some("The rule run(git<U+200B> * doesn't parse: a rule ends with )")
+    );
+}
+
+#[gpui::test]
 fn an_untrusted_repo_shows_in_the_field(cx: &mut TestAppContext) {
     let harness = open_rule_editor(
         asked_with_rules(

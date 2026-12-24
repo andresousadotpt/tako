@@ -439,22 +439,38 @@ enum Prompted {
 const SAMPLE_ASKER: &str = "tester";
 const SAMPLE_PERMISSION: &str = "p1";
 
-fn sample_asked() -> Value {
+#[derive(Clone, Copy)]
+struct AskedCommand {
+    line: &'static str,
+    rule: &'static str,
+}
+
+const PNPM_TEST: AskedCommand = AskedCommand {
+    line: "pnpm test sync",
+    rule: "run(pnpm test *)",
+};
+
+const HIDDEN_CHARACTERS: AskedCommand = AskedCommand {
+    line: "pnpm\u{200b} test sync \\\n\t--name 'é 字 한 😀'\necho \u{202e}done",
+    rule: "run(pnpm\u{200b} test *)",
+};
+
+fn sample_asked(command: AskedCommand) -> Value {
     json!({
         "permission": SAMPLE_PERMISSION,
         "session": SAMPLE_SESSION,
         "arm": SAMPLE_ASKER,
         "tool_call": {
             "toolCallId": "call-2",
-            "title": "pnpm test sync",
+            "title": command.line,
             "kind": "execute",
-            "rawInput": {"command": "pnpm test sync"},
+            "rawInput": {"command": command.line},
         },
         "options": [
             {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
             {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
         ],
-        "suggested": ["run(pnpm test *)"],
+        "suggested": [command.rule],
         "repo_folder": sample_folder("sync-service"),
     })
 }
@@ -465,6 +481,7 @@ struct Screen {
     selection: Selection,
     card: Option<&'static str>,
     prompted: Prompted,
+    command: AskedCommand,
     opens_log: bool,
     palette: Option<&'static str>,
     palette_state: PaletteState,
@@ -490,6 +507,7 @@ impl Screen {
             selection,
             card: None,
             prompted: Prompted::No,
+            command: PNPM_TEST,
             opens_log: false,
             palette: None,
             palette_state: PaletteState::Open,
@@ -520,7 +538,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         open_the_card_of(arm, window, &mut cx);
     }
     if screen.prompted != Prompted::No {
-        ask_for_permission(screen.prompted, &takod, window, &mut cx);
+        ask_for_permission(screen.prompted, screen.command, &takod, window, &mut cx);
     }
     if screen.opens_log {
         change_workspace(window, &mut cx, |workspace, _, cx| {
@@ -608,11 +626,12 @@ fn open_the_card_of(
 
 fn ask_for_permission(
     prompted: Prompted,
+    command: AskedCommand,
     takod: &FakeTakod,
     window: WindowHandle<Workspace>,
     cx: &mut HeadlessAppContext,
 ) {
-    takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked()));
+    takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked(command)));
     cx.run_until_parked();
     change_workspace(window, cx, |workspace, window, cx| {
         workspace.session_view().update(cx, |view, cx| {
@@ -759,6 +778,33 @@ fn always_allow_screen() {
             ..Screen::session()
         },
     );
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn hidden_characters_in_a_prompt_screens() {
+    for (name, mockup, prompted) in [
+        (
+            "37-hidden-characters",
+            "37-permission-prompt",
+            Prompted::Asking,
+        ),
+        (
+            "38-hidden-characters",
+            "38-always-allow",
+            Prompted::AlwaysAllow,
+        ),
+    ] {
+        preview_screen(
+            name,
+            &format!("ship-a-feature/{mockup}.png"),
+            Screen {
+                prompted,
+                command: HIDDEN_CHARACTERS,
+                ..Screen::session()
+            },
+        );
+    }
 }
 
 #[test]

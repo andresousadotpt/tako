@@ -25,6 +25,11 @@ pub fn visible(line: &str) -> String {
     shown
 }
 
+pub fn visible_lines(text: &str) -> String {
+    let lines: Vec<String> = text.split('\n').map(visible).collect();
+    lines.join("\n")
+}
+
 pub fn push_visible(piece: &mut String, char: char) {
     if char == '\t' {
         piece.push(char);
@@ -80,6 +85,12 @@ mod tests {
         ] {
             assert_eq!(visible(hidden), shown);
         }
+    }
+
+    #[test]
+    fn a_text_of_many_lines_keeps_its_line_breaks() {
+        assert_eq!(visible_lines("a\u{200b}\n\nb\n"), "a<U+200B>\n\nb\n");
+        assert_eq!(visible("a\nb"), "a\u{240a}b");
     }
 
     #[test]

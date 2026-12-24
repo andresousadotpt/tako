@@ -27,6 +27,7 @@ use tako_protocol::task::{Plan, PlanState, Task as TaskOfYours};
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
+use tako_terminal::visible_lines;
 
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
@@ -1238,7 +1239,7 @@ impl SessionView {
                 if error.code == code::BAD_RULE || error.code == code::NOT_TRUSTED =>
             {
                 if let Some(field) = editor.fields.get_mut(index) {
-                    field.error = Some(error.message);
+                    field.error = Some(visible_lines(&error.message));
                 }
             }
             error => self.composer_error = Some(error.to_string()),

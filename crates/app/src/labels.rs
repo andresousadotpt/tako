@@ -17,7 +17,7 @@ use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
 use tako_protocol::trust::ArmConfig;
 use tako_protocol::{CallError, code};
-use tako_terminal::{Address, Link};
+use tako_terminal::{Address, Link, visible, visible_lines};
 
 use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
@@ -839,11 +839,11 @@ pub fn prompt_question(
     ) {
         (Some((verb, subject)), _) => PromptQuestion {
             title: format!("{asker} wants to {verb}"),
-            subject: Some(subject),
+            subject: Some(visible_lines(&subject)),
         },
         (None, Some(title)) => PromptQuestion {
             title: format!("{asker} asks"),
-            subject: Some(title.to_string()),
+            subject: Some(visible_lines(title)),
         },
         (None, None) => PromptQuestion {
             title: format!("{asker} asks for permission"),
@@ -871,6 +871,11 @@ pub fn prompt_meta(arm: &ArmId, tool_call: &Value) -> String {
         _ => "asks for permission",
     };
     format!("{arm} {what}")
+}
+
+pub fn hidden_characters_in(rule: &str) -> Option<String> {
+    let shown = visible(rule);
+    (shown != rule).then(|| format!("This rule has hidden characters: {shown}"))
 }
 
 pub fn no_one_time_yes(agent: &str) -> String {
@@ -1387,6 +1392,45 @@ mod tests {
             question(serde_json::json!({"kind": "other"})),
             asked("asks for permission", None)
         );
+    }
+
+    #[test]
+    fn a_prompt_shows_hidden_characters_in_every_text_from_the_agent() {
+        let arm = ArmId("claude-code-1".to_string());
+        let subject = |tool_call: Value| {
+            prompt_question(&arm, CLAUDE_CODE, &tool_call, Path::new(WORKTREE)).subject
+        };
+        for tool_call in [
+            serde_json::json!({"kind": "execute", "rawInput": {"command": "a\u{200b}b\u{202e}c"}}),
+            serde_json::json!({"kind": "execute", "rawInput": {"command": ["a\u{200b}b\u{202e}c"]}}),
+            serde_json::json!({"kind": "fetch", "rawInput": {"url": "a\u{200b}b\u{202e}c"}}),
+            serde_json::json!({"kind": "read", "locations": [{"path": "a\u{200b}b\u{202e}c"}]}),
+            serde_json::json!({"kind": "edit", "locations": [{"path": "a\u{200b}b\u{202e}c"}]}),
+            serde_json::json!({"kind": "delete", "locations": [{"path": "a\u{200b}b\u{202e}c"}]}),
+            serde_json::json!({"kind": "move", "locations": [{"path": "a\u{200b}b\u{202e}c"}]}),
+            serde_json::json!({"kind": "other", "title": "a\u{200b}b\u{202e}c"}),
+        ] {
+            let shown = subject(tool_call.clone());
+            assert_eq!(shown.as_deref(), Some("a<U+200B>b<U+202E>c"), "{tool_call}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_keeps_line_breaks_and_text_in_any_language() {
+        let arm = ArmId("claude-code-1".to_string());
+        let command = "echo 'é 字 한 עברית 😀'\n\n\techo done\n";
+        let tool_call = serde_json::json!({"kind": "execute", "rawInput": {"command": command}});
+        let question = prompt_question(&arm, CLAUDE_CODE, &tool_call, Path::new(WORKTREE));
+        assert_eq!(question.subject.as_deref(), Some(command));
+    }
+
+    #[test]
+    fn a_rule_with_hidden_characters_says_so() {
+        assert_eq!(
+            hidden_characters_in("run(npm\u{200b} test *)").as_deref(),
+            Some("This rule has hidden characters: run(npm<U+200B> test *)")
+        );
+        assert_eq!(hidden_characters_in("run(echo é 字 *)"), None);
     }
 
     #[test]

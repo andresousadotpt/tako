@@ -14,7 +14,7 @@ pub use ghostty::{GhosttyCore, columns_of, library_version};
 pub use input::{Input, Key, KeyPress, Modifiers, MouseAction, MouseButton, MouseEvent};
 pub use screen::{Cursor, CursorShape, Look, Modes, Row, Screen, ScrollPosition, Span};
 pub use tako_protocol::terminal::{GridSize, Rgb, TerminalColors};
-pub use text::{clean_name, push_visible, visible};
+pub use text::{clean_name, push_visible, visible, visible_lines};
 
 pub const SCROLLBACK_LINES: usize = 10_000;
 pub const SCROLLBACK_BYTES: usize = 32 * 1024 * 1024;
