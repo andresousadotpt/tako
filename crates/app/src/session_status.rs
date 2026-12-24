@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
 use gpui::App;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
@@ -19,6 +21,7 @@ pub enum Tone {
     Working,
     Quiet,
     Ready,
+    Past,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +61,11 @@ fn line(summary: &SessionSummary, connection: &Connection, cx: &App) -> Option<S
         .or_else(|| {
             let worktrees = connection.live_sessions().worktrees(&summary.session);
             sidebar_line::at_rest(flow?, live?.info(), worktrees)
+        })
+        .or_else(|| {
+            let ended = summary.pull_requests_ended.as_ref()?;
+            let (now, zone) = (Timestamp::now(), TimeZone::system());
+            Some(sidebar_line::all_ended(ended, now, &zone))
         })
 }
 
@@ -186,6 +194,7 @@ mod tests {
             folders: Vec::new(),
             state: SessionState::NeedsYou,
             waits_for: Some(waits_for),
+            pull_requests_ended: None,
         }
     }
 

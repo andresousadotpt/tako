@@ -6,6 +6,7 @@ mod lfs;
 mod links;
 pub mod open;
 mod order;
+pub mod poll;
 mod scan;
 mod send;
 mod store;

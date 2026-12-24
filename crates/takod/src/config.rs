@@ -17,6 +17,7 @@ use crate::peer;
 use tako_platform::sandbox::{self, Sandbox};
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+pub const POLL_PULL_REQUESTS_EVERY: Duration = Duration::from_secs(60);
 pub const GIT: &str = "/usr/bin/git";
 pub const GH: &str = "gh";
 pub const GLAB: &str = "glab";
@@ -44,6 +45,7 @@ pub struct Config {
     pub account: Option<Account>,
     pub language_servers: Limits,
     pub sandbox: Arc<dyn Sandbox>,
+    pub poll_pull_requests_every: Duration,
 }
 
 impl Config {
@@ -70,6 +72,7 @@ impl Config {
             account: None,
             language_servers: Limits::default(),
             sandbox: sandbox::of_this_system(),
+            poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
         }
     }
 

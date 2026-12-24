@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
 use super::cli::{CliSetup, Fetched, HostCli, HostError};
+use super::response::ended_at;
 use super::{
     Check, CheckState, CommentPlace, GitHost, HeadBranch, HostRepo, Issue, IssueQuery, IssueState,
     NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState, ReviewComment, SignIn,
@@ -299,6 +300,10 @@ struct MergeRequest {
     sha: Option<String>,
     source_project_id: Option<u64>,
     target_project_id: u64,
+    #[serde(default)]
+    merged_at: Option<String>,
+    #[serde(default)]
+    closed_at: Option<String>,
 }
 
 impl MergeRequest {
@@ -316,6 +321,7 @@ impl MergeRequest {
                 "closed" => PullRequestState::Closed,
                 _ => PullRequestState::Open,
             },
+            ended_at: ended_at(self.merged_at, self.closed_at),
             draft: self.draft,
             base: self.target_branch,
             branch: self.source_branch,

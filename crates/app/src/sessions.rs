@@ -68,6 +68,7 @@ mod tests {
             folders: folders.iter().map(PathBuf::from).collect(),
             state: SessionState::Done,
             waits_for: None,
+            pull_requests_ended: None,
         }
     }
 

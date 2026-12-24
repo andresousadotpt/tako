@@ -8,6 +8,7 @@ mod text;
 use std::fmt;
 
 use tako_protocol::git_host::HostType;
+use tako_protocol::pull_request::PullRequestEnd;
 
 pub use cli::{CliSetup, HostError};
 pub use text::HostText;
@@ -124,6 +125,7 @@ pub struct PullRequest {
     pub title: String,
     pub body: HostText,
     pub state: PullRequestState,
+    pub ended_at: Option<String>,
     pub draft: bool,
     pub base: String,
     pub branch: String,
@@ -131,6 +133,14 @@ pub struct PullRequest {
 }
 
 impl PullRequest {
+    pub fn how_it_ended(&self) -> Option<PullRequestEnd> {
+        match self.state {
+            PullRequestState::Open => None,
+            PullRequestState::Merged => Some(PullRequestEnd::Merged),
+            PullRequestState::Closed => Some(PullRequestEnd::Closed),
+        }
+    }
+
     fn just_opened(cli: &HostCli, request: &NewPullRequest, printed: &str) -> Option<PullRequest> {
         let (id, url) = printed
             .lines()
@@ -143,6 +153,7 @@ impl PullRequest {
             title: cli.redact(&request.title),
             body: cli.text(&request.body),
             state: PullRequestState::Open,
+            ended_at: None,
             draft: false,
             base: request.base.clone(),
             branch: request.head.branch.clone(),

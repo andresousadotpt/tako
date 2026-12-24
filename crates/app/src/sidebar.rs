@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
     IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString, Stateful,
@@ -475,6 +476,7 @@ fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl In
         Tone::Working => ("working", palette.tako_blue_text),
         Tone::Quiet => ("quiet", palette.muted),
         Tone::Ready => ("ready", palette.success),
+        Tone::Past => ("past", palette.muted),
     };
     let color = hsla(color);
     let selector = format!("{name}-{}", summary.session);
@@ -485,7 +487,9 @@ fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl In
         .gap_1p5()
         .text_role(TextRole::Small, cx)
         .text_color(color)
-        .child(div().flex_none().size(px(6.)).rounded_full().bg(color))
+        .when(line.tone != Tone::Past, |row| {
+            row.child(div().flex_none().size(px(6.)).rounded_full().bg(color))
+        })
         .child(div().truncate().child(line.text.clone()))
 }
 
@@ -605,6 +609,7 @@ mod tests {
             folders: folders.iter().map(PathBuf::from).collect(),
             state: SessionState::Done,
             waits_for: None,
+            pull_requests_ended: None,
         }
     }
 
@@ -615,6 +620,7 @@ mod tests {
             folders: Vec::new(),
             state,
             waits_for: None,
+            pull_requests_ended: None,
         }
     }
 

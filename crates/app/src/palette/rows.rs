@@ -682,6 +682,7 @@ mod tests {
             folders: vec![PathBuf::from(format!("/Users/example/code/{folder}"))],
             state,
             waits_for: None,
+            pull_requests_ended: None,
         }
     }
 

@@ -12,6 +12,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
+use tako_protocol::pull_request::PullRequests;
 use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
@@ -217,6 +218,12 @@ impl Daemon {
         self.shared().notify_apps(method, params);
     }
 
+    pub fn pull_requests_changed(&self, state: &PullRequests) {
+        let mut shared = self.shared();
+        shared.notify_apps(method::PULL_REQUEST_CHANGED, state);
+        self.send_session_states(&mut shared);
+    }
+
     pub fn notify_connections(
         &self,
         connections: &[ConnectionId],
@@ -249,6 +256,7 @@ impl Daemon {
         self.arms.number_after(shared.sessions.arm_ids());
         let sessions = shared.sessions.ids();
         shared.tasks.load(&sessions);
+        self.pull_requests.load(&sessions);
         shared.sent_states = self.session_states(&shared);
     }
 
@@ -437,6 +445,7 @@ impl Daemon {
         let mut states = self.arms.session_states();
         state::add_waits(&mut states, shared.tasks.waits());
         state::add_waits(&mut states, shared.sessions.with_a_failed_arm());
+        state::add_ended_pull_requests(&mut states, self.pull_requests.ended());
         states
     }
 

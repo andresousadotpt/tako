@@ -36,6 +36,7 @@ pub const COMMITTED_NOT_PUSHED: &str = "Committed, not pushed yet";
 pub const PUSHED: &str = "Pushed";
 pub const CHANGED: &str = "Changed";
 pub const CHANGED_SINCE_YOU_LOOKED: &str = "Changed since you looked";
+const MERGED: &str = "Merged";
 pub const PR_MERGED: &str = "PR merged";
 pub const PR_CLOSED: &str = "PR closed";
 pub const PUSH_REJECTED: &str = "Push rejected";
@@ -175,6 +176,10 @@ pub fn write_a_commit_message(repo: &str) -> String {
 
 pub fn pr_ready(lines: &str) -> String {
     format!("PR ready · {lines}")
+}
+
+pub fn merged(when: Option<&str>) -> String {
+    when.map_or_else(|| MERGED.to_string(), |when| format!("{MERGED} · {when}"))
 }
 
 pub fn to_approve(count: usize) -> String {

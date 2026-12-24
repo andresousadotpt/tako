@@ -246,6 +246,7 @@ mod tests {
             ],
             state: SessionState::Done,
             waits_for: None,
+            pull_requests_ended: None,
         }]
     }
 

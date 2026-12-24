@@ -379,3 +379,53 @@ fn a_merged_repo_with_nothing_new_isnt_on_the_card(cx: &mut TestAppContext) {
     let expected = ["github.com/acme/sync-service", "github.com/acme/web"];
     assert_eq!(repos, expected);
 }
+
+fn all_ended(harness: &Harness, how: &str, cx: &mut TestAppContext) {
+    let now = jiff::Timestamp::now().to_string();
+    let changed = json!({
+        "session": session(),
+        "state": "done",
+        "waits_for": null,
+        "pull_requests_ended": {"how": how, "at": now},
+    });
+    harness
+        .takod
+        .notify_app(method::SESSION_STATE, Some(changed));
+    cx.run_until_parked();
+}
+
+fn all_open_until(how: PullRequestEnd) -> PullRequests {
+    let mut state = all_open();
+    for repo in &mut state.draft.repos {
+        repo.ended = Some(how);
+    }
+    state
+}
+
+#[gpui::test]
+fn the_sidebar_says_when_every_pr_is_merged(cx: &mut TestAppContext) {
+    let harness = open(all_open(), cx);
+    assert_eq!(in_the_sidebar(cx).unwrap().tone, Tone::Ready);
+    hear(&harness, &all_open_until(PullRequestEnd::Merged), cx);
+    all_ended(&harness, "merged", cx);
+    assert_in_the_sidebar(Tone::Past, "Merged · today", cx);
+    let mut new_work = all_open_until(PullRequestEnd::Merged);
+    new_work.draft.repos[API].files_to_commit = vec!["routes/sync.ts".to_string()];
+    hear(&harness, &new_work, cx);
+    assert_in_the_sidebar(Tone::Working, "Changes to push", cx);
+}
+
+#[gpui::test]
+fn the_sidebar_says_when_every_pr_is_closed(cx: &mut TestAppContext) {
+    let harness = open(all_open_until(PullRequestEnd::Closed), cx);
+    all_ended(&harness, "closed", cx);
+    assert_in_the_sidebar(Tone::Past, "PR closed", cx);
+}
+
+#[gpui::test]
+fn a_session_you_havent_opened_says_that_its_prs_are_merged(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, three_repos(), true);
+    assert_eq!(in_the_sidebar(cx), None);
+    all_ended(&harness, "merged", cx);
+    assert_in_the_sidebar(Tone::Past, "Merged · today", cx);
+}

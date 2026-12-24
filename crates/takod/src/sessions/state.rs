@@ -1,18 +1,22 @@
 use std::collections::BTreeMap;
 
-use tako_protocol::types::{SessionId, SessionState, SessionStateChanged, WaitsFor};
+use tako_protocol::types::{
+    PullRequestsEnded, SessionId, SessionState, SessionStateChanged, WaitsFor,
+};
 
 pub type States = BTreeMap<SessionId, Standing>;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Standing {
     pub state: SessionState,
     pub waits_for: Option<WaitsFor>,
+    pub pull_requests_ended: Option<PullRequestsEnded>,
 }
 
 const RUNNING: Standing = Standing {
     state: SessionState::Running,
     waits_for: None,
+    pull_requests_ended: None,
 };
 
 pub fn derive<'a>(
@@ -39,15 +43,22 @@ pub fn add_waits<'a>(
         let first = standing
             .waits_for
             .map_or(waits_for, |earlier| earlier.min(waits_for));
-        *standing = Standing {
-            state: SessionState::NeedsYou,
-            waits_for: Some(first),
-        };
+        standing.state = SessionState::NeedsYou;
+        standing.waits_for = Some(first);
+    }
+}
+
+pub fn add_ended_pull_requests(
+    states: &mut States,
+    ended: impl IntoIterator<Item = (SessionId, PullRequestsEnded)>,
+) {
+    for (session, ended) in ended {
+        states.entry(session).or_default().pull_requests_ended = Some(ended);
     }
 }
 
 pub fn of(states: &States, session: &SessionId) -> Standing {
-    states.get(session).copied().unwrap_or_default()
+    states.get(session).cloned().unwrap_or_default()
 }
 
 pub fn changes(sent: &States, now: &States) -> Vec<SessionStateChanged> {
@@ -58,11 +69,12 @@ pub fn changes(sent: &States, now: &States) -> Vec<SessionStateChanged> {
         .into_iter()
         .filter(|session| of(sent, session) != of(now, session))
         .map(|session| {
-            let Standing { state, waits_for } = of(now, session);
+            let standing = of(now, session);
             SessionStateChanged {
                 session: session.clone(),
-                state,
-                waits_for,
+                state: standing.state,
+                waits_for: standing.waits_for,
+                pull_requests_ended: standing.pull_requests_ended,
             }
         })
         .collect()

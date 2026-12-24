@@ -49,6 +49,7 @@ impl Stage {
             folders: folders.clone(),
             state: SessionState::Running,
             waits_for: None,
+            pull_requests_ended: None,
         };
         let has_a_session = shown != Shown::WithoutASession;
         takod.set_sessions(has_a_session.then_some(session).into_iter().collect());

@@ -112,7 +112,7 @@ impl FolderMenu {
         }
         let seconds = i64::try_from(*self.known.last_used.get(folder)?).ok()?;
         let last_used = Timestamp::from_second(seconds).ok()?;
-        Some(labels::last_used(
+        Some(labels::how_long_ago(
             last_used,
             Timestamp::now(),
             &TimeZone::system(),

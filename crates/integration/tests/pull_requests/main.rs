@@ -1,9 +1,12 @@
 #![cfg(all(target_os = "macos", debug_assertions))]
 
+mod watching;
+
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
@@ -22,6 +25,7 @@ use tako_testkit::fake_cli::FakeCli;
 use tako_testkit::{TempHome, sample};
 use takod::app_check::AppRule;
 
+const SELDOM: Duration = Duration::from_secs(600);
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const FAKE_CLI: &str = env!("CARGO_BIN_EXE_fake-cli");
 const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - write: { path: client.rs, text: \"one\\n\" }\n    - end_turn\n";
@@ -153,6 +157,10 @@ struct Setup {
 
 impl Setup {
     fn new() -> Setup {
+        Setup::that_polls_every(SELDOM)
+    }
+
+    fn that_polls_every(every: Duration) -> Setup {
         let mut api = Repo::new("retry", "git@github.com:acme/api.git");
         let mut web = Repo::new("web", "git@gitlab.com:acme/api.git");
         let gh = FakeCli::new(Path::new(FAKE_CLI), "gh", &EVERY_CALL);
@@ -171,6 +179,7 @@ impl Setup {
             config.git = test_git.program();
             config.gh = gh.program();
             config.glab = glab.program();
+            config.poll_pull_requests_every = every;
         });
         let arms = Arms::open(takod, &[&api.path(), &web.path()]);
         let viewer = arms.takod.connect_as(ClientKind::Test);
@@ -819,7 +828,10 @@ fn a_repo_with_no_remote_opens_nothing_until_you_leave_it_out() {
 const COMMIT_MESSAGE: &str = "Answer a retry once";
 
 fn both_are_open() -> Setup {
-    let setup = Setup::with_a_summary();
+    open_both(Setup::with_a_summary())
+}
+
+fn open_both(setup: Setup) -> Setup {
     setup.open();
     for (cli, name) in [(&setup.gh, "gh"), (&setup.glab, "glab")] {
         cli.remove("find-none");

@@ -15,8 +15,9 @@ use std::sync::atomic::Ordering;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::permission::PermissionId;
+use tako_protocol::pull_request::PullRequestEnd;
 use tako_protocol::types::{
-    GivenTitle, SessionId, SessionState, SessionSummary, SessionTitle, TitleFrom,
+    GivenTitle, PullRequestsEnded, SessionId, SessionState, SessionSummary, SessionTitle, TitleFrom,
 };
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
@@ -243,6 +244,7 @@ fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSum
         folders: folders.iter().map(|name| sample_folder(name)).collect(),
         state,
         waits_for: None,
+        pull_requests_ended: None,
     }
 }
 
@@ -289,6 +291,17 @@ fn sample_agent(name: &str, shown_name: &str) -> Value {
     })
 }
 
+fn merged_yesterday(summary: SessionSummary) -> SessionSummary {
+    let yesterday = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24);
+    SessionSummary {
+        pull_requests_ended: Some(PullRequestsEnded {
+            how: PullRequestEnd::Merged,
+            at: Some(yesterday.to_string()),
+        }),
+        ..summary
+    }
+}
+
 pub fn sample_takod() -> Arc<FakeTakod> {
     let takod = FakeTakod::new();
     takod.set_sessions(vec![
@@ -300,7 +313,7 @@ pub fn sample_takod() -> Arc<FakeTakod> {
         sample_summary("flaky", &["web"], SessionState::Running),
         sample_summary("cache", &["api", "sync-service"], SessionState::Running),
         sample_summary("users", &["api"], SessionState::Done),
-        sample_summary("eslint", &["web"], SessionState::Done),
+        merged_yesterday(sample_summary("eslint", &["web"], SessionState::Done)),
     ]);
     takod.set_reply(
         method::SESSION_GET,

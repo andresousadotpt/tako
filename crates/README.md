@@ -231,21 +231,22 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 The `pull_requests` module pushes and opens what you approve ([TDD 0011](../docs/tdds/0011-git.md#push-and-pull-requests)).
 
-| File        | Job                                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------------------- |
-| `store.rs`  | Each session's saved state, the revision of its draft, the secrets you passed, and the lock of a run       |
-| `file.rs`   | Read and write `pull-requests.yaml`                                                                        |
-| `draft.rs`  | Read every worktree and its remotes, and build the draft                                                   |
-| `order.rs`  | The merge order: yours, then the story's repo order                                                        |
-| `lfs.rs`    | Which server gets the large files of this push: the branch's place, another one, or one `takod` can't tell |
-| `scan.rs`   | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
-| `open.rs`   | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
-| `merged.rs` | Ask the host if a pull request is merged                                                                   |
-| `send.rs`   | The steps: commit, push, open, and link, each for every repo before the next                               |
-| `body.rs`   | A pull request's text: your summary, then the repo's part of the story                                     |
-| `links.rs`  | The block that links the pull requests, and how it replaces itself                                         |
+| File       | Job                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `store.rs` | Each session's saved state, the revision of its draft, the secrets you passed, and the lock of a run       |
+| `file.rs`  | Read and write `pull-requests.yaml`                                                                        |
+| `draft.rs` | Read every worktree and its remotes, and build the draft                                                   |
+| `order.rs` | The merge order: yours, then the story's repo order                                                        |
+| `lfs.rs`   | Which server gets the large files of this push: the branch's place, another one, or one `takod` can't tell |
+| `scan.rs`  | Find possible secrets in the added lines. An ID per secret, with a random key, so it says nothing about it |
+| `open.rs`  | The checks before the first step: the revision, the summary, the arms, the hosts, and the secrets          |
+| `ended.rs` | Ask the host if a pull request is merged or closed                                                         |
+| `poll.rs`  | Do that every 60 seconds for each open pull request, with its ETag. After an error, wait longer each time  |
+| `send.rs`  | The steps: commit, push, open, and link, each for every repo before the next                               |
+| `body.rs`  | A pull request's text: your summary, then the repo's part of the story                                     |
+| `links.rs` | The block that links the pull requests, and how it replaces itself                                         |
 
-- **Tests.** [integration/tests/pull_requests.rs](integration/tests/pull_requests.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, new work after a merge or a close, a repo you take back later, a remote with two push URLs, a Git LFS server of its own, and a CLI that's missing or signed out. Nothing leaves your Mac.
+- **Tests.** [integration/tests/pull_requests/](integration/tests/pull_requests/main.rs) runs two repos with bare repos on disk as remotes, and the fake `gh` and `glab`: linked pull requests, a rejected push, a second pull request that fails, a possible secret, one that a hook adds to the commit, the progress of each repo, new work after a merge or a close, a repo you take back later, a remote with two push URLs, a Git LFS server of its own, and a CLI that's missing or signed out. Nothing leaves your Mac.
 
 ## Worktrees
 

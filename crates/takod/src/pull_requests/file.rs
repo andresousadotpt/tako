@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use tako_protocol::pull_request::{
     FailedStep, OpenedPullRequest, PullRequestEnd, RepoProgress, SendStep,
 };
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{PullRequestsEnded, SessionId};
 
 use crate::atomic;
+use crate::git_hosts::PullRequest;
 use crate::layout::FOLDER_MODE;
+use crate::timestamp;
 use crate::yaml;
 
 const NAME: &str = "pull-requests.yaml";
@@ -58,6 +60,18 @@ pub struct SavedRepo {
 pub struct Ended {
     pub how: PullRequestEnd,
     pub last_commit: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+}
+
+impl Ended {
+    pub fn of(pull_request: &PullRequest) -> Option<Ended> {
+        Some(Ended {
+            how: pull_request.how_it_ended()?,
+            last_commit: pull_request.commit.clone(),
+            at: Some(pull_request.ended_at.clone().unwrap_or_else(timestamp::now)),
+        })
+    }
 }
 
 impl SavedRepo {
@@ -89,6 +103,26 @@ impl SavedRepo {
 }
 
 impl Saved {
+    pub fn how_all_ended(&self) -> Option<PullRequestsEnded> {
+        let with_one = |repo: &&SavedRepo| repo.pull_request.is_some();
+        let all: Option<Vec<&Ended>> = self
+            .repos
+            .iter()
+            .filter(with_one)
+            .map(|repo| repo.ended.as_ref())
+            .collect();
+        let all = all?;
+        let last = |how: PullRequestEnd| {
+            let ended = all.iter().filter(|ended| ended.how == how);
+            ended.max_by_key(|ended| ended.at.as_deref().and_then(timestamp::parse))
+        };
+        let shown = last(PullRequestEnd::Merged).or_else(|| last(PullRequestEnd::Closed))?;
+        Some(PullRequestsEnded {
+            how: shown.how,
+            at: shown.at.clone(),
+        })
+    }
+
     pub fn start_progress<'a>(&mut self, worktrees: impl Iterator<Item = &'a Path>) {
         self.progress = worktrees
             .map(|worktree| RepoProgress {
@@ -222,6 +256,7 @@ mod tests {
         Some(Ended {
             how,
             last_commit: last_commit.to_string(),
+            at: None,
         })
     }
 
@@ -309,6 +344,54 @@ mod tests {
         assert_eq!(repo.ended, ended(PullRequestEnd::Closed, "c0"));
         repo.remember_the_answer(&url(12), None);
         assert!(repo.open_pull_request().is_some());
+    }
+
+    fn repo_that(number: u64, how: Option<PullRequestEnd>, at: &str) -> SavedRepo {
+        SavedRepo {
+            worktree: format!("/w/{number}").into(),
+            pull_request: Some(opened(number)),
+            ended: how.map(|how| Ended {
+                how,
+                last_commit: "c0".to_string(),
+                at: Some(at.to_string()),
+            }),
+            ..SavedRepo::default()
+        }
+    }
+
+    fn how_all_ended(repos: Vec<SavedRepo>) -> Option<(PullRequestEnd, String)> {
+        let saved = Saved {
+            repos,
+            ..Saved::default()
+        };
+        let ended = saved.how_all_ended()?;
+        Some((ended.how, ended.at.unwrap()))
+    }
+
+    #[test]
+    fn a_session_ended_when_no_pull_request_is_open() {
+        let merged = Some(PullRequestEnd::Merged);
+        let closed = Some(PullRequestEnd::Closed);
+        let early = "2026-12-21T10:00:00Z";
+        let late = "2026-12-21T10:00:00.5Z";
+        assert_eq!(how_all_ended(Vec::new()), None);
+        assert_eq!(how_all_ended(vec![SavedRepo::default()]), None);
+        let one_is_open = vec![repo_that(1, merged, early), repo_that(2, None, early)];
+        assert_eq!(how_all_ended(one_is_open), None);
+        let both_merged = vec![repo_that(1, merged, late), repo_that(2, merged, early)];
+        assert_eq!(
+            how_all_ended(both_merged),
+            Some((PullRequestEnd::Merged, late.to_string()))
+        );
+        let one_merged = vec![repo_that(1, merged, early), repo_that(2, closed, late)];
+        assert_eq!(
+            how_all_ended(one_merged),
+            Some((PullRequestEnd::Merged, early.to_string()))
+        );
+        assert_eq!(
+            how_all_ended(vec![repo_that(1, closed, early), SavedRepo::default()]),
+            Some((PullRequestEnd::Closed, early.to_string()))
+        );
     }
 
     #[test]

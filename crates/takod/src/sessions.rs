@@ -142,6 +142,7 @@ impl Sessions {
                     folders: file.folders.clone(),
                     state: standing.state,
                     waits_for: standing.waits_for,
+                    pull_requests_ended: standing.pull_requests_ended,
                 }
             })
             .collect()

@@ -101,8 +101,8 @@ use tako_protocol::trust::{
     TrustItem, TrustPlace, TrustState,
 };
 use tako_protocol::types::{
-    ClientKind, Empty, GivenTitle, HelloParams, HelloResult, MismatchData, RunningCli,
-    RunningTerminal, SecretCheckResult, SecretNameParams, SecretSetParams, SessionId,
+    ClientKind, Empty, GivenTitle, HelloParams, HelloResult, MismatchData, PullRequestsEnded,
+    RunningCli, RunningTerminal, SecretCheckResult, SecretNameParams, SecretSetParams, SessionId,
     SessionListResult, SessionOpenParams, SessionOpenResult, SessionState, SessionStateChanged,
     SessionSummary, SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
     TerminalId, TitleFrom, WaitsFor,
@@ -3135,6 +3135,7 @@ fn core_messages() -> Vec<(&'static str, String)> {
                     folders: folders(),
                     state: SessionState::NeedsYou,
                     waits_for: Some(WaitsFor::Plan),
+                    pull_requests_ended: None,
                 }],
             }),
         ),
@@ -3155,8 +3156,12 @@ fn core_messages() -> Vec<(&'static str, String)> {
                 method::SESSION_STATE,
                 SessionStateChanged {
                     session: session(),
-                    state: SessionState::Running,
+                    state: SessionState::Done,
                     waits_for: None,
+                    pull_requests_ended: Some(PullRequestsEnded {
+                        how: PullRequestEnd::Merged,
+                        at: Some("2026-12-21T10:00:00Z".to_string()),
+                    }),
                 },
             ),
         ),

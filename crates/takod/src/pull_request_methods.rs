@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::method;
 use tako_protocol::pull_request::{DraftChange, PullRequestOpenParams, PullRequests};
 use tako_protocol::types::SessionId;
 
@@ -49,7 +48,7 @@ pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequ
 
 async fn tell_apps(daemon: &Arc<Daemon>, session: &SessionId) -> Result<PullRequests, RpcError> {
     let state = draft::read(daemon, session).await?.state;
-    daemon.notify_apps(method::PULL_REQUEST_CHANGED, &state);
+    daemon.pull_requests_changed(&state);
     Ok(state)
 }
 

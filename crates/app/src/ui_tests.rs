@@ -156,6 +156,7 @@ fn session(id: &str, folder: &str) -> SessionSummary {
         folders: vec![PathBuf::from(folder)],
         state: SessionState::Done,
         waits_for: None,
+        pull_requests_ended: None,
     }
 }
 

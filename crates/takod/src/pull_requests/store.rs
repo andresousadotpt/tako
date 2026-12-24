@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::pull_request::{Draft, OpenedPullRequest, PullRequests};
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{PullRequestsEnded, SessionId};
 use tokio::sync::Mutex as Turn;
 
-use super::file::{self, Saved};
+use super::file::{self, Saved, SavedRepo};
 use super::scan::IdKey;
 use crate::sessions::SESSIONS;
 use crate::worktrees::snapshot::milliseconds_now;
@@ -92,6 +92,35 @@ impl PullRequestStore {
         self.with(session, |known| told(session, known))
     }
 
+    pub fn load(&self, sessions: &[SessionId]) {
+        for session in sessions {
+            self.with(session, |_| {});
+        }
+    }
+
+    pub fn open_ones(&self) -> Vec<(SessionId, OpenedPullRequest)> {
+        let state = self.state();
+        let at_rest = state.known.iter().filter(|(_, known)| !known.is_sending);
+        at_rest
+            .flat_map(|(session, known)| {
+                let open = known
+                    .saved
+                    .repos
+                    .iter()
+                    .filter_map(SavedRepo::open_pull_request);
+                open.map(|opened| (session.clone(), opened.clone()))
+            })
+            .collect()
+    }
+
+    pub fn ended(&self) -> Vec<(SessionId, PullRequestsEnded)> {
+        let state = self.state();
+        let known = state.known.iter();
+        known
+            .filter_map(|(session, known)| Some((session.clone(), known.saved.how_all_ended()?)))
+            .collect()
+    }
+
     pub fn forget(&self, session: &SessionId) {
         self.state().known.remove(session);
     }
@@ -153,10 +182,30 @@ fn in_draft_order(known: &Known) -> Vec<OpenedPullRequest> {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::git_host::HostType;
+    use tako_protocol::pull_request::PullRequestEnd;
+    use tako_protocol::storage::RepoId;
+
     use super::*;
+    use crate::pull_requests::file::Ended;
 
     fn retry() -> SessionId {
         SessionId("retry".to_string())
+    }
+
+    fn opened() -> OpenedPullRequest {
+        OpenedPullRequest {
+            worktree: "/w/api".into(),
+            repo: RepoId("github.com/acme/api".to_string()),
+            project: "acme/api".to_string(),
+            host_type: HostType::Github,
+            number: 12,
+            url: "https://github.com/acme/api/pull/12".to_string(),
+            title: "Answer a retry once".to_string(),
+            base: "main".to_string(),
+            branch: "tako/retry".to_string(),
+            commit: "c0".to_string(),
+        }
     }
 
     fn draft(summary: &str) -> Draft {
@@ -189,6 +238,35 @@ mod tests {
         assert!(!store.is_passed(&retry(), "a"));
         let restarted = PullRequestStore::new(home.path());
         assert_eq!(restarted.saved(&retry()).summary, "One");
+    }
+
+    #[test]
+    fn a_merge_shows_after_a_restart_and_isnt_read_again() {
+        let home = tempfile::tempdir().unwrap();
+        let store = PullRequestStore::new(home.path());
+        store.change(&retry(), |saved| {
+            let repo = saved.repo_mut(Path::new("/w/api"));
+            repo.pull_request = Some(opened());
+        });
+        assert_eq!(store.open_ones(), [(retry(), opened())]);
+        assert_eq!(store.ended(), []);
+        store.set_sending(&retry(), true);
+        assert_eq!(store.open_ones(), []);
+        store.set_sending(&retry(), false);
+        store.change(&retry(), |saved| {
+            saved.repo_mut(Path::new("/w/api")).ended = Some(Ended {
+                how: PullRequestEnd::Merged,
+                last_commit: "c0".to_string(),
+                at: Some("2026-12-21T10:00:00Z".to_string()),
+            });
+        });
+        let restarted = PullRequestStore::new(home.path());
+        assert_eq!(restarted.ended(), []);
+        restarted.load(&[retry()]);
+        let (session, ended) = restarted.ended().remove(0);
+        assert_eq!((session, ended.how), (retry(), PullRequestEnd::Merged));
+        assert_eq!(ended.at.as_deref(), Some("2026-12-21T10:00:00Z"));
+        assert_eq!(restarted.open_ones(), []);
     }
 
     #[test]

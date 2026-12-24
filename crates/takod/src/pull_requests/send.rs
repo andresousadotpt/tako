@@ -123,7 +123,7 @@ pub async fn tell_apps(daemon: &Arc<Daemon>, session: &SessionId) -> PullRequest
             daemon.pull_requests().last_told(session)
         }
     };
-    daemon.notify_apps(method::PULL_REQUEST_CHANGED, &state);
+    daemon.pull_requests_changed(&state);
     state
 }
 
@@ -531,16 +531,13 @@ fn find_the_known_one(
     let Some(now) = ended::read(driver, &id).map_err(failed)? else {
         return Ok(Place::StaysInTheKnownOne);
     };
-    Ok(match now.state {
-        PullRequestState::Open => Place::StaysInTheKnownOne,
-        PullRequestState::Merged => Place::Ended(Ended {
-            how: PullRequestEnd::Merged,
-            last_commit: now.commit,
-        }),
-        PullRequestState::Closed => Place::Ended(Ended {
-            how: PullRequestEnd::Closed,
+    Ok(match Ended::of(&now) {
+        None => Place::StaysInTheKnownOne,
+        Some(ended) if ended.how == PullRequestEnd::Closed => Place::Ended(Ended {
             last_commit: known.commit.clone(),
+            ..ended
         }),
+        Some(ended) => Place::Ended(ended),
     })
 }
 

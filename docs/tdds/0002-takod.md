@@ -130,21 +130,21 @@ M1 is the first milestone, M1 Foundation.
 
 **M1 methods.**
 
-| Name               | Kind                   | Params                    | Result                                                                                                     |
-| ------------------ | ---------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                       |
-| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                                                      |
-| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, `state`, and `waits_for` |
-| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                                                              |
-| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                                                         |
-| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name                                               |
-| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                                                               |
+| Name               | Kind                   | Params                    | Result                                                                                                                            |
+| ------------------ | ---------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                                              |
+| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                                                                             |
+| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, `state`, `waits_for`, and `pull_requests_ended` |
+| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                                                                                     |
+| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                                                                                |
+| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name                                                                      |
+| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                                                                                      |
 
 `session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)). With `new` set to `true`, it always makes a new session. Without it, it reuses the newest one with the same folders ([TDD 0013](0013-command-palette.md#takod)).
 
 `title` in `session.list` is the [session title](0005-agents.md#session-title).
 
-`state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`.
+`state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`. `pull_requests_ended` says how and when its pull requests ended, or `null`.
 
 `shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `folder`, and `title`, so a client can show what a restart ends. An arm's CLI also has `cli`, with its `arm`, `agent_name`, and `repo` ([TDD 0016](0016-terminal.md#the-shell)).
 

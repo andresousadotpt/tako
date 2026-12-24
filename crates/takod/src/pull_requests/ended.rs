@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tako_protocol::RpcError;
-use tako_protocol::pull_request::{OpenedPullRequest, PullRequestEnd};
+use tako_protocol::pull_request::OpenedPullRequest;
 use tako_protocol::types::SessionId;
 
 use super::draft;
@@ -10,7 +10,7 @@ use super::file::Ended;
 use super::open::to_send;
 use crate::daemon::Daemon;
 use crate::git_host_methods::in_background;
-use crate::git_hosts::{GitHost, HostError, Polled, PullRequest, PullRequestId, PullRequestState};
+use crate::git_hosts::{GitHost, HostError, Polled, PullRequest, PullRequestId};
 use crate::repo_folder::RepoFolder;
 
 struct Answer {
@@ -54,36 +54,33 @@ pub async fn look(
 }
 
 async fn ask_the_host(daemon: Arc<Daemon>, opened: OpenedPullRequest) -> Option<Answer> {
-    let OpenedPullRequest {
-        worktree,
-        repo,
-        host_type,
-        url,
-        ..
-    } = opened;
-    let folder = RepoFolder::of_worktree(daemon, repo, worktree.clone()).await;
-    let id = PullRequestId::from_url(&url)?;
-    let read = in_background(move || {
-        let driver = folder.driver(host_type);
-        Ok(driver.map(|driver| read(driver.as_ref(), &id)))
-    });
-    let answer = read.await.ok()??;
-    let answer = answer
+    let answer = poll(&daemon, &opened, None)
+        .await?
         .inspect_err(|error| tracing::warn!(%error, "can't tell if a pull request is still open"));
-    let pull_request = answer.ok()??;
-    let how = match pull_request.state {
-        PullRequestState::Open => None,
-        PullRequestState::Merged => Some(PullRequestEnd::Merged),
-        PullRequestState::Closed => Some(PullRequestEnd::Closed),
+    let Polled::Read { pull_request, .. } = answer.ok()? else {
+        return None;
     };
     Some(Answer {
-        worktree,
-        url,
-        ended: how.map(|how| Ended {
-            how,
-            last_commit: pull_request.commit,
-        }),
+        worktree: opened.worktree,
+        url: opened.url,
+        ended: Ended::of(&pull_request),
     })
+}
+
+pub async fn poll(
+    daemon: &Arc<Daemon>,
+    opened: &OpenedPullRequest,
+    etag: Option<String>,
+) -> Option<Result<Polled, HostError>> {
+    let (repo, worktree) = (opened.repo.clone(), opened.worktree.clone());
+    let folder = RepoFolder::of_worktree(Arc::clone(daemon), repo, worktree).await;
+    let id = PullRequestId::from_url(&opened.url)?;
+    let host_type = opened.host_type;
+    let read = in_background(move || {
+        let driver = folder.driver(host_type);
+        Ok(driver.map(|driver| driver.read(&id, etag.as_deref())))
+    });
+    read.await.ok()?
 }
 
 pub fn read(driver: &dyn GitHost, id: &PullRequestId) -> Result<Option<PullRequest>, HostError> {

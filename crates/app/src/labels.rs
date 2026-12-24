@@ -582,7 +582,7 @@ pub fn no_folder_matches(query: &str) -> String {
     format!("No folder matches “{query}”")
 }
 
-pub fn last_used(then: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
+pub fn how_long_ago(then: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
     let day = |time: Timestamp| time.to_zoned(zone.clone()).date();
     let days = (day(now) - day(then)).get_days();
     match days {
@@ -1780,7 +1780,7 @@ mod tests {
     fn the_day_you_last_used_a_folder_is_a_day_on_your_calendar() {
         let zone = TimeZone::fixed(jiff::tz::offset(1));
         let now: Timestamp = "2026-07-28T00:30:00+01:00".parse().unwrap();
-        let shown = |then: &str| last_used(then.parse().unwrap(), now, &zone);
+        let shown = |then: &str| how_long_ago(then.parse().unwrap(), now, &zone);
         assert_eq!(shown("2026-07-28T00:10:00+01:00"), "today");
         assert_eq!(shown("2026-07-28T09:00:00+01:00"), "today");
         assert_eq!(shown("2026-07-27T23:50:00+01:00"), "yesterday");

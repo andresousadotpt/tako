@@ -120,6 +120,7 @@ impl State {
             folders: folders.to_vec(),
             state: SessionState::Done,
             waits_for: None,
+            pull_requests_ended: None,
         };
         self.sessions.insert(0, opened);
         session

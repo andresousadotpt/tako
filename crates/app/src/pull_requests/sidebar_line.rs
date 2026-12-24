@@ -1,10 +1,13 @@
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use tako_protocol::pull_request::{
-    Draft, FailedStep, FailedStepReason, OpenedPullRequest, PullRequests, SendStep,
+    Draft, FailedStep, FailedStepReason, OpenedPullRequest, PullRequestEnd, PullRequests, SendStep,
 };
 use tako_protocol::session::SessionInfo;
+use tako_protocol::types::PullRequestsEnded;
 use tako_protocol::worktree::Worktree;
 
-use crate::labels::{changed_lines, push};
+use crate::labels::{changed_lines, how_long_ago, push};
 use crate::pull_requests::card::Stage;
 use crate::pull_requests::flow::{PushFlow, Refusal};
 use crate::pull_requests::push_kind::{
@@ -57,7 +60,9 @@ pub fn at_rest<'a>(
         Some(Offer::PushChanges) => (Tone::Working, push::CHANGES_TO_PUSH.to_string()),
         Some(Offer::OpenMorePrs(_)) | None => {
             let latest = flow.latest().filter(|_| is_at_rest(info))?;
-            if PushKind::of_the_next(latest, &latest.draft) != PushKind::SendsChanges {
+            let sends_changes =
+                PushKind::of_the_next(latest, &latest.draft) == PushKind::SendsChanges;
+            if !sends_changes || !has_an_open_pr(latest) {
                 return None;
             }
             (
@@ -67,6 +72,20 @@ pub fn at_rest<'a>(
         }
     };
     Some(StatusLine { tone, text })
+}
+
+pub fn all_ended(ended: &PullRequestsEnded, now: Timestamp, zone: &TimeZone) -> StatusLine {
+    let when = || {
+        let at = ended.at.as_deref()?.parse().ok()?;
+        Some(how_long_ago(at, now, zone))
+    };
+    StatusLine {
+        tone: Tone::Past,
+        text: match ended.how {
+            PullRequestEnd::Merged => push::merged(when().as_deref()),
+            PullRequestEnd::Closed => push::PR_CLOSED.to_string(),
+        },
+    }
 }
 
 fn lines_in_the_prs<'a>(
@@ -80,6 +99,14 @@ fn lines_in_the_prs<'a>(
         (added + file.added as usize, removed + file.removed as usize)
     });
     changed_lines(added, removed)
+}
+
+fn has_an_open_pr(latest: &PullRequests) -> bool {
+    let has_ended = |opened: &OpenedPullRequest| {
+        let mut repos = latest.draft.repos.iter();
+        repos.any(|repo| repo.worktree == opened.worktree && repo.ended.is_some())
+    };
+    latest.pull_requests.iter().any(|opened| !has_ended(opened))
 }
 
 fn included(draft: &Draft) -> usize {

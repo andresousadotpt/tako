@@ -832,6 +832,7 @@ impl Connection {
         if let Some(summary) = listed {
             summary.state = changed.state;
             summary.waits_for = changed.waits_for;
+            summary.pull_requests_ended = changed.pull_requests_ended;
         }
     }
 

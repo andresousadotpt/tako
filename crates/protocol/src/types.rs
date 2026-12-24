@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::arm::ArmId;
 use crate::model::ModelSetting;
+use crate::pull_request::PullRequestEnd;
 use crate::storage::RepoId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,13 @@ pub struct SessionSummary {
     pub folders: Vec<PathBuf>,
     pub state: SessionState,
     pub waits_for: Option<WaitsFor>,
+    pub pull_requests_ended: Option<PullRequestsEnded>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestsEnded {
+    pub how: PullRequestEnd,
+    pub at: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +172,7 @@ pub struct SessionStateChanged {
     pub session: SessionId,
     pub state: SessionState,
     pub waits_for: Option<WaitsFor>,
+    pub pull_requests_ended: Option<PullRequestsEnded>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

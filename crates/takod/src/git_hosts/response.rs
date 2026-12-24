@@ -1,3 +1,9 @@
+use crate::timestamp;
+
+pub fn ended_at(merged: Option<String>, closed: Option<String>) -> Option<String> {
+    timestamp::in_utc(&merged.or(closed)?)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Response<'a> {
     pub status: u16,

@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::cli::{CliSetup, Fetched, HostCli, HostError};
+use super::response::ended_at;
 use super::{
     Check, CheckState, CommentPlace, GitHost, HeadBranch, HostRepo, Issue, IssueQuery, IssueState,
     NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState, ReviewComment, SignIn,
@@ -376,6 +377,7 @@ impl ListedPullRequest {
             title: cli.redact(&self.title),
             body: cli.text(&self.body),
             state: PullRequestState::Open,
+            ended_at: None,
             draft: self.is_draft,
             base: self.base_ref_name,
             branch: self.head_ref_name,
@@ -393,6 +395,8 @@ struct RestPullRequest {
     state: String,
     #[serde(default)]
     merged_at: Option<String>,
+    #[serde(default)]
+    closed_at: Option<String>,
     #[serde(default)]
     draft: bool,
     base: Reference,
@@ -421,6 +425,7 @@ impl RestPullRequest {
                 "closed" => PullRequestState::Closed,
                 _ => PullRequestState::Open,
             },
+            ended_at: ended_at(self.merged_at, self.closed_at),
             draft: self.draft,
             base: self.base.branch,
             branch: self.head.branch,
