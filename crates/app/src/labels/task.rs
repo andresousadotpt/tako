@@ -5,6 +5,7 @@ use tako_protocol::task::{
     ArmOff, ArmSwap, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
     StepChange, StepSize, StepState, Task,
 };
+use tako_terminal::visible;
 
 pub type NameOfRepo<'a> = &'a dyn Fn(&RepoId) -> String;
 
@@ -12,6 +13,7 @@ pub const PLAN_WAITING: &str = "Plan waiting for you";
 pub const COMPARE_READY: &str = "Compare ready";
 
 pub const PLAN: &str = "Plan";
+pub const STEP: &str = "step";
 pub const WAITING_FOR_YOU: &str = "Waiting for you";
 pub const EASIEST_FIRST: &str = "easiest step first";
 pub const HOW_TO_CHANGE_THE_PLAN: &str = "Drag to reorder. Click a step to edit it.";
@@ -55,15 +57,16 @@ const WRITE_STAGE: &str = "Write";
 
 pub fn written_by(plan: &Plan, has_no_steps: bool) -> String {
     match &plan.by {
-        Some(author) if has_no_steps => format!("by the {}", author.name),
-        Some(author) => format!("by the {} · {EASIEST_FIRST}", author.name),
+        Some(author) if has_no_steps => format!("by the {}", visible(&author.name)),
+        Some(author) => format!("by the {} · {EASIEST_FIRST}", visible(&author.name)),
         None if has_no_steps => "no steps".to_string(),
         None => "by you".to_string(),
     }
 }
 
-fn writer(plan: &Plan) -> &str {
-    plan.by.as_ref().map_or(SPLITTER, |by| by.name.as_str())
+fn writer(plan: &Plan) -> String {
+    let name = plan.by.as_ref().map_or(SPLITTER, |by| by.name.as_str());
+    visible(name)
 }
 
 pub fn is_writing(plan: &Plan) -> String {
@@ -90,7 +93,7 @@ pub fn steps_so_far(plan: &Plan) -> Option<String> {
 pub fn runs_without_steps(plan: &Plan) -> String {
     let no_steps = format!("This task runs without the {SPLITTER}, so the plan has no steps.");
     match first_to_write(plan) {
-        Some(arm) => format!("{no_steps} The {arm} starts when you press Go."),
+        Some(arm) => format!("{no_steps} The {} starts when you press Go.", visible(arm)),
         None => no_steps,
     }
 }
@@ -103,6 +106,7 @@ fn first_to_write(plan: &Plan) -> Option<&str> {
 }
 
 pub fn arm_has_stopped(name: &str) -> String {
+    let name = visible(name);
     format!("The {name} has stopped. Change the plan above, then press Go.")
 }
 
@@ -164,6 +168,10 @@ fn steps_to_run(plan: &Plan) -> impl Iterator<Item = &Step> {
     plan.steps
         .iter()
         .filter(|step| step.state != StepState::Skipped)
+}
+
+pub fn step_text(step: &Step) -> String {
+    visible(&step.text)
 }
 
 pub fn step_note(step: &Step) -> &'static str {
@@ -404,6 +412,32 @@ mod tests {
         plan.by = None;
         assert_eq!(written_by(&plan, false), "by you");
         assert_eq!(written_by(&plan, true), "no steps");
+    }
+
+    #[test]
+    fn hidden_characters_show_in_the_text_of_a_step() {
+        let mut step = plan("plan-waiting").steps.remove(0);
+        step.text = "Send\u{200b} a \u{202e}key 👨\u{200d}👩".to_string();
+        assert_eq!(step_text(&step), "Send<U+200B> a <U+202E>key 👨\u{200d}👩");
+    }
+
+    #[test]
+    fn hidden_characters_show_in_the_name_of_an_arm() {
+        let mut plan = plan("plan-waiting");
+        plan.by.as_mut().unwrap().name = "Split\u{200b}ter".to_string();
+        for arm in &mut plan.arms {
+            arm.name = "Wri\u{3164}ter".to_string();
+        }
+        for (shown, name) in [
+            (written_by(&plan, false), "Split<U+200B>ter"),
+            (written_by(&plan, true), "Split<U+200B>ter"),
+            (is_writing(&plan), "Split<U+200B>ter"),
+            (stopped_early(&plan), "Split<U+200B>ter"),
+            (arm_has_stopped("Split\u{200b}ter"), "Split<U+200B>ter"),
+            (runs_without_steps(&plan), "Wri<U+3164>ter"),
+        ] {
+            assert!(shown.contains(name), "{shown}");
+        }
     }
 
     #[test]

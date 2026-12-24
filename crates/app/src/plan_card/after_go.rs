@@ -53,7 +53,11 @@ fn row(
     cx: &App,
 ) -> Div {
     let palette = cx.palette();
-    let text = div().flex_1().min_w_0().truncate().child(step.text.clone());
+    let text = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .child(labels::task::step_text(step));
     let text = match mark {
         StepMark::Running => text
             .text_role(TextRole::Label, cx)

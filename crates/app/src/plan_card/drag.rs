@@ -5,6 +5,7 @@ use gpui::{
 };
 use tako_protocol::task::{PlanState, Step, StepId};
 
+use crate::labels;
 use crate::parts::grip::{GripSize, grip};
 use crate::parts::repo_badge::BadgeSize;
 use crate::plan_card::PlanCard;
@@ -186,7 +187,7 @@ impl Render for DraggedStep {
                     .truncate()
                     .text_role(TextRole::Body, cx)
                     .text_color(hsla(palette.text))
-                    .child(self.step.text.clone()),
+                    .child(labels::task::step_text(&self.step)),
             )
     }
 }

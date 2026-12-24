@@ -12,6 +12,7 @@ pub mod error_band;
 pub mod error_line;
 pub mod file_header;
 pub mod grip;
+pub mod hidden_characters;
 pub mod hover_card;
 pub mod hover_text;
 pub mod key_cap;

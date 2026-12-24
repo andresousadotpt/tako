@@ -489,6 +489,36 @@ fn plan_screens() {
     );
 }
 
+fn with_hidden_characters(mut steps: Vec<Step>) -> Vec<Step> {
+    steps[1].text = "Show\u{200b} “Retrying…” in \u{202e}SyncBanner".to_string();
+    steps[2].text = "Send an idempotency\u{3164} key 👨\u{200d}👩\u{200d}👧".to_string();
+    steps
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn hidden_characters_in_a_plan_screens() {
+    let plan = || Scene::of(waiting(with_hidden_characters(five_steps())));
+    preview_scene("10-hidden-characters", "10-plan", plan());
+    preview_scene(
+        "57-hidden-characters",
+        "57-plan-edit-step",
+        plan().with(&[EDIT_STEP_3]),
+    );
+    let running = after_go(|steps| *steps = with_hidden_characters(std::mem::take(steps)));
+    preview_scene(
+        "171-hidden-characters",
+        "171-plan-after-go",
+        Scene::of(running),
+    );
+    let drag = [Act::Hold(HANDLE, ROW_3), Act::DragTo(332., ROW_2 - 4.)];
+    preview_scene(
+        "170-hidden-characters",
+        "170-plan-waiting-states",
+        plan().with(&drag),
+    );
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn unfinished_plan_screens() {

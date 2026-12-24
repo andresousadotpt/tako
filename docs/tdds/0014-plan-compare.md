@@ -345,6 +345,7 @@ Under it, "tako found" and three chips, like [screen 58](../../design/previews/s
 - **A step:** the drag handle, its number, the repo badge, the text, and its size. After a change of yours, it says what you did in place of the size: "moved up by you", "moved down by you", "edited by you", or "added by you".
 - **Reorder:** drag a step by its handle. A line shows where it lands. The card keeps the dropped order until `task.changed`.
 - **Edit:** click a step. Its text becomes a field, and its badge a dropdown of the session's repos and "All repos". Enter saves, Esc cancels.
+- **Hidden characters** show in a step, an arm's name, and a repo's name, like `<U+200B>`, before **Go** and after, the same way as in [a permission prompt](0008-session-view.md#permission-prompts). A field keeps the exact text, with a line under it: "This step has hidden characters: Send a<U+200B> key".
 - **Add:** **+ Step** opens an empty field after the step with the focus, or at the end. It has the repo of the step before it: "New step for api. Enter saves. Esc cancels.", or "New step for every repo."
 - **Skip:** hover or focus a step, and **Skip** shows on the right. A skipped step stays in its place, crossed out, with "skipped by you · **Undo**".
 - **Go** sits in the card's foot and in the top bar, where it always has room ([TDD 0008](0008-session-view.md#when-the-top-bar-runs-out-of-room)). With every step skipped, it's off, with "Every step is skipped. Undo one, or add a step."

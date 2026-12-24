@@ -207,6 +207,37 @@ fn enter_saves_the_new_text_of_a_step(cx: &mut TestAppContext) {
     assert!(!harness.is_on_screen("step-edit", cx));
 }
 
+fn plan_with_a_step(text: &str) -> Task {
+    let mut task = sample_task("plan-waiting");
+    let steps = &mut task.plan.as_mut().unwrap().steps;
+    let second = steps.iter_mut().find(|step| step.step.0 == "s2");
+    second.unwrap().text = text.to_string();
+    task
+}
+
+#[gpui::test]
+fn a_step_with_hidden_characters_says_so_until_you_remove_them(cx: &mut TestAppContext) {
+    let harness = open_task(&plan_with_a_step("Send\u{200b} a key"), Vec::new(), cx);
+    harness.click("step-s2", cx);
+    assert!(harness.is_on_screen("step-hidden-characters", cx));
+    press(&harness, "cmd-a", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "Send a key");
+    cx.run_until_parked();
+    assert!(!harness.is_on_screen("step-hidden-characters", cx));
+}
+
+#[gpui::test]
+fn a_saved_step_keeps_the_characters_it_had(cx: &mut TestAppContext) {
+    let harness = open_task(&plan_with_a_step("Send\u{200b} a key"), Vec::new(), cx);
+    harness.click("step-s2", cx);
+    press(&harness, "end", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "s");
+    press(&harness, "enter", cx);
+    assert_eq!(changes(&harness)[0]["text"], "Send\u{200b} a keys");
+}
+
 #[gpui::test]
 fn a_step_moves_to_the_repo_you_pick(cx: &mut TestAppContext) {
     let harness = waiting_plan(cx);

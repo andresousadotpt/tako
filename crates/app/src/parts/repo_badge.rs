@@ -3,6 +3,7 @@ use std::path::Path;
 
 use gpui::{App, Div, Global, ParentElement, SharedString, Styled, div, px};
 use tako_protocol::storage::{ListedRepo, RepoId};
+use tako_terminal::visible;
 
 use crate::theme::palette::BADGE_HUES;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -90,7 +91,9 @@ pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
 }
 
 pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
-    repo_name(folder_with_no_remote(repo, cx).unwrap_or(&repo.0)).to_string()
+    visible(repo_name(
+        folder_with_no_remote(repo, cx).unwrap_or(&repo.0),
+    ))
 }
 
 fn folder_with_no_remote<'a>(repo: &RepoId, cx: &'a App) -> Option<&'a str> {
@@ -214,6 +217,17 @@ mod tests {
             use_repos(&[listed(API, &["/work/backend"])], cx);
             assert_eq!(badge_code(API, cx), "AP");
             assert_eq!(name_of_repo(&RepoId(API.to_string()), cx), "api");
+        });
+    }
+
+    #[gpui::test]
+    fn the_name_of_a_repo_shows_hidden_characters(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let repo = RepoId("github.com/acme/ap\u{200b}i".to_string());
+            assert_eq!(name_of_repo(&repo, cx), "ap<U+200B>i");
+            use_repos(&[listed(NO_REMOTE, &["/work/we\u{3164}b"])], cx);
+            let no_remote = RepoId(NO_REMOTE.to_string());
+            assert_eq!(name_of_repo(&no_remote, cx), "we<U+3164>b");
         });
     }
 

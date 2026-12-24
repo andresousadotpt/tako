@@ -13,6 +13,7 @@ use tako_protocol::rule::RuleScope;
 
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::hidden_characters::hidden_characters_note;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -462,8 +463,12 @@ fn rule_field(
 ) -> impl IntoElement {
     let selector = rule_field_id(permission, index);
     let error_selector = rule_error_id(permission, index);
-    let hidden_selector = hidden_characters_id(permission, index);
-    let hidden = labels::hidden_characters_in(&field.input.read(cx).value());
+    let hidden = hidden_characters_note(
+        hidden_characters_id(permission, index),
+        labels::RULE,
+        &field.input.read(cx).value(),
+        cx,
+    );
     div()
         .flex()
         .flex_col()
@@ -478,11 +483,7 @@ fn rule_field(
                         .disabled(field.added || !free),
                 ),
         )
-        .children(hidden.map(|hidden| {
-            div()
-                .debug_selector(move || hidden_selector)
-                .child(note(hidden, cx))
-        }))
+        .children(hidden)
         .children(field.error.clone().map(|error| {
             div()
                 .debug_selector(move || error_selector)

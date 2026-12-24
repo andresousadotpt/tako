@@ -97,6 +97,7 @@ pub const ALLOW_ONCE: &str = "Allow once";
 pub const ALWAYS_ALLOW: &str = "Always allow";
 pub const DENY: &str = "Deny";
 pub const GLOBAL_SCOPE: &str = "Global";
+pub const RULE: &str = "rule";
 pub const REPO_SCOPE: &str = "Repo";
 pub const ADD_AND_ALLOW: &str = "Add and allow";
 pub const ALWAYS_ALLOW_NOTE: &str =
@@ -878,9 +879,9 @@ pub fn prompt_meta(arm: &ArmId, tool_call: &Value) -> String {
     format!("{arm} {what}")
 }
 
-pub fn hidden_characters_in(rule: &str) -> Option<String> {
-    let shown = visible(rule);
-    (shown != rule).then(|| format!("This rule has hidden characters: {shown}"))
+pub fn hidden_characters_in(name_of_the_text: &str, text: &str) -> Option<String> {
+    let shown = visible(text);
+    (shown != text).then(|| format!("This {name_of_the_text} has hidden characters: {shown}"))
 }
 
 pub fn no_one_time_yes(agent: &str) -> String {
@@ -1432,10 +1433,10 @@ mod tests {
     #[test]
     fn a_rule_with_hidden_characters_says_so() {
         assert_eq!(
-            hidden_characters_in("run(npm\u{200b} test *)").as_deref(),
+            hidden_characters_in(RULE, "run(npm\u{200b} test *)").as_deref(),
             Some("This rule has hidden characters: run(npm<U+200B> test *)")
         );
-        assert_eq!(hidden_characters_in("run(echo é 字 *)"), None);
+        assert_eq!(hidden_characters_in(RULE, "run(echo é 字 *)"), None);
     }
 
     #[test]

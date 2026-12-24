@@ -10,6 +10,7 @@ use tako_protocol::task::{PlanChange, StepId};
 
 use crate::labels;
 use crate::parts::dropdown::CHEVRON;
+use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::raised::raised;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, name_of_repo, repo_badge};
 use crate::plan_card::PlanCard;
@@ -85,6 +86,12 @@ impl PlanCard {
             EditedStep::InThePlan(_) => labels::task::ENTER_SAVES.to_string(),
             EditedStep::New { .. } => labels::task::new_step(edit.repo_name(cx).as_deref()),
         };
+        let hidden = hidden_characters_note(
+            "step-hidden-characters".to_string(),
+            labels::task::STEP,
+            &edit.input.read(cx).value(),
+            cx,
+        );
         let field = div()
             .debug_selector(|| "step-field".to_string())
             .flex()
@@ -122,6 +129,7 @@ impl PlanCard {
                     .child(self.repo_dropdown(edit, cx))
                     .child(field),
             )
+            .children(hidden)
             .child(
                 div()
                     .text_right()

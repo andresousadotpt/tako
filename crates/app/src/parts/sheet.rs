@@ -23,6 +23,7 @@ use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
+use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::hover_card;
 use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
@@ -93,17 +94,13 @@ impl Render for PartsSheet {
                     .child(cards(cx))
                     .child(pull_request_parts(cx)),
             )
-            .child(section(
-                "Error with Ask an agent",
-                error_line(
-                    "sheet-ask",
-                    "Failed on Mon 14 Dec at 09:00: infra: remote rejected (auth), exit 1",
-                    Rc::new(|_, _, _| {}),
-                    cx,
-                )
-                .w(px(760.)),
-                cx,
-            ))
+            .child(
+                row()
+                    .items_start()
+                    .gap_8()
+                    .child(an_error_line(cx))
+                    .child(hidden_characters_in_a_field(cx)),
+            )
             .child(
                 row()
                     .items_start()
@@ -139,6 +136,25 @@ fn section(title: &'static str, content: impl IntoElement, cx: &App) -> Div {
                 .child(title),
         )
         .child(content)
+}
+
+fn an_error_line(cx: &App) -> Div {
+    let error = "Failed on Mon 14 Dec at 09:00: infra: remote rejected (auth), exit 1";
+    section(
+        "Error with Ask an agent",
+        error_line("sheet-ask", error, Rc::new(|_, _, _| {}), cx).w(px(680.)),
+        cx,
+    )
+}
+
+fn hidden_characters_in_a_field(cx: &App) -> Div {
+    let id = "sheet-hidden-characters".to_string();
+    let rule = "run(npm\u{200b} test *)";
+    section(
+        "Hidden characters",
+        div().children(hidden_characters_note(id, labels::RULE, rule, cx)),
+        cx,
+    )
 }
 
 fn row() -> Div {

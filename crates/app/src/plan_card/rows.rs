@@ -240,7 +240,7 @@ fn step_content(number: usize, step: &Step, cx: &App) -> [AnyElement; 3] {
         .min_w_0()
         .truncate()
         .text_role(TextRole::Body, cx)
-        .child(step.text.clone());
+        .child(labels::task::step_text(step));
     [
         number_of(number, hsla(palette.muted), cx).into_any_element(),
         step_badge(step.repo.as_ref(), BadgeSize::Medium, cx).into_any_element(),
