@@ -44,6 +44,7 @@ mod messages;
 mod new_session;
 mod open_in_terminal;
 mod palette;
+mod permission_box;
 mod plan;
 mod pull_requests;
 mod restart;

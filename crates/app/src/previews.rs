@@ -43,6 +43,7 @@ mod model_names;
 mod no_remote;
 mod palette_shortcut;
 mod palette_stage;
+mod permission_files;
 mod plan;
 pub mod pull_requests;
 mod repo_symbols;
@@ -481,7 +482,7 @@ struct Screen {
     selection: Selection,
     card: Option<&'static str>,
     prompted: Prompted,
-    command: AskedCommand,
+    asked: fn() -> Value,
     opens_log: bool,
     palette: Option<&'static str>,
     palette_state: PaletteState,
@@ -507,7 +508,7 @@ impl Screen {
             selection,
             card: None,
             prompted: Prompted::No,
-            command: PNPM_TEST,
+            asked: || sample_asked(PNPM_TEST),
             opens_log: false,
             palette: None,
             palette_state: PaletteState::Open,
@@ -538,7 +539,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
         open_the_card_of(arm, window, &mut cx);
     }
     if screen.prompted != Prompted::No {
-        ask_for_permission(screen.prompted, screen.command, &takod, window, &mut cx);
+        ask_for_permission(screen.prompted, (screen.asked)(), &takod, window, &mut cx);
     }
     if screen.opens_log {
         change_workspace(window, &mut cx, |workspace, _, cx| {
@@ -626,16 +627,17 @@ fn open_the_card_of(
 
 fn ask_for_permission(
     prompted: Prompted,
-    command: AskedCommand,
+    asked: Value,
     takod: &FakeTakod,
     window: WindowHandle<Workspace>,
     cx: &mut HeadlessAppContext,
 ) {
-    takod.notify_app(method::PERMISSION_ASKED, Some(sample_asked(command)));
+    let asker = asked["arm"].as_str().unwrap_or_default().to_string();
+    takod.notify_app(method::PERMISSION_ASKED, Some(asked));
     cx.run_until_parked();
     change_workspace(window, cx, |workspace, window, cx| {
         workspace.session_view().update(cx, |view, cx| {
-            view.pick(Target::Arm(ArmId(SAMPLE_ASKER.to_string())), cx);
+            view.pick(Target::Arm(ArmId(asker)), cx);
             if prompted == Prompted::AlwaysAllow {
                 view.open_rule_editor(PermissionId(SAMPLE_PERMISSION.to_string()), window, cx);
             }
@@ -800,7 +802,7 @@ fn hidden_characters_in_a_prompt_screens() {
             &format!("ship-a-feature/{mockup}.png"),
             Screen {
                 prompted,
-                command: HIDDEN_CHARACTERS,
+                asked: || sample_asked(HIDDEN_CHARACTERS),
                 ..Screen::session()
             },
         );

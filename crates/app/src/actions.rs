@@ -5,7 +5,8 @@ use tako_protocol::agent::PermissionMode;
 use crate::appearance::{self, Appearance};
 use crate::palette::view::{self as palette_view, OnlyGroup};
 use crate::{
-    compare_card, editor, menus, new_session, plan_card, session_view, shell, terminal_tab,
+    compare_card, editor, menus, new_session, permission_prompt, plan_card, session_view, shell,
+    terminal_tab,
 };
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
@@ -99,6 +100,7 @@ pub fn register(cx: &mut App) {
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);
+    permission_prompt::subject_box::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &SearchSymbols, cx| shell::show_only(OnlyGroup::Symbols, cx));
     cx.on_action(|_: &SearchText, cx| shell::show_only(OnlyGroup::Text, cx));

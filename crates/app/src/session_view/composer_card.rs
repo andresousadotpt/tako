@@ -27,6 +27,8 @@ impl SessionView {
         self.show_placeholder(placeholder, window, cx);
         let message_card = self.message_card(target, cx);
         let asks = message_card.is_some();
+        let prompt_cards = self.prompt_cards(target, cx);
+        let can_shrink = asks || !prompt_cards.is_empty();
         let body = composer::body()
             .on_action(cx.listener(SessionView::escape))
             .when(asks, |body| body.min_h_0())
@@ -34,11 +36,11 @@ impl SessionView {
             .child(self.text_field(state, asks, cx))
             .child(self.bottom_row(target, state, note, cx));
         let card = composer::card(self.composer_border(state, asks, cx), cx)
-            .when(asks, |card| card.min_h_0())
+            .when(can_shrink, |card| card.min_h_0())
             .when(state.is_read_only(), |card| {
                 card.bg(hsla(cx.palette().subtle)).shadow_none()
             })
-            .children(self.prompt_cards(target, cx))
+            .children(prompt_cards)
             .children(self.review_card_of_a_push(cx))
             .child(body);
         div()
@@ -46,7 +48,7 @@ impl SessionView {
             .flex_col()
             .gap_1()
             .w_full()
-            .when(asks, |composer| composer.min_h_0())
+            .when(can_shrink, |composer| composer.min_h_0())
             .child(card)
             .children(self.composer_errors(cx))
     }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -830,6 +831,13 @@ pub fn arm_failed(failure: &ArmFailed) -> String {
 pub struct PromptQuestion {
     pub title: String,
     pub subject: Option<String>,
+    pub counts: Counts,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Counts {
+    Files(usize),
+    Lines,
 }
 
 pub fn prompt_question(
@@ -843,17 +851,20 @@ pub fn prompt_question(
         prompt_action(tool_call, worktree),
         text_at(tool_call, "/title"),
     ) {
-        (Some((verb, subject)), _) => PromptQuestion {
-            title: format!("{asker} wants to {verb}"),
-            subject: Some(visible_lines(&subject)),
+        (Some(action), _) => PromptQuestion {
+            title: format!("{asker} wants to {}", action.verb),
+            subject: Some(action.subject),
+            counts: action.counts,
         },
         (None, Some(title)) => PromptQuestion {
             title: format!("{asker} asks"),
             subject: Some(visible_lines(title)),
+            counts: Counts::Lines,
         },
         (None, None) => PromptQuestion {
             title: format!("{asker} asks for permission"),
             subject: None,
+            counts: Counts::Lines,
         },
     }
 }
@@ -862,21 +873,29 @@ pub fn prompt_waits(arm: &ArmId) -> String {
     format!("{arm} waits until you answer.")
 }
 
+pub fn scroll_to_see_all(counts: Counts, lines: usize) -> String {
+    match counts {
+        Counts::Files(files) => format!("Scroll to see all {files} files."),
+        Counts::Lines => format!("Scroll to see all {lines} lines."),
+    }
+}
+
 pub fn prompt_mode(mode: PermissionMode) -> String {
     format!("{} mode", mode.name())
 }
 
 pub fn prompt_meta(arm: &ArmId, tool_call: &Value) -> String {
-    let what = match text_at(tool_call, "/kind") {
-        Some("execute") => "asks to run a command",
-        Some("fetch") => "asks to fetch a page",
-        Some("read") => "asks to read a file",
-        Some("edit") => "asks to edit a file",
-        Some("delete") => "asks to delete a file",
-        Some("move") => "asks to move a file",
-        _ => "asks for permission",
-    };
-    format!("{arm} {what}")
+    match text_at(tool_call, "/kind") {
+        Some("execute") => format!("{arm} asks to run a command"),
+        Some("fetch") => format!("{arm} asks to fetch a page"),
+        Some(kind @ ("read" | "edit" | "delete" | "move")) => {
+            match several_files(kind, paths_of(tool_call).len()) {
+                Some(action) => format!("{arm} asks to {action}"),
+                None => format!("{arm} asks to {kind} a file"),
+            }
+        }
+        _ => format!("{arm} asks for permission"),
+    }
 }
 
 pub fn hidden_characters_in(name_of_the_text: &str, text: &str) -> Option<String> {
@@ -909,18 +928,73 @@ pub fn scope_hint(scope: RuleScope) -> &'static str {
     }
 }
 
-fn prompt_action(tool_call: &Value, worktree: &Path) -> Option<(&'static str, String)> {
-    let kind = text_at(tool_call, "/kind")?;
-    let first_path =
-        || text_at(tool_call, "/locations/0/path").map(|path| relative(Path::new(path), worktree));
-    match kind {
-        "execute" => command_of(tool_call).map(|command| ("run", command)),
-        "fetch" => text_at(tool_call, "/rawInput/url").map(|url| ("fetch", url.to_string())),
-        "read" => first_path().map(|path| ("read", path)),
-        "edit" => first_path().map(|path| ("edit", path)),
-        "delete" => first_path().map(|path| ("delete", path)),
-        "move" => first_path().map(|path| ("move", path)),
+struct PromptAction {
+    verb: String,
+    subject: String,
+    counts: Counts,
+}
+
+fn prompt_action(tool_call: &Value, worktree: &Path) -> Option<PromptAction> {
+    let one_text = |verb: &str, text: &str| PromptAction {
+        verb: verb.to_string(),
+        subject: visible_lines(text),
+        counts: Counts::Lines,
+    };
+    match text_at(tool_call, "/kind")? {
+        "execute" => command_of(tool_call).map(|command| one_text("run", &command)),
+        "fetch" => text_at(tool_call, "/rawInput/url").map(|url| one_text("fetch", url)),
+        kind @ ("read" | "edit" | "delete" | "move") => {
+            files_action(kind, &paths_of(tool_call), worktree)
+        }
         _ => None,
+    }
+}
+
+fn files_action(kind: &str, paths: &[&str], worktree: &Path) -> Option<PromptAction> {
+    if paths.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = paths
+        .iter()
+        .map(|path| visible(&path_in_a_prompt(path, worktree)))
+        .collect();
+    let counts = if paths.len() == 1 || kind == "move" {
+        Counts::Lines
+    } else {
+        Counts::Files(paths.len())
+    };
+    Some(PromptAction {
+        verb: several_files(kind, paths.len()).unwrap_or_else(|| kind.to_string()),
+        subject: shown.join("\n"),
+        counts,
+    })
+}
+
+fn several_files(kind: &str, files: usize) -> Option<String> {
+    match (kind, files) {
+        (_, 0 | 1) => None,
+        ("move", _) => Some("move files".to_string()),
+        _ => Some(format!("{kind} {files} files")),
+    }
+}
+
+fn paths_of(tool_call: &Value) -> Vec<&str> {
+    let locations = tool_call.pointer("/locations").and_then(Value::as_array);
+    let mut seen = BTreeSet::new();
+    locations
+        .into_iter()
+        .flatten()
+        .filter_map(|location| text_at(location, "/path"))
+        .filter(|path| seen.insert(*path))
+        .collect()
+}
+
+fn path_in_a_prompt(path: &str, worktree: &Path) -> String {
+    let shown = relative(Path::new(path), worktree);
+    if shown.is_empty() {
+        path.to_string()
+    } else {
+        shown
     }
 }
 
@@ -1374,6 +1448,7 @@ mod tests {
         let asked = |title: &str, subject: Option<&str>| PromptQuestion {
             title: format!("claude-code-1 (Claude Code) {title}"),
             subject: subject.map(str::to_string),
+            counts: Counts::Lines,
         };
         assert_eq!(
             question(
@@ -1476,6 +1551,108 @@ mod tests {
             prompt_meta(&arm, &serde_json::json!({"kind": "other"})),
             "tester asks for permission"
         );
+    }
+
+    fn asked_for_paths(kind: &str, paths: &[&str]) -> Value {
+        let locations: Vec<Value> = paths
+            .iter()
+            .map(|path| serde_json::json!({"path": path}))
+            .collect();
+        serde_json::json!({"kind": kind, "locations": locations})
+    }
+
+    fn writers_question(tool_call: &Value) -> (String, String) {
+        let arm = ArmId("writer".to_string());
+        let question = prompt_question(&arm, CLAUDE_CODE, tool_call, Path::new(WORKTREE));
+        (question.title, question.subject.unwrap_or_default())
+    }
+
+    #[test]
+    fn a_prompt_shows_every_path_and_counts_them() {
+        let client = format!("{WORKTREE}/src/client.ts");
+        let paths = [client.as_str(), "/Users/example/.zshrc"];
+        for kind in ["read", "edit", "delete"] {
+            assert_eq!(
+                writers_question(&asked_for_paths(kind, &paths)),
+                (
+                    format!("writer (Claude Code) wants to {kind} 2 files"),
+                    "src/client.ts\n/Users/example/.zshrc".to_string()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_box_that_scrolls_says_how_much_there_is_to_see() {
+        let arm = ArmId("writer".to_string());
+        let note = |tool_call: Value| {
+            let counts = prompt_question(&arm, CLAUDE_CODE, &tool_call, Path::new("/")).counts;
+            scroll_to_see_all(counts, 23)
+        };
+        let command = serde_json::json!({"kind": "execute", "rawInput": {"command": "ls"}});
+        let paths = ["/a.ts", "/b.ts"];
+        assert_eq!(
+            note(asked_for_paths("delete", &paths)),
+            "Scroll to see all 2 files."
+        );
+        assert_eq!(note(command), "Scroll to see all 23 lines.");
+        assert_eq!(
+            note(asked_for_paths("edit", &paths[..1])),
+            "Scroll to see all 23 lines."
+        );
+        assert_eq!(
+            note(asked_for_paths("move", &paths)),
+            "Scroll to see all 23 lines."
+        );
+    }
+
+    #[test]
+    fn a_prompt_to_move_files_names_no_count() {
+        let (title, subject) = writers_question(&asked_for_paths("move", &["/a.ts", "/b.ts"]));
+        assert_eq!(title, "writer (Claude Code) wants to move files");
+        assert_eq!(subject, "/a.ts\n/b.ts");
+    }
+
+    #[test]
+    fn a_path_listed_twice_shows_and_counts_once() {
+        let twice = |paths: &[&str]| writers_question(&asked_for_paths("edit", paths));
+        let (title, subject) = twice(&["/a.ts", "/b.ts", "/a.ts"]);
+        assert_eq!(title, "writer (Claude Code) wants to edit 2 files");
+        assert_eq!(subject, "/a.ts\n/b.ts");
+        let (title, subject) = twice(&["/a.ts", "/a.ts"]);
+        assert_eq!(title, "writer (Claude Code) wants to edit");
+        assert_eq!(subject, "/a.ts");
+    }
+
+    #[test]
+    fn a_path_takes_one_line_and_is_never_empty() {
+        let (_, subject) = writers_question(&asked_for_paths("edit", &["/a\nb.ts", WORKTREE]));
+        assert_eq!(subject, format!("/a\u{240a}b.ts\n{WORKTREE}"));
+    }
+
+    #[test]
+    fn a_prompt_with_no_path_shows_the_agents_title() {
+        let mut tool_call = asked_for_paths("edit", &[]);
+        tool_call["title"] = serde_json::json!("Edit the client");
+        let (title, subject) = writers_question(&tool_call);
+        assert_eq!(title, "writer (Claude Code) asks");
+        assert_eq!(subject, "Edit the client");
+    }
+
+    #[test]
+    fn the_sidebar_line_counts_the_files_like_the_prompt() {
+        let arm = ArmId("writer".to_string());
+        let line = |kind, paths: &[&str]| prompt_meta(&arm, &asked_for_paths(kind, paths));
+        let three = ["/a.ts", "/b.ts", "/c.ts", "/a.ts"];
+        assert_eq!(line("read", &three), "writer asks to read 3 files");
+        assert_eq!(line("edit", &three), "writer asks to edit 3 files");
+        assert_eq!(line("delete", &three), "writer asks to delete 3 files");
+        assert_eq!(line("move", &three), "writer asks to move files");
+        for kind in ["read", "edit", "delete", "move"] {
+            let one = format!("writer asks to {kind} a file");
+            assert_eq!(line(kind, &["/a.ts", "/a.ts"]), one);
+            assert_eq!(line(kind, &[]), one);
+        }
     }
 
     #[test]

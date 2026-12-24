@@ -46,6 +46,7 @@ use crate::open_in_terminal::TerminalBox;
 use crate::palette::registry::OpenCode;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
+use crate::permission_prompt::subject_box::SubjectBox;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
 use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
 use crate::pull_requests::Offer;
@@ -146,6 +147,7 @@ pub struct SessionView {
     sending: bool,
     answering: BTreeSet<PermissionId>,
     editors: BTreeMap<PermissionId, RuleEditor>,
+    prompt_boxes: BTreeMap<PermissionId, SubjectBox>,
     history_error: Option<(ArmId, String)>,
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
@@ -273,6 +275,7 @@ impl SessionView {
             sending: false,
             answering: BTreeSet::new(),
             editors: BTreeMap::new(),
+            prompt_boxes: BTreeMap::new(),
             history_error: None,
             open_entries: BTreeSet::new(),
             scroller,
@@ -526,6 +529,7 @@ impl SessionView {
         self.composer_error = None;
         self.history_error = None;
         self.editors.clear();
+        self.prompt_boxes.clear();
         self.setting_mode = None;
         self.mode_outcomes.clear();
         self.branches.clear();
@@ -1172,7 +1176,7 @@ impl SessionView {
             field.error = None;
         }
         if let Some((empty, _)) = rules.iter().find(|(_, rule)| rule.is_empty()) {
-            editor.fields[*empty].error = Some(labels::NO_RULE.to_string());
+            editor.show_error(*empty, labels::NO_RULE.to_string());
             cx.notify();
             return;
         }
@@ -1238,9 +1242,7 @@ impl SessionView {
             CallError::Rpc(error)
                 if error.code == code::BAD_RULE || error.code == code::NOT_TRUSTED =>
             {
-                if let Some(field) = editor.fields.get_mut(index) {
-                    field.error = Some(visible_lines(&error.message));
-                }
+                editor.show_error(index, visible_lines(&error.message));
             }
             error => self.composer_error = Some(error.to_string()),
         }
@@ -1279,6 +1281,20 @@ impl SessionView {
             .collect();
         self.editors
             .retain(|permission, _| open.contains(permission));
+        self.prompt_boxes
+            .retain(|permission, _| open.contains(permission));
+    }
+
+    pub fn measure_prompt(&mut self, permission: &PermissionId, cx: &mut Context<SessionView>) {
+        let prompt_box = self.prompt_boxes.get_mut(permission);
+        if prompt_box.is_some_and(SubjectBox::measure) {
+            draw_again(cx);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn prompt_box(&self, permission: &str) -> &SubjectBox {
+        &self.prompt_boxes[&PermissionId(permission.to_string())]
     }
 
     pub fn is_open(&self, index: usize) -> bool {
@@ -1910,10 +1926,7 @@ impl SessionView {
 
     fn fit_message_card(&mut self, room_below: Pixels, cx: &mut Context<SessionView>) {
         if self.message_card.fit(room_below) {
-            let view = cx.entity().downgrade();
-            cx.defer(move |cx| {
-                view.update(cx, |_, cx| cx.notify()).ok();
-            });
+            draw_again(cx);
         }
     }
 
@@ -2054,7 +2067,8 @@ impl SessionView {
             .into_any_element()
     }
 
-    fn prompt_cards(&self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
+    fn prompt_cards(&mut self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
+        self.add_prompt_boxes(target, cx);
         let (Target::Arm(arm), Some(session)) = (target, self.session.as_ref()) else {
             return Vec::new();
         };
@@ -2067,7 +2081,7 @@ impl SessionView {
         sessions
             .prompts(session)
             .filter(|asked| &asked.arm == arm)
-            .map(|asked| {
+            .filter_map(|asked| {
                 let prompt = Prompt {
                     asked,
                     agent: info.map_or("", |info| shown_name(&self.agents, &info.agent)),
@@ -2079,10 +2093,22 @@ impl SessionView {
                         .and_then(|mode| mode.mode),
                     answering: self.is_answering(&asked.permission),
                     editor: self.rule_editor(&asked.permission),
+                    subject_box: self.prompt_boxes.get(&asked.permission)?,
                 };
-                permission_prompt::render(prompt, view.clone(), cx)
+                Some(permission_prompt::render(prompt, view.clone(), cx))
             })
             .collect()
+    }
+
+    fn add_prompt_boxes(&mut self, target: &Target, cx: &Context<SessionView>) {
+        let Target::Arm(arm) = target else {
+            return;
+        };
+        for permission in self.prompts_of(arm, cx) {
+            self.prompt_boxes
+                .entry(permission)
+                .or_insert_with(|| SubjectBox::new(cx));
+        }
     }
 
     fn thread_layout(
@@ -2110,7 +2136,15 @@ impl SessionView {
                     .child(content)
                     .children(arms_row.map(|row| div().px_8().pt(px(18.)).child(row))),
             )
-            .child(div().px_8().pb_6().child(self.composer(target, window, cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .px_8()
+                    .pb_6()
+                    .child(self.composer(target, window, cx)),
+            )
             .into_any_element()
     }
 
@@ -2392,6 +2426,13 @@ impl Render for SessionView {
             .child(main)
             .into_any_element()
     }
+}
+
+fn draw_again(cx: &mut Context<SessionView>) {
+    let view = cx.entity().downgrade();
+    cx.defer(move |cx| {
+        view.update(cx, |_, cx| cx.notify()).ok();
+    });
 }
 
 fn in_the_middle(thread: AnyElement) -> Div {

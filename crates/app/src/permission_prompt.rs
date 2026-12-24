@@ -1,8 +1,10 @@
 use std::path::Path;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px,
+    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    div, px,
 };
 use gpui_component::Sizable;
 use gpui_component::input::{Input, InputState};
@@ -14,9 +16,14 @@ use tako_protocol::rule::RuleScope;
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::hidden_characters::hidden_characters_note;
+use crate::parts::scroll_bar::scroll_bar;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+pub mod subject_box;
+
+use subject_box::{SCROLL_BAR_WIDTH, SubjectBox, TALLEST};
 
 const ALLOW_ONCE: &str = "allow_once";
 const REJECT_ONCE: &str = "reject_once";
@@ -50,6 +57,7 @@ pub struct RuleEditor {
     pub fields: Vec<RuleField>,
     pub scope: RuleScope,
     pub saving: bool,
+    pub scroll: ScrollHandle,
 }
 
 pub struct RuleField {
@@ -77,6 +85,14 @@ impl RuleEditor {
             fields,
             scope: RuleScope::Global,
             saving: false,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    pub fn show_error(&mut self, index: usize, error: String) {
+        if let Some(field) = self.fields.get_mut(index) {
+            field.error = Some(error);
+            self.scroll.scroll_to_item(index);
         }
     }
 }
@@ -89,6 +105,14 @@ pub fn title_id(permission: &PermissionId) -> String {
     format!("prompt-title-{permission}")
 }
 
+pub fn subject_box_id(permission: &PermissionId) -> String {
+    format!("prompt-box-{permission}")
+}
+
+pub fn scroll_note_id(permission: &PermissionId) -> String {
+    format!("prompt-scroll-note-{permission}")
+}
+
 pub fn allow_once_id(permission: &PermissionId) -> String {
     format!("allow-once-{permission}")
 }
@@ -99,6 +123,10 @@ pub fn always_allow_id(permission: &PermissionId) -> String {
 
 pub fn deny_id(permission: &PermissionId) -> String {
     format!("deny-{permission}")
+}
+
+pub fn rule_fields_id(permission: &PermissionId) -> String {
+    format!("rule-fields-{permission}")
 }
 
 pub fn rule_field_id(permission: &PermissionId, index: usize) -> String {
@@ -135,9 +163,13 @@ pub struct Prompt<'a> {
     pub mode: Option<PermissionMode>,
     pub answering: bool,
     pub editor: Option<&'a RuleEditor>,
+    pub subject_box: &'a SubjectBox,
 }
 
 const LABEL_WIDTH: f32 = 54.;
+const RULES_WITH_NO_SCROLL_BAR: usize = 4;
+const SHORTEST_RULES: Pixels = px(30.);
+const BESIDE_THE_SCROLL_BAR: Pixels = px(14.);
 
 pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
     let asked = prompt.asked;
@@ -145,14 +177,28 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
     let question =
         labels::prompt_question(&asked.arm, prompt.agent, &asked.tool_call, prompt.worktree);
     let selector = prompt_id(&asked.permission);
+    let drawn = prompt.subject_box.drawn();
+    let scroll_note = drawn
+        .scrolls
+        .then(|| labels::scroll_to_see_all(question.counts, drawn.lines));
+    let subject = question.subject.map(|subject| {
+        subject_box::render(
+            &asked.permission,
+            subject,
+            prompt.subject_box,
+            view.clone(),
+            cx,
+        )
+    });
     let body = match prompt.editor {
         Some(editor) => rule_editor(editor, asked, view, cx).into_any_element(),
-        None => answers(&prompt, view, cx).into_any_element(),
+        None => answers(&prompt, scroll_note, view, cx).into_any_element(),
     };
     div()
         .debug_selector(move || selector)
         .flex()
         .flex_col()
+        .min_h_0()
         .gap(px(10.))
         .pt(px(12.))
         .pb(px(14.))
@@ -160,7 +206,7 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
         .border_b_1()
         .border_color(hsla(palette.border))
         .child(head(&asked.permission, question.title, prompt.mode, cx))
-        .children(question.subject.map(|subject| code_box(subject, cx)))
+        .children(subject)
         .child(body)
         .into_any_element()
 }
@@ -203,20 +249,6 @@ fn head(
         }))
 }
 
-fn code_box(subject: String, cx: &App) -> impl IntoElement {
-    let palette = cx.palette();
-    div()
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.sidebar))
-        .text_role(TextRole::Mono, cx)
-        .text_color(hsla(palette.text))
-        .child(subject)
-}
-
 fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
         .text_role(TextRole::Detail, cx)
@@ -224,8 +256,23 @@ fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .child(text.into())
 }
 
-fn answers(prompt: &Prompt, view: WeakEntity<SessionView>, cx: &App) -> impl IntoElement {
+fn answers(
+    prompt: &Prompt,
+    scroll_note: Option<String>,
+    view: WeakEntity<SessionView>,
+    cx: &App,
+) -> impl IntoElement {
     let asked = prompt.asked;
+    let waits = labels::prompt_waits(&asked.arm);
+    let note_line = match scroll_note {
+        Some(scroll_note) => {
+            let selector = scroll_note_id(&asked.permission);
+            div()
+                .debug_selector(move || selector)
+                .child(note(format!("{scroll_note} {waits}"), cx))
+        }
+        None => div().child(note(waits, cx)),
+    };
     let choices = Choices::of(&asked.options);
     let no_one_time_yes = choices
         .allow_once
@@ -258,8 +305,9 @@ fn answers(prompt: &Prompt, view: WeakEntity<SessionView>, cx: &App) -> impl Int
     div()
         .flex()
         .flex_col()
+        .flex_none()
         .gap(px(10.))
-        .child(note(labels::prompt_waits(&asked.arm), cx))
+        .child(note_line)
         .child(
             div()
                 .flex()
@@ -317,12 +365,10 @@ fn rule_editor(
     div()
         .flex()
         .flex_col()
+        .min_h_0()
         .gap(px(10.))
-        .child(note(labels::ALWAYS_ALLOW_NOTE, cx))
-        .children(editor.fields.iter().enumerate().map(|(index, field)| {
-            let heading = (index == 0).then_some(labels::RULE_HEADING);
-            labeled_row(heading, rule_field(permission, index, field, free, cx), cx)
-        }))
+        .child(div().flex_none().child(note(labels::ALWAYS_ALLOW_NOTE, cx)))
+        .child(rule_fields(editor, permission, cx))
         .child(labeled_row(
             Some(labels::SAVE_IN_HEADING),
             save_in(editor, asked, view, cx),
@@ -331,6 +377,7 @@ fn rule_editor(
         .child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap_2()
                 .child(answer_button(
@@ -350,9 +397,48 @@ fn rule_editor(
         )
 }
 
+fn rule_fields(editor: &RuleEditor, permission: &PermissionId, cx: &App) -> impl IntoElement {
+    let id = rule_fields_id(permission);
+    let selector = id.clone();
+    let scroll_bar_id = format!("{id}-scroll-bar");
+    let rows = editor.fields.iter().enumerate().map(|(index, field)| {
+        let heading = (index == 0).then_some(labels::RULE_HEADING);
+        let field = rule_field(permission, index, field, !editor.saving, cx);
+        labeled_row(heading, field, cx)
+    });
+    div()
+        .debug_selector(move || selector)
+        .relative()
+        .flex()
+        .flex_col()
+        .min_h(SHORTEST_RULES)
+        .max_h(TALLEST)
+        .child(
+            div()
+                .id(id)
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .gap(px(10.))
+                .when(editor.fields.len() > RULES_WITH_NO_SCROLL_BAR, |rows| {
+                    rows.pr(BESIDE_THE_SCROLL_BAR)
+                })
+                .overflow_y_scroll()
+                .track_scroll(&editor.scroll)
+                .children(rows),
+        )
+        .child(scroll_bar(
+            scroll_bar_id,
+            &editor.scroll,
+            SCROLL_BAR_WIDTH,
+            cx,
+        ))
+}
+
 fn labeled_row(heading: Option<&'static str>, content: impl IntoElement, cx: &App) -> Div {
     div()
         .flex()
+        .flex_none()
         .items_start()
         .gap_2()
         .child(
