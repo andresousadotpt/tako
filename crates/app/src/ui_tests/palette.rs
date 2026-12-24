@@ -14,13 +14,15 @@ use crate::appearance::{self, Appearance};
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
-use crate::palette::rows::Row;
+use crate::palette::instead::Instead;
+use crate::palette::rows::{Note, Row};
 use crate::shell;
 use crate::workspace::Selection;
 
 mod files;
 mod folders;
 mod panel;
+mod symbols;
 mod text;
 
 fn press(harness: &Harness, keys: &str, cx: &mut TestAppContext) {
@@ -78,6 +80,26 @@ fn read_palette<T>(
             read(palette.read(cx), cx)
         })
         .unwrap()
+}
+
+fn notes(harness: &Harness, cx: &mut TestAppContext) -> Vec<Note> {
+    read_palette(harness, cx, |palette, _| {
+        let groups = palette.groups().iter();
+        groups.flat_map(|group| group.notes.clone()).collect()
+    })
+}
+
+fn message(harness: &Harness, cx: &mut TestAppContext) -> String {
+    read_palette(harness, cx, |palette, _| match palette.instead_of_rows() {
+        Some(Instead::Message(message)) => message.title.clone(),
+        Some(Instead::WrongPattern(error)) => error.clone(),
+        Some(Instead::Finding(text)) => text.to_string(),
+        None => String::new(),
+    })
+}
+
+fn hints(harness: &Harness, cx: &mut TestAppContext) -> Vec<&'static str> {
+    read_palette(harness, cx, |palette, _| palette.footer_hints())
 }
 
 fn composer_text(harness: &Harness, cx: &mut TestAppContext) -> String {

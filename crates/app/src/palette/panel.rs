@@ -7,7 +7,7 @@ use gpui_component::ActiveTheme;
 
 use crate::actions::CloseWindow;
 use crate::connection::Connection;
-use crate::palette::view::{OnScreen, PaletteView, Place, TOP, WIDTH, tallest_card};
+use crate::palette::view::{OnScreen, OnlyGroup, PaletteView, Place, TOP, WIDTH, tallest_card};
 use crate::{shell, shortcut};
 
 pub const ABOVE: Pixels = px(110.);
@@ -42,9 +42,9 @@ impl PalettePanel {
         }
     }
 
-    pub fn search_text(&self, window: &mut Window, cx: &mut Context<PalettePanel>) {
+    pub fn show_only(&self, group: OnlyGroup, window: &mut Window, cx: &mut Context<PalettePanel>) {
         self.view
-            .update(cx, |palette, cx| palette.search_text(window, cx));
+            .update(cx, |palette, cx| palette.show_only(group, window, cx));
     }
 
     #[cfg(test)]

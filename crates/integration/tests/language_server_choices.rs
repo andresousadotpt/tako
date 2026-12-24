@@ -119,6 +119,7 @@ fn the_repos_own_code_runs_only_when_you_chose_it() {
         "procMacro": { "enable": false },
         "checkOnSave": false,
         "cachePriming": { "enable": false },
+        "workspace": { "symbol": { "search": { "kind": "all_symbols", "limit": 10_000 } } },
     });
     assert_eq!(sent(0), off);
     setup.editor.app().text_saved(&setup.code).unwrap();

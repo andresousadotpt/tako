@@ -3,7 +3,7 @@ use gpui_component::input::{Copy, Replace};
 use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
-use crate::palette::view as palette_view;
+use crate::palette::view::{self as palette_view, OnlyGroup};
 use crate::{
     compare_card, editor, menus, new_session, plan_card, session_view, shell, terminal_tab,
 };
@@ -36,6 +36,7 @@ actions!(
         StopSessionArms,
         DeleteShownSession,
         ToggleCommandPalette,
+        SearchSymbols,
         SearchText,
         StopAllAndQuit,
         InstallCli,
@@ -58,6 +59,8 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("shift-cmd-f", SearchText, None),
+        KeyBinding::new("cmd-t", SearchSymbols, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("cmd-t", SearchSymbols, Some(palette_view::KEY_CONTEXT)),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
         KeyBinding::new("cmd-t", OpenInTerminal, Some(OUTSIDE_THE_EDITOR)),
         KeyBinding::new("cmd-c", Copy, Some("Workspace")),
@@ -97,7 +100,8 @@ pub fn register(cx: &mut App) {
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
-    cx.on_action(|_: &SearchText, cx| shell::search_text(cx));
+    cx.on_action(|_: &SearchSymbols, cx| shell::show_only(OnlyGroup::Symbols, cx));
+    cx.on_action(|_: &SearchText, cx| shell::show_only(OnlyGroup::Text, cx));
     cx.on_action(|_: &Quit, cx| shell::quit(cx));
     cx.on_action(|_: &StopAllAndQuit, cx| shell::stop_all_and_quit(cx));
     cx.on_action(|_: &InstallCli, cx| shell::install_cli(cx));

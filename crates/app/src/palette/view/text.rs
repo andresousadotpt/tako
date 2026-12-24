@@ -8,11 +8,11 @@ use tako_protocol::types::SessionSummary;
 use tako_search::text::TextQuery;
 
 use super::PaletteView;
+use super::one_group::{GroupsShown, OnlyGroup, SIDE};
 use crate::editor::line_colors::highlighters;
-use crate::labels;
 use crate::labels::text_search as text;
+use crate::palette::instead::Instead;
 use crate::palette::rows::{Pick, ROWS_PER_GROUP};
-use crate::palette::text_rows::{Instead, Message};
 use crate::palette::text_search::{News, Search, ShownText, Started, lines_of_yours};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -21,8 +21,6 @@ const SWITCH_HEIGHT: Pixels = px(26.);
 const BELOW_THE_SWITCHES: Pixels = px(16.);
 const ABOVE_THE_SWITCHES: Pixels = px(-1.);
 const WRONG_PATTERN_HEIGHT: Pixels = px(46.);
-const MESSAGE_HEIGHT: Pixels = px(76.);
-const SIDE: Pixels = px(18.);
 
 pub(super) fn switches_height() -> Pixels {
     ABOVE_THE_SWITCHES + SWITCH_HEIGHT + BELOW_THE_SWITCHES
@@ -82,21 +80,8 @@ impl Switches {
 }
 
 impl PaletteView {
-    pub fn search_text(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if self.switches.is_some() {
-            return;
-        }
-        self.switches = Some(Switches::default());
-        self.folder_list = None;
-        self.field.update(cx, |field, cx| {
-            field.set_placeholder(text::TEXT_SEARCH, window, cx);
-            field.focus(window, cx);
-        });
-        self.query_changed(cx);
-    }
-
     fn turn(&mut self, switch: Switch, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if let Some(switches) = &mut self.switches {
+        if let GroupsShown::Text(switches) = &mut self.groups_shown {
             let is_on = switches.state_of(switch);
             *is_on = !*is_on;
         }
@@ -108,13 +93,13 @@ impl PaletteView {
         let typed = self.field.read(cx).value().to_string();
         let linked = self.linked(cx);
         let session = self.session_to_search(cx).cloned();
-        let query = match self.switches {
-            Some(switches) => switches.query(typed),
-            None => Switches::default().query(typed.trim().to_string()),
-        };
-        let most = match self.switches {
-            Some(_) => MAX_FOUND_LINES,
-            None => ROWS_PER_GROUP,
+        let (query, most) = match self.groups_shown {
+            GroupsShown::Text(switches) => (switches.query(typed), MAX_FOUND_LINES),
+            GroupsShown::Every => {
+                let query = Switches::default().query(typed.trim().to_string());
+                (query, ROWS_PER_GROUP)
+            }
+            GroupsShown::Symbols => (TextQuery::default(), 0),
         };
         match session {
             None => self.text.show_instead(ShownText::NoSession),
@@ -197,16 +182,12 @@ impl PaletteView {
             self.colors.borrow_mut().forget_the_lines();
         }
         self.make_highlighters(cx);
-        if news == News::New && self.switches.is_some() {
-            self.you_picked_the_row = false;
-            self.list_rows(cx);
-            self.selected = self.first_row();
-            self.scroll.to_the_top();
-            cx.notify();
+        if news == News::New && self.groups_shown.only() == Some(OnlyGroup::Text) {
+            self.show_the_first_of_the_new_rows(cx);
         } else {
             self.list_rows_again(cx);
         }
-        if self.enter_waits_for_text && self.text.has_the_newest() {
+        if self.enter_waits_for_the_answer && self.text.has_the_newest() {
             self.open_the_first_line(cx);
         }
     }
@@ -236,16 +217,9 @@ impl PaletteView {
     fn open_the_first_line(&mut self, cx: &mut Context<PaletteView>) {
         if let Some(Pick::Text(line)) = self.selected_row().map(|row| &row.pick) {
             let file = line.to_open();
-            self.enter_waits_for_text = false;
+            self.enter_waits_for_the_answer = false;
             self.open_file(file, cx);
         }
-    }
-
-    pub(super) fn waits_for_the_newest_text(&mut self) -> bool {
-        let waits =
-            self.switches.is_some() && !self.you_picked_the_row && !self.text.has_the_newest();
-        self.enter_waits_for_text = waits;
-        waits
     }
 
     pub(super) fn try_the_text_again(&mut self, cx: &mut Context<PaletteView>) {
@@ -256,7 +230,7 @@ impl PaletteView {
 
     pub(super) fn shows_a_line_below_the_switches(&self) -> bool {
         let is_wrong = matches!(self.instead_of_rows, Some(Instead::WrongPattern(_)));
-        self.switches.is_some() && !is_wrong
+        self.groups_shown.switches().is_some() && !is_wrong
     }
 
     pub(super) fn stop_the_text_search(&mut self, cx: &mut App) {
@@ -268,7 +242,7 @@ impl PaletteView {
         }
     }
 
-    pub(super) fn window_activated(&mut self, cx: &mut Context<PaletteView>) {
+    pub(super) fn finish_the_text_search(&mut self, cx: &mut Context<PaletteView>) {
         if self.text.is_unfinished() {
             self.try_the_text_again(cx);
         }
@@ -344,39 +318,4 @@ pub(super) fn render_wrong_pattern(error: String, cx: &Context<PaletteView>) -> 
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(cx.palette().error))
         .child(error)
-}
-
-pub(super) fn render_message(message: Message, cx: &Context<PaletteView>) -> impl IntoElement {
-    let palette = cx.palette();
-    div()
-        .debug_selector(|| "text-search-message".to_string())
-        .flex()
-        .flex_col()
-        .flex_none()
-        .gap(px(5.))
-        .h(MESSAGE_HEIGHT)
-        .px(SIDE)
-        .pt(px(20.))
-        .child(
-            div()
-                .truncate()
-                .text_role(TextRole::Body, cx)
-                .text_color(hsla(palette.text))
-                .child(message.title),
-        )
-        .children(message.detail.map(|detail| {
-            div()
-                .truncate()
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(palette.muted))
-                .child(detail)
-        }))
-}
-
-pub(super) fn footer_hints(has_a_row: bool) -> Vec<&'static str> {
-    if has_a_row {
-        vec![labels::MOVE_HINT, labels::OPEN_HINT]
-    } else {
-        vec![text::CLOSE_HINT]
-    }
 }

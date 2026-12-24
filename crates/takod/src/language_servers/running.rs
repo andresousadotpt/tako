@@ -260,18 +260,19 @@ struct Request {
 
 struct Gone;
 
-struct OpenFiles {
-    daemon: Arc<Daemon>,
-    place: Place,
-    asked: PathBuf,
-    asked_text: Arc<str>,
+pub struct OpenFiles {
+    pub daemon: Arc<Daemon>,
+    pub place: Place,
+}
+
+struct AskedFile {
+    path: PathBuf,
+    text: Arc<str>,
+    others: OpenFiles,
 }
 
 impl Files for OpenFiles {
     fn open_text(&self, path: &Path) -> Option<Arc<str>> {
-        if path == self.asked {
-            return Some(Arc::clone(&self.asked_text));
-        }
         let open = self.daemon.language_servers().text(path)?;
         Some(open.document.text)
     }
@@ -281,6 +282,19 @@ impl Files for OpenFiles {
             Some(open) => open.path,
             None => self.place.shown_path(path),
         }
+    }
+}
+
+impl Files for AskedFile {
+    fn open_text(&self, path: &Path) -> Option<Arc<str>> {
+        if path == self.path {
+            return Some(Arc::clone(&self.text));
+        }
+        self.others.open_text(path)
+    }
+
+    fn shown_path(&self, path: &Path) -> PathBuf {
+        self.others.shown_path(path)
     }
 }
 
@@ -317,11 +331,13 @@ impl Request {
             PlaceKind::Implementation => self.go_to::<GotoImplementation>(at).await?,
             PlaceKind::Uses => self.uses(at).await?,
         };
-        let files = OpenFiles {
-            daemon: self.daemon,
-            place: self.place,
-            asked: ask.file.clone(),
-            asked_text: Arc::clone(&ask.document.text),
+        let files = AskedFile {
+            path: ask.file.clone(),
+            text: Arc::clone(&ask.document.text),
+            others: OpenFiles {
+                daemon: self.daemon,
+                place: self.place,
+            },
         };
         Ok(read(move || Answer::Places(found_places(kind, found, &files))).await)
     }
@@ -484,7 +500,7 @@ async fn read(answer: impl FnOnce() -> Answer + Send + 'static) -> Result<Answer
     blocking(answer).await
 }
 
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, RpcError> {
     tokio::task::spawn_blocking(work)

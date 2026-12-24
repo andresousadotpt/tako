@@ -6,6 +6,7 @@ use crate::editor::language_server::program_name;
 pub const FILTER: &str = "Filter symbols";
 pub const NO_SYMBOLS: &str = "No symbols in this file";
 pub const ONLY_PASSES_ON_NAMES: &str = "It only passes on names from other files.";
+pub const REPO_SEARCH_LOOKS_FURTHER: &str = "⌘T looks in the whole repo.";
 pub const KEYS: &str = "⇧⌘O";
 
 pub fn word_for(kind: SymbolKind) -> &'static str {

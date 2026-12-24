@@ -1,28 +1,17 @@
-use gpui::{Entity, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
 use tako_protocol::file::{FileWithText, LineWithText, TextFound, UnreadFolder};
 use tako_protocol::language_server::TextPlace;
 use tako_protocol::storage::RepoId;
-use tempfile::TempDir;
 
-use super::palette_shortcut::AnotherApp;
-use super::terminal::{Area, area, crop};
+use super::palette_stage::{CARD, LEFT, REPOS, RIGHT, Shown, Stage, preview_card, render_card};
 use super::*;
 use crate::editor::view::OpenInEditor;
-use crate::palette::panel::PalettePanel;
-use crate::palette::view::PaletteView;
+use crate::palette::view::OnlyGroup;
 
 const MOCKUP: &str = "code-intelligence/148-palette-text-search.png";
-const REPOS: [&str; 3] = ["sync-service", "web", "api"];
-const LEFT: f32 = 48.;
-const RIGHT: f32 = 728.;
-const DRAWN_WIDTH: f32 = 664.;
-const BESIDE_THE_CARD: f32 = 33.;
-const ABOVE_THE_CARD: f32 = 20.;
-const CARD: (f32, f32) = (420., 150.);
 const SWITCHES_MIDDLE: f32 = 69.;
 const MATCH_CASE: f32 = 60.;
 const PATTERN: f32 = 235.;
-const RETINA: f32 = 2.;
 const QUEUE: &str = "src/sync/queue.ts";
 const QUEUE_TEXT: &str = "// Sends the batches.
 import { withRetry } from '../lib/net'
@@ -65,14 +54,6 @@ struct Look {
     act: fn(&mut Stage),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shown {
-    TextSearch,
-    Palette,
-    Panel,
-    WithoutASession,
-}
-
 impl Look {
     fn typed(typed: &'static str) -> Look {
         Look {
@@ -84,7 +65,7 @@ impl Look {
             searching: &[],
             failed: &[],
             cut_short: false,
-            place: Shown::TextSearch,
+            place: Shown::OnlyOneGroup,
             act: |_| {},
         }
     }
@@ -140,177 +121,48 @@ const NET: (&str, &str, Lines) = (
     &[(6, "export async function withRetry<T>(")],
 );
 
-struct Stage {
-    cx: HeadlessAppContext,
-    window: WindowHandle<Workspace>,
-    over: AnyWindowHandle,
-    palette: Option<Entity<PaletteView>>,
-    takod: Arc<FakeTakod>,
-    connector: Arc<FakeConnector>,
-    root: PathBuf,
-    _temporary: TempDir,
+fn type_in_the_queue(stage: &mut Stage) {
+    let path = stage.root.join(REPOS[0]).join(QUEUE);
+    let folder = path.parent().expect("a file has a folder");
+    fs::create_dir_all(folder).expect("can't make a sample folder");
+    fs::write(&path, QUEUE_TEXT).expect("can't write a sample file");
+    stage.change(|workspace, window, cx| {
+        workspace.session_view().update(cx, |view, cx| {
+            view.open_file(OpenInEditor { path, at: None }, window, cx)
+        })
+    });
+    stage.change(|workspace, window, cx| {
+        let editor = workspace.session_view().read(cx).editor().read(cx);
+        let text = editor.shown_file().expect("no file is open").text.clone();
+        text.update(cx, |text, cx| text.insert("/", window, cx));
+    });
 }
 
-impl Stage {
-    fn open(mode: ThemeMode, look: &Look) -> Stage {
-        let temporary = tempfile::tempdir().expect("can't make a temp folder");
-        let root = temporary.path().canonicalize();
-        let root = root.expect("can't find the temp folder");
-        let queue = root.join(REPOS[0]).join(QUEUE);
-        let folder = queue.parent().expect("a file has a folder");
-        fs::create_dir_all(folder).expect("can't make a sample folder");
-        fs::write(&queue, QUEUE_TEXT).expect("can't write a sample file");
-        let takod = sample_takod();
-        takod.set_settings_file(appearance_setting(mode));
-        let folders: Vec<PathBuf> = REPOS.iter().map(|name| root.join(name)).collect();
-        let session = SessionSummary {
-            session: SessionId(SAMPLE_SESSION.to_string()),
-            folders: folders.clone(),
-            state: SessionState::Running,
-            waits_for: None,
-        };
-        let has_a_session = look.place != Shown::WithoutASession;
-        takod.set_sessions(has_a_session.then_some(session).into_iter().collect());
-        takod.set_reply(
-            method::SESSION_GET,
-            json!({
-                "session": SAMPLE_SESSION, "folders": folders, "repos": [],
-                "mode": "ask", "model": null, "arms": [],
-            }),
-        );
-        let connector = Arc::new(FakeConnector::new(Arc::clone(&takod), true));
-        let mut cx = headless_app();
-        let used: Arc<dyn Connector> = connector.clone();
-        cx.update(|cx| shell::set_up(used, Rc::new(|_| {}), cx));
-        cx.run_until_parked();
-        let screen = size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT));
-        let window = cx
-            .open_window(screen, |window, cx| {
-                let connection = shell::connection(cx);
-                cx.new(|cx| Workspace::new(connection, window, cx))
-            })
-            .expect("can't open the headless window");
-        let mut stage = Stage {
-            cx,
-            window,
-            over: window.into(),
-            palette: None,
-            takod,
-            connector,
-            root,
-            _temporary: temporary,
-        };
-        if has_a_session {
-            stage.change(|workspace, _, cx| workspace.select(Screen::session().selection, cx));
-        }
-        if look.has_unsaved_text {
-            stage.type_in(queue);
-        }
-        if look.place == Shown::Panel {
-            stage.open_the_panel();
-        } else {
-            let mut palette = None;
-            stage.change(|workspace, window, cx| {
-                workspace.toggle_palette(window, cx);
-                palette = workspace.palette().cloned();
-            });
-            stage.palette = palette;
-        }
-        stage
-    }
-
-    fn type_in(&mut self, path: PathBuf) {
-        self.change(|workspace, window, cx| {
-            workspace.session_view().update(cx, |view, cx| {
-                view.open_file(OpenInEditor { path, at: None }, window, cx)
-            })
-        });
-        self.change(|workspace, window, cx| {
-            let editor = workspace.session_view().read(cx).editor().read(cx);
-            let text = editor.shown_file().expect("no file is open").text.clone();
-            text.update(cx, |text, cx| text.insert("/", window, cx));
-        });
-    }
-
-    fn open_the_panel(&mut self) {
-        let mut on_screen = None;
-        self.change(|workspace, _, _| on_screen = Some(workspace.on_screen()));
-        let screen = size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT));
-        let over = self.cx.open_window(screen, |window, cx| {
-            let connection = shell::connection(cx);
-            let panel = cx.new(|cx| PalettePanel::new(connection, on_screen, window, cx));
-            cx.new(|_| AnotherApp { panel })
-        });
-        let over = over.expect("can't open the headless panel");
-        self.over = over.into();
-        let view = self.cx.update(|cx| {
-            over.read(cx)
-                .map(|app| app.panel.read(cx).view().clone())
-                .ok()
-        });
-        self.palette = view;
-        self.cx.run_until_parked();
-    }
-
-    fn change(
-        &mut self,
-        change: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>),
-    ) {
-        self.cx
-            .update(|cx| self.window.update(cx, change))
-            .expect("can't change the window");
-        self.cx.run_until_parked();
-    }
-
-    fn in_the_palette(
-        &mut self,
-        act: impl FnOnce(&mut PaletteView, &mut gpui::Window, &mut gpui::Context<PaletteView>),
-    ) {
-        let palette = self.palette.clone().expect("the palette isn't open");
-        self.cx
-            .update_window(self.over, |_, window, cx| {
-                palette.update(cx, |palette, cx| act(palette, window, cx))
-            })
-            .expect("the window closed");
-        self.cx.run_until_parked();
-    }
-
-    fn write(&mut self, text: &str) {
-        self.in_the_palette(|palette, window, cx| palette.type_text(text, window, cx));
-    }
-
-    fn click_a_switch(&mut self, left: f32) {
-        picture_of(&mut self.cx, self.over);
-        let position = gpui::point(px(CARD.0 + left), px(CARD.1 + SWITCHES_MIDDLE));
-        self.send(PlatformInput::MouseDown(MouseDownEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 1,
-            ..MouseDownEvent::default()
-        }));
-        self.send(PlatformInput::MouseUp(MouseUpEvent {
-            position,
-            button: MouseButton::Left,
-            click_count: 1,
-            ..MouseUpEvent::default()
-        }));
-    }
-
-    fn send(&mut self, input: PlatformInput) {
-        self.cx
-            .update_window(self.over, |_, window, cx| window.dispatch_event(input, cx))
-            .expect("can't send the input");
-        self.cx.run_until_parked();
-    }
+fn click_a_switch(stage: &mut Stage, left: f32) {
+    stage.picture();
+    let position = gpui::point(px(CARD.0 + left), px(CARD.1 + SWITCHES_MIDDLE));
+    stage.send(PlatformInput::MouseDown(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..MouseDownEvent::default()
+    }));
+    stage.send(PlatformInput::MouseUp(MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..MouseUpEvent::default()
+    }));
 }
 
 fn render_look(mode: ThemeMode, look: &Look) -> Picture {
-    let mut stage = Stage::open(mode, look);
-    if look.place != Shown::Palette {
-        stage.in_the_palette(PaletteView::search_text);
+    let mut stage = Stage::start(mode, look.place);
+    if look.has_unsaved_text {
+        type_in_the_queue(&mut stage);
     }
+    stage.open_the_palette(look.place, OnlyGroup::Text);
     for left in look.clicks {
-        stage.click_a_switch(*left);
+        click_a_switch(&mut stage, *left);
     }
     stage.write(look.typed);
     if !look.files.is_empty() || !look.searching.is_empty() || look.lit != look.typed {
@@ -321,38 +173,15 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     }
     stage.cx.run_until_parked();
     (look.act)(&mut stage);
-    picture_of(&mut stage.cx, stage.over)
+    stage.picture()
 }
 
-fn render_card(name: &str, height: f32, look: &Look) -> Picture {
-    let card = area(
-        CARD.0 - BESIDE_THE_CARD,
-        CARD.1 - ABOVE_THE_CARD,
-        DRAWN_WIDTH,
-        height,
-    );
-    let [light, dark] = [ThemeMode::Light, ThemeMode::Dark]
-        .map(|mode| crop(&render_look(mode, look), card, RETINA));
-    let folder = output_folder();
-    write_png(&light, &folder.join(format!("{name}-light.png")));
-    write_png(&dark, &folder.join(format!("{name}-dark.png")));
-    light
+fn preview(name: &str, drawn: (f32, f32), height: f32, look: &Look) {
+    preview_card(name, MOCKUP, drawn, height, |mode| render_look(mode, look));
 }
 
-fn preview_look(name: &str, drawn: Area, height: f32, look: &Look) {
-    let light = render_card(name, height, look);
-    let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(MOCKUPS)
-        .join(MOCKUP);
-    let drawn = crop(&read_png(&mockup), drawn, 1.);
-    write_png(
-        &side_by_side(&drawn, &half_size(&light)),
-        &output_folder().join(format!("{name}-side-by-side.png")),
-    );
-}
-
-fn preview(name: &str, (left, top): (f32, f32), height: f32, look: &Look) {
-    preview_look(name, area(left, top, DRAWN_WIDTH, height), height, look);
+fn render_only(name: &str, height: f32, look: &Look) {
+    render_card(name, height, |mode| render_look(mode, look));
 }
 
 fn results() -> Look {
@@ -446,42 +275,38 @@ fn text_search_screens() {
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn text_search_screens_with_no_mockup() {
     let in_the_palette = Look {
-        place: Shown::Palette,
+        place: Shown::EveryGroup,
         cut_short: true,
         ..results()
     };
-    render_card("text-in-the-palette", 640., &in_the_palette);
+    render_only("text-in-the-palette", 640., &in_the_palette);
     let in_the_panel = Look {
         place: Shown::Panel,
         ..results()
     };
-    render_card("text-in-the-panel", 480., &in_the_panel);
+    render_only("text-in-the-panel", 480., &in_the_panel);
     let without_a_session = Look {
         place: Shown::WithoutASession,
         ..Look::typed("")
     };
-    render_card("text-without-a-session", 300., &without_a_session);
+    render_only("text-without-a-session", 300., &without_a_session);
     let nothing_yet = Look {
         searching: &REPOS,
         ..Look::typed("withRetry")
     };
-    render_card("text-nothing-yet", 300., &nothing_yet);
+    render_only("text-nothing-yet", 300., &nothing_yet);
     let none_and_a_failure = Look {
         failed: &["api"],
         searching: &[],
         lit: "",
         ..Look::typed("withRetry")
     };
-    render_card("text-none-and-cant-read", 300., &none_and_a_failure);
+    render_only("text-none-and-cant-read", 300., &none_and_a_failure);
     let takod_down = Look {
-        act: |stage| {
-            stage.connector.reachable.store(false, Ordering::SeqCst);
-            stage.takod.close();
-            stage.cx.run_until_parked();
-        },
+        act: Stage::lose_takod,
         ..results()
     };
-    render_card("text-takod-down", 300., &takod_down);
+    render_only("text-takod-down", 300., &takod_down);
     let failed = Look {
         act: |stage| {
             let error = RpcError::new(tako_protocol::code::INTERNAL_ERROR, "a sample error");
@@ -490,10 +315,10 @@ fn text_search_screens_with_no_mockup() {
         },
         ..Look::typed("fetch")
     };
-    render_card("text-search-fails", 300., &failed);
+    render_only("text-search-fails", 300., &failed);
     let many = Look {
         files: (0..12).map(|_| NET).collect(),
         ..Look::typed("withRetry")
     };
-    render_card("text-scrolls", 640., &many);
+    render_only("text-scrolls", 640., &many);
 }

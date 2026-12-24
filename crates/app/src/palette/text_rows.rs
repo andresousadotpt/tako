@@ -5,7 +5,8 @@ use gpui_kit_assets::IconName;
 
 use crate::labels;
 use crate::labels::text_search as text;
-use crate::palette::rows::{Group, Mark, Note, Pick, PickedFile, Row};
+use crate::palette::instead::Instead;
+use crate::palette::rows::{Again, Group, Mark, Note, Pick, PickedFile, Row};
 use crate::palette::text_search::{FileLines, FoundText, ShownText};
 use crate::sessions;
 
@@ -14,18 +15,6 @@ pub struct TextLine {
     pub file: Rc<FileLines>,
     pub in_file: usize,
     pub in_all: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Message {
-    pub title: String,
-    pub detail: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Instead {
-    Message(Message),
-    WrongPattern(String),
 }
 
 impl TextLine {
@@ -46,12 +35,10 @@ pub fn first_lines(shown: &ShownText) -> Option<Group> {
     let ShownText::Found(found) = shown else {
         return None;
     };
-    let more = Note::Detail(text::SHOWS_MORE.to_string());
     (found.lines > 0).then(|| Group {
-        heading: text::TEXT.into(),
-        count: None,
         rows: rows(found),
-        notes: found.is_cut_short.then_some(more).into_iter().collect(),
+        more: found.is_cut_short.then_some(text::SHOWS_MORE),
+        ..Group::with_heading(text::TEXT)
     })
 }
 
@@ -61,12 +48,7 @@ pub fn list(
     folders: &[PathBuf],
     home: Option<&Path>,
 ) -> Result<Group, Instead> {
-    let message = |title: &str, detail: Option<String>| {
-        Err(Instead::Message(Message {
-            title: title.to_string(),
-            detail,
-        }))
-    };
+    let message = |title: &str, detail| Err(Instead::message(title, detail));
     match shown {
         ShownText::Nothing => message(text::TYPE_THE_TEXT, Some(text::looks_in(&names(folders)))),
         ShownText::NoSession => message(
@@ -79,8 +61,8 @@ pub fn list(
             Ok(group(Some(text::found_so_far(0)), vec![searching(folders)]))
         }
         ShownText::Failed(error) => {
-            let error = Note::ErrorToTryAgain(text::cant_search_text(error));
-            Ok(group(None, vec![error]))
+            let error = text::cant_search_text(error);
+            Ok(group(None, vec![to_try_again(error)]))
         }
         ShownText::Found(found) if found.has_no_match() => message(
             &text::no_text_matches(typed),
@@ -95,10 +77,16 @@ pub fn list(
 
 fn group(count: Option<String>, notes: Vec<Note>) -> Group {
     Group {
-        heading: text::TEXT.into(),
         count,
-        rows: Vec::new(),
         notes,
+        ..Group::with_heading(text::TEXT)
+    }
+}
+
+fn to_try_again(error: String) -> Note {
+    Note::ErrorToTryAgain {
+        error,
+        again: Again::Text,
     }
 }
 
@@ -143,7 +131,7 @@ fn notes(typed: &str, found: &FoundText, home: Option<&Path>) -> Vec<Note> {
     let nothing = nothing.then(|| Note::Detail(text::no_text_matches(typed)));
     let failed = found.failed.iter().map(|failed| {
         let folder = labels::home_path(&failed.folder, home);
-        Note::ErrorToTryAgain(text::cant_read(&folder, &failed.reason))
+        to_try_again(text::cant_read(&folder, &failed.reason))
     });
     let last = if found.is_cut_short {
         Some(Note::Detail(text::TYPE_MORE.to_string()))
@@ -251,10 +239,10 @@ mod tests {
     fn nothing_found_says_so_unless_a_folder_failed() {
         assert_eq!(
             listed(found(0)),
-            Err(Instead::Message(Message {
-                title: "No text matches “retry”".into(),
-                detail: Some(text::WHAT_IT_SKIPS.into()),
-            }))
+            Err(Instead::message(
+                "No text matches “retry”",
+                Some(text::WHAT_IT_SKIPS.into()),
+            ))
         );
         let failed = FoundText {
             failed: vec![UnreadFolder {
@@ -268,7 +256,7 @@ mod tests {
             listed(failed).unwrap().notes,
             [
                 Note::Detail("No text matches “retry”".into()),
-                Note::ErrorToTryAgain(error.into()),
+                to_try_again(error.into()),
             ]
         );
     }

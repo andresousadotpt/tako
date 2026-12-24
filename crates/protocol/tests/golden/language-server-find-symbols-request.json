@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.find_symbols","params":{"query":"backoff","session":"api"}}

@@ -6,8 +6,9 @@ use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChooseParams,
     LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
-    LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature,
-    LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace,
+    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerPlaces,
+    LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols, MAX_TEXT_BYTES,
+    PlaceKind, ProgramFile, RunIn, TextPlace,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -21,7 +22,9 @@ use crate::language_servers::choices::{self, Choice};
 use crate::language_servers::place::Place;
 use crate::language_servers::program_files::accepted::{Accepted, NewVersions};
 use crate::language_servers::program_files::{self, Content, Found};
-use crate::language_servers::{Answer, Asked, NewText, Question, StateLater};
+use crate::language_servers::{
+    Answer, Asked, NewText, NewestSymbolSearch, Question, StateLater, SymbolSearch,
+};
 use crate::params::field;
 use crate::settings::SetError;
 use crate::storage;
@@ -198,6 +201,26 @@ pub async fn signature(
         return Err(another_answer());
     };
     Ok(LanguageServerSignature { version, signature })
+}
+
+pub fn search_symbols(
+    daemon: &Daemon,
+    newest: &mut NewestSymbolSearch,
+    params: Option<&Value>,
+) -> Result<SymbolSearch, RpcError> {
+    let session: SessionId = field(params, "session")?;
+    let query: String = field(params, "query")?;
+    let session = daemon.session_file(&session)?;
+    let servers = daemon.language_servers();
+    Ok(servers.search_symbols(newest, &session, query))
+}
+
+pub async fn found_symbols(
+    daemon: Arc<Daemon>,
+    search: Result<SymbolSearch, RpcError>,
+) -> Result<LanguageServerFoundSymbols, RpcError> {
+    let limit = daemon.config().language_servers.answer;
+    search?.run(daemon, limit).await
 }
 
 async fn answer(daemon: &Daemon, asked: Asked) -> Result<Answer, RpcError> {

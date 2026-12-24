@@ -12,12 +12,15 @@ pub mod place;
 mod pool;
 mod problem_requests;
 pub mod program_files;
+mod repo_symbols;
 mod requests;
 mod running;
 mod same_symbol;
 mod server;
+mod session_servers;
 mod signature;
 mod start_options;
+mod symbol_search;
 mod symbols;
 mod texts;
 mod watch;
@@ -44,6 +47,7 @@ use crate::daemon::Daemon;
 
 pub use self::found_places::FoundPlaces;
 pub use self::server::{Answer, Question};
+pub use self::symbol_search::{NewestSymbolSearch, SymbolSearch};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {

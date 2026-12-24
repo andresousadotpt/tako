@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::storage::RepoId;
 use crate::trust::DiffLine;
 use crate::types::{Empty, SessionId};
 use crate::{code, method};
@@ -17,6 +18,7 @@ pub const MAX_PROBLEMS_IN_CLOSED_FILES: usize = 5_000;
 pub const MAX_PLACES: usize = 500;
 pub const MAX_SAME_SYMBOL: usize = 1_000;
 pub const MAX_SYMBOLS: usize = 2_000;
+pub const MAX_FOUND_SYMBOLS: usize = 50;
 pub const MAX_COMPLETION_ROWS: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -260,6 +262,34 @@ pub struct LanguageServerSymbols {
     pub symbols: Vec<FileSymbol>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerFindSymbolsParams {
+    pub session: SessionId,
+    pub query: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoSymbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    pub path: PathBuf,
+    pub at: TextPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchedServer {
+    pub server: LanguageServer,
+    pub folder: PathBuf,
+    pub repo: Option<RepoId>,
+    pub no_answer: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerFoundSymbols {
+    pub symbols: Vec<RepoSymbol>,
+    pub servers: Vec<SearchedServer>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompletionAsked {
@@ -468,6 +498,13 @@ impl Client {
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_SYMBOLS, params)
+    }
+
+    pub fn find_symbols(
+        &self,
+        params: &LanguageServerFindSymbolsParams,
+    ) -> Result<LanguageServerFoundSymbols, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_FIND_SYMBOLS, params)
     }
 
     pub fn complete(

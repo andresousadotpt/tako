@@ -1,5 +1,5 @@
 mod around;
-mod labels;
+pub mod labels;
 mod names_row;
 mod rows;
 mod syntax;

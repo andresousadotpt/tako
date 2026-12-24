@@ -9,10 +9,13 @@ use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_search::rank;
 
+use crate::connection::ServerKey;
 use crate::labels;
 use crate::pages::Page;
 use crate::palette::files::ShownFiles;
 use crate::palette::registry::{self, Now, PaletteAction};
+use crate::palette::symbol_rows::{self, PickedSymbol};
+use crate::palette::symbol_search::ShownSymbols;
 use crate::palette::text_rows::{self, TextLine};
 use crate::palette::text_search::ShownText;
 use crate::sessions;
@@ -29,6 +32,7 @@ pub struct Lists<'a> {
     pub linked: bool,
     pub folder: Option<&'a Path>,
     pub files: &'a ShownFiles,
+    pub symbols: &'a ShownSymbols,
     pub text: &'a ShownText,
 }
 
@@ -69,6 +73,7 @@ pub enum Pick {
     Repo(PathBuf),
     Folder(PathBuf),
     File(PickedFile),
+    Symbol(PickedSymbol),
     Text(TextLine),
     FilesLater,
 }
@@ -95,13 +100,21 @@ pub enum Note {
     Info(String),
     Detail(String),
     Error(String),
-    ErrorToTryAgain(String),
+    ErrorToTryAgain { error: String, again: Again },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Again {
+    Text,
+    Symbols,
+    Server(ServerKey),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     pub heading: SharedString,
     pub count: Option<String>,
+    pub more: Option<&'static str>,
     pub rows: Vec<Row>,
     pub notes: Vec<Note>,
 }
@@ -116,12 +129,20 @@ impl Row {
 }
 
 impl Group {
-    fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
+    pub fn with_heading(heading: impl Into<SharedString>) -> Group {
         Group {
             heading: heading.into(),
             count: None,
-            rows,
+            more: None,
+            rows: Vec::new(),
             notes: Vec::new(),
+        }
+    }
+
+    fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
+        Group {
+            rows,
+            ..Group::with_heading(heading)
         }
     }
 
@@ -160,6 +181,7 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     }
     let mut groups = matching(query, lists);
     groups.extend(files_group(lists));
+    groups.extend(symbol_rows::first_symbols(lists.symbols));
     groups.extend(text_rows::first_lines(lists.text));
     groups
 }
@@ -168,10 +190,9 @@ pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
     let rows = folder_rows(query, lists.repos, lists.home);
     let no_match = Note::Info(labels::no_folder_matches(query.trim()));
     Group {
-        heading: labels::folder_for(task).into(),
-        count: None,
         notes: rows.is_empty().then_some(no_match).into_iter().collect(),
         rows,
+        ..Group::with_heading(labels::folder_for(task))
     }
 }
 
@@ -520,10 +541,9 @@ fn files_group(lists: &Lists) -> Option<Group> {
     };
     let has_something = !rows.is_empty() || !notes.is_empty();
     has_something.then(|| Group {
-        heading: labels::FILES.into(),
-        count: None,
         rows,
         notes,
+        ..Group::with_heading(labels::FILES)
     })
 }
 
@@ -590,8 +610,15 @@ pub fn only_new_session_matches(groups: &[Group]) -> bool {
     groups
         .iter()
         .flat_map(|group| &group.rows)
-        .filter(|row| !matches!(row.pick, Pick::File(_) | Pick::FilesLater | Pick::Text(_)))
+        .filter(|row| !comes_from_takod(&row.pick))
         .all(|row| matches!(row.pick, Pick::NewSession(_)))
+}
+
+fn comes_from_takod(pick: &Pick) -> bool {
+    matches!(
+        pick,
+        Pick::File(_) | Pick::FilesLater | Pick::Symbol(_) | Pick::Text(_)
+    )
 }
 
 pub fn file_your_text_names(query: &str, groups: &[Group]) -> Option<PickedFile> {
@@ -664,6 +691,7 @@ mod tests {
             home: None,
             linked: true,
             folder: None,
+            symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
@@ -867,6 +895,7 @@ mod tests {
                 home: None,
                 linked: true,
                 folder: None,
+                symbols: &ShownSymbols::Nothing,
                 text: &ShownText::Nothing,
                 files: &ShownFiles::Nothing,
             };
@@ -920,6 +949,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: Some(Path::new("/Users/example/code/api")),
+            symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
@@ -961,6 +991,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: None,
+            symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
         };
@@ -1091,6 +1122,7 @@ mod tests {
 
     fn with_files(query: &str, files: &ShownFiles) -> Vec<Group> {
         let lists = Lists {
+            symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             now: &Now::default(),
             sessions: &[],

@@ -1,3 +1,5 @@
+mod one_group;
+mod symbols;
 mod text;
 
 use std::cell::RefCell;
@@ -23,7 +25,6 @@ use tako_protocol::CallError;
 use tako_protocol::file::{FileFindParams, FileFindResult, TextFound};
 use tako_protocol::types::SessionId;
 
-use crate::actions::SearchText;
 use crate::connection::{Connection, ConnectionEvent};
 use crate::delete_session::has_a_busy_arm;
 use crate::editor::line_colors::LineColors;
@@ -31,14 +32,17 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::palette::files::{Answer, FileQuery, FileSearch};
+use crate::palette::instead::Instead;
 use crate::palette::list::RowScroll;
 use crate::palette::panel;
 use crate::palette::registry::{Now, When};
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
 use crate::palette::rows::{
-    self, Group, ListedAction, Lists, NewTask, Note, Pick, PickedFile, Row,
+    self, Again, Group, ListedAction, Lists, NewTask, Note, Pick, PickedFile, Row,
 };
-use crate::palette::text_rows::{self, Instead};
+use crate::palette::symbol_rows;
+use crate::palette::symbol_search::SymbolSearch;
+use crate::palette::text_rows;
 use crate::palette::text_search::{FileLines, TextSearch};
 use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
@@ -49,7 +53,11 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::workspace::Selection;
 
-use self::text::Switches;
+pub use self::one_group::OnlyGroup;
+#[cfg(test)]
+pub use self::symbols::PAUSE_IN_TYPING;
+
+use self::one_group::GroupsShown;
 
 actions!(
     command_palette,
@@ -73,7 +81,7 @@ const SCROLL_BAR_RADIUS: Pixels = px(3.);
 const FILES_SHOWN: usize = 10;
 pub const WAIT_FOR_FILES: Duration = Duration::from_millis(100);
 
-const KEY_CONTEXT: &str = "CommandPalette";
+pub const KEY_CONTEXT: &str = "CommandPalette";
 const FIELD_CONTEXT: Option<&str> = Some("CommandPalette > Input");
 const WORKSPACE_CONTEXT: &str = "Workspace";
 
@@ -127,7 +135,7 @@ pub struct OnScreen {
 enum Item {
     Heading {
         label: SharedString,
-        count: Option<String>,
+        beside: Option<String>,
     },
     File(Rc<FileLines>),
     Row(usize),
@@ -161,12 +169,14 @@ pub struct PaletteView {
     home: Option<PathBuf>,
     opening: Option<Task<()>>,
     files: FileSearch,
+    symbols: SymbolSearch,
+    asks_after_the_pause: Option<Task<()>>,
     text: TextSearch,
-    switches: Option<Switches>,
+    groups_shown: GroupsShown,
     instead_of_rows: Option<Instead>,
     colors: RefCell<LineColors>,
     enter_waits: Option<Task<()>>,
-    enter_waits_for_text: bool,
+    enter_waits_for_the_answer: bool,
     you_picked_the_row: bool,
     says_what_opens_tako: bool,
     scroll: RowScroll,
@@ -195,7 +205,8 @@ impl PaletteView {
             }),
             cx.observe_window_activation(window, |palette, window, cx| {
                 if window.is_window_active() {
-                    palette.window_activated(cx);
+                    palette.finish_the_text_search(cx);
+                    palette.try_failed_symbols_again(cx);
                 }
             }),
             cx.on_release(PaletteView::stop_the_text_search),
@@ -229,12 +240,14 @@ impl PaletteView {
             home: std::env::home_dir(),
             opening: None,
             files: FileSearch::default(),
+            symbols: SymbolSearch::default(),
+            asks_after_the_pause: None,
             text: TextSearch::default(),
-            switches: None,
+            groups_shown: GroupsShown::Every,
             instead_of_rows: None,
             colors: RefCell::default(),
             enter_waits: None,
-            enter_waits_for_text: false,
+            enter_waits_for_the_answer: false,
             you_picked_the_row: false,
             says_what_opens_tako: shortcut::say_once_what_opens_tako(cx),
             scroll: RowScroll::default(),
@@ -315,9 +328,9 @@ impl PaletteView {
             items.push(Placed {
                 item: Item::Heading {
                     label: group.heading.clone(),
-                    count: group.count.clone(),
+                    beside: group.count.clone().or(group.more.map(str::to_string)),
                 },
-                height: row::heading_height(group),
+                height: self.heading_height(group),
             });
             for row in &group.rows {
                 if let Pick::Text(line) = &row.pick
@@ -336,10 +349,24 @@ impl PaletteView {
             }
             items.extend(group.notes.iter().map(|note| Placed {
                 item: Item::Note(note.clone()),
-                height: row::note_height(group),
+                height: self.note_height(),
             }));
         }
         items
+    }
+
+    fn heading_height(&self, group: &Group) -> Pixels {
+        match self.groups_shown.only() {
+            None => row::heading_height(group),
+            Some(_) => row::SMALL_HEADING_HEIGHT,
+        }
+    }
+
+    fn note_height(&self) -> Pixels {
+        match self.groups_shown.only() {
+            None => ROW_HEIGHT,
+            Some(_) => row::SMALL_NOTE_HEIGHT,
+        }
     }
 
     fn list_rows(&mut self, cx: &App) {
@@ -357,12 +384,18 @@ impl PaletteView {
             linked: self.linked(cx),
             folder: folder.as_deref(),
             files: self.files.shown(),
+            symbols: self.symbols.shown(),
             text: self.text.shown(),
         };
-        if self.switches.is_some() {
-            let session = self.session_to_search(cx);
-            let folders = session.map_or(&[][..], |session| &session.folders);
-            let listed = text_rows::list(&query, lists.text, folders, lists.home);
+        let only_group = self.groups_shown.only().map(|group| match group {
+            OnlyGroup::Symbols => symbol_rows::list(&query, lists.symbols),
+            OnlyGroup::Text => {
+                let session = self.session_to_search(cx);
+                let folders = session.map_or(&[][..], |session| &session.folders);
+                text_rows::list(&query, lists.text, folders, lists.home)
+            }
+        });
+        if let Some(listed) = only_group {
             let (groups, instead) = match listed {
                 Ok(group) => (vec![group], None),
                 Err(instead) => (Vec::new(), Some(instead)),
@@ -422,7 +455,7 @@ impl PaletteView {
 
     fn query_changed(&mut self, cx: &mut Context<PaletteView>) {
         self.enter_waits = None;
-        self.enter_waits_for_text = false;
+        self.enter_waits_for_the_answer = false;
         self.you_picked_the_row = false;
         self.search(cx);
         self.list_rows(cx);
@@ -445,9 +478,10 @@ impl PaletteView {
     }
 
     fn search(&mut self, cx: &mut Context<PaletteView>) {
-        if self.switches.is_none() {
+        if self.groups_shown == GroupsShown::Every {
             self.search_files(cx);
         }
+        self.look_for_symbols(cx);
         self.look_for_the_text(cx);
     }
 
@@ -644,7 +678,7 @@ impl PaletteView {
     }
 
     fn enter_pressed(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if self.waits_for_the_newest_text() {
+        if self.waits_for_the_newest_answer() {
             return;
         }
         let on_a_task = self
@@ -681,19 +715,26 @@ impl PaletteView {
             return;
         };
         match pick {
-            Pick::Action(action) if (action.0.action)().partial_eq(&SearchText) => {
-                self.type_text("", window, cx);
-                self.search_text(window, cx);
-            }
-            Pick::Action(action) => cx.emit(PaletteEvent::RunAction(action)),
+            Pick::Action(action) => self.run(action, window, cx),
             Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
             Pick::Repo(folder) => self.open_folder(folder, None, cx),
             Pick::Folder(folder) => self.use_folder(folder, window, cx),
             Pick::File(file) => self.open_file(file, cx),
+            Pick::Symbol(symbol) => self.open_file(symbol.file, cx),
             Pick::Text(line) => self.open_file(line.to_open(), cx),
             Pick::NewSession(task) => self.start_task(task, cx),
             Pick::FilesLater => {}
+        }
+    }
+
+    fn run(&mut self, action: ListedAction, window: &mut Window, cx: &mut Context<PaletteView>) {
+        match OnlyGroup::that_shows_with((action.0.action)().as_ref()) {
+            Some(group) => {
+                self.type_text("", window, cx);
+                self.show_only(group, window, cx);
+            }
+            None => cx.emit(PaletteEvent::RunAction(action)),
         }
     }
 
@@ -825,7 +866,7 @@ impl PaletteView {
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
         if let Some(list) = self.folder_list.take() {
             self.close_folder_list(list, window, cx);
-        } else if self.switches.is_some() || self.field.read(cx).value().is_empty() {
+        } else if self.groups_shown.only().is_some() || self.field.read(cx).value().is_empty() {
             cx.emit(PaletteEvent::Closed);
         } else {
             self.type_text("", window, cx);
@@ -835,7 +876,10 @@ impl PaletteView {
     fn fit_list(&self, window: &Window) {
         let heights = self.items().iter().map(|placed| placed.height).collect();
         let error = self.error.as_ref().map_or(px(0.), |_| ERROR_HEIGHT);
-        let switches = self.switches.map_or(px(0.), |_| text::switches_height());
+        let switches = self
+            .groups_shown
+            .switches()
+            .map_or(px(0.), |_| text::switches_height());
         let above = self.place.room_above();
         let taken = above
             + FIELD_HEIGHT
@@ -858,7 +902,7 @@ impl PaletteView {
             .gap(px(10.))
             .h(FIELD_HEIGHT)
             .px(px(18.))
-            .when(self.switches.is_none(), |field| {
+            .when(self.groups_shown.switches().is_none(), |field| {
                 field.border_b_1().border_color(hsla(cx.palette().border))
             })
             .child(row::icon(IconName::Search, cx))
@@ -889,12 +933,15 @@ impl PaletteView {
         let items = self.items();
         let shown = self.scroll.shown();
         let scrolls = self.scroll.scrolls();
-        let below = self.switches.map_or(LIST_PADDING, |_| BELOW_THE_LINES);
+        let below = self
+            .groups_shown
+            .only()
+            .map_or(LIST_PADDING, |_| BELOW_THE_LINES);
         let lines: Vec<AnyElement> = items[shown]
             .iter()
             .map(|Placed { item, height }| match item {
-                Item::Heading { label, count } => {
-                    row::heading(label.clone(), count.clone(), *height, cx)
+                Item::Heading { label, beside } => {
+                    row::heading(label.clone(), beside.clone(), *height, cx)
                 }
                 Item::File(file) => row::file(file, cx),
                 Item::Row(index) => self.render_row(*index, window, cx),
@@ -931,12 +978,20 @@ impl PaletteView {
 
     fn render_note(&self, note: &Note, height: Pixels, cx: &Context<PaletteView>) -> AnyElement {
         let line = row::note(note, height, cx);
-        if matches!(note, Note::ErrorToTryAgain(_)) {
-            let try_again = row::try_again(cx)
-                .on_click(cx.listener(|palette, _, _, cx| palette.try_the_text_again(cx)));
-            line.child(try_again).into_any_element()
-        } else {
-            line.into_any_element()
+        let Note::ErrorToTryAgain { again, .. } = note else {
+            return line.into_any_element();
+        };
+        let wanted = again.clone();
+        let try_again = row::try_again(again, cx)
+            .on_click(cx.listener(move |palette, _, _, cx| palette.try_again(wanted.clone(), cx)));
+        line.child(try_again).into_any_element()
+    }
+
+    fn try_again(&mut self, again: Again, cx: &mut Context<PaletteView>) {
+        match again {
+            Again::Text => self.try_the_text_again(cx),
+            Again::Symbols => self.try_the_symbols_again(cx),
+            Again::Server(server) => self.start_the_server_again(server, cx),
         }
     }
 
@@ -1046,8 +1101,8 @@ impl PaletteView {
     }
 
     pub fn footer_hints(&self) -> Vec<&'static str> {
-        if self.switches.is_some() {
-            return text::footer_hints(self.selected.is_some());
+        if self.groups_shown.only().is_some() {
+            return one_group::footer_hints(self.selected.is_some());
         }
         let enter = self.selected_row().map(|row| enter_hint(&row.pick));
         let picks_folders = self.folder_list.is_some();
@@ -1094,6 +1149,7 @@ fn enter_hint(pick: &Pick) -> &'static str {
         | Pick::Repo(_)
         | Pick::File(_)
         | Pick::FilesLater
+        | Pick::Symbol(_)
         | Pick::Text(_) => labels::OPEN_HINT,
     }
 }
@@ -1166,7 +1222,8 @@ impl Render for PaletteView {
             .shadow(shadow(cx))
             .child(self.render_field(cx))
             .children(
-                self.switches
+                self.groups_shown
+                    .switches()
                     .map(|switches| self.render_switches(switches, cx)),
             )
             .children(self.error.clone().map(|error| self.render_error(error, cx)))
@@ -1176,7 +1233,10 @@ impl Render for PaletteView {
             .child(match self.instead_of_rows.clone() {
                 None => self.render_list(window, cx).into_any_element(),
                 Some(Instead::Message(message)) => {
-                    text::render_message(message, cx).into_any_element()
+                    one_group::render_message(message, cx).into_any_element()
+                }
+                Some(Instead::Finding(text)) => {
+                    one_group::render_finding(text, cx).into_any_element()
                 }
                 Some(Instead::WrongPattern(error)) => {
                     text::render_wrong_pattern(error, cx).into_any_element()

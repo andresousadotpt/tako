@@ -31,6 +31,7 @@ use crate::framing::read_frame;
 use crate::git_host_methods;
 use crate::index_methods;
 use crate::language_server_methods;
+use crate::language_servers::NewestSymbolSearch;
 use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
@@ -81,6 +82,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
             Arc::clone(&daemon.config().system_protection),
         ),
         text_searches: TextSearches::default(),
+        symbol_search: NewestSymbolSearch::default(),
     };
     let attach = connection.run(&mut reader).await;
     attach_methods::unlock_ended(&daemon);
@@ -145,6 +147,7 @@ struct Connection {
     phase: Phase,
     gate: AppGate,
     text_searches: TextSearches,
+    symbol_search: NewestSymbolSearch,
 }
 
 impl Connection {
@@ -374,6 +377,12 @@ impl Connection {
                 let asked = language_server_methods::ask_symbols(&self.daemon, params);
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::symbols(daemon, asked));
+            }
+            method::LANGUAGE_SERVER_FIND_SYMBOLS => {
+                let newest = &mut self.symbol_search;
+                let search = language_server_methods::search_symbols(&self.daemon, newest, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::found_symbols(daemon, search));
             }
             method::LANGUAGE_SERVER_COMPLETE => {
                 let asked = language_server_methods::ask_completion(&self.daemon, params);

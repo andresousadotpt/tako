@@ -7,25 +7,27 @@ use gpui_component::Icon;
 use gpui_kit_assets::IconName;
 use tako_protocol::types::SessionState;
 
+use crate::editor::language_server::program_name;
 use crate::editor::line_colors::Styles;
 use crate::labels;
 use crate::labels::text_search::WITH_YOUR_UNSAVED_TEXT;
-use crate::palette::rows::{Group, Mark, Note, Pick, Row, badge_of, on_one_line};
+use crate::palette::rows::{Again, Group, Mark, Note, Pick, Row, badge_of, on_one_line};
 use crate::palette::text_rows::TextLine;
 use crate::palette::text_search::FileLines;
 use crate::parts::button::shortcut_hint;
 use crate::parts::place_list::{PlaceLine, fill_with_code, numbered_row};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::parts::unsaved_dot::unsaved_dot;
+use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 pub const ROW_HEIGHT: Pixels = px(36.);
 pub const HEADING_HEIGHT: Pixels = px(31.);
-const COUNTED_HEADING_HEIGHT: Pixels = px(26.);
+pub const SMALL_HEADING_HEIGHT: Pixels = px(26.);
 const LINE_HEIGHT: Pixels = px(24.);
 pub const FILE_HEIGHT: Pixels = px(32.);
-const SMALL_NOTE_HEIGHT: Pixels = px(32.);
+pub const SMALL_NOTE_HEIGHT: Pixels = px(32.);
 const LINE_NUMBER_WIDTH: f32 = 64.;
 const CARD_HEIGHT: Pixels = px(70.);
 const CARD_HEADING_HEIGHT: Pixels = px(25.);
@@ -43,6 +45,11 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
         Pick::File(file) => format!("palette-file-{}", file.path.display()),
         Pick::FilesLater => "palette-files-later".to_string(),
+        Pick::Symbol(symbol) => {
+            let (path, name) = (symbol.file.path.display(), &symbol.name);
+            let (line, column) = symbol.file.at.map_or((0, 0), |at| (at.line, at.column));
+            format!("palette-symbol-{path}:{}:{}-{name}", line + 1, column + 1)
+        }
         Pick::Text(line) => {
             let place = line.to_open();
             let number = place.at.map_or(0, |at| at.line + 1);
@@ -59,25 +66,20 @@ pub fn height(row: &Row) -> Pixels {
     }
 }
 
-pub fn note_height(group: &Group) -> Pixels {
-    if group.count.is_some() {
-        SMALL_NOTE_HEIGHT
-    } else {
-        ROW_HEIGHT
-    }
-}
-
 pub fn heading_height(group: &Group) -> Pixels {
-    if group.count.is_some() {
-        COUNTED_HEADING_HEIGHT
-    } else if group.rows.iter().any(|row| row.card) {
+    if group.rows.iter().any(|row| row.card) {
         CARD_HEADING_HEIGHT
     } else {
         HEADING_HEIGHT
     }
 }
 
-pub fn heading(label: SharedString, count: Option<String>, height: Pixels, cx: &App) -> AnyElement {
+pub fn heading(
+    label: SharedString,
+    beside: Option<String>,
+    height: Pixels,
+    cx: &App,
+) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -88,12 +90,12 @@ pub fn heading(label: SharedString, count: Option<String>, height: Pixels, cx: &
         .text_role(TextRole::Section, cx)
         .text_color(hsla(cx.palette().muted))
         .child(div().flex_1().min_w_0().truncate().child(label))
-        .children(count.map(|count| {
+        .children(beside.map(|text| {
             div()
-                .debug_selector(|| "palette-count".to_string())
+                .debug_selector(|| "palette-beside-the-heading".to_string())
                 .flex_none()
                 .text_role(TextRole::Small, cx)
-                .child(count)
+                .child(text)
         }))
         .into_any_element()
 }
@@ -103,7 +105,7 @@ pub fn note(note: &Note, height: Pixels, cx: &App) -> Div {
     let (selector, text, role, color) = match note {
         Note::Info(text) => ("palette-note", text, TextRole::Body, palette.muted),
         Note::Detail(text) => ("palette-detail-note", text, TextRole::Detail, palette.muted),
-        Note::Error(text) | Note::ErrorToTryAgain(text) => {
+        Note::Error(text) | Note::ErrorToTryAgain { error: text, .. } => {
             ("palette-error-note", text, TextRole::Detail, palette.error)
         }
     };
@@ -123,10 +125,23 @@ pub fn note(note: &Note, height: Pixels, cx: &App) -> Div {
         .child(div().min_w_0().truncate().child(text.clone()))
 }
 
-pub fn try_again(cx: &App) -> Stateful<Div> {
+fn try_again_id(again: &Again) -> String {
+    match again {
+        Again::Text => "search-text-again".to_string(),
+        Again::Symbols => "search-symbols-again".to_string(),
+        Again::Server(server) => {
+            let program = program_name(server.language);
+            format!("start-{program}-again-{}", server.worktree.display())
+        }
+    }
+}
+
+pub fn try_again(again: &Again, cx: &App) -> Stateful<Div> {
+    let id = try_again_id(again);
+    let selector = id.clone();
     div()
-        .id("search-text-again")
-        .debug_selector(|| "search-text-again".to_string())
+        .id(SharedString::from(id))
+        .debug_selector(move || selector)
         .role(Role::Button)
         .flex_none()
         .pl_3()
@@ -257,7 +272,7 @@ fn fill_line(
         .gap(px(10.))
         .rounded(px(6.))
         .child(mark(&row.mark, row.waits, cx))
-        .child(title(row, cx).text_color(hsla(text)))
+        .child(title(row, detail_color, cx).text_color(hsla(text)))
         .when(!row.badges.is_empty(), |line| {
             line.child(div().flex().flex_none().gap_1().children(badges(row, cx)))
         })
@@ -266,6 +281,9 @@ fn fill_line(
                 .flex_none()
                 .max_w(px(280.))
                 .truncate()
+                .when(matches!(row.pick, Pick::Symbol(_)), |path| {
+                    path.text_ellipsis_start()
+                })
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(detail_color))
                 .child(detail)
@@ -277,12 +295,28 @@ fn fill_line(
         }))
 }
 
-fn title(row: &Row, cx: &App) -> Div {
-    let title = div().flex_1().min_w_0().truncate().child(row.title.clone());
-    if matches!(row.pick, Pick::File(_)) {
-        title.text_ellipsis_start().text_role(TextRole::Mono, cx)
-    } else {
-        title.text_role(TextRole::Body, cx)
+fn title(row: &Row, detail_color: Color, cx: &App) -> Div {
+    let title = div().min_w_0().truncate().child(row.title.clone());
+    match &row.pick {
+        Pick::Symbol(symbol) => div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(10.))
+            .child(title.text_role(TextRole::Mono, cx))
+            .child(
+                div()
+                    .flex_none()
+                    .text_role(TextRole::Detail, cx)
+                    .text_color(hsla(detail_color))
+                    .child(symbol.word),
+            ),
+        Pick::File(_) => title
+            .flex_1()
+            .text_ellipsis_start()
+            .text_role(TextRole::Mono, cx),
+        _ => title.flex_1().text_role(TextRole::Body, cx),
     }
 }
 

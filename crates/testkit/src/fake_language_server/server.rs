@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -82,6 +83,12 @@ impl<O: Write> Server<'_, O> {
                 self.same_symbol(params)
             }
             "textDocument/documentSymbol" => text::symbols(self.text(params)),
+            "workspace/symbol" => {
+                if self.behavior.ignores_symbol_searches || params["query"] == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                self.symbols_in_the_repo()?
+            }
             "textDocument/completion" => {
                 if self.word(params) == NEVER_ANSWERS {
                     return Ok(());
@@ -154,7 +161,7 @@ impl<O: Write> Server<'_, O> {
             self.request(WATCH, "client/registerCapability", &registration)?;
         }
         self.notify("an/unknownNotification", &json!({}))?;
-        if self.capabilities["experimental"]["serverStatusNotification"] == true {
+        if self.is_for_rust() {
             self.report_status(false)?;
             thread::sleep(Duration::from_millis(self.behavior.reads_the_repo_for_ms));
             self.report_status(true)?;
@@ -181,18 +188,39 @@ impl<O: Write> Server<'_, O> {
     }
 
     fn check_the_closed_files(&mut self) -> io::Result<()> {
-        self.publish_for_a_closed_file(OUTSIDE_THE_REPO, PROBLEM)?;
-        let sources = std::env::current_dir()?.canonicalize()?.join("src");
-        for file in fs::read_dir(sources)? {
-            let path = file?.path();
+        self.publish_for_a_closed_file(Path::new(OUTSIDE_THE_REPO), PROBLEM)?;
+        for path in sources()? {
             let text = fs::read_to_string(&path)?;
-            self.publish_for_a_closed_file(&path.to_string_lossy(), &text)?;
+            self.publish_for_a_closed_file(&path, &text)?;
         }
         Ok(())
     }
 
-    fn publish_for_a_closed_file(&mut self, path: &str, text: &str) -> io::Result<()> {
-        let uri = format!("file://{path}");
+    fn symbols_in_the_repo(&self) -> io::Result<Value> {
+        let mut texts = self.texts.clone();
+        for path in sources()?
+            .iter()
+            .filter(|path| self.speaks_its_language(path))
+        {
+            let text = fs::read_to_string(path)?;
+            texts.entry(uri_of(path)).or_insert(text);
+        }
+        let found = texts
+            .iter()
+            .flat_map(|(uri, text)| text::places_of_names(uri, text));
+        Ok(found.collect())
+    }
+
+    fn speaks_its_language(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|ending| ending == "rs") == self.is_for_rust()
+    }
+
+    fn is_for_rust(&self) -> bool {
+        self.capabilities["experimental"]["serverStatusNotification"] == true
+    }
+
+    fn publish_for_a_closed_file(&mut self, path: &Path, text: &str) -> io::Result<()> {
+        let uri = uri_of(path);
         if self.texts.contains_key(&uri) {
             return Ok(());
         }
@@ -270,6 +298,18 @@ impl<O: Write> Server<'_, O> {
     fn send(&mut self, message: &Value) -> io::Result<()> {
         framing::write(&mut self.output, message)
     }
+}
+
+fn sources() -> io::Result<Vec<PathBuf>> {
+    let folder = std::env::current_dir()?.canonicalize()?.join("src");
+    if !folder.exists() {
+        return Ok(Vec::new());
+    }
+    fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect()
+}
+
+fn uri_of(path: &Path) -> String {
+    format!("file://{}", path.display())
 }
 
 fn resolved(item: &Value) -> Value {

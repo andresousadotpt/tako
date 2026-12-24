@@ -14,22 +14,21 @@ use tempfile::TempDir;
 
 use super::super::{Harness, session};
 use super::{
-    error, headings, is_open, lose_takod, press, read_palette, selected, titles, two_sessions,
-    type_text,
+    error, headings, hints, is_open, lose_takod, message, notes, press, read_palette, selected,
+    titles, two_sessions, type_text,
 };
 use crate::editor::view::OpenInEditor;
-use crate::palette::rows::Note;
-use crate::palette::text_rows::Instead;
+use crate::palette::rows::{Again, Note};
 use crate::workspace::Selection;
 
-struct Repo {
-    harness: Harness,
+pub(super) struct Repo {
+    pub(super) harness: Harness,
     _root: TempDir,
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
 }
 
 impl Repo {
-    fn with(files: &[(&str, &str)], cx: &mut TestAppContext) -> Repo {
+    pub(super) fn with(files: &[(&str, &str)], cx: &mut TestAppContext) -> Repo {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().canonicalize().unwrap().join("api");
         fs::create_dir(&folder).unwrap();
@@ -98,7 +97,7 @@ impl Repo {
         asked.map(|params| params["query"].clone()).collect()
     }
 
-    fn caret(&self, cx: &mut TestAppContext) -> Option<(PathBuf, u32, u32)> {
+    pub(super) fn caret(&self, cx: &mut TestAppContext) -> Option<(PathBuf, u32, u32)> {
         self.harness
             .window(cx)
             .read_with(cx, |workspace, cx| {
@@ -135,25 +134,6 @@ fn count(harness: &Harness, cx: &mut TestAppContext) -> Option<String> {
             .first()
             .and_then(|group| group.count.clone())
     })
-}
-
-fn notes(harness: &Harness, cx: &mut TestAppContext) -> Vec<Note> {
-    read_palette(harness, cx, |palette, _| {
-        let groups = palette.groups().iter();
-        groups.flat_map(|group| group.notes.clone()).collect()
-    })
-}
-
-fn message(harness: &Harness, cx: &mut TestAppContext) -> String {
-    read_palette(harness, cx, |palette, _| match palette.instead_of_rows() {
-        Some(Instead::Message(message)) => message.title.clone(),
-        Some(Instead::WrongPattern(error)) => error.clone(),
-        None => String::new(),
-    })
-}
-
-fn hints(harness: &Harness, cx: &mut TestAppContext) -> Vec<&'static str> {
-    read_palette(harness, cx, |palette, _| palette.footer_hints())
 }
 
 #[gpui::test]
@@ -312,10 +292,11 @@ fn the_palette_shows_the_first_lines_last(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(headings(&repo.harness, cx), ["New session", "Text"]);
-    assert_eq!(
-        notes(&repo.harness, cx),
-        [Note::Detail("⇧⌘F shows more".to_string())]
-    );
+    assert_eq!(notes(&repo.harness, cx), []);
+    let more = read_palette(&repo.harness, cx, |palette, _| palette.groups()[1].more);
+    assert_eq!(more, Some("⇧⌘F shows more"));
+    let beside = "palette-beside-the-heading";
+    assert!(repo.harness.is_on_screen(beside, cx));
     let new_session = selected(&repo.harness, cx).unwrap();
     assert!(new_session.starts_with("New session"), "{new_session}");
     press(&repo.harness, "cmd-shift-f", cx);
@@ -359,7 +340,10 @@ fn a_folder_it_cant_read_offers_another_try(cx: &mut TestAppContext) {
     let error = "tako can't read /Users/example/api: permission denied";
     assert_eq!(
         notes(&repo.harness, cx),
-        [Note::ErrorToTryAgain(error.to_string())]
+        [Note::ErrorToTryAgain {
+            error: error.to_string(),
+            again: Again::Text,
+        }]
     );
     let before = repo.asked().len();
     repo.harness.click("search-text-again", cx);
@@ -378,7 +362,7 @@ fn a_search_that_fails_says_why(cx: &mut TestAppContext) {
         .fail_with(method::FILE_SEARCH_TEXT, failure);
     repo.find("r", cx);
     let shown = notes(&repo.harness, cx);
-    let [Note::ErrorToTryAgain(shown)] = shown.as_slice() else {
+    let [Note::ErrorToTryAgain { error: shown, .. }] = shown.as_slice() else {
         panic!("{shown:?}");
     };
     assert!(shown.starts_with("tako can't search text: "), "{shown}");

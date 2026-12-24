@@ -10,7 +10,7 @@ use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
 use tako_protocol::language_server::{
     CompletionAsked, FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems,
-    PlaceKind, RunIn, ServerState, Severity, TextPlace,
+    PlaceKind, RunIn, ServerState, Severity, SymbolKind, TextPlace,
 };
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -407,4 +407,119 @@ fn tsc_lists_the_names_in_a_file_and_finds_the_same_symbol() {
     let same = project.editor.same_symbol(&queue, 1, place(9, 11)).unwrap();
     let starts: Vec<TextPlace> = same.iter().map(|span| span.start).collect();
     assert_eq!(starts, [place(9, 10), place(10, 4)]);
+}
+
+impl Project {
+    fn found(&self, query: &str) -> Vec<(String, SymbolKind, String, TextPlace)> {
+        let started = Instant::now();
+        loop {
+            let found = self.editor.find_symbols(query).unwrap();
+            if !found.symbols.is_empty() {
+                let symbols = found.symbols.into_iter();
+                return symbols
+                    .map(|symbol| {
+                        let file = symbol.path.file_name().unwrap().display().to_string();
+                        (symbol.name, symbol.kind, file, symbol.at)
+                    })
+                    .collect();
+            }
+            assert!(started.elapsed() < LONGEST_LOAD, "no {query}: {found:?}");
+            thread::sleep(POLL);
+        }
+    }
+}
+
+fn found(
+    name: &str,
+    kind: SymbolKind,
+    file: &str,
+    at: TextPlace,
+) -> (String, SymbolKind, String, TextPlace) {
+    (name.to_string(), kind, file.to_string(), at)
+}
+
+const RETRY_IN_RUST: &str = "pub struct Retry { pub retry_count: u32 }
+pub type Retries = Vec<Retry>;
+impl Retry {
+    pub fn retry_after(&self) -> u32 { let retry_local = 1; retry_local }
+}
+/* 🐙 */ pub const RETRY: u32 = 1;
+";
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_finds_every_name_in_the_repo() {
+    let files = [
+        RUST[0],
+        RUST[2],
+        ("src/main.rs", "mod tools;\nmod retry;\nfn main() {}\n"),
+    ];
+    let project = project(&files);
+    write(project.repo.path(), "src/retry.rs", RETRY_IN_RUST);
+    project.run("src/main.rs");
+    let column = RETRY_IN_RUST.lines().nth(5).unwrap().find("RETRY").unwrap();
+    let expected = [
+        found("retry", SymbolKind::Module, "main.rs", place(1, 4)),
+        found("Retry", SymbolKind::Struct, "retry.rs", place(0, 11)),
+        found(
+            "RETRY",
+            SymbolKind::Constant,
+            "retry.rs",
+            place(5, column as u32),
+        ),
+        found(
+            "retry_after",
+            SymbolKind::Function,
+            "retry.rs",
+            place(3, 11),
+        ),
+    ];
+    assert_eq!(project.found("retry"), expected);
+    let types = project.found("retries");
+    assert_eq!(
+        types[0],
+        found("Retries", SymbolKind::Type, "retry.rs", place(1, 9))
+    );
+}
+
+const RETRY_IN_TYPESCRIPT: &str = "export type RetryState = { retryCount: number }
+export class Retry { retryNow() { const retryLocal = 1; return retryLocal } }
+/* 🐙 */ export const retryOnce = () => 1
+export function retry(retryArgument: number) { return retryArgument }
+";
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_finds_every_name_in_the_repo() {
+    let files = [
+        USES_IN_TYPESCRIPT[0],
+        USES_IN_TYPESCRIPT[1],
+        ("src/retry.ts", RETRY_IN_TYPESCRIPT),
+        (
+            "node_modules/lib/index.d.ts",
+            "export function retryInALibrary(): void\n",
+        ),
+        (
+            "src/lib.ts",
+            "import { retryInALibrary } from \"lib\";\nretryInALibrary();\n",
+        ),
+    ];
+    let project = project(&files);
+    project.run("src/time.ts");
+    let column = RETRY_IN_TYPESCRIPT
+        .lines()
+        .nth(2)
+        .unwrap()
+        .find("retryOnce");
+    let variable = |name, at| found(name, SymbolKind::Variable, "retry.ts", at);
+    let expected = [
+        found("Retry", SymbolKind::Class, "retry.ts", place(1, 13)),
+        found("retry", SymbolKind::Function, "retry.ts", place(3, 16)),
+        found("retryCount", SymbolKind::Property, "retry.ts", place(0, 27)),
+        variable("retryLocal", place(1, 40)),
+        found("retryNow", SymbolKind::Method, "retry.ts", place(1, 21)),
+        variable("retryOnce", place(2, column.unwrap() as u32)),
+        found("RetryState", SymbolKind::Type, "retry.ts", place(0, 12)),
+    ];
+    assert_eq!(project.found("retry"), expected);
 }

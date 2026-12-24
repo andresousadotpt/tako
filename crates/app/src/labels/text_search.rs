@@ -1,7 +1,7 @@
 use tako_protocol::file::MAX_FOUND_LINES;
 use tako_search::text::WrongPattern;
 
-use super::with_commas;
+use super::{all_of, with_commas};
 
 pub const TEXT_SEARCH: &str = "Text search";
 pub const TEXT: &str = "Text";
@@ -53,15 +53,6 @@ pub fn cant_search_text(error: &str) -> String {
 
 pub fn wrong_pattern(wrong: &WrongPattern) -> String {
     format!("{wrong} To find the text as it is, turn off Pattern.")
-}
-
-fn all_of(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [name] => name.clone(),
-        [one, other] => format!("{one} and {other}"),
-        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
-    }
 }
 
 #[cfg(test)]

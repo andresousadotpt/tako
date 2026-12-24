@@ -116,6 +116,7 @@ fn a_filter_keeps_the_matches_and_picks_the_first(cx: &mut TestAppContext) {
     repo.type_text("x", cx);
     assert_eq!(repo.tree(cx).unwrap(), Vec::<String>::new());
     assert!(repo.sees("tree-message", cx));
+    assert!(repo.sees("tree-message-detail", cx));
     repo.press("enter", cx);
     assert!(repo.sees(TREE, cx));
     repo.press("backspace enter", cx);

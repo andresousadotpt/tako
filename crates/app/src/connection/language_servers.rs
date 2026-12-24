@@ -7,7 +7,8 @@ use tako_protocol::language_server::{
     Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
     LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerFindSymbolsParams, LanguageServerFoundSymbols, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
     LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams,
@@ -78,6 +79,10 @@ impl LanguageServers {
 impl Connection {
     pub fn language_server(&self, key: &ServerKey) -> Option<&LanguageServer> {
         self.language_servers.get(key)
+    }
+
+    pub fn language_server_changes(&self) -> u64 {
+        self.language_servers.changes
     }
 
     pub(super) fn language_server_changed(
@@ -173,6 +178,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerSymbols, CallError>> {
         self.call(cx, move |takod| takod.file_symbols(&params))
+    }
+
+    pub fn find_symbols(
+        &self,
+        params: LanguageServerFindSymbolsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerFoundSymbols, CallError>> {
+        self.call(cx, move |takod| takod.find_symbols(&params))
     }
 
     pub fn complete(

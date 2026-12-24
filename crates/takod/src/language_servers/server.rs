@@ -50,6 +50,9 @@ pub enum Command {
         file: PathBuf,
     },
     Ask(Ask),
+    LendClient {
+        reply: oneshot::Sender<Client>,
+    },
     Check {
         reply: Option<Reply>,
     },
@@ -228,6 +231,7 @@ impl Server {
                 }
             }
             Command::Ask(ask) => self.ask(daemon, ask),
+            Command::LendClient { reply } => self.lend_client(reply),
             Command::Check { reply } => {
                 self.replies.extend(reply);
                 self.rules_changed(daemon);
@@ -284,6 +288,14 @@ impl Server {
                 self.start_if_stopped(daemon);
                 self.settle(daemon);
             }
+        }
+    }
+
+    fn lend_client(&self, reply: oneshot::Sender<Client>) {
+        if let Some(running) = &self.running
+            && running.is_ready
+        {
+            let _ = reply.send(running.client.clone());
         }
     }
 

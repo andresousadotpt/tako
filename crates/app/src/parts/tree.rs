@@ -179,6 +179,7 @@ pub fn message(title: SharedString, detail: Option<SharedString>, cx: &App) -> D
         )
         .children(detail.map(|detail| {
             div()
+                .debug_selector(|| "tree-message-detail".to_string())
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(palette.muted))
                 .child(detail)

@@ -9,11 +9,14 @@ use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
     FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, PreviousProblem, ShowCompletion, ShowProblems, ShowSignature, ShowSymbols,
+    NextProblem, PreviousProblem, SearchSymbols, SearchText, ShowCompletion, ShowProblems,
+    ShowSignature, ShowSymbols,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
+use crate::labels::symbol_search::SYMBOLS_IN_THE_REPO;
+use crate::labels::text_search::TEXT_SEARCH;
 use crate::parts::menu::{MenuRow, menu_box, menu_line, menu_row};
 
 const WIDTH: f32 = 280.;
@@ -133,8 +136,8 @@ impl OpenMenu {
         first.chain(the_rest).collect()
     }
 
-    fn symbols_row(&self) -> Row {
-        Row {
+    fn search_rows(&self) -> [Row; 3] {
+        let in_the_file = Row {
             shown: MenuRow {
                 id: "editor-symbols",
                 label: labels::SYMBOLS_IN_THE_FILE,
@@ -142,7 +145,26 @@ impl OpenMenu {
                 is_on: self.has_symbols,
             },
             action: || Box::new(ShowSymbols),
-        }
+        };
+        let in_the_repo = Row {
+            shown: MenuRow {
+                id: "editor-repo-symbols",
+                label: SYMBOLS_IN_THE_REPO,
+                keys: "⌘T",
+                is_on: self.a_server_answers,
+            },
+            action: || Box::new(SearchSymbols),
+        };
+        let text = Row {
+            shown: MenuRow {
+                id: "editor-text-search",
+                label: TEXT_SEARCH,
+                keys: "⇧⌘F",
+                is_on: true,
+            },
+            action: || Box::new(SearchText),
+        };
+        [in_the_file, in_the_repo, text]
     }
 
     fn problem_rows(&self) -> [Row; 3] {
@@ -212,7 +234,7 @@ impl OpenMenu {
             .child(menu_line(cx))
             .children(self.place_rows().into_iter().map(|row| row.render(cx)))
             .child(menu_line(cx))
-            .child(self.symbols_row().render(cx))
+            .children(self.search_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .children(self.problem_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))

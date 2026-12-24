@@ -43,7 +43,7 @@ impl Place {
     }
 }
 
-fn places(file: &SessionFile) -> Vec<Place> {
+pub fn places(file: &SessionFile) -> Vec<Place> {
     let your_folders = file.folders.iter().map(|folder| {
         let repo = file
             .repos

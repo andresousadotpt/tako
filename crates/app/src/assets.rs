@@ -6,6 +6,7 @@ use gpui_kit_assets::{Assets as ComponentIcons, icon_assets};
 icon_assets!(
     TakoIcons,
     [
+        Braces,
         Circle,
         Contrast,
         FoldVertical,

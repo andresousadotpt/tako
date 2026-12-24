@@ -4,6 +4,8 @@ use lsp_types::Url;
 use serde_json::{Value, json};
 use tako_protocol::language_server::Language;
 
+const MOST_FOUND_NAMES: u32 = 10_000;
+
 pub fn initialize_params(language: Language, folder: &Path, repo_code: bool) -> Option<Value> {
     let folder_url = Url::from_directory_path(folder).ok()?;
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
@@ -27,6 +29,9 @@ fn settings(language: Language, repo_code: bool) -> Value {
             "procMacro": { "enable": repo_code },
             "checkOnSave": repo_code,
             "cachePriming": { "enable": false },
+            "workspace": {
+                "symbol": { "search": { "kind": "all_symbols", "limit": MOST_FOUND_NAMES } },
+            },
         }),
         Language::Typescript => json!({ "runExternalCode": repo_code }),
     }
@@ -117,6 +122,13 @@ mod tests {
             assert_eq!(options["cachePriming"]["enable"], false);
             assert_eq!(takes_saves(Language::Rust, repo_code), repo_code);
         }
+    }
+
+    #[test]
+    fn rust_analyzer_finds_every_name_in_the_repo() {
+        let search = options(Language::Rust, false)["workspace"]["symbol"]["search"].clone();
+        assert_eq!(search["kind"], "all_symbols");
+        assert_eq!(search["limit"], MOST_FOUND_NAMES);
     }
 
     #[test]

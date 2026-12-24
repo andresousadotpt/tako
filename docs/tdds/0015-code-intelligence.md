@@ -59,9 +59,14 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 **Screens 143 and 144, as built.** @andresousadotpt approved the renders on 2026-12-23. What differs, and why:
 
 - **A folded block's arrow is on a gray box.** Screen 144 draws only the arrow. The library draws the box, and gives no way to change it.
-- **"⌘T looks in the whole repo."** isn't under "No name matches" yet. It comes with ⌘T, in step 5.
 - **The row shows `SyncQueue > add` with your caret before the last `}` of `add`.** Screen 144 draws only `SyncQueue` there, but shows the function's name after a last `}`. tako shows the name in both places.
 - **More than 12 rows scroll.** The mockups draw no tree that long.
+
+**Screen 147, as built.** What differs, and why:
+
+- **⌘K shows up to 5 symbols.** The mockup draws 3. Every group in the palette shows up to 5 ([TDD 0013](0013-command-palette.md#search-and-rank)).
+- **Symbols go by best match.** The mockup draws them by folder.
+- **The Text group in ⌘K shows lines under their file,** like screen 148.
 
 ### What the language servers can do
 
@@ -88,7 +93,8 @@ What we learned by running them:
 - **Edits to other files have no version.** rust-analyzer sends a version for the open file only, and `tsc` for none. So a server can't tell tako that a file changed since. tako must check.
 - **A rename in `tsc` depends on where you start.** On the function itself, it renames every file. On a use in another file, it only adds an alias there: `import { sleep as pause }`.
 - **Completion answers are big.** With nothing typed, `tsc` sent 177 KB. rust-analyzer sent 159 KB for 315 items. Neither can go to the screen as it is.
-- **rust-analyzer finds only types in a repo search,** at most 128, unless a setting asks for all names ([configuration][ra-config]).
+- **rust-analyzer finds only types in a repo search,** at most 128, unless a setting asks for all names ([configuration][ra-config]). It cuts them from A to Z, not by the best match. On tako's repo, a search for "open" left out the name `open` itself.
+- **`tsc` finds at most 256 names in a repo search.** Names inside functions are in it too.
 
 ### How fast they are
 
@@ -219,7 +225,7 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 
 **The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs. In a TypeScript file, a repo with Prettier or Biome has no **Format** row ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). Calls, **Go to type definition**, **Go to implementations**, and **Go to declaration** have no key: they're in the menu and the palette.
 
-⌘T finds symbols only while the editor has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
+⌘T finds symbols while the editor or an open palette has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
 
 macOS uses ⌃Space to switch the keyboard language when you have several ([Zed's docs][zed-completions]). The menu and the palette still work then.
 
@@ -233,7 +239,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Same symbol.** When your caret rests for 150 ms, the other uses in the file get a `nav_highlight` background. Ice blue stays for the selection and for matches. The contrast check of the syntax themes ([TDD 0012](0012-editor.md#syntax-themes)) has `nav_highlight` too. tako asks only when your caret is on a name: `tsc` also answers on a keyword. One use alone lights nothing.
 - **Folding** is the library's, from tree-sitter, in every language with highlighting. In a file with highlighting off, the arrows and their column are gone. A folded block shows how many lines it hides, like "4 lines". Folding moves your caret to the end of the block's first line when it would be hidden. A place that opens in a folded block unfolds it.
 - **Problems list.** All problems of the files you have open in this session. Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 goes to the next one, also in another file. See [Problems list](#problems-list).
-- **Symbols in the repo** is a group in the palette, from the servers that run now. It doesn't start one. tako asks rust-analyzer for all names, not only types. ⌘T opens the palette with only this group. ⌘K shows its first rows, with "⌘T shows more". It shows no total.
+- **Symbols in the repo** is a group in the palette, from the servers that run now. ⌘T opens the palette with only this group. See [Symbols in the repo](#symbols-in-the-repo).
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it.
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
 - **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
@@ -314,6 +320,22 @@ Nobody has tested rust-analyzer yet. `make test-mac` has the test. tako handles 
 
 **Uses without the definition.** When `tsc` leaves out the definition, it also leaves out the imports. So `takod` asks for the definition first, then for the uses with the definition in them, and takes it out itself. With no definition, it asks the server to leave it out.
 
+### Symbols in the repo
+
+`takod` asks the language servers of the session for names, and ranks them like file names. It asks only the servers that run now, and never starts one.
+
+- **⌘T** opens the palette with only this group, and so does the action **Symbols in the repo**. In an open palette, ⌘T keeps your text.
+- **Where it looks:** in the session on screen, or in the newest one. It asks one server for each repo and language: the one of your folder, or of the newest arm's worktree when only that one runs.
+- **A row** has the name, a word for its kind, the repo, and the path in the repo. Enter opens the file at the name.
+- **It asks when you stop typing** for 150 ms. The last symbols stay until the new ones come. When a server is ready or stops, tako asks again.
+- **Enter waits** for the symbols of what you typed last, like [Text search](#text-search).
+- **At most 50 names,** best first, with no total. Names outside the repo are left out.
+- **rust-analyzer** gets a setting to send all names, not only types, and up to 10,000 of them. It leaves out fields and names inside functions. It calls a method "function".
+
+**⌘K** shows the first 5 symbols in the **Symbols** group, after the files and before the text. With more, "⌘T shows more" is next to the heading. An error shows only with ⌘T.
+
+A search doesn't count as a use of the server. So a server you don't use still stops after a while ([TDD 0012](0012-editor.md#language-servers)).
+
 ### Text search
 
 `takod` searches the session's folders for a text or a pattern, with the search library of `ripgrep` (`grep-searcher` and `grep-regex`) and the `ignore` crate that `file.find` also uses. It reads the files on disk. The app searches the texts with unsaved changes itself, and `takod` skips those files.
@@ -327,7 +349,7 @@ Nobody has tested rust-analyzer yet. `make test-mac` has the test. tako handles 
 - **It skips** what git ignores, hidden files like `.env`, binary files, and files over 20 MB. It follows no link, so it stays in the folder. It leaves out a file whose name isn't UTF-8.
 - **It works in every repo and language,** trusted or not: it only reads.
 
-**⌘K** shows the first 5 lines in the **Text** group, after the files. Case doesn't count there. With more lines, it says "⇧⌘F shows more".
+**⌘K** shows the first 5 lines in the **Text** group, after the symbols. Case doesn't count there. With more lines, "⇧⌘F shows more" is next to the heading.
 
 **Your unsaved text** shows with "with your unsaved text" next to the file. `takod` still names that file when it reaches it, and the app puts its own lines there. So the file keeps its place, and an ignored file stays out. A file that's deleted on disk isn't found.
 
@@ -450,21 +472,32 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in                              |
 | Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                             |
 
+In `crates/app/src/palette/`, for the two groups that have their own key:
+
+| Part         | File                                                    | Job                                                             |
+| ------------ | ------------------------------------------------------- | --------------------------------------------------------------- |
+| One group    | `view/one_group.rs`                                     | Show only the symbols or only the text, and keep what you typed |
+| Repo symbols | `symbol_search.rs`, `symbol_rows.rs`, `view/symbols.rs` | When to ask, the rows, and what shows when there are none       |
+| Text search  | `text_search.rs`, `text_rows.rs`, `view/text.rs`        | The same for text, with your unsaved text and the switches      |
+
 **In `takod`:**
 
-| Part         | Where                              | Job                                                                                        |
-| ------------ | ---------------------------------- | ------------------------------------------------------------------------------------------ |
-| Found places | `language_servers/found_places.rs` | Group, sort, and cap the places, and read the line of each one                             |
-| Same symbol  | `language_servers/same_symbol.rs`  | Check the uses, and keep the ones nearest to your caret. Pure                              |
-| Symbols      | `language_servers/symbols.rs`      | Turn a server's symbols into tako's tree, and cap it. Pure                                 |
-| Closed files | `language_servers/closed_files.rs` | Read the problems of files you didn't open, and cap them                                   |
-| Requests     | `language_servers/requests.rs`     | One request per kind and file. Cancel the older one                                        |
-| Features     | `language_servers/features.rs`     | What each server can do, from its answer at start                                          |
-| Completion   | `language_servers/completion/`     | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
-| Signature    | `language_servers/signature.rs`    | Turn a server's signature into tako's. Pure                                                |
-| Edit sets    | `language_servers/edit_sets.rs`    | Turn a server's edit into an edit set, and check it. Pure                                  |
-| Text search  | `files/text_search.rs`             | Search the files, next to `file.find`                                                      |
-| Its calls    | `text_search_methods.rs`           | One search per connection. Cancel the older one                                            |
+| Part            | Where                                 | Job                                                                                        |
+| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Found places    | `language_servers/found_places.rs`    | Group, sort, and cap the places, and read the line of each one                             |
+| Same symbol     | `language_servers/same_symbol.rs`     | Check the uses, and keep the ones nearest to your caret. Pure                              |
+| Symbols         | `language_servers/symbols.rs`         | Turn a server's symbols into tako's tree, and cap it. Pure                                 |
+| Session servers | `language_servers/session_servers.rs` | Pick one server for each repo and language of a session. Pure                              |
+| Symbol search   | `language_servers/symbol_search.rs`   | Ask those servers at once. One search per connection: a newer one cancels it               |
+| Repo symbols    | `language_servers/repo_symbols.rs`    | Rank and cap the names, and read the line of each one                                      |
+| Closed files    | `language_servers/closed_files.rs`    | Read the problems of files you didn't open, and cap them                                   |
+| Requests        | `language_servers/requests.rs`        | One request per kind and file. Cancel the older one                                        |
+| Features        | `language_servers/features.rs`        | What each server can do, from its answer at start                                          |
+| Completion      | `language_servers/completion/`        | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
+| Signature       | `language_servers/signature.rs`       | Turn a server's signature into tako's. Pure                                                |
+| Edit sets       | `language_servers/edit_sets.rs`       | Turn a server's edit into an edit set, and check it. Pure                                  |
+| Text search     | `files/text_search.rs`                | Search the files, next to `file.find`                                                      |
+| Its calls       | `text_search_methods.rs`              | One search per connection. Cancel the older one                                            |
 
 ### Data
 
@@ -487,7 +520,7 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`            | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                          |
 | `language_server.same_symbol`     | `at`                                                                                                       | `spans`                                                                                                                         |
 | `language_server.symbols`         |                                                                                                            | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                     |
-| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                      | At most 50: `name`, `kind`, `path`, and `at`                                                                                    |
+| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                      | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                           |
 | `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                                                         |
 | `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `rows`: `label`, `detail`, `span`, and `text`                                                                        |
 | `language_server.completion_docs` |                                                                                                            | `rows`, one for each row of the last list: `detail`, `code`, and `docs`                                                         |
@@ -511,6 +544,8 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 - **`failed`** lists new folders `takod` couldn't read, each with a `folder` and a `reason`.
 - **`cut_short`** says there are more lines than `limit`. **`done`** says it's the last one.
 
+**`language_server.find_symbols`** asks the servers of a session. `servers` lists the one for each repo and language, also one that doesn't run: `server`, `folder` and `repo` of your folder, and `no_answer`, when it ran but didn't answer in 10 seconds. An empty `query` asks no server, and only gives `servers`. A newer search on the same connection ends the older one with an error. An unknown session gives `-32004`.
+
 An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
 
 `path` in `places` is the path you opened the text with, when that file is open. `name` is where the name is in `text`, as a start and an end in bytes. `text` has no indentation. A long line is cut to about 300 bytes around the name. `total` counts all the places, also the ones past 500.
@@ -523,21 +558,28 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 ### Errors
 
-| What fails                                         | What you see                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------- |
-| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu |
-| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done  |
-| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                |
-| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                  |
-| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**   |
-| The name can't be renamed                          | The server's reason, next to the field                                        |
-| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that." |
-| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                            |
-| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                 |
-| A search pattern is wrong                          | What's wrong and where, under the search field                                |
-| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**           |
-| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                  |
-| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                 |
+| What fails                                         | What you see                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu              |
+| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done               |
+| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                             |
+| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                               |
+| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                |
+| The name can't be renamed                          | The server's reason, next to the field                                                     |
+| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that."              |
+| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                                         |
+| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                              |
+| No server runs, with ⌘T                            | "No language server runs in this session", and when one starts                             |
+| A server is still reading its repo, with ⌘T        | "rust-analyzer is reading api…" under the symbols of the others                            |
+| A server stopped, with ⌘T                          | "rust-analyzer stopped, so no symbols from api show.", with **Try again**, which starts it |
+| A server doesn't answer in 10 seconds, with ⌘T     | "rust-analyzer didn't answer, so no symbols from api show.", with **Try again**            |
+| No symbol matches                                  | "No symbol matches “retyr”". "⇧⌘F looks for it in the text of every file."                 |
+| The search for symbols fails                       | "tako can't find symbols: " and the error, with **Try again**                              |
+| ⌘T has no link to `takod`                          | "Waiting for takod…". It searches again when the link is back                              |
+| A search pattern is wrong                          | What's wrong and where, under the search field                                             |
+| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**                        |
+| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                               |
+| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                              |
 
 ## Options
 
@@ -588,6 +630,17 @@ The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` wi
 
 Also a target, and not a gate: the list of uses shows within 300 ms, once the server is ready.
 
+**Symbols in the repo,** asked from rust-analyzer 1.96.0 itself, on tako's repo, on an M4 Pro on 2026-12-23. It doesn't include `takod`:
+
+| Request                                 | Names  | Time         |
+| --------------------------------------- | ------ | ------------ |
+| The first one, right after the start    | 0      | 11.3 s       |
+| The first one, 15 s after a file opened | 10,000 | 1.1 s        |
+| A later one, "e"                        | 10,000 | 43 to 196 ms |
+| A later one, "open"                     | 1,550  | 10 to 35 ms  |
+
+The first one can take longer than the 10 seconds tako waits, and then you see **Try again**. The symbols of all servers come together, so they wait for the slowest one.
+
 **Text search** ran on an M4 Pro on 2026-12-23, next to other builds. The fastest of five runs in `takod`, from the start of the search:
 
 | Folder                                  | Text                   | First result | End   |
@@ -623,8 +676,9 @@ Also a target, and not a gate: the list of uses shows within 300 ms, once the se
 - **Signature help:** after `(` and `,`, with ⇧⌘Space, in a call inside a call, outside a call, and a late answer.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
+- **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
-- **On a real Mac,** in `make test-mac`, with both real servers: uses, Cmd+click and F12 on a definition and on a use, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, a rename over two files from a use and from the definition, a quick fix, and a format.
 
 ## Plan
 

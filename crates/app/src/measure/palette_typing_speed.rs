@@ -14,6 +14,7 @@ use crate::assets;
 use crate::connector::Connector;
 use crate::fake_connector::FakeConnector;
 use crate::measure::keys::{KEYS, Summary, keystroke};
+use crate::palette::view::OnlyGroup;
 use crate::previews::{SCREEN_HEIGHT, SCREEN_WIDTH, sample_takod};
 use crate::shell;
 use crate::workspace::Workspace;
@@ -49,7 +50,9 @@ impl TextSearch {
             window.update(cx, |workspace, window, cx| {
                 workspace.toggle_palette(window, cx);
                 let palette = workspace.palette().unwrap().clone();
-                palette.update(cx, |palette, cx| palette.search_text(window, cx));
+                palette.update(cx, |palette, cx| {
+                    palette.show_only(OnlyGroup::Text, window, cx)
+                });
             })
         })
         .unwrap();

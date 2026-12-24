@@ -31,13 +31,14 @@ use tako_protocol::language_server::{
     CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, Language,
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPathParams,
-    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
-    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
-    LanguageServerSymbolsParams, LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram,
-    RunIn, ServerState, Severity, Signature, SymbolKind, TextEdit, TextPlace, TextSpan,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPathParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
+    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
+    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer,
+    ServerState, Severity, Signature, SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -608,6 +609,33 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                         at: place(5, 7),
                         children: Vec::new(),
                     }],
+                }],
+            }),
+        ),
+        (
+            "language-server-find-symbols-request",
+            request(
+                method::LANGUAGE_SERVER_FIND_SYMBOLS,
+                Some(value(LanguageServerFindSymbolsParams {
+                    session: session(),
+                    query: "backoff".to_string(),
+                })),
+            ),
+        ),
+        (
+            "language-server-find-symbols-result",
+            result(LanguageServerFoundSymbols {
+                symbols: vec![RepoSymbol {
+                    name: "Backoff".to_string(),
+                    kind: SymbolKind::Trait,
+                    path: rust_file(),
+                    at: place(4, 10),
+                }],
+                servers: vec![SearchedServer {
+                    server: language_server(ServerState::Running),
+                    folder: trust_folder(),
+                    repo: Some(RepoId("git.example.com/acme/api".to_string())),
+                    no_answer: false,
                 }],
             }),
         ),

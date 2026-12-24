@@ -5,7 +5,7 @@ use tako_protocol::agent::PermissionMode;
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
 use crate::editor::palette_actions as editor;
 use crate::open_in_terminal::labels::START_AN_ARM_FIRST;
-use crate::palette::text_search;
+use crate::palette::{symbol_search, text_search};
 use crate::{appearance, delete_session, labels, session_header, shell, workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,11 +46,12 @@ pub struct PaletteAction {
     pub action: fn() -> Box<dyn Action>,
 }
 
-const LISTS: [&[PaletteAction]; 7] = [
+const LISTS: [&[PaletteAction]; 8] = [
     workspace::PALETTE_ACTIONS,
     session_header::PALETTE_ACTIONS,
     delete_session::PALETTE_ACTIONS,
     editor::PALETTE_ACTIONS,
+    symbol_search::PALETTE_ACTIONS,
     text_search::PALETTE_ACTIONS,
     appearance::PALETTE_ACTIONS,
     shell::PALETTE_ACTIONS,

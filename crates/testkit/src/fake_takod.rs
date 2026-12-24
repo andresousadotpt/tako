@@ -21,11 +21,11 @@ use tako_protocol::language_server::{
     CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer, LanguageServerChoices,
     LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
     LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
-    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
-    LanguageServerSymbolsParams, PlaceKind, Signature, TextSpan,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -84,6 +84,7 @@ struct State {
     total_places: Option<usize>,
     same_symbol: Vec<TextSpan>,
     symbols: Vec<FileSymbol>,
+    found_symbols: LanguageServerFoundSymbols,
     text_searches: u64,
     completion_rows: Vec<CompletionRow>,
     completion_docs: Vec<CompletionRowDocs>,
@@ -245,6 +246,10 @@ impl FakeTakod {
 
     pub fn set_symbols(&self, symbols: Vec<FileSymbol>) {
         self.state().symbols = symbols;
+    }
+
+    pub fn set_found_symbols(&self, found: LanguageServerFoundSymbols) {
+        self.state().found_symbols = found;
     }
 
     pub fn fail_with(&self, method: &'static str, error: RpcError) {
@@ -875,6 +880,15 @@ impl Takod for FakeTakod {
                 version: params.version,
                 symbols: self.state().symbols.clone(),
             })
+        })
+    }
+
+    fn find_symbols(
+        &self,
+        params: &LanguageServerFindSymbolsParams,
+    ) -> Result<LanguageServerFoundSymbols, CallError> {
+        self.answer(method::LANGUAGE_SERVER_FIND_SYMBOLS, json!(params), || {
+            Ok(self.state().found_symbols.clone())
         })
     }
 

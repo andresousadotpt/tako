@@ -11,10 +11,11 @@ use tako_protocol::language_server::{
     CompletionAsked, CompletionRow, CompletionRowDocs, FilePlace, FileSymbol, LanguageServer,
     LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbolParams,
-    LanguageServerSignatureParams, LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState,
-    Signature, TextEdit, TextPlace, TextSpan,
+    LanguageServerFindSymbolsParams, LanguageServerFoundSymbols, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
+    LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace,
+    TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -235,6 +236,14 @@ impl Editor {
         let found = self.app().file_symbols(&params)?;
         assert_eq!(found.version, version);
         Ok(found.symbols)
+    }
+
+    pub fn find_symbols(&self, query: &str) -> Result<LanguageServerFoundSymbols, CallError> {
+        let params = LanguageServerFindSymbolsParams {
+            session: self.arms.session.clone(),
+            query: query.to_string(),
+        };
+        self.app().find_symbols(&params)
     }
 
     pub fn complete(

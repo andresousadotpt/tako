@@ -142,6 +142,22 @@ pub fn symbols(text: &str) -> Value {
     symbols_between(&lines, 0, lines.len())
 }
 
+pub fn places_of_names(uri: &str, text: &str) -> Vec<Value> {
+    let mut found = Vec::new();
+    let mut waiting = vec![symbols(text)];
+    while let Some(level) = waiting.pop() {
+        for symbol in level.as_array().into_iter().flatten() {
+            found.push(json!({
+                "name": symbol["name"],
+                "kind": symbol["kind"],
+                "location": { "uri": uri, "range": symbol["selectionRange"] },
+            }));
+            waiting.push(symbol["children"].clone());
+        }
+    }
+    found
+}
+
 fn symbols_between(lines: &[&str], first: usize, last: usize) -> Value {
     let mut found = Vec::new();
     let mut line = first;
@@ -154,8 +170,9 @@ fn symbols_between(lines: &[&str], first: usize, last: usize) -> Value {
                 .chars()
                 .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
                 .collect();
-            let start = json!({ "line": line, "character": column });
-            let end_of_name = json!({ "line": line, "character": column + name.len() });
+            let character = lines[line][..column].encode_utf16().count();
+            let start = json!({ "line": line, "character": character });
+            let end_of_name = json!({ "line": line, "character": character + name.len() });
             let span = json!({
                 "start": { "line": line, "character": indent(lines[line]) },
                 "end": { "line": end - 1, "character": lines[end - 1].len() },

@@ -379,3 +379,15 @@ fn the_key_of_text_search_keeps_the_panel_and_its_text(cx: &mut TestAppContext) 
     let asked = app.harness.takod.sent(method::FILE_SEARCH_TEXT);
     assert_eq!(asked.last().unwrap()["limit"], json!(1000));
 }
+
+#[gpui::test]
+fn the_key_of_the_symbols_keeps_the_panel_and_its_text(cx: &mut TestAppContext) {
+    let app = OverAnotherApp::with_the_window_open(two_sessions(), cx);
+    app.type_text("retry", cx);
+    app.press("cmd-t", cx);
+    assert!(app.is_open(cx));
+    assert!(!is_open(&app.harness, cx));
+    assert_eq!(app.read(cx, |palette, cx| palette.query(cx)), "retry");
+    let shown = app.read(cx, |palette, _| palette.instead_of_rows().cloned());
+    assert_eq!(shown, Some(Instead::Finding("Finding symbols…")));
+}

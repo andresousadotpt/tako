@@ -1,4 +1,5 @@
 use super::*;
+use crate::palette::instead::Instead;
 use crate::palette::rows::Row;
 
 impl Repo {
@@ -19,6 +20,14 @@ impl Repo {
         window
             .read_with(cx, |workspace, _| workspace.palette().unwrap().clone())
             .unwrap()
+    }
+
+    pub(super) fn palette_message(&self, cx: &mut TestAppContext) -> Option<String> {
+        let palette = self.palette(cx);
+        cx.read_entity(&palette, |palette, _| match palette.instead_of_rows() {
+            Some(Instead::Message(message)) => Some(message.title.clone()),
+            _ => None,
+        })
     }
 
     fn row(&self, title: &str, cx: &mut TestAppContext) -> Option<Row> {

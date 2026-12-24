@@ -19,7 +19,7 @@ use crate::install_cli::{self, InstallError, Installed};
 use crate::palette::panel::{self, PalettePanel};
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::ListedAction;
-use crate::palette::view::PaletteEvent;
+use crate::palette::view::{OnlyGroup, PaletteEvent};
 use crate::workspace::{Selection, Workspace};
 use crate::{actions, appearance, bundle, menus, shortcut, theme};
 
@@ -141,11 +141,11 @@ pub fn toggle_palette(cx: &mut App) {
     });
 }
 
-pub fn search_text(cx: &mut App) {
-    cx.defer(|cx| {
+pub fn show_only(group: OnlyGroup, cx: &mut App) {
+    cx.defer(move |cx| {
         if let Panel::Open(panel) = cx.global::<Shell>().panel {
             panel
-                .update(cx, |panel, window, cx| panel.search_text(window, cx))
+                .update(cx, |panel, window, cx| panel.show_only(group, window, cx))
                 .ok();
             return;
         }
@@ -154,7 +154,7 @@ pub fn search_text(cx: &mut App) {
             if let Some(window) = window.await {
                 window
                     .update(cx, |workspace, window, cx| {
-                        workspace.search_text(window, cx)
+                        workspace.show_only(group, window, cx)
                     })
                     .ok();
             }

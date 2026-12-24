@@ -11,11 +11,12 @@ use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -163,6 +164,10 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError>;
+    fn find_symbols(
+        &self,
+        params: &LanguageServerFindSymbolsParams,
+    ) -> Result<LanguageServerFoundSymbols, CallError>;
     fn complete(
         &self,
         params: &LanguageServerCompleteParams,
@@ -491,6 +496,13 @@ impl Takod for Client {
         params: &LanguageServerSymbolsParams,
     ) -> Result<LanguageServerSymbols, CallError> {
         Client::file_symbols(self, params)
+    }
+
+    fn find_symbols(
+        &self,
+        params: &LanguageServerFindSymbolsParams,
+    ) -> Result<LanguageServerFoundSymbols, CallError> {
+        Client::find_symbols(self, params)
     }
 
     fn complete(

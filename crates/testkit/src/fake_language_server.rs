@@ -28,6 +28,7 @@ const BEHAVIOR: &str = "behavior.json";
 pub struct Behavior {
     pub version: String,
     pub reads_the_repo_for_ms: u64,
+    pub ignores_symbol_searches: bool,
 }
 
 impl Default for Behavior {
@@ -35,6 +36,7 @@ impl Default for Behavior {
         Behavior {
             version: "Version 7.1.2".to_string(),
             reads_the_repo_for_ms: 0,
+            ignores_symbol_searches: false,
         }
     }
 }

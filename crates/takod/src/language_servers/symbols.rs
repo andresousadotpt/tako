@@ -1,5 +1,7 @@
 use lsp_types::{DocumentSymbol, DocumentSymbolResponse, SymbolInformation, SymbolKind as Kind};
-use tako_protocol::language_server::{FileSymbol, Language, MAX_SYMBOLS, SymbolKind, TextSpan};
+use tako_protocol::language_server::{
+    FileSymbol, Language, MAX_SYMBOLS, SymbolKind, TextPlace, TextSpan,
+};
 
 use super::documents::Lines;
 
@@ -96,48 +98,49 @@ impl Reader<'_> {
         let name = shown_name(name);
         (span.contains(at) && !name.is_empty()).then(|| FileSymbol {
             name,
-            kind: self.kind(
-                kind,
-                TextSpan {
-                    start: span.start,
-                    end: at,
-                },
-            ),
+            kind: symbol_kind(self.language, kind, self.words_before(span, at)),
             span,
             at,
             children: Vec::new(),
         })
     }
 
-    fn kind(&self, kind: Kind, before_the_name: TextSpan) -> SymbolKind {
-        let is_rust = self.language == Language::Rust;
-        match kind {
-            Kind::CLASS if self.says_type(before_the_name) => SymbolKind::Type,
-            Kind::CLASS => SymbolKind::Class,
-            Kind::CONSTANT => SymbolKind::Constant,
-            Kind::CONSTRUCTOR => SymbolKind::Constructor,
-            Kind::ENUM => SymbolKind::Enum,
-            Kind::ENUM_MEMBER if is_rust => SymbolKind::Variant,
-            Kind::ENUM_MEMBER => SymbolKind::EnumMember,
-            Kind::FIELD => SymbolKind::Field,
-            Kind::FUNCTION => SymbolKind::Function,
-            Kind::INTERFACE if is_rust => SymbolKind::Trait,
-            Kind::INTERFACE => SymbolKind::Interface,
-            Kind::METHOD => SymbolKind::Method,
-            Kind::FILE | Kind::MODULE | Kind::PACKAGE => SymbolKind::Module,
-            Kind::NAMESPACE => SymbolKind::Namespace,
-            Kind::OBJECT if is_rust => SymbolKind::Impl,
-            Kind::PROPERTY => SymbolKind::Property,
-            Kind::STRUCT => SymbolKind::Struct,
-            Kind::TYPE_PARAMETER => SymbolKind::Type,
-            _ => SymbolKind::Variable,
-        }
+    fn words_before(&self, span: TextSpan, at: TextPlace) -> &str {
+        let before_the_name = TextSpan {
+            start: span.start,
+            end: at,
+        };
+        self.lines.on_one_line(before_the_name).unwrap_or_default()
     }
+}
 
-    fn says_type(&self, before_the_name: TextSpan) -> bool {
-        let words = self.lines.on_one_line(before_the_name).unwrap_or_default();
-        words.split_whitespace().any(|word| word == TYPE_KEYWORD)
+pub fn symbol_kind(language: Language, kind: Kind, words_before: &str) -> SymbolKind {
+    let is_rust = language == Language::Rust;
+    match kind {
+        Kind::CLASS if says_type(words_before) => SymbolKind::Type,
+        Kind::CLASS => SymbolKind::Class,
+        Kind::CONSTANT => SymbolKind::Constant,
+        Kind::CONSTRUCTOR => SymbolKind::Constructor,
+        Kind::ENUM => SymbolKind::Enum,
+        Kind::ENUM_MEMBER if is_rust => SymbolKind::Variant,
+        Kind::ENUM_MEMBER => SymbolKind::EnumMember,
+        Kind::FIELD => SymbolKind::Field,
+        Kind::FUNCTION => SymbolKind::Function,
+        Kind::INTERFACE if is_rust => SymbolKind::Trait,
+        Kind::INTERFACE => SymbolKind::Interface,
+        Kind::METHOD => SymbolKind::Method,
+        Kind::FILE | Kind::MODULE | Kind::PACKAGE => SymbolKind::Module,
+        Kind::NAMESPACE => SymbolKind::Namespace,
+        Kind::OBJECT if is_rust => SymbolKind::Impl,
+        Kind::PROPERTY => SymbolKind::Property,
+        Kind::STRUCT => SymbolKind::Struct,
+        Kind::TYPE_PARAMETER => SymbolKind::Type,
+        _ => SymbolKind::Variable,
     }
+}
+
+fn says_type(words: &str) -> bool {
+    words.split_whitespace().any(|word| word == TYPE_KEYWORD)
 }
 
 fn holds_declarations(kind: Kind) -> bool {
@@ -158,11 +161,11 @@ fn is_variable(kind: Kind) -> bool {
     matches!(kind, Kind::VARIABLE | Kind::CONSTANT)
 }
 
-fn has_no_name(name: &str) -> bool {
+pub fn has_no_name(name: &str) -> bool {
     name.ends_with(CALLBACK) || name == FUNCTION_WITH_NO_NAME
 }
 
-fn shown_name(name: &str) -> String {
+pub fn shown_name(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
     words
         .join(" ")

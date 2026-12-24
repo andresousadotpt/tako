@@ -33,7 +33,7 @@ use crate::pages::Page;
 use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::PickedFile;
-use crate::palette::view::{OnScreen, PaletteEvent, PaletteView, Place};
+use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, SessionMenu};
 use crate::session_status;
@@ -378,13 +378,18 @@ impl Workspace {
         }
     }
 
-    pub fn search_text(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub fn show_only(
+        &mut self,
+        group: OnlyGroup,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         if self.palette.is_none() {
             self.open_palette(window, cx);
         }
         if let Some(palette) = &self.palette {
             let palette = palette.view.clone();
-            palette.update(cx, |palette, cx| palette.search_text(window, cx));
+            palette.update(cx, |palette, cx| palette.show_only(group, window, cx));
         }
     }
 

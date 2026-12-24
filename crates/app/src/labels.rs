@@ -25,6 +25,7 @@ use crate::story_order::Section;
 
 pub mod compare;
 pub mod push;
+pub mod symbol_search;
 pub mod task;
 pub mod text_search;
 
@@ -350,6 +351,15 @@ pub fn listed(names: &[impl AsRef<str>]) -> String {
     match names.as_slice() {
         [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
         names => names.concat(),
+    }
+}
+
+pub fn all_of(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [name] => name.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
     }
 }
 

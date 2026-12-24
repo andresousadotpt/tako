@@ -225,7 +225,10 @@ impl SymbolTree {
         }
         if !self.content.symbols.is_empty() {
             let title = labels::no_name_matches(&self.filter(cx));
-            return Some(part::message(title, None, cx).into_any_element());
+            return Some(
+                part::message(title, Some(labels::REPO_SEARCH_LOOKS_FURTHER.into()), cx)
+                    .into_any_element(),
+            );
         }
         self.content.is_listed.then(|| {
             let detail = self

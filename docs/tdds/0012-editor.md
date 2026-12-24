@@ -230,26 +230,27 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In `takod`:**
 
-| Part             | Where                                                       | Job                                                                                                  |
-| ---------------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Server list      | `language_servers/list.rs`                                  | Which program serves which language, its arguments, and its install command                          |
-| Registry         | `language_servers.rs`                                       | Every server and open text. The methods talk to it                                                   |
-| Pool             | `language_servers/pool.rs`                                  | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument  |
-| Server           | `language_servers/server.rs`, `running.rs`                  | One task per worktree and language: check, start, answer, stop, and start again                      |
-| Check            | `language_servers/check.rs`, `installed.rs`                 | Ask the rules, then find the program and its version                                                 |
-| Client           | `language_servers/client.rs`, `start_options.rs`            | One program over `async-lsp`: what tako sends at the start, the texts, and the requests              |
-| Problem requests | `language_servers/problem_requests.rs`                      | Ask `tsc` for the problems of each open text                                                         |
-| Closed files     | `language_servers/closed_files.rs`                          | Read the problems of files you didn't open, and cap them                                             |
-| Completion       | `language_servers/completion/`                              | Filter, rank, and cap a server's names, and read their docs                                          |
-| Signature        | `language_servers/signature.rs`                             | Turn a server's signature into tako's                                                                |
-| Answers          | `language_servers/answers.rs`                               | Turn places, hovers, and problems into tako's messages                                               |
-| Symbols          | `language_servers/symbols.rs`, `same_symbol.rs`             | Check and cap the names in a file, and the uses of one ([TDD 0015](0015-code-intelligence.md#parts)) |
-| Watch            | `language_servers/watch.rs`, `watched_files.rs`             | Watch the folder of a running server: program files, and the files `tsc` asks for                    |
-| Choices          | `language_servers/choices.rs`                               | Your choice per repo and language, and whether a server may run in a worktree. Pure                  |
-| Program files    | `language_servers/program_files.rs`                         | Find them, keep the versions you accepted, and make the diff                                         |
-| Documents        | `language_servers/documents.rs`, `texts.rs`                 | A copy of each open text, and the change from byte to UTF-16 columns                                 |
-| Ghost prediction | `ghost_prediction/`                                         | The agent session, the prompt, and the check of its answer                                           |
-| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs` | Read the params, call the parts                                                                      |
+| Part             | Where                                                                        | Job                                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Server list      | `language_servers/list.rs`                                                   | Which program serves which language, its arguments, and its install command                                    |
+| Registry         | `language_servers.rs`                                                        | Every server and open text. The methods talk to it                                                             |
+| Pool             | `language_servers/pool.rs`                                                   | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument            |
+| Server           | `language_servers/server.rs`, `running.rs`                                   | One task per worktree and language: check, start, answer, stop, and start again                                |
+| Check            | `language_servers/check.rs`, `installed.rs`                                  | Ask the rules, then find the program and its version                                                           |
+| Client           | `language_servers/client.rs`, `start_options.rs`                             | One program over `async-lsp`: what tako sends at the start, the texts, and the requests                        |
+| Problem requests | `language_servers/problem_requests.rs`                                       | Ask `tsc` for the problems of each open text                                                                   |
+| Closed files     | `language_servers/closed_files.rs`                                           | Read the problems of files you didn't open, and cap them                                                       |
+| Completion       | `language_servers/completion/`                                               | Filter, rank, and cap a server's names, and read their docs                                                    |
+| Signature        | `language_servers/signature.rs`                                              | Turn a server's signature into tako's                                                                          |
+| Answers          | `language_servers/answers.rs`                                                | Turn places, hovers, and problems into tako's messages                                                         |
+| Symbols          | `language_servers/symbols.rs`, `same_symbol.rs`                              | Check and cap the names in a file, and the uses of one ([TDD 0015](0015-code-intelligence.md#parts))           |
+| Repo symbols     | `language_servers/symbol_search.rs`, `session_servers.rs`, `repo_symbols.rs` | Ask the servers of a session for names in the repo ([TDD 0015](0015-code-intelligence.md#symbols-in-the-repo)) |
+| Watch            | `language_servers/watch.rs`, `watched_files.rs`                              | Watch the folder of a running server: program files, and the files `tsc` asks for                              |
+| Choices          | `language_servers/choices.rs`                                                | Your choice per repo and language, and whether a server may run in a worktree. Pure                            |
+| Program files    | `language_servers/program_files.rs`                                          | Find them, keep the versions you accepted, and make the diff                                                   |
+| Documents        | `language_servers/documents.rs`, `texts.rs`                                  | A copy of each open text, and the change from byte to UTF-16 columns                                           |
+| Ghost prediction | `ghost_prediction/`                                                          | The agent session, the prompt, and the check of its answer                                                     |
+| Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs`                  | Read the params, call the parts                                                                                |
 
 ### Open a file
 
@@ -436,14 +437,16 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 
 #### What tako sends
 
-| Server          | Setting                                         | When the repo's own code is off | When it's on |
-| --------------- | ----------------------------------------------- | ------------------------------- | ------------ |
-| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable` | `false`                         | `true`       |
-| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                | `false`                         | `true`       |
-| `rust-analyzer` | The message that a file was saved               | Not sent                        | Sent         |
-| `rust-analyzer` | `cachePriming.enable`                           | `false`                         | `false`      |
-| `tsc`           | `runExternalCode`                               | `false`                         | `true`       |
-| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`     | `false`                         | `false`      |
+| Server          | Setting                                         | When the repo's own code is off | When it's on  |
+| --------------- | ----------------------------------------------- | ------------------------------- | ------------- |
+| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable` | `false`                         | `true`        |
+| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                | `false`                         | `true`        |
+| `rust-analyzer` | The message that a file was saved               | Not sent                        | Sent          |
+| `rust-analyzer` | `cachePriming.enable`                           | `false`                         | `false`       |
+| `rust-analyzer` | `workspace.symbol.search.kind`                  | `all_symbols`                   | `all_symbols` |
+| `rust-analyzer` | `workspace.symbol.search.limit`                 | 10,000                          | 10,000        |
+| `tsc`           | `runExternalCode`                               | `false`                         | `true`        |
+| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`     | `false`                         | `false`       |
 
 **Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. There it runs on each save.
 
@@ -659,20 +662,21 @@ language_servers:
 
 `PROTOCOL` goes up in each plan step that adds a message. A place in the text is a line and a byte column, both from 0. `takod` changes them to UTF-16 for the server.
 
-| Method                        | Params                                                                             | Result                                                                                                                            |
-| ----------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `language_server.open`        | `session`, `path`, `version`, `text`                                               | A `LanguageServer`                                                                                                                |
-| `language_server.edit`        | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`             | Nothing                                                                                                                           |
-| `language_server.save`        | `path`                                                                             | Nothing                                                                                                                           |
-| `language_server.close`       | `path`                                                                             | Nothing                                                                                                                           |
-| `language_server.places`      | `path`, `version`, `at`, `kind` ([TDD 0015](0015-code-intelligence.md#interfaces)) | `version`, `total`, and `places`: each a `path`, an `at`, the line's `text`, and the `name` in it                                 |
-| `language_server.same_symbol` | `path`, `version`, `at`                                                            | `version`, and at most 1,000 `spans`                                                                                              |
-| `language_server.symbols`     | `path`, `version`                                                                  | `version`, and `symbols`, a tree of at most 2,000 ([TDD 0015](0015-code-intelligence.md#interfaces))                              |
-| `language_server.hover`       | `path`, `version`, `at`                                                            | `version`, and `text` in Markdown, or `null`                                                                                      |
-| `language_server.choices`     | `session`, `path`                                                                  | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
-| `language_server.choose`      | `session`, `path`, `run_in`, `repo_code`, `digest`                                 | A `LanguageServer`                                                                                                                |
-| `language_server.start`       | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
-| `ghost_prediction.ask`        | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
+| Method                         | Params                                                                             | Result                                                                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.open`         | `session`, `path`, `version`, `text`                                               | A `LanguageServer`                                                                                                                |
+| `language_server.edit`         | `path`, `version`, `edits`: `start` and `old_end` in bytes, and `text`             | Nothing                                                                                                                           |
+| `language_server.save`         | `path`                                                                             | Nothing                                                                                                                           |
+| `language_server.close`        | `path`                                                                             | Nothing                                                                                                                           |
+| `language_server.places`       | `path`, `version`, `at`, `kind` ([TDD 0015](0015-code-intelligence.md#interfaces)) | `version`, `total`, and `places`: each a `path`, an `at`, the line's `text`, and the `name` in it                                 |
+| `language_server.same_symbol`  | `path`, `version`, `at`                                                            | `version`, and at most 1,000 `spans`                                                                                              |
+| `language_server.symbols`      | `path`, `version`                                                                  | `version`, and `symbols`, a tree of at most 2,000 ([TDD 0015](0015-code-intelligence.md#interfaces))                              |
+| `language_server.find_symbols` | `session`, `query`                                                                 | At most 50 `symbols`, and `servers` ([TDD 0015](0015-code-intelligence.md#interfaces))                                            |
+| `language_server.hover`        | `path`, `version`, `at`                                                            | `version`, and `text` in Markdown, or `null`                                                                                      |
+| `language_server.choices`      | `session`, `path`                                                                  | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
+| `language_server.choose`       | `session`, `path`, `run_in`, `repo_code`, `digest`                                 | A `LanguageServer`                                                                                                                |
+| `language_server.start`        | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
+| `ghost_prediction.ask`         | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
 
 | Notification               | What it carries                                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
