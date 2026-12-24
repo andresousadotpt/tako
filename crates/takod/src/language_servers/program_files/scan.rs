@@ -52,7 +52,7 @@ impl Content {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub files: BTreeMap<String, Content>,
     named: BTreeMap<String, BTreeSet<Named>>,
     watched: BTreeSet<PathBuf>,

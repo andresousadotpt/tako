@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Instant;
@@ -19,6 +21,7 @@ use super::closed_files::{ClosedFile, WithProblems};
 use super::list;
 use super::place::Place;
 use super::pool::{AfterCrash, ServerKey};
+use super::program_files::LibrarySource;
 use super::running::Running;
 use super::sandbox::SandboxedPlan;
 use super::start_options;
@@ -113,6 +116,7 @@ pub struct Server {
     watching: Watching,
     step: Option<Step>,
     check_again: bool,
+    libraries_changed: BTreeSet<PathBuf>,
     running: Option<Running>,
     ending: Option<Ending>,
     waiting: Vec<Ask>,
@@ -154,6 +158,7 @@ impl Server {
             watching: None,
             step: None,
             check_again: false,
+            libraries_changed: BTreeSet::new(),
             running: None,
             ending: None,
             waiting: Vec::new(),
@@ -358,6 +363,7 @@ impl Server {
             watching: self.watching.clone(),
             changed: self.changed.clone(),
             finds_the_program: intent == Intent::Start,
+            libraries: LibrarySource::default(),
         };
         self.step = Some(Step::Check {
             intent,
@@ -435,12 +441,17 @@ impl Server {
         self.take_down(daemon);
         let one_too_many = daemon.language_servers().admit(&self.key);
         let ending = self.ending.clone();
+        let fetch = plan.fetch.clone();
+        self.libraries_changed.clear();
         let room = async move {
             if let Some(gone) = one_too_many {
                 let _ = gone.await;
             }
             if let Some(ending) = ending {
                 ending.await;
+            }
+            if let Some(fetch) = fetch {
+                fetch.run().await;
             }
         };
         self.step = Some(Step::MakeRoom {
@@ -462,7 +473,10 @@ impl Server {
         };
         match Client::start(&start, sender.clone()) {
             Ok(client) => {
-                let running = Running::new(client, self.key.language, repo_code, events, sender);
+                let fetch = plan.fetch.clone();
+                let running =
+                    Running::new(client, self.key.language, repo_code, events, sender, fetch);
+                running.libraries_changed(mem::take(&mut self.libraries_changed));
                 self.running = Some(running);
             }
             Err(error) => {
@@ -540,6 +554,10 @@ impl Server {
                     running.files_changed(&files);
                 }
             }
+            (Change::Libraries(files), _) => match &self.running {
+                Some(running) => running.libraries_changed(files),
+                None => self.libraries_changed.extend(files),
+            },
             (Change::Unknown, Language::Typescript) if self.running.is_some() => {
                 self.take_down(daemon);
                 self.show(daemon, ServerState::Starting, None);

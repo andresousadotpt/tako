@@ -11,6 +11,7 @@ use notify_debouncer_full::{DebounceEventResult, DebouncedEvent};
 use tako_protocol::language_server::Language;
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::cargo_fetch::changes_libraries;
 use super::program_files::{self, CARGO_FOLDER, Found};
 use crate::watcher::{CodeWatcher, watch_code};
 
@@ -19,6 +20,7 @@ const MOST_NEW_FILES: usize = 10_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     ProgramFiles,
+    Libraries(BTreeSet<PathBuf>),
     Files(Vec<(PathBuf, FileChangeType)>),
     Unknown,
 }
@@ -121,13 +123,18 @@ fn change_of(
         .collect();
     match language {
         Language::Rust => {
-            let paths = events
+            let paths: BTreeSet<PathBuf> = events
                 .iter()
                 .flat_map(|event| event.paths.iter().cloned())
                 .collect();
-            locked(last_scan)
-                .note(&paths)
-                .then_some(Change::ProgramFiles)
+            if locked(last_scan).note(&paths) {
+                return Some(Change::ProgramFiles);
+            }
+            let libraries: BTreeSet<PathBuf> = paths
+                .into_iter()
+                .filter(|path| changes_libraries(path))
+                .collect();
+            (!libraries.is_empty()).then_some(Change::Libraries(libraries))
         }
         Language::Typescript => {
             let files: Vec<_> = events.into_iter().flat_map(file_changes).collect();
@@ -223,12 +230,14 @@ mod tests {
     const NEW: EventKind = EventKind::Create(CreateKind::Any);
 
     #[test]
-    fn only_a_program_file_tells_the_server_for_rust() {
+    fn only_a_program_file_or_a_new_library_tells_the_server_for_rust() {
         let setup = setup();
         locked(&setup.last_scan).finish(setup.found());
         let change = |path| setup.change(Language::Rust, EDIT, path);
         assert_eq!(change(TOOLCHAIN), Some(Change::ProgramFiles));
         assert_eq!(change("a.rs"), None);
+        let manifest = BTreeSet::from([setup.root.join("api/Cargo.toml")]);
+        assert_eq!(change("api/Cargo.toml"), Some(Change::Libraries(manifest)));
     }
 
     #[test]

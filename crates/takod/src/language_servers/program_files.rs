@@ -3,11 +3,13 @@ mod cargo_config;
 mod folders;
 mod named;
 mod paths;
+mod registries;
 mod repo_code;
 mod scan;
 
 use tako_protocol::language_server::RUST_ANALYZER_TOML;
 
+pub use registries::LibrarySource;
 pub use scan::{Content, Found, folders_above, scan};
 
 pub const CARGO_FOLDER: &str = ".cargo";

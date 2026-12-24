@@ -237,7 +237,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Pool             | `language_servers/pool.rs`                                                   | Which server must stop to make room, and what a crash means. Pure: it takes the time as an argument            |
 | Server           | `language_servers/server.rs`, `running.rs`                                   | One task per worktree and language: check, start, answer, stop, and start again                                |
 | Check            | `language_servers/check.rs`, `installed.rs`                                  | Ask the rules, then find the program and its version                                                           |
-| Sandbox          | `language_servers/sandbox.rs`, `cargo_folder.rs`                             | What a server may write and read, and Rust's own Cargo folder per repo                                         |
+| Sandbox          | `language_servers/sandbox.rs`, `cargo_folder.rs`, `cargo_fetch.rs`           | What a server may write and read, and the libraries of a Rust repo                                             |
 | Client           | `language_servers/client.rs`, `start_options.rs`                             | One program over `async-lsp`: what tako sends at the start, the texts, and the requests                        |
 | Problem requests | `language_servers/problem_requests.rs`                                       | Ask `tsc` for the problems of each open text                                                                   |
 | Closed files     | `language_servers/closed_files.rs`                                           | Read the problems of files you didn't open, and cap them                                                       |
@@ -445,14 +445,26 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 | Its own temp folder, gone when the server ends              | Both  |
 | `target/rust-analyzer`, only when the repo's own code is on | Rust  |
 | The repo's `Cargo.lock`, but never as a link                | Rust  |
-| `registry/`, `git/`, and the lock files of its Cargo folder | Rust  |
 
-- **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`. The server gets it as `CARGO_HOME`. It can't write `config.toml` there: that file can name a program, and it would run also when the repo's own code is off.
+- **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`. The server gets it as `CARGO_HOME`, can only read it, and never downloads: `takod` sets `CARGO_NET_OFFLINE`. See [Rust libraries](#rust-libraries).
 - **Your Cargo settings still count.** Cargo also reads `~/.cargo/config.toml` for every repo inside your home folder. A repo on another disk doesn't get them.
 - **No compiler wrapper.** `takod` sets `RUSTC_WRAPPER` to nothing. A wrapper like `sccache` can hand the work to its own server, outside the sandbox.
 - **Which projects:** the folder's own `Cargo.toml` and each one above it in the repo. With none, the ones in the folders right inside. That's where rust-analyzer looks too. A `target` that's a link gets no writes, so `cargo check` fails there.
 - **It goes with the last session.** When you delete a session, `takod` stops the servers of each repo that no other session has, and deletes every Cargo folder that no repo uses.
 - **No sandbox, no server.** When `sandbox-exec` is missing, the server doesn't start.
+
+#### Rust libraries
+
+`takod` runs `cargo fetch` for each project, outside the sandbox. It does so before it starts rust-analyzer, and again when the text of a `Cargo.toml` or `Cargo.lock` changes. Then it asks the server to read the repo again.
+
+- **Only after the checks.** No fetch runs while a [program file](#program-files) or your choice keeps the server off.
+- **Not from the repo.** The fetch starts in the server's Cargo folder, so Cargo doesn't read the repo's config. `takod` passes on only the addresses of registries and mirrors, from the configs at or above the server's folder. A config that one of them includes doesn't count.
+- **Your settings win.** `takod` passes your `~/.cargo/config.toml` last. A repo can't send your login for a registry to another address than the one you set there.
+- **Your logins** are links in the Cargo folder to `~/.cargo/credentials.toml`. The sandbox hides that file from the server.
+- **Your default Rust toolchain** does the fetch, not the one in the repo's `rust-toolchain.toml`.
+- **Libraries in the repo** need no fetch, like the ones from `cargo vendor`.
+- **No fetch through a link.** When `Cargo.lock` is a link, `takod` skips that project.
+- **A fetch that fails** doesn't keep the server off. Names from the missing libraries stay unknown. A fetch may take 5 minutes per project.
 
 #### What tako sends
 

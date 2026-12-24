@@ -7,7 +7,7 @@ use tako_protocol::home::SOCKET_FILE;
 pub const PROFILE_FILE: &str = "sandbox.sb";
 pub const TMP_FOLDER: &str = "tmp";
 const HIDDEN: [&str; 4] = [".ssh", ".aws", ".config/gh", ".gnupg"];
-const CARGO_LOGINS: [&str; 2] = [".cargo/credentials.toml", ".cargo/credentials"];
+pub const CARGO_LOGINS: [&str; 2] = [".cargo/credentials.toml", ".cargo/credentials"];
 const ZSH_TMP_PREFIX: &str = "zsh";
 
 pub fn hidden(home: &Path, tako_home: &Path) -> Vec<PathRule> {

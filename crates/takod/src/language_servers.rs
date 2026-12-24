@@ -1,4 +1,5 @@
 mod answers;
+mod cargo_fetch;
 mod cargo_folder;
 pub mod check;
 pub mod choices;
@@ -62,6 +63,7 @@ pub struct Limits {
     pub without_an_app: Duration,
     pub answer: Duration,
     pub version: Duration,
+    pub fetch: Duration,
 }
 
 impl Default for Limits {
@@ -71,6 +73,7 @@ impl Default for Limits {
             without_an_app: Duration::from_secs(30),
             answer: Duration::from_secs(10),
             version: Duration::from_secs(10),
+            fetch: Duration::from_secs(5 * 60),
         }
     }
 }

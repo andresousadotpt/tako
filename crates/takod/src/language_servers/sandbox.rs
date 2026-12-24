@@ -1,8 +1,10 @@
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tako_platform::sandbox::{
     Command, PathRule, Sandbox, SandboxPolicy, SandboxState, device_writes,
@@ -11,13 +13,18 @@ use tako_protocol::language_server::Language;
 use tako_protocol::storage::RepoId;
 use tempfile::TempDir;
 
+use super::cargo_fetch::CargoFetch;
 use super::cargo_folder::{self, folders_in};
+use super::program_files::LibrarySource;
+use crate::agents::env::AgentEnv;
 use crate::agents::start::StartPlan;
 use crate::sandbox_rules::{
     PROFILE_FILE, TMP_FOLDER, hidden, metadata_folders, takods_socket, temp_env,
 };
 
+const CARGO: &str = "cargo";
 const CARGO_TOML: &str = "Cargo.toml";
+const YOUR_CARGO_SETTINGS: [&str; 2] = [".cargo/config", ".cargo/config.toml"];
 const CARGO_LOCK: &str = "Cargo.lock";
 const TARGET: &str = "target";
 const RUST_ANALYZER_TARGET: &str = "rust-analyzer";
@@ -30,12 +37,15 @@ pub struct Place<'a> {
     pub folder: &'a Path,
     pub top_folder: &'a Path,
     pub repo_code: bool,
+    pub libraries: &'a LibrarySource,
+    pub fetch_limit: Duration,
 }
 
 #[derive(Debug, Clone)]
 pub struct SandboxedPlan {
     pub plan: StartPlan,
     pub own_folder: Arc<TempDir>,
+    pub fetch: Option<Arc<CargoFetch>>,
 }
 
 struct Folders {
@@ -46,6 +56,7 @@ struct Folders {
 
 struct Cargo {
     folder: PathBuf,
+    projects: Vec<PathBuf>,
     locks: Vec<PathBuf>,
     targets: Vec<PathBuf>,
 }
@@ -64,7 +75,16 @@ pub fn wrap(
         .prefix(TEMP_PREFIX)
         .tempdir()
         .map_err(|error| error.to_string())?;
-    let policy = policy(tako_home, place, own_folder.path()).map_err(|error| error.to_string())?;
+    let folders = folders(tako_home, own_folder.path()).map_err(|error| error.to_string())?;
+    let cargo = match place.language {
+        Language::Rust => Some(prepare_cargo(&folders, place).map_err(|error| error.to_string())?),
+        Language::Typescript => None,
+    };
+    let fetch = cargo
+        .as_ref()
+        .and_then(|cargo| fetch_for(cargo, place, &plan, &folders.home))
+        .map(Arc::new);
+    let policy = policy_for(&folders, place, cargo);
     let StartPlan {
         program,
         args,
@@ -83,10 +103,11 @@ pub fn wrap(
             meta,
         },
         own_folder: Arc::new(own_folder),
+        fetch,
     })
 }
 
-fn policy(tako_home: &Path, place: &Place<'_>, own_folder: &Path) -> io::Result<SandboxPolicy> {
+fn folders(tako_home: &Path, own_folder: &Path) -> io::Result<Folders> {
     let home = env::home_dir().ok_or_else(|| io::Error::other("you have no home folder"))?;
     let folders = Folders {
         home: fs::canonicalize(home)?,
@@ -94,11 +115,43 @@ fn policy(tako_home: &Path, place: &Place<'_>, own_folder: &Path) -> io::Result<
         own: fs::canonicalize(own_folder)?,
     };
     fs::create_dir(folders.own.join(TMP_FOLDER))?;
-    let cargo = match place.language {
-        Language::Rust => Some(prepare_cargo(&folders, place)?),
-        Language::Typescript => None,
+    Ok(folders)
+}
+
+fn fetch_for(
+    cargo: &Cargo,
+    place: &Place<'_>,
+    plan: &StartPlan,
+    home: &Path,
+) -> Option<CargoFetch> {
+    let LibrarySource::Fetched { settings } = place.libraries else {
+        return None;
     };
-    Ok(policy_for(&folders, place, cargo))
+    let path = path_of(plan);
+    let program = AgentEnv { path: path.clone() }.find(Path::new(CARGO))?;
+    Some(CargoFetch {
+        cargo: program,
+        path,
+        cargo_folder: cargo.folder.clone(),
+        projects: cargo.projects.clone(),
+        repo_settings: settings.clone(),
+        your_settings: YOUR_CARGO_SETTINGS
+            .map(|file| home.join(file))
+            .into_iter()
+            .filter(|file| file.is_file())
+            .take(1)
+            .collect(),
+        limit: place.fetch_limit,
+        fetched: Mutex::default(),
+    })
+}
+
+fn path_of(plan: &StartPlan) -> OsString {
+    plan.env
+        .iter()
+        .find(|(name, _)| name == "PATH")
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default()
 }
 
 fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> SandboxPolicy {
@@ -109,7 +162,6 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
     let mut env = temp_env(&tmp);
     let mut never_links = Vec::new();
     if let Some(cargo) = cargo {
-        writes.extend(cargo_folder::writes(&cargo.folder));
         writes.extend(cargo.targets.into_iter().map(PathRule::Folder));
         writes.extend(cargo.locks.iter().cloned().map(PathRule::File));
         env.extend(cargo_env(&cargo.folder));
@@ -130,12 +182,13 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
     }
 }
 
-fn cargo_env(folder: &Path) -> [(String, String); 2] {
+fn cargo_env(folder: &Path) -> [(String, String); 3] {
     [
         (
             "CARGO_HOME".to_string(),
             folder.to_string_lossy().into_owned(),
         ),
+        ("CARGO_NET_OFFLINE".to_string(), "true".to_string()),
         ("RUSTC_WRAPPER".to_string(), String::new()),
     ]
 }
@@ -149,12 +202,13 @@ fn prepare_cargo(folders: &Folders, place: &Place<'_>) -> io::Result<Cargo> {
         }
     }
     Ok(Cargo {
-        folder: cargo_folder::create(&folders.tako_home, place.repo)?,
+        folder: cargo_folder::create(&folders.home, &folders.tako_home, place.repo)?,
         locks: projects
             .iter()
             .map(|project| project.join(CARGO_LOCK))
             .collect(),
         targets,
+        projects,
     })
 }
 
@@ -228,6 +282,8 @@ mod tests {
             folder: Path::new(folder),
             top_folder: Path::new(folder),
             repo_code: true,
+            libraries: &LibrarySource::default(),
+            fetch_limit: Duration::ZERO,
         };
         policy_for(&folders, &place, cargo)
     }
@@ -235,6 +291,7 @@ mod tests {
     fn cargo() -> Cargo {
         Cargo {
             folder: PathBuf::from("/Users/example/.tako/cargo/local/abc"),
+            projects: vec![PathBuf::from("/repos/api")],
             locks: vec![PathBuf::from("/repos/api/Cargo.lock")],
             targets: vec![PathBuf::from("/repos/api/target/rust-analyzer")],
         }
@@ -250,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn rusts_server_also_writes_the_lock_its_target_and_its_cargo_folder() {
+    fn rusts_server_also_writes_the_lock_and_its_target_and_reads_its_cargo_folder() {
         let policy = policy_in("/repos/api", Some(cargo()));
         let lock = PathBuf::from("/repos/api/Cargo.lock");
         assert!(policy.writes.contains(&PathRule::File(lock.clone())));
@@ -258,13 +315,13 @@ mod tests {
         let target = PathBuf::from("/repos/api/target/rust-analyzer");
         assert!(policy.writes.contains(&PathRule::Folder(target)));
         let folder = "/Users/example/.tako/cargo/local/abc";
-        for rule in cargo_folder::writes(Path::new(folder)) {
-            assert!(policy.writes.contains(&rule));
-        }
+        let writes_there = |rule: &PathRule| rule.path().starts_with(folder);
+        assert!(!policy.writes.iter().any(writes_there));
         assert_eq!(policy.readable, [PathBuf::from(folder)]);
         let has =
             |name: &str, value: &str| policy.env.contains(&(name.to_string(), value.to_string()));
         assert!(has("CARGO_HOME", folder));
+        assert!(has("CARGO_NET_OFFLINE", "true"));
         assert!(has("RUSTC_WRAPPER", ""));
     }
 

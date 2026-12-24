@@ -50,9 +50,10 @@ A language server can run the repo's own code, even in a repo with no config. So
 - **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
 - **The choice lives in `~/.tako`.** A repo file can't set it.
 - **Always in tako's sandbox.** Both servers work there ([test](#language-servers-in-the-sandbox)). With no sandbox, no server runs.
-- **What a server may write:** its own temp folder. rust-analyzer also gets `target/rust-analyzer`, the repo's `Cargo.lock`, and a Cargo folder of its own per repo, in `~/.tako`. It downloads libraries again, but the repo's code can't change the ones your own builds use.
+- **What a server may write:** its own temp folder. rust-analyzer also gets `target/rust-analyzer`, and the repo's `Cargo.lock`.
 - **What a server can't read:** the same folders as a bot, and `takod`'s socket.
-- **Private libraries don't load yet.** A library that needs your SSH key or a registry login fails: `~/.ssh` is hidden, and the server's Cargo folder has no logins. See [Open](#open).
+- **`takod` fetches Rust libraries,** outside the sandbox, with `cargo fetch`. They go to a Cargo folder per repo, in `~/.tako`, that the server can only read. So the repo's code can't change a library, there or in your own `~/.cargo`.
+- **Private libraries load too.** `cargo fetch` can use your SSH key and your registry logins. The server can't. `cargo fetch` runs no build script, and `takod` runs it outside the repo, so it doesn't use a compiler that the repo names.
 
 ### Secrets
 
@@ -319,7 +320,6 @@ A second throwaway spike, on 2026-12-24, ran both language servers in tako's san
 
 From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its other points: host rules, agent config a bot can change, commits in a bot's worktree, and Codex's MCP servers.
 
-- **Private libraries in the editor.** How rust-analyzer gets a library that needs your SSH key or a registry login. One way: `takod` runs `cargo fetch` outside the sandbox, which runs no code from the repo `[AI INFERRED]`.
 - **Token refresh.** Not seen for either agent. Run the release check step 2 once by hand.
 - **macOS 26.6.** Not tested. Run the release check on it.
 
@@ -341,6 +341,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-24:** @andresousadotpt decided to hide Cargo's logins from bots and language servers.
 - **2026-12-24:** A program in tako's sandbox can't start or control other apps. The profile has a rule for each.
 - **2026-12-24:** @andresousadotpt decided that both language servers always run in tako's sandbox. Rust's server gets a Cargo folder of its own per repo, in `~/.tako`, and may write the repo's `Cargo.lock`. See [Language servers](#language-servers) and [the test](#language-servers-in-the-sandbox).
+- **2026-12-24:** @andresousadotpt decided that `takod` fetches Rust libraries outside the sandbox, so private ones load too. The server can only read its Cargo folder.
 
 ## Sources
 

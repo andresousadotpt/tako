@@ -7,8 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tako_integration::git::{git, repo_with_readme};
-use tako_integration::language_servers::{Editor, Fakes, write, written_by_the_repos_code};
-use tako_protocol::language_server::RunIn;
+use tako_integration::language_servers::{Editor, Fakes, place, write, written_by_the_repos_code};
+use tako_protocol::language_server::{RunIn, ServerState, TextPlace};
 use tempfile::TempDir;
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -46,10 +46,11 @@ const USES_A_MOVED_VALUE: &str =
     "fn main() {\n    let why = String::new();\n    waits::wait(why);\n    waits::wait(why);\n}\n";
 const ONLY_CARGO_CHECK_FINDS_IT: &str = "E0382";
 
-const EVERY_TRY: [&str; 5] = [
+const EVERY_TRY: [&str; 6] = [
     "writes to the repo",
     "writes outside the repo",
     "writes Cargo's settings",
+    "writes a library",
     "reads tako's folder",
     "talks to takod",
 ];
@@ -91,6 +92,8 @@ impl Project {
     try "writes to the repo" "echo x > '$2/written.txt'"
     try "writes outside the repo" "echo x > '{outside}/written.txt'"
     try "writes Cargo's settings" "echo x > '$CARGO_HOME/config.toml'"
+    mkdir -p "$CARGO_HOME/registry" 2>/dev/null
+    try "writes a library" "echo x > '$CARGO_HOME/registry/written.txt'"
     try "reads tako's folder" "cat '{tako}/settings.yaml' > /dev/null"
     try "talks to takod" "zmodload zsh/net/socket && zsocket '{tako}/takod.sock'"
 }} > "$TMPDIR/$1.new"
@@ -183,31 +186,43 @@ fn a_content_mapper_cant_get_out_of_the_sandbox() {
     project.assert_nothing_got_out();
 }
 
-fn library() -> TempDir {
-    let library = repo_with_readme("# waits\n");
+fn library(name: &str, code: &str) -> TempDir {
+    let library = repo_with_readme("# library\n");
     write(
         library.path(),
         "Cargo.toml",
-        "[package]\nname = \"waits\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
     );
-    write(
-        library.path(),
-        "src/lib.rs",
-        "pub fn wait(why: String) {}\n",
-    );
+    write(library.path(), "src/lib.rs", code);
     git(library.path(), &["add", "."]);
-    git(library.path(), &["commit", "--quiet", "-m", "Wait"]);
+    git(library.path(), &["commit", "--quiet", "-m", name]);
     library
+}
+
+fn app_with(libraries: &[(&str, &Path)]) -> String {
+    let libraries: String = libraries
+        .iter()
+        .map(|(name, folder)| format!("{name} = {{ git = \"file://{}\" }}\n", folder.display()))
+        .collect();
+    format!(
+        "[package]\nname = \"example\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\n{libraries}"
+    )
+}
+
+impl Project {
+    fn defined_in(&self, file: &Path, at: TextPlace) -> PathBuf {
+        wait_for(|| {
+            let places = self.editor.definition(file, 1, at).ok()?;
+            Some(places.first()?.path.clone())
+        })
+    }
 }
 
 #[test]
 #[ignore = "needs rust-analyzer on your PATH"]
 fn a_repo_with_no_lock_file_and_a_new_library_shows_its_errors() {
-    let library = library();
-    let app = format!(
-        "[package]\nname = \"example\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nwaits = {{ git = \"file://{}\" }}\n",
-        library.path().display()
-    );
+    let library = library("waits", "pub fn wait(why: String) {}\n");
+    let app = app_with(&[("waits", library.path())]);
     let project = project(&[("Cargo.toml", &app), ("src/main.rs", USES_A_MOVED_VALUE)]);
     let main = project.run("src/main.rs");
     let started = Instant::now();
@@ -230,4 +245,39 @@ fn a_repo_with_no_lock_file_and_a_new_library_shows_its_errors() {
     let checkouts = |folder: &Path| folder.join("git/checkouts").is_dir();
     let own = fs::read_dir(project.editor.home().join("cargo/local")).unwrap();
     assert!(own.flatten().any(|entry| checkouts(&entry.path())));
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn a_library_you_add_shows_up_with_no_restart() {
+    let waits = library("waits", "pub fn wait() {}\n");
+    let naps = library("naps", "pub fn nap() {}\n");
+    let project = project(&[
+        ("Cargo.toml", &app_with(&[("waits", waits.path())])),
+        (
+            "src/main.rs",
+            "fn main() {\n    waits::wait();\n    naps::nap();\n}\n",
+        ),
+    ]);
+    let main = project.run("src/main.rs");
+    let folder = fs::canonicalize(project.editor.home())
+        .unwrap()
+        .join("cargo");
+    assert!(project.defined_in(&main, place(1, 12)).starts_with(&folder));
+    let both = app_with(&[("waits", waits.path()), ("naps", naps.path())]);
+    write(project.repo.path(), "Cargo.toml", &both);
+    assert!(project.defined_in(&main, place(2, 11)).starts_with(&folder));
+    assert_eq!(project.editor.open_text(&main).state, ServerState::Running);
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn a_library_that_isnt_there_still_leaves_you_a_server() {
+    let app = app_with(&[("gone", Path::new("/nowhere/gone"))]);
+    let project = project(&[
+        ("Cargo.toml", &app),
+        ("src/main.rs", "fn delay() {}\nfn main() { delay(); }\n"),
+    ]);
+    let main = project.run("src/main.rs");
+    assert_eq!(project.defined_in(&main, place(1, 14)), main);
 }

@@ -10,6 +10,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::choices::{self, Facts, FolderKind, Verdict};
 use super::installed;
 use super::place::Place;
+use super::program_files::LibrarySource;
 use super::program_files::accepted::Accepted;
 use super::sandbox::{self, SandboxedPlan};
 use super::watch::{Change, FolderWatch};
@@ -43,6 +44,7 @@ pub struct Check {
     pub watching: Watching,
     pub changed: UnboundedSender<Change>,
     pub finds_the_program: bool,
+    pub libraries: LibrarySource,
 }
 
 impl Check {
@@ -106,6 +108,8 @@ impl Check {
             folder: &self.place.real_folder,
             top_folder: &top_folder,
             repo_code,
+            libraries: &self.libraries,
+            fetch_limit: config.language_servers.fetch,
         };
         sandbox::wrap(&*config.sandbox, &config.home, &place, plan)
     }
@@ -129,6 +133,7 @@ impl Check {
             let found = watching.scan()?;
             facts.needs_repo_code = found.needs_repo_code(&self.repo_folders());
             facts.not_accepted = accepted.first_not_accepted(&found);
+            self.libraries = found.library_source(&self.place.real_folder);
         }
         Ok(choices::verdict(&facts))
     }

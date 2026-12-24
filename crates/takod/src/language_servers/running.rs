@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ use tako_protocol::language_server::{
 use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
+use super::cargo_fetch::CargoFetch;
 use super::client::{Client, Event, url};
 use super::closed_files::ClosedFiles;
 use super::completion::{Kept, KeptCompletion, ShownRow, Word, context, row_docs};
@@ -120,6 +121,7 @@ pub struct Running {
     completion: KeptCompletion,
     fixes: KeptFixes,
     requests: Requests,
+    fetch: Option<Arc<CargoFetch>>,
 }
 
 impl Running {
@@ -129,6 +131,7 @@ impl Running {
         repo_code: bool,
         events: mpsc::UnboundedReceiver<Event>,
         found_problems: mpsc::UnboundedSender<Event>,
+        fetch: Option<Arc<CargoFetch>>,
     ) -> Running {
         let problem_requests = start_options::sends_problems_only_when_asked(language)
             .then(|| ProblemRequests::new(client.clone(), found_problems.clone()));
@@ -147,6 +150,7 @@ impl Running {
             completion: KeptCompletion::default(),
             fixes: KeptFixes::default(),
             requests: Requests::default(),
+            fetch,
         }
     }
 
@@ -195,6 +199,18 @@ impl Running {
             let texts = texts.map(|(file, opened)| (file.clone(), opened.version));
             requests.ask_soon(texts.collect());
         }
+    }
+
+    pub fn libraries_changed(&self, files: BTreeSet<PathBuf>) {
+        let Some(fetch) = self.fetch.clone() else {
+            return;
+        };
+        let client = self.client.clone();
+        tokio::spawn(async move {
+            if fetch.run_if_changed(files).await {
+                client.read_the_repo_again().await;
+            }
+        });
     }
 
     pub fn files_changed(&mut self, files: &[(PathBuf, FileChangeType)]) {

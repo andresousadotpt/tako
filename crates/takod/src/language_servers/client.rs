@@ -43,6 +43,14 @@ impl Request for Initialize {
     const METHOD: &'static str = "initialize";
 }
 
+enum ReadTheRepoAgain {}
+
+impl Request for ReadTheRepoAgain {
+    type Params = ();
+    type Result = Value;
+    const METHOD: &'static str = "rust-analyzer/reloadWorkspace";
+}
+
 #[derive(Debug)]
 pub enum Event {
     Initialized,
@@ -172,6 +180,12 @@ impl Client {
         let changes = locked(&self.watched_files).events(changes);
         if !changes.is_empty() {
             self.notify::<DidChangeWatchedFiles>(DidChangeWatchedFilesParams { changes });
+        }
+    }
+
+    pub async fn read_the_repo_again(&self) {
+        if let Err(error) = self.request::<ReadTheRepoAgain>(()).await {
+            tracing::info!(%error, "a language server didn't read the repo again");
         }
     }
 
