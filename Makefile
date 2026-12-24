@@ -2,7 +2,8 @@ PRETTIER := node_modules/.bin/prettier
 ZIZMOR ?= $(if $(shell command -v zizmor),zizmor,pipx run zizmor==1.33.1)
 MD := "**/*.md"
 LINUX_TARGET := x86_64-unknown-linux-gnu
-LINUX_CRATES := -p takod -p tako -p tako-protocol -p tako-platform -p tako-redact -p tako-search -p tako-crash -p tako-trace -p tako-terminal
+NEEDS_A_C_COMPILER_FOR_LINUX := -p tako
+LINUX_CRATES := $(if $(filter Linux,$(shell uname)),$(NEEDS_A_C_COMPILER_FOR_LINUX)) -p takod -p tako-protocol -p tako-platform -p tako-redact -p tako-search -p tako-crash -p tako-trace -p tako-terminal
 RELEASE_FOLDER := target/aarch64-apple-darwin/release
 DEVELOPMENT_FOLDER := target/aarch64-apple-darwin/debug
 MEASURE_START ?= --measure-start
