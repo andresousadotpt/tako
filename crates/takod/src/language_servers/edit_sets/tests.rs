@@ -1,315 +1,514 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io;
 use std::os::unix::fs::symlink;
+use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 use lsp_types::{
-    CreateFile, OptionalVersionedTextDocumentIdentifier, Range, ResourceOp, TextDocumentEdit,
+    CreateFile, DeleteFile, DocumentChangeOperation, DocumentChanges, OneOf,
+    OptionalVersionedTextDocumentIdentifier, Position, Range, RenameFile, ResourceOp,
+    TextDocumentEdit, TextEdit, Url,
 };
+use tako_protocol::language_server::{CantEditReason, CantMakeEdit, EditAction, Language};
 
+use super::cant_edit::NotAllowed;
 use super::*;
-use crate::language_servers::documents::{line_start, to_position};
+use crate::git::test_repo::{self, TestRepo};
+use crate::language_servers::choices::FolderKind;
+use crate::language_servers::documents::Document;
+use crate::language_servers::place::Place;
+use crate::language_servers::pool::ServerKey;
+use crate::language_servers::program_files::{Found, scan};
+use crate::language_servers::texts::OpenText;
+use crate::trust::digest::bytes_hash;
 
 const VERSION: i32 = 4;
 const CODE: &str = "let é = \"🐙\"; b\nlet c = 1;\n";
-
-struct Dice(u64);
-
-impl Dice {
-    fn below(&mut self, most: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        usize::try_from(self.0 >> 33).unwrap() % most
-    }
-
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for last in (1..items.len()).rev() {
-            let other = self.below(last + 1);
-            items.swap(last, other);
-        }
-    }
-}
+const AFTER_THE_CLOCK_STEP: Duration = Duration::from_millis(40);
 
 struct Worktree {
-    _folder: tempfile::TempDir,
+    outside: tempfile::TempDir,
+    home: tempfile::TempDir,
+    repo: TestRepo,
     root: PathBuf,
-    file: PathBuf,
+    asked: PathBuf,
+    kind: FolderKind,
 }
 
 fn worktree() -> Worktree {
-    let folder = tempfile::tempdir().unwrap();
-    let home = folder.path().canonicalize().unwrap();
-    let root = home.join("api");
-    fs::create_dir_all(&root).unwrap();
-    fs::create_dir_all(home.join("other")).unwrap();
-    for path in ["api/retry.rs", "api/jobs.rs", "other/lib.rs"] {
-        fs::write(home.join(path), CODE).unwrap();
+    let repo = TestRepo::new();
+    for path in ["src/retry.rs", "src/jobs.rs", "src/old.rs"] {
+        repo.write(path, CODE);
     }
+    repo.write(".gitignore", "target/\n");
+    repo.commit("First");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("lib.rs"), CODE).unwrap();
+    thread::sleep(AFTER_THE_CLOCK_STEP);
+    let root = repo.path().canonicalize().unwrap();
     Worktree {
-        file: root.join("retry.rs"),
+        outside,
+        home: tempfile::tempdir().unwrap(),
+        asked: root.join("src/retry.rs"),
+        repo,
         root,
-        _folder: folder,
+        kind: FolderKind::YourFolder,
     }
 }
 
 impl Worktree {
-    fn set(&self, edit: WorkspaceEdit) -> Result<EditSet, CantEdit> {
-        edit_set(
-            edit,
-            &Base {
-                file: &self.file,
-                shown: Path::new("/shown/retry.rs"),
-                worktree: &self.root,
-                version: VERSION,
-                text: CODE,
+    fn write(&self, path: &str, text: &str) -> PathBuf {
+        self.repo.write(path, text);
+        thread::sleep(AFTER_THE_CLOCK_STEP);
+        self.root.join(path)
+    }
+
+    fn texts(&self) -> KnownTexts {
+        let open = OpenText {
+            path: PathBuf::from("/shown/src/retry.rs"),
+            key: ServerKey {
+                folder: self.root.clone(),
+                language: Language::Rust,
             },
-        )
+            connection: 1,
+            opening: 1,
+            document: Document::new(VERSION, CODE.to_string()),
+        };
+        KnownTexts::now(vec![(self.asked.clone(), open)])
+    }
+
+    fn set(&self, edit: WorkspaceEdit) -> Result<EditSet, CantEdit> {
+        self.set_with(edit, &self.texts(), None)
+    }
+
+    fn set_with(
+        &self,
+        edit: WorkspaceEdit,
+        texts: &KnownTexts,
+        old_name: Option<&OldName>,
+    ) -> Result<EditSet, CantEdit> {
+        let place = Place {
+            folder: PathBuf::from("/shown"),
+            real_folder: self.root.clone(),
+            kind: self.kind,
+            repo: None,
+            trusted_as: self.root.clone(),
+            session_folders: Vec::new(),
+        };
+        let program_files = || -> io::Result<Found> { scan(&self.root, &self.root) };
+        let base = Base {
+            texts,
+            paths: AllowedPaths {
+                place: &place,
+                home: self.home.path(),
+                git: &test_repo::git(),
+                asked: &self.asked,
+                program_files: &program_files,
+            },
+            old_name,
+        };
+        edit_set(edit, &base)
+    }
+
+    fn why_not(&self, edit: WorkspaceEdit) -> (NotAllowed, usize) {
+        match self.set(edit) {
+            Err(CantEdit::NotAllowed { why, files, .. }) => (why, files),
+            other => panic!("it isn't refused: {other:?}"),
+        }
     }
 }
 
-fn range(start: (u32, u32), end: (u32, u32)) -> Range {
-    Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1))
-}
-
-fn edit(start: (u32, u32), end: (u32, u32), text: &str) -> TextEdit {
-    TextEdit::new(range(start, end), text.to_string())
+fn change_c() -> TextEdit {
+    let range = Range::new(Position::new(1, 4), Position::new(1, 5));
+    TextEdit::new(range, "d".to_string())
 }
 
 fn url(path: &Path) -> Url {
     Url::from_file_path(path).unwrap()
 }
 
-fn changes(path: &Path) -> WorkspaceEdit {
+fn changes(paths: &[&Path]) -> WorkspaceEdit {
+    let files = paths.iter().map(|path| (url(path), vec![change_c()]));
+    WorkspaceEdit::new(files.collect::<HashMap<_, _>>())
+}
+
+fn in_order(changes: Vec<DocumentChangeOperation>) -> WorkspaceEdit {
     WorkspaceEdit {
-        changes: Some(HashMap::from([(
-            url(path),
-            vec![edit((1, 4), (1, 5), "d")],
-        )])),
+        document_changes: Some(DocumentChanges::Operations(changes)),
         ..WorkspaceEdit::default()
     }
 }
 
-fn versioned(path: &Path, version: i32) -> TextDocumentEdit {
-    TextDocumentEdit {
+fn edit(path: &Path, version: Option<i32>, edits: Vec<TextEdit>) -> DocumentChangeOperation {
+    DocumentChangeOperation::Edit(TextDocumentEdit {
         text_document: OptionalVersionedTextDocumentIdentifier {
             uri: url(path),
-            version: Some(version),
-        },
-        edits: vec![OneOf::Left(edit((1, 4), (1, 5), "d"))],
-    }
-}
-
-fn applied(text: &str, edits: &[SpanEdit]) -> String {
-    let offset = |place: TextPlace| line_start(text, place.line) + place.column as usize;
-    let mut text_after = text.to_string();
-    for edit in edits.iter().rev() {
-        let span = offset(edit.span.start)..offset(edit.span.end);
-        text_after.replace_range(span, &edit.text);
-    }
-    text_after
-}
-
-fn position_at(text: &str, offset: usize) -> Position {
-    let line_start = text[..offset].rfind('\n').map_or(0, |end| end + 1);
-    let line = u32::try_from(text[..offset].matches('\n').count()).unwrap();
-    let column = u32::try_from(offset - line_start).unwrap();
-    to_position(text, TextPlace { line, column })
-}
-
-fn random_edits(dice: &mut Dice, text: &str) -> (Vec<TextEdit>, String) {
-    let new_texts = ["", "x", "🐙 é", "a\nb", "\n"];
-    let mut places: Vec<usize> = text
-        .char_indices()
-        .map(|(start, _)| start)
-        .filter(|start| !text[..*start].ends_with('\r'))
-        .collect();
-    places.push(text.len());
-    let (mut edits, mut expected, mut at) = (Vec::new(), String::new(), 0);
-    let mut next = dice.below(4);
-    while next < places.len() {
-        let end = (next + dice.below(4)).min(places.len() - 1);
-        let (start, stop) = (places[next], places[end]);
-        let new = new_texts[dice.below(new_texts.len())];
-        expected.push_str(&text[at..start]);
-        expected.push_str(new);
-        at = stop;
-        let range = Range::new(position_at(text, start), position_at(text, stop));
-        edits.push(TextEdit::new(range, new.to_string()));
-        next = end + 1 + dice.below(5);
-    }
-    expected.push_str(&text[at..]);
-    (edits, expected)
-}
-
-#[test]
-fn random_edits_in_random_order_give_the_same_text() {
-    let mut dice = Dice(151);
-    for round in 0..500 {
-        let (mut edits, expected) = random_edits(&mut dice, CODE);
-        dice.shuffle(&mut edits);
-        let edits = span_edits(edits, CODE).unwrap();
-        assert!(edits.is_sorted_by_key(|edit| edit.span.start), "{round}");
-        assert_eq!(applied(CODE, &edits), expected, "{round}");
-    }
-}
-
-#[test]
-fn a_text_with_windows_line_ends_keeps_them() {
-    let windows = CODE.replace('\n', "\r\n");
-    let mut dice = Dice(152);
-    for round in 0..500 {
-        let (mut edits, expected) = random_edits(&mut dice, &windows);
-        dice.shuffle(&mut edits);
-        let edits = span_edits(edits, &windows).unwrap();
-        let expected = expected.replace("\r\n", "\n").replace('\n', "\r\n");
-        assert_eq!(applied(&windows, &edits), expected, "{round}");
-    }
-}
-
-#[test]
-fn windows_line_ends_in_an_edit_follow_the_text() {
-    let new = |text| {
-        let edits = vec![edit((0, 0), (0, 0), "a\r\nb\n")];
-        span_edits(edits, text).unwrap()[0].text.clone()
-    };
-    assert_eq!(new("one\ntwo\n"), "a\nb\n");
-    assert_eq!(new("one\r\ntwo\r\n"), "a\r\nb\r\n");
-}
-
-#[test]
-fn a_place_after_an_emoji_counts_in_bytes() {
-    let edits = span_edits(vec![edit((0, 14), (0, 15), "d")], CODE).unwrap();
-    assert_eq!(applied(CODE, &edits), CODE.replace("; b", "; d"));
-}
-
-#[test]
-fn edits_that_overlap_are_refused() {
-    let overlap = |edits| span_edits(edits, CODE).unwrap_err();
-    let word = edit((1, 0), (1, 5), "a");
-    let inside = edit((1, 2), (1, 2), "b");
-    assert_eq!(overlap(vec![inside, word.clone()]), CantEdit::Overlap);
-    assert_eq!(overlap(vec![word.clone(), word.clone()]), CantEdit::Overlap);
-    let next_to_it = edit((1, 5), (1, 6), "b");
-    let edits = span_edits(vec![next_to_it, word], CODE).unwrap();
-    assert_eq!(applied(CODE, &edits), CODE.replace("let c ", "ab"));
-}
-
-#[test]
-fn edits_at_one_place_keep_the_servers_order() {
-    let at = |text| edit((1, 0), (1, 0), text);
-    let edits = span_edits(vec![at("a"), at("b"), at("c")], CODE).unwrap();
-    assert_eq!(applied(CODE, &edits), CODE.replace("let c", "abclet c"));
-}
-
-#[test]
-fn an_edit_must_be_in_the_text() {
-    for wrong in [
-        edit((9, 0), (9, 0), "a"),
-        edit((3, 1), (3, 1), "a"),
-        edit((1, 3), (1, 1), "a"),
-    ] {
-        let refused = span_edits(vec![wrong], CODE).unwrap_err();
-        assert_eq!(refused, CantEdit::NotInTheText);
-    }
-    let whole = span_edits(vec![edit((0, 0), (3, 0), "a")], CODE).unwrap();
-    assert_eq!(applied(CODE, &whole), "a");
-}
-
-#[test]
-fn a_file_that_gets_too_big_is_refused() {
-    let big = "a".repeat(MAX_TEXT_BYTES);
-    let refused = span_edits(vec![edit((0, 0), (0, 0), "a")], &big).unwrap_err();
-    assert_eq!(refused, CantEdit::TooBig);
-    assert!(span_edits(vec![edit((0, 0), (0, 1), "b")], &big).is_ok());
-}
-
-#[test]
-fn a_set_is_for_the_version_the_server_had() {
-    let worktree = worktree();
-    let set = worktree.set(changes(&worktree.file)).unwrap();
-    assert_eq!(set.files.len(), 1);
-    assert_eq!(set.files[0].path, Path::new("/shown/retry.rs"));
-    assert_eq!(set.files[0].base, EditBase::Version(VERSION));
-    let edits = |version| WorkspaceEdit {
-        document_changes: Some(DocumentChanges::Edits(vec![versioned(
-            &worktree.file,
             version,
-        )])),
-        ..WorkspaceEdit::default()
-    };
-    assert_eq!(worktree.set(edits(VERSION)), Ok(set));
-    assert_eq!(worktree.set(edits(3)), Err(CantEdit::Changed));
+        },
+        edits: edits.into_iter().map(OneOf::Left).collect(),
+    })
+}
+
+fn create(path: &Path) -> DocumentChangeOperation {
+    DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
+        uri: url(path),
+        options: None,
+        annotation_id: None,
+    }))
+}
+
+fn rename(from: &Path, to: &Path) -> DocumentChangeOperation {
+    DocumentChangeOperation::Op(ResourceOp::Rename(RenameFile {
+        old_uri: url(from),
+        new_uri: url(to),
+        options: None,
+        annotation_id: None,
+    }))
+}
+
+fn delete(path: &Path) -> DocumentChangeOperation {
+    DocumentChangeOperation::Op(ResourceOp::Delete(DeleteFile {
+        uri: url(path),
+        options: None,
+    }))
+}
+
+#[test]
+fn a_set_has_the_version_of_an_open_text_and_the_hash_of_a_file_on_disk() {
+    let worktree = worktree();
+    let jobs = worktree.root.join("src/jobs.rs");
+    let set = worktree.set(changes(&[&jobs, &worktree.asked])).unwrap();
+    let mut files = set.files;
+    files.sort_by_key(|file| file.path.clone());
+    let bases: Vec<(&Path, &EditBase)> = files
+        .iter()
+        .map(|file| (file.path.as_path(), &file.base))
+        .collect();
+    let hash = EditBase::Hash(bytes_hash(CODE.as_bytes()));
+    let expected = [
+        (Path::new("/shown/src/jobs.rs"), &hash),
+        (
+            Path::new("/shown/src/retry.rs"),
+            &EditBase::Version(VERSION),
+        ),
+    ];
+    assert_eq!(bases, expected);
+    assert!(files.iter().all(|file| file.edits.len() == 1));
     let nothing = worktree.set(WorkspaceEdit::default());
     assert_eq!(nothing, Ok(EditSet::default()));
 }
 
 #[test]
-fn a_path_outside_the_worktree_is_refused() {
+fn a_set_is_for_the_version_the_server_had() {
     let worktree = worktree();
-    let outside = worktree.root.join("../other/lib.rs");
-    symlink(&outside, worktree.root.join("link.rs")).unwrap();
-    symlink(outside.parent().unwrap(), worktree.root.join("folder")).unwrap();
-    for path in [
-        outside.canonicalize().unwrap(),
-        worktree.root.join("link.rs"),
-        worktree.root.join("folder/lib.rs"),
-        worktree.root.join("folder/new.rs"),
-        PathBuf::from("/elsewhere/lib.rs"),
-    ] {
-        let refused = worktree.set(changes(&path)).unwrap_err();
-        assert_eq!(refused, CantEdit::OutsideTheWorktree(path));
-    }
-    let not_a_file = Url::parse("untitled:one").unwrap();
-    let edit = WorkspaceEdit {
-        changes: Some(HashMap::from([(not_a_file, Vec::new())])),
-        ..WorkspaceEdit::default()
-    };
-    assert!(matches!(
-        worktree.set(edit),
-        Err(CantEdit::OutsideTheWorktree(_))
-    ));
+    let with = |version| in_order(vec![edit(&worktree.asked, version, vec![change_c()])]);
+    assert!(worktree.set(with(Some(VERSION))).is_ok());
+    let changed = CantEdit::Changed(worktree.asked.clone());
+    assert_eq!(worktree.set(with(Some(3))), Err(changed));
+    let jobs = worktree.root.join("src/jobs.rs");
+    let on_disk = in_order(vec![edit(&jobs, Some(1), vec![change_c()])]);
+    assert_eq!(worktree.set(on_disk), Err(CantEdit::Changed(jobs)));
 }
 
 #[test]
-fn another_file_in_the_worktree_is_refused() {
+fn a_file_that_changed_after_the_question_is_refused() {
     let worktree = worktree();
-    let other = worktree.root.join("jobs.rs");
-    let changed = worktree.set(changes(&other));
-    assert_eq!(changed, Err(CantEdit::AnotherFile(other)));
-    let new = worktree.root.join("new/mod.rs");
-    let create = WorkspaceEdit {
-        document_changes: Some(DocumentChanges::Operations(vec![
-            DocumentChangeOperation::Edit(versioned(&worktree.file, VERSION)),
-            DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
-                uri: url(&new),
-                options: None,
-                annotation_id: None,
-            })),
-        ])),
-        ..WorkspaceEdit::default()
+    let jobs = worktree.root.join("src/jobs.rs");
+    let texts = worktree.texts();
+    assert!(worktree.set_with(changes(&[&jobs]), &texts, None).is_ok());
+    fs::write(&jobs, CODE).unwrap();
+    let changed = worktree.set_with(changes(&[&jobs]), &texts, None);
+    assert_eq!(changed, Err(CantEdit::Changed(jobs)));
+}
+
+#[test]
+fn an_open_text_must_still_be_the_same() {
+    let worktree = worktree();
+    let texts = worktree.texts();
+    let open = |opening, version| {
+        let mut open = texts.open(&worktree.asked).unwrap().clone();
+        open.opening = opening;
+        open.document.version = version;
+        vec![(worktree.asked.clone(), open)]
     };
-    assert!(!changes_only(&create, &worktree.file));
-    assert_eq!(worktree.set(create), Err(CantEdit::AnotherFile(new)));
+    assert!(texts.are_still(&open(1, VERSION)));
+    assert!(!texts.are_still(&open(1, VERSION + 1)));
+    assert!(!texts.are_still(&open(2, VERSION)));
+    assert!(!texts.are_still(&[]));
+}
+
+#[test]
+fn a_path_outside_the_worktree_is_refused() {
+    let worktree = worktree();
+    let outside = worktree.outside.path().canonicalize().unwrap();
+    symlink(outside.join("lib.rs"), worktree.root.join("link.rs")).unwrap();
+    symlink(outside.join("gone.rs"), worktree.root.join("broken.rs")).unwrap();
+    symlink(&outside, worktree.root.join("folder")).unwrap();
+    worktree.write("vendor/lib.rs", CODE);
+    worktree.repo.write("vendor/.git", "gitdir: elsewhere\n");
+    worktree.write("Hidden/lib.rs", CODE);
+    for path in [
+        outside.join("lib.rs"),
+        PathBuf::from("/elsewhere/lib.rs"),
+        worktree.root.join("link.rs"),
+        worktree.root.join("broken.rs"),
+        worktree.root.join("folder/lib.rs"),
+        worktree.root.join("folder/new.rs"),
+        worktree.root.join("folder/new/deep.rs"),
+        worktree.root.join("vendor/lib.rs"),
+        worktree.root.join(".git/hooks/pre-commit"),
+        worktree.root.join(".GIT/config"),
+    ] {
+        let expected = (NotAllowed::OutsideTheWorktree, 1);
+        assert_eq!(worktree.why_not(changes(&[&path])), expected, "{path:?}");
+        let new = in_order(vec![create(&path)]);
+        assert_eq!(worktree.why_not(new), expected, "{path:?}");
+        let moved = in_order(vec![rename(&worktree.root.join("src/old.rs"), &path)]);
+        assert_eq!(worktree.why_not(moved), expected, "{path:?}");
+    }
+    let not_a_file = Url::parse("untitled:one").unwrap();
+    let edit = WorkspaceEdit::new([(not_a_file, Vec::new())].into());
+    let expected = (NotAllowed::OutsideTheWorktree, 1);
+    assert_eq!(worktree.why_not(edit), expected);
+}
+
+#[test]
+fn one_file_outside_refuses_the_whole_set() {
+    let worktree = worktree();
+    let outside = worktree.outside.path().join("lib.rs");
+    let jobs = worktree.root.join("src/jobs.rs");
+    let other = Path::new("/elsewhere/lib.rs");
+    let edit = changes(&[&worktree.asked, &jobs, &outside, other]);
+    let refused = worktree.set(edit).unwrap_err();
+    let action = EditAction::Rename {
+        at: Default::default(),
+        name: "pause".to_string(),
+    };
+    let error = refused.error(&action, &worktree.asked, Path::to_path_buf);
+    assert_eq!(
+        error.message,
+        "This rename also changes 2 files outside this worktree. tako can't do that."
+    );
+    let data: CantMakeEdit = error.data_as().unwrap();
+    assert_eq!(data.reason, CantEditReason::OutsideWorktree);
+}
+
+#[test]
+fn another_arms_worktree_is_outside() {
+    let mut worktree = worktree();
+    let path = "worktrees/api/1/writer-1/lib.rs";
+    let inside = worktree.write(path, CODE);
+    assert!(worktree.set(changes(&[&inside])).is_ok());
+    symlink(
+        worktree.root.join("worktrees"),
+        worktree.home.path().join("worktrees"),
+    )
+    .unwrap();
+    let expected = (NotAllowed::OutsideTheWorktree, 1);
+    assert_eq!(worktree.why_not(changes(&[&inside])), expected);
+    worktree.kind = FolderKind::ArmsWorktree;
+    assert!(worktree.set(changes(&[&inside])).is_ok());
+}
+
+#[test]
+fn a_file_that_git_ignores_is_refused() {
+    let worktree = worktree();
+    let built = worktree.write("target/built.rs", CODE);
+    let expected = (NotAllowed::IgnoredByGit, 1);
+    assert_eq!(worktree.why_not(changes(&[&built])), expected);
+    let new = worktree.root.join("target/deep/new.rs");
+    let old = worktree.root.join("src/old.rs");
+    for operation in [create(&new), rename(&old, &new), rename(&built, &old)] {
+        assert_eq!(worktree.why_not(in_order(vec![operation])), expected);
+    }
+}
+
+#[test]
+fn a_repo_that_git_cant_read_refuses_the_set() {
+    let worktree = worktree();
+    fs::rename(worktree.root.join(".git"), worktree.root.join("git")).unwrap();
+    let refused = worktree.set(changes(&[&worktree.root.join("src/jobs.rs")]));
+    assert!(matches!(refused, Err(CantEdit::Refused(_))));
+}
+
+#[test]
+fn a_program_file_is_refused() {
+    let worktree = worktree();
+    let config = "include = \"../tools/extra.toml\"\n";
+    worktree.repo.write(".cargo/config.toml", config);
+
+    worktree.repo.write("tools/other.toml", CODE);
+    worktree.write("tools/extra.toml", CODE);
+    let old = worktree.root.join("src/old.rs");
+    for path in [
+        ".cargo/config.toml",
+        ".CARGO/new.toml",
+        "rust-toolchain",
+        "sub/Rust-Toolchain.toml",
+        "rust-analyzer.toml",
+        "rust-project.json",
+        "tools/extra.toml",
+    ] {
+        let path = worktree.root.join(path);
+        let expected = (NotAllowed::ProgramFile, 1);
+        assert_eq!(worktree.why_not(changes(&[&path])), expected, "{path:?}");
+        let new = in_order(vec![create(&path)]);
+        assert_eq!(worktree.why_not(new), expected, "{path:?}");
+        let moved = in_order(vec![rename(&old, &path)]);
+        assert_eq!(worktree.why_not(moved), expected, "{path:?}");
+    }
+    let other = worktree.root.join("tools/other.toml");
+    assert!(worktree.set(changes(&[&other])).is_ok());
+}
+
+#[test]
+fn a_delete_is_refused() {
+    let worktree = worktree();
+    let old = worktree.root.join("src/old.rs");
+    let refused = worktree.why_not(in_order(vec![delete(&old)]));
+    assert_eq!(refused, (NotAllowed::Deletes, 1));
+}
+
+#[test]
+fn a_folder_or_a_file_that_is_there_is_never_replaced() {
+    let worktree = worktree();
+    let at = |path: &str| worktree.root.join(path);
+    let why = |operation| worktree.why_not(in_order(vec![operation])).0;
+    assert_eq!(why(create(&at("src/old.rs"))), NotAllowed::Replaces);
+    let onto = rename(&at("src/old.rs"), &at("src/jobs.rs"));
+    assert_eq!(why(onto), NotAllowed::Replaces);
+    let folder = rename(&at("src"), &at("source"));
+    assert_eq!(why(folder), NotAllowed::RenamesAFolder);
+    let twice = in_order(vec![create(&at("a.rs")), create(&at("a.rs"))]);
+    assert_eq!(worktree.why_not(twice).0, NotAllowed::Replaces);
+}
+
+#[test]
+fn a_file_that_isnt_text_is_refused() {
+    let worktree = worktree();
+    let binary = worktree.root.join("src/binary.rs");
+    fs::write(&binary, [0xff, 0xfe, 0x00]).unwrap();
+    let big = worktree.root.join("src/big.rs");
+    let too_big = tako_protocol::language_server::MAX_TEXT_BYTES + 1;
+    fs::write(&big, "a".repeat(too_big)).unwrap();
+    let pipe = worktree.root.join("src/pipe.rs");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    thread::sleep(AFTER_THE_CLOCK_STEP);
+    for path in [binary, big, pipe, worktree.root.join("src/gone.rs")] {
+        let refused = worktree.why_not(changes(&[&path]));
+        assert_eq!(refused, (NotAllowed::NotAText, 1), "{path:?}");
+    }
+}
+
+#[test]
+fn a_set_can_create_and_rename_files() {
+    let worktree = worktree();
+    let (old, new) = (
+        worktree.root.join("src/old.rs"),
+        worktree.root.join("a/b.rs"),
+    );
+    let time = worktree.root.join("src/time.rs");
+    let first = TextEdit::new(Range::default(), "pub fn now() {}\n".to_string());
+    let set = worktree.set(in_order(vec![
+        create(&time),
+        edit(&time, None, vec![first]),
+        edit(&old, None, vec![change_c()]),
+        rename(&old, &new),
+    ]));
+    let files = set.unwrap().files;
+    assert_eq!(files[0].path, Path::new("/shown/src/time.rs"));
+    assert_eq!(files[0].base, EditBase::Create);
+    assert_eq!(files[1].path, Path::new("/shown/a/b.rs"));
+    let from = Some(PathBuf::from("/shown/src/old.rs"));
+    assert_eq!(files[1].rename_from, from);
+    assert_eq!(files[1].base, EditBase::Hash(bytes_hash(CODE.as_bytes())));
+    assert_eq!(files[1].edits.len(), 1);
+    let after = in_order(vec![rename(&old, &new), edit(&new, None, vec![change_c()])]);
+    assert_eq!(worktree.set(after).unwrap().files[0].edits.len(), 1);
+    for confusing in [
+        vec![rename(&old, &new), edit(&old, None, vec![change_c()])],
+        vec![
+            edit(&old, None, vec![change_c()]),
+            rename(&old, &new),
+            edit(&new, None, vec![change_c()]),
+        ],
+    ] {
+        assert_eq!(worktree.set(in_order(confusing)), Err(CantEdit::OutOfOrder));
+    }
+}
+
+#[test]
+fn edits_of_one_file_that_overlap_refuse_the_set() {
+    let worktree = worktree();
+    let jobs = worktree.root.join("src/jobs.rs");
+    let twice = in_order(vec![
+        edit(&jobs, None, vec![change_c()]),
+        edit(&jobs, None, vec![change_c()]),
+        edit(&worktree.asked, None, vec![change_c()]),
+    ]);
+    assert_eq!(worktree.set(twice), Err(CantEdit::Overlap(jobs)));
+}
+
+#[test]
+fn a_rename_only_replaces_the_old_name() {
+    let worktree = worktree();
+    let jobs = worktree.root.join("src/jobs.rs");
+    let texts = worktree.texts();
+    let set = |old: &str| {
+        let old = OldName(old.to_string());
+        worktree.set_with(changes(&[&jobs]), &texts, Some(&old))
+    };
+    assert!(set("c").is_ok());
+    assert_eq!(set("e"), Err(CantEdit::Changed(jobs.clone())));
 }
 
 #[test]
 fn the_file_can_come_through_a_link() {
     let worktree = worktree();
     let link = worktree.root.join("same.rs");
-    symlink(&worktree.file, &link).unwrap();
-    assert!(changes_only(&changes(&link), &worktree.file));
-    assert_eq!(worktree.set(changes(&link)).unwrap().files.len(), 1);
+    symlink(&worktree.asked, &link).unwrap();
+    assert!(changes_only(&changes(&[&link]), &worktree.asked));
+    assert!(changes_at(
+        &changes(&[&link]),
+        &worktree.asked,
+        Position::new(1, 5)
+    ));
+    assert!(!changes_at(
+        &changes(&[&link]),
+        &worktree.asked,
+        Position::new(0, 5)
+    ));
+    let set = worktree.set(changes(&[&link])).unwrap();
+    assert_eq!(set.files[0].base, EditBase::Version(VERSION));
+    let jobs = worktree.root.join("src/jobs.rs");
+    assert!(!changes_only(&changes(&[&jobs]), &worktree.asked));
 }
 
 #[test]
 fn an_error_names_the_file_and_the_reason() {
     let asked = Path::new("/shown/retry.rs");
-    let outside = PathBuf::from("/elsewhere/lib.rs");
-    let error = CantEdit::OutsideTheWorktree(outside.clone()).error(asked);
-    let data: tako_protocol::language_server::CantMakeEdit = error.data_as().unwrap();
-    assert_eq!(data.reason, CantEditReason::OutsideWorktree);
-    assert_eq!(data.path, outside);
-    let error = CantEdit::Refused("expected “;” on line 15".to_string()).error(asked);
-    assert_eq!(error.message, "expected “;” on line 15");
+    let error = |cant: CantEdit| cant.error(&EditAction::OrganizeImports, asked, Path::to_path_buf);
+    let changed = error(CantEdit::Changed(PathBuf::from("/shown/jobs.rs")));
+    let data: CantMakeEdit = changed.data_as().unwrap();
+    assert_eq!(data.reason, CantEditReason::Changed);
+    assert_eq!(data.path, Path::new("/shown/jobs.rs"));
+    let refused = error(CantEdit::Refused("expected “;” on line 15".to_string()));
+    assert_eq!(refused.message, "expected “;” on line 15");
+    let ignored = CantEdit::NotAllowed {
+        why: NotAllowed::IgnoredByGit,
+        path: PathBuf::from("/shown/target/a.rs"),
+        files: 1,
+    };
+    assert_eq!(
+        error(ignored).message,
+        "It changes a file that git ignores."
+    );
 }

@@ -1,10 +1,18 @@
 use std::ffi::OsStr;
 use std::fs::{self, DirEntry};
+use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
 
 use super::{CARGO_FOLDER, PROGRAM_FILES};
 
 const GIT: &str = ".git";
+const HIDDEN_LETTERS: [RangeInclusive<char>; 5] = [
+    '\u{200b}'..='\u{200f}',
+    '\u{202a}'..='\u{202e}',
+    '\u{2060}'..='\u{206f}',
+    '\u{fe00}'..='\u{fe0f}',
+    '\u{feff}'..='\u{feff}',
+];
 
 pub struct FoldersToCheck {
     open: Vec<PathBuf>,
@@ -70,13 +78,34 @@ pub fn names_a_program_file(path: &Path) -> bool {
 }
 
 fn may_name_a_program_file(name: &OsStr) -> bool {
-    !name.is_ascii()
-        || PROGRAM_FILES
-            .iter()
-            .map(|(file, _)| *file)
-            .filter(|file| !file.contains('/'))
-            .chain([CARGO_FOLDER])
-            .any(|file| name.eq_ignore_ascii_case(file))
+    !name.is_ascii() || program_file_names().any(|file| name.eq_ignore_ascii_case(file))
+}
+
+fn program_file_names() -> impl Iterator<Item = &'static str> {
+    PROGRAM_FILES
+        .iter()
+        .map(|(file, _)| *file)
+        .filter(|file| !file.contains('/'))
+        .chain([CARGO_FOLDER])
+}
+
+pub fn is_named_like_a_program_file(path: &Path) -> bool {
+    path.components()
+        .map(|part| folded(part.as_os_str()))
+        .any(|name| program_file_names().any(|file| name == file))
+}
+
+pub fn has_a_git_folder(path: &Path) -> bool {
+    path.components()
+        .any(|part| folded(part.as_os_str()) == GIT)
+}
+
+fn folded(name: &OsStr) -> String {
+    let name = name.to_string_lossy();
+    let shown = name
+        .chars()
+        .filter(|letter| !HIDDEN_LETTERS.iter().any(|hidden| hidden.contains(letter)));
+    shown.collect::<String>().to_uppercase().to_lowercase()
 }
 
 #[cfg(test)]
@@ -98,6 +127,24 @@ mod tests {
         }
         for path in ["src/main.rs", "Cargo.toml", "rust-toolchain.md"] {
             assert!(!names_a_program_file(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_only_looks_like_another_counts_where_a_disk_ignores_the_difference() {
+        for path in [
+            "ru\u{17f}t-toolchain",
+            ".CARGO/x",
+            "a/rust-\u{200b}toolchain",
+        ] {
+            assert!(is_named_like_a_program_file(Path::new(path)), "{path}");
+        }
+        for path in [".GIT/config", "a/.g\u{200c}it/hooks", ".g\u{131}t"] {
+            assert!(has_a_git_folder(Path::new(path)), "{path}");
+        }
+        for path in ["src/\u{e9}t\u{e9}.rs", "src/main.rs", ".gitignore"] {
+            assert!(!is_named_like_a_program_file(Path::new(path)), "{path}");
+            assert!(!has_a_git_folder(Path::new(path)), "{path}");
         }
     }
 

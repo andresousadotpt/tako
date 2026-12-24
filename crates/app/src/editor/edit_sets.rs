@@ -278,9 +278,16 @@ mod tests {
         let file = |path: &Path, version| FileEdits {
             path: path.to_path_buf(),
             base: EditBase::Version(version),
+            rename_from: None,
             edits: edits.clone(),
         };
-        let check = |files| edits_of_one_file(EditSet { files }, path, 4);
+        let check = |files| {
+            let set = EditSet {
+                files,
+                new_name: None,
+            };
+            edits_of_one_file(set, path, 4)
+        };
         assert_eq!(check(vec![file(path, 4)]), Ok(edits.clone()));
         assert_eq!(check(Vec::new()), Ok(Vec::new()));
         let other = Path::new("/code/api/jobs.rs");

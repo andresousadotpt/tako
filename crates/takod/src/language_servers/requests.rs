@@ -14,7 +14,7 @@ impl Requests {
     pub fn start(
         &mut self,
         file: &Path,
-        question: Question,
+        question: &Question,
         request: impl Future<Output = ()> + Send + 'static,
     ) {
         let newer = tokio::spawn(request).abort_handle();
@@ -54,7 +54,7 @@ mod tests {
     fn ask(requests: &mut Requests, file: &str, question: Question) -> Asked {
         let (server, from_server) = oneshot::channel();
         let (reply, answer) = oneshot::channel();
-        requests.start(Path::new(file), question, async move {
+        requests.start(Path::new(file), &question, async move {
             if from_server.await.is_ok() {
                 let _ = reply.send(());
             }

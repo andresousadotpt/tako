@@ -1,9 +1,11 @@
 use serde_json::{Value, json};
 
+use super::refactorings::{edit_of, refactorings};
 use super::text::{end_of_the_word, find_all};
 use super::{CANT_FORMAT, FIXED, NAME_ELSEWHERE, PROBLEM, SYNTAX_ERROR_CODE};
 
 const QUICK_FIX: &str = "quickfix";
+const REFACTOR: &str = "refactor";
 const ORGANIZE_IMPORTS: &str = "source.organizeImports";
 const IMPORT: &str = "import ";
 
@@ -16,7 +18,8 @@ pub const COMMAND: &str = "server.run";
 const OUTSIDE: &str = "file:///elsewhere/src/lib.rs";
 
 pub fn actions(uri: &str, text: &str, params: &Value, resolves_later: bool) -> Value {
-    let wants = |kind: &str| params["context"]["only"][0] == kind;
+    let kinds = params["context"]["only"].as_array();
+    let wants = |kind: &str| kinds.is_some_and(|kinds| kinds.iter().any(|wanted| wanted == kind));
     if wants(ORGANIZE_IMPORTS) {
         return organize_imports(uri, text);
     }
@@ -26,6 +29,9 @@ pub fn actions(uri: &str, text: &str, params: &Value, resolves_later: bool) -> V
     }
     let line = &params["range"]["start"]["line"];
     let mut found = Vec::new();
+    if wants(REFACTOR) {
+        found.extend(refactorings(uri, text, &params["range"]));
+    }
     for start in find_all(text, PROBLEM, 0) {
         if start["line"] != *line {
             continue;
@@ -35,7 +41,7 @@ pub fn actions(uri: &str, text: &str, params: &Value, resolves_later: bool) -> V
         let titles = [FIX, FIX_IN_ANOTHER_FILE, FIX_OUTSIDE, FIX_WITH_A_COMMAND];
         found.extend(titles.map(|title| {
             let action = json!({ "title": title, "kind": QUICK_FIX, "data": data });
-            if resolves_later && title != FIX_IN_ANOTHER_FILE {
+            if resolves_later {
                 action
             } else {
                 resolved(&action)
@@ -48,10 +54,14 @@ pub fn actions(uri: &str, text: &str, params: &Value, resolves_later: bool) -> V
 
 pub fn resolved(action: &Value) -> Value {
     let mut action = action.clone();
+    let title = action["title"].as_str().unwrap_or_default().to_string();
+    if let Some(edit) = edit_of(&title, &action["data"]) {
+        action["edit"] = edit;
+        return action;
+    }
     let data = &action["data"];
     let fix = json!({ "range": data["range"], "newText": FIXED });
     let uri = data["uri"].as_str().unwrap_or_default().to_string();
-    let title = action["title"].as_str().unwrap_or_default().to_string();
     let mut changes = json!({ uri.clone(): [fix.clone()] });
     if title == FIX_IN_ANOTHER_FILE {
         changes[format!("{uri}.other")] = json!([fix]);

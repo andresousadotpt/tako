@@ -1,5 +1,6 @@
 #![cfg(target_os = "macos")]
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,8 +10,8 @@ use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, write};
 use tako_protocol::code;
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, EditAction, EditSet, Fix, Indent, RunIn, SpanEdit, TextPlace,
-    TextSpan,
+    CompletionAsked, CompletionRow, EditAction, EditSet, FileEdits, Fix, Indent, RunIn, SpanEdit,
+    TextPlace, TextSpan,
 };
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
@@ -64,8 +65,29 @@ impl Project {
 
     #[track_caller]
     fn edits(&self, action: EditAction) -> Vec<SpanEdit> {
-        let set = when_loaded(|| self.editor.make_edits(&self.file, 1, action).ok());
-        only_file(set, &self.file)
+        only_file(self.set(&action), &self.file)
+    }
+
+    #[track_caller]
+    fn set(&self, action: &EditAction) -> EditSet {
+        when_loaded(|| {
+            let made = self.editor.make_edits(&self.file, 1, action.clone());
+            made.ok()
+        })
+    }
+
+    #[track_caller]
+    fn renamed(&self, at: TextPlace, name: &str) -> Vec<(PathBuf, String)> {
+        let name = name.to_string();
+        let set = self.set(&EditAction::Rename { at, name });
+        let text_after = |file: &FileEdits| {
+            let text = fs::read_to_string(&file.path).unwrap();
+            let inside = file.path.strip_prefix(self.repo.path()).unwrap();
+            (inside.to_path_buf(), applied(&text, &file.edits))
+        };
+        let mut texts: Vec<_> = set.files.iter().map(text_after).collect();
+        texts.sort();
+        texts
     }
 
     #[track_caller]
@@ -215,4 +237,48 @@ fn rust_analyzer_runs_no_formatter_of_a_repo_you_didnt_accept() {
     assert_eq!(refused.code, code::LANGUAGE_SERVER_NOT_READY);
     thread::sleep(Duration::from_secs(2));
     assert!(!ran.exists());
+}
+
+fn place_of(text: &str, word: &str) -> TextPlace {
+    let found = |(line, text): (usize, &str)| Some((line, text.find(word)?));
+    let (line, column) = text.lines().enumerate().find_map(found).unwrap();
+    place(u32::try_from(line).unwrap(), u32::try_from(column).unwrap())
+}
+
+#[track_caller]
+fn a_rename_from_both_files(files: &[(&str, &str)], paths: [&str; 2], names: [&str; 2]) {
+    let text_of = |path: &str| files.iter().find(|file| file.0 == path).unwrap().1;
+    let [old, new] = names;
+    let mut expected = paths.map(|path| (PathBuf::from(path), text_of(path).replace(old, new)));
+    expected.sort();
+    for path in paths {
+        let project = project(files, path);
+        let renamed = project.renamed(place_of(text_of(path), old), new);
+        assert_eq!(renamed, expected, "from {path}");
+    }
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_renames_over_two_files_from_a_use_and_from_the_definition() {
+    let definition = "pub fn sleep(ms: u64) {\n    drop(ms);\n}\n";
+    let uses = "mod time;\n\nfn main() {\n    time::sleep(1); time::sleep(2);\n}\n";
+    let files = [
+        ("Cargo.toml", CARGO),
+        ("src/time.rs", definition),
+        ("src/main.rs", uses),
+    ];
+    a_rename_from_both_files(&files, ["src/main.rs", "src/time.rs"], ["sleep", "pause"]);
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_renames_over_two_files_from_a_use_and_from_the_definition() {
+    let uses = "import { sleep } from \"./time\";\n\nsleep(1); sleep(2);\n";
+    let files = [
+        ("tsconfig.json", "{ \"include\": [\"src\"] }"),
+        ("src/time.ts", TIME),
+        ("src/net.ts", uses),
+    ];
+    a_rename_from_both_files(&files, ["src/net.ts", "src/time.ts"], ["sleep", "pause"]);
 }

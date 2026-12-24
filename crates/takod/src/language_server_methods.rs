@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    EditAction, EditSet, Language, LanguageServer, LanguageServerChoices,
+    EditAction, EditSet, Language, LanguageServer, LanguageServerCanRename, LanguageServerChoices,
     LanguageServerChooseParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerEditParams, LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHover,
     LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
@@ -109,10 +109,17 @@ pub fn ask_fixes(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcEr
     ask(daemon, params, span.start, Question::Fixes(span))
 }
 
+pub fn ask_can_rename(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    ask(daemon, params, field(params, "at")?, Question::CanRename)
+}
+
 pub fn ask_edits(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
     let action: EditAction = field(params, "action")?;
-    let question = Question::MakeEdits(action);
-    ask(daemon, params, TextPlace::default(), question)
+    let at = match &action {
+        EditAction::Rename { at, .. } => *at,
+        _ => TextPlace::default(),
+    };
+    ask(daemon, params, at, Question::MakeEdits(action))
 }
 
 fn ask(
@@ -224,6 +231,18 @@ pub async fn fixes(
         return Err(another_answer());
     };
     Ok(LanguageServerFixes { version, fixes })
+}
+
+pub async fn can_rename(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerCanRename, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::CanRename(name) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerCanRename { version, name })
 }
 
 pub async fn edits(

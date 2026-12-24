@@ -378,6 +378,7 @@ pub struct FixId(pub u64);
 #[serde(rename_all = "snake_case")]
 pub enum FixKind {
     QuickFix,
+    Refactoring,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,9 +408,23 @@ pub enum Indent {
     Spaces(u32),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCanRenameParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub at: TextPlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCanRename {
+    pub version: i32,
+    pub name: TextSpan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EditAction {
+    Rename { at: TextPlace, name: String },
     Fix { id: FixId },
     Format { indent: Indent },
     OrganizeImports,
@@ -422,22 +437,26 @@ pub struct LanguageServerMakeEditsParams {
     pub action: EditAction,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EditBase {
     Version(i32),
+    Hash(String),
+    Create,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEdits {
     pub path: PathBuf,
     pub base: EditBase,
+    pub rename_from: Option<PathBuf>,
     pub edits: Vec<SpanEdit>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditSet {
     pub files: Vec<FileEdits>,
+    pub new_name: Option<TextSpan>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -644,6 +663,13 @@ impl Client {
         params: &LanguageServerFixesParams,
     ) -> Result<LanguageServerFixes, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_FIXES, params)
+    }
+
+    pub fn can_rename(
+        &self,
+        params: &LanguageServerCanRenameParams,
+    ) -> Result<LanguageServerCanRename, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CAN_RENAME, params)
     }
 
     pub fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {

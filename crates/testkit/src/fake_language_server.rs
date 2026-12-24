@@ -1,5 +1,7 @@
 mod edits;
 mod framing;
+mod refactorings;
+mod renames;
 mod server;
 mod text;
 
@@ -11,7 +13,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use self::edits::{COMMAND, FIX, FIX_OUTSIDE, FIX_WITH_A_COMMAND};
+pub use self::edits::{COMMAND, FIX, FIX_IN_ANOTHER_FILE, FIX_OUTSIDE, FIX_WITH_A_COMMAND};
+pub use self::refactorings::{EXTRACT, MOVE_TO_A_FILE};
 
 pub const CRASHES_WHEN_OPEN: &str = "crash_when_open";
 pub const CRASHES_ON_HOVER: &str = "crash_on_hover";
@@ -25,6 +28,11 @@ pub const CANT_FORMAT: &str = "a_syntax_error";
 pub const SYNTAX_ERROR_CODE: &str = "syntax-error";
 pub const NAME_ELSEWHERE: &str = "// elsewhere: ";
 pub const OUTSIDE_THE_REPO: &str = "/elsewhere/src/lib.rs";
+pub const FROM_THE_LIBRARY: &str = "library_name";
+pub const IN_FILES_OUTSIDE: &str = "outside_name";
+pub const READ_FROM_AN_OLD_TEXT: &str = "stale_name";
+pub const CHANGES_A_FILE_ONCE: &str = "busy_name";
+pub const CHANGES_A_FILE_EVERY_TIME: &str = "always_busy_name";
 pub const LAST_WORDS: &str = "The fake server broke.";
 pub const STARTED: &str = "started";
 

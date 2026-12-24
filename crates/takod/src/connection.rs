@@ -404,6 +404,11 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::fixes(daemon, asked));
             }
+            method::LANGUAGE_SERVER_CAN_RENAME => {
+                let asked = language_server_methods::ask_can_rename(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::can_rename(daemon, asked));
+            }
             method::LANGUAGE_SERVER_MAKE_EDITS => {
                 let asked = language_server_methods::ask_edits(&self.daemon, params);
                 let daemon = Arc::clone(&self.daemon);

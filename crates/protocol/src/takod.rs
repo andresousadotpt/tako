@@ -9,15 +9,16 @@ use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
-    EditSet, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
-    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
-    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams,
+    EditSet, LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams,
+    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -186,6 +187,10 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerFixesParams,
     ) -> Result<LanguageServerFixes, CallError>;
+    fn can_rename(
+        &self,
+        params: &LanguageServerCanRenameParams,
+    ) -> Result<LanguageServerCanRename, CallError>;
     fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError>;
     fn language_server_choices(
         &self,
@@ -542,6 +547,13 @@ impl Takod for Client {
         params: &LanguageServerFixesParams,
     ) -> Result<LanguageServerFixes, CallError> {
         Client::find_fixes(self, params)
+    }
+
+    fn can_rename(
+        &self,
+        params: &LanguageServerCanRenameParams,
+    ) -> Result<LanguageServerCanRename, CallError> {
+        Client::can_rename(self, params)
     }
 
     fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {

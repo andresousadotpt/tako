@@ -41,7 +41,7 @@ use super::symbols::file_symbols;
 use super::texts::OpenText;
 use crate::daemon::Daemon;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Question {
     Places(PlaceKind),
     Hover,
@@ -51,24 +51,25 @@ pub enum Question {
     CompletionDocs,
     Signature,
     Fixes(TextSpan),
+    CanRename,
     MakeEdits(EditAction),
 }
 
 impl Question {
-    pub fn replaces(self, older: Question) -> bool {
+    pub fn replaces(&self, older: &Question) -> bool {
         self.family() == older.family()
     }
 
-    pub fn family(self) -> Question {
+    pub fn family(&self) -> Question {
         match self {
             Question::Complete(_) => Question::Complete(CompletionAsked::Typing),
             Question::Fixes(_) => Question::Fixes(TextSpan::default()),
             Question::MakeEdits(_) => Question::MakeEdits(EditAction::OrganizeImports),
-            question => question,
+            question => question.clone(),
         }
     }
 
-    pub fn may_run_a_program(self, language: Language) -> bool {
+    pub fn may_run_a_program(&self, language: Language) -> bool {
         let is_format = matches!(self, Question::MakeEdits(EditAction::Format { .. }));
         is_format && format::runs_a_program(language)
     }
@@ -84,6 +85,7 @@ pub enum Answer {
     CompletionDocs(Vec<CompletionRowDocs>),
     Signature(Option<Signature>),
     Fixes(Vec<Fix>),
+    CanRename(TextSpan),
     EditSet(EditSet),
 }
 
@@ -98,7 +100,7 @@ pub struct Ask {
 
 impl Ask {
     pub fn is_newer_than(&self, older: &Ask) -> bool {
-        self.file == older.file && self.question.replaces(older.question)
+        self.file == older.file && self.question.replaces(&older.question)
     }
 }
 
@@ -266,6 +268,7 @@ impl Running {
         }
         let request = Request {
             language: key.language,
+            key: key.clone(),
             daemon: Arc::clone(daemon),
             client: self.client.clone(),
             place: place.clone(),
@@ -273,8 +276,8 @@ impl Running {
             fixes: self.fixes.clone(),
         };
         let (daemon, key) = (Arc::clone(daemon), key.clone());
-        let (file, question) = (ask.file.clone(), ask.question);
-        self.requests.start(&file, question, async move {
+        let (file, question) = (ask.file.clone(), ask.question.clone());
+        self.requests.start(&file, &question, async move {
             let answer = request.answer(&ask).await;
             let answer =
                 answer.unwrap_or_else(|Gone| Err(daemon.language_servers().not_ready(&key)));
@@ -285,6 +288,7 @@ impl Running {
 
 pub(super) struct Request {
     pub language: Language,
+    pub key: ServerKey,
     pub daemon: Arc<Daemon>,
     pub client: Client,
     pub place: Place,
@@ -341,7 +345,7 @@ impl Request {
             text_document: TextDocumentIdentifier { uri },
             position: to_position(&ask.document.text, ask.at),
         };
-        match ask.question {
+        match ask.question.clone() {
             Question::Places(kind) => self.places(kind, ask, at).await,
             Question::Hover => self.hover(at).await,
             Question::SameSymbol => self.same_symbol(ask, at).await,
@@ -350,6 +354,7 @@ impl Request {
             Question::CompletionDocs => self.completion_docs(ask).await,
             Question::Signature => self.signature(at).await,
             Question::Fixes(span) => self.fixes(span, ask, at.text_document).await,
+            Question::CanRename => self.can_rename(ask, at).await,
             Question::MakeEdits(action) => self.make_edits(action, ask, at.text_document).await,
         }
     }
@@ -378,7 +383,10 @@ impl Request {
         Ok(read(move || Answer::Places(found_places(kind, found, &files))).await)
     }
 
-    async fn go_to<R>(&self, at: TextDocumentPositionParams) -> Result<Vec<Location>, Gone>
+    pub(super) async fn go_to<R>(
+        &self,
+        at: TextDocumentPositionParams,
+    ) -> Result<Vec<Location>, Gone>
     where
         R: ServerRequest<Params = GotoDefinitionParams, Result = Option<GotoDefinitionResponse>>,
     {

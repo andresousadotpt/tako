@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use lsp_types::Url;
+use lsp_types::{CodeActionKind, Url};
 use serde_json::{Value, json};
 use tako_protocol::language_server::Language;
 
@@ -53,6 +53,17 @@ pub fn fixes_only_problems_it_gets(language: Language) -> bool {
     language == Language::Typescript
 }
 
+pub fn kinds_in_the_menu(language: Language) -> Vec<CodeActionKind> {
+    match language {
+        Language::Rust => vec![CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR],
+        Language::Typescript => vec![CodeActionKind::QUICKFIX],
+    }
+}
+
+pub fn renames_every_use_only_from_the_definition(language: Language) -> bool {
+    language == Language::Typescript
+}
+
 pub fn sends_problems_only_when_asked(language: Language) -> bool {
     language == Language::Typescript
 }
@@ -65,7 +76,10 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
         "workspace": {
             "configuration": is_typescript,
             "workspaceFolders": true,
-            "workspaceEdit": { "documentChanges": true },
+            "workspaceEdit": {
+                "documentChanges": true,
+                "resourceOperations": ["create", "rename"],
+            },
             "didChangeWatchedFiles": {
                 "dynamicRegistration": is_typescript,
                 "relativePatternSupport": is_typescript,
@@ -86,12 +100,15 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             },
             "codeAction": {
                 "codeActionLiteralSupport": {
-                    "codeActionKind": { "valueSet": ["quickfix", "source.organizeImports"] },
+                    "codeActionKind": {
+                        "valueSet": ["quickfix", "refactor", "source.organizeImports"],
+                    },
                 },
                 "dataSupport": true,
                 "disabledSupport": true,
                 "resolveSupport": { "properties": ["edit"] },
             },
+            "rename": { "prepareSupport": true },
             "formatting": { "dynamicRegistration": false },
             "signatureHelp": {
                 "signatureInformation": {
@@ -187,6 +204,8 @@ mod tests {
             let workspace = &params["capabilities"]["workspace"];
             assert_eq!(workspace["applyEdit"], Value::Null);
             assert_eq!(workspace["executeCommand"], Value::Null);
+            let operations = &workspace["workspaceEdit"]["resourceOperations"];
+            assert_eq!(*operations, json!(["create", "rename"]));
             let fixes = &params["capabilities"]["textDocument"]["codeAction"];
             assert_eq!(fixes["resolveSupport"]["properties"], json!(["edit"]));
         }

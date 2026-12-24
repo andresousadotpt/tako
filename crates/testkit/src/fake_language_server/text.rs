@@ -12,7 +12,7 @@ pub fn apply(text: &mut String, change: &Value) {
     }
 }
 
-fn offset(text: &str, position: &Value) -> usize {
+pub fn offset(text: &str, position: &Value) -> usize {
     let line = number(&position["line"]);
     let line_start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
     let mut units = number(&position["character"]);

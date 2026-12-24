@@ -12,7 +12,7 @@ use tako_protocol::name_match::is_part_of_a_word;
 
 use super::answers::shortened;
 use super::documents::{floor_char_boundary, line_of, small};
-use super::edit_sets::changes_only;
+use super::edit_sets::KnownTexts;
 
 const LONGEST_TITLE: usize = 200;
 const PART_OF_A_KIND: char = '.';
@@ -22,7 +22,7 @@ static NEXT_FIX: AtomicU64 = AtomicU64::new(1);
 pub fn params(
     text_document: TextDocumentIdentifier,
     range: Range,
-    kind: CodeActionKind,
+    kinds: Vec<CodeActionKind>,
     problems: Vec<Diagnostic>,
 ) -> CodeActionParams {
     CodeActionParams {
@@ -30,7 +30,7 @@ pub fn params(
         range,
         context: CodeActionContext {
             diagnostics: problems,
-            only: Some(vec![kind]),
+            only: Some(kinds),
             trigger_kind: None,
         },
         work_done_progress_params: Default::default(),
@@ -72,32 +72,24 @@ pub fn problems_at(problems: Vec<Diagnostic>, range: Range) -> Vec<Diagnostic> {
 
 pub fn that_only_edit(
     found: Vec<CodeActionOrCommand>,
-    kind: &CodeActionKind,
-    file: &Path,
+    kinds: &[CodeActionKind],
 ) -> Vec<CodeAction> {
     let only_edits = found.into_iter().filter_map(|found| match found {
         CodeActionOrCommand::Command(_) => None,
-        CodeActionOrCommand::CodeAction(action) => {
-            only_edits(&action, kind, file).then_some(action)
-        }
+        CodeActionOrCommand::CodeAction(action) => only_edits(&action, kinds).then_some(action),
     });
     only_edits.collect()
 }
 
-fn only_edits(action: &CodeAction, kind: &CodeActionKind, file: &Path) -> bool {
-    let is_the_kind = action
-        .kind
-        .as_ref()
-        .is_some_and(|found| is_part_of(found, kind));
-    let is_in_the_file = match &action.edit {
-        Some(edit) => changes_only(edit, file),
-        None => action.data.is_some(),
-    };
-    is_the_kind && is_in_the_file && action.command.is_none() && action.disabled.is_none()
+fn only_edits(action: &CodeAction, kinds: &[CodeActionKind]) -> bool {
+    let is_the_kind = kinds.iter().any(|kind| is_a(action, kind));
+    let has_edits = action.edit.is_some() || action.data.is_some();
+    is_the_kind && has_edits && action.command.is_none() && action.disabled.is_none()
 }
 
-fn is_part_of(found: &CodeActionKind, kind: &CodeActionKind) -> bool {
-    let rest = found.as_str().strip_prefix(kind.as_str());
+pub fn is_a(action: &CodeAction, kind: &CodeActionKind) -> bool {
+    let found = action.kind.as_ref();
+    let rest = found.and_then(|found| found.as_str().strip_prefix(kind.as_str()));
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(PART_OF_A_KIND))
 }
 
@@ -105,20 +97,24 @@ fn is_part_of(found: &CodeActionKind, kind: &CodeActionKind) -> bool {
 struct Kept {
     opening: u64,
     version: i32,
+    texts: KnownTexts,
     actions: Vec<(FixId, CodeAction)>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct KeptFixes(Arc<Mutex<HashMap<PathBuf, Kept>>>);
 
+pub struct FoundFixes {
+    pub opening: u64,
+    pub version: i32,
+    pub texts: KnownTexts,
+    pub actions: Vec<CodeAction>,
+}
+
 impl KeptFixes {
-    pub fn keep(
-        &self,
-        file: &Path,
-        opening: u64,
-        version: i32,
-        mut actions: Vec<CodeAction>,
-    ) -> Vec<Fix> {
+    pub fn keep(&self, file: &Path, found: FoundFixes) -> Vec<Fix> {
+        let mut actions = found.actions;
+        actions.sort_by_key(|action| kind(action) == FixKind::Refactoring);
         actions.truncate(MAX_FIXES);
         let actions: Vec<(FixId, CodeAction)> = actions
             .into_iter()
@@ -127,27 +123,33 @@ impl KeptFixes {
         let fixes = actions.iter().map(|(id, action)| Fix {
             id: *id,
             title: title(&action.title),
-            kind: FixKind::QuickFix,
+            kind: kind(action),
         });
         let fixes = fixes.collect();
         let kept = Kept {
-            opening,
-            version,
+            opening: found.opening,
+            version: found.version,
+            texts: found.texts,
             actions,
         };
         self.kept().insert(file.to_path_buf(), kept);
         fixes
     }
 
-    pub fn find(&self, file: &Path, opening: u64, version: i32, id: FixId) -> Option<CodeAction> {
+    pub fn find(
+        &self,
+        file: &Path,
+        opening: u64,
+        version: i32,
+        id: FixId,
+    ) -> Option<(CodeAction, KnownTexts)> {
         let kept = self.kept();
         let kept = kept
             .get(file)
             .filter(|kept| kept.opening == opening && kept.version == version)?;
         let mut actions = kept.actions.iter();
-        actions
-            .find(|(kept, _)| *kept == id)
-            .map(|(_, action)| action.clone())
+        let (_, action) = actions.find(|(kept, _)| *kept == id)?;
+        Some((action.clone(), kept.texts.clone()))
     }
 
     pub fn close(&self, file: &Path) {
@@ -156,6 +158,14 @@ impl KeptFixes {
 
     fn kept(&self) -> MutexGuard<'_, HashMap<PathBuf, Kept>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn kind(action: &CodeAction) -> FixKind {
+    if is_a(action, &CodeActionKind::REFACTOR) {
+        FixKind::Refactoring
+    } else {
+        FixKind::QuickFix
     }
 }
 
@@ -194,8 +204,19 @@ mod tests {
 
     fn titles(actions: Vec<CodeAction>) -> Vec<String> {
         let found = actions.into_iter().map(CodeActionOrCommand::from).collect();
-        let kept = that_only_edit(found, &CodeActionKind::QUICKFIX, Path::new(FILE));
+        let kept = that_only_edit(found, &[CodeActionKind::QUICKFIX]);
         kept.into_iter().map(|action| action.title).collect()
+    }
+
+    fn keep(fixes: &KeptFixes, opening: u64, version: i32, actions: Vec<CodeAction>) -> Vec<Fix> {
+        let texts = KnownTexts::now(Vec::new());
+        let found = FoundFixes {
+            opening,
+            version,
+            texts,
+            actions,
+        };
+        fixes.keep(Path::new(FILE), found)
     }
 
     fn command() -> Command {
@@ -211,21 +232,28 @@ mod tests {
         };
         assert_eq!(titles(vec![with_a_command, action("edit")]), ["edit"]);
         let only_a_command = vec![CodeActionOrCommand::Command(command())];
-        let kind = CodeActionKind::QUICKFIX;
-        assert!(that_only_edit(only_a_command, &kind, Path::new(FILE)).is_empty());
+        assert!(that_only_edit(only_a_command, &[CodeActionKind::QUICKFIX]).is_empty());
     }
 
     #[test]
-    fn a_fix_for_another_file_is_left_out() {
-        let here = CodeAction {
-            edit: edits(FILE),
-            ..action("here")
+    fn quick_fixes_come_before_refactorings() {
+        let refactoring = CodeAction {
+            kind: Some(CodeActionKind::REFACTOR_EXTRACT),
+            ..action("refactoring")
         };
-        let elsewhere = CodeAction {
-            edit: edits("/work/jobs.rs"),
-            ..action("elsewhere")
-        };
-        assert_eq!(titles(vec![elsewhere, here]), ["here"]);
+        let kinds = [CodeActionKind::QUICKFIX, CodeActionKind::REFACTOR];
+        let found = vec![refactoring.into(), action("fix").into()];
+        let found = that_only_edit(found, &kinds);
+        let fixes = keep(&KeptFixes::default(), 1, 1, found);
+        let found: Vec<(&str, FixKind)> = fixes
+            .iter()
+            .map(|fix| (fix.title.as_str(), fix.kind))
+            .collect();
+        let expected = [
+            ("fix", FixKind::QuickFix),
+            ("refactoring", FixKind::Refactoring),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]
@@ -281,22 +309,22 @@ mod tests {
     fn a_fix_is_only_for_the_text_it_was_found_in() {
         let fixes = KeptFixes::default();
         let file = Path::new(FILE);
-        let first = fixes.keep(file, 1, 4, vec![action("one\n  two")]);
+        let first = keep(&fixes, 1, 4, vec![action("one\n  two")]);
         assert_eq!(first[0].title, "one two");
         assert!(fixes.find(file, 1, 4, first[0].id).is_some());
-        assert_eq!(fixes.find(file, 1, 5, first[0].id), None);
-        assert_eq!(fixes.find(file, 2, 4, first[0].id), None);
-        let second = fixes.keep(file, 1, 4, vec![action("three")]);
+        assert!(fixes.find(file, 1, 5, first[0].id).is_none());
+        assert!(fixes.find(file, 2, 4, first[0].id).is_none());
+        let second = keep(&fixes, 1, 4, vec![action("three")]);
         assert_ne!(first[0].id, second[0].id);
-        assert_eq!(fixes.find(file, 1, 4, first[0].id), None);
+        assert!(fixes.find(file, 1, 4, first[0].id).is_none());
         fixes.close(file);
-        assert_eq!(fixes.find(file, 1, 4, second[0].id), None);
+        assert!(fixes.find(file, 1, 4, second[0].id).is_none());
     }
 
     #[test]
     fn a_list_has_a_limit() {
         let many = (0..MAX_FIXES + 1).map(|number| action(&number.to_string()));
-        let fixes = KeptFixes::default().keep(Path::new(FILE), 1, 1, many.collect());
+        let fixes = keep(&KeptFixes::default(), 1, 1, many.collect());
         assert_eq!(fixes.len(), MAX_FIXES);
     }
 }

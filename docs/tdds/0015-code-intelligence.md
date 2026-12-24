@@ -428,15 +428,28 @@ An **edit set** is one change that can touch many files. It holds, per file, the
 2. It refuses the whole set if a path is outside this worktree, if the set changes another file, or if two edits overlap.
 3. If the text changed since point 1, it answers `changed`. For **Format**, the app asks again, once.
 
-A fix that also changes another file isn't in the menu until step 10 of the [Plan](#plan).
-
 **How it's made for many files,** in `takod`:
 
-1. It hashes the files on disk, and notes the version of each open text.
+1. It notes the time, and the version of each open text.
 2. It asks the server. For a rename in `tsc`, it goes to the definition first, so every file gets the new name.
-3. It refuses the whole set if a path is outside this worktree, ignored by git, or reached through a link that leaves the worktree. The same goes for two edits that overlap, and for a file delete.
-4. For a rename, each text it replaces must be the old name. This catches a server that read an old file.
-5. If a file changed since point 1, it starts again, once.
+3. It reads and hashes each file on disk that the set changes.
+4. It checks every path in the set, and refuses the whole set if one check fails. See the table below.
+5. For a rename, each text it replaces must be the old name. This catches a server that read an old file.
+6. If a file changed since point 1, it waits 300 ms and starts again, once. The server needs that time to read the new file.
+
+`takod` refuses a set with one of these:
+
+| What                                                           | Why                                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A path outside this worktree, or a link that leaves it         | The change belongs to this worktree                                    |
+| `.git`, a repo inside this one, or the worktree of an arm      | They have their own history, or belong to an arm                       |
+| A file that git ignores. Also when git doesn't answer          | You couldn't see the change in **Changes**                             |
+| A [program file](0012-editor.md#program-files)                 | It can start a program. You change one by hand                         |
+| A file that isn't UTF-8 text, or is over 1 MB                  | The editor can't open it either                                        |
+| A delete, a renamed folder, or a new file over an existing one | tako never removes your work. A renamed folder can move too many files |
+| Two edits that overlap, or more than 1,000 files               | The change isn't clear, or it's too big to look at                     |
+
+The file you're in can be one that git ignores, or a program file: you opened it yourself.
 
 A set can also create or rename a file, like when you rename a Rust module. tako never runs a command that a server sends, so a fix that needs one isn't in the menu.
 
@@ -554,6 +567,7 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | `language_server.hints`           | `lines`                                                                                                                                   | `hints`: `at` and `text`                                                                                                                     |
 | `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                      |
 | `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                  |
+| `language_server.can_rename`      | `at`                                                                                                                                      | `name`: the span of the name at `at`. Or an error that says why it can't change                                                              |
 | `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                  |
 | `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                              |
 
@@ -572,11 +586,12 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 
 **`language_server.find_symbols`** asks the servers of a session. `servers` lists the one for each repo and language, also one that doesn't run: `server`, `folder` and `repo` of your folder, and `no_answer`, when it ran but didn't answer in 10 seconds. An empty `query` asks no server, and only gives `servers`. A newer search on the same connection ends the older one with an error. An unknown session gives `-32004`.
 
-`rename`, `refactoring`, `hash`, `create`, and `rename_from` come with steps 10 and 11.
-
 **The `id` of a fix** works only for the text it was found in. After an edit, it gives `changed`.
 
-An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
+An edit set is `files` and `new_name`:
+
+- **Each file** has a `path`, a `base`, `edits`, and `rename_from`, the old path of a renamed file, or `null`. `base` is what the edits are for: the `version` of an open text, the `hash` of a file on disk, or `create` for a new file.
+- **`new_name`** is the place of a name that a refactoring made up, in the text after the change. Or `null`. The app lets you change that name.
 
 `path` in `places` is the path you opened the text with, when that file is open. `name` is where the name is in `text`, as a start and an end in bytes. `text` has no indentation. A long line is cut to about 300 bytes around the name. `total` counts all the places, also the ones past 500.
 

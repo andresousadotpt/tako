@@ -10,14 +10,14 @@ use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
     CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FilePlace, FileSymbol,
-    Fix, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixesParams,
-    LanguageServerFoundSymbols, LanguageServerHoverParams, LanguageServerMakeEditsParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
-    LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace,
-    TextSpan,
+    Fix, LanguageServer, LanguageServerCanRenameParams, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHoverParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbolParams,
+    LanguageServerSignatureParams, LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState,
+    Signature, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -327,6 +327,22 @@ impl Editor {
             span,
         };
         self.app().find_fixes(&params).map(|found| found.fixes)
+    }
+
+    pub fn can_rename(
+        &self,
+        path: &Path,
+        version: i32,
+        at: TextPlace,
+    ) -> Result<TextSpan, CallError> {
+        let params = LanguageServerCanRenameParams {
+            path: path.to_path_buf(),
+            version,
+            at,
+        };
+        let found = self.app().can_rename(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.name)
     }
 
     pub fn make_edits(

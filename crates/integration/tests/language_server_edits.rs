@@ -11,7 +11,8 @@ use tako_protocol::language_server::{
 };
 use tako_protocol::{RpcError, code};
 use tako_testkit::fake_language_server::{
-    COMMAND, FIX, FIX_OUTSIDE, FIX_WITH_A_COMMAND, FIXED, FakeLanguageServer, NEVER_ANSWERS,
+    COMMAND, FIX, FIX_IN_ANOTHER_FILE, FIX_OUTSIDE, FIX_WITH_A_COMMAND, FIXED, FakeLanguageServer,
+    NEVER_ANSWERS,
 };
 
 const ACTIONS: &str = "textDocument/codeAction";
@@ -116,11 +117,13 @@ fn a_quick_fix_of_each_server_is_an_edit_set() {
 fn a_command_from_a_server_never_runs() {
     let setup = setup();
     let typescript = setup.open("src/retry.ts", CODE);
-    assert_eq!(titles(&setup.fixes(&typescript, 1)), [FIX]);
+    let only_edits = [FIX, FIX_IN_ANOTHER_FILE, FIX_OUTSIDE];
+    assert_eq!(titles(&setup.fixes(&typescript, 1)), only_edits);
     let rust = setup.open("src/retry.rs", CODE);
     let fixes = setup.fixes(&rust, 1);
-    assert_eq!(titles(&fixes), [FIX, FIX_OUTSIDE, FIX_WITH_A_COMMAND]);
-    let action = EditAction::Fix { id: fixes[2].id };
+    assert_eq!(titles(&fixes)[..3], only_edits);
+    assert_eq!(fixes[3].title, FIX_WITH_A_COMMAND);
+    let action = EditAction::Fix { id: fixes[3].id };
     let (error, data) = setup.refused(&rust, 1, action);
     assert_eq!(data.reason, CantEditReason::Refused);
     assert!(!error.message.contains(COMMAND));
@@ -142,11 +145,14 @@ fn a_command_from_a_server_never_runs() {
 #[test]
 fn a_fix_outside_the_worktree_is_refused() {
     let setup = setup();
-    let file = setup.open("src/retry.rs", CODE);
-    let fixes = setup.fixes(&file, 1);
-    let (_, data) = setup.refused(&file, 1, EditAction::Fix { id: fixes[1].id });
-    assert_eq!(data.reason, CantEditReason::OutsideWorktree);
-    assert_eq!(data.path, Path::new("/elsewhere/src/lib.rs"));
+    for path in ["src/retry.rs", "src/retry.ts"] {
+        let file = setup.open(path, CODE);
+        let fixes = setup.fixes(&file, 1);
+        let (error, data) = setup.refused(&file, 1, EditAction::Fix { id: fixes[2].id });
+        assert_eq!(error.message, "It changes a file outside this worktree.");
+        assert_eq!(data.reason, CantEditReason::OutsideWorktree);
+        assert_eq!(data.path, Path::new("/elsewhere/src/lib.rs"));
+    }
 }
 
 #[test]
@@ -235,7 +241,7 @@ fn organize_imports_sorts_them_in_typescript() {
     let imports = "import b from \"b\"\nimport a from \"a\"\n\na(b)\n";
     let file = setup.open("src/retry.ts", imports);
     let organize = EditAction::OrganizeImports;
-    let set = setup.editor.make_edits(&file, 1, organize).unwrap();
+    let set = setup.editor.make_edits(&file, 1, organize.clone()).unwrap();
     let sorted = "import a from \"a\"\nimport b from \"b\"\n";
     assert_eq!(only_file(set, &file, 1), [edit((0, 0), (2, 0), sorted)]);
     let asked = setup.editor.typescript.received(ACTIONS);

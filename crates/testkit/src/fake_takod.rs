@@ -19,15 +19,16 @@ use tako_protocol::file::{
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix,
-    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
-    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
-    LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
+    LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
+    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerSameSymbol,
+    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind,
+    Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -93,6 +94,8 @@ struct State {
     signature: Option<Signature>,
     fixes: Vec<Fix>,
     made_edits: Vec<SpanEdit>,
+    edit_set: Option<EditSet>,
+    name_to_rename: TextSpan,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -251,6 +254,14 @@ impl FakeTakod {
 
     pub fn set_fixes(&self, fixes: Vec<Fix>) {
         self.state().fixes = fixes;
+    }
+
+    pub fn set_edit_set(&self, set: Option<EditSet>) {
+        self.state().edit_set = set;
+    }
+
+    pub fn set_name_to_rename(&self, name: TextSpan) {
+        self.state().name_to_rename = name;
     }
 
     pub fn set_made_edits(&self, edits: Vec<SpanEdit>) {
@@ -950,16 +961,33 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn can_rename(
+        &self,
+        params: &LanguageServerCanRenameParams,
+    ) -> Result<LanguageServerCanRename, CallError> {
+        self.answer(method::LANGUAGE_SERVER_CAN_RENAME, json!(params), || {
+            Ok(LanguageServerCanRename {
+                version: params.version,
+                name: self.state().name_to_rename,
+            })
+        })
+    }
+
     fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {
         self.answer(method::LANGUAGE_SERVER_MAKE_EDITS, json!(params), || {
+            if let Some(set) = &self.state().edit_set {
+                return Ok(set.clone());
+            }
             let file = FileEdits {
                 path: params.path.clone(),
                 base: EditBase::Version(params.version),
+                rename_from: None,
                 edits: self.state().made_edits.clone(),
             };
             let changed = (!file.edits.is_empty()).then_some(file);
             Ok(EditSet {
                 files: changed.into_iter().collect(),
+                new_name: None,
             })
         })
     }

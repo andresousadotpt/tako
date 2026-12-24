@@ -18,6 +18,7 @@ pub mod place;
 mod pool;
 mod problem_requests;
 pub mod program_files;
+mod renames;
 mod repo_symbols;
 mod requests;
 mod running;
@@ -376,6 +377,10 @@ impl LanguageServers {
     }
 
     fn texts_of(&self, key: &ServerKey) -> Vec<(PathBuf, OpenText)> {
+        self.state().texts.of_server(key)
+    }
+
+    fn open_texts(&self, key: &ServerKey) -> Vec<(PathBuf, OpenText)> {
         self.state().texts.of_server(key)
     }
 

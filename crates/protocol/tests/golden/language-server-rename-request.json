@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.make_edits","params":{"action":{"rename":{"at":{"column":9,"line":6},"name":"pause"}},"path":"/Users/example/repos/api/src/retry.rs","version":2}}

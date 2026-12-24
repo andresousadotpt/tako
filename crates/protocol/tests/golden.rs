@@ -30,17 +30,18 @@ use tako_protocol::index::{
 use tako_protocol::language_server::{
     CantEditReason, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditBase,
     EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId, FixKind, Indent, Language,
-    LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
-    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
-    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
-    LanguageServerOpenParams, LanguageServerPathParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
-    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
-    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer,
-    ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
+    LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
+    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
+    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
+    LanguageServerPathParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerProblems, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
+    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
+    LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan, OffReason, PlaceKind, Problem,
+    ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer, ServerState, Severity, Signature,
+    SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -463,6 +464,31 @@ fn messages() -> Vec<(&'static str, String)> {
     all
 }
 
+const FILE_HASH: &str = "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262";
+
+fn many_files() -> EditSet {
+    let pause = SpanEdit {
+        span: span(place(0, 7), place(0, 12)),
+        text: "pause".to_string(),
+    };
+    let file = |path: &str, base, rename_from, edits| FileEdits {
+        path: trust_folder().join(path),
+        base,
+        rename_from,
+        edits,
+    };
+    let from = Some(rust_file());
+    let hash = EditBase::Hash(FILE_HASH.to_string());
+    EditSet {
+        files: vec![
+            file("src/lib.rs", EditBase::Version(2), None, vec![pause]),
+            file("src/backoff.rs", hash, from, Vec::new()),
+            file("src/time.rs", EditBase::Create, None, Vec::new()),
+        ],
+        new_name: Some(span(place(0, 7), place(0, 12))),
+    }
+}
+
 fn rust_file() -> PathBuf {
     trust_folder().join("src/retry.rs")
 }
@@ -778,13 +804,48 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                 files: vec![FileEdits {
                     path: rust_file(),
                     base: EditBase::Version(2),
+                    rename_from: None,
                     edits: vec![SpanEdit {
                         span: span(place(0, 0), place(0, 0)),
                         text: "use std::time::Duration;\n".to_string(),
                     }],
                 }],
+                new_name: None,
             }),
         ),
+        (
+            "language-server-can-rename-request",
+            request(
+                method::LANGUAGE_SERVER_CAN_RENAME,
+                Some(value(LanguageServerCanRenameParams {
+                    path: rust_file(),
+                    version: 2,
+                    at: place(6, 9),
+                })),
+            ),
+        ),
+        (
+            "language-server-can-rename-result",
+            result(LanguageServerCanRename {
+                version: 2,
+                name: span(place(6, 7), place(6, 12)),
+            }),
+        ),
+        (
+            "language-server-rename-request",
+            request(
+                method::LANGUAGE_SERVER_MAKE_EDITS,
+                Some(value(LanguageServerMakeEditsParams {
+                    path: rust_file(),
+                    version: 2,
+                    action: EditAction::Rename {
+                        at: place(6, 9),
+                        name: "pause".to_string(),
+                    },
+                })),
+            ),
+        ),
+        ("language-server-edits-in-many-files", result(many_files())),
         (
             "language-server-cant-make-edit",
             error(RpcError::cant_make_edit(

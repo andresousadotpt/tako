@@ -118,6 +118,10 @@ impl Found {
             .into_owned()
     }
 
+    pub fn reads(&self, file: &Path) -> bool {
+        self.watched.contains(file)
+    }
+
     pub fn is_touched_by(&self, path: &Path) -> bool {
         let inside = path.strip_prefix(&self.root).unwrap_or(path);
         names_a_program_file(inside)

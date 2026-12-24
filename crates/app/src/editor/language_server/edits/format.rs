@@ -202,7 +202,9 @@ async fn change_the_file(
     cx: &mut AsyncWindowContext,
 ) -> Changed {
     for _ in 0..TRIES {
-        let making = view.update(cx, |view, cx| view.make_edits(&file.path, action, cx));
+        let making = view.update(cx, |view, cx| {
+            view.make_edits(&file.path, action.clone(), cx)
+        });
         let Ok(Some(making)) = making else {
             return Err(NotMade::NoAnswer);
         };

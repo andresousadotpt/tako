@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::edits;
+use super::renames::{self, Asked};
 use super::text::{self, apply, find, word_at};
 use super::{
     Behavior, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION, INCOMPLETE,
@@ -64,13 +65,27 @@ impl<O: Write> Server<'_, O> {
                 json!({ "capabilities": { "aNewerCapability": { "deep": true } } })
             }
             method if method.starts_with(TEXT_REQUESTS) && has_null(params) => {
-                let error = json!({ "code": -32602, "message": "null isn't allowed" });
-                return self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+                return self.refuse(id, "null isn't allowed");
+            }
+            "textDocument/prepareRename" => {
+                match renames::can_rename(self.text(params), &params["position"]) {
+                    Ok(range) => range,
+                    Err(reason) => return self.refuse(id, reason),
+                }
+            }
+            "textDocument/rename" => {
+                let asked = Asked {
+                    uri: params["textDocument"]["uri"].as_str().unwrap_or_default(),
+                    position: &params["position"],
+                    new: params["newName"].as_str().unwrap_or_default(),
+                    is_for_rust: self.is_for_rust(),
+                };
+                renames::rename(&self.texts_in_the_repo()?, &asked)?
             }
             "textDocument/definition" if self.word(params) == HAS_NO_DEFINITION => Value::Null,
             "textDocument/definition"
             | "textDocument/declaration"
-            | "textDocument/typeDefinition" => self.definition(params),
+            | "textDocument/typeDefinition" => self.definition(params)?,
             "textDocument/implementation" => self.implementations(params),
             "textDocument/references" => {
                 if self.word(params) == NEVER_ANSWERS {
@@ -138,6 +153,11 @@ impl<O: Write> Server<'_, O> {
             _ => Value::Null,
         };
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+
+    fn refuse(&mut self, id: &Value, reason: &str) -> io::Result<()> {
+        let error = json!({ "code": -32602, "message": reason });
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }))
     }
 
     fn note(&mut self, method: &str, params: &Value) -> io::Result<()> {
@@ -218,7 +238,7 @@ impl<O: Write> Server<'_, O> {
         Ok(())
     }
 
-    fn symbols_in_the_repo(&self) -> io::Result<Value> {
+    fn texts_in_the_repo(&self) -> io::Result<BTreeMap<String, String>> {
         let mut texts = self.texts.clone();
         for path in sources()?
             .iter()
@@ -227,6 +247,11 @@ impl<O: Write> Server<'_, O> {
             let text = fs::read_to_string(path)?;
             texts.entry(uri_of(path)).or_insert(text);
         }
+        Ok(texts)
+    }
+
+    fn symbols_in_the_repo(&self) -> io::Result<Value> {
+        let texts = self.texts_in_the_repo()?;
         let found = texts
             .iter()
             .flat_map(|(uri, text)| text::places_of_names(uri, text));
@@ -250,17 +275,21 @@ impl<O: Write> Server<'_, O> {
         self.notify("textDocument/publishDiagnostics", &published)
     }
 
-    fn definition(&self, params: &Value) -> Value {
+    fn definition(&self, params: &Value) -> io::Result<Value> {
         let word = self.word(params);
-        let found: Vec<Value> = self
-            .texts
-            .iter()
-            .filter_map(|(uri, text)| {
+        let find = |texts: &BTreeMap<String, String>| -> Vec<Value> {
+            let found = texts.iter().filter_map(|(uri, text)| {
                 let range = text::definition(text, &word)?;
                 Some(json!({ "uri": uri, "range": range }))
-            })
-            .collect();
-        Value::Array(found)
+            });
+            found.collect()
+        };
+        let found = find(&self.texts);
+        Ok(Value::Array(if found.is_empty() {
+            find(&self.texts_in_the_repo()?)
+        } else {
+            found
+        }))
     }
 
     fn implementations(&self, params: &Value) -> Value {
