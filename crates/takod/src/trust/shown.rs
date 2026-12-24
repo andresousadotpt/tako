@@ -1,5 +1,5 @@
 use tako_protocol::trust::{DiffLine, DiffRun, LineChange, TrustChange, TrustItem};
-use tako_terminal::push_visible;
+use tako_terminal::visible_chars;
 
 pub const MAX_LINE_CHARS: usize = 500;
 pub const FOLDED_LINES: usize = 10;
@@ -90,12 +90,12 @@ fn broken(line: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut piece = String::new();
     let mut length = 0;
-    for char in line.chars() {
+    for char in visible_chars(line) {
         if length == MAX_LINE_CHARS {
             pieces.push(std::mem::take(&mut piece));
             length = 0;
         }
-        push_visible(&mut piece, char);
+        char.push_to(&mut piece);
         length += 1;
     }
     pieces.push(piece);
@@ -105,6 +105,8 @@ fn broken(line: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use tako_terminal::visible;
 
     use super::*;
 
@@ -146,6 +148,16 @@ mod tests {
             lines("a\u{1b}[2K\u{202e}b\u{200b}c\td"),
             ["a\u{241b}[2K<U+202E>b<U+200B>c\td"]
         );
+    }
+
+    #[test]
+    fn a_line_reads_the_same_as_in_the_other_questions() {
+        let sample =
+            "a\u{3164}b 1\u{fe0f}\u{20e3} 👨\u{200d}👩 x\u{200d}y ❤\u{fe0f}\u{fe0f} c\u{1b}";
+        let long = sample.repeat(100);
+        for text in [sample, &long] {
+            assert_eq!(lines(text).concat(), visible(text));
+        }
     }
 
     #[test]

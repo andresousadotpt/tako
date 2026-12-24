@@ -451,7 +451,7 @@ const PNPM_TEST: AskedCommand = AskedCommand {
 };
 
 const HIDDEN_CHARACTERS: AskedCommand = AskedCommand {
-    line: "pnpm\u{200b} test sync \\\n\t--name 'é 字 한 😀'\necho \u{202e}done",
+    line: "pnpm\u{200b} test sync \\\n\t--name 'é 字 한 😀 👨\u{200d}👩\u{200d}👧 ❤\u{fe0f}'\necho \u{202e}done\u{3164}",
     rule: "run(pnpm\u{200b} test *)",
 };
 

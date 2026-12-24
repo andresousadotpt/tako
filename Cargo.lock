@@ -7315,6 +7315,7 @@ dependencies = [
 name = "tako-terminal"
 version = "0.1.0"
 dependencies = [
+ "icu_properties",
  "serde_json",
  "sha2",
  "tako-protocol",

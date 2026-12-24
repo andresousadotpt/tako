@@ -666,6 +666,7 @@ Stack trace:
 | `screen.rs`           | The screen: rows of spans with one look each, the cursor, the modes, and the scroll position                                           |
 | `address.rs`          | The real address of a link, and which kinds open. The app uses it for links in messages too                                            |
 | `text.rs`             | Clean a title or a program's name, and show hidden characters, like `<U+200B>`, for a paste, a permission prompt, and the trust screen |
+| `emoji.rs`            | Tell which hidden characters belong to an emoji, like the joiners of a family, so they get no mark                                     |
 | `ghostty.rs`          | `GhosttyCore`: set up the library, feed it, collect what programs ask for, and measure text                                            |
 | `ghostty/sys.rs`      | The C functions, structs, and numbers of the library that tako uses                                                                    |
 | `ghostty/owned.rs`    | Free each library object once                                                                                                          |

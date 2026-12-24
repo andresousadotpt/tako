@@ -624,7 +624,7 @@ The app and `takod` for this step run from [the private copy](#the-private-copy)
 | Resize or move the window, notify, checksum the screen | Off                                                                                                          |
 
 - **A replay runs nothing again.** A snapshot holds state, not requests.
-- **A paste with line breaks can run a command.** When the program doesn't support bracketed paste, or the text holds the sequence that ends one, tako asks first. libghostty-vt finds both. The question shows hidden characters, like `<U+200B>`, the same way as the trust screen.
+- **A paste with line breaks can run a command.** When the program doesn't support bracketed paste, or the text holds the sequence that ends one, tako asks first. libghostty-vt finds both. The question shows hidden characters, like `<U+200B>`, the same way as the trust screen. That means every character that Unicode calls [default ignorable](https://www.unicode.org/reports/tr44/#Default_Ignorable_Code_Point), control characters, and line separators. An emoji made of several characters, like a family or a keycap, stays as it is.
 - **A flood of questions** from a program can't block `takod`: when the writer's queue is full, it drops the answers.
 
 #### The real address
