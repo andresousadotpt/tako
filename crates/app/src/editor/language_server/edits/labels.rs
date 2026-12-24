@@ -8,7 +8,9 @@ pub const CHANGED_WHILE_THE_FIX_WAS_MADE: &str =
     "The file changed while the fix was made. Press ⌘. to try again.";
 pub const THE_FILE_CHANGED: &str = "the file changed in the meantime";
 pub const ALREADY_FORMATTED: &str = "Already formatted";
+pub const FORMATTING: &str = "Formatting…";
 pub const ORGANIZED_THE_IMPORTS: &str = "Organized the imports · ⌘Z undoes it";
+pub const ALREADY_ORGANIZED: &str = "Already organized";
 
 pub fn formatted(lines: usize) -> String {
     let lines = match lines {
@@ -20,6 +22,11 @@ pub fn formatted(lines: usize) -> String {
 
 pub fn cant_format(file: &str, why: &str) -> String {
     format!("tako can't format {file}: {}", why.trim_end_matches('.'))
+}
+
+pub fn cant_organize_the_imports(why: &str) -> String {
+    let why = why.trim_end_matches('.');
+    format!("tako can't organize the imports: {why}")
 }
 
 pub fn format_in_the_terminal(formatter: Formatter) -> String {

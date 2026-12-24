@@ -465,9 +465,9 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **Quick fixes** (⌘.) asks for the fixes at your caret, or in what you selected. tako shows at most 50. With none, a small card says "No quick fixes here". When a fix can't apply, a card says "tako didn't apply this fix" and why.
 
-**Organize imports** is only for TypeScript: rust-analyzer can't do it. A Rust file has no such row.
+**Organize imports** is only for TypeScript: rust-analyzer can't do it. A Rust file has no such row. With nothing to change, the status line says "Already organized" for 3 seconds. When it can't, it says "tako can't organize the imports" and why.
 
-**Format** runs only when you ask, not on save. A save writes what you see, and format is one key when you want it.
+**Format** runs only when you ask, not on save. A save writes what you see, and format is one key when you want it. After 1 second, the status line says "Formatting…" until it's done.
 
 - **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)). If you didn't accept it, Format starts no program. rust-analyzer doesn't say why it can't format, so `takod` looks for the first syntax error: "tako can't format retry.rs: expected “;” on line 15".
 - **TypeScript** uses the formatter of `tsc`, with the indent of the file. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format** in the menu: it would change the code to another style. ⇧⌥F changes nothing there. The status line says "This repo uses Prettier. Format in the terminal.", with **New terminal here**. In the palette, **Format** is gray, with "This repo uses Prettier" ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). A Rust file in that repo keeps **Format**. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.

@@ -13,6 +13,38 @@ const TRIES: usize = 2;
 
 type Changed = Result<Option<usize>, NotMade>;
 
+#[derive(Clone, Copy)]
+enum Asked {
+    Format,
+    OrganizeImports,
+}
+
+impl Asked {
+    fn done(self, lines: usize) -> String {
+        match self {
+            Asked::Format => labels::formatted(lines),
+            Asked::OrganizeImports => labels::ORGANIZED_THE_IMPORTS.to_string(),
+        }
+    }
+
+    fn nothing_to_do(self) -> &'static str {
+        match self {
+            Asked::Format => labels::ALREADY_FORMATTED,
+            Asked::OrganizeImports => labels::ALREADY_ORGANIZED,
+        }
+    }
+
+    fn cant(self, file: &FileKey, why: &str) -> String {
+        match self {
+            Asked::Format => {
+                let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+                labels::cant_format(&name, why)
+            }
+            Asked::OrganizeImports => labels::cant_organize_the_imports(why),
+        }
+    }
+}
+
 impl EditorView {
     pub(in crate::editor) fn format_the_file(
         &mut self,
@@ -30,15 +62,29 @@ impl EditorView {
                     view.say_who_formats(&file, another, cx);
                     return None;
                 }
-                view.can_ask_in(&file, cx).then(|| view.format_action())?
+                let format = view.can_ask_in(&file, cx).then(|| view.format_action())??;
+                Some((format, view.say_formatting_when_slow(&file, cx)))
             });
-            let Ok(Some(format)) = format else {
+            let Ok(Some((format, waiting))) = format else {
                 return;
             };
             let changed = change_the_file(&view, &file, format, cx).await;
-            view.update(cx, |view, cx| view.say_what_format_did(&file, changed, cx))
-                .ok();
+            drop(waiting);
+            view.update(cx, |view, cx| {
+                view.say_what_changed(&file, Asked::Format, changed, cx);
+            })
+            .ok();
         }));
+    }
+
+    fn say_formatting_when_slow(&self, file: &FileKey, cx: &mut Context<EditorView>) -> Task<()> {
+        self.say_so_when_slow(file, ServerNote::plain(labels::FORMATTING), cx)
+    }
+
+    #[cfg(test)]
+    pub fn format_slowly(&self, cx: &mut Context<EditorView>) -> Option<Task<()>> {
+        let file = self.file_to_change()?;
+        Some(self.say_formatting_when_slow(&file, cx))
     }
 
     pub fn organize_the_imports(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
@@ -50,13 +96,10 @@ impl EditorView {
         self.language.edits.making = Some(cx.spawn_in(window, async move |view, cx| {
             let organize = EditAction::OrganizeImports;
             let changed = change_the_file(&view, &file, organize, cx).await;
-            if matches!(changed, Ok(Some(_))) {
-                view.update(cx, |view, cx| {
-                    let says = ServerNote::plain(labels::ORGANIZED_THE_IMPORTS);
-                    view.say_for_a_moment(&file, says, cx);
-                })
-                .ok();
-            }
+            view.update(cx, |view, cx| {
+                view.say_what_changed(&file, Asked::OrganizeImports, changed, cx);
+            })
+            .ok();
         }));
     }
 
@@ -89,19 +132,22 @@ impl EditorView {
         self.say_until_you_move(file, says, cx);
     }
 
-    fn say_what_format_did(
+    fn say_what_changed(
         &mut self,
         file: &FileKey,
+        asked: Asked,
         changed: Changed,
         cx: &mut Context<EditorView>,
     ) {
+        self.language.edits.note = None;
+        cx.notify();
         let why = match changed {
             Ok(Some(lines)) => {
-                let says = ServerNote::plain(labels::formatted(lines));
+                let says = ServerNote::plain(asked.done(lines));
                 return self.say_for_a_moment(file, says, cx);
             }
             Ok(None) => {
-                let says = ServerNote::plain(labels::ALREADY_FORMATTED);
+                let says = ServerNote::plain(asked.nothing_to_do());
                 return self.say_for_a_moment(file, says, cx);
             }
             Err(NotMade::Refused(Some(why))) => why,
@@ -118,8 +164,7 @@ impl EditorView {
                 labels::THE_FILE_CHANGED.to_string()
             }
         };
-        let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-        let says = ServerNote::plain(labels::cant_format(&name, &why)).toned(StatusTone::Bad);
+        let says = ServerNote::plain(asked.cant(file, &why)).toned(StatusTone::Bad);
         self.say_until_you_move(file, says, cx);
     }
 

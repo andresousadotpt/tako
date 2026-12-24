@@ -7,6 +7,7 @@ use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
 
 const SHOWS_FOR: Duration = Duration::from_secs(3);
+const WAIT_BEFORE_IT_SAYS_SO: Duration = Duration::from_secs(1);
 
 pub struct EditNote {
     pub file: FileKey,
@@ -46,6 +47,28 @@ impl EditorView {
             _goes_away: Some(goes_away),
         });
         cx.notify();
+    }
+
+    pub(super) fn say_so_when_slow(
+        &self,
+        file: &FileKey,
+        says: ServerNote,
+        cx: &mut Context<EditorView>,
+    ) -> Task<()> {
+        let file = file.clone();
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(WAIT_BEFORE_IT_SAYS_SO).await;
+            view.update(cx, |view, cx| {
+                view.language.edits.note = Some(EditNote {
+                    file,
+                    stays_at: None,
+                    says,
+                    _goes_away: None,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
     }
 
     pub(super) fn say_until_you_move(

@@ -107,13 +107,52 @@ fn organize_imports_is_one_undo_step(cx: &mut TestAppContext) {
         right_click_in_the_text(&repo, cx);
         repo.press("escape", cx);
         repo.press("cmd-down up cmd-right left", cx);
-        repo.type_in_the_palette("Organize imports", cx);
-        repo.press_and_wait("enter", cx);
+        repo.organize_the_imports(cx);
         let says = "Organized the imports · ⌘Z undoes it";
         assert_eq!(repo.status(cx).as_deref(), Some(says));
     });
     let asked = &repo.sent(MAKE_EDITS)[0];
     assert_eq!(asked["action"], json!("organize_imports"));
+}
+
+impl Repo {
+    fn organize_the_imports(&self, cx: &mut TestAppContext) {
+        self.type_in_the_palette("Organize imports", cx);
+        self.press_and_wait("enter", cx);
+    }
+}
+
+#[gpui::test]
+fn organize_imports_says_when_it_changed_nothing(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_edits(cx);
+    repo.harness.takod.set_made_edits(Vec::new());
+    repo.organize_the_imports(cx);
+    assert_eq!(repo.status(cx).as_deref(), Some("Already organized"));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert_eq!(repo.status(cx).as_deref(), Some("No problems"));
+    repo.refuses(CantEditReason::Refused, "The file has errors.");
+    repo.organize_the_imports(cx);
+    let says = "tako can't organize the imports: The file has errors";
+    assert_eq!(repo.status(cx).as_deref(), Some(says));
+    assert_eq!(repo.text(cx).unwrap(), NET_TEXT);
+}
+
+#[gpui::test]
+fn a_slow_format_says_that_it_works(cx: &mut TestAppContext) {
+    let repo = Repo::with_two_edits(cx);
+    let editor = repo.editor(cx);
+    let slow = editor.update(cx, |editor, cx| editor.format_slowly(cx));
+    cx.executor().advance_clock(Duration::from_millis(999));
+    cx.run_until_parked();
+    assert_eq!(repo.status(cx).as_deref(), Some("No problems"));
+    cx.executor().advance_clock(Duration::from_millis(1));
+    cx.run_until_parked();
+    assert_eq!(repo.status(cx).as_deref(), Some("Formatting…"));
+    drop(slow);
+    repo.press_and_wait("shift-alt-f", cx);
+    let says = "Formatted 2 lines · ⌘Z undoes it";
+    assert_eq!(repo.status(cx).as_deref(), Some(says));
 }
 
 #[gpui::test]
