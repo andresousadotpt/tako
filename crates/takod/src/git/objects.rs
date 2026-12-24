@@ -15,6 +15,15 @@ pub fn content(git: &Git, worktree: &Path, commit: &str, path: &str) -> Result<V
     git.read(worktree, &["cat-file", "--filters", &object(commit, path)])
 }
 
+pub fn content_as_committed(
+    git: &Git,
+    worktree: &Path,
+    commit: &str,
+    path: &str,
+) -> Result<Vec<u8>, GitError> {
+    git.read(worktree, &["cat-file", "blob", &object(commit, path)])
+}
+
 fn object(commit: &str, path: &str) -> String {
     format!("{commit}:{path}")
 }

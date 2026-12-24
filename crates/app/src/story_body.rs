@@ -40,7 +40,7 @@ impl Body {
             }
             Some(FileContent::Text(text)) if text.rows.is_empty() => {
                 let old_path = file.changed.old_path.as_deref();
-                let why = labels::no_lines_changed(old_path, text.modes.as_ref());
+                let why = labels::no_lines(old_path, text.modes.as_ref(), text.no_lines);
                 Some(Body::NoLines(why.into()))
             }
             Some(FileContent::Text(_)) => None,
@@ -50,8 +50,10 @@ impl Body {
 
 pub fn has_no_counts(content: Option<&FileContent>) -> bool {
     match content {
-        Some(FileContent::NoText(reason)) => *reason != NoText::TooBig,
-        Some(FileContent::Text(text)) => text.rows.is_empty(),
+        Some(FileContent::NoText(reason)) => {
+            matches!(reason, NoText::Submodule | NoText::Filtered)
+        }
+        Some(FileContent::Text(text)) => text.rows.is_empty() && text.no_lines.is_none(),
         Some(FileContent::Failed(_)) | None => false,
     }
 }

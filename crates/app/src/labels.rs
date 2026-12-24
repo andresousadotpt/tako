@@ -8,7 +8,7 @@ use jiff::tz::TimeZone;
 use serde_json::Value;
 use tako_protocol::agent::{Agent, PermissionMode, model_name, shown_name};
 use tako_protocol::arm::{ArmFailed, ArmId};
-use tako_protocol::diff::NoText;
+use tako_protocol::diff::{NoLines, NoText};
 use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
@@ -328,10 +328,15 @@ pub fn no_text(reason: NoText) -> &'static str {
     }
 }
 
-pub fn no_lines_changed(old_path: Option<&str>, modes: Option<&Modes>) -> String {
+pub fn no_lines(old_path: Option<&str>, modes: Option<&Modes>, why: Option<NoLines>) -> String {
     let renamed = old_path.map(|path| format!("Renamed from {path}."));
     let mode = modes.map(|modes| format!("Mode changed from {} to {}.", modes.old, modes.new));
-    [renamed, mode, Some("No lines changed.".to_string())]
+    let lines = match why {
+        None => "No lines changed.",
+        Some(NoLines::NotUtf8) => "The file isn't UTF-8 text.",
+        Some(NoLines::LineEndings) => "Only the line endings changed.",
+    };
+    [renamed, mode, Some(lines.to_string())]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -1311,16 +1316,24 @@ mod tests {
             new: "755".to_string(),
         };
         assert_eq!(
-            no_lines_changed(Some("src/sync/wait.ts"), None),
+            no_lines(Some("src/sync/wait.ts"), None, None),
             "Renamed from src/sync/wait.ts. No lines changed."
         );
         assert_eq!(
-            no_lines_changed(None, Some(&modes)),
+            no_lines(None, Some(&modes), None),
             "Mode changed from 644 to 755. No lines changed."
         );
         assert_eq!(
-            no_lines_changed(Some("a.sh"), Some(&modes)),
+            no_lines(Some("a.sh"), Some(&modes), None),
             "Renamed from a.sh. Mode changed from 644 to 755. No lines changed."
+        );
+        assert_eq!(
+            no_lines(Some("pt-old.txt"), None, Some(NoLines::NotUtf8)),
+            "Renamed from pt-old.txt. The file isn't UTF-8 text."
+        );
+        assert_eq!(
+            no_lines(None, Some(&modes), Some(NoLines::LineEndings)),
+            "Mode changed from 644 to 755. Only the line endings changed."
         );
     }
 

@@ -65,6 +65,7 @@ fn a_file_with_no_lines_says_why(cx: &mut TestAppContext) {
             change("video.mp4", 0),
         ],
     );
+    listed["files"][1]["removed"] = json!(0);
     listed["files"][2]["old_path"] = json!("wait.ts");
     let takod = takod_with(&[listed]);
     for (path, diff) in [
@@ -107,6 +108,34 @@ fn a_file_with_no_lines_says_why(cx: &mut TestAppContext) {
     assert_eq!(body(&harness, &too_big, cx), Some(Body::TooBig));
     assert_eq!(note(&harness, API, "batches.json", cx), counts(12_480, 1));
     assert_eq!(read_files(&harness).len(), 6);
+}
+
+#[gpui::test]
+fn lines_that_git_counts_and_tako_cant_show_keep_their_counts(cx: &mut TestAppContext) {
+    let files = ["fr.txt", "build.bat", "batch.dat"];
+    let takod = takod_with(&[worktree(API, "reader", &files.map(|path| change(path, 4)))]);
+    let with_no_lines = |why| FileDiff {
+        no_lines: Some(why),
+        ..patch("")
+    };
+    let shown = [
+        with_no_lines(NoLines::NotUtf8),
+        with_no_lines(NoLines::LineEndings),
+        no_text(NoText::Binary),
+    ];
+    for (path, diff) in files.iter().zip(shown) {
+        takod.set_diff(Path::new(API), path, diff);
+    }
+    let harness = open(takod, cx);
+    let whys = [
+        "The file isn't UTF-8 text.",
+        "Only the line endings changed.",
+        "Binary file",
+    ];
+    for (path, why) in files.iter().zip(whys) {
+        assert_eq!(body(&harness, &format!("{API}/{path}"), cx), no_lines(why));
+        assert_eq!(note(&harness, API, path, cx), counts(4, 1), "{path}");
+    }
 }
 
 #[gpui::test]

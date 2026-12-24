@@ -4,7 +4,7 @@ use std::ops::Range;
 use gpui::SharedString;
 use gpui_component::diff::{DiffFile, DiffLinePosition, DiffSide as ViewSide};
 use jiff::Timestamp;
-use tako_protocol::diff::{ChangedWords, FileDiff, NoText, quoted_name};
+use tako_protocol::diff::{ChangedWords, FileDiff, NoLines, NoText, quoted_name};
 use tako_protocol::task::DiffSide;
 
 const HUNK: &str = "@@ ";
@@ -30,6 +30,7 @@ pub struct TextDiff {
     pub hunks: String,
     pub rows: Vec<ChangedRow>,
     pub modes: Option<Modes>,
+    pub no_lines: Option<NoLines>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +87,7 @@ impl FileContent {
                 hunks: hunks.to_string(),
                 rows: changed_rows(key, hunks, &diff.words),
                 modes: modes_of(&diff.patch),
+                no_lines: diff.no_lines,
             })),
             Err(error) => FileContent::failed(error),
         }
@@ -261,6 +263,7 @@ mod tests {
             patch: patch.to_string(),
             words,
             no_text: None,
+            no_lines: None,
             revision: 1,
         }
     }

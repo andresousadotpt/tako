@@ -17,6 +17,7 @@ pub struct FileDiff {
     pub patch: String,
     pub words: Vec<ChangedWords>,
     pub no_text: Option<NoText>,
+    pub no_lines: Option<NoLines>,
     pub revision: u64,
 }
 
@@ -35,6 +36,13 @@ pub enum NoText {
     TooBig,
     Submodule,
     Filtered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoLines {
+    NotUtf8,
+    LineEndings,
 }
 
 impl Client {

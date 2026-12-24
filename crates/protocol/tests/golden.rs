@@ -14,7 +14,7 @@ use tako_protocol::arm::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
-use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoText};
+use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
@@ -1401,6 +1401,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                     end: 7,
                 }],
                 no_text: None,
+                no_lines: None,
                 revision: 1_787_300_000_250,
             }),
         ),
@@ -1408,6 +1409,14 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             "diff-get-no-text",
             result(FileDiff {
                 no_text: Some(NoText::TooBig),
+                revision: 1_787_300_000_250,
+                ..FileDiff::default()
+            }),
+        ),
+        (
+            "diff-get-no-lines",
+            result(FileDiff {
+                no_lines: Some(NoLines::NotUtf8),
                 revision: 1_787_300_000_250,
                 ..FileDiff::default()
             }),

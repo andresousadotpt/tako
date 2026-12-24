@@ -1,9 +1,10 @@
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use tako_protocol::diff::{FileDiff, NoText};
+use tako_protocol::diff::{FileDiff, NoLines, NoText};
 use tako_protocol::worktree::FileStatus;
 
 use crate::diff::{Version, compare};
@@ -17,23 +18,52 @@ const NO_MODE: &str = "000000";
 
 pub fn read(git: &Git, worktree: &Path, base: &str, change: &Change) -> Result<FileDiff, GitError> {
     Ok(match versions(git, worktree, base, change)? {
-        Ok((old, new)) => diff(change, old.as_deref(), new.as_deref()),
+        Ok(versions) => FileDiff {
+            no_lines: why_no_lines(git, worktree, base, change, &versions)?,
+            ..diff(change, &versions)
+        },
         Err(reason) => without_text(reason),
     })
 }
 
-type Text = Option<String>;
+struct Versions {
+    old: Option<Vec<u8>>,
+    new: Option<Vec<u8>>,
+}
+
+fn why_no_lines(
+    git: &Git,
+    worktree: &Path,
+    base: &str,
+    change: &Change,
+    versions: &Versions,
+) -> Result<Option<NoLines>, GitError> {
+    let (Some(old), Some(new)) = (&versions.old, &versions.new) else {
+        return Ok(None);
+    };
+    if old != new {
+        let look_the_same = to_text(old) == to_text(new);
+        return Ok(look_the_same.then_some(NoLines::NotUtf8));
+    }
+    let git_counts_lines = change.added + change.removed > 0;
+    if !git_counts_lines {
+        return Ok(None);
+    }
+    let committed = objects::content_as_committed(git, worktree, base, change.path_in_the_base())?;
+    let has_windows_line_ends = committed.windows(2).any(|pair| pair == b"\r\n");
+    Ok(has_windows_line_ends.then_some(NoLines::LineEndings))
+}
 
 fn versions(
     git: &Git,
     worktree: &Path,
     base: &str,
     change: &Change,
-) -> Result<Result<(Text, Text), NoText>, GitError> {
+) -> Result<Result<Versions, NoText>, GitError> {
     if change.is_submodule() || change.path.ends_with('/') {
         return Ok(Err(NoText::Submodule));
     }
-    let old_path = change.old_path.as_deref().unwrap_or(&change.path);
+    let old_path = change.path_in_the_base();
     if objects::has_filter(git, worktree, &[old_path, &change.path])? {
         return Ok(Err(NoText::Filtered));
     }
@@ -49,11 +79,11 @@ fn versions(
     if is_binary(&old) || is_binary(&new) {
         return Ok(Err(NoText::Binary));
     }
-    Ok(Ok((old.map(to_text), new.map(to_text))))
+    Ok(Ok(Versions { old, new }))
 }
 
-fn to_text(bytes: Vec<u8>) -> String {
-    String::from_utf8_lossy(&bytes).into_owned()
+fn to_text(bytes: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
 }
 
 type Bytes = Result<Option<Vec<u8>>, NoText>;
@@ -112,11 +142,15 @@ fn is_missing(error: &io::Error) -> bool {
     )
 }
 
-fn diff(change: &Change, old: Option<&str>, new: Option<&str>) -> FileDiff {
-    let old_path = change.old_path.as_deref().unwrap_or(&change.path);
+fn diff(change: &Change, versions: &Versions) -> FileDiff {
+    let old = versions.old.as_deref().map(to_text);
+    let new = versions.new.as_deref().map(to_text);
+    let old_path = change.path_in_the_base();
     let compared = compare(
-        old.map(|text| version(old_path, &change.modes.old, text)),
-        new.map(|text| version(&change.path, &change.modes.new, text)),
+        old.as_deref()
+            .map(|text| version(old_path, &change.modes.old, text)),
+        new.as_deref()
+            .map(|text| version(&change.path, &change.modes.new, text)),
     );
     let diff = FileDiff {
         patch: compared.patch,
@@ -220,6 +254,52 @@ mod tests {
         repo.write("a.txt", "one\r\n2\r\n");
         let diff = diff_of(&repo, "a.txt");
         assert!(diff.patch.ends_with(" one\r\n-two\r\n+2\r\n"));
+    }
+
+    #[test]
+    fn text_that_isnt_utf_8_says_so_only_when_no_line_shows() {
+        let repo = TestRepo::new();
+        repo.write("same.txt", b"caf\xe9\n");
+        repo.write("other.txt", b"caf\xe9\none\n");
+        repo.commit("First");
+        repo.write("same.txt", b"caf\xe8\n");
+        repo.write("other.txt", b"caf\xe8\ntwo\n");
+        let same = diff_of(&repo, "same.txt");
+        assert_eq!(same.no_lines, Some(NoLines::NotUtf8));
+        assert_eq!(same.no_text, None);
+        assert!(!same.patch.contains("@@"));
+        let other = diff_of(&repo, "other.txt");
+        assert_eq!(other.no_lines, None);
+        assert!(other.patch.ends_with("-one\n+two\n"));
+    }
+
+    #[test]
+    fn line_ends_that_only_git_sees_change_say_so() {
+        let repo = TestRepo::new();
+        repo.write("a.bat", "one\r\ntwo\r\n");
+        repo.write("b.bat", "one\r\ntwo\r\n");
+        repo.commit("First");
+        repo.write(".gitattributes", "*.bat text\n");
+        repo.write("a.bat", "one\r\ntwo\r\n");
+        repo.write("b.bat", "one\r\n2\r\n");
+        let only_line_ends = diff_of(&repo, "a.bat");
+        assert_eq!(only_line_ends.no_lines, Some(NoLines::LineEndings));
+        assert!(!only_line_ends.patch.contains("@@"));
+        let a_line_too = diff_of(&repo, "b.bat");
+        assert_eq!(a_line_too.no_lines, None);
+        assert!(a_line_too.patch.ends_with("-two\r\n+2\r\n"));
+    }
+
+    #[test]
+    fn a_new_name_or_mode_has_no_other_reason() {
+        let repo = TestRepo::with_a_commit();
+        std::fs::rename(repo.path().join("README.md"), repo.path().join("GUIDE.md")).unwrap();
+        repo.git(&["add", "--all"]);
+        let renamed = diff_of(&repo, "GUIDE.md");
+        assert!(renamed.patch.contains("rename from README.md\n"));
+        assert_eq!((renamed.no_text, renamed.no_lines), (None, None));
+        repo.write("empty.txt", "");
+        assert_eq!(diff_of(&repo, "empty.txt").no_lines, None);
     }
 
     #[test]

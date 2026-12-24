@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::diff::DiffSide;
 use serde_json::{Value, json};
-use tako_protocol::diff::{FileDiff, NoText};
+use tako_protocol::diff::{FileDiff, NoLines, NoText};
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 

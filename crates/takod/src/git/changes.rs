@@ -45,6 +45,10 @@ pub struct Modes {
 }
 
 impl Change {
+    pub fn path_in_the_base(&self) -> &str {
+        self.old_path.as_deref().unwrap_or(&self.path)
+    }
+
     pub fn is_submodule(&self) -> bool {
         self.modes.old == SUBMODULE_MODE || self.modes.new == SUBMODULE_MODE
     }

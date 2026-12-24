@@ -64,6 +64,7 @@ fn diff_of(lines: usize) -> FileDiff {
         patch,
         words,
         no_text: None,
+        no_lines: None,
         revision: 1,
     }
 }

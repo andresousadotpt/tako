@@ -1,7 +1,7 @@
 use std::env;
 
 use gpui::{Modifiers, MouseMoveEvent, PlatformInput, Point, ScrollDelta, ScrollEvent, point};
-use tako_protocol::diff::{ChangedWords, FileDiff, NoText};
+use tako_protocol::diff::{ChangedWords, FileDiff, NoLines, NoText};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::DiffSide;
 use tako_protocol::worktree::GitFailedData;
@@ -243,6 +243,45 @@ fn files_with_no_lines() -> Arc<FakeTakod> {
     takod
 }
 
+fn lines_tako_cant_show() -> Arc<FakeTakod> {
+    let mut renamed = sample_changed_file("locales/pt.txt", 4, 2);
+    renamed["old_path"] = json!("locales/pt-old.txt");
+    let sync = json!([
+        sample_changed_file("fixtures/batch.dat", 3, 1),
+        sample_changed_file("locales/fr.txt", 1, 1),
+        renamed,
+    ]);
+    let web = json!([
+        sample_changed_file("scripts/build.bat", 48, 48),
+        sample_changed_file("scripts/seed.sh", 12, 12),
+    ]);
+    let takod = with_worktrees(&[
+        sample_worktree(SYNC, "tester", &sync),
+        sample_worktree(WEB, "tester", &web),
+    ]);
+    let no_lines = |why, headers| FileDiff {
+        no_lines: Some(why),
+        ..patch(headers)
+    };
+    let binary = FileDiff {
+        no_text: Some(NoText::Binary),
+        ..patch("")
+    };
+    let folder = sample_worktree_folder(SYNC);
+    takod.set_diff(&folder, "fixtures/batch.dat", binary);
+    for path in ["locales/fr.txt", "locales/pt.txt"] {
+        takod.set_diff(&folder, path, no_lines(NoLines::NotUtf8, ""));
+    }
+    let web_folder = sample_worktree_folder(WEB);
+    for (path, headers) in [
+        ("scripts/build.bat", ""),
+        ("scripts/seed.sh", "old mode 100644\nnew mode 100755\n"),
+    ] {
+        takod.set_diff(&web_folder, path, no_lines(NoLines::LineEndings, headers));
+    }
+    takod
+}
+
 fn worktree_gone() -> Arc<FakeTakod> {
     let mut gone = sample_worktree(SYNC, "writer", &json!([]));
     gone["watching"] = json!("gone");
@@ -429,6 +468,12 @@ fn files_screens() {
         "102-files-with-no-lines",
         "102-files-with-no-lines",
         files_with_no_lines,
+        DIFF,
+    );
+    preview_pane(
+        "200-changes-not-shown",
+        "200-changes-not-shown",
+        lines_tako_cant_show,
         DIFF,
     );
 }
