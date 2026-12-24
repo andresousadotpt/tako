@@ -101,6 +101,7 @@ pub enum Note {
     Detail(String),
     Error(String),
     ErrorToTryAgain { error: String, again: Again },
+    StoppedServer { detail: String, server: ServerKey },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

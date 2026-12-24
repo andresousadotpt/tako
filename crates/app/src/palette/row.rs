@@ -104,7 +104,9 @@ pub fn note(note: &Note, height: Pixels, cx: &App) -> Div {
     let palette = cx.palette();
     let (selector, text, role, color) = match note {
         Note::Info(text) => ("palette-note", text, TextRole::Body, palette.muted),
-        Note::Detail(text) => ("palette-detail-note", text, TextRole::Detail, palette.muted),
+        Note::Detail(text) | Note::StoppedServer { detail: text, .. } => {
+            ("palette-detail-note", text, TextRole::Detail, palette.muted)
+        }
         Note::Error(text) | Note::ErrorToTryAgain { error: text, .. } => {
             ("palette-error-note", text, TextRole::Detail, palette.error)
         }
@@ -136,7 +138,7 @@ fn try_again_id(again: &Again) -> String {
     }
 }
 
-pub fn try_again(again: &Again, cx: &App) -> Stateful<Div> {
+pub fn try_again(again: &Again, label: &'static str, cx: &App) -> Stateful<Div> {
     let id = try_again_id(again);
     let selector = id.clone();
     div()
@@ -148,7 +150,7 @@ pub fn try_again(again: &Again, cx: &App) -> Stateful<Div> {
         .cursor_pointer()
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
-        .child(labels::TRY_AGAIN)
+        .child(label)
 }
 
 pub fn file(file: &FileLines, cx: &App) -> AnyElement {

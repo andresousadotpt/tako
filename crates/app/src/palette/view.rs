@@ -29,6 +29,7 @@ use crate::connection::{Connection, ConnectionEvent};
 use crate::delete_session::has_a_busy_arm;
 use crate::editor::line_colors::LineColors;
 use crate::labels;
+use crate::labels::symbol_search::START_IT_AGAIN;
 use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::palette::files::{Answer, FileQuery, FileSearch};
@@ -979,12 +980,13 @@ impl PaletteView {
 
     fn render_note(&self, note: &Note, height: Pixels, cx: &Context<PaletteView>) -> AnyElement {
         let line = row::note(note, height, cx);
-        let Note::ErrorToTryAgain { again, .. } = note else {
-            return line.into_any_element();
+        let (again, label) = match note {
+            Note::ErrorToTryAgain { again, .. } => (again.clone(), labels::TRY_AGAIN),
+            Note::StoppedServer { server, .. } => (Again::Server(server.clone()), START_IT_AGAIN),
+            Note::Info(_) | Note::Detail(_) | Note::Error(_) => return line.into_any_element(),
         };
-        let wanted = again.clone();
-        let try_again = row::try_again(again, cx)
-            .on_click(cx.listener(move |palette, _, _, cx| palette.try_again(wanted.clone(), cx)));
+        let try_again = row::try_again(&again, label, cx)
+            .on_click(cx.listener(move |palette, _, _, cx| palette.try_again(again.clone(), cx)));
         line.child(try_again).into_any_element()
     }
 

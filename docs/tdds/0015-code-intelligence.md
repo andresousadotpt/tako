@@ -28,31 +28,32 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 
 @andresousadotpt approved these on 2026-12-23. Each one is in light and dark.
 
-| Screen                                                                                                             | What it decides                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [140 Find uses](../../design/previews/code-intelligence/140-find-uses.png)                                         | The list of places at the bottom of the editor                                                                |
-| [141 The list of places: more states](../../design/previews/code-intelligence/141-places-states.png)               | Definitions, implementations, too many, none, loading, a server that fails, and the hover card with its count |
-| [142 The editor's menu, with every action](../../design/previews/code-intelligence/142-menu-with-every-action.png) | Every row, and which ones are gray when no language server runs                                               |
-| [143 Symbols in the file](../../design/previews/code-intelligence/143-symbols-in-the-file.png)                     | The names around your caret, the tree, and its filter                                                         |
-| [144 Same symbol and folding](../../design/previews/code-intelligence/144-same-symbol-and-folding.png)             | The other uses, lit in the text. The fold arrows, and a folded block                                          |
-| [145 Problems list](../../design/previews/code-intelligence/145-problems-list.png)                                 | The list, and the card that F8 opens                                                                          |
-| [146 Find uses, narrow window](../../design/previews/code-intelligence/146-find-uses-narrow.png)                   | The list at 900 px                                                                                            |
-| [147 Symbols in the palette](../../design/previews/code-intelligence/147-palette-symbols.png)                      | Symbols with ⌘T, and as a group in ⌘K                                                                         |
-| [148 Text search in the palette](../../design/previews/code-intelligence/148-palette-text-search.png)              | Results by file, the switches, the limit, a folder tako can't read, no match, and a wrong pattern             |
-| [149 Completion](../../design/previews/code-intelligence/149-completion.png)                                       | The list, the picked row, its docs, and a blank                                                               |
-| [150 Signature help](../../design/previews/code-intelligence/150-signature-help.png)                               | The card, with the parameter you type lit up                                                                  |
-| [151 Quick fixes and format](../../design/previews/code-intelligence/151-quick-fixes-and-format.png)               | The menu, and what the status line says after a change                                                        |
-| [152 Rename](../../design/previews/code-intelligence/152-rename.png)                                               | The field, and why a rename can't run                                                                         |
-| [153 Edit preview](../../design/previews/code-intelligence/153-edit-preview.png)                                   | The full window: every file with its diff, **Apply**, and **Cancel**                                          |
-| [154 The edit preview: more states](../../design/previews/code-intelligence/154-edit-preview-states.png)           | An arm at work, a changed file, a failed save, unsaved text, a renamed file, a new file, and undo             |
-| [155 Narrow window: edit preview](../../design/previews/code-intelligence/155-edit-preview-narrow.png)             | The preview at 900 px                                                                                         |
-| [156 Refactorings](../../design/previews/code-intelligence/156-refactorings.png)                                   | The menu of quick fixes, with a second heading                                                                |
-| [157 Calls](../../design/previews/code-intelligence/157-calls.png)                                                 | The tree of callers and callees                                                                               |
-| [158 Inlay hints](../../design/previews/code-intelligence/158-inlay-hints.png)                                     | Types and parameter names between your code                                                                   |
-| [159 Semantic colors](../../design/previews/code-intelligence/159-semantic-colors.png)                             | Off and on, and colors that are wrong for a moment                                                            |
-| [160 The editor's menu, without Format](../../design/previews/code-intelligence/160-menu-without-format.png)       | A repo with Prettier or Biome: the menu, ⇧⌥F, and the palette                                                 |
-| [161 Settings for the editor](../../design/previews/code-intelligence/161-settings-editor.png)                     | The group "Editor" in General                                                                                 |
-| [162 Settings for the editor: more states](../../design/previews/code-intelligence/162-settings-editor-states.png) | The choices for completion                                                                                    |
+| Screen                                                                                                                             | What it decides                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [140 Find uses](../../design/previews/code-intelligence/140-find-uses.png)                                                         | The list of places at the bottom of the editor                                                                |
+| [141 The list of places: more states](../../design/previews/code-intelligence/141-places-states.png)                               | Definitions, implementations, too many, none, loading, a server that fails, and the hover card with its count |
+| [142 The editor's menu, with every action](../../design/previews/code-intelligence/142-menu-with-every-action.png)                 | Every row, and which ones are gray when no language server runs                                               |
+| [143 Symbols in the file](../../design/previews/code-intelligence/143-symbols-in-the-file.png)                                     | The names around your caret, the tree, and its filter                                                         |
+| [144 Same symbol and folding](../../design/previews/code-intelligence/144-same-symbol-and-folding.png)                             | The other uses, lit in the text. The fold arrows, and a folded block                                          |
+| [145 Problems list](../../design/previews/code-intelligence/145-problems-list.png)                                                 | The list, and the card that F8 opens                                                                          |
+| [146 Find uses, narrow window](../../design/previews/code-intelligence/146-find-uses-narrow.png)                                   | The list at 900 px                                                                                            |
+| [147 Symbols in the palette](../../design/previews/code-intelligence/147-palette-symbols.png)                                      | Symbols with ⌘T, and as a group in ⌘K                                                                         |
+| [148 Text search in the palette](../../design/previews/code-intelligence/148-palette-text-search.png)                              | Results by file, the switches, the limit, a folder tako can't read, no match, and a wrong pattern             |
+| [149 Completion](../../design/previews/code-intelligence/149-completion.png)                                                       | The list, the picked row, its docs, and a blank                                                               |
+| [150 Signature help](../../design/previews/code-intelligence/150-signature-help.png)                                               | The card, with the parameter you type lit up                                                                  |
+| [151 Quick fixes and format](../../design/previews/code-intelligence/151-quick-fixes-and-format.png)                               | The menu, and what the status line says after a change                                                        |
+| [152 Rename](../../design/previews/code-intelligence/152-rename.png)                                                               | The field, and why a rename can't run                                                                         |
+| [153 Edit preview](../../design/previews/code-intelligence/153-edit-preview.png)                                                   | The full window: every file with its diff, **Apply**, and **Cancel**                                          |
+| [154 The edit preview: more states](../../design/previews/code-intelligence/154-edit-preview-states.png)                           | An arm at work, a changed file, a failed save, unsaved text, a renamed file, a new file, and undo             |
+| [155 Narrow window: edit preview](../../design/previews/code-intelligence/155-edit-preview-narrow.png)                             | The preview at 900 px                                                                                         |
+| [156 Refactorings](../../design/previews/code-intelligence/156-refactorings.png)                                                   | The menu of quick fixes, with a second heading                                                                |
+| [157 Calls](../../design/previews/code-intelligence/157-calls.png)                                                                 | The tree of callers and callees                                                                               |
+| [158 Inlay hints](../../design/previews/code-intelligence/158-inlay-hints.png)                                                     | Types and parameter names between your code                                                                   |
+| [159 Semantic colors](../../design/previews/code-intelligence/159-semantic-colors.png)                                             | Off and on, and colors that are wrong for a moment                                                            |
+| [160 The editor's menu, without Format](../../design/previews/code-intelligence/160-menu-without-format.png)                       | A repo with Prettier or Biome: the menu, ⇧⌥F, and the palette                                                 |
+| [161 Settings for the editor](../../design/previews/code-intelligence/161-settings-editor.png)                                     | The group "Editor" in General                                                                                 |
+| [162 Settings for the editor: more states](../../design/previews/code-intelligence/162-settings-editor-states.png)                 | The choices for completion                                                                                    |
+| [201 Symbols: a server that stopped to save memory](../../design/previews/code-intelligence/201-server-stopped-to-save-memory.png) | What ⌘T says, with symbols of other servers and without                                                       |
 
 140, 141, and 146 show the editor of step 2. From step 3 on, those screens also have the row with the names around your caret, and the column for the fold arrows. That column moves the code 18 px to the right.
 
@@ -558,28 +559,29 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 ### Errors
 
-| What fails                                         | What you see                                                                               |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu              |
-| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done               |
-| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                             |
-| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                               |
-| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                |
-| The name can't be renamed                          | The server's reason, next to the field                                                     |
-| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that."              |
-| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                                         |
-| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                              |
-| No server runs, with ⌘T                            | "No language server runs in this session", and when one starts                             |
-| A server is still reading its repo, with ⌘T        | "rust-analyzer is reading api…" under the symbols of the others                            |
-| A server stopped, with ⌘T                          | "rust-analyzer stopped, so no symbols from api show.", with **Try again**, which starts it |
-| A server doesn't answer in 10 seconds, with ⌘T     | "rust-analyzer didn't answer, so no symbols from api show.", with **Try again**            |
-| No symbol matches                                  | "No symbol matches “retyr”". "⇧⌘F looks for it in the text of every file."                 |
-| The search for symbols fails                       | "tako can't find symbols: " and the error, with **Try again**                              |
-| ⌘T has no link to `takod`                          | "Waiting for takod…". It searches again when the link is back                              |
-| A search pattern is wrong                          | What's wrong and where, under the search field                                             |
-| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**                        |
-| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                               |
-| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                              |
+| What fails                                         | What you see                                                                                                                                                                                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu                                                                                                                       |
+| The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done                                                                                                                        |
+| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                                                                                                                                      |
+| No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                                                                                                                                        |
+| The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                                                                                                                         |
+| The name can't be renamed                          | The server's reason, next to the field                                                                                                                                                              |
+| A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that."                                                                                                                       |
+| A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                                                                                                                                                  |
+| A write fails                                      | "tako can't save api.ts: permission denied. Nothing changed."                                                                                                                                       |
+| No server runs, with ⌘T                            | "No language server runs in this session", and when one starts                                                                                                                                      |
+| A server is still reading its repo, with ⌘T        | "rust-analyzer is reading api…" under the symbols of the others                                                                                                                                     |
+| A server stopped to save memory, with ⌘T           | "rust-analyzer stopped to save memory, so no symbols from api show." in gray, with **Start it again** ([screen 201](../../design/previews/code-intelligence/201-server-stopped-to-save-memory.png)) |
+| A server failed, with ⌘T                           | "rust-analyzer stopped, so no symbols from api show.", with **Try again**, which starts it                                                                                                          |
+| A server doesn't answer in 10 seconds, with ⌘T     | "rust-analyzer didn't answer, so no symbols from api show.", with **Try again**                                                                                                                     |
+| No symbol matches                                  | "No symbol matches “retyr”". "⇧⌘F looks for it in the text of every file."                                                                                                                          |
+| The search for symbols fails                       | "tako can't find symbols: " and the error, with **Try again**                                                                                                                                       |
+| ⌘T has no link to `takod`                          | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
+| A search pattern is wrong                          | What's wrong and where, under the search field                                                                                                                                                      |
+| Text search can't read a folder                    | "tako can't read ~/code/api: permission denied", with **Try again**                                                                                                                                 |
+| Text search fails                                  | "tako can't search text: " and the error, with **Try again**                                                                                                                                        |
+| Text search has no link to `takod`                 | "Waiting for takod…". It searches again when the link is back                                                                                                                                       |
 
 ## Options
 

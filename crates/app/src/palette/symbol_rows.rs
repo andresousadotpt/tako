@@ -142,7 +142,11 @@ fn note(searched: &SearchedServer) -> Option<Note> {
     let repo = sessions::folder_name(folder);
     match server.state {
         ServerState::Starting => Some(Note::Detail(text::is_reading(server.language, &repo))),
-        ServerState::Stopped | ServerState::Failed => Some(Note::ErrorToTryAgain {
+        ServerState::Stopped => Some(Note::StoppedServer {
+            detail: text::stopped_to_save_memory(server.language, &repo),
+            server: ServerKey::of(server),
+        }),
+        ServerState::Failed => Some(Note::ErrorToTryAgain {
             error: text::has_stopped(server.language, &repo),
             again: Again::Server(ServerKey::of(server)),
         }),

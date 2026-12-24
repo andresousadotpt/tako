@@ -66,6 +66,16 @@ fn stopped(error: &str) -> Note {
     }
 }
 
+fn asleep() -> Note {
+    Note::StoppedServer {
+        detail: "rust-analyzer stopped to save memory, so no symbols from api show.".to_string(),
+        server: ServerKey {
+            worktree: PathBuf::from("/work/api"),
+            language: Language::Rust,
+        },
+    }
+}
+
 #[test]
 fn a_row_says_the_kind_the_repo_and_the_path_in_it() {
     let servers = vec![typescript("web")];
@@ -149,10 +159,7 @@ fn a_note_says_why_a_repo_is_missing() {
             rust(ServerState::Starting),
             Note::Detail("rust-analyzer is reading api…".to_string()),
         ),
-        (
-            rust(ServerState::Stopped),
-            stopped(&format!("rust-analyzer stopped, {no_symbols}")),
-        ),
+        (rust(ServerState::Stopped), asleep()),
         (
             rust(ServerState::Failed),
             stopped(&format!("rust-analyzer stopped, {no_symbols}")),
@@ -188,10 +195,9 @@ fn a_note_says_why_a_repo_is_missing() {
 }
 
 #[test]
-fn before_you_type_a_stopped_server_offers_another_try() {
+fn before_you_type_a_stopped_server_offers_to_start() {
     let shown = found("", vec![rust(ServerState::Stopped)], Vec::new());
-    let error = "rust-analyzer stopped, so no symbols from api show.";
-    assert_eq!(list("", &shown).unwrap().notes, [stopped(error)]);
+    assert_eq!(list("", &shown).unwrap().notes, [asleep()]);
 }
 
 #[test]

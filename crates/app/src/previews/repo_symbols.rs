@@ -14,6 +14,7 @@ use super::*;
 use crate::palette::view::{OnlyGroup, PAUSE_IN_TYPING};
 
 const MOCKUP: &str = "code-intelligence/147-palette-symbols.png";
+const STOPPED_MOCKUP: &str = "code-intelligence/201-server-stopped-to-save-memory.png";
 const SYNC: &str = REPOS[0];
 const WEB: &str = REPOS[1];
 const API: &str = REPOS[2];
@@ -212,7 +213,7 @@ fn repo_symbols_screens() {
     preview("no-match", (RIGHT, 707.), 230., &Look::typed("retyr"));
     let reading = Look::without_api(ServerState::Starting);
     preview("reading", (LEFT, 987.), 346., &reading);
-    let stopped = Look::without_api(ServerState::Stopped);
+    let stopped = Look::without_api(ServerState::Failed);
     preview("stopped", (RIGHT, 987.), 346., &stopped);
     let finding = Look {
         act: |stage| stage.write("ret"),
@@ -225,6 +226,21 @@ fn repo_symbols_screens() {
         ..Look::typed("retry")
     };
     preview("no-server", (RIGHT, 1383.), 230., &no_server);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn repo_symbols_screens_with_a_server_that_stopped_to_save_memory() {
+    let some = Look::without_api(ServerState::Stopped);
+    let none = Look {
+        symbols: Vec::new(),
+        ..Look::without_api(ServerState::Stopped)
+    };
+    for (name, left, look) in [("201-some", LEFT, some), ("201-none", RIGHT, none)] {
+        preview_card(name, STOPPED_MOCKUP, (left, 148.), 346., |mode| {
+            render_look(mode, &look)
+        });
+    }
 }
 
 #[test]

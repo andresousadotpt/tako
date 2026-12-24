@@ -215,9 +215,25 @@ fn a_server_that_is_ready_adds_its_symbols_and_your_row_stays(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn try_again_starts_the_server_that_stopped(cx: &mut TestAppContext) {
+fn a_server_that_stopped_to_save_memory_starts_again(cx: &mut TestAppContext) {
     let repo = Repo::with_symbols(&[], cx);
     repo.finds(&["retry"], ServerState::Stopped);
+    repo.find_symbols("retry", cx);
+    let [Note::StoppedServer { detail, .. }] = &notes(&repo.harness, cx)[..] else {
+        panic!("it doesn't say that the server stopped");
+    };
+    assert!(detail.starts_with("rust-analyzer stopped to save memory, "));
+    let again = format!("start-rust-analyzer-again-{}", repo.folder.display());
+    repo.harness.click(again.leak(), cx);
+    let started = json!({ "worktree": repo.folder, "language": "rust" });
+    let sent = repo.harness.takod.sent(method::LANGUAGE_SERVER_START);
+    assert_eq!(sent, [started]);
+}
+
+#[gpui::test]
+fn try_again_starts_the_server_that_failed(cx: &mut TestAppContext) {
+    let repo = Repo::with_symbols(&[], cx);
+    repo.finds(&["retry"], ServerState::Failed);
     repo.find_symbols("retry", cx);
     let [Note::ErrorToTryAgain { error, again }] = &notes(&repo.harness, cx)[..] else {
         panic!("no error shows");

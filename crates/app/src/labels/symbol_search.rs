@@ -6,6 +6,7 @@ pub const SYMBOLS_IN_THE_REPO: &str = "Symbols in the repo";
 pub const SYMBOLS: &str = "Symbols";
 pub const TYPE_THE_NAME: &str = "Type the name of a function, a type, or a constant.";
 pub const FINDING_SYMBOLS: &str = "Finding symbols…";
+pub const START_IT_AGAIN: &str = "Start it again";
 pub const SHOWS_MORE: &str = "⌘T shows more";
 pub const TEXT_SEARCH_LOOKS_FOR_IT: &str = "⇧⌘F looks for it in the text of every file.";
 pub const NO_SERVER_RUNS_HERE: &str = "No language server runs in this session";
@@ -27,6 +28,11 @@ pub fn is_reading(language: Language, repo: &str) -> String {
 pub fn has_stopped(language: Language, repo: &str) -> String {
     let program = program_name(language);
     format!("{program} stopped, so no symbols from {repo} show.")
+}
+
+pub fn stopped_to_save_memory(language: Language, repo: &str) -> String {
+    let program = program_name(language);
+    format!("{program} stopped to save memory, so no symbols from {repo} show.")
 }
 
 pub fn gave_no_answer(language: Language, repo: &str) -> String {
