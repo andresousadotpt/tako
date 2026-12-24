@@ -14,7 +14,7 @@ pub fn problem_card(
     severity: Severity,
     message: SharedString,
     code: Option<SharedString>,
-    next: Stateful<Div>,
+    actions: [Stateful<Div>; 2],
     cx: &App,
 ) -> Div {
     let palette = cx.palette();
@@ -42,7 +42,7 @@ pub fn problem_card(
             .items_center()
             .justify_between()
             .gap_4()
-            .child(next)
+            .child(div().flex().flex_none().gap_4().children(actions))
             .children(code.map(|code| {
                 div()
                     .min_w_0()

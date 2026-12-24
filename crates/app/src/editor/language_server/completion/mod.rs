@@ -1,3 +1,4 @@
+mod imports;
 mod keys;
 mod list;
 mod opens;
@@ -6,17 +7,19 @@ mod rows;
 pub mod setting;
 mod view;
 
+use std::collections::HashMap;
 use std::path::Path;
 
-use gpui::{App, Context, ScrollStrategy, Task, UniformListScrollHandle};
+use gpui::{App, Context, ScrollStrategy, Task, UniformListScrollHandle, Window};
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, Language, LanguageServerCompleteParams,
+    CompletionAsked, CompletionRow, CompletionRowDocs, Language, LanguageServerCompleteParams,
     LanguageServerCompletionDocsParams,
 };
 use tako_protocol::name_match::word_before;
 
+use self::imports::ImportToCome;
 use self::opens::Typing;
-use self::rows::Rows;
+use self::rows::{RowName, Rows};
 use self::setting::CompletionSetting;
 use super::change::{Change, line_before};
 use super::labels;
@@ -30,6 +33,7 @@ pub struct Completion {
     open: Option<OpenWord>,
     closed_in: Option<(FileKey, usize)>,
     takes_a_row: bool,
+    import_to_come: Option<ImportToCome>,
 }
 
 struct OpenWord {
@@ -111,6 +115,7 @@ impl EditorView {
             return;
         }
         self.close_hover_card(cx);
+        self.close_the_fixes(cx);
         self.language.reason = None;
         let Some(file) = self.shown_file() else {
             return;
@@ -173,17 +178,20 @@ impl EditorView {
             .open
             .take()
             .filter(|open| open.file == file && open.start == start);
+        let (rows, reading_docs) = same_word
+            .map(|open| (open.rows, open._reading_docs))
+            .unwrap_or_default();
         completion.open = Some(OpenWord {
             file,
             start,
             caret,
             edits_seen,
             asked,
-            rows: same_word.map(|open| open.rows).unwrap_or_default(),
+            rows,
             scroll: UniformListScrollHandle::new(),
             you_moved: false,
             _asking: asking,
-            _reading_docs: None,
+            _reading_docs: reading_docs,
         });
         self.show_the_names(cx);
     }
@@ -235,9 +243,10 @@ impl EditorView {
 
     fn read_the_docs(&mut self, about: AskedAt, cx: &mut Context<EditorView>) {
         let open = self.language.completion.open.as_ref();
-        if !open.is_some_and(|open| open.rows.need_docs()) {
+        let Some(open) = open.filter(|open| open.rows.need_docs()) else {
             return;
-        }
+        };
+        let (names, start) = (open.rows.names(), open.start);
         let path = about.file.path.clone();
         let asking = self.ask_about_the_text(
             &about.file.path,
@@ -250,23 +259,38 @@ impl EditorView {
         let Some(asking) = asking else {
             return;
         };
+        let (word, window) = ((about.file, start), self.window);
         let reading = cx.spawn(async move |view, cx| {
-            let Some((version, found)) = asking.await else {
+            let found = asking.await;
+            let Some((_, found)) = found.filter(|(version, found)| found.version == *version)
+            else {
                 return;
             };
-            view.update(cx, |view, cx| {
-                let open = view.language.completion.open.as_mut();
-                let open = open.filter(|open| open.is_at(&about) && found.version == version);
-                let Some(open) = open else {
-                    return;
-                };
-                open.rows.learned(found.rows);
-                cx.notify();
-            })
-            .ok();
+            window
+                .update(cx, |_, window, cx| {
+                    view.update(cx, |view, cx| {
+                        let docs = names.into_iter().zip(found.rows).collect();
+                        view.learned_docs(&word, docs, window, cx);
+                    })
+                })
+                .ok();
         });
         if let Some(open) = &mut self.language.completion.open {
             open._reading_docs = Some(reading);
+        }
+    }
+    fn learned_docs(
+        &mut self,
+        (file, start): &(FileKey, usize),
+        docs: HashMap<RowName, CompletionRowDocs>,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.add_the_import(file, &docs, window, cx);
+        let open = self.language.completion.open.as_mut();
+        if let Some(open) = open.filter(|open| open.file == *file && open.start == *start) {
+            open.rows.learned(docs);
+            cx.notify();
         }
     }
 }

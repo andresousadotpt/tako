@@ -19,6 +19,7 @@ pub const NO_FUNCTION_CALL_HERE: &str = "No function call here";
 pub const NO_PARAMETERS: &str = "It has no parameters.";
 pub const COMPLETION_KEYS: &str = "⌃Space";
 pub const SIGNATURE_KEYS: &str = "⇧⌘Space";
+pub const QUICK_FIXES_KEYS: &str = "⌘.";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
 pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
 pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";

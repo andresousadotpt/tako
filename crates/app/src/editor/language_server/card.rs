@@ -98,6 +98,9 @@ impl EditorView {
     }
 
     fn what_to_say(&self, file: &OpenFile, cx: &App) -> Option<ServerNote> {
+        if let Some(says) = self.edit_note(file) {
+            return Some(says.clone());
+        }
         let found_none = self.language.found_none.as_ref();
         if let Some(asked) = found_none.filter(|asked| asked.file == file.key) {
             return Some(ServerNote::plain(labels::found_none(asked.kind)));
@@ -187,6 +190,7 @@ impl EditorView {
             Act::TrustTheRepo => self.review_the_repos_trust(cx),
             Act::Copy(command) => cx.write_to_clipboard(ClipboardItem::new_string(command)),
             Act::TryAgain => self.start_the_shown_server(cx),
+            Act::OpenATerminal => self.open_a_terminal_here(cx),
         }
     }
 

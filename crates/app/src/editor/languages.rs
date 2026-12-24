@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use gpui_component::input::TabSize;
+use tako_protocol::language_server::Indent;
 
 pub const PLAIN_TEXT: Language = Language {
     grammar: "text",
@@ -67,34 +68,42 @@ pub fn indent_of(text: &str, language: Language) -> TabSize {
         .take(LINES_TO_READ_THE_INDENT_FROM)
         .find_map(indent_of_line);
     let usual = match language.grammar {
-        "go" => Indent::Tab,
-        "rust" | "python" => Indent::Spaces(4),
-        _ => Indent::Spaces(2),
+        "go" => LineIndent::Tab,
+        "rust" | "python" => LineIndent::Spaces(4),
+        _ => LineIndent::Spaces(2),
     };
     match first_indent.unwrap_or(usual) {
-        Indent::Tab => TabSize {
+        LineIndent::Tab => TabSize {
             tab_size: SPACES_OF_A_TAB,
             hard_tabs: true,
         },
-        Indent::Spaces(tab_size) => TabSize {
+        LineIndent::Spaces(tab_size) => TabSize {
             tab_size,
             hard_tabs: false,
         },
     }
 }
 
-enum Indent {
+pub fn as_an_indent(tab: TabSize) -> Indent {
+    if tab.hard_tabs {
+        Indent::Tabs
+    } else {
+        Indent::Spaces(tab.tab_size as u32)
+    }
+}
+
+enum LineIndent {
     Tab,
     Spaces(usize),
 }
 
-fn indent_of_line(line: &str) -> Option<Indent> {
+fn indent_of_line(line: &str) -> Option<LineIndent> {
     if line.starts_with('\t') {
-        return Some(Indent::Tab);
+        return Some(LineIndent::Tab);
     }
     let spaces = line.len() - line.trim_start_matches(' ').len();
     let has_text = !line.trim().is_empty();
-    (has_text && matches!(spaces, 2 | 4 | 8)).then_some(Indent::Spaces(spaces))
+    (has_text && matches!(spaces, 2 | 4 | 8)).then_some(LineIndent::Spaces(spaces))
 }
 
 fn lowercase(name: Option<&std::ffi::OsStr>) -> String {

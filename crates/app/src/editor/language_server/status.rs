@@ -2,6 +2,7 @@ use tako_protocol::language_server::{Language, LanguageServer, OffReason, Server
 
 use super::labels;
 use super::problems::ProblemCount;
+use crate::editor::labels::NEW_TERMINAL_HERE;
 use crate::parts::status_line::StatusTone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +13,7 @@ pub enum Act {
     TrustTheRepo,
     Copy(String),
     TryAgain,
+    OpenATerminal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,7 @@ impl Act {
             Act::ReviewTheFile | Act::TrustTheRepo => labels::REVIEW,
             Act::Copy(_) => labels::COPY,
             Act::TryAgain => labels::TRY_AGAIN,
+            Act::OpenATerminal => NEW_TERMINAL_HERE,
         }
     }
 }

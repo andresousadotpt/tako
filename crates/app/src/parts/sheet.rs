@@ -2,8 +2,8 @@ use std::iter;
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, WindowBounds, WindowOptions, div, px, size,
+    App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, ScrollHandle,
+    SharedString, Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use tako_protocol::language_server::Severity;
 use tako_protocol::story::{Why, WhyFrom};
@@ -26,6 +26,7 @@ use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
 use crate::parts::file_header::{FileNote, file_header, file_row, repo_note};
+use crate::parts::fix_menu::{fix_menu, fix_row};
 use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::hover_card;
 use crate::parts::key_cap::key_cap;
@@ -57,7 +58,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 2560.0;
+pub const HEIGHT: f32 = 2750.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -124,6 +125,7 @@ impl Render for PartsSheet {
             .child(problems(cx))
             .child(signatures_and_reasons(cx))
             .child(completion_lists(cx))
+            .child(menus_of_fixes(cx))
             .child(trees(cx))
     }
 }
@@ -717,8 +719,16 @@ fn problems(cx: &App) -> Div {
             false,
         ));
     let card = |severity, message: &'static str, code: &'static str| {
+        let fixes = hover_card::main_action("⌘.", "Quick fixes", cx);
         let next = hover_card::other_action("F8", "Next problem", cx);
-        problem_card(severity, message.into(), Some(code.into()), next, cx).w(px(340.))
+        problem_card(
+            severity,
+            message.into(),
+            Some(code.into()),
+            [fixes, next],
+            cx,
+        )
+        .w(px(340.))
     };
     section(
         "Problem rows and problem cards",
@@ -796,6 +806,21 @@ fn completion_lists(cx: &App) -> Div {
                 cx,
             ))
             .child(line_of_docs(docs.into(), LIST_WIDTH, cx)),
+        cx,
+    )
+}
+
+fn menus_of_fixes(cx: &App) -> Div {
+    let titles = [
+        "Change spelling to 'tries'",
+        "Add import from './time'",
+        "Add 'retries' to type 'QueueOptions' with an optional value",
+    ];
+    let rows = titles.into_iter().enumerate();
+    let rows = rows.map(|(index, title)| fix_row(index, title.into(), index == 0, cx));
+    section(
+        "Menu of quick fixes",
+        row().child(fix_menu(rows, &ScrollHandle::new(), px(400.), cx)),
         cx,
     )
 }

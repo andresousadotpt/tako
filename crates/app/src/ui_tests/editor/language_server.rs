@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::{Bounds, Modifiers, Pixels, Point};
+use gpui::{Bounds, Keystroke, Modifiers, Pixels, Point};
 use gpui_component::input::Position;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
@@ -14,6 +14,7 @@ use crate::shell;
 mod cards;
 mod completion;
 mod definition;
+mod edits;
 mod hover;
 mod list;
 mod menu;
@@ -158,6 +159,16 @@ impl Repo {
     fn press_and_wait(&self, keys: &str, cx: &mut TestAppContext) {
         self.press(keys, cx);
         self.wait_for_the_answers(cx);
+    }
+
+    fn press_at_once(&self, keys: &[&'static str], cx: &mut TestAppContext) {
+        let window = self.harness.window(cx);
+        for key in keys {
+            let key = Keystroke::parse(key).unwrap().with_simulated_ime();
+            window
+                .update(cx, |_, window, cx| window.dispatch_keystroke(key, cx))
+                .unwrap();
+        }
     }
 
     fn wait_for_the_answers(&self, cx: &mut TestAppContext) {

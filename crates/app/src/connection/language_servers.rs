@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
+    EditSet, Language, LanguageServer, LanguageServerChoices, LanguageServerChoicesParams,
     LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletion,
     LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
-    LanguageServerFindSymbolsParams, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerOpenParams, LanguageServerPlaces,
+    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHover, LanguageServerHoverParams,
+    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
     LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams,
@@ -227,6 +228,22 @@ impl Connection {
     ) -> Task<Result<ServerKey, CallError>> {
         let choosing = self.call(cx, move |takod| takod.choose_language_server(&params));
         self.note_the_server(choosing, cx)
+    }
+
+    pub fn find_fixes(
+        &self,
+        params: LanguageServerFixesParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerFixes, CallError>> {
+        self.call(cx, move |takod| takod.find_fixes(&params))
+    }
+
+    pub fn make_edits(
+        &self,
+        params: LanguageServerMakeEditsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<EditSet, CallError>> {
+        self.call(cx, move |takod| takod.make_edits(&params))
     }
 
     pub fn start_language_server(

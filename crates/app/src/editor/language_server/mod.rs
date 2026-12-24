@@ -4,6 +4,7 @@ mod change;
 mod choice;
 mod choice_card;
 pub mod completion;
+mod edits;
 mod failed_save;
 pub mod go_to;
 mod hover;
@@ -31,6 +32,7 @@ use tako_protocol::language_server::LanguageServer;
 
 use self::card::Card;
 use self::completion::Completion;
+use self::edits::Edits;
 use self::go_to::{Asking, FoundNone};
 use self::hover::HoverCard;
 use self::kept_answers::KeptAnswers;
@@ -58,6 +60,7 @@ pub struct LanguageTools {
     completion: Completion,
     signature: Option<OpenSignature>,
     reason: Option<ShownReason>,
+    edits: Edits,
     wait_for_takod: Vec<oneshot::Sender<()>>,
 }
 

@@ -11,9 +11,10 @@ use gpui_component::input::RopeExt;
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
 use tako_protocol::language_server::{
-    CompletionRow, CompletionRowDocs, FileSymbol, LanguageServerProblems, LineSpan,
-    MAX_COMPLETION_ROWS, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES, MAX_SAME_SYMBOL, MAX_SYMBOLS,
-    Problem, Severity, Signature, SymbolKind, TextPlace, TextSpan,
+    CompletionRow, CompletionRowDocs, FileSymbol, Fix, FixId, FixKind, LanguageServerProblems,
+    LineSpan, MAX_COMPLETION_ROWS, MAX_FIXES, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES,
+    MAX_SAME_SYMBOL, MAX_SYMBOLS, Problem, Severity, Signature, SpanEdit, SymbolKind, TextPlace,
+    TextSpan,
 };
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
@@ -34,6 +35,9 @@ const YOUR_CARET_RESTS: Duration = Duration::from_millis(150);
 const TARGET_FOR_THE_LIST: Duration = Duration::from_millis(100);
 const LONGEST_WAIT_TO_SEND_AN_EDIT: Duration = Duration::from_millis(50);
 const EVERY_WORD_YOU_TYPE: &str = "let_value_call_first_second_if_return";
+const FORMATS: usize = 20;
+const KEYS_AFTER_EACH_FORMAT: usize = 5;
+const KEYS_WITH_THE_FIXES_OPEN: usize = 100;
 const WITH_A_SERVER: [&str; 2] = ["lines-1000.rs", "lines-34000.rs"];
 const WITH_NO_SERVER: [&str; 2] = ["lines-2000.md", "one-long-line.rs"];
 
@@ -93,20 +97,51 @@ fn a_name_at(caret: TextPlace, number: usize) -> CompletionRow {
             end: caret,
         },
         text: name,
-        needs_import: false,
+        needs_import: true,
     }
 }
 
 const LONGEST_DOCS: usize = 2_000;
 const PART_OF_THE_DOCS: &str = "Sends the `text` to [a server](https://example.com).\n\n```rust\nlet sent = call(\"a\")?;\n```\n\n";
 
+fn import_on_the_first_line() -> SpanEdit {
+    SpanEdit {
+        span: first_letter_of(0),
+        text: "use std::time::Duration;\n".repeat(20),
+    }
+}
+
 fn docs_of_a_name() -> CompletionRowDocs {
     CompletionRowDocs {
         detail: None,
         code: Some("pub fn call(input: &str) -> Result<usize, Error>".to_string()),
         docs: Some(PART_OF_THE_DOCS.repeat(LONGEST_DOCS / PART_OF_THE_DOCS.len())),
-        import: Vec::new(),
+        import: vec![import_on_the_first_line()],
     }
+}
+
+fn as_many_fixes_as_a_server_may() -> Vec<Fix> {
+    let fixes = (0..MAX_FIXES as u64).map(|number| Fix {
+        id: FixId(number),
+        title: format!("Import `std::collections::hash_map::HashMap{number}`"),
+        kind: FixKind::QuickFix,
+    });
+    fixes.collect()
+}
+
+fn an_edit_on_each_line(lines: usize, indents: bool) -> Vec<SpanEdit> {
+    let edits = (0..lines).map(|line| {
+        let mut span = first_letter_of(line);
+        if indents {
+            span.end = span.start;
+        }
+        let text = if indents { " " } else { "" };
+        SpanEdit {
+            span,
+            text: text.to_string(),
+        }
+    });
+    edits.collect()
 }
 
 fn a_long_signature() -> Signature {
@@ -331,6 +366,71 @@ impl Screen {
         })
     }
 
+    fn time_of(&mut self, key: &'static str) -> Duration {
+        let window: AnyWindowHandle = self.window.into();
+        let key = Keystroke::parse(key).unwrap().with_simulated_ime();
+        self.cx
+            .update_window(window, |_, window, cx| {
+                let pressed = Instant::now();
+                window.dispatch_keystroke(key, cx);
+                window.draw(cx).clear(cx);
+                pressed.elapsed()
+            })
+            .unwrap()
+    }
+
+    fn answer_and_draw(&mut self) -> Duration {
+        let answered = Instant::now();
+        self.cx.run_until_parked();
+        self.draw();
+        answered.elapsed()
+    }
+
+    fn after_your_text_is_sent(&mut self) {
+        self.cx.advance_clock(YOUR_CARET_RESTS);
+        self.settle();
+    }
+
+    fn press_keys_with_the_fixes_open(&mut self) -> Summary {
+        self.takod.set_fixes(as_many_fixes_as_a_server_may());
+        let editor = self.editor();
+        let mut times = Vec::with_capacity(KEYS_WITH_THE_FIXES_OPEN);
+        for _ in 0..KEYS_WITH_THE_FIXES_OPEN {
+            self.after_your_text_is_sent();
+            self.time_of("cmd-.");
+            self.answer_and_draw();
+            let shown = self.cx.update(|cx| editor.read(cx).fixes_text());
+            assert_eq!(shown.map(|fixes| fixes.len()), Some(MAX_FIXES));
+            times.push(self.time_of("x"));
+        }
+        Summary::of(times).unwrap()
+    }
+
+    fn press_keys_after_each_format(&mut self) -> (Summary, Summary) {
+        let (mut keys, mut formats) = (Vec::new(), Vec::new());
+        for number in 0..FORMATS {
+            self.after_your_text_is_sent();
+            let editor = self.editor();
+            let (lines, length) = self.cx.update(|cx| {
+                let text = editor.read(cx).shown_file().unwrap().now(cx);
+                (text.lines_len(), text.len())
+            });
+            let lines = lines - 1;
+            let edits = an_edit_on_each_line(lines, number % 2 == 0);
+            self.takod.set_made_edits(edits);
+            let pressed = self.time_of("shift-alt-f");
+            formats.push(pressed + self.answer_and_draw());
+            let changed = self.text_length().abs_diff(length);
+            assert_eq!(changed, lines);
+            for _ in 0..KEYS_AFTER_EACH_FORMAT {
+                keys.push(self.time_of("x"));
+                self.answer_and_draw();
+            }
+        }
+        let keys = Summary::of(keys).unwrap();
+        (keys, Summary::of(formats).unwrap())
+    }
+
     fn press_each_key(&mut self) -> Times {
         let window: AnyWindowHandle = self.window.into();
         let mut times = Vec::with_capacity(KEYS);
@@ -407,6 +507,24 @@ fn measure(file: &Path) -> Times {
         println!("{name}, from a key to its list: {}", lists.as_line());
     }
     times
+}
+
+#[test]
+#[ignore = "measures a release build with macOS's fonts: run with make check-typing"]
+fn a_key_shows_in_under_16_ms_with_the_largest_edits() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    write_samples(&folder);
+    for sample in WITH_A_SERVER {
+        let mut screen = Screen::open(&folder.join(sample));
+        let with_fixes = screen.press_keys_with_the_fixes_open();
+        println!("{sample}, with {MAX_FIXES} fixes: {}", with_fixes.as_line());
+        let (after_a_format, format) = screen.press_keys_after_each_format();
+        println!("{sample}, after a format: {}", after_a_format.as_line());
+        println!("{sample}, the format itself: {}", format.as_line());
+        assert!(with_fixes.percentile_99 < TARGET, "{sample}");
+        assert!(after_a_format.percentile_99 < TARGET, "{sample}");
+    }
 }
 
 #[test]

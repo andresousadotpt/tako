@@ -7,8 +7,9 @@ use super::labels;
 use super::step::Neighbor;
 use crate::editor::labels::NEXT_PROBLEM;
 use crate::editor::language_server::hover::beside;
+use crate::editor::language_server::labels::QUICK_FIXES_KEYS;
 use crate::editor::view::EditorView;
-use crate::parts::hover_card::other_action;
+use crate::parts::hover_card::{main_action, other_action};
 use crate::parts::problem_card::problem_card;
 
 const FROM_THE_LINE: f32 = 3.;
@@ -49,6 +50,9 @@ impl EditorView {
         } else {
             WIDTH_IN_THE_RIGHT_PANE
         };
+        let fixes = main_action(QUICK_FIXES_KEYS, labels::QUICK_FIXES, cx)
+            .debug_selector(|| "quick-fixes".to_string())
+            .on_click(cx.listener(|view, _, _, cx| view.show_fixes(cx)));
         let next = other_action("F8", NEXT_PROBLEM, cx)
             .debug_selector(|| "next-problem".to_string())
             .on_click(cx.listener(|view, _, window, cx| {
@@ -59,7 +63,7 @@ impl EditorView {
             at.problem.severity,
             at.problem.message.clone().into(),
             code,
-            next,
+            [fixes, next],
             cx,
         )
         .debug_selector(|| "problem-card".to_string())

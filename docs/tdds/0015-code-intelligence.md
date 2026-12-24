@@ -272,7 +272,7 @@ The row and the tree show in Rust, TypeScript, and JavaScript files with highlig
 
 **F8** goes to the first problem at or after your caret, then to the one after it. After the last one, it starts again at the first. ⇧F8 goes the other way. ↵ or a click on a row goes to that problem.
 
-- **The card** under the text has the whole message and the code. It goes above the line in the lower half of the window. It closes when you type, move your caret, or press Esc. **Quick fixes** comes to the card in step 9 of the [Plan](#plan).
+- **The card** under the text has the whole message and the code. It goes above the line in the lower half of the window. It closes when you type, move your caret, or press Esc. **Quick fixes** (⌘.) and **Next problem** (F8) are on it.
 - **The status line** says "Problem 2 of 3" until your caret moves. Else it counts every problem in the list. A click on it opens the list.
 
 **With no problems,** the list says why:
@@ -385,7 +385,7 @@ How it works where the screen shows nothing. @andresousadotpt saw the renders an
 
 **What it leaves out:** whole lines, code snippets, and filled-in arguments.
 
-**Names you must import first** come with [step 9](#plan). Then the row says where the name comes from, and taking it adds the import, like in an IDE. That's an [edit from the server](#edits-from-the-server). Until then, the list leaves these names out.
+**Names you must import first** are in the list too. The row says where the name comes from, and taking it adds the import, like in an IDE. The import comes with the docs of the row. When you take a name before they're here, the name goes in at once, and the import follows when it comes. It doesn't follow if you changed the text before the name.
 
 **Next to tako's learning ideas:**
 
@@ -422,7 +422,15 @@ Rename, quick fixes, refactorings, organize imports, and format all work the sam
 
 An **edit set** is one change that can touch many files. It holds, per file, the path, the state it was made for, and the edits.
 
-**How it's made, in `takod`:**
+**How it's made for one file,** in `takod`:
+
+1. It asks the server about the open text, and notes its version.
+2. It refuses the whole set if a path is outside this worktree, if the set changes another file, or if two edits overlap.
+3. If the text changed since point 1, it answers `changed`. For **Format**, the app asks again, once.
+
+A fix that also changes another file isn't in the menu until step 10 of the [Plan](#plan).
+
+**How it's made for many files,** in `takod`:
 
 1. It hashes the files on disk, and notes the version of each open text.
 2. It asks the server. For a rename in `tsc`, it goes to the definition first, so every file gets the new name.
@@ -436,7 +444,7 @@ A set can also create or rename a file, like when you rename a Rust module. tako
 
 | The set changes         | What happens                                                                                                                                                                                                            |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Only the file you're in | It applies at once. One undo step                                                                                                                                                                                       |
+| Only the file you're in | It applies at once. One undo step. Your caret stays on its word                                                                                                                                                         |
 | Any other file          | You see the [edit preview](../../design/previews/code-intelligence/153-edit-preview.png) first, with **Apply** (⌘↵) and **Cancel**. It takes the editor's place. No part can be left out: half a rename breaks the code |
 
 **Apply** checks every file again before it writes any. If one changed, nothing is written, and tako makes a new set and a new preview.
@@ -455,30 +463,37 @@ If a write fails in the middle, tako puts the written files back and says which 
 
 **Undo.** ⌘Z right after, or **Undo rename** in the editor's menu, takes back the whole set in every file. It works only while every file still has the text the set left. If one changed, tako undoes nothing and names that file. The old texts stay in memory until you quit. In one file, ⌘Z works like any other undo.
 
+**Quick fixes** (⌘.) asks for the fixes at your caret, or in what you selected. tako shows at most 50. With none, a small card says "No quick fixes here". When a fix can't apply, a card says "tako didn't apply this fix" and why.
+
+**Organize imports** is only for TypeScript: rust-analyzer can't do it. A Rust file has no such row.
+
 **Format** runs only when you ask, not on save. A save writes what you see, and format is one key when you want it.
 
-- **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)).
-- **TypeScript** uses the formatter of `tsc`. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format** in the menu: it would change the code to another style. ⇧⌥F changes nothing there. The status line says "This repo uses Prettier. Format in the terminal.", with **New terminal here**. In the palette, **Format** is gray, with "This repo uses Prettier" ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). A Rust file in that repo keeps **Format**. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
+- **Rust** uses `rustfmt`, with the repo's `rustfmt.toml`. Before each format, `takod` checks for a `rust-analyzer.toml`, which can swap `rustfmt` for any program ([TDD 0012](0012-editor.md#language-servers-today)). If you didn't accept it, Format starts no program. rust-analyzer doesn't say why it can't format, so `takod` looks for the first syntax error: "tako can't format retry.rs: expected “;” on line 15".
+- **TypeScript** uses the formatter of `tsc`, with the indent of the file. It doesn't read the config of Prettier or Biome `[AI INFERRED]`. So in a repo with such a config, tako hides **Format** in the menu: it would change the code to another style. ⇧⌥F changes nothing there. The status line says "This repo uses Prettier. Format in the terminal.", with **New terminal here**. In the palette, **Format** is gray, with "This repo uses Prettier" ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). A Rust file in that repo keeps **Format**. Prettier and Biome come from the repo, so running one runs the repo's code. You format in the terminal. Later, tako can run the repo's formatter where you allowed the repo's own code.
 
 ### Parts
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File                                                                   | Job                                                                                                  |
-| -------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer                            |
-| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                                            |
-| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn                               |
-| Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter |
-| Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                       |
-| Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                     |
-| Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card          |
-| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                      |
-| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                     |
-| Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                 |
-| Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                      |
-| Edit sets      | `edit_sets.rs`                                                         | Check, apply, and undo a set. Pure rules, with the file store passed in                              |
-| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                             |
+| Part           | File                                                                   | Job                                                                                                            |
+| -------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Go to          | `language_server/go_to.rs`                                             | Cmd+click, F12, and the menu: what to ask, and what to do with the answer                                      |
+| Lookups        | `language_server/lookup.rs`                                            | One request per kind, kept until you type                                                                      |
+| List of places | `language_server/place_list.rs`, `place_rows.rs`, `place_list_view.rs` | What the list shows and its keys, its rows by file, and how it's drawn                                         |
+| Symbols        | `symbols/`                                                             | The names in the file: when to ask, the row, the tree with its filter, and the list from tree-sitter           |
+| Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                                 |
+| Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                               |
+| Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                    |
+| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                                |
+| Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                               |
+| Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                           |
+| Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                                |
+| Edits          | `language_server/edits/`                                               | Ask for an edit set and apply it: the menu of fixes, format, organize imports, and the note in the status line |
+| Edit sets      | `edit_sets.rs`                                                         | Turn the edits of one file into one change, and say where your caret goes. Pure. Step 10 adds other files      |
+| Keep the place | `keep_place.rs`                                                        | Change the text, and keep your caret and your scroll                                                           |
+| Formatter      | `formatter.rs`                                                         | Find a Prettier or Biome config in the repo                                                                    |
+| Edit preview   | `edit_preview.rs`                                                      | The files and their diffs, on the `Diff` view of [TDD 0011](0011-git.md)                                       |
 
 In `crates/app/src/palette/`, for the two groups that have their own key:
 
@@ -503,7 +518,10 @@ In `crates/app/src/palette/`, for the two groups that have their own key:
 | Features        | `language_servers/features.rs`        | What each server can do, from its answer at start                                          |
 | Completion      | `language_servers/completion/`        | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
 | Signature       | `language_servers/signature.rs`       | Turn a server's signature into tako's. Pure                                                |
-| Edit sets       | `language_servers/edit_sets.rs`       | Turn a server's edit into an edit set, and check it. Pure                                  |
+| Edit sets       | `language_servers/edit_sets.rs`       | Turn a server's edit into an edit set, and check it                                        |
+| Making edits    | `language_servers/making_edits.rs`    | Ask the server for a fix, a format, or sorted imports                                      |
+| Fixes           | `language_servers/fixes.rs`           | Keep the last fixes of each file, without those that need a command or another file        |
+| Format          | `language_servers/format.rs`          | What to ask for, and the first syntax error. Pure                                          |
 | Text search     | `files/text_search.rs`                | Search the files, next to `file.find`                                                      |
 | Its calls       | `text_search_methods.rs`              | One search per connection. Cancel the older one                                            |
 
@@ -523,21 +541,21 @@ semantic_colors: off
 
 A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
 
-| Method                            | Params besides `path` and `version`                                                                        | Result                                                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`            | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                                       |
-| `language_server.same_symbol`     | `at`                                                                                                       | `spans`                                                                                                                                      |
-| `language_server.symbols`         |                                                                                                            | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                                  |
-| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                      | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                                        |
-| `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                  | `places`, each with its function's name                                                                                                      |
-| `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                           | At most 50 `rows`: `label`, `detail`, `span`, and `text`                                                                                     |
-| `language_server.completion_docs` |                                                                                                            | `rows`, one for each row of the last list: `detail`, `code`, and `docs` in Markdown                                                          |
-| `language_server.signature`       | `at`                                                                                                       | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null` |
-| `language_server.hints`           | `lines`                                                                                                    | `hints`: `at` and `text`                                                                                                                     |
-| `language_server.colors`          | `lines`                                                                                                    | Spans with a name from the syntax theme                                                                                                      |
-| `language_server.fixes`           | `span`                                                                                                     | `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                             |
-| `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format`, or `organize_imports`                  | An edit set                                                                                                                                  |
-| `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path` | `search`: an ID                                                                                                                              |
+| Method                            | Params besides `path` and `version`                                                                                                       | Result                                                                                                                                       |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`                                           | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                                       |
+| `language_server.same_symbol`     | `at`                                                                                                                                      | `spans`                                                                                                                                      |
+| `language_server.symbols`         |                                                                                                                                           | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                                  |
+| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                                                     | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                                        |
+| `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                                                 | `places`, each with its function's name                                                                                                      |
+| `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                                                          | At most 50 `rows`: `label`, `detail`, `span`, `text`, and `needs_import`                                                                     |
+| `language_server.completion_docs` |                                                                                                                                           | `rows`, one for each row of the last list: `detail`, `code`, `docs` in Markdown, and the edits of its `import`                               |
+| `language_server.signature`       | `at`                                                                                                                                      | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null` |
+| `language_server.hints`           | `lines`                                                                                                                                   | `hints`: `at` and `text`                                                                                                                     |
+| `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                      |
+| `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                  |
+| `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                  |
+| `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                              |
 
 | Notification      | What it carries                                                   |
 | ----------------- | ----------------------------------------------------------------- |
@@ -553,6 +571,10 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 - **`cut_short`** says there are more lines than `limit`. **`done`** says it's the last one.
 
 **`language_server.find_symbols`** asks the servers of a session. `servers` lists the one for each repo and language, also one that doesn't run: `server`, `folder` and `repo` of your folder, and `no_answer`, when it ran but didn't answer in 10 seconds. An empty `query` asks no server, and only gives `servers`. A newer search on the same connection ends the older one with an error. An unknown session gives `-32004`.
+
+`rename`, `refactoring`, `hash`, `create`, and `rename_from` come with steps 10 and 11.
+
+**The `id` of a fix** works only for the text it was found in. After an edit, it gives `changed`.
 
 An edit set is `files`, and each has a `path`, `base` (the `version` of an open text, or the `hash` of a file on disk), `edits`, and `create` or `rename_from` when it does that.
 
@@ -570,9 +592,12 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No server runs here                                | The same line as in TDD 0012. The features that need one are gray in the menu                                                                                                                       |
 | The server is still reading the repo               | "rust-analyzer is reading the repo…" in the list, which fills when it's done                                                                                                                        |
-| No uses, no fixes, or no symbols                   | "No uses found", in the same place as the list                                                                                                                                                      |
+| No uses, or no symbols                             | "No uses found", in the same place as the list                                                                                                                                                      |
 | No type definition, implementation, or declaration | "No implementations found" in the status line, for 3 seconds                                                                                                                                        |
 | The server stops, or doesn't answer in 10 seconds  | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                                                                                                                         |
+| No quick fixes                                     | "No quick fixes here", in a small card at your caret                                                                                                                                                |
+| A fix can't apply                                  | "tako didn't apply this fix" and why, in a small card at your caret                                                                                                                                 |
+| Format fails                                       | "tako can't format retry.rs: " and why, in red in the status line, until you type or move your caret                                                                                                |
 | The name can't be renamed                          | The server's reason, next to the field                                                                                                                                                              |
 | A rename would change a file outside               | "This rename also changes 2 files outside this worktree. tako can't do that."                                                                                                                       |
 | A file changed before you picked **Apply**         | "api.ts changed. Look again." with the new preview                                                                                                                                                  |
@@ -621,12 +646,19 @@ An edit set is `files`, and each has a `path`, `base` (the `version` of an open 
 
 The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
-**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols, the most uses of one name, and the most problems arrive: 1,000 in the open file and 5,000 in others, with the problems list open. Each key also gets 50 names with their docs, and a signature with 12 parameters stays open. On an M4 Pro on 2026-12-23:
+**So far, the fake server is only in `make check-typing`,** the same keys with no window. Before each key, the largest list of symbols, the most uses of one name, and the most problems arrive: 1,000 in the open file and 5,000 in others, with the problems list open. Each key also gets 50 names, each with its docs and an import of 20 lines, and a signature with 12 parameters stays open. On an M4 Pro on 2026-12-23:
 
 | File                       | Key, median | Key, 99th percentile | Slowest key |
 | -------------------------- | ----------- | -------------------- | ----------- |
 | Rust, 1,000 lines          | 3.4 ms      | 6.0 ms               | 6.5 ms      |
 | Rust, 34,000 lines, 999 KB | 2.6 ms      | 13.8 ms              | 28.4 ms     |
+
+**Fixes and formats** have their own run in `make check-typing`: a key while 50 fixes show, and the keys after a format that changes every line. The key that formats isn't one of them. On an M4 Pro on 2026-12-24:
+
+| File                       | Key with 50 fixes, 99th percentile | Key after a format, 99th percentile | The format in the app, median |
+| -------------------------- | ---------------------------------- | ----------------------------------- | ----------------------------- |
+| Rust, 1,000 lines          | 2.0 ms                             | 2.8 ms                              | 9.4 ms                        |
+| Rust, 34,000 lines, 999 KB | 5.4 ms                             | 8.5 ms                              | 33.9 ms                       |
 
 **Measure on a Mac that does nothing else.** Next to several big builds, the 99th percentile went over 16 ms, with and without problems. The keys waited for a free core.
 

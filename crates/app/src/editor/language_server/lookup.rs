@@ -23,6 +23,12 @@ pub enum AskedBy {
     TheMouse,
 }
 
+#[derive(Debug)]
+pub enum NoAnswer {
+    TheTextChanged,
+    Failed(CallError),
+}
+
 #[derive(Default)]
 pub struct Lookups {
     newest: BTreeMap<PlaceKind, Lookup>,
@@ -108,11 +114,22 @@ impl EditorView {
         + 'static,
         cx: &mut Context<EditorView>,
     ) -> Option<Task<Option<(i32, R)>>> {
+        let asking = self.ask_or_say_why(path, ask, cx)?;
+        Some(cx.spawn(async move |_, _| asking.await.ok()))
+    }
+
+    pub(super) fn ask_or_say_why<R: 'static>(
+        &mut self,
+        path: &Path,
+        ask: impl FnOnce(i32, &mut Connection, &mut Context<Connection>) -> Task<Result<R, CallError>>
+        + 'static,
+        cx: &mut Context<EditorView>,
+    ) -> Option<Task<Result<(i32, R), NoAnswer>>> {
         let link = self.language.links.get_mut(path)?;
         let (sent, edits_seen) = (link.when_sent(), link.sync.edits_seen());
         let path = path.to_path_buf();
         Some(cx.spawn(async move |view, cx| {
-            let version = sent.await.ok()?;
+            let version = sent.await.map_err(|_| NoAnswer::TheTextChanged)?;
             let asking = view
                 .update(cx, |view, cx| {
                     let link = view.language.links.get(&path)?;
@@ -122,8 +139,11 @@ impl EditorView {
                         connection.update(cx, |connection, cx| ask(version, connection, cx))
                     })
                 })
-                .ok()??;
-            Some((version, asking.await.ok()?))
+                .ok()
+                .flatten()
+                .ok_or(NoAnswer::TheTextChanged)?;
+            let answer = asking.await.map_err(NoAnswer::Failed)?;
+            Ok((version, answer))
         }))
     }
 }

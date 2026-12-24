@@ -6,6 +6,7 @@ use futures::lock::Mutex;
 use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
 use gpui_component::Rope;
 use gpui_component::input::{EditorState, InputEvent, LineDecorationCollection};
+use tako_protocol::language_server::Indent;
 use tako_protocol::types::SessionId;
 
 use crate::editor::compare::Compare;
@@ -13,6 +14,7 @@ use crate::editor::disk_look::{DiskText, Stamp};
 use crate::editor::file_store::{CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::folding;
+use crate::editor::formatter::Formatter;
 use crate::editor::language_server::same_symbol::LitSymbol;
 use crate::editor::languages::{self, Language, TextMode};
 use crate::editor::symbols::FileSymbols;
@@ -59,6 +61,8 @@ pub struct OpenFile {
     pub looked_at: Option<Stamp>,
     pub matched_the_disk: Moment,
     pub turn: Arc<Mutex<()>>,
+    pub indent: Indent,
+    pub another_formatter: Option<Formatter>,
     pub lit_lines: Option<LineDecorationCollection>,
     pub symbols: FileSymbols,
     pub same_symbol: Option<LitSymbol>,
@@ -126,6 +130,8 @@ impl OpenFile {
             looked_at: None,
             matched_the_disk: now,
             turn: Arc::default(),
+            indent: languages::as_an_indent(indent),
+            another_formatter: None,
             lit_lines: None,
             symbols: FileSymbols::default(),
             same_symbol: None,

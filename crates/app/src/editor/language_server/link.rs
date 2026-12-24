@@ -97,6 +97,7 @@ impl EditorView {
                 view.close_the_names_you_left(cx);
                 view.close_the_reason_you_left(cx);
                 view.follow_the_signature(cx);
+                view.leave_the_edits_you_moved_from(cx);
             }),
             cx.observe(connection, |view, _, cx| view.follow_takod(cx)),
             cx.subscribe(connection, |view, _, event, cx| {
@@ -150,6 +151,7 @@ impl EditorView {
         if is_linked {
             return;
         }
+        self.look_for_another_formatter(&file, cx).detach();
         let path = file.path.clone();
         Hooks::fill(&text, &file, cx);
         let edited = path.clone();
@@ -194,6 +196,7 @@ impl EditorView {
         if let Some(text) = text.map(|file| file.text.clone()) {
             let change = Change::of(edits, text.read(cx).cursor());
             self.language.reason = None;
+            self.leave_the_edits_after_you_typed();
             self.complete_after_an_edit(path, change, cx);
             self.show_the_signature_after(change, cx);
         }

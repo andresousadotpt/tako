@@ -3,6 +3,7 @@ use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
 
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
+use crate::editor::formatter::Formatter;
 use crate::editor::palette_actions as editor;
 use crate::open_in_terminal::labels::START_AN_ARM_FIRST;
 use crate::palette::{symbol_search, text_search};
@@ -25,6 +26,8 @@ pub enum When {
     OnAFoldedBlock,
     WhereProblemsShow,
     WhereNamesComplete,
+    WhereFormatFits,
+    InATypescriptFile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +39,7 @@ pub struct OpenCode {
     pub can_unfold: bool,
     pub lists_problems: bool,
     pub completion_is_off: bool,
+    pub another_formatter: Option<Formatter>,
 }
 
 pub struct PaletteAction {
@@ -63,7 +67,12 @@ pub fn actions() -> impl Iterator<Item = &'static PaletteAction> {
 
 pub fn actions_to_list(now: &Now) -> impl Iterator<Item = &'static PaletteAction> {
     let has_a_window = now.window_open;
-    actions().filter(move |action| action.when != When::AWindowIsOpen || has_a_window)
+    let is_in_rust = now.open_code.is_some_and(|code| code.is_rust);
+    actions().filter(move |action| match action.when {
+        When::AWindowIsOpen => has_a_window,
+        When::InATypescriptFile => !is_in_rust,
+        _ => true,
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -90,6 +99,9 @@ impl OpenCode {
             When::WhereProblemsShow => (self.lists_problems, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
             When::WhereNamesComplete if self.completion_is_off => {
                 (false, labels::COMPLETION_IS_OFF)
+            }
+            When::WhereFormatFits if let Some(another) = self.another_formatter => {
+                (false, another.this_repo_uses_it())
             }
             When::OnRustCode if !self.is_rust => (false, labels::ONLY_IN_A_RUST_FILE),
             _ => (self.a_server_answers, labels::NO_LANGUAGE_SERVER_IS_RUNNING),
@@ -129,7 +141,9 @@ impl When {
             | When::OnABlockToFold
             | When::OnAFoldedBlock
             | When::WhereProblemsShow
-            | When::WhereNamesComplete => match now.open_code {
+            | When::WhereNamesComplete
+            | When::WhereFormatFits
+            | When::InATypescriptFile => match now.open_code {
                 Some(code) => code.blocked(self).map(str::to_string),
                 None => Some(labels::OPEN_A_FILE_FIRST.to_string()),
             },
@@ -175,7 +189,7 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 12] = [
+    const NEEDS_A_SESSION: [When; 14] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
@@ -188,6 +202,8 @@ mod tests {
         When::OnAFoldedBlock,
         When::WhereProblemsShow,
         When::WhereNamesComplete,
+        When::WhereFormatFits,
+        When::InATypescriptFile,
     ];
 
     const RUST_CODE: OpenCode = OpenCode {
@@ -198,6 +214,7 @@ mod tests {
         can_unfold: true,
         lists_problems: true,
         completion_is_off: false,
+        another_formatter: None,
     };
 
     fn in_a_session() -> Now {
@@ -335,6 +352,7 @@ mod tests {
             can_unfold: false,
             lists_problems: false,
             completion_is_off: true,
+            another_formatter: None,
         };
         let shown = |when, open_code| {
             let now = Now {

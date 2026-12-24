@@ -26,7 +26,7 @@ fn call() -> Value {
     problem(2, 6, "error", "Cannot find name 'sleep'.", Some("2304"))
 }
 
-fn with_problems_in_two_files(cx: &mut TestAppContext) -> Repo {
+pub fn with_problems_in_two_files(cx: &mut TestAppContext) -> Repo {
     let repo = Repo::with_a_server("typescript", "running", cx);
     repo.click(TIME_FILE, cx);
     let time = problem(1, 26, "warning", "This is slow.\nVery slow.", None);

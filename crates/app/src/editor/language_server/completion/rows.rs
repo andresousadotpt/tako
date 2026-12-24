@@ -1,17 +1,33 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, TextSpan};
+use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, SpanEdit, TextSpan};
 use tako_protocol::name_match::match_name;
 
 use crate::markdown::{first_part_without_marks, without_brackets_of_dead_links};
 use crate::parts::completion_list::NameRow;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Import {
+    NotNeeded,
+    Known(Vec<SpanEdit>),
+    NotKnownYet,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Taken {
+    pub name: SpanEdit,
+    pub import: Import,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RowName(String);
+
 #[derive(Default)]
 pub struct Rows {
     rows: Vec<CompletionRow>,
     typed_when_asked: String,
-    docs: HashMap<String, CompletionRowDocs>,
+    docs: HashMap<RowName, CompletionRowDocs>,
     matching: Vec<Matching>,
     picked: usize,
 }
@@ -28,14 +44,17 @@ impl Rows {
         self.narrow_to(typed);
     }
 
-    pub fn learned(&mut self, docs: Vec<CompletionRowDocs>) {
-        let rows = self.rows.iter().zip(docs);
-        self.docs.extend(rows.map(|(row, docs)| (key(row), docs)));
+    pub fn names(&self) -> Vec<RowName> {
+        self.rows.iter().map(name_of).collect()
+    }
+
+    pub fn learned(&mut self, docs: HashMap<RowName, CompletionRowDocs>) {
+        self.docs.extend(docs);
     }
 
     pub fn need_docs(&self) -> bool {
         let mut rows = self.rows.iter();
-        rows.any(|row| !self.docs.contains_key(&key(row)))
+        rows.any(|row| !self.docs.contains_key(&name_of(row)))
     }
 
     pub fn change_nothing(&self, typed: &str) -> bool {
@@ -75,7 +94,7 @@ impl Rows {
 
     pub fn row(&self, index: usize) -> Option<NameRow> {
         let row = self.found_at(index)?;
-        let docs = || self.docs.get(&key(row));
+        let docs = || self.docs.get(&name_of(row));
         let detail = row.detail.as_ref().or_else(|| docs()?.detail.as_ref());
         Some(NameRow {
             name: row.label.clone().into(),
@@ -86,7 +105,7 @@ impl Rows {
     }
 
     pub fn docs_of_the_picked(&self) -> Option<&CompletionRowDocs> {
-        self.docs.get(&key(self.found_at(self.picked)?))
+        self.docs.get(&name_of(self.found_at(self.picked)?))
     }
 
     pub fn docs_in_markdown(&self) -> Option<String> {
@@ -99,9 +118,23 @@ impl Rows {
         (!line.is_empty()).then_some(line)
     }
 
-    pub fn edit(&self, index: usize, typed: &str) -> Option<(TextSpan, String)> {
+    pub fn take(&self, index: usize, typed: &str) -> Option<Taken> {
         let row = self.found_at(index)?;
-        Some((self.span_now(row.span, typed), row.text.clone()))
+        let docs = self.docs.get(&name_of(row));
+        let import = match docs.map(|docs| docs.import.clone()) {
+            _ if !row.needs_import => Import::NotNeeded,
+            Some(edits) => Import::Known(edits),
+            None => Import::NotKnownYet,
+        };
+        let name = SpanEdit {
+            span: self.span_now(row.span, typed),
+            text: row.text.clone(),
+        };
+        Some(Taken { name, import })
+    }
+
+    pub fn name_at(&self, index: usize) -> Option<RowName> {
+        self.found_at(index).map(name_of)
     }
 
     fn found_at(&self, index: usize) -> Option<&CompletionRow> {
@@ -116,13 +149,9 @@ impl Rows {
     }
 }
 
-fn key(row: &CompletionRow) -> String {
-    format!(
-        "{} {} {}",
-        row.label,
-        row.text,
-        row.detail.as_deref().unwrap_or_default()
-    )
+fn name_of(row: &CompletionRow) -> RowName {
+    let detail = row.detail.as_deref().unwrap_or_default();
+    RowName(format!("{} {} {detail}", row.label, row.text))
 }
 
 fn lit_letters(typed: &str, name: &str) -> Option<Vec<Range<usize>>> {
@@ -161,6 +190,10 @@ mod tests {
         rows
     }
 
+    fn learned(rows: &mut Rows, docs: Vec<CompletionRowDocs>) {
+        rows.learned(rows.names().into_iter().zip(docs).collect());
+    }
+
     fn names(rows: &Rows) -> Vec<String> {
         let shown = (0..rows.len()).map(|index| rows.row(index).unwrap().name.to_string());
         shown.collect()
@@ -197,10 +230,31 @@ mod tests {
     #[test]
     fn a_row_replaces_what_you_typed_since_the_answer() {
         let rows = found(&["width"], "w");
-        let (span, text) = rows.edit(0, "wid").unwrap();
+        let taken = rows.take(0, "wid").unwrap();
+        let span = taken.name.span;
         assert_eq!((span.start.column, span.end.column), (3, 6));
-        assert_eq!(text, "width");
-        assert_eq!(rows.edit(1, "wid"), None);
+        assert_eq!(taken.name.text, "width");
+        assert_eq!(taken.import, Import::NotNeeded);
+        assert_eq!(rows.take(1, "wid"), None);
+    }
+
+    #[test]
+    fn a_name_you_must_import_waits_for_its_docs() {
+        let mut rows = Rows::default();
+        let sleep = CompletionRow {
+            needs_import: true,
+            ..row("sleep", None)
+        };
+        rows.found(vec![row("slice", None), sleep], "sl");
+        let import = |rows: &Rows| rows.take(1, "sl").unwrap().import;
+        assert_eq!(import(&rows), Import::NotKnownYet);
+        let edit = rows.take(1, "sl").unwrap().name;
+        let known = CompletionRowDocs {
+            import: vec![edit.clone()],
+            ..docs("Waits.")
+        };
+        learned(&mut rows, vec![docs(""), known]);
+        assert_eq!(import(&rows), Import::Known(vec![edit]));
     }
 
     #[test]
@@ -223,7 +277,7 @@ mod tests {
         assert!(rows.need_docs());
         assert_eq!(rows.row(0).unwrap().detail, None);
         rows.move_by(1);
-        rows.learned(vec![docs("How wide."), docs("Is it wide?")]);
+        learned(&mut rows, vec![docs("How wide."), docs("Is it wide?")]);
         assert!(!rows.need_docs());
         assert_eq!(rows.picked(), 1);
         let detail = |index| rows.row(index).unwrap().detail.unwrap();
@@ -235,10 +289,8 @@ mod tests {
     #[test]
     fn docs_on_one_line_have_no_marks() {
         let mut rows = found(&["wait", "wake"], "wa");
-        rows.learned(vec![
-            docs("Like [`sleep`](https://example.com) or [`Timer`].\n\nMore."),
-            docs(""),
-        ]);
+        let sleep = docs("Like [`sleep`](https://example.com) or [`Timer`].\n\nMore.");
+        learned(&mut rows, vec![sleep, docs("")]);
         assert_eq!(
             rows.docs_on_one_line().as_deref(),
             Some("Like sleep or Timer.")

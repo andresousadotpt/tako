@@ -65,6 +65,7 @@ impl EditorView {
                         view.render_signature(window, cx),
                         view.render_names(window, cx),
                         view.render_reason(window, cx),
+                        view.render_fixes(window, cx),
                     ]
                 });
                 let mut cards: Vec<AnyElement> = cards.into_iter().flatten().collect();

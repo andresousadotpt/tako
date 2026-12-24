@@ -7,7 +7,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, Task, WeakEntity, Window, px,
 };
 use gpui_component::Rope;
-use gpui_component::input::{LineDecoration, LineDecorationProvider};
+use gpui_component::input::{EditorState, LineDecoration, LineDecorationProvider};
 use tako_protocol::arm::ArmId;
 
 use crate::actions::CloseWindow;
@@ -16,9 +16,10 @@ use crate::editor::disk_edits::DiskEdits;
 use crate::editor::disk_look::{DiskText, Look, Seen, Stamp, look};
 use crate::editor::file_store::{CantOpen, CantSave, DiskFile};
 use crate::editor::folders::SessionFolders;
+use crate::editor::keep_place::{Moved, change_and_keep_the_place};
 use crate::editor::labels;
 use crate::editor::open_files::{Conflict, FileKey, OpenFile};
-use crate::editor::view::{EditorView, ROW_HEIGHT, Shown};
+use crate::editor::view::{EditorView, Shown};
 use crate::editor::who::Moment;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
@@ -401,27 +402,15 @@ impl OpenFile {
         let Some((old, new)) = edits.as_one_edit() else {
             return;
         };
-        self.text.update(cx, |state, cx| {
-            let carets = state.selections().into_iter().map(|(range, reversed)| {
-                let (start, end) = (
-                    edits.moved_offset(range.start),
-                    edits.moved_offset(range.end),
-                );
-                (start..end.max(start), reversed)
-            });
-            let carets = carets.collect();
-            let scrolled = state.scroll_y_f64();
-            let top_row = (-scrolled / f64::from(ROW_HEIGHT)) as usize;
-            let top_line = state.display_map().display_row_to_buffer_line(top_row);
-            let old_row = state.display_map().buffer_line_to_display_row(top_line);
+        let moved = Moved {
+            offset: |offset| edits.moved_offset(offset),
+            line: |line| edits.moved_line(line),
+        };
+        let take = |state: &mut EditorState, window: &mut Window, cx: &mut Context<EditorState>| {
             state.set_selected_range(old, cx);
             state.replace(theirs.text[new].to_string(), window, cx);
-            state.set_selections(carets, cx);
-            let new_line = edits.moved_line(top_line);
-            let new_row = state.display_map().buffer_line_to_display_row(new_line);
-            let moved_down = new_row as f64 - old_row as f64;
-            state.set_scroll_y_f64(scrolled - moved_down * f64::from(ROW_HEIGHT), cx);
-        });
+        };
+        change_and_keep_the_place(&self.text, &moved, take, window, cx);
     }
 
     fn light_up(&mut self, edits: &DiskEdits, cx: &mut Context<EditorView>) {

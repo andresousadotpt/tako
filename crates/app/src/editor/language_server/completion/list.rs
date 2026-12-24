@@ -2,6 +2,7 @@ use editor_lsp_types::CompletionItem;
 use gpui::{App, Bounds, Context, Focusable, Pixels, Window};
 
 use super::OpenWord;
+use super::rows::Import;
 use crate::editor::language_server::places::offset_of;
 use crate::editor::view::EditorView;
 
@@ -44,22 +45,35 @@ impl EditorView {
         let Some(open) = &self.language.completion.open else {
             return;
         };
-        let (Some(file), Some((span, name))) =
-            (self.files.get(&open.file), open.rows.edit(index, &typed))
-        else {
+        let (Some(file), Some(taken), Some(row)) = (
+            self.files.get(&open.file),
+            open.rows.take(index, &typed),
+            open.rows.name_at(index),
+        ) else {
             return;
         };
         let (state, text) = (file.text.clone(), file.now(cx));
-        let replaced = offset_of(&text, span.start)..offset_of(&text, span.end);
-        self.close_the_names(cx);
+        let file = open.file.clone();
+        let open = self.language.completion.open.take();
+        cx.notify();
         self.language.completion.takes_a_row = true;
+        if self.take_with_its_import(&taken, window, cx) {
+            return;
+        }
+        let span = taken.name.span;
+        let replaced = offset_of(&text, span.start)..offset_of(&text, span.end);
+        let name_ends_at = replaced.start + taken.name.text.len();
         let name = CompletionItem {
-            label: name,
+            label: taken.name.text,
             ..CompletionItem::default()
         };
         state.update(cx, |state, cx| {
             state.insert_completion(&name, replaced, window, cx);
         });
+        if taken.import == Import::NotKnownYet {
+            let reading_docs = open.and_then(|open| open._reading_docs);
+            self.wait_for_its_import(file, row, name_ends_at, reading_docs, cx);
+        }
     }
 
     pub(in crate::editor::language_server) fn close_the_names(
@@ -95,6 +109,7 @@ impl EditorView {
             .shown_file()
             .is_some_and(|file| file.text.focus_handle(cx).is_focused(window));
         if !has_your_caret {
+            self.close_the_fixes(cx);
             self.close_the_names(cx);
             self.language.reason = None;
             self.language.signature = None;

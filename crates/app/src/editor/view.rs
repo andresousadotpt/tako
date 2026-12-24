@@ -18,8 +18,8 @@ use tako_protocol::language_server::{FilePlace, TextPlace};
 use tako_protocol::types::SessionId;
 
 use crate::actions::{
-    Fold, GoBackAFile, NextProblem, PreviousProblem, SaveFile, ShowCompletion, ShowProblems,
-    ShowSignature, ShowSymbols, Unfold,
+    Fold, Format, GoBackAFile, NextProblem, OrganizeImports, PreviousProblem, SaveFile,
+    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, Unfold,
 };
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
@@ -930,17 +930,30 @@ impl Render for EditorView {
             }))
             .on_action(cx.listener(|view, _: &ShowCompletion, _, cx| view.show_completion(cx)))
             .on_action(cx.listener(|view, _: &ShowSignature, _, cx| view.show_signature(cx)))
+            .on_action(cx.listener(|view, _: &ShowQuickFixes, _, cx| view.show_fixes(cx)))
+            .on_action(cx.listener(|view, _: &Format, window, cx| view.format_the_file(window, cx)))
+            .on_action(cx.listener(|view, _: &OrganizeImports, window, cx| {
+                view.organize_the_imports(window, cx);
+            }))
             .capture_action(cx.listener(|view, _: &IndentInline, window, cx| {
                 view.tab_takes_a_name(window, cx);
             }))
             .capture_action(cx.listener(|view, enter: &Enter, window, cx| {
                 view.enter_takes_a_name(enter, window, cx);
+                view.enter_takes_a_fix(enter, window, cx);
             }))
             .capture_action(cx.listener(|view, _: &Escape, _, cx| {
                 view.escape_closes_the_names(cx);
+                view.escape_closes_the_fixes(cx);
             }))
-            .capture_action(cx.listener(|view, _: &MoveUp, _, cx| view.move_in_the_names(-1, cx)))
-            .capture_action(cx.listener(|view, _: &MoveDown, _, cx| view.move_in_the_names(1, cx)))
+            .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
+                view.move_in_the_names(-1, cx);
+                view.move_in_the_fixes(-1, cx);
+            }))
+            .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
+                view.move_in_the_names(1, cx);
+                view.move_in_the_fixes(1, cx);
+            }))
             .on_action(cx.listener(|view, _: &Fold, window, cx| view.fold_here(window, cx)))
             .on_action(cx.listener(|view, _: &Unfold, _, cx| view.unfold_here(cx)))
             .capture_key_down(
@@ -955,6 +968,6 @@ impl Render for EditorView {
             .children(self.render_problem_card(window, cx))
             .child(self.render_cards_at_the_line(cx))
             .children(self.render_card(cx))
-            .children(self.menu.as_ref().map(|menu| menu.render(cx)))
+            .children(self.render_menu(cx))
     }
 }

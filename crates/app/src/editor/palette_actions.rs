@@ -2,8 +2,9 @@ use gpui::{Action, App, Context, Window};
 use gpui_kit_assets::IconName;
 
 use crate::actions::{
-    FindUses, Fold, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, PreviousProblem, ShowCompletion, ShowProblems, ShowSignature, ShowSymbols, Unfold,
+    FindUses, Fold, Format, GoToDeclaration, GoToDefinition, GoToImplementations,
+    GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, ShowCompletion,
+    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
@@ -90,6 +91,27 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         action: || Box::new(ShowSignature),
     },
     PaletteAction {
+        name: labels::QUICK_FIXES,
+        keywords: &["code actions"],
+        icon: IconName::ArrowRight,
+        when: When::OnCode,
+        action: || Box::new(ShowQuickFixes),
+    },
+    PaletteAction {
+        name: labels::FORMAT,
+        keywords: &["rustfmt"],
+        icon: IconName::ArrowRight,
+        when: When::WhereFormatFits,
+        action: || Box::new(Format),
+    },
+    PaletteAction {
+        name: labels::ORGANIZE_IMPORTS,
+        keywords: &["sort"],
+        icon: IconName::ArrowRight,
+        when: When::InATypescriptFile,
+        action: || Box::new(OrganizeImports),
+    },
+    PaletteAction {
         name: labels::FOLD,
         keywords: &["collapse"],
         icon: IconName::FoldVertical,
@@ -120,6 +142,7 @@ impl EditorView {
             can_unfold: self.can_unfold(cx),
             lists_problems: self.lists_problems(cx),
             completion_is_off: self.completion_is_off(cx),
+            another_formatter: file.another_formatter,
         })
     }
 
@@ -144,6 +167,12 @@ impl EditorView {
             self.show_completion(cx);
         } else if action.partial_eq(&ShowSignature) {
             self.show_signature(cx);
+        } else if action.partial_eq(&ShowQuickFixes) {
+            self.show_fixes(cx);
+        } else if action.partial_eq(&Format) {
+            self.format_the_file(window, cx);
+        } else if action.partial_eq(&OrganizeImports) {
+            self.organize_the_imports(window, cx);
         } else if action.partial_eq(&Fold) {
             self.fold_here(window, cx);
         } else if action.partial_eq(&Unfold) {

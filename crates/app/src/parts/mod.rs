@@ -12,6 +12,7 @@ pub mod empty_tab;
 pub mod error_band;
 pub mod error_line;
 pub mod file_header;
+pub mod fix_menu;
 pub mod grip;
 pub mod hidden_characters;
 pub mod hover_card;

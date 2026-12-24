@@ -1,5 +1,5 @@
 use gpui::{Action, App, KeyBinding, Unbind, actions};
-use gpui_component::input::{Copy, Replace};
+use gpui_component::input::{Copy, Replace, ToggleCodeActions};
 use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
@@ -29,6 +29,9 @@ actions!(
         PreviousProblem,
         ShowCompletion,
         ShowSignature,
+        ShowQuickFixes,
+        Format,
+        OrganizeImports,
         Fold,
         Unfold,
         NewSession,
@@ -83,6 +86,8 @@ pub fn register(cx: &mut App) {
             ShowSignature,
             Some(editor::view::KEY_CONTEXT),
         ),
+        KeyBinding::new("cmd-.", ShowQuickFixes, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("shift-alt-f", Format, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("alt-cmd-[", Fold, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("alt-cmd-]", Unfold, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),
@@ -93,7 +98,7 @@ pub fn register(cx: &mut App) {
             Some(terminal_tab::KEY_CONTEXT),
         ),
     ]);
-    free_the_key_of_text_search(cx);
+    free_the_keys_a_text_takes(cx);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
     editor::symbols::bind_keys(cx);
@@ -130,9 +135,14 @@ pub fn run_with_no_window(action: &dyn Action, cx: &mut App) -> bool {
     true
 }
 
-fn free_the_key_of_text_search(cx: &mut App) {
-    let replace = Unbind(Replace.name().into());
-    cx.bind_keys([KeyBinding::new("cmd-shift-f", replace, Some("Input"))]);
+fn free_the_keys_a_text_takes(cx: &mut App) {
+    let unbind = |keys, action: &dyn Action| {
+        KeyBinding::new(keys, Unbind(action.name().into()), Some("Input"))
+    };
+    cx.bind_keys([
+        unbind("cmd-shift-f", &Replace),
+        unbind("cmd-.", &ToggleCodeActions),
+    ]);
 }
 
 fn use_appearance(appearance: Appearance, cx: &mut App) {

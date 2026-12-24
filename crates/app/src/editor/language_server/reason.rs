@@ -19,6 +19,7 @@ pub enum WhyNot {
 pub enum AskedFor {
     Completion,
     Signature,
+    Fixes,
 }
 
 impl AskedFor {
@@ -26,12 +27,13 @@ impl AskedFor {
         match self {
             AskedFor::Completion => labels::COMPLETION_KEYS,
             AskedFor::Signature => labels::SIGNATURE_KEYS,
+            AskedFor::Fixes => labels::QUICK_FIXES_KEYS,
         }
     }
 
     fn side(self) -> Side {
         match self {
-            AskedFor::Completion => Side::Below,
+            AskedFor::Completion | AskedFor::Fixes => Side::Below,
             AskedFor::Signature => Side::Above,
         }
     }
@@ -56,6 +58,13 @@ impl Reason {
             text: text.into(),
             detail: None,
             side: asked_for.side(),
+        }
+    }
+
+    pub fn because(self, detail: Option<String>) -> Reason {
+        Reason {
+            detail: detail.map(SharedString::from),
+            ..self
         }
     }
 }

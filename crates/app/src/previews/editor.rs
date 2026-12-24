@@ -17,6 +17,7 @@ use crate::editor::view::OpenInEditor;
 use super::*;
 
 mod completion;
+mod edits;
 mod language_server;
 mod problems;
 mod signature;
@@ -453,9 +454,9 @@ const LAST_ENTRY: usize = 3;
 const MATCH_CASE: (f32, f32) = (1177., 104.);
 const REPLACE: (f32, f32) = (1226., 104.);
 const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
-const IN_THE_NARROW_TEXT: (f32, f32) = (500., 220.);
+const IN_THE_NARROW_TEXT: (f32, f32) = (500., 165.);
 const FROM_THE_RIGHT_CLICK_TO_DEFINITION: f32 = 113.;
-const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 364.);
+const FROM_THE_RIGHT_CLICK_TO_THE_ROW: (f32, f32) = (60., 579.);
 const LIMITS: &str = "editor/76-limits-and-failed-save";
 
 #[test]

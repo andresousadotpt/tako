@@ -4,6 +4,7 @@ use tako_protocol::language_server::{Language, Problem};
 
 use crate::editor::language_server::labels::grouped;
 
+pub const QUICK_FIXES: &str = "Quick fixes";
 pub const PROBLEMS: &str = "Problems";
 pub const SHOW_WHEN_DONE: &str = "Problems show here when it's done.";
 pub const COME_FROM_THE_SERVER: &str = "Problems come from the language server.";

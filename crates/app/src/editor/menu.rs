@@ -8,9 +8,9 @@ use gpui::{
 use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
-    FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, PreviousProblem, SearchSymbols, SearchText, ShowCompletion, ShowProblems,
-    ShowSignature, ShowSymbols,
+    FindUses, Format, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
+    NextProblem, OrganizeImports, PreviousProblem, SearchSymbols, SearchText, ShowCompletion,
+    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols,
 };
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
@@ -193,7 +193,7 @@ impl OpenMenu {
         ]
     }
 
-    fn typing_rows(&self) -> [Row; 2] {
+    fn typing_rows(&self) -> [Row; 3] {
         let row = |id, label, keys, is_on, action| Row {
             shown: MenuRow {
                 id,
@@ -218,10 +218,44 @@ impl OpenMenu {
                 self.a_server_answers,
                 || Box::new(ShowSignature),
             ),
+            row(
+                "editor-quick-fixes",
+                labels::QUICK_FIXES,
+                "⌘.",
+                self.a_server_answers,
+                || Box::new(ShowQuickFixes),
+            ),
         ]
     }
 
-    pub fn render(&self, cx: &Context<EditorView>) -> AnyElement {
+    fn edit_rows(&self, has_another_formatter: bool) -> Vec<Row> {
+        let row = |id, label, keys, action| Row {
+            shown: MenuRow {
+                id,
+                label,
+                keys,
+                is_on: self.a_server_answers,
+            },
+            action,
+        };
+        let format = (!has_another_formatter).then(|| {
+            row("editor-format", labels::FORMAT, "⇧⌥F", || {
+                Box::new(Format)
+            })
+        });
+        let organize = (!self.is_rust).then(|| {
+            row(
+                "editor-organize-imports",
+                labels::ORGANIZE_IMPORTS,
+                "",
+                || Box::new(OrganizeImports),
+            )
+        });
+        format.into_iter().chain(organize).collect()
+    }
+
+    fn render(&self, has_another_formatter: bool, cx: &Context<EditorView>) -> AnyElement {
+        let edits = self.edit_rows(has_another_formatter);
         let menu = menu_box("editor-menu", WIDTH, cx)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
@@ -239,6 +273,8 @@ impl OpenMenu {
             .children(self.problem_rows().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .children(self.typing_rows().map(|row| row.render(cx)))
+            .child(menu_line(cx))
+            .children(edits.into_iter().map(|row| row.render(cx)))
             .child(menu_line(cx))
             .child(self.new_terminal_row(cx));
         deferred(
@@ -272,15 +308,29 @@ impl OpenMenu {
 impl EventEmitter<NewTerminalHere> for EditorView {}
 
 impl EditorView {
+    pub(super) fn render_menu(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
+        let formatter = self.shown_file().and_then(|file| file.another_formatter);
+        let menu = self.menu.as_ref()?;
+        Some(menu.render(formatter.is_some(), cx))
+    }
+
+    pub(super) fn open_a_terminal_here(&self, cx: &mut Context<EditorView>) {
+        if let Some(new_terminal) = self.shown_file().and_then(new_terminal_for) {
+            cx.emit(new_terminal);
+        }
+    }
+
     pub(super) fn open_menu(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
         let Some(file) = self.shown_file() else {
             return;
         };
         let is_read_only = file.is_read_only();
+        let key = file.key.clone();
         let is_rust = file.language.is_rust();
         let has_symbols = file.has_symbols();
         let new_terminal = new_terminal_for(file);
         let has_selection = !file.text.read(cx).selected_range().is_empty();
+        self.look_for_another_formatter(&key, cx).detach();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.menu = Some(OpenMenu {

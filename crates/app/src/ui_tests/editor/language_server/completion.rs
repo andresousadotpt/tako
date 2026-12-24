@@ -3,6 +3,7 @@ use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, TextSpan}
 use super::*;
 use crate::ui_tests::editor::menu::right_click_in_the_text;
 
+mod imports;
 mod list;
 
 const COMPLETE: &str = method::LANGUAGE_SERVER_COMPLETE;
