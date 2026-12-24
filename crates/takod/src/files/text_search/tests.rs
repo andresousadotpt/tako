@@ -93,11 +93,10 @@ fn a_file_in_two_folders_shows_once_in_the_inner_one() {
 }
 
 #[test]
-fn it_reads_no_ignored_hidden_binary_or_very_large_file() {
+fn it_reads_no_ignored_binary_or_very_large_file() {
     let folders = Folders::with(&[
         ("api/.gitignore", "build/\n"),
         ("api/build/out.js", "retry\n"),
-        ("api/.env", "retry\n"),
         ("api/image.png", "retry\n\0"),
         ("api/net.ts", "retry\n"),
     ]);
@@ -112,6 +111,25 @@ fn it_reads_no_ignored_hidden_binary_or_very_large_file() {
         found(&told),
         [("largest.txt", vec![1]), ("net.ts", vec![1])]
     );
+}
+
+#[test]
+fn it_reads_hidden_files_but_nothing_of_git() {
+    let folders = Folders::with(&[
+        ("api/.git/config", "retry\n"),
+        ("api/.github/check.yml", "retry\n"),
+        ("api/.gitignore", ".env\n# retry\n"),
+        ("api/.env", "retry\n"),
+        ("api/vendor/.git", "retry\n"),
+        ("api/vendor/net.ts", "retry\n"),
+    ]);
+    let told = all_told(folders.search("retry", &["api"]));
+    let expected = [
+        (".github/check.yml", vec![1]),
+        (".gitignore", vec![2]),
+        ("vendor/net.ts", vec![1]),
+    ];
+    assert_eq!(found(&told), expected);
 }
 
 #[test]
@@ -260,6 +278,7 @@ fn as_rg_prints(told: &[Told]) -> Vec<String> {
 fn rg(folder: &Path, arguments: &[&str]) -> Option<Vec<String>> {
     let output = Command::new("rg")
         .args(["--no-config", "--column", "--no-heading", "--crlf"])
+        .args(["--hidden", "--glob", "!.git"])
         .args(arguments)
         .arg("./")
         .current_dir(folder)

@@ -210,6 +210,26 @@ fn the_switches_search_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn each_switch_has_a_key(cx: &mut TestAppContext) {
+    let repo = Repo::with(&[], cx);
+    let window = repo.harness.window(cx);
+    repo.find("retry", cx);
+    for (keys, name) in [
+        ("alt-cmd-c", "case"),
+        ("alt-cmd-w", "word"),
+        ("alt-cmd-r", "pattern"),
+    ] {
+        for is_on in [true, false] {
+            cx.simulate_keystrokes(window.into(), keys);
+            cx.run_until_parked();
+            let asked = repo.asked().last().unwrap().clone();
+            assert_eq!(asked[name], json!(is_on), "{name}");
+            assert_eq!(asked["query"], "retry", "{name}");
+        }
+    }
+}
+
+#[gpui::test]
 fn a_wrong_pattern_says_where_and_isnt_sent(cx: &mut TestAppContext) {
     let repo = Repo::with(&[], cx);
     repo.find("withRetry", cx);

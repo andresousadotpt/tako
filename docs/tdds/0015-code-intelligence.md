@@ -343,10 +343,10 @@ A search doesn't count as a use of the server. So a server you don't use still s
 - **⇧⌘F** opens it from anywhere in tako, and so does the action **Text search** in the palette. In an open palette, ⇧⌘F keeps your text.
 - **Where it looks:** in the folders of the session on screen, or of the newest session. An arm's own worktree isn't searched, as with `file.find`.
 - **Results go by file,** like the list of places: the session's first folder first, then A to Z. One row is one line, with every match in it lit. Enter opens the file at the first match.
-- **Match case**, **Whole word**, and **Pattern** are switches under the search field. They start off each time. A wrong pattern says what's wrong and where, and no search starts.
+- **Match case**, **Whole word**, and **Pattern** are switches under the search field, with VS Code's keys: ⌥⌘C, ⌥⌘W, and ⌥⌘R. They start off each time. A wrong pattern says what's wrong and where, and no search starts.
 - **Results come while it searches,** and new ones never move the rows above them. A new search cancels the old one, and so does closing the palette. It stops at 1,000 lines.
 - **Enter waits** for the first result of what you typed last. So a fast Enter never opens a result of the text before, unless you picked that row yourself.
-- **It skips** what git ignores, hidden files like `.env`, binary files, and files over 20 MB. It follows no link, so it stays in the folder. It leaves out a file whose name isn't UTF-8.
+- **It skips** what git ignores, `.git` itself, binary files, and files over 20 MB. It does look in hidden files, like the ones in `.github/`, which `file.find` leaves out. @andresousadotpt decided this on 2026-12-24. It follows no link, so it stays in the folder. It leaves out a file whose name isn't UTF-8.
 - **It works in every repo and language,** trusted or not: it only reads.
 
 **⌘K** shows the first 5 lines in the **Text** group, after the symbols. Case doesn't count there. With more lines, "⇧⌘F shows more" is next to the heading.

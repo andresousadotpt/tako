@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use ignore::WalkBuilder;
+use ignore::{DirEntry, WalkBuilder};
 
 pub enum Step {
     File(FileToSearch),
@@ -40,6 +40,10 @@ fn real_folder(folder: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(folder)
 }
 
+fn is_of_git(entry: &DirEntry) -> bool {
+    entry.depth() > 0 && entry.file_name() == ".git"
+}
+
 fn files_in(folders: &[PathBuf], folder: usize) -> impl Iterator<Item = PathBuf> + Send + use<> {
     let root = folders[folder].clone();
     let shown_on_their_own: Vec<PathBuf> = folders
@@ -48,9 +52,12 @@ fn files_in(folders: &[PathBuf], folder: usize) -> impl Iterator<Item = PathBuf>
         .cloned()
         .collect();
     WalkBuilder::new(&root)
+        .hidden(false)
         .follow_links(false)
         .sort_by_file_name(|one, other| one.cmp(other))
-        .filter_entry(move |entry| !shown_on_their_own.iter().any(|other| other == entry.path()))
+        .filter_entry(move |entry| {
+            !is_of_git(entry) && !shown_on_their_own.iter().any(|other| other == entry.path())
+        })
         .build()
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))

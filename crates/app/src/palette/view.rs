@@ -97,6 +97,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", ChangeFolder, FIELD_CONTEXT),
         KeyBinding::new("escape", Dismiss, FIELD_CONTEXT),
     ]);
+    text::bind_keys(cx);
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1211,6 +1212,7 @@ impl Render for PaletteView {
                 palette.change_folder(window, cx)
             }))
             .on_action(cx.listener(|palette, _: &Dismiss, window, cx| palette.dismiss(window, cx)))
+            .on_action(cx.listener(PaletteView::turn_with_a_key))
             .flex()
             .flex_col()
             .w(WIDTH)

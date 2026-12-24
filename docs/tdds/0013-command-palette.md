@@ -164,7 +164,7 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 | Files              | Path, repo badge, and folder                     | `file.find` in `takod`                    | Opens the file in the editor                                          | #33                               |
 | Symbols            | Name, kind, repo badge, and path                 | `language_server.find_symbols` in `takod` | Opens the file at the name                                            | [0015](0015-code-intelligence.md) |
 | Text               | Lines with your text, by file                    | `file.search_text` in `takod`             | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
-| Loops              | `/debug`, with one line about it                 | The loop files                            | Puts the loop on the New session row                                  | #43, #45                          |
+| Loops              | `/debug`, with one line about it                 | The loop files                            | Puts the loop on the New session row                                  | #45                               |
 | Same task, urgent  | Your text, with the urgent loop                  | What you typed                            | Starts it in the urgent loop                                          | #45                               |
 | Notes              | Title                                            | `docs.search` in `takod`                  | Opens the note                                                        | #59                               |
 | Code areas         | "Take a 5-minute tour of api/auth"               | The brain map                             | Starts the tour                                                       | #60                               |
@@ -269,16 +269,17 @@ Actions that can't run go under the ones that can. They must have every word you
 
 ### Keys
 
-| Key         | What it does                                                  |
-| ----------- | ------------------------------------------------------------- |
-| ↑ ↓         | Move. It goes around at the ends                              |
-| Enter       | Run the row                                                   |
-| ⌘↵          | Start the text as an urgent task (#45)                        |
-| Tab         | Change the New session row's chips                            |
-| Esc         | Go back from the folder list. Else clear the text. Else close |
-| ⌘K, ⌥ Space | Close                                                         |
-| ⌘T          | Show only the Symbols group. Esc then closes                  |
-| ⇧⌘F         | Show only the Text group. Esc then closes                     |
+| Key         | What it does                                                      |
+| ----------- | ----------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                                  |
+| Enter       | Run the row                                                       |
+| ⌘↵          | Start the text as an urgent task (#45)                            |
+| Tab         | Change the New session row's chips                                |
+| Esc         | Go back from the folder list. Else clear the text. Else close     |
+| ⌘K, ⌥ Space | Close                                                             |
+| ⌘T          | Show only the Symbols group. Esc then closes                      |
+| ⇧⌘F         | Show only the Text group. Esc then closes                         |
+| ⌥⌘C ⌥⌘W ⌥⌘R | In text search: turn Match case, Whole word, or Pattern on or off |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 

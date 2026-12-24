@@ -1,14 +1,15 @@
 use gpui::{
-    App, AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Role,
-    Stateful, StatefulInteractiveElement, Styled, Toggled, Window, div, px,
+    Action, App, AppContext, Context, Div, InteractiveElement, IntoElement, KeyBinding,
+    ParentElement, Pixels, Role, Stateful, StatefulInteractiveElement, Styled, Toggled, Window,
+    div, px,
 };
 use tako_protocol::CallError;
 use tako_protocol::file::{MAX_FOUND_LINES, TextFound};
 use tako_protocol::types::SessionSummary;
 use tako_search::text::TextQuery;
 
-use super::PaletteView;
 use super::one_group::{GroupsShown, OnlyGroup, SIDE};
+use super::{FIELD_CONTEXT, PaletteView};
 use crate::editor::line_colors::highlighters;
 use crate::labels::text_search as text;
 use crate::palette::instead::Instead;
@@ -33,11 +34,21 @@ pub(super) struct Switches {
     is_pattern: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Action)]
+#[action(namespace = command_palette, no_json)]
+pub(super) struct Turn(Switch);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Switch {
     MatchCase,
     WholeWord,
     Pattern,
+}
+
+pub(super) fn bind_keys(cx: &mut App) {
+    cx.bind_keys(
+        Switch::ALL.map(|switch| KeyBinding::new(switch.keys(), Turn(switch), FIELD_CONTEXT)),
+    );
 }
 
 impl Switch {
@@ -56,6 +67,14 @@ impl Switch {
             Switch::MatchCase => "text-search-match-case",
             Switch::WholeWord => "text-search-whole-word",
             Switch::Pattern => "text-search-pattern",
+        }
+    }
+
+    fn keys(self) -> &'static str {
+        match self {
+            Switch::MatchCase => "alt-cmd-c",
+            Switch::WholeWord => "alt-cmd-w",
+            Switch::Pattern => "alt-cmd-r",
         }
     }
 }
@@ -80,11 +99,21 @@ impl Switches {
 }
 
 impl PaletteView {
+    pub(super) fn turn_with_a_key(
+        &mut self,
+        Turn(switch): &Turn,
+        window: &mut Window,
+        cx: &mut Context<PaletteView>,
+    ) {
+        self.turn(*switch, window, cx);
+    }
+
     fn turn(&mut self, switch: Switch, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if let GroupsShown::Text(switches) = &mut self.groups_shown {
-            let is_on = switches.state_of(switch);
-            *is_on = !*is_on;
-        }
+        let GroupsShown::Text(switches) = &mut self.groups_shown else {
+            return cx.propagate();
+        };
+        let is_on = switches.state_of(switch);
+        *is_on = !*is_on;
         self.field.update(cx, |field, cx| field.focus(window, cx));
         self.query_changed(cx);
     }
