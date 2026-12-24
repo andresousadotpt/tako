@@ -493,6 +493,9 @@ impl EditorView {
         } else if self.shown_list().is_some() {
             cx.stop_propagation();
             self.close_list(window, cx);
+        } else if self.shown_calls().is_some() {
+            cx.stop_propagation();
+            self.close_the_calls(window, cx);
         } else if self.shows_the_problem_list() {
             cx.stop_propagation();
             self.close_the_problems(window, cx);

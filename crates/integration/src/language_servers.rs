@@ -9,15 +9,16 @@ use std::time::{Duration, Instant};
 use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy, SandboxState};
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FilePlace, FileSymbol,
-    Fix, LanguageServer, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbolParams,
-    LanguageServerSignatureParams, LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState,
-    Signature, TextEdit, TextPlace, TextSpan,
+    CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
+    FilePlace, FileSymbol, Fix, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
+    LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerCompleteParams, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
+    LanguageServerSymbolsParams, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace,
+    TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -357,6 +358,24 @@ impl Editor {
             action,
         };
         self.app().make_edits(&params)
+    }
+
+    pub fn calls(
+        &self,
+        path: &Path,
+        version: i32,
+        of: CallsOf,
+        direction: CallDirection,
+    ) -> Result<LanguageServerCalls, CallError> {
+        let params = LanguageServerCallsParams {
+            path: path.to_path_buf(),
+            version,
+            of,
+            direction,
+        };
+        let found = self.app().find_calls(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found)
     }
 
     pub fn next_state(&self, state: ServerState) -> LanguageServer {

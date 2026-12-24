@@ -1,4 +1,6 @@
+mod asked;
 mod at_the_line;
+pub mod calls;
 pub mod card;
 mod change;
 mod choice;
@@ -30,6 +32,7 @@ use std::path::PathBuf;
 use futures::channel::oneshot;
 use tako_protocol::language_server::LanguageServer;
 
+use self::calls::Calls;
 use self::card::Card;
 use self::completion::Completion;
 use self::edits::Edits;
@@ -55,6 +58,7 @@ pub struct LanguageTools {
     found_none: Option<FoundNone>,
     asking: Option<Asking>,
     list: Option<PlaceList>,
+    calls: Calls,
     lit_name: Option<LitName>,
     problems: Problems,
     completion: Completion,

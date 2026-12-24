@@ -4,11 +4,12 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    EditAction, EditSet, Language, LanguageServer, LanguageServerCanRename, LanguageServerChoices,
-    LanguageServerChooseParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerEditParams, LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
-    MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
+    CallsOf, EditAction, EditSet, Language, LanguageServer, LanguageServerCalls,
+    LanguageServerCanRename, LanguageServerChoices, LanguageServerChooseParams,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
+    LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHover, LanguageServerPlaces,
+    LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols, MAX_TEXT_BYTES,
+    PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -120,6 +121,16 @@ pub fn ask_edits(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcEr
         _ => TextPlace::default(),
     };
     ask(daemon, params, at, Question::MakeEdits(action))
+}
+
+pub fn ask_calls(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let of: CallsOf = field(params, "of")?;
+    let direction = field(params, "direction")?;
+    let at = match of {
+        CallsOf::At(at) => at,
+        CallsOf::Call(_) => TextPlace::default(),
+    };
+    ask(daemon, params, at, Question::Calls { of, direction })
 }
 
 fn ask(
@@ -253,6 +264,23 @@ pub async fn edits(
         return Err(another_answer());
     };
     Ok(set)
+}
+
+pub async fn calls(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerCalls, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Calls(found) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerCalls {
+        version,
+        function: found.function,
+        total: found.total,
+        calls: found.calls,
+    })
 }
 
 pub fn search_symbols(

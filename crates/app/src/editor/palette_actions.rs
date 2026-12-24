@@ -3,8 +3,8 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::{
     FindUses, Fold, Format, GoToDeclaration, GoToDefinition, GoToImplementations,
-    GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, Rename, ShowCompletion,
-    ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
+    GoToTypeDefinition, NextProblem, OrganizeImports, PreviousProblem, Rename, ShowCalls,
+    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
 };
 use crate::editor::labels;
 use crate::editor::language_server::go_to::wanted_by;
@@ -47,6 +47,13 @@ pub const PALETTE_ACTIONS: &[PaletteAction] = &[
         icon: IconName::Search,
         when: When::OnCode,
         action: || Box::new(FindUses),
+    },
+    PaletteAction {
+        name: labels::CALLS,
+        keywords: &["callers", "callees", "call hierarchy"],
+        icon: IconName::ListTree,
+        when: When::OnCode,
+        action: || Box::new(ShowCalls),
     },
     PaletteAction {
         name: labels::SYMBOLS_IN_THE_FILE,
@@ -172,6 +179,8 @@ impl EditorView {
         self.come_to_the_front(window, cx);
         if let Some(wanted) = wanted_by(action) {
             self.go_to_from_here(wanted, window, cx);
+        } else if action.partial_eq(&ShowCalls) {
+            self.show_the_calls(window, cx);
         } else if action.partial_eq(&ShowSymbols) {
             self.open_the_tree(window, cx);
         } else if action.partial_eq(&ShowProblems) {

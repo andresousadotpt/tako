@@ -1,5 +1,6 @@
 pub mod banner;
 pub mod button;
+pub mod call_row;
 pub mod check_box;
 pub mod completion_list;
 pub mod composed_text;

@@ -28,20 +28,21 @@ use tako_protocol::index::{
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
 use tako_protocol::language_server::{
-    CantEditReason, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditBase,
-    EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId, FixKind, Indent, Language,
-    LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
-    LanguageServerPathParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan, OffReason, PlaceKind, Problem,
-    ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer, ServerState, Severity, Signature,
-    SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
+    CallDirection, CallId, CallsOf, CantEditReason, CompletionAsked, CompletionRow,
+    CompletionRowDocs, EditAction, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId,
+    FixKind, FunctionCall, Indent, Language, LanguageServer, LanguageServerCalls,
+    LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
+    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPathParams, LanguageServerPlaces,
+    LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
+    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
+    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineSpan,
+    OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn, SearchedServer,
+    ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -854,6 +855,47 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                 &rust_file(),
                 "It changes a file outside this worktree.",
             )),
+        ),
+        (
+            "language-server-calls-request",
+            request(
+                method::LANGUAGE_SERVER_CALLS,
+                Some(value(LanguageServerCallsParams {
+                    path: rust_file(),
+                    version: 2,
+                    of: CallsOf::At(place(6, 9)),
+                    direction: CallDirection::Callers,
+                })),
+            ),
+        ),
+        (
+            "language-server-calls-of-a-call-request",
+            request(
+                method::LANGUAGE_SERVER_CALLS,
+                Some(value(LanguageServerCallsParams {
+                    path: rust_file(),
+                    version: 2,
+                    of: CallsOf::Call(CallId(8)),
+                    direction: CallDirection::Callees,
+                })),
+            ),
+        ),
+        (
+            "language-server-calls-result",
+            result(LanguageServerCalls {
+                version: 2,
+                function: Some(CallId(7)),
+                total: 1_204,
+                calls: vec![FunctionCall {
+                    id: CallId(8),
+                    name: "retry".to_string(),
+                    path: rust_file(),
+                    at: TextSpan {
+                        start: place(9, 7),
+                        end: place(9, 12),
+                    },
+                }],
+            }),
         ),
         (
             "language-server-choices-request",

@@ -249,7 +249,7 @@ impl Preview {
         self.a_second_later();
     }
 
-    fn found_problems(&mut self, file: &str, problems: Value) {
+    pub(super) fn found_problems(&mut self, file: &str, problems: Value) {
         let found = json!({
             "path": self.files.path("sync-service", file),
             "version": 1,
@@ -322,9 +322,13 @@ impl Preview {
     }
 
     fn not_ready(&self, shown: &Shown) {
+        self.cant_answer(method::LANGUAGE_SERVER_PLACES, shown);
+    }
+
+    pub(super) fn cant_answer(&self, method: &'static str, shown: &Shown) {
         let server = serde_json::from_value(self.server(shown)).expect("a server");
         let error = RpcError::language_server_not_ready(&server);
-        self.takod.fail_with(method::LANGUAGE_SERVER_PLACES, error);
+        self.takod.fail_with(method, error);
     }
 }
 

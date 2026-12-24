@@ -17,6 +17,7 @@ impl Requests {
         question: &Question,
         request: impl Future<Output = ()> + Send + 'static,
     ) {
+        self.newest.retain(|_, request| !request.is_finished());
         let newer = tokio::spawn(request).abort_handle();
         let older = self
             .newest
@@ -39,7 +40,9 @@ impl Requests {
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::language_server::{CompletionAsked, PlaceKind};
+    use tako_protocol::language_server::{
+        CallDirection, CallId, CallsOf, CompletionAsked, PlaceKind, TextPlace,
+    };
     use tokio::sync::oneshot;
 
     use super::*;
@@ -95,6 +98,39 @@ mod tests {
         let mut newer = ask(&mut requests, "/work/a.rs", key);
         assert!(is_cancelled(&mut older).await);
         assert!(!is_cancelled(&mut newer).await);
+    }
+
+    #[tokio::test]
+    async fn each_level_of_calls_has_its_own_request() {
+        let calls = |of, direction| Question::Calls { of, direction };
+        let at = |column| CallsOf::At(TextPlace { line: 1, column });
+        let level = |id| CallsOf::Call(CallId(id));
+        let mut requests = Requests::default();
+        let mut ask = |question| ask(&mut requests, "/work/a.rs", question);
+        let mut callers = ask(calls(at(4), CallDirection::Callers));
+        let mut callees = ask(calls(at(6), CallDirection::Callees));
+        let mut first = ask(calls(level(1), CallDirection::Callees));
+        let mut again = ask(calls(level(1), CallDirection::Callees));
+        let mut second = ask(calls(level(2), CallDirection::Callees));
+        assert!(is_cancelled(&mut callers).await);
+        assert!(is_cancelled(&mut first).await);
+        for asked in [&mut callees, &mut again, &mut second] {
+            assert!(!is_cancelled(asked).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answered_request_is_forgotten() {
+        let mut requests = Requests::default();
+        for id in 0..20 {
+            let question = Question::Calls {
+                of: CallsOf::Call(CallId(id)),
+                direction: CallDirection::Callers,
+            };
+            requests.start(Path::new("/work/a.rs"), &question, async {});
+            tokio::task::yield_now().await;
+        }
+        assert!(requests.newest.len() < 3, "{}", requests.newest.len());
     }
 
     #[tokio::test]

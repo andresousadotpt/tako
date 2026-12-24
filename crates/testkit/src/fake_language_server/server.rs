@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::calls;
 use super::edits;
 use super::renames::{self, Asked};
 use super::text::{self, apply, find, word_at};
@@ -105,6 +106,19 @@ impl<O: Write> Server<'_, O> {
                     return Ok(());
                 }
                 self.symbols_in_the_repo()?
+            }
+            "textDocument/prepareCallHierarchy" => {
+                if self.word(params) == NEVER_ANSWERS {
+                    return Ok(());
+                }
+                let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+                calls::function_at(&self.texts_in_the_repo()?, uri, &params["position"])
+            }
+            "callHierarchy/incomingCalls" => {
+                calls::callers(&self.texts_in_the_repo()?, &params["item"])
+            }
+            "callHierarchy/outgoingCalls" => {
+                calls::callees(&self.texts_in_the_repo()?, &params["item"])
             }
             "textDocument/completion" => {
                 if self.word(params) == NEVER_ANSWERS {

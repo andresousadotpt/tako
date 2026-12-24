@@ -23,6 +23,7 @@ actions!(
         GoToTypeDefinition,
         GoToImplementations,
         FindUses,
+        ShowCalls,
         ShowSymbols,
         ShowProblems,
         NextProblem,

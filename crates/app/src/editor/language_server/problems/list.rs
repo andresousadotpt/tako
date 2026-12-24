@@ -95,6 +95,7 @@ impl EditorView {
             return;
         }
         self.forget_the_list(cx);
+        self.forget_the_calls();
         self.refresh_the_problems(cx);
         let first = self.problem_you_are_near(cx);
         let focus = cx.focus_handle();

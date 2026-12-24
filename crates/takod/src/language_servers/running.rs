@@ -16,12 +16,13 @@ use lsp_types::{
 };
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet, FileSymbol, Fix,
-    Language, PlaceKind, Signature, TextPlace, TextSpan,
+    CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
+    FileSymbol, Fix, Language, PlaceKind, Signature, TextPlace, TextSpan,
 };
 use tokio::sync::{mpsc, oneshot};
 
 use super::answers;
+use super::calls::{FoundCalls, KeptCalls};
 use super::cargo_fetch::CargoFetch;
 use super::client::{Client, Event, url};
 use super::closed_files::ClosedFiles;
@@ -53,6 +54,10 @@ pub enum Question {
     Fixes(TextSpan),
     CanRename,
     MakeEdits(EditAction),
+    Calls {
+        of: CallsOf,
+        direction: CallDirection,
+    },
 }
 
 impl Question {
@@ -65,6 +70,13 @@ impl Question {
             Question::Complete(_) => Question::Complete(CompletionAsked::Typing),
             Question::Fixes(_) => Question::Fixes(TextSpan::default()),
             Question::MakeEdits(_) => Question::MakeEdits(EditAction::OrganizeImports),
+            Question::Calls { of, .. } => Question::Calls {
+                of: match of {
+                    CallsOf::At(_) => CallsOf::At(TextPlace::default()),
+                    CallsOf::Call(id) => CallsOf::Call(*id),
+                },
+                direction: CallDirection::default(),
+            },
             question => question.clone(),
         }
     }
@@ -87,6 +99,7 @@ pub enum Answer {
     Fixes(Vec<Fix>),
     CanRename(TextSpan),
     EditSet(EditSet),
+    Calls(FoundCalls),
 }
 
 pub struct Ask {
@@ -122,6 +135,7 @@ pub struct Running {
     closed_files: Option<ClosedFiles>,
     completion: KeptCompletion,
     fixes: KeptFixes,
+    calls: KeptCalls,
     requests: Requests,
     fetch: Option<Arc<CargoFetch>>,
 }
@@ -151,6 +165,7 @@ impl Running {
             closed_files,
             completion: KeptCompletion::default(),
             fixes: KeptFixes::default(),
+            calls: KeptCalls::default(),
             requests: Requests::default(),
             fetch,
         }
@@ -274,6 +289,7 @@ impl Running {
             place: place.clone(),
             completion: self.completion.clone(),
             fixes: self.fixes.clone(),
+            calls: self.calls.clone(),
         };
         let (daemon, key) = (Arc::clone(daemon), key.clone());
         let (file, question) = (ask.file.clone(), ask.question.clone());
@@ -293,6 +309,7 @@ pub(super) struct Request {
     pub client: Client,
     pub place: Place,
     pub fixes: KeptFixes,
+    pub calls: KeptCalls,
     completion: KeptCompletion,
 }
 
@@ -303,7 +320,7 @@ pub struct OpenFiles {
     pub place: Place,
 }
 
-struct AskedFile {
+pub(super) struct AskedFile {
     path: PathBuf,
     text: Arc<str>,
     others: OpenFiles,
@@ -356,6 +373,18 @@ impl Request {
             Question::Fixes(span) => self.fixes(span, ask, at.text_document).await,
             Question::CanRename => self.can_rename(ask, at).await,
             Question::MakeEdits(action) => self.make_edits(action, ask, at.text_document).await,
+            Question::Calls { of, direction } => self.calls(of, direction, ask, at).await,
+        }
+    }
+
+    pub(super) fn files(&self, ask: &Ask) -> AskedFile {
+        AskedFile {
+            path: ask.file.clone(),
+            text: Arc::clone(&ask.document.text),
+            others: OpenFiles {
+                daemon: Arc::clone(&self.daemon),
+                place: self.place.clone(),
+            },
         }
     }
 
@@ -372,14 +401,7 @@ impl Request {
             PlaceKind::Implementation => self.go_to::<GotoImplementation>(at).await?,
             PlaceKind::Uses => self.uses(at).await?,
         };
-        let files = AskedFile {
-            path: ask.file.clone(),
-            text: Arc::clone(&ask.document.text),
-            others: OpenFiles {
-                daemon: self.daemon,
-                place: self.place,
-            },
-        };
+        let files = self.files(ask);
         Ok(read(move || Answer::Places(found_places(kind, found, &files))).await)
     }
 
@@ -562,12 +584,18 @@ pub async fn blocking<T: Send + 'static>(
 }
 
 pub fn or_nothing<T>(answer: async_lsp::Result<Option<T>>) -> Result<Option<T>, Gone> {
+    Ok(or_error(answer)?.unwrap_or_default())
+}
+
+pub fn or_error<T>(answer: async_lsp::Result<T>) -> Result<Result<T, RpcError>, Gone> {
     match answer {
-        Ok(found) => Ok(found),
+        Ok(found) => Ok(Ok(found)),
         Err(async_lsp::Error::ServiceStopped) => Err(Gone),
         Err(error) => {
             tracing::info!(%error, "a language server has no answer");
-            Ok(None)
+            Ok(Err(RpcError::internal(
+                "The language server has no answer.",
+            )))
         }
     }
 }

@@ -4,8 +4,9 @@ use std::path::Path;
 use gpui::{App, Context, FocusHandle, KeyDownEvent, ScrollStrategy, Window};
 use gpui_component::VirtualListScrollHandle;
 use gpui_component::input::{RangeDecoration, RangeDecorationCollection, RangeDecorationStyle};
-use tako_protocol::language_server::{PlaceKind, ServerState};
+use tako_protocol::language_server::PlaceKind;
 
+use super::asked::AskedAt;
 use super::go_to::{Asked, Asking};
 use super::labels;
 use super::place_rows::{PlaceRows, Row};
@@ -106,6 +107,7 @@ impl EditorView {
     ) {
         self.unlight_the_name(cx);
         self.forget_the_problem_list();
+        self.forget_the_calls();
         self.language.list = Some(PlaceList {
             asked,
             kind,
@@ -135,7 +137,7 @@ impl EditorView {
     }
 
     pub(super) fn end_what_you_asked_in(&mut self, path: &Path) {
-        let is_in_it = |asked: &Asked| asked.file.path == path;
+        let is_in_it = |asked: &Asked| asked.at.file.path == path;
         let asks_there = |asking: &Asking| is_in_it(&asking.asked);
         if self.language.asking.as_ref().is_some_and(asks_there) {
             self.language.asking = None;
@@ -144,11 +146,13 @@ impl EditorView {
         if list.is_some_and(|list| list.found().is_none() && is_in_it(&list.asked)) {
             self.language.list = None;
         }
+        self.end_the_calls_you_asked_in(path);
     }
 
     pub(super) fn shown_list(&self) -> Option<&PlaceList> {
         let list = self.language.list.as_ref()?;
-        self.is_in_session(&list.asked.file.session).then_some(list)
+        self.is_in_session(&list.asked.at.file.session)
+            .then_some(list)
     }
 
     pub(super) fn show_the_caret_and_focus_the_rows(
@@ -253,14 +257,7 @@ impl EditorView {
             return;
         };
         let asked = list.asked.clone();
-        let link = self.language.links.get(&asked.file.path);
-        let server = link.and_then(|link| link.server.clone());
-        let has_stopped = self
-            .server_of(&asked.file.path, cx)
-            .is_some_and(|server| server.state == ServerState::Failed);
-        let starting = server
-            .filter(|_| has_stopped)
-            .map(|server| self.start_the_server(server, cx));
+        let starting = self.start_a_failed_server(&asked.at, cx);
         cx.spawn_in(window, async move |view, cx| {
             if let Some(starting) = starting {
                 starting.await;
@@ -275,14 +272,23 @@ impl EditorView {
         let Some(list) = self.shown_list() else {
             return;
         };
-        let path = &list.asked.file.path;
-        let file = self.files.get(&list.asked.file);
-        let server = self.server_of(path, cx);
-        let why = server
+        let why = self
+            .server_of(&list.asked.at.file.path, cx)
             .map(|server| labels::why_no_answer(server.language, self.list_says_it_stopped()));
-        let message = [Some(labels::cant_find(list.kind)), why];
+        self.ask_an_agent_why(&list.asked.at, labels::cant_find(list.kind), why, cx);
+    }
+
+    pub(super) fn ask_an_agent_why(
+        &self,
+        asked: &AskedAt,
+        what_failed: String,
+        why: Option<String>,
+        cx: &mut Context<EditorView>,
+    ) {
+        let file = self.files.get(&asked.file);
+        let message = [Some(what_failed), why];
         let failure = Failure {
-            path,
+            path: &asked.file.path,
             place: file.and_then(|file| file.disk.place.as_ref()),
             message: message.map(Option::unwrap_or_default).join(". ").into(),
         };
@@ -311,7 +317,7 @@ impl EditorView {
     #[cfg(test)]
     pub fn list_text(&self) -> Option<Vec<String>> {
         let list = self.shown_list()?;
-        let head = format!("{} {}", labels::places_of(list.kind), list.asked.name);
+        let head = format!("{} {}", labels::places_of(list.kind), list.asked.at.name);
         let head = [Some(head), list.count()].into_iter().flatten();
         let head: Vec<String> = head.collect();
         let rows = list.found().into_iter().flat_map(|found| {

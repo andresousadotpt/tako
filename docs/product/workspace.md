@@ -39,7 +39,7 @@ tako never handles an agent's login. Each agent signs in with its own CLI.
 An editor inside tako, with LSP support, for when you want to write code yourself. It opens as a small window for quick edits. You can expand it to a full editor when the task needs it.
 
 - **Go to definition** (Cmd+click, or its uses when you're on the definition), completion, signature help, hover cards with the type, and problems under your text, from a language server. A server can run the repo's own code, so you choose per repo where it runs and how much it may do. Until you choose, none runs. See [TDD 0012](../tdds/0012-editor.md#language-servers).
-- **The rest of what an IDE gives:** Find uses, symbols, folding, text search, completion, quick fixes, format, rename, and more. See [TDD 0015](../tdds/0015-code-intelligence.md).
+- **The rest of what an IDE gives:** Find uses, calls, symbols, folding, text search, completion, quick fixes, format, rename, and more. See [TDD 0015](../tdds/0015-code-intelligence.md).
 - **Syntax themes:** pick the colors of code, or add your own theme file. See [Settings](settings.md#general).
 - **Ghost prediction**: the agent shows its version of the next line as ghost text, but only **after** you type yours. You compare first. Then Tab takes the agent's line, if yours was worse. It asks the session's agent once per line you finish, not on every key.
 

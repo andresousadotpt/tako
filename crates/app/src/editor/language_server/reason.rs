@@ -63,6 +63,14 @@ impl Reason {
         }
     }
 
+    pub fn under_the_word(text: impl Into<SharedString>) -> Reason {
+        Reason {
+            text: text.into(),
+            detail: None,
+            side: Side::Below,
+        }
+    }
+
     pub fn because(self, detail: Option<String>) -> Reason {
         Reason {
             detail: detail.map(SharedString::from),

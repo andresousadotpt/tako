@@ -17,7 +17,7 @@ use crate::editor::language_server::labels::{
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::place_list::{self as part, Message};
+use crate::parts::place_list::{self as part, Head, Message};
 use crate::parts::problem_row::{ProblemLine, problem_row};
 
 struct WhyNone {
@@ -58,7 +58,15 @@ impl EditorView {
             (count > 0).then(|| SharedString::from(labels::count_in(count, whole_repo)));
         let close = part::close_button("close-problems", cx)
             .on_click(cx.listener(|view, _, window, cx| view.close_the_problems(window, cx)));
-        let head = part::head(labels::PROBLEMS, None, shown_count, close, cx);
+        let head = part::head(
+            Head {
+                title: labels::PROBLEMS,
+                count: shown_count,
+                ..Head::default()
+            },
+            close,
+            cx,
+        );
         let body = if count > 0 {
             problem_rows(list, cx)
         } else {

@@ -80,6 +80,11 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 - **"TypeScript has no refactorings"** shows only when code is selected.
 - **Texts that no screen draws** are approved: why a name can't be used, what tako says when a change or an undo fails, and "No rename to undo".
 
+**Screen 157, as built.** What differs, and why:
+
+- **A function shows its arrow until you open it.** Screen 157 draws `push` with no arrow, but tako asks for a level only when you open it. An empty level loses its arrow then. A function outside the session's folders has no arrow from the start.
+- **Texts that no screen draws:** "No callees found" with "flush calls no other function.", "No function here" when there's no name at your caret, and the lines for a level that fails or is cut. See [Calls](#calls).
+
 ### What the language servers can do
 
 Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.
@@ -252,7 +257,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Folding** is the library's, from tree-sitter, in every language with highlighting. In a file with highlighting off, the arrows and their column are gone. A folded block shows how many lines it hides, like "4 lines". Folding moves your caret to the end of the block's first line when it would be hidden. A place that opens in a folded block unfolds it.
 - **Problems list.** All problems of the files you have open in this session. Where `cargo check` runs ([TDD 0012](0012-editor.md#what-tako-sends)), the list has the whole repo's Rust problems. F8 goes to the next one, also in another file. See [Problems list](#problems-list).
 - **Symbols in the repo** is a group in the palette, from the servers that run now. ⌘T opens the palette with only this group. See [Symbols in the repo](#symbols-in-the-repo).
-- **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it.
+- **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it. See [Calls](#calls).
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. rust-analyzer sends them by default. `tsc` needs a setting, and `takod` sends it.
 - **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
 
@@ -300,6 +305,19 @@ The row and the tree show in Rust, TypeScript, and JavaScript files with highlig
 **The limits, in `takod`:** 1,000 problems per file, errors first. For the files you didn't open, 5,000 in all per server.
 
 Nobody has tested the whole repo's problems with the real rust-analyzer yet.
+
+### Calls
+
+**Calls** opens on the callers of the function at your caret. It's in the editor's menu and in the palette.
+
+- **A row** has the function's name, its repo, its path, and its line. It's the line of the function, not of the call. The functions in the session's folders come first. A function outside the session's folders shows only the name of its file.
+- **The keys:** ↑ and ↓ move. → opens a level, then goes into it. ← closes a level, then goes to the function above. ↵ or a click opens the function. A click on the arrow opens or closes its level.
+- **One request per level,** when you open it. A level you close keeps its rows, and asks nothing when you open it again. The switch asks again for the first level.
+- **You can type while the list is open.** The switch and the levels still work, as long as each function's name is at the same place in its file. If not, the level says "The code changed. Open Calls again."
+- **The top level of a file** isn't a function. `tsc` shows such a call as the file, and ↵ opens the call itself. rust-analyzer leaves it out.
+- **`tsc` finds only functions.** On a parameter, a variable, or a property, the card says "tries isn't a function".
+
+**The limits, in `takod`:** 500 functions in a level, with the full count, and 200 characters in a name. It keeps the last 5,000 functions it sent, so a list can go deeper. For a name with several definitions, it asks about the first 10. It leaves out a function that isn't in a file.
 
 ### Go to definition, or find uses
 
@@ -513,7 +531,8 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Same symbol    | `language_server/same_symbol.rs`                                       | Light the other uses of the name at your caret                                                                                                 |
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                                                               |
 | Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                                                    |
-| Calls          | `calls.rs`                                                             | The tree of callers and callees                                                                                                                |
+| Calls          | `language_server/calls/`                                               | The tree of callers and callees: what to ask and when, its rows, and how it's drawn                                                            |
+| What you asked | `language_server/asked.rs`                                             | The name and the text you asked from, and whether that's still where you are. The list of places and Calls use it                              |
 | Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                                                               |
 | Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                                                           |
 | Reasons        | `language_server/reason.rs`                                            | The small card with why there's nothing to show                                                                                                |
@@ -544,6 +563,7 @@ In `crates/app/src/palette/`, for the two groups that have their own key:
 | Repo symbols    | `language_servers/repo_symbols.rs`    | Rank and cap the names, and read the line of each one                                      |
 | Closed files    | `language_servers/closed_files.rs`    | Read the problems of files you didn't open, and cap them                                   |
 | Requests        | `language_servers/requests.rs`        | One request per kind and file. Cancel the older one                                        |
+| Calls           | `language_servers/calls.rs`           | Ask for one level, cap it, and keep each function for the next level                       |
 | Features        | `language_servers/features.rs`        | What each server can do, from its answer at start                                          |
 | Completion      | `language_servers/completion/`        | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
 | Signature       | `language_servers/signature.rs`       | Turn a server's signature into tako's. Pure                                                |
@@ -570,22 +590,22 @@ semantic_colors: off
 
 A place in the text is a line and a byte column, as in TDD 0012. Every request about a file has its `path` and `version`, and an answer for an old version is dropped. `PROTOCOL` goes up in each step that adds a message.
 
-| Method                            | Params besides `path` and `version`                                                                                                       | Result                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`                                           | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                                       |
-| `language_server.same_symbol`     | `at`                                                                                                                                      | `spans`                                                                                                                                      |
-| `language_server.symbols`         |                                                                                                                                           | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                                  |
-| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                                                     | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                                        |
-| `language_server.calls`           | `at`, `direction`: `callers` or `callees`                                                                                                 | `places`, each with its function's name                                                                                                      |
-| `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                                                          | At most 50 `rows`: `label`, `detail`, `span`, `text`, and `needs_import`                                                                     |
-| `language_server.completion_docs` |                                                                                                                                           | `rows`, one for each row of the last list: `detail`, `code`, `docs` in Markdown, and the edits of its `import`                               |
-| `language_server.signature`       | `at`                                                                                                                                      | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null` |
-| `language_server.hints`           | `lines`                                                                                                                                   | `hints`: `at` and `text`                                                                                                                     |
-| `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                      |
-| `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                  |
-| `language_server.can_rename`      | `at`                                                                                                                                      | `name`: the span of the name at `at`. Or an error that says why it can't change                                                              |
-| `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                  |
-| `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                              |
+| Method                            | Params besides `path` and `version`                                                                                                       | Result                                                                                                                                                                  |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server.places`          | `at`, and new values for `kind`: `uses`, `declaration`, `type_definition`, and `implementation`                                           | `places`: each a `path`, an `at`, the line's `text`, and the `name` in it. And `total`                                                                                  |
+| `language_server.same_symbol`     | `at`                                                                                                                                      | `spans`                                                                                                                                                                 |
+| `language_server.symbols`         |                                                                                                                                           | A tree: `name`, `kind`, `span`, `at`: the place of the name, and `children`                                                                                             |
+| `language_server.find_symbols`    | `session` and `query`, with no `path`                                                                                                     | At most 50 `symbols`: `name`, `kind`, `path`, and `at`. And `servers`                                                                                                   |
+| `language_server.calls`           | `of`: `at` with a place, or `call` with an ID, and `direction`: `callers` or `callees`                                                    | `function`: the ID of the function you asked about, or `null` when it isn't one. At most 500 `calls`: `id`, `name`, `path`, and `at`, the span of the name. And `total` |
+| `language_server.complete`        | `at`, `asked`: `typing` or `key`                                                                                                          | At most 50 `rows`: `label`, `detail`, `span`, `text`, and `needs_import`                                                                                                |
+| `language_server.completion_docs` |                                                                                                                                           | `rows`, one for each row of the last list: `detail`, `code`, `docs` in Markdown, and the edits of its `import`                                                          |
+| `language_server.signature`       | `at`                                                                                                                                      | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null`                            |
+| `language_server.hints`           | `lines`                                                                                                                                   | `hints`: `at` and `text`                                                                                                                                                |
+| `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                                                 |
+| `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                                             |
+| `language_server.can_rename`      | `at`                                                                                                                                      | `name`: the span of the name at `at`. Or an error that says why it can't change                                                                                         |
+| `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                                             |
+| `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                                                         |
 
 | Notification      | What it carries                                                   |
 | ----------------- | ----------------------------------------------------------------- |
@@ -601,6 +621,8 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 - **`cut_short`** says there are more lines than `limit`. **`done`** says it's the last one.
 
 **`language_server.find_symbols`** asks the servers of a session. `servers` lists the one for each repo and language, also one that doesn't run: `server`, `folder` and `repo` of your folder, and `no_answer`, when it ran but didn't answer in 10 seconds. An empty `query` asks no server, and only gives `servers`. A newer search on the same connection ends the older one with an error. An unknown session gives `-32004`.
+
+**The `id` of a call** works while the name of its function is at the same place in its file. After that, or after the server stops, it gives `-32004`. `at` is empty for a call at the top level of a file, and starts at the call.
 
 **The `id` of a fix** works only for the text it was found in. After an edit, it gives `changed`.
 
@@ -626,6 +648,11 @@ An edit set is `files` and `new_name`:
 | No uses, or no symbols                                | "No uses found", in the same place as the list                                                                                                                                                      |
 | No type definition, implementation, or declaration    | "No implementations found" in the status line, for 3 seconds                                                                                                                                        |
 | The server stops, or doesn't answer in 10 seconds     | "tako can't find the uses" and why, with **Try again** and **Ask an agent**                                                                                                                         |
+| No callers                                            | "No callers found" and "No code in this repo calls flush. Find uses (⇧F12) also shows where it's passed on.", in the same place as the list                                                         |
+| Your caret isn't on a function, with Calls            | "tries isn't a function" and "Find uses (⇧F12) shows where it's used.", in a small card under the name                                                                                              |
+| A level of Calls has no answer                        | "No answer. Open this level again." under the function. The first level says "tako can't find the callers", like the list of uses                                                                   |
+| The code changed since you opened Calls               | "The code changed. Open Calls again." under the function                                                                                                                                            |
+| A level of Calls has more than 500 functions          | "Shows 500 of 1,204." after its last one                                                                                                                                                            |
 | No quick fixes                                        | "No quick fixes here", in a small card at your caret                                                                                                                                                |
 | A fix can't apply                                     | "tako didn't apply this fix" and why, in a small card at your caret                                                                                                                                 |
 | Format fails                                          | "tako can't format retry.rs: " and why, in red in the status line, until you type or move your caret                                                                                                |
@@ -751,9 +778,10 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Signature help:** after `(` and `,`, with ⇧⌘Space, in a call inside a call, outside a call, and a late answer.
 - **Socket,** with the fake server: a late answer, a cancel, a feature the server doesn't have, a huge answer, and a command that must not run.
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
+- **Calls:** callers, callees, three levels, the last level, and the keys. A function called at the top level of a file, one in a library, one with several definitions, and a word that's no function. A level that waits, fails, or is out of date, the limits, typing in between, and one list at a time.
 - **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
-- **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, a rename over two files from a use and from the definition, a quick fix, and a format.
 
 ## Plan
 
@@ -777,7 +805,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
-**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), the completion list and the reason card (step 7), and the signature card (step 8). They go on the parts sheet and in TDD 0009's table.
+**New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), the completion list and the reason card (step 7), the signature card (step 8), and the row of a call (step 12). They go on the parts sheet and in TDD 0009's table.
 
 **Docs that change with the build:** TDD 0002 (methods and the error code), TDD 0009 (parts), TDD 0013 (the Symbols and Text groups), [Settings](../product/settings.md) (completion, inlay hints, semantic colors), [Workspace](../product/workspace.md#editor), and the glossary.
 

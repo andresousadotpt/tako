@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::home::{self, MAX_SOCKET_PATH_BYTES};
 use tempfile::TempDir;
 
-pub use fake_takod::{FAKE_PID, FakeTakod};
+pub use fake_takod::{FAKE_PID, FakeTakod, THE_ASKED_FUNCTION};
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_edits::{places_of, rename_in};

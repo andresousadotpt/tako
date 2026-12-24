@@ -414,6 +414,11 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::edits(daemon, asked));
             }
+            method::LANGUAGE_SERVER_CALLS => {
+                let asked = language_server_methods::ask_calls(&self.daemon, params);
+                let daemon = Arc::clone(&self.daemon);
+                self.reply_later(id, language_server_methods::calls(daemon, asked));
+            }
             method::LANGUAGE_SERVER_CHOICES => self.reply_later(
                 id,
                 language_server_methods::choices(Arc::clone(&self.daemon), params.cloned()),

@@ -21,7 +21,8 @@ use tako_protocol::types::SessionId;
 
 use crate::actions::{
     Fold, Format, GoBackAFile, NextProblem, OrganizeImports, PreviousProblem, Rename, SaveFile,
-    ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename, Unfold,
+    ShowCalls, ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols,
+    UndoRename, Unfold,
 };
 use crate::connection::Connection;
 use crate::editor::cant_open::cant_open;
@@ -508,6 +509,7 @@ impl EditorView {
         self.is_expanded = false;
         self.menu = None;
         self.forget_the_list(cx);
+        self.forget_the_calls();
         self.forget_the_problem_list();
         cx.notify();
     }
@@ -758,6 +760,7 @@ impl EditorView {
                 cx,
             ))
             .children(self.render_list(cx))
+            .children(self.render_the_calls(cx))
             .children(self.render_problems(cx))
     }
 
@@ -804,6 +807,7 @@ impl EditorView {
             .children(self.disk_banner(file, cx))
             .child(self.render_text(file, cx))
             .children(self.render_list(cx))
+            .children(self.render_the_calls(cx))
             .children(self.render_problems(cx))
             .child(
                 status_line(place_in_the_text, note, cx)
@@ -949,6 +953,9 @@ impl Render for EditorView {
             .on_action(cx.listener(|view, _: &GoBackAFile, window, cx| view.go_back(window, cx)))
             .on_action(
                 cx.listener(|view, _: &ShowSymbols, window, cx| view.toggle_the_tree(window, cx)),
+            )
+            .on_action(
+                cx.listener(|view, _: &ShowCalls, window, cx| view.show_the_calls(window, cx)),
             )
             .on_action(cx.listener(|view, _: &ShowProblems, window, cx| {
                 view.open_the_problems(window, cx);

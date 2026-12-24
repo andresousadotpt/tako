@@ -13,6 +13,7 @@ use crate::appearance;
 use crate::labels;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
+use crate::parts::call_row::{self, CallRow, Side, call_row, note_row};
 use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::completion_list::{
     NameRow, WIDTH as LIST_WIDTH, completion_list, docs_beside_the_list, line_of_docs, name_row,
@@ -34,7 +35,7 @@ use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, menu_box, menu_row};
 use crate::parts::model_cell::model_cell;
 use crate::parts::pin::{PinText, pin};
-use crate::parts::place_list::{self, PlaceLine};
+use crate::parts::place_list::{self, Head, PlaceLine};
 use crate::parts::problem_card::problem_card;
 use crate::parts::problem_row::{ProblemLine, problem_row};
 use crate::parts::pull_request_chip::pull_request_chip;
@@ -122,6 +123,7 @@ impl Render for PartsSheet {
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
             .child(places(cx))
+            .child(calls(cx))
             .child(problems(cx))
             .child(signatures_and_reasons(cx))
             .child(completion_lists(cx))
@@ -628,8 +630,13 @@ fn language_server_parts(cx: &App) -> Div {
 fn places(cx: &App) -> Div {
     let title = |count: Option<&'static str>| {
         let close = place_list::close_button("sheet-close-places", cx);
-        let count = count.map(SharedString::from);
-        place_list::head("Uses of", Some("sleep".into()), count, close, cx)
+        let head = Head {
+            title: "Uses of",
+            name: Some("sleep".into()),
+            switch: None,
+            count: count.map(SharedString::from),
+        };
+        place_list::head(head, close, cx)
     };
     let line = |number: &'static str, text: &'static str, is_picked| {
         let start = text.find("sleep").unwrap_or_default();
@@ -685,6 +692,54 @@ fn places(cx: &App) -> Div {
                 title(None),
                 place_list::message(failed, cx).into_any_element(),
             )),
+        cx,
+    )
+}
+
+fn calls(cx: &App) -> Div {
+    let sides = [
+        Side {
+            id: "sheet-callers",
+            name: "Callers",
+            is_picked: true,
+        },
+        Side {
+            id: "sheet-callees",
+            name: "Callees",
+            is_picked: false,
+        },
+    ];
+    let head = Head {
+        title: "Calls of",
+        name: Some("flush".into()),
+        switch: Some(call_row::switch(sides, cx)),
+        count: Some("2".into()),
+    };
+    let head = place_list::head(head, place_list::close_button("sheet-close-calls", cx), cx);
+    let call = |level, name: &'static str, place: &'static str, is_picked| CallRow {
+        level,
+        name: name.into(),
+        badge: Some("github.com/acme/sync-service".to_string()),
+        place: place.into(),
+        is_picked,
+    };
+    let arrow = |id: &'static str, is_open| Some(tree::chevron(id.into(), is_open, cx));
+    let rows = call_row::rows_box()
+        .child(call_row(
+            call(0, "startSync", "src/sync/start.ts:18", true),
+            arrow("sheet-open-level", true),
+            cx,
+        ))
+        .child(call_row(
+            call(1, "main", "src/main.ts:42", false),
+            arrow("sheet-closed-level", false),
+            cx,
+        ))
+        .child(note_row(0, "Shows 2 of 1,204.".into(), cx));
+    let list = place_list::place_list(head, rows.into_any_element(), cx).h_full();
+    section(
+        "Rows of calls",
+        row().child(div().w(px(560.)).h(px(180.)).child(list)),
         cx,
     )
 }

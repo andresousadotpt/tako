@@ -21,6 +21,7 @@ pub const MAX_SYMBOLS: usize = 2_000;
 pub const MAX_FOUND_SYMBOLS: usize = 50;
 pub const MAX_COMPLETION_ROWS: usize = 50;
 pub const MAX_FIXES: usize = 50;
+pub const MAX_CALLS: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -474,6 +475,49 @@ pub struct CantMakeEdit {
     pub path: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CallId(pub u64);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallDirection {
+    #[default]
+    Callers,
+    Callees,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallsOf {
+    At(TextPlace),
+    Call(CallId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCallsParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub of: CallsOf,
+    pub direction: CallDirection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionCall {
+    pub id: CallId,
+    pub name: String,
+    pub path: PathBuf,
+    pub at: TextSpan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerCalls {
+    pub version: i32,
+    pub function: Option<CallId>,
+    pub total: usize,
+    pub calls: Vec<FunctionCall>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoicesParams {
     pub session: SessionId,
@@ -674,6 +718,13 @@ impl Client {
 
     pub fn make_edits(&self, params: &LanguageServerMakeEditsParams) -> Result<EditSet, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_MAKE_EDITS, params)
+    }
+
+    pub fn find_calls(
+        &self,
+        params: &LanguageServerCallsParams,
+    ) -> Result<LanguageServerCalls, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CALLS, params)
     }
 
     pub fn language_server_choices(

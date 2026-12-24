@@ -2,21 +2,16 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use futures::channel::oneshot;
 use gpui::{
-    Action, App, AppContext, AsyncApp, Context, MouseButton, MouseDownEvent, SharedString, Task,
-    WeakEntity, Window,
+    Action, AppContext, AsyncApp, Context, MouseButton, MouseDownEvent, Task, WeakEntity, Window,
 };
-use gpui_component::Rope;
 use gpui_component::input::{InputHitArea, RopeExt};
-use tako_protocol::language_server::{
-    FilePlace, LanguageServerPlaces, PlaceKind, ServerState, TextPlace,
-};
+use tako_protocol::language_server::{FilePlace, LanguageServerPlaces, PlaceKind, TextPlace};
 
+use super::asked::{AfterNoAnswer, AskedAt, after_no_answer};
 use super::lookup::AskedBy;
 use super::place_list::Content;
 use super::place_rows::PlaceRows;
-use super::places::place_at;
 use crate::actions::{
     FindUses, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
 };
@@ -34,13 +29,8 @@ pub enum Wanted {
 
 #[derive(Clone)]
 pub struct Asked {
-    pub(super) file: FileKey,
-    pub(super) name: SharedString,
+    pub(super) at: AskedAt,
     wanted: Wanted,
-    offset: usize,
-    word_starts_at: TextPlace,
-    text: Rope,
-    edits_seen: u64,
 }
 
 pub struct Asking {
@@ -99,7 +89,7 @@ impl Wanted {
 
 impl Asked {
     fn is_on(&self, place: &FilePlace) -> bool {
-        is_the_place(place, &self.file.path, self.word_starts_at)
+        is_the_place(place, &self.at.file.path, self.at.word_starts_at)
     }
 }
 
@@ -154,21 +144,11 @@ async fn answer(
         if let Some(found) = finding.await {
             return Answer::Found(found);
         }
-        let mut was_reading = false;
-        while let Ok(Some(changed)) =
-            view.update(cx, |view, cx| view.while_the_repo_is_read(asked, cx))
-        {
-            was_reading = true;
-            if changed.await.is_err() {
-                return Answer::NotNow;
-            }
-        }
-        if !was_reading {
-            let failed = view.read_with(cx, |view, cx| view.could_answer(asked, cx));
-            return match failed {
-                Ok(true) => Answer::Failed,
-                Ok(false) | Err(_) => Answer::NotNow,
-            };
+        let says_that_it_waits = EditorView::say_that_it_waits;
+        match after_no_answer(view, &asked.at, says_that_it_waits, cx).await {
+            AfterNoAnswer::AskAgain => {}
+            AfterNoAnswer::Failed => return Answer::Failed,
+            AfterNoAnswer::NotNow => return Answer::NotNow,
         }
     }
 }
@@ -203,12 +183,23 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        let hovered = self.language.hover.as_ref().map(|card| card.word.start);
-        let caret = self
-            .shown_file()
-            .map(|file| file.text.read(cx).cursor())
-            .unwrap_or_default();
-        self.go_to(wanted, hovered.unwrap_or(caret), window, cx);
+        let offset = self.under_the_mouse_or_at_the_caret(cx);
+        self.go_to(wanted, offset, window, cx);
+    }
+
+    pub(super) fn put_the_caret_at(
+        &mut self,
+        offset: usize,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
+        self.close_hover_card(cx);
+        if let Some(text) = self.shown_file().map(|file| file.text.clone()) {
+            text.update(cx, |state, cx| {
+                let position = state.text().offset_to_position(offset);
+                state.set_cursor_position(position, window, cx);
+            });
+        }
     }
 
     pub(super) fn go_to(
@@ -218,32 +209,15 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        self.close_hover_card(cx);
-        let Some(file) = self.shown_file() else {
-            return;
-        };
-        let (key, text, state) = (file.key.clone(), file.now(cx), file.text.clone());
-        state.update(cx, |state, cx| {
-            state.set_cursor_position(text.offset_to_position(offset), window, cx)
-        });
-        let Some(link) = self.shown_link() else {
-            return;
-        };
-        let word = text.word_range(offset).unwrap_or(offset..offset);
-        let asked = Asked {
-            file: key,
-            name: text.slice(word.clone()).to_string().into(),
-            wanted,
-            offset,
-            word_starts_at: place_at(&text, word.start),
-            text,
-            edits_seen: link.sync.edits_seen(),
-        };
-        self.ask(asked, window, cx);
+        self.put_the_caret_at(offset, window, cx);
+        if let Some(at) = self.asked_at(offset, cx) {
+            self.ask(Asked { at, wanted }, window, cx);
+        }
     }
 
     pub(super) fn ask(&mut self, asked: Asked, window: &Window, cx: &mut Context<EditorView>) {
-        let folders = self.folders(&asked.file.session, cx);
+        self.stop_asking_for_calls();
+        let folders = self.folders(&asked.at.file.session, cx);
         let question = asked.clone();
         let answer = cx.spawn_in(window, async move |view, cx| {
             let (kind, answer) = what_fits(&view, &question, cx).await;
@@ -262,7 +236,7 @@ impl EditorView {
                     (Some(rows), _) => view.found(question, kind, rows, window, cx),
                     (None, Answer::Failed) => {
                         let failed = Content::Failed {
-                            has_stopped: view.has_stopped(&question, cx),
+                            has_stopped: view.has_stopped(&question.at, cx),
                         };
                         view.fill_the_list(question, kind, failed, window, cx);
                     }
@@ -297,38 +271,8 @@ impl EditorView {
         if self.waits_in_the_list() {
             self.say_that_it_waits(cx);
         }
-        let path = &asked.file.path;
-        self.find_places(kind, AskedBy::You, path, &asked.text, asked.offset, cx)
-    }
-
-    fn while_the_repo_is_read(
-        &mut self,
-        asked: &Asked,
-        cx: &mut Context<EditorView>,
-    ) -> Option<oneshot::Receiver<()>> {
-        let is_reading = self.state_for(asked, cx) == Some(ServerState::Starting);
-        is_reading.then(|| {
-            self.say_that_it_waits(cx);
-            let (changed, when_changed) = oneshot::channel();
-            self.language.wait_for_takod.push(changed);
-            when_changed
-        })
-    }
-
-    fn state_for(&self, asked: &Asked, cx: &App) -> Option<ServerState> {
-        Some(self.server_of(&asked.file.path, cx)?.state)
-    }
-
-    fn could_answer(&self, asked: &Asked, cx: &App) -> bool {
-        let answers = matches!(
-            self.state_for(asked, cx),
-            Some(ServerState::Running | ServerState::Stopped | ServerState::Failed)
-        );
-        answers && self.language.shown.is_connected
-    }
-
-    fn has_stopped(&self, asked: &Asked, cx: &App) -> bool {
-        self.state_for(asked, cx) == Some(ServerState::Failed)
+        let at = &asked.at;
+        self.find_places(kind, AskedBy::You, &at.file.path, &at.text, at.offset, cx)
     }
 
     fn say_that_it_waits(&mut self, cx: &mut Context<EditorView>) {
@@ -336,11 +280,7 @@ impl EditorView {
             return;
         };
         let (asked, kind) = (asking.asked.clone(), asking.kind);
-        let will_answer = matches!(
-            self.state_for(&asked, cx),
-            Some(ServerState::Starting | ServerState::Running | ServerState::Stopped)
-        );
-        if will_answer {
+        if self.will_answer(&asked.at, cx) {
             self.show_list(asked, kind, Content::Waiting, cx);
         }
     }
@@ -353,15 +293,15 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        let is_still_there = self.still_asks(&asked, cx);
+        let is_still_there = self.still_asks(&asked.at, cx);
         match rows.places() {
-            [] if kind == PlaceKind::Uses && !asked.name.is_empty() => {
+            [] if kind == PlaceKind::Uses && !asked.at.name.is_empty() => {
                 self.fill_the_list(asked, kind, Content::None, window, cx);
             }
             [] => {
                 self.close_a_waiting_list(cx);
                 if is_still_there {
-                    self.say_it_found_none(asked.file, kind, cx);
+                    self.say_it_found_none(asked.at.file, kind, cx);
                 }
             }
             [only] if is_still_there => {
@@ -381,23 +321,13 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        let is_still_there = self.still_asks(&asked, cx);
+        let is_still_there = self.still_asks(&asked.at, cx);
         if is_still_there || self.waits_in_the_list() {
             self.show_list(asked, kind, content, cx);
         }
         if is_still_there {
             self.show_the_caret_and_focus_the_rows(window, cx);
         }
-    }
-
-    fn still_asks(&self, asked: &Asked, cx: &App) -> bool {
-        let is_same_text = self
-            .shown_link()
-            .is_some_and(|link| link.sync.edits_seen() == asked.edits_seen);
-        let is_same_place = self
-            .shown_file()
-            .is_some_and(|file| file.text.read(cx).cursor() == asked.offset);
-        is_same_text && is_same_place && self.shows(&asked.file)
     }
 
     fn say_it_found_none(&mut self, file: FileKey, kind: PlaceKind, cx: &mut Context<EditorView>) {

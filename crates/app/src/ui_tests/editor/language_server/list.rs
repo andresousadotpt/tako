@@ -28,7 +28,7 @@ impl Repo {
         server(&self.worktree, "typescript", state)
     }
 
-    fn a_moment_later(&self, cx: &mut TestAppContext) {
+    pub(super) fn a_moment_later(&self, cx: &mut TestAppContext) {
         cx.executor().advance_clock(Duration::from_millis(200));
         cx.run_until_parked();
     }

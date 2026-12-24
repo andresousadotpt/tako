@@ -1,3 +1,4 @@
+use std::iter;
 use std::ops::Range;
 
 use gpui::{
@@ -26,7 +27,16 @@ const BESIDE_THE_PICKED_ROW: f32 = 6.;
 const NAME_BOX: f32 = 16.;
 const SCROLL_BAR_WIDTH: Pixels = px(5.);
 const HOW_TO_MOVE: &str = "↑↓ move";
+const HOW_TO_OPEN_A_LEVEL: &str = "→ open level";
 const HOW_TO_OPEN: &str = "↵ open";
+
+#[derive(Default)]
+pub struct Head {
+    pub title: &'static str,
+    pub name: Option<SharedString>,
+    pub switch: Option<[Stateful<Div>; 2]>,
+    pub count: Option<SharedString>,
+}
 
 pub struct PlaceLine {
     pub number: SharedString,
@@ -58,16 +68,13 @@ pub fn place_list(head: Div, body: AnyElement, cx: &App) -> Div {
         .child(div().flex_1().min_h_0().child(body))
 }
 
-pub fn head(
-    title: &'static str,
-    name: Option<SharedString>,
-    count: Option<SharedString>,
-    close: Stateful<Div>,
-    cx: &App,
-) -> Div {
+pub fn head(head: Head, close: Stateful<Div>, cx: &App) -> Div {
     let palette = cx.palette();
-    let has_rows = count.is_some();
-    let keys = [HOW_TO_MOVE, HOW_TO_OPEN].map(|keys| div().child(keys));
+    let has_rows = head.count.is_some();
+    let open_level = head.switch.is_some().then_some(HOW_TO_OPEN_A_LEVEL);
+    let keys = iter::once(HOW_TO_MOVE)
+        .chain(open_level)
+        .chain([HOW_TO_OPEN]);
     div()
         .flex()
         .flex_none()
@@ -91,9 +98,9 @@ pub fn head(
                         .flex_none()
                         .text_role(TextRole::Button, cx)
                         .text_color(hsla(palette.text))
-                        .child(title),
+                        .child(head.title),
                 )
-                .children(name.map(|name| {
+                .children(head.name.map(|name| {
                     div()
                         .min_w_0()
                         .truncate()
@@ -102,7 +109,15 @@ pub fn head(
                         .text_color(hsla(palette.text))
                         .child(name)
                 }))
-                .children(count.map(|count| {
+                .children(head.switch.map(|sides| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(2.))
+                        .ml(px(16.))
+                        .children(sides)
+                }))
+                .children(head.count.map(|count| {
                     div()
                         .flex_none()
                         .ml(px(10.))
@@ -117,7 +132,7 @@ pub fn head(
                 .items_center()
                 .gap(px(13.))
                 .text_role(TextRole::Small, cx)
-                .children(keys.into_iter().filter(|_| has_rows))
+                .children(keys.filter(|_| has_rows).map(|keys| div().child(keys)))
                 .child(close),
         )
 }

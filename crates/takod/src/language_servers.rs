@@ -1,4 +1,5 @@
 mod answers;
+mod calls;
 mod cargo_fetch;
 mod cargo_folder;
 pub mod check;
@@ -53,6 +54,7 @@ use self::texts::{OpenText, Texts};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 
+pub use self::calls::FoundCalls;
 pub use self::cargo_folder::{CARGO_FOLDERS, remove_unused as remove_unused_cargo_folders};
 pub use self::found_places::FoundPlaces;
 pub use self::server::{Answer, Question};

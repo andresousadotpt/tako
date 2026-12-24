@@ -11,6 +11,7 @@ use super::*;
 use crate::link_state::LinkState;
 use crate::shell;
 
+mod calls;
 mod cards;
 mod completion;
 mod definition;

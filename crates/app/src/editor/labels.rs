@@ -25,6 +25,7 @@ pub const GO_TO_DECLARATION: &str = "Go to declaration";
 pub const GO_TO_TYPE_DEFINITION: &str = "Go to type definition";
 pub const GO_TO_IMPLEMENTATIONS: &str = "Go to implementations";
 pub const FIND_USES: &str = "Find uses";
+pub const CALLS: &str = "Calls";
 pub const SYMBOLS_IN_THE_FILE: &str = "Symbols in the file";
 pub const PROBLEMS_LIST: &str = "Problems list";
 pub const NEXT_PROBLEM: &str = "Next problem";

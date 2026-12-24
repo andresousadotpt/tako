@@ -9,7 +9,7 @@ use gpui_component::input::{Copy, Cut, Paste};
 
 use crate::actions::{
     FindUses, Format, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
-    NextProblem, OrganizeImports, PreviousProblem, Rename, SearchSymbols, SearchText,
+    NextProblem, OrganizeImports, PreviousProblem, Rename, SearchSymbols, SearchText, ShowCalls,
     ShowCompletion, ShowProblems, ShowQuickFixes, ShowSignature, ShowSymbols, UndoRename,
 };
 use crate::editor::labels;
@@ -132,6 +132,7 @@ impl OpenMenu {
             row("editor-find-uses", labels::FIND_USES, "⇧F12", || {
                 Box::new(FindUses)
             }),
+            row("editor-calls", labels::CALLS, "", || Box::new(ShowCalls)),
         ];
         let first = [definition].into_iter().chain(declaration);
         first.chain(the_rest).collect()

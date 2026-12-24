@@ -88,6 +88,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
         "textDocument": {
             "synchronization": { "didSave": takes_saves(language, repo_code) },
             "definition": { "linkSupport": false },
+            "callHierarchy": { "dynamicRegistration": false },
             "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
             "completion": {
                 "contextSupport": true,

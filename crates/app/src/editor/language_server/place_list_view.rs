@@ -9,13 +9,14 @@ use gpui::{
 use gpui_component::{ActiveTheme, v_virtual_list};
 use tako_protocol::language_server::{LanguageServer, ServerState};
 
+use super::asked::AskedAt;
 use super::labels;
 use super::place_list::{Content, Found, PlaceList};
 use super::place_rows::Row;
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
-use crate::parts::place_list::{self as part, Message, PlaceLine};
+use crate::parts::place_list::{self as part, Head, Message, PlaceLine};
 
 impl EditorView {
     pub(in crate::editor) fn render_list(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
@@ -23,9 +24,12 @@ impl EditorView {
         let close = part::close_button("close-places", cx)
             .on_click(cx.listener(|view, _, window, cx| view.close_list(window, cx)));
         let head = part::head(
-            labels::places_of(list.kind),
-            Some(list.asked.name.clone()),
-            list.count().map(SharedString::from),
+            Head {
+                title: labels::places_of(list.kind),
+                name: Some(list.asked.at.name.clone()),
+                switch: None,
+                count: list.count().map(SharedString::from),
+            },
             close,
             cx,
         );
@@ -34,14 +38,19 @@ impl EditorView {
             Content::None => part::message(
                 Message {
                     title: labels::found_none(list.kind).into(),
-                    detail: labels::nothing_uses(&list.asked.name).into(),
+                    detail: labels::nothing_uses(&list.asked.at.name).into(),
                     buttons: Vec::new(),
                     error: None,
                 },
                 cx,
             )
             .into_any_element(),
-            Content::Waiting => self.waiting(list, cx),
+            Content::Waiting => self.waiting(
+                &list.asked.at,
+                labels::finding(list.kind),
+                labels::show_when_done(list.kind),
+                cx,
+            ),
             Content::Failed { has_stopped } => self.failed(list, *has_stopped, cx),
         };
         let shown = part::place_list(head, body, cx)
@@ -54,27 +63,33 @@ impl EditorView {
         Some(shown.into_any_element())
     }
 
-    fn waiting(&self, list: &PlaceList, cx: &Context<EditorView>) -> AnyElement {
+    pub(super) fn waiting(
+        &self,
+        asked: &AskedAt,
+        finding: String,
+        show_when_done: String,
+        cx: &Context<EditorView>,
+    ) -> AnyElement {
         let reads_the_repo = self
-            .server_of(&list.asked.file.path, cx)
+            .server_of(&asked.file.path, cx)
             .filter(|server| server.state == ServerState::Starting);
         match reads_the_repo {
             Some(server) => part::message(
                 Message {
                     title: labels::reads_the_repo(server.language).into(),
-                    detail: labels::show_when_done(list.kind).into(),
+                    detail: show_when_done.into(),
                     buttons: Vec::new(),
                     error: None,
                 },
                 cx,
             )
             .into_any_element(),
-            None => part::waiting(labels::finding(list.kind), cx).into_any_element(),
+            None => part::waiting(finding, cx).into_any_element(),
         }
     }
 
     fn failed(&self, list: &PlaceList, has_stopped: bool, cx: &Context<EditorView>) -> AnyElement {
-        let path = &list.asked.file.path;
+        let path = &list.asked.at.file.path;
         let why = |server: &LanguageServer| labels::why_no_answer(server.language, has_stopped);
         let secondary = ButtonKind::Secondary;
         let try_again = button("find-places-again", labels::TRY_AGAIN, secondary, cx)

@@ -108,6 +108,7 @@ pub const LANGUAGE_SERVER_SIGNATURE: &str = "language_server.signature";
 pub const LANGUAGE_SERVER_FIXES: &str = "language_server.fixes";
 pub const LANGUAGE_SERVER_CAN_RENAME: &str = "language_server.can_rename";
 pub const LANGUAGE_SERVER_MAKE_EDITS: &str = "language_server.make_edits";
+pub const LANGUAGE_SERVER_CALLS: &str = "language_server.calls";
 pub const LANGUAGE_SERVER_CHOICES: &str = "language_server.choices";
 pub const LANGUAGE_SERVER_CHOOSE: &str = "language_server.choose";
 pub const LANGUAGE_SERVER_START: &str = "language_server.start";

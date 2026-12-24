@@ -18,17 +18,18 @@ use tako_protocol::file::{
 };
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
-    CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix,
-    LanguageServer, LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHover,
-    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
-    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerSameSymbol,
-    LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
-    LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind,
-    Signature, SpanEdit, TextSpan,
+    CallDirection, CallId, CallsOf, CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits,
+    FilePlace, FileSymbol, Fix, FunctionCall, LanguageServer, LanguageServerCalls,
+    LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
+    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
+    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -65,6 +66,7 @@ use tako_protocol::{
 use crate::fake_pull_requests::FakePullRequests;
 
 pub const FAKE_PID: u32 = 4120;
+pub const THE_ASKED_FUNCTION: CallId = CallId(1_000);
 
 #[derive(Default)]
 struct State {
@@ -97,6 +99,8 @@ struct State {
     made_edits: Vec<SpanEdit>,
     edit_set: Option<EditSet>,
     name_to_rename: TextSpan,
+    function_calls: HashMap<(Option<CallId>, CallDirection), Vec<FunctionCall>>,
+    total_calls: Option<usize>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -264,6 +268,19 @@ impl FakeTakod {
 
     pub fn set_name_to_rename(&self, name: TextSpan) {
         self.state().name_to_rename = name;
+    }
+
+    pub fn set_calls(
+        &self,
+        of: Option<CallId>,
+        direction: CallDirection,
+        calls: Vec<FunctionCall>,
+    ) {
+        self.state().function_calls.insert((of, direction), calls);
+    }
+
+    pub fn set_total_calls(&self, total: usize) {
+        self.state().total_calls = Some(total);
     }
 
     pub fn set_made_edits(&self, edits: Vec<SpanEdit>) {
@@ -1009,6 +1026,32 @@ impl Takod for FakeTakod {
             Ok(EditSet {
                 files: changed.into_iter().collect(),
                 new_name: None,
+            })
+        })
+    }
+
+    fn find_calls(
+        &self,
+        params: &LanguageServerCallsParams,
+    ) -> Result<LanguageServerCalls, CallError> {
+        self.answer(method::LANGUAGE_SERVER_CALLS, json!(params), || {
+            let state = self.state();
+            let of = match params.of {
+                CallsOf::At(_) => None,
+                CallsOf::Call(THE_ASKED_FUNCTION) => None,
+                CallsOf::Call(id) => Some(id),
+            };
+            let found = state.function_calls.get(&(of, params.direction));
+            let calls = found.cloned().unwrap_or_default();
+            Ok(LanguageServerCalls {
+                version: params.version,
+                function: state
+                    .function_calls
+                    .keys()
+                    .any(|(known, _)| *known == of)
+                    .then_some(of.unwrap_or(THE_ASKED_FUNCTION)),
+                total: state.total_calls.unwrap_or(calls.len()),
+                calls,
             })
         })
     }
