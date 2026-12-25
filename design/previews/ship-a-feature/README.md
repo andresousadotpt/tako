@@ -131,3 +131,9 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 127. [203-rename-session-dark.png](203-rename-session-dark.png): edge case: the same in dark
 128. [204-characters-in-a-diff.png](204-characters-in-a-diff.png): edge case: a row under a changed line shows its hidden characters
 129. [204-characters-in-a-diff-dark.png](204-characters-in-a-diff-dark.png): edge case: the same in dark
+130. [205-pull-requests-tab.png](205-pull-requests-tab.png): edge case: the session's PRs, with their states and checks
+131. [205-pull-requests-tab-dark.png](205-pull-requests-tab-dark.png): edge case: the same in dark
+132. [206-go-on-after-a-merge.png](206-go-on-after-a-merge.png): edge case: you write again after the PRs are merged
+133. [206-go-on-after-a-merge-dark.png](206-go-on-after-a-merge-dark.png): edge case: the same in dark
+134. [207-summary-check.png](207-summary-check.png): edge case: every state of the summary check
+135. [207-summary-check-dark.png](207-summary-check-dark.png): edge case: the same in dark
