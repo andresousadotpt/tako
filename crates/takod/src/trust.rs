@@ -52,6 +52,13 @@ impl Trust {
         locked(&self.known).insert(folder.to_path_buf(), known)
     }
 
+    pub fn forget(&self, folder: &Path) {
+        locked(&self.known).remove(folder);
+        if let Some(watcher) = locked(&self.watcher).as_mut() {
+            watcher.remove(folder);
+        }
+    }
+
     pub fn known_folders(&self) -> Vec<(PathBuf, Option<RepoId>)> {
         locked(&self.known)
             .iter()
@@ -162,6 +169,16 @@ mod tests {
         assert!(trust.is_trusted(folder));
         trust.remember(folder, known(TrustState::Untrusted));
         assert!(!trust.is_trusted(folder));
+    }
+
+    #[test]
+    fn a_forgotten_folder_isnt_trusted() {
+        let trust = Trust::default();
+        let folder = Path::new("/scratch/session");
+        trust.remember(folder, known(TrustState::Trusted));
+        trust.forget(folder);
+        assert!(!trust.is_trusted(folder));
+        assert!(trust.known_folders().is_empty());
     }
 
     #[test]

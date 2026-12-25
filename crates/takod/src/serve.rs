@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
+use crate::scratch::removal::{self, SetAside};
 use crate::{
     agent_methods, arm_methods, attach_methods, layout, mcp, pull_request_story, pull_requests,
     start, storage, terminal_methods, worktrees,
@@ -33,6 +35,13 @@ pub fn run_until(
         .block_on(serve(config, shutdown))
 }
 
+fn finish_stopped_deletes(home: &Path) {
+    let to_delete = removal::left_by_a_stopped_takod(home);
+    if !to_delete.is_empty() {
+        tokio::task::spawn_blocking(|| to_delete.into_iter().for_each(SetAside::delete));
+    }
+}
+
 pub async fn serve(
     config: Config,
     shutdown: impl Future<Output = ()>,
@@ -42,6 +51,7 @@ pub async fn serve(
     start::prepare_home(&home)?;
     let _lock = start::take_lock(&home)?;
     layout::create(&home)?;
+    finish_stopped_deletes(&home);
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();

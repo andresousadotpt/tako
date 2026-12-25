@@ -16,6 +16,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId, SessionOpenParams};
 use tako_protocol::{code, method};
 
+mod delete;
 mod in_a_repo;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod your_programs;

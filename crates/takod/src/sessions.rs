@@ -343,6 +343,12 @@ impl Sessions {
     }
 }
 
+pub fn has_a_file(home: &Path, session: &SessionId) -> bool {
+    file::path(&home.join(SESSIONS), session)
+        .symlink_metadata()
+        .is_ok()
+}
+
 pub fn ok_if_missing(deleted: io::Result<()>) -> io::Result<()> {
     match deleted {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -577,7 +583,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let mut sessions = sessions(home.path());
         fs::create_dir_all(home.path().join("scratch/api")).unwrap();
-        assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
+        fs::create_dir(home.path().join("scratch/.deleting-api-2")).unwrap();
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-3");
     }
 
     #[test]

@@ -234,10 +234,20 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
 - **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run.
 - **Save as a folder** asks for a place, and moves the files there. On another disk, it copies them, checks the copy, and then deletes the scratch folder. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. It's gray while an arm works or a shell runs there.
-- **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask.
+- **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask. See [Delete a scratch folder](#delete-a-scratch-folder).
 - **Global errors** ([TDD 0010](0010-ask-an-agent.md#open)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.
 - **In a terminal,** `tako --no-folder` opens one. `tako` alone still opens the folder you're in.
 - **New session starts with your last folder,** as today. With none, it starts with **in: No folder**, and **Send** works.
+
+#### Delete a scratch folder
+
+1. `session.delete` answers with error `-32024`. Its `scratch` lists the files. A folder that a tool made, like `node_modules`, is one row, and so is a folder that `takod` can't read. Empty folders and `.DS_Store` don't count as files.
+2. The caller sends the `folder` and the `revision` back in `discard`, as for a worktree. When a file changed in between, `takod` asks again. It doesn't notice a change inside a folder that is one row.
+3. `takod` stops the arms and the shells. It renames the folder to `scratch/.deleting-<session>`, and compares the files with the ones you saw.
+4. It deletes the worktrees, the copies, and the session file. When one of them fails, the scratch folder gets its name back, with every file.
+5. Only then does it delete the files.
+
+When `takod` stops halfway, the next start settles it. If the session file is still there, the folder gets its name back. If not, the files go. When a link took the folder's place, only the link goes.
 
 ### Interfaces
 
@@ -250,6 +260,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 | `folder.redo`       | `session`, `folder`                                                        | The same                                                                                                              |
 | `repo.first_commit` | `session`, `folder`                                                        | `rows`, `has_git`, and a `revision`                                                                                   |
 | `repo.make`         | `session`, `folder`, `leave_out`, `revision`                               | `repo`, the new repo ID                                                                                               |
+| `session.delete`    | As today. `discard` can hold the scratch folder and its `revision`         | As today, or error `-32024` with `scratch`: `folder`, `revision`, `files`, and `more_files`, or `null`                |
 | `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                                        |
 
 **Only the app may call `folder.undo`, `folder.redo`, and `repo.make`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
@@ -339,6 +350,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **An arm in its own CLI:** another arm waits, then goes on. The CLI never waits. A restart of `takod` with the CLI open, and with the CLI gone. A CLI that doesn't open. **Undo** after it, with an edit of yours from before.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **A scratch folder:** an arm writes there, also after a restart of `takod`, and when the folder is gone. With a link in its place, nothing goes through the link.
+    - **Delete a scratch folder** with files, with none, and with a file that changes after the question. A delete that fails or stops halfway loses no file.
     - **Make it a repo** commits exactly what's checked: with a secret file, a repo inside, odd names, and a file that appears or changes before or after the click. With no git name set, and with a git that fails at each step, the folder stays as it was. Hooks, filters, templates, and signing never run. The arm goes on there, and a new one gets a worktree.
 
 ## Plan

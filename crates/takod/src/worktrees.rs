@@ -8,7 +8,7 @@ pub mod merged;
 mod pending;
 pub mod place;
 mod plain_folder;
-mod reading;
+pub mod reading;
 mod record;
 pub mod remove;
 pub mod snapshot;

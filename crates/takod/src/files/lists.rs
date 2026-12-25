@@ -42,6 +42,10 @@ impl FileLists {
         self.list_of(folder).files(folder).await
     }
 
+    pub fn forget(&self, folder: &Path) {
+        self.kept().remove(folder);
+    }
+
     fn list_of(&self, folder: &Path) -> Arc<FileList> {
         let mut kept = self.kept();
         if let Some(found) = kept.get_mut(folder) {
@@ -185,6 +189,16 @@ mod tests {
         assert_eq!(count(&lists, &path).await, 1);
         wait_for_the_walk(&lists, &path).await;
         assert!(lists.files(&path).await.is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forgotten_folder_is_walked_again() {
+        let folder = one_file();
+        let lists = FileLists::default();
+        assert_eq!(count(&lists, folder.path()).await, 1);
+        fs::write(folder.path().join("b.ts"), "").unwrap();
+        lists.forget(folder.path());
+        assert_eq!(count(&lists, folder.path()).await, 2);
     }
 
     #[tokio::test(start_paused = true)]

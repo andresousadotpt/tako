@@ -43,7 +43,7 @@ use crate::plain_folders;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
-use crate::scratch::ceiling;
+use crate::scratch::{self, ceiling};
 use crate::secrets::cache::CachedStore;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
@@ -421,6 +421,13 @@ impl Daemon {
         }
         shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
+    }
+
+    pub fn forget_scratch_folder_of(&self, file: &SessionFile) {
+        if let Some(folder) = scratch::own_folder(&self.config.home, file) {
+            self.trust.forget(&folder);
+            self.file_lists.forget(&folder);
+        }
     }
 
     pub fn session_of(&self, arm: &ArmId) -> Option<SessionId> {

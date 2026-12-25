@@ -1,4 +1,6 @@
 pub mod ceiling;
+pub mod loss;
+pub mod removal;
 
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -23,7 +25,7 @@ pub fn own_folder(home: &Path, file: &SessionFile) -> Option<PathBuf> {
 }
 
 pub fn is_taken(home: &Path, session: &SessionId) -> bool {
-    !is_gone(&folder_of(home, session))
+    !is_gone(&folder_of(home, session)) || removal::is_being_deleted(home, &session.0)
 }
 
 pub fn make(home: &Path, session: &SessionId) -> io::Result<PathBuf> {

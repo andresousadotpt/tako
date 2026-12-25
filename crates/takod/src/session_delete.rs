@@ -1,3 +1,5 @@
+mod scratch_folder;
+
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::TerminalsRunningData;
 use tako_protocol::types::SessionId;
 
+use self::scratch_folder::Taken;
 use crate::arm_methods;
 use crate::arms::attach::arm_works;
 use crate::daemon::Daemon;
@@ -20,6 +23,7 @@ use crate::language_servers;
 use crate::params::field;
 use crate::pull_request_story;
 use crate::pull_requests::check;
+use crate::scratch;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
 use crate::terminal_methods;
@@ -54,16 +58,17 @@ pub async fn delete(
     refuse_running_terminals(&daemon, &params, &lost)?;
     refuse_to_lose_work(&lost, &params)?;
     let taken = take_out_if_idle(&daemon, &params, &lost)?;
-    let worktrees = real_worktrees(&taken.file);
-    match delete_everything(&daemon, &taken.file, &params, &worktrees).await {
+    let folders = real_folders_to_delete(&daemon, &taken.file);
+    match delete_everything(&daemon, &taken.file, &params, &folders).await {
         Ok(kept_branches) => {
-            daemon.language_servers().forget(&worktrees);
+            daemon.language_servers().forget(&folders);
             daemon.session_deleted(&params.session);
+            daemon.forget_scratch_folder_of(&taken.file);
             language_servers::remove_unused_cargo_folders(&daemon, &taken.file).await;
             Ok(SessionDeleteResult { kept_branches })
         }
         Err(error) => {
-            daemon.language_servers().release(&worktrees);
+            daemon.language_servers().release(&folders);
             daemon.put_back_session(taken);
             Err(error)
         }
@@ -126,7 +131,9 @@ fn refuse_running_terminals(
 }
 
 fn is_all_committed(lost: &UncommittedChangesData) -> bool {
-    lost.gone.is_empty() && lost.worktrees.iter().all(|work| work.files.is_empty())
+    lost.gone.is_empty()
+        && lost.scratch.is_none()
+        && lost.worktrees.iter().all(|work| work.files.is_empty())
 }
 
 fn refuse_to_lose_work(
@@ -134,7 +141,11 @@ fn refuse_to_lose_work(
     params: &SessionDeleteParams,
 ) -> Result<(), RpcError> {
     let is_confirmed = lost.worktrees.iter().all(|work| is_discarded(work, params))
-        && lost.gone.iter().all(|gone| is_given_up(gone, params));
+        && lost.gone.iter().all(|gone| is_given_up(gone, params))
+        && lost
+            .scratch
+            .iter()
+            .all(|files| scratch_folder::is_confirmed(files, params));
     if is_confirmed {
         Ok(())
     } else {
@@ -157,7 +168,10 @@ async fn what_would_be_lost(
     daemon: &Daemon,
     file: &SessionFile,
 ) -> Result<UncommittedChangesData, RpcError> {
-    let mut lost = UncommittedChangesData::default();
+    let mut lost = UncommittedChangesData {
+        scratch: scratch_folder::files_to_lose(daemon, file).await?,
+        ..UncommittedChangesData::default()
+    };
     for target in live::targets(file) {
         let removal = removal_of(daemon, file, &target);
         let git = daemon.git().await;
@@ -171,10 +185,14 @@ async fn what_would_be_lost(
     Ok(lost)
 }
 
-fn real_worktrees(file: &SessionFile) -> Vec<PathBuf> {
+fn real_folders_to_delete(daemon: &Daemon, file: &SessionFile) -> Vec<PathBuf> {
+    let home = &daemon.config().home;
+    let scratch = scratch::own_folder(home, file);
     live::targets(file)
         .into_iter()
-        .filter_map(|target| fs::canonicalize(target.worktree).ok())
+        .map(|target| target.worktree)
+        .chain(scratch.filter(|folder| scratch::is_in_place(home, folder)))
+        .filter_map(|folder| fs::canonicalize(folder).ok())
         .collect()
 }
 
@@ -182,13 +200,28 @@ async fn delete_everything(
     daemon: &Arc<Daemon>,
     file: &SessionFile,
     params: &SessionDeleteParams,
-    worktrees: &[PathBuf],
+    folders: &[PathBuf],
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
     check::stop(daemon, &file.session).await;
     terminal_methods::end_every_one_of(daemon, &file.session).await;
     refuse_to_lose_work(&what_would_be_lost(daemon, file).await?, params)?;
-    daemon.language_servers().hold(worktrees).await;
+    daemon.language_servers().hold(folders).await;
+    let taken = scratch_folder::take_if_confirmed(daemon, file, params).await?;
+    if matches!(taken, Taken::Unconfirmed) {
+        let lost = what_would_be_lost(daemon, file).await?;
+        return Err(RpcError::uncommitted_changes(lost));
+    }
+    let deleted = delete_worktrees_and_files(daemon, file, params).await;
+    scratch_folder::finish(taken, deleted.is_ok()).await;
+    deleted
+}
+
+async fn delete_worktrees_and_files(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    params: &SessionDeleteParams,
+) -> Result<Vec<KeptBranch>, RpcError> {
     let mut kept = Vec::new();
     for target in live::targets(file) {
         let removal = removal_of(daemon, file, &target);

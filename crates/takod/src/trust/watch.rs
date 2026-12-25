@@ -65,6 +65,18 @@ impl FolderWatcher {
         });
     }
 
+    pub fn remove(&mut self, folder: &Path) {
+        let mut watched = locked(&self.watched);
+        let Some(index) = watched.iter().position(|watched| watched.folder == folder) else {
+            return;
+        };
+        let real = watched.swap_remove(index).real;
+        drop(watched);
+        if let Err(error) = self.debouncer.unwatch(&real) {
+            tracing::debug!(folder = %folder.display(), %error, "the folder wasn't watched");
+        }
+    }
+
     pub fn follow_links(&self, folder: &Path, linked: &[PathBuf]) {
         let Ok(real) = fs::canonicalize(folder) else {
             return;
