@@ -23,6 +23,7 @@ mod empty;
 mod first_load;
 pub mod narrow;
 mod older;
+mod plain_folder;
 mod states;
 mod story;
 mod unlisted;

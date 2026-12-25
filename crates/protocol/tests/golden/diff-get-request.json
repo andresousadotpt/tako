@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"diff.get","params":{"path":"src/sync/client.ts","worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}}
+{"id":1,"jsonrpc":"2.0","method":"diff.get","params":{"path":"src/sync/client.ts","session":"api","worktree":"/Users/example/.tako/worktrees/github.com/acme/api/api/claude-code-1"}}

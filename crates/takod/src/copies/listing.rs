@@ -1,11 +1,14 @@
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use ignore::{DirEntry, WalkBuilder};
+pub use tako_protocol::worktree::WhyLeftOut;
 
 use super::CantSave;
+use super::scope::Scope;
 
 const MB: u64 = 1024 * 1024;
 const GIT_FOLDER: &str = ".git";
@@ -28,19 +31,12 @@ pub struct LeftOut {
     pub why: WhyLeftOut,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhyLeftOut {
-    TooLarge { bytes: u64 },
-    OftenHoldsSecrets,
-    RepoOfItsOwn,
-    CantRead,
-}
-
 #[derive(Debug)]
 pub struct Listing<'a> {
     folder: &'a Path,
     limits: Limits,
     bytes: u64,
+    pub scope: &'a Scope,
     pub copied: Vec<PathBuf>,
     pub left_out: Vec<LeftOut>,
 }
@@ -56,22 +52,27 @@ impl Default for Limits {
 }
 
 impl<'a> Listing<'a> {
-    pub fn of(folder: &'a Path, limits: Limits) -> Result<Listing<'a>, CantSave> {
+    pub fn of(folder: &'a Path, limits: Limits, scope: &'a Scope) -> Result<Listing<'a>, CantSave> {
         fs::read_dir(folder)?;
         let mut listing = Listing {
             folder,
             limits,
             bytes: 0,
+            scope,
             copied: Vec::new(),
             left_out: Vec::new(),
         };
         let (found, repos) = mpsc::channel();
+        let (root, reached) = (folder.to_path_buf(), scope.clone());
         let entries = WalkBuilder::new(folder)
             .standard_filters(false)
             .git_ignore(true)
             .require_git(false)
             .follow_links(false)
             .filter_entry(move |entry| {
+                if !reached.reaches(within(&root, entry.path())) {
+                    return false;
+                }
                 if is_repo_of_its_own(entry) {
                     let _ = found.send(entry.path().to_path_buf());
                     return false;
@@ -141,8 +142,12 @@ impl<'a> Listing<'a> {
     }
 
     fn within(&self, path: &Path) -> PathBuf {
-        path.strip_prefix(self.folder).unwrap_or(path).to_path_buf()
+        within(self.folder, path).to_path_buf()
     }
+}
+
+fn within<'a>(folder: &Path, path: &'a Path) -> &'a Path {
+    path.strip_prefix(folder).unwrap_or(path)
 }
 
 fn is_repo_of_its_own(entry: &DirEntry) -> bool {
@@ -155,11 +160,16 @@ fn is_repo_of_its_own(entry: &DirEntry) -> bool {
 fn is_never_copied(entry: &DirEntry) -> bool {
     let name = entry.file_name();
     let is_a_known_one = if is_folder(entry) {
-        NEVER_COPIED_FOLDERS.iter().any(|known| name == *known)
+        is_never_looked_in(name)
     } else {
-        name == NEVER_COPIED_FILE
+        name == NEVER_COPIED_FILE || is_gits_own(entry)
     };
-    entry.depth() > 0 && (is_a_known_one || is_gits_own(entry))
+    entry.depth() > 0 && is_a_known_one
+}
+
+pub fn is_never_looked_in(folder: &OsStr) -> bool {
+    NEVER_COPIED_FOLDERS.iter().any(|known| folder == *known)
+        || folder.eq_ignore_ascii_case(GIT_FOLDER)
 }
 
 fn is_folder(entry: &DirEntry) -> bool {

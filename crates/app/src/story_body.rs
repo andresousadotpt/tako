@@ -24,7 +24,7 @@ pub enum Body {
     NoLines(SharedString),
     TooBig,
     Failed(SharedString),
-    WorktreeGone,
+    Gone { is_plain: bool },
 }
 
 impl Body {
@@ -85,10 +85,10 @@ impl BodyOf {
                 };
                 error_band(band, buttons, cx).into_any_element()
             }
-            Body::WorktreeGone => {
+            Body::Gone { is_plain } => {
                 let buttons = vec![self.ask(cx)];
                 let band = ErrorBand {
-                    title: labels::WORKTREE_GONE,
+                    title: labels::gone(is_plain),
                     text: labels::WORKTREE_GONE_MEANS.into(),
                     text_role: TextRole::Detail,
                     output: None,

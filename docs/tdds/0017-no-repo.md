@@ -34,15 +34,16 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 ### Parts
 
-| Part         | Where                                    | Job                                                                              |
-| ------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| Copies       | `takod/src/copies.rs`                    | Make the hidden store, save the folder, and list what it leaves out              |
-| Undo         | `takod/src/copies/undo.rs`               | Put files back, and redo                                                         |
-| Place        | `takod/src/arms/place.rs`                | Where an arm works: a worktree, a plain folder, or a scratch folder              |
-| Write lock   | `takod/src/arms/write_lock.rs`           | One arm writes in a folder, and in the folders inside it                         |
-| First commit | `takod/src/first_commit.rs`              | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit |
-| Scratch      | `takod/src/scratch.rs`                   | Make, save, and delete a scratch folder                                          |
-| The app      | `new_session/`, `side_pane.rs`, `parts/` | The screens                                                                      |
+| Part         | Where                                                             | Job                                                                              |
+| ------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Copies       | `takod/src/copies.rs`                                             | Make the hidden store, save the folder, and list what it leaves out              |
+| Diff         | `takod/src/copies/look.rs`, `takod/src/worktrees/plain_folder.rs` | Compare the folder with the base                                                 |
+| Undo         | `takod/src/copies/undo.rs`                                        | Put files back, and redo                                                         |
+| Place        | `takod/src/arms/place.rs`                                         | Where an arm works: a worktree, a plain folder, or a scratch folder              |
+| Write lock   | `takod/src/arms/write_lock.rs`                                    | One arm writes in a folder, and in the folders inside it                         |
+| First commit | `takod/src/first_commit.rs`                                       | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit |
+| Scratch      | `takod/src/scratch.rs`                                            | Make, save, and delete a scratch folder                                          |
+| The app      | `new_session/`, `side_pane.rs`, `parts/`                          | The screens                                                                      |
 
 **`Place` is an enum,** and only its worktree case has a branch. So no code that removes a worktree, pushes, or opens a PR can get your folder by mistake: it doesn't compile.
 
@@ -119,8 +120,18 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 - **The base** is the save before the first turn of the session that could write there. The bar says "Since writer-1 started, at 14:02".
 - **It shows each change since then,** also yours, as in a worktree.
-- **Files tako doesn't copy** are named above the first file.
+- **A folder shows once an arm could write there.** Before that, it has no base.
+- **Files tako doesn't copy** are named above the first file: 5 at most, then "and 7 more".
+- **With no change,** the tab says "No changes" and "course is as it was at 14:02."
+- **With more than one place,** the bar names the folder: "Since writer-1 started in course, at 14:02". A folder that only other arms can write in shows once something changed there.
 - **There's no Create PR,** no merge order, and no Pull requests tab.
+- **The story** uses the [order for a change with no story](0011-git.md#no-story-file). `takod` never reads `.tako/handoffs/story.yaml` from a plain folder: it's your file, not an arm's.
+
+**`takod` compares the disk with the base** in a temporary copy of the store's index. So it writes nothing to the folder, runs nothing from it, and doesn't wait for a save.
+
+**It looks only at what changed.** The first read lists the whole folder. After that, a file event reads only the paths it names, and the files that already changed. Over 500 paths, or when macOS lost events, it lists the whole folder again. Events in `node_modules/`, in the other folders it leaves out, and for files that `.gitignore` lists do nothing.
+
+**When a read fails,** the tab keeps the older changes, as in a [worktree](0011-git.md#errors). `takod` tries again after 2 seconds, and waits twice as long each time, up to 60 seconds. A folder that now holds too much fails like this too: "The folder holds too much to compare."
 
 ### Undo
 
@@ -169,17 +180,27 @@ It's gray while an arm works.
 
 The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
-`worktree.changed` and `story.get` work for a plain folder too. They get `left_out`, the files tako doesn't copy, and `since`, the arm and the time of the base. `PROTOCOL` goes up with each step that changes a message.
+`worktree.watch`, `worktree.changed`, `diff.get`, and `story.get` work for a plain folder too. Its `Worktree` differs in these fields:
+
+| Field           | What                                                                                                                                      |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `worktree`      | Your folder                                                                                                                               |
+| `branch`        | `null`                                                                                                                                    |
+| `since`         | `arm` and `at`: who started, and when. `started_again` is true after the copies broke. `null` in a worktree                               |
+| `left_out`      | Up to 100 files tako doesn't copy: `path`, and `why`: `too_large` with its `bytes`, `often_holds_secrets`, `repo_of_its_own`, `cant_read` |
+| `more_left_out` | How many more there are                                                                                                                   |
+
+Two sessions can show the same plain folder, each since its own first write. So `diff.get` and an error's source name the `session` too. `PROTOCOL` goes up with each step that changes a message.
 
 ### Errors
 
-| When                                         | What you see                                                                                                                    |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent** |
-| The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                             |
-| The hidden store is broken                   | `git fsck` finds it after a save fails, and `takod` makes a new one. The Diff tab starts again from now, and says so            |
-| The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#changed-files))                                                           |
-| The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                 |
+| When                                         | What you see                                                                                                                                                                                 |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent**                                                              |
+| The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                                                                                          |
+| The hidden store is broken                   | `git fsck` finds it after a save fails, and `takod` makes a new one. The Diff tab starts again from now: "tako's copies broke, so this starts at 14:31". The same when only the base is lost |
+| The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#errors)): "The folder is gone.", with **Ask an agent**                                                                                 |
+| The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                                                                              |
 
 ## Options
 
@@ -237,7 +258,7 @@ Each step leaves tako working.
 | 8    | **Save as a folder.** This closes #206                                                                                           |
 | 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                     |
 
-**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead. tako writes only the `.gitignore` of that folder today, and never in a plain folder.
+**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead. tako writes only the `.gitignore` of that folder today, and never in a plain folder. Nothing asks an arm for a story file yet. The build that does must read it from the temp folder before `takod` deletes that folder, when the arm stops.
 
 **Docs that change with the build:** [Sessions](../product/sessions.md), TDD 0002 (methods and the error code), TDD 0003 (`copies/` and `scratch/`), TDD 0005 (where an arm works), TDD 0008, TDD 0009 (new parts), TDD 0010 (global errors), and TDD 0011 (the Diff tab).
 

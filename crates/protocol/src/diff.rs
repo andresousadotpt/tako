@@ -5,9 +5,11 @@ use serde::{Deserialize, Serialize};
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::task::DiffSide;
+use crate::types::SessionId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiffGetParams {
+    pub session: SessionId,
     pub worktree: PathBuf,
     pub path: String,
 }
@@ -46,8 +48,14 @@ pub enum NoLines {
 }
 
 impl Client {
-    pub fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
+    pub fn file_diff(
+        &self,
+        session: &SessionId,
+        worktree: &Path,
+        path: &str,
+    ) -> Result<FileDiff, CallError> {
         let params = DiffGetParams {
+            session: session.clone(),
             worktree: worktree.to_path_buf(),
             path: path.to_string(),
         };

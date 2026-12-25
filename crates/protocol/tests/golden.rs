@@ -120,8 +120,8 @@ use tako_protocol::types::{
     TerminalId, TitleFrom, WaitsFor,
 };
 use tako_protocol::worktree::{
-    ChangedFile, FailedRead, FileStatus, GitFailedData, Watching, Worktree, WorktreeWatchParams,
-    WorktreeWatchResult,
+    ChangedFile, FailedRead, FileStatus, GitFailedData, LeftOut, Since, Watching, WhyLeftOut,
+    Worktree, WorktreeWatchParams, WorktreeWatchResult,
 };
 use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method};
 
@@ -1242,7 +1242,7 @@ fn draft_repo() -> DraftRepo {
         added_later: false,
         title: "Retry failed uploads".to_string(),
         commit_message: "Answer a retry once".to_string(),
-        branch: worktree.branch,
+        branch: worktree.branch.unwrap_or_default(),
         has_remote: true,
         push_to: Some("github.com/acme/api".to_string()),
         several_push_urls: false,
@@ -1738,7 +1738,8 @@ fn changed_worktree() -> Worktree {
         session: session(),
         repo: RepoId("github.com/acme/api".to_string()),
         arms: vec![arm()],
-        branch: "tako/api/claude-code-1".to_string(),
+        branch: Some("tako/api/claude-code-1".to_string()),
+        since: None,
         base: "9f2c4e1".to_string(),
         head: "4d1b7a0".to_string(),
         files: vec![ChangedFile {
@@ -1751,10 +1752,37 @@ fn changed_worktree() -> Worktree {
             revision: 1_787_300_000_250,
         }],
         more_files: 0,
+        left_out: Vec::new(),
+        more_left_out: 0,
         revision: 1_787_300_000_250,
         watching: Watching::Events,
         read_at: "2026-12-21T09:41:00Z".to_string(),
         failed: None,
+    }
+}
+
+fn changed_plain_folder() -> Worktree {
+    let left_out = |path: &str, why| LeftOut {
+        path: path.to_string(),
+        why,
+    };
+    Worktree {
+        worktree: PathBuf::from("/Users/example/course"),
+        repo: RepoId("folder/5a2c9d".to_string()),
+        branch: None,
+        since: Some(Since {
+            arm: arm(),
+            at: "2026-12-25T14:02:00Z".to_string(),
+            started_again: false,
+        }),
+        left_out: vec![
+            left_out(".env", WhyLeftOut::OftenHoldsSecrets),
+            left_out("data/words.bin", WhyLeftOut::TooLarge { bytes: 12_582_912 }),
+            left_out("old", WhyLeftOut::RepoOfItsOwn),
+            left_out("private.md", WhyLeftOut::CantRead),
+        ],
+        more_left_out: 3,
+        ..changed_worktree()
     }
 }
 
@@ -1860,6 +1888,10 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             notification(method::WORKTREE_CHANGED, worktree_with_a_failed_read()),
         ),
         (
+            "worktree-changed-plain-folder",
+            notification(method::WORKTREE_CHANGED, changed_plain_folder()),
+        ),
+        (
             "session-delete-request",
             request(
                 method::SESSION_DELETE,
@@ -1879,7 +1911,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             result(SessionDeleteResult {
                 kept_branches: vec![KeptBranch {
                     repo: changed_worktree().repo,
-                    branch: changed_worktree().branch,
+                    branch: "tako/api/claude-code-1".to_string(),
                     commits: 3,
                 }],
             }),
@@ -1899,6 +1931,7 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             request(
                 method::DIFF_GET,
                 Some(value(DiffGetParams {
+                    session: session(),
                     worktree: changed_worktree().worktree,
                     path: "src/sync/client.ts".to_string(),
                 })),
@@ -2825,6 +2858,7 @@ fn ask_messages() -> Vec<(&'static str, String)> {
             "error-ask-worktree-request",
             error_ask(
                 ErrorSource::Worktree {
+                    session: session(),
                     worktree: PathBuf::from("/Users/example/.tako/worktrees/api/writer-1"),
                     path: Some("src/queue.ts".to_string()),
                 },

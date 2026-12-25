@@ -144,16 +144,16 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 
 `ErrorSource` in this build:
 
-| `kind`         | Fields                | What `takod` adds                                                                                      |
-| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `arm`          | `arm`                 | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
-| `file`         | `path`                | The file, its folder, and the line and column from `file.failed`                                       |
-| `worktree`     | `worktree`, `path`    | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
-| `changes`      | `session`, `repo`     | The session, and the repo and folder where git failed. `repo` can be `null`                            |
-| `terminal`     | `session`, `folder`   | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
-| `delete`       | `session`, `repo`     | The session, and the repo and folder where the delete failed                                           |
-| `push`         | `session`, `worktree` | The session, the repo, its folder and branch, and the command and exit code of the step that failed    |
-| `pull_request` | `session`             | The session, the link of someone else's pull request, and its repo and folder when tako knows them     |
+| `kind`         | Fields                        | What `takod` adds                                                                                                                                       |
+| -------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arm`          | `arm`                         | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made                                                   |
+| `file`         | `path`                        | The file, its folder, and the line and column from `file.failed`                                                                                        |
+| `worktree`     | `session`, `worktree`, `path` | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version. A [plain folder](0017-no-repo.md) has no branch |
+| `changes`      | `session`, `repo`             | The session, and the repo and folder where git failed. `repo` can be `null`                                                                             |
+| `terminal`     | `session`, `folder`           | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree                                                    |
+| `delete`       | `session`, `repo`             | The session, and the repo and folder where the delete failed                                                                                            |
+| `push`         | `session`, `worktree`         | The session, the repo, its folder and branch, and the command and exit code of the step that failed                                                     |
+| `pull_request` | `session`                     | The session, the link of someone else's pull request, and its repo and folder when tako knows them                                                      |
 
 Later builds add `schedule`, `bot`, and `index`.
 
@@ -195,7 +195,7 @@ The session opens where the error happened. `error.ask` needs a folder with a re
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `arm`                | The session folder of the arm's repo. Not the worktree: it belongs to the failed arm, and tako removes it when its branch merges or you delete the session |
 | `file` in a repo     | The repo's root: the folder that holds `.tako/` or `.agents/`                                                                                              |
-| `worktree`           | The session folder of the worktree's repo, like `arm`                                                                                                      |
+| `worktree`           | The session folder of the worktree's repo, like `arm`. A plain folder itself, or none when it's gone: `-32022`                                             |
 | `changes`            | The session folder of the repo where git failed. With no repo, the session's first folder that's on your disk                                              |
 | `terminal`           | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
 | `delete`             | The session folder of the repo where the delete failed                                                                                                     |

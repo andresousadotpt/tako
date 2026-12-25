@@ -6,11 +6,11 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use tako_protocol::worktree::FileStatus;
 
-use crate::git::changes::{self, Change, Modes};
+use super::MAX_FILES;
+use crate::copies::LeftOut;
+use crate::git::changes::{self, Change};
 use crate::git::status::{self, Entry, Kind};
 use crate::git::{Git, GitError};
-
-pub const MAX_FILES: usize = 5_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reading {
@@ -18,6 +18,7 @@ pub struct Reading {
     pub head: String,
     pub files: BTreeMap<String, File>,
     pub uncommitted: BTreeMap<String, Uncommitted>,
+    pub left_out: Vec<LeftOut>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,14 +75,23 @@ impl Reading {
         }
     }
 
+    pub fn of_your_folder(folder: &Path, changes: Vec<Change>, left_out: Vec<LeftOut>) -> Reading {
+        Reading {
+            files: on_disk(folder, changes),
+            left_out,
+            ..Reading::default()
+        }
+    }
+
     pub fn files_digest(&self) -> String {
         let digest = Sha256::digest(format!("{:?}", self.files));
         digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     pub fn is_uncommitted(&self, change: &Change) -> bool {
+        let has_no_commits = self.head.is_empty();
         let has = |path: &String| self.uncommitted.contains_key(path);
-        has(&change.path) || change.old_path.as_ref().is_some_and(has)
+        has_no_commits || has(&change.path) || change.old_path.as_ref().is_some_and(has)
     }
 }
 
@@ -96,15 +106,20 @@ pub fn read(git: &Git, worktree: &Path, base: &str) -> Result<Reading, GitError>
     Ok(Reading {
         is_gone: false,
         head: status.head,
-        files: changes
-            .into_iter()
-            .map(|change| {
-                let on_disk = OnDisk::of(&worktree.join(&change.path));
-                (change.path.clone(), File { change, on_disk })
-            })
-            .collect(),
+        files: on_disk(worktree, changes),
         uncommitted: uncommitted(worktree, &status.entries),
+        left_out: Vec::new(),
     })
+}
+
+fn on_disk(folder: &Path, changes: Vec<Change>) -> BTreeMap<String, File> {
+    changes
+        .into_iter()
+        .map(|change| {
+            let on_disk = OnDisk::of(&folder.join(&change.path));
+            (change.path.clone(), File { change, on_disk })
+        })
+        .collect()
 }
 
 pub fn new_files(entries: &[Entry]) -> Vec<&str> {
@@ -141,16 +156,11 @@ fn with_status(mut changes: Vec<Change>, entries: &[Entry]) -> Vec<Change> {
 
 fn change_with_no_counts(entry: &Entry) -> Change {
     Change {
-        path: entry.path.clone(),
-        old_path: None,
         status: match entry.kind {
             Kind::Conflicted => FileStatus::Conflicted,
             Kind::Tracked | Kind::Untracked => FileStatus::Added,
         },
-        added: 0,
-        removed: 0,
-        modes: Modes::default(),
-        submodule_commit: None,
+        ..Change::added_with_no_counts(entry.path.clone())
     }
 }
 

@@ -88,7 +88,7 @@ async fn files_now(daemon: &Daemon, repos: &[RepoRead]) -> Vec<CheckedFiles> {
     let mut files = Vec::new();
     for repo in repos.iter().filter(|repo| repo.row.included) {
         let worktree = repo.target.worktree.clone();
-        if let Some(digest) = live::files_digest(daemon, &worktree).await {
+        if let Some(digest) = live::files_digest(daemon, &repo.target).await {
             files.push(CheckedFiles { worktree, digest });
         }
     }

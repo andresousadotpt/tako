@@ -157,7 +157,7 @@ async fn remove_if_safe(
         mark(daemon, &target, None);
         return removed;
     }
-    daemon.worktrees().forget(worktree);
+    daemon.worktrees().forget(&target.shown());
     if let Err(error) = live::read(
         daemon,
         &live::target_of_worktree(daemon, worktree).unwrap_or(target),

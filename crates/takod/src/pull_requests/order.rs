@@ -44,6 +44,7 @@ mod tests {
             base_branch: None,
             merged: None,
             pull_request: None,
+            since: None,
         }
     }
 

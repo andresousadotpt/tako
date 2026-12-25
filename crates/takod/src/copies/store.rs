@@ -20,6 +20,7 @@ const SETTINGS: &str = "\
 \tname = tako
 \temail = tako@localhost
 ";
+const INDEX: &str = "index";
 const MESSAGE: &str = "Save";
 
 #[derive(Debug)]
@@ -78,6 +79,18 @@ impl Store {
             self.git.read(&self.path, &check),
             Err(GitError::Failed { .. })
         )
+    }
+
+    pub fn has(&self, commit: &str) -> bool {
+        let look = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
+        !matches!(
+            self.git.read(&self.path, &look),
+            Err(GitError::Failed { .. })
+        )
+    }
+
+    pub fn copy_index_to(&self, place: &Path) -> Result<(), GitError> {
+        ok_if_missing(fs::copy(self.path.join(INDEX), place).map(drop)).map_err(GitError::Files)
     }
 
     pub fn last_save(&self) -> Result<Option<String>, GitError> {

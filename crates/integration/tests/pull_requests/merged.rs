@@ -59,7 +59,7 @@ fn a_merge_removes_the_worktree_and_the_diff_still_shows_the_change() {
     let before = worktree_of(&setup, &setup.api);
     let diff_before = setup
         .viewer
-        .file_diff(&setup.api.worktree, "client.rs")
+        .file_diff(&setup.arms.session, &setup.api.worktree, "client.rs")
         .unwrap();
     api_is_merged(&setup);
     wait_until_removed(&setup.api);
@@ -78,7 +78,7 @@ fn a_merge_removes_the_worktree_and_the_diff_still_shows_the_change() {
     assert_eq!(paths(&after.files), paths(&before.files));
     let diff = setup
         .viewer
-        .file_diff(&setup.api.worktree, "client.rs")
+        .file_diff(&setup.arms.session, &setup.api.worktree, "client.rs")
         .unwrap();
     assert_eq!(diff.patch, diff_before.patch);
     assert!(setup.web.worktree.join("client.rs").exists());
@@ -191,7 +191,7 @@ fn a_new_prompt_after_a_merge_starts_from_the_newest_base_branch() {
     setup.viewer.prompt_arm(&arm, "Also retry deletes").unwrap();
     let _: ArmTurnEnded = setup.arms.next_of(method::ARM_TURN_ENDED, &arm);
     let after = worktree_of(&setup, &setup.api);
-    assert_eq!(after.branch, "tako/retry/writer-1-2");
+    assert_eq!(after.branch.as_deref(), Some("tako/retry/writer-1-2"));
     assert_eq!(after.base, git(other, &["rev-parse", "HEAD"]));
     let changed: Vec<&str> = after.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(changed, ["later.rs"]);

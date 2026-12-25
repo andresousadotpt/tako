@@ -109,7 +109,9 @@ impl Setup {
     }
 
     fn diff(&self, path: &str) -> FileDiff {
-        self.viewer.file_diff(&self.worktree, path).unwrap()
+        self.viewer
+            .file_diff(&self.arms.session, &self.worktree, path)
+            .unwrap()
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -276,7 +278,7 @@ fn a_file_over_the_limit_says_too_big() {
 fn diff_get_reads_only_changed_files_of_a_worktree() {
     let setup = setup();
     let not_found = |worktree: &Path, path: &str| {
-        let error = rpc_error(setup.viewer.file_diff(worktree, path));
+        let error = rpc_error(setup.viewer.file_diff(&setup.arms.session, worktree, path));
         assert_eq!(error.code, code::NOT_FOUND);
     };
     not_found(Path::new("/etc"), "hosts");

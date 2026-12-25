@@ -6,8 +6,9 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::session::{OnlyReads, WhyOnlyReads};
 use tako_protocol::types::SessionId;
 
+use crate::arms::first_write;
 use crate::config::Config;
-use crate::copies::{CantSave, Copies};
+use crate::copies::CantSave;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::mode_methods;
@@ -141,8 +142,14 @@ pub async fn save_copies(daemon: &Arc<Daemon>, session: &SessionId) {
                 continue;
             }
             let copies = saving.copies().of(&git, home, &saved, &plain.folder);
-            match copies.map_err(CantSave::from).and_then(save_in_a_session) {
-                Ok(()) => fits_again(&saving, &saved, &plain.folder),
+            match copies
+                .map_err(CantSave::from)
+                .and_then(|copies| copies.save())
+            {
+                Ok(save) => {
+                    first_write::start_again_after(&saving, &saved, &plain.folder, &save);
+                    fits_again(&saving, &saved, &plain.folder);
+                }
                 Err(CantSave::HoldsTooMuch) => holds_too_much(&saving, &saved, &plain.folder),
                 Err(CantSave::Failed(error)) => {
                     tracing::warn!(%error, "can't save the first copy of a folder");
@@ -153,10 +160,6 @@ pub async fn save_copies(daemon: &Arc<Daemon>, session: &SessionId) {
     if let Err(error) = done.await {
         tracing::warn!(%error, "can't save the copies of a session");
     }
-}
-
-fn save_in_a_session(copies: Arc<Copies>) -> Result<(), CantSave> {
-    copies.save().map(|_| ())
 }
 
 #[cfg(test)]

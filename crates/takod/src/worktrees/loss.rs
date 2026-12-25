@@ -5,9 +5,10 @@ use std::path::Path;
 
 use tako_protocol::session::{GoneRepo, SubmoduleCommits, UncommittedWorktree};
 
+use super::MAX_FILES;
 use super::handoffs::is_handoff;
 use super::place::{self, Place};
-use super::reading::{self, MAX_FILES, OnDisk};
+use super::reading::{self, OnDisk};
 use super::record::{self, Record};
 use super::remove::Removal;
 use crate::git::status::{self, Status};

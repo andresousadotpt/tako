@@ -292,7 +292,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
             .clone()
             .unwrap_or_else(|| first_line(&saved.summary)),
         commit_message: known.commit_message.clone(),
-        branch: worktree.branch.clone(),
+        branch: worktree.branch.clone().unwrap_or_default(),
         has_remote: facts.has_remote,
         push_to: facts.push_to.target().map(|target| target.repo.to_string()),
         several_push_urls: facts.push_to == PushTo::SeveralUrls,
@@ -307,7 +307,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         new_commits: facts.new_commits,
         own_commits: facts.own_commits,
         hooks_off: facts.hooks == Hooks::Off && facts.has_hooks,
-        on_other_branch: facts.branch.as_ref() != Some(&worktree.branch),
+        on_other_branch: facts.branch != worktree.branch,
         is_as_tako_left_it: is_clean_on(&known.committed),
         is_pushed: is_clean_on(&known.pushed),
         ended: known.how_it_ended(),

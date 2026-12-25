@@ -25,15 +25,43 @@ pub struct Worktree {
     pub session: SessionId,
     pub repo: RepoId,
     pub arms: Vec<ArmId>,
-    pub branch: String,
+    pub branch: Option<String>,
+    pub since: Option<Since>,
     pub base: String,
     pub head: String,
     pub files: Vec<ChangedFile>,
     pub more_files: u32,
+    #[serde(default)]
+    pub left_out: Vec<LeftOut>,
+    #[serde(default)]
+    pub more_left_out: u32,
     pub revision: u64,
     pub watching: Watching,
     pub read_at: String,
     pub failed: Option<FailedRead>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Since {
+    pub arm: ArmId,
+    pub at: String,
+    pub started_again: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub path: String,
+    #[serde(flatten)]
+    pub why: WhyLeftOut,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum WhyLeftOut {
+    TooLarge { bytes: u64 },
+    OftenHoldsSecrets,
+    RepoOfItsOwn,
+    CantRead,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

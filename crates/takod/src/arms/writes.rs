@@ -7,14 +7,13 @@ use std::sync::Arc;
 use tako_protocol::arm::{ArmId, WritesInYourFolderUpdate};
 use tako_protocol::types::SessionId;
 
+use super::first_write;
 use super::place::Place;
 use super::write_lock::WriteLock;
-use crate::copies::{CantSave, Copies};
+use crate::copies::{CantSave, Copies, Save};
 use crate::daemon::Daemon;
 use crate::error::without_code;
 use crate::git::GitError;
-use crate::sessions::file::FirstWrite;
-use crate::timestamp;
 
 pub struct WritingTurn {
     pub daemon: Arc<Daemon>,
@@ -25,6 +24,8 @@ pub struct WritingTurn {
 }
 
 pub struct Writes {
+    daemon: Arc<Daemon>,
+    session: SessionId,
     _lock: WriteLock,
     copies: Vec<FolderCopies>,
 }
@@ -57,12 +58,15 @@ impl WritingTurn {
             copies.push(self.save_a_copy(folder).await?);
         }
         for saved in &copies {
-            self.remember_the_first_write(saved);
+            let (folder, commit) = (&saved.folder, &saved.before);
+            first_write::remember(&self.daemon, &self.session, &self.arm, folder, commit);
         }
         if let Some(folder) = self.place.your_folder() {
             say_it_writes_in(&self.daemon, &self.session, &self.arm, folder);
         }
         Ok(Writes {
+            daemon: self.daemon,
+            session: self.session,
             _lock: lock,
             copies,
         })
@@ -89,33 +93,15 @@ impl WritingTurn {
             .copies()
             .of(&git, home, &self.session, folder)
             .map_err(|error| not_started(folder, CantSave::from(error)))?;
-        let before = save(&copies)
+        let saved = save(&copies)
             .await
             .map_err(|error| not_started(folder, error))?;
+        first_write::start_again_after(&self.daemon, &self.session, folder, &saved);
         Ok(FolderCopies {
             folder: folder.to_path_buf(),
             copies,
-            before,
+            before: saved.commit,
         })
-    }
-
-    fn remember_the_first_write(&self, saved: &FolderCopies) {
-        let is_known = self
-            .daemon
-            .session_file(&self.session)
-            .is_ok_and(|file| file.first_write_in(&saved.folder).is_some());
-        if is_known {
-            return;
-        }
-        let first = FirstWrite {
-            folder: saved.folder.clone(),
-            arm: self.arm.clone(),
-            commit: saved.before.clone(),
-            at: timestamp::now(),
-            is_said: false,
-        };
-        self.daemon
-            .change_session(&self.session, |file| file.first_writes.push(first));
     }
 }
 
@@ -124,8 +110,12 @@ impl Writes {
         let mut after = SavedAfter::default();
         for saved in &self.copies {
             match save(&saved.copies).await {
-                Ok(commit) if commit == saved.before => {}
-                Ok(_) => after.changed.push(saved.folder.clone()),
+                Ok(save) if save.commit == saved.before => {}
+                Ok(save) => {
+                    let (daemon, session) = (&self.daemon, &self.session);
+                    first_write::start_again_after(daemon, session, &saved.folder, &save);
+                    after.changed.push(saved.folder.clone());
+                }
                 Err(error) => {
                     let problem = message(&saved.folder, &error);
                     tracing::warn!(problem, "can't save the copy after a turn");
@@ -157,12 +147,10 @@ pub fn say_it_writes_in(daemon: &Daemon, session: &SessionId, arm: &ArmId, folde
     super::add_line(daemon, arm, line.to_update());
 }
 
-async fn save(copies: &Arc<Copies>) -> Result<String, CantSave> {
+async fn save(copies: &Arc<Copies>) -> Result<Save, CantSave> {
     let copies = Arc::clone(copies);
     let saved = tokio::task::spawn_blocking(move || copies.save()).await;
-    saved
-        .unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))))
-        .map(|save| save.commit)
+    saved.unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))))
 }
 
 fn not_started(folder: &Path, error: CantSave) -> NotStarted {

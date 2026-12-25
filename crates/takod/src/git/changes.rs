@@ -49,6 +49,18 @@ impl Change {
         self.old_path.as_deref().unwrap_or(&self.path)
     }
 
+    pub fn added_with_no_counts(path: String) -> Change {
+        Change {
+            path,
+            old_path: None,
+            status: FileStatus::Added,
+            added: 0,
+            removed: 0,
+            modes: Modes::default(),
+            submodule_commit: None,
+        }
+    }
+
     pub fn is_submodule(&self) -> bool {
         self.modes.old == SUBMODULE_MODE || self.modes.new == SUBMODULE_MODE
     }
@@ -73,7 +85,17 @@ pub fn between(
     base: &str,
     commit: &str,
 ) -> Result<Vec<Change>, GitError> {
-    read_against(git, folder, &[base, commit], &[])
+    read_against(git, folder, &[base, commit], &[], &[])
+}
+
+pub fn since_only(
+    git: &Git,
+    folder: &Path,
+    base: &str,
+    only: &[&str],
+) -> Result<Vec<Change>, GitError> {
+    let literal = [("GIT_LITERAL_PATHSPECS", OsStr::new("1"))];
+    read_against(git, folder, &[base], only, &literal)
 }
 
 pub struct IndexOfACommit {
@@ -111,16 +133,17 @@ fn read(
     base: &str,
     env: &[(&str, &OsStr)],
 ) -> Result<Vec<Change>, GitError> {
-    read_against(git, worktree, &[base], env)
+    read_against(git, worktree, &[base], &[], env)
 }
 
 fn read_against(
     git: &Git,
     folder: &Path,
     commits: &[&str],
+    only: &[&str],
     env: &[(&str, &OsStr)],
 ) -> Result<Vec<Change>, GitError> {
-    let args = [&DIFF[..], commits, &["--"]].concat();
+    let args = [&DIFF[..], commits, &["--"], only].concat();
     let extra = Extra {
         env,
         ..Extra::default()

@@ -1,10 +1,13 @@
+mod copies_of;
 pub mod file_diff;
 pub mod follow;
 mod handoffs;
 pub mod live;
 pub mod loss;
 pub mod merged;
+mod pending;
 pub mod place;
+mod plain_folder;
 mod reading;
 mod record;
 pub mod remove;
@@ -12,6 +15,7 @@ pub mod snapshot;
 pub mod stories;
 mod story_inputs;
 mod story_names;
+pub mod target;
 #[cfg(test)]
 mod test_worktree;
 mod watch;
@@ -26,11 +30,13 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+pub use self::copies_of::copies_of;
 use self::place::is_missing;
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT, commit};
 use crate::layout::FOLDER_MODE;
 
 pub const WORKTREES: &str = "worktrees";
+pub const MAX_FILES: usize = 5_000;
 pub const BRANCH_PREFIX: &str = "tako";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

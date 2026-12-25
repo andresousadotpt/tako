@@ -20,34 +20,65 @@ const ADD: [&str; 6] = [
     "--stdin",
 ];
 
+const EXPECT: [&str; 3] = ["update-index", "-z", "--index-info"];
+const EMPTY_FILE: [&str; 2] = ["hash-object", "--stdin"];
+const PLAIN_FILE: &str = "100644";
+
 pub fn update(git: &Git, folder: &Path, listing: &mut Listing) -> Result<(), CantSave> {
-    let not_listed = saved_but_not_listed(git, folder, listing)?;
-    if !not_listed.is_empty() {
-        let gone = add_those_still_there(not_listed, folder, listing)?;
-        git.write_input(folder, &REMOVE, &joined(&gone), CHECKOUT_LIMIT)?;
-    }
+    let saved = saved(git, folder)?;
+    remove_what_is_gone(git, folder, &saved, listing)?;
     git.write_input(folder, &ADD, &joined(&listing.copied), CHECKOUT_LIMIT)?;
     Ok(())
 }
 
-fn saved_but_not_listed(
+pub fn saved(git: &Git, folder: &Path) -> Result<Vec<PathBuf>, GitError> {
+    let printed = git.read(folder, &LIST)?;
+    Ok(printed
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| PathBuf::from(OsStr::from_bytes(path)))
+        .collect())
+}
+
+pub fn remove_what_is_gone(
     git: &Git,
     folder: &Path,
-    listing: &Listing,
-) -> Result<Vec<PathBuf>, GitError> {
+    saved: &[PathBuf],
+    listing: &mut Listing,
+) -> Result<(), CantSave> {
+    let not_listed = saved_but_not_listed(saved, listing);
+    if !not_listed.is_empty() {
+        let gone = add_those_still_there(not_listed, folder, listing)?;
+        git.write_input(folder, &REMOVE, &joined(&gone), CHECKOUT_LIMIT)?;
+    }
+    Ok(())
+}
+
+pub fn expect(git: &Git, folder: &Path, new_files: &[PathBuf]) -> Result<(), GitError> {
+    if new_files.is_empty() {
+        return Ok(());
+    }
+    let printed = git.read_input(folder, &EMPTY_FILE, Vec::new())?;
+    let empty_file = String::from_utf8_lossy(&printed);
+    let entry = format!("{PLAIN_FILE} {}\t", empty_file.trim());
+    let entries: Vec<u8> = new_files
+        .iter()
+        .flat_map(|path| [entry.as_bytes(), path.as_os_str().as_bytes(), &[0]].concat())
+        .collect();
+    git.write_input(folder, &EXPECT, &entries, CHECKOUT_LIMIT)
+}
+
+fn saved_but_not_listed(saved: &[PathBuf], listing: &Listing) -> Vec<PathBuf> {
     let copied: HashSet<&Path> = listing.copied.iter().map(PathBuf::as_path).collect();
     let left_out = listing.left_out.iter();
     let left_out: HashSet<&Path> = left_out.map(|one| one.path.as_path()).collect();
     let is_listed =
         |path: &Path| copied.contains(path) || path.ancestors().any(|part| left_out.contains(part));
-    let printed = git.read(folder, &LIST)?;
-    Ok(printed
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| Path::new(OsStr::from_bytes(path)))
-        .filter(|path| !is_listed(path))
-        .map(Path::to_path_buf)
-        .collect())
+    saved
+        .iter()
+        .filter(|path| listing.scope.reaches(path) && !is_listed(path))
+        .cloned()
+        .collect()
 }
 
 fn add_those_still_there(

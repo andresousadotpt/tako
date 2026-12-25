@@ -378,12 +378,26 @@ impl SidePane {
         match (shows_files, has_no_changes) {
             (false, true) => self.no_changes(cx),
             (true, true) => no_changed_files(cx),
-            (false, false) => filling(self.story.clone()),
+            (false, false) => self.diff(cx),
             (true, false) => self.files(cx).into_any_element(),
         }
     }
 
+    fn diff(&self, cx: &App) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .children(self.story.read(cx).plain_folders().bars(cx))
+            .child(filling(self.story.clone()))
+            .into_any_element()
+    }
+
     fn no_changes(&self, cx: &Context<SidePane>) -> AnyElement {
+        if let Some(as_it_was) = self.story.read(cx).plain_folders().no_changes(cx) {
+            return as_it_was;
+        }
         let info = self.info(cx);
         let has_arms = info.is_some_and(|info| !info.arms.is_empty());
         let text = if has_arms {

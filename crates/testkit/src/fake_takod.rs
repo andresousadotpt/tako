@@ -770,8 +770,13 @@ impl Takod for FakeTakod {
         })
     }
 
-    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
-        let params = json!({"worktree": worktree, "path": path});
+    fn file_diff(
+        &self,
+        session: &SessionId,
+        worktree: &Path,
+        path: &str,
+    ) -> Result<FileDiff, CallError> {
+        let params = json!({"session": session, "worktree": worktree, "path": path});
         let key = (worktree.to_path_buf(), path.to_string());
         let reply = self.state().diffs.get(&key).cloned();
         self.answer(method::DIFF_GET, params, || match reply {

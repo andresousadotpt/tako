@@ -1,81 +1,95 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use tako_protocol::arm::ArmId;
 use tako_protocol::method;
-use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
-use tako_protocol::worktree::{FailedRead, GitFailedData, Watching, Worktree};
+use tako_protocol::worktree::{FailedRead, GitFailedData, LeftOut, Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
-use super::file_diff::NewSide;
+use super::copies_of::{copies_of, start_again_if_lost};
 use super::merged::{self, CommittedWork};
-use super::reading;
+use super::reading::Reading;
 use super::snapshot::{Snapshot, milliseconds_now};
 use super::stories::{self, Stories};
 use super::story_inputs::{self, Before, StoryInputs};
+use super::target::{PullRequestWork, ShownFolder};
+pub use super::target::{
+    Target, everything_shown, pull_request, target_in, target_of_worktree, targets,
+};
+use super::{plain_folder, reading};
 use crate::clients::ConnectionId;
+use crate::copies::scope::Scope;
+use crate::copies::{self, Copies};
 use crate::daemon::Daemon;
 use crate::git::changes::Change;
 use crate::git::{Git, GitError};
-use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::story;
 use crate::timestamp;
 use crate::worktree_methods::git_failure_in;
 
+const MAX_LEFT_OUT: usize = 100;
 const SHORTEST_SHOWN_FAILURE: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target {
-    pub worktree: PathBuf,
-    pub session: SessionId,
-    pub repo: RepoId,
-    pub arms: Vec<ArmId>,
-    pub branch: String,
-    pub base: String,
-    pub base_branch: Option<String>,
-    pub merged: Option<CommittedWork>,
-    pub pull_request: Option<PullRequestWork>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PullRequestWork {
-    pub work: CommittedWork,
-    pub title: String,
-}
-
-impl Target {
-    pub fn text_folder(&self) -> &Path {
-        self.committed()
-            .map_or(&self.worktree, |committed| &committed.folder)
-    }
-
-    fn committed(&self) -> Option<&CommittedWork> {
-        let of_a_pull_request = self.pull_request.as_ref().map(|theirs| &theirs.work);
-        self.merged.as_ref().or(of_a_pull_request)
-    }
-
-    pub fn new_side(&self) -> NewSide<'_> {
-        self.committed().map_or(NewSide::OnDisk, |committed| {
-            NewSide::InCommit(&committed.commit)
-        })
-    }
-
-    pub fn merged_story(&self, home: &Path) -> Option<PathBuf> {
-        let arm = self.arms.first()?;
-        Some(merged::story_path(home, &self.session, arm))
-    }
-}
-
 struct GoodRead {
+    base: String,
     snapshot: Snapshot,
     story: StoryInputs,
     at: String,
 }
 
 impl GoodRead {
+    fn next(
+        target: &Target,
+        before: Option<&GoodRead>,
+        reading: Reading,
+        story: StoryInputs,
+    ) -> GoodRead {
+        let before = before.map(|good| &good.snapshot);
+        GoodRead {
+            base: target.base.clone(),
+            snapshot: Snapshot::next(before, reading, milliseconds_now()),
+            story,
+            at: timestamp::now(),
+        }
+    }
+
+    fn in_your_folder(
+        copies: Option<&Copies>,
+        target: &Target,
+        scope: Scope,
+        before: Option<&GoodRead>,
+    ) -> Result<GoodRead, GitError> {
+        let Some(copies) = copies else {
+            let story = StoryInputs::default();
+            return Ok(GoodRead::next(target, before, Reading::gone(), story));
+        };
+        let from_the_same_base = before.filter(|good| good.can_go_on_from(target));
+        let reading_before = from_the_same_base.map(|good| &good.snapshot.reading);
+        let (folder, base) = (&target.worktree, &target.base);
+        let read = plain_folder::read(copies, folder, base, scope, reading_before)?;
+        let inputs_before = from_the_same_base.map(GoodRead::as_before);
+        let story = story_inputs::with_no_story_file(
+            &read.look.git,
+            folder,
+            base,
+            &read.reading,
+            inputs_before.as_ref(),
+        );
+        Ok(GoodRead::next(
+            target,
+            from_the_same_base,
+            read.reading,
+            story,
+        ))
+    }
+
+    fn can_go_on_from(&self, target: &Target) -> bool {
+        self.base == target.base && !self.snapshot.reading.is_gone
+    }
+
     fn merged(
         git: &Git,
         target: &Target,
@@ -84,12 +98,8 @@ impl GoodRead {
         story: Option<&Path>,
     ) -> Result<GoodRead, GitError> {
         let reading = merged::read(git, &target.base, work)?;
-        let snapshot_before = before.map(|good| &good.snapshot);
-        Ok(GoodRead {
-            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
-            story: story.map(merged::read_story).unwrap_or_default(),
-            at: timestamp::now(),
-        })
+        let story = story.map(merged::read_story).unwrap_or_default();
+        Ok(GoodRead::next(target, before, reading, story))
     }
 
     fn in_a_pull_request(
@@ -110,12 +120,7 @@ impl GoodRead {
             &reading,
             before_the_story,
         );
-        let snapshot_before = before.map(|good| &good.snapshot);
-        Ok(GoodRead {
-            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
-            story,
-            at: timestamp::now(),
-        })
+        Ok(GoodRead::next(target, before, reading, story))
     }
 
     fn as_before(&self) -> Before<'_> {
@@ -141,12 +146,7 @@ impl GoodRead {
             inputs_before.as_ref(),
             known_values,
         );
-        let snapshot_before = before.map(|good| &good.snapshot);
-        Ok(GoodRead {
-            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
-            story,
-            at: timestamp::now(),
-        })
+        Ok(GoodRead::next(target, before, reading, story))
     }
 }
 
@@ -198,8 +198,8 @@ pub struct LatestRead {
 #[derive(Default)]
 struct State {
     viewers: BTreeMap<ConnectionId, SessionId>,
-    known: HashMap<PathBuf, Arc<ReadLock<Known>>>,
-    watching: HashMap<PathBuf, Watching>,
+    known: HashMap<ShownFolder, Arc<ReadLock<Known>>>,
+    watching: HashMap<ShownFolder, Watching>,
     ended_turns: Vec<ArmId>,
 }
 
@@ -232,9 +232,9 @@ impl LiveWorktrees {
         self.plan_again();
     }
 
-    pub fn forget(&self, worktree: &Path) {
-        self.state().known.remove(worktree);
-        self.stories.forget_worktree(worktree);
+    pub fn forget(&self, shown: &ShownFolder) {
+        self.state().known.remove(shown);
+        self.stories.forget_folder(shown);
     }
 
     pub fn turn_ended(&self, arm: &ArmId) {
@@ -275,104 +275,30 @@ impl LiveWorktrees {
         self.opened.notified().await;
     }
 
-    pub fn set_watching(&self, worktree: &Path, watching: Watching) {
-        self.state()
-            .watching
-            .insert(worktree.to_path_buf(), watching);
+    pub fn set_watching(&self, shown: ShownFolder, watching: Watching) {
+        self.state().watching.insert(shown, watching);
     }
 
-    fn watching(&self, worktree: &Path) -> Watching {
+    fn watching(&self, shown: &ShownFolder) -> Watching {
         self.state()
             .watching
-            .get(worktree)
+            .get(shown)
             .copied()
             .unwrap_or_default()
     }
 
-    pub fn keep_watching(&self, is_followed: impl Fn(&Path) -> bool) {
-        self.state()
-            .watching
-            .retain(|worktree, _| is_followed(worktree));
+    pub fn keep_watching(&self, is_followed: impl Fn(&ShownFolder) -> bool) {
+        self.state().watching.retain(|shown, _| is_followed(shown));
     }
 
-    fn known(&self, worktree: &Path) -> Arc<ReadLock<Known>> {
+    fn known(&self, shown: ShownFolder) -> Arc<ReadLock<Known>> {
         let mut state = self.state();
-        Arc::clone(state.known.entry(worktree.to_path_buf()).or_default())
+        Arc::clone(state.known.entry(shown).or_default())
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-pub fn targets(file: &SessionFile) -> Vec<Target> {
-    let mut targets: Vec<Target> = Vec::new();
-    for record in &file.arms {
-        let Some(worktree) = record.worktree() else {
-            continue;
-        };
-        let shared = targets
-            .iter_mut()
-            .find(|target| target.worktree == worktree.worktree);
-        match shared {
-            Some(target) => target.arms.push(record.arm.clone()),
-            None => targets.push(Target {
-                worktree: worktree.worktree.clone(),
-                session: file.session.clone(),
-                repo: record.repo.clone(),
-                arms: vec![record.arm.clone()],
-                branch: worktree.branch.clone(),
-                base: worktree.base.clone(),
-                base_branch: worktree.base_branch.clone(),
-                merged: merged_work(file, record),
-                pull_request: None,
-            }),
-        }
-    }
-    targets
-}
-
-pub fn everything_shown(file: &SessionFile) -> Vec<Target> {
-    let mut targets = targets(file);
-    targets.extend(pull_request(file));
-    targets
-}
-
-pub fn pull_request(file: &SessionFile) -> Option<Target> {
-    let theirs = file.pull_request.as_ref()?;
-    let place = theirs.place.as_ref()?;
-    let read = theirs.done()?;
-    let shown = &theirs.commits.as_ref()?.shown;
-    Some(Target {
-        worktree: read.worktree.clone(),
-        session: file.session.clone(),
-        repo: place.repo.clone(),
-        arms: Vec::new(),
-        branch: read.branch.clone(),
-        base: shown.base.clone(),
-        base_branch: Some(read.base.clone()),
-        merged: None,
-        pull_request: Some(PullRequestWork {
-            work: CommittedWork {
-                folder: place.folder.clone(),
-                commit: shown.head.clone(),
-            },
-            title: read.title.clone(),
-        }),
-    })
-}
-
-fn merged_work(file: &SessionFile, record: &ArmRecord) -> Option<CommittedWork> {
-    Some(CommittedWork {
-        commit: record.merged_at.clone()?,
-        folder: file.folder_of(&record.repo)?.to_path_buf(),
-    })
-}
-
-pub fn target_of_worktree(daemon: &Daemon, worktree: &Path) -> Option<Target> {
-    everything_shown(&daemon.session_with_worktree(worktree)?)
-        .into_iter()
-        .find(|target| target.worktree == worktree)
 }
 
 pub struct FileInWorktree {
@@ -387,7 +313,7 @@ pub async fn changed_file(
     path: &str,
 ) -> Result<Option<FileInWorktree>, GitError> {
     read_if_not_followed(daemon, target).await?;
-    let known = daemon.worktrees().known(&target.worktree);
+    let known = daemon.worktrees().known(target.shown());
     let known = known.lock().await;
     Ok(known.good.as_deref().and_then(|GoodRead { snapshot, .. }| {
         let file = snapshot.reading.files.get(path)?;
@@ -399,15 +325,15 @@ pub async fn changed_file(
     }))
 }
 
-pub async fn files_digest(daemon: &Daemon, worktree: &Path) -> Option<String> {
-    let known = daemon.worktrees().known(worktree);
+pub async fn files_digest(daemon: &Daemon, target: &Target) -> Option<String> {
+    let known = daemon.worktrees().known(target.shown());
     let known = known.lock().await;
     Some(known.good.as_deref()?.snapshot.reading.files_digest())
 }
 
 pub async fn story_inputs(daemon: &Daemon, target: &Target) -> Result<StoryInputs, GitError> {
     read(daemon, target, None).await?;
-    let known = daemon.worktrees().known(&target.worktree);
+    let known = daemon.worktrees().known(target.shown());
     let known = known.lock().await;
     let good = known.good.as_deref();
     Ok(good.map(|good| good.story.clone()).unwrap_or_default())
@@ -415,8 +341,9 @@ pub async fn story_inputs(daemon: &Daemon, target: &Target) -> Result<StoryInput
 
 pub async fn read_if_not_followed(daemon: &Daemon, target: &Target) -> Result<(), GitError> {
     let live = daemon.worktrees();
-    let is_followed = live.state().watching.contains_key(&target.worktree);
-    if !is_followed || !live.stories.has(&target.worktree) {
+    let shown = target.shown();
+    let is_followed = live.state().watching.contains_key(&shown);
+    if !is_followed || !live.stories.has(&shown) {
         read(daemon, target, None).await?;
     }
     Ok(())
@@ -427,39 +354,47 @@ pub async fn read(
     target: &Target,
     asking: Option<ConnectionId>,
 ) -> Result<LatestRead, GitError> {
+    read_in(daemon, target, Scope::Everything, asking).await
+}
+
+pub async fn read_in(
+    daemon: &Daemon,
+    target: &Target,
+    scope: Scope,
+    asking: Option<ConnectionId>,
+) -> Result<LatestRead, GitError> {
     let live = daemon.worktrees();
-    let known = live.known(&target.worktree);
+    let known = live.known(target.shown());
     let mut known = known.lock().await;
-    let git = daemon.git().await;
-    let (reads, before) = (target.clone(), known.good.clone());
-    let known_values = daemon.secret_values();
-    let story = target.merged_story(&daemon.config().home);
-    let good = tokio::task::spawn_blocking(move || {
-        let before = before.as_deref();
-        match (&reads.merged, &reads.pull_request) {
-            (Some(work), _) => GoodRead::merged(&git, &reads, work, before, story.as_deref()),
-            (None, Some(theirs)) => GoodRead::in_a_pull_request(&git, &reads, theirs, before),
-            (None, None) => GoodRead::on_disk(&git, &reads, before, &known_values),
+    let mut target = target.clone();
+    let mut read = read_again(daemon, &target, scope, known.good.clone()).await;
+    let just_failed = known.failing.is_none();
+    if just_failed && matches!(read, Err(GitError::Failed { .. })) {
+        let git = daemon.git().await;
+        if let Some(started_again) = start_again_if_lost(daemon, &git, &target).await {
+            target = started_again;
+            read = read_again(daemon, &target, Scope::Everything, None).await;
         }
-    })
-    .await
-    .unwrap_or_else(|error| Err(GitError::Io(error.into())));
-    let good = match good {
+    }
+    let target = &target;
+    let good = match read {
         Ok(good) => {
             known.failing = None;
             Arc::new(good)
         }
         Err(error) => {
-            if known.failing.is_none() {
+            if just_failed {
                 tracing::warn!(%error, worktree = %target.worktree.display(), "can't read a worktree's changes");
             }
             known.fail(git_failure_in(daemon, &target.repo, &error));
             known.good.take().ok_or(error)?
         }
     };
-    let watching = live.watching(&target.worktree);
+    let watching = live.watching(&target.shown());
     let worktree = worktree_of(target, &good, known.shown_failure(), watching);
-    let is_story_news = live.stories.keep(change_of(target, &worktree, &good.story));
+    let is_story_news = live
+        .stories
+        .keep(target.shown(), change_of(target, &worktree, &good.story));
     known.good = Some(good);
     if known.is_news(&worktree) {
         known.sent = Some(worktree.clone());
@@ -477,6 +412,32 @@ pub async fn read(
             .as_ref()
             .map(|failing| failing.read.error.clone()),
     })
+}
+
+async fn read_again(
+    daemon: &Daemon,
+    target: &Target,
+    scope: Scope,
+    before: Option<Arc<GoodRead>>,
+) -> Result<GoodRead, GitError> {
+    let git = daemon.git().await;
+    let copies = copies_of(daemon, &git, target)?;
+    let reads = target.clone();
+    let known_values = daemon.secret_values();
+    let story = target.merged_story(&daemon.config().home);
+    let read = tokio::task::spawn_blocking(move || {
+        let before = before.as_deref();
+        if reads.is_plain() {
+            return GoodRead::in_your_folder(copies.as_deref(), &reads, scope, before);
+        }
+        match (&reads.merged, &reads.pull_request) {
+            (Some(work), _) => GoodRead::merged(&git, &reads, work, before, story.as_deref()),
+            (None, Some(theirs)) => GoodRead::in_a_pull_request(&git, &reads, theirs, before),
+            (None, None) => GoodRead::on_disk(&git, &reads, before, &known_values),
+        }
+    });
+    read.await
+        .unwrap_or_else(|error| Err(GitError::Io(error.into())))
 }
 
 fn change_of(target: &Target, worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
@@ -505,7 +466,8 @@ fn worktree_of(
         session: target.session.clone(),
         repo: target.repo.clone(),
         arms: target.arms.clone(),
-        branch: target.branch.clone(),
+        branch: (!target.is_plain()).then(|| target.branch.clone()),
+        since: target.since.clone(),
         base: target.base.clone(),
         head: if reading.head.is_empty() {
             target.base.clone()
@@ -514,6 +476,13 @@ fn worktree_of(
         },
         files: snapshot.files(),
         more_files: snapshot.more_files(),
+        left_out: reading
+            .left_out
+            .iter()
+            .take(MAX_LEFT_OUT)
+            .map(left_out)
+            .collect(),
+        more_left_out: more_than_shown(reading.left_out.len()),
         revision: snapshot.revision,
         watching: match (&target.merged, &target.pull_request) {
             (Some(_), _) => Watching::Merged,
@@ -524,4 +493,15 @@ fn worktree_of(
         read_at: good.at.clone(),
         failed,
     }
+}
+
+fn left_out(one: &copies::LeftOut) -> LeftOut {
+    LeftOut {
+        path: one.path.to_string_lossy().into_owned(),
+        why: one.why,
+    }
+}
+
+fn more_than_shown(count: usize) -> u32 {
+    u32::try_from(count.saturating_sub(MAX_LEFT_OUT)).unwrap_or(u32::MAX)
 }

@@ -1,6 +1,8 @@
 mod index;
 mod listing;
+mod look;
 mod of_sessions;
+pub mod scope;
 mod store;
 
 use std::io;
@@ -10,8 +12,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tako_protocol::types::SessionId;
 
 use self::listing::Listing;
-pub use self::listing::{LeftOut, Limits, WhyLeftOut};
+pub use self::listing::{LeftOut, Limits, WhyLeftOut, is_never_looked_in};
+pub use self::look::Look;
 pub use self::of_sessions::SessionCopies;
+use self::scope::Scope;
 use self::store::Store;
 use crate::git::{Git, GitError};
 use crate::sessions::SESSIONS;
@@ -73,12 +77,34 @@ impl Copies {
         }
         match self.try_to_save() {
             Err(CantSave::Failed(GitError::Failed { .. })) if self.store.is_broken() => {
-                tracing::warn!(folder = %self.folder.display(), "tako's copies of a folder are broken, so they start again");
-                self.store.remove()?;
-                self.try_to_save()
+                self.start_again()
             }
             saved => saved,
         }
+    }
+
+    pub fn look(&self, base: &str, scope: &Scope) -> Result<Look, CantSave> {
+        look::since(&self.store, &self.folder, self.limits, base, scope)
+    }
+
+    pub fn save_if_lost(&self, base: &str) -> Result<Option<Save>, CantSave> {
+        let is_over = self.one_at_a_time();
+        if *is_over {
+            return Ok(None);
+        }
+        if self.store.is_broken() {
+            return self.start_again().map(Some);
+        }
+        if self.store.has(base) {
+            return Ok(None);
+        }
+        self.try_to_save().map(Some)
+    }
+
+    fn start_again(&self) -> Result<Save, CantSave> {
+        tracing::warn!(folder = %self.folder.display(), "tako's copies of a folder are broken, so they start again");
+        self.store.remove()?;
+        self.try_to_save()
     }
 
     pub fn end(&self) {
@@ -90,7 +116,7 @@ impl Copies {
     }
 
     fn try_to_save(&self) -> Result<Save, CantSave> {
-        let mut listing = Listing::of(&self.folder, self.limits)?;
+        let mut listing = Listing::of(&self.folder, self.limits, &Scope::Everything)?;
         self.store.make_if_missing()?;
         self.store.unlock()?;
         index::update(self.git(), &self.folder, &mut listing)?;

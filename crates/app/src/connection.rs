@@ -411,11 +411,12 @@ impl Connection {
 
     pub fn file_diff(
         &mut self,
+        session: SessionId,
         worktree: PathBuf,
         path: String,
         cx: &mut Context<Connection>,
     ) -> Task<Result<FileDiff, CallError>> {
-        self.call(cx, move |takod| takod.file_diff(&worktree, &path))
+        self.call(cx, move |takod| takod.file_diff(&session, &worktree, &path))
     }
 
     pub fn diff_story(

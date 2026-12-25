@@ -259,6 +259,7 @@ fn a_diff_that_failed_opens_a_session_with_no_secret() {
     let worktree = watched.worktrees[0].worktree.clone();
     let mut params = ErrorAskParams {
         source: ErrorSource::Worktree {
+            session: session.clone(),
             worktree: worktree.clone(),
             path: Some("src/deleted.ts".to_string()),
         },
@@ -283,11 +284,13 @@ fn a_diff_that_failed_opens_a_session_with_no_secret() {
     }
 
     params.source = ErrorSource::Worktree {
+        session: session.clone(),
         worktree,
         path: Some("../deleted.ts".to_string()),
     };
     assert_eq!(asking.refused(&params).code, code::INVALID_PARAMS);
     params.source = ErrorSource::Worktree {
+        session: session.clone(),
         worktree: asking.repo.path().to_path_buf(),
         path: None,
     };

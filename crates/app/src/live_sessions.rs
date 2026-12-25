@@ -113,8 +113,16 @@ impl LiveSessions {
         self.stories.clear();
     }
 
-    pub fn worktrees(&self, session: &SessionId) -> impl Iterator<Item = &Worktree> {
+    pub fn worktrees_and_plain_folders(
+        &self,
+        session: &SessionId,
+    ) -> impl Iterator<Item = &Worktree> {
         self.worktrees.of(session)
+    }
+
+    pub fn worktrees(&self, session: &SessionId) -> impl Iterator<Item = &Worktree> {
+        let shown = self.worktrees_and_plain_folders(session);
+        shown.filter(|shown| shown.since.is_none())
     }
 
     pub fn worktrees_are_listed(&self, session: &SessionId) -> bool {

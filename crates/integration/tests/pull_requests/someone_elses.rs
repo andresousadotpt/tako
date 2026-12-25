@@ -257,7 +257,10 @@ fn a_link_opens_a_session_with_the_story_and_no_arm() {
     let why = story.why.iter().map(|why| (why.text.as_str(), why.from));
     assert_eq!(why.collect::<Vec<_>>(), [(TITLE, WhyFrom::Title)]);
     assert_eq!(story.main[0].paths, ["client.rs"]);
-    let diff = reader.app.file_diff(&read.worktree, "client.rs").unwrap();
+    let diff = reader
+        .app
+        .file_diff(&session, &read.worktree, "client.rs")
+        .unwrap();
     assert!(diff.patch.ends_with("+fn retry() {}\n"), "{}", diff.patch);
 
     assert!(!read.worktree.exists());
@@ -417,10 +420,31 @@ fn an_arm_writes_in_a_plain_folder_next_to_the_story() {
     });
     assert_eq!(reader.info(&session).mode, PermissionMode::Ask);
     reader.write_in(&session, &folder);
-    let change = reader.change(&session);
-    assert_eq!(change.worktree, read.worktree);
-    assert_eq!(paths(&change), ["client.rs", "index.rs"]);
-    assert_eq!(reader.story(&session).main[0].paths, ["client.rs"]);
+    let shown = reader
+        .app
+        .watch_worktrees(Some(&session))
+        .unwrap()
+        .worktrees;
+    let place = |place: &Path| {
+        let mut shown = shown.iter();
+        shown.find(|shown| shown.worktree == place).unwrap()
+    };
+    assert_eq!(shown.len(), 2);
+    let theirs = place(&read.worktree);
+    assert_eq!(theirs.since, None);
+    assert_eq!(paths(theirs), ["client.rs", "index.rs"]);
+    let yours = place(&folder);
+    assert!(yours.since.is_some());
+    assert_eq!(paths(yours), ["client.rs"]);
+    let story = reader.story(&session);
+    let in_the_story = |place: &Path| {
+        let main = story.main.iter();
+        main.filter(|entry| entry.worktree == place)
+            .flat_map(|entry| entry.paths.iter().map(String::as_str))
+            .collect::<Vec<&str>>()
+    };
+    assert_eq!(in_the_story(&read.worktree), ["client.rs"]);
+    assert_eq!(in_the_story(&folder), ["client.rs"]);
     let files = reader.takod.home().join("sessions").join(&session.0);
     assert!(files.join("copies").is_dir());
     reader.delete(&session);

@@ -24,3 +24,5 @@ mod system_settings;
 mod text;
 pub mod view;
 mod who;
+
+pub use self::labels::file_size;

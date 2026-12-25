@@ -26,6 +26,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod compare;
+pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;
 pub mod repo_or_folder;
@@ -826,6 +827,14 @@ pub fn in_your_time(at: &str, zone: &TimeZone) -> String {
                 .to_string()
         },
     )
+}
+
+pub fn gone(is_plain: bool) -> &'static str {
+    if is_plain {
+        plain_folder::FOLDER_GONE
+    } else {
+        WORKTREE_GONE
+    }
 }
 
 pub fn arm_has_failed(arm: &ArmId) -> String {

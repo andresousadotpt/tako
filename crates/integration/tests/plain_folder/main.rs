@@ -19,6 +19,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{Outcome, code, method};
 
+mod diff_tab;
 mod empty_clone;
 mod extra;
 

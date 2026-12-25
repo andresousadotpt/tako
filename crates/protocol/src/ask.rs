@@ -19,6 +19,7 @@ pub enum ErrorSource {
         path: PathBuf,
     },
     Worktree {
+        session: SessionId,
         worktree: PathBuf,
         path: Option<String>,
     },

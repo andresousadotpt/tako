@@ -38,6 +38,7 @@ use crate::parts::pinned::pinned_to_the_left;
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
+use crate::plain_folder::PlainFolders;
 use crate::pull_requests::merge_order::{MergeOrder, merge_order};
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
@@ -78,6 +79,7 @@ pub struct StoryView {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Seen {
+    plain_folders: PlainFolders,
     worktrees: Vec<(PathBuf, u64, Watching)>,
     working: Vec<ArmId>,
     is_open_in_a_cli: bool,
@@ -224,6 +226,10 @@ impl StoryView {
         &self.list
     }
 
+    pub fn plain_folders(&self) -> &PlainFolders {
+        &self.seen.plain_folders
+    }
+
     pub fn has_no_changes(&self) -> bool {
         self.list.is_empty() && self.listing == Some(Listing::Listed)
     }
@@ -331,18 +337,20 @@ impl StoryView {
     }
 
     pub fn ask_an_agent(&self, key: &SharedString, cx: &mut Context<StoryView>) {
-        let Some(entry) = self.list.entry(key) else {
+        let (Some(entry), Some(session)) = (self.list.entry(key), &self.session) else {
             return;
         };
         let (message, output, at) = match (entry, self.content(key)) {
-            (Entry::Gone(_), _) => (labels::WORKTREE_GONE, String::new(), Timestamp::now()),
+            (Entry::Gone(gone), _) => {
+                (labels::gone(gone.is_plain), String::new(), Timestamp::now())
+            }
             (Entry::File(_), Some(FileContent::Failed(failure))) => {
                 (labels::DIFF_FAILED, failure.message.clone(), failure.at)
             }
             (Entry::File(_), _) => return,
         };
         cx.emit(AskAnAgent {
-            source: source_of(entry),
+            source: source_of(entry, session),
             shown: ShownError {
                 message: message.to_string(),
                 output,
@@ -368,7 +376,12 @@ impl StoryView {
     ) {
         self.set_changes_ask_error(error, cx);
         let error = error.and_then(|(source, error)| match source {
-            ErrorSource::Worktree { worktree, path } => {
+            ErrorSource::Worktree {
+                session,
+                worktree,
+                path,
+            } => {
+                self.session.as_ref().filter(|shown| *shown == session)?;
                 let key = match path {
                     Some(path) => story_list::key_of(worktree, path),
                     None => story_list::key_of_worktree(worktree),
@@ -424,12 +437,13 @@ impl StoryView {
         if !live.worktrees_are_listed(session) {
             return;
         }
-        let worktrees: Vec<_> = live.worktrees(session).collect();
+        let worktrees: Vec<_> = live.worktrees_and_plain_folders(session).collect();
         let arms = || {
             let live = live.session(session).into_iter();
             live.flat_map(|live| &live.info().arms)
         };
         let seen = Seen {
+            plain_folders: PlainFolders::among(worktrees.iter().copied()),
             worktrees: worktrees
                 .iter()
                 .map(|worktree| {
@@ -677,7 +691,7 @@ impl StoryView {
     }
 
     fn read_file(&mut self, key: &SharedString, cx: &mut Context<StoryView>) {
-        let Some(file) = self.list.file(key) else {
+        let (Some(file), Some(session)) = (self.list.file(key), self.session.clone()) else {
             return;
         };
         let revision = file.changed.revision;
@@ -691,7 +705,7 @@ impl StoryView {
         let (worktree, path) = (file.worktree.clone(), file.changed.path.clone());
         self.reading.insert(key.clone(), revision);
         let getting = self.connection.update(cx, |connection, cx| {
-            connection.file_diff(worktree, path, cx)
+            connection.file_diff(session, worktree, path, cx)
         });
         let key = key.clone();
         cx.spawn(async move |view, cx| {
@@ -1034,7 +1048,9 @@ impl StoryView {
     fn body_of(&self, key: &SharedString) -> Option<Body> {
         match self.list.entry(key)? {
             Entry::File(file) => Body::of(file, self.content(key)),
-            Entry::Gone(_) => Some(Body::WorktreeGone),
+            Entry::Gone(gone) => Some(Body::Gone {
+                is_plain: gone.is_plain,
+            }),
         }
     }
 
@@ -1050,13 +1066,16 @@ impl StoryView {
     }
 }
 
-fn source_of(entry: &Entry) -> ErrorSource {
+fn source_of(entry: &Entry, session: &SessionId) -> ErrorSource {
+    let session = session.clone();
     match entry {
         Entry::File(file) => ErrorSource::Worktree {
+            session,
             worktree: file.worktree.clone(),
             path: Some(file.changed.path.clone()),
         },
         Entry::Gone(gone) => ErrorSource::Worktree {
+            session,
             worktree: gone.worktree.clone(),
             path: None,
         },

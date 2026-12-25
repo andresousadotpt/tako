@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::method;
@@ -7,15 +6,15 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::story::{DiffStory, StoryChanged};
 use tako_protocol::types::SessionId;
 
-use super::live::everything_shown;
 use super::snapshot::milliseconds_now;
+use super::target::{ShownFolder, everything_shown};
 use crate::daemon::Daemon;
 use crate::sessions::file::SessionFile;
 use crate::story::{self, Change};
 
 #[derive(Default)]
 struct State {
-    changes: HashMap<PathBuf, Change>,
+    changes: HashMap<ShownFolder, Change>,
     told: HashMap<SessionId, DiffStory>,
 }
 
@@ -30,21 +29,21 @@ pub struct Stories {
 }
 
 impl Stories {
-    pub fn keep(&self, change: Change) -> bool {
+    pub fn keep(&self, shown: ShownFolder, change: Change) -> bool {
         let mut state = self.state();
-        let is_news = state.changes.get(&change.worktree) != Some(&change);
+        let is_news = state.changes.get(&shown) != Some(&change);
         if is_news {
-            state.changes.insert(change.worktree.clone(), change);
+            state.changes.insert(shown, change);
         }
         is_news
     }
 
-    pub fn has(&self, worktree: &Path) -> bool {
-        self.state().changes.contains_key(worktree)
+    pub fn has(&self, shown: &ShownFolder) -> bool {
+        self.state().changes.contains_key(shown)
     }
 
-    pub fn forget_worktree(&self, worktree: &Path) {
-        self.state().changes.remove(worktree);
+    pub fn forget_folder(&self, shown: &ShownFolder) {
+        self.state().changes.remove(shown);
     }
 
     pub fn forget_session(&self, session: &SessionId) {
@@ -55,7 +54,7 @@ impl Stories {
         let mut state = self.state();
         let changes = everything_shown(file)
             .iter()
-            .map(|target| state.changes.get(&target.worktree))
+            .map(|target| state.changes.get(&target.shown()))
             .collect::<Option<Vec<&Change>>>()?;
         let story = story::tell(&changes, repo_order, file.first_prompt.as_deref());
         let last = state.told.get(&file.session);

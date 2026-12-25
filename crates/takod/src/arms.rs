@@ -3,6 +3,7 @@ pub mod attach;
 pub mod batch;
 pub mod comeback;
 pub mod failure;
+pub mod first_write;
 pub mod gate;
 pub mod holder;
 pub mod model;

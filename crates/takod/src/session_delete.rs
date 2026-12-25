@@ -201,11 +201,11 @@ async fn delete_everything(
                 return Err(RpcError::uncommitted_changes(lost));
             }
         }
-        daemon.worktrees().forget(&target.worktree);
+        daemon.worktrees().forget(&target.shown());
     }
     pull_request_story::forget_commits_of(daemon, file).await;
-    if let Some(theirs) = live::pull_request(file) {
-        daemon.worktrees().forget(&theirs.worktree);
+    for shown in live::everything_shown(file) {
+        daemon.worktrees().forget(&shown.shown());
     }
     daemon.end_copies_of(&file.session).await;
     daemon

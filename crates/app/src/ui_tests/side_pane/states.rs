@@ -181,7 +181,7 @@ fn ask_an_agent_sends_the_file_and_what_git_says(cx: &mut TestAppContext) {
     assert_eq!(sent.len(), 1);
     assert_eq!(
         sent[0]["source"],
-        json!({"kind": "worktree", "worktree": API, "path": "a.ts"})
+        json!({"kind": "worktree", "session": "api", "worktree": API, "path": "a.ts"})
     );
     assert_eq!(sent[0]["shown"]["message"], "tako couldn't load this diff");
     assert_eq!(sent[0]["shown"]["output"], GIT_SAYS);
@@ -213,7 +213,10 @@ fn a_gone_worktree_says_so_and_the_other_files_still_show(cx: &mut TestAppContex
     ]);
     takod.set_diff(Path::new(WEB), "a.ts", diff(4, 1));
     let harness = open(takod, cx);
-    assert_eq!(body(&harness, API, cx), Some(Body::WorktreeGone));
+    assert_eq!(
+        body(&harness, API, cx),
+        Some(Body::Gone { is_plain: false })
+    );
     let gone = bounds(&harness, "file-/w/api", cx);
     let file = bounds(&harness, "file-/w/web/a.ts", cx);
     assert!(gone.bottom() < file.top());
@@ -225,7 +228,7 @@ fn a_gone_worktree_says_so_and_the_other_files_still_show(cx: &mut TestAppContex
     let sent = harness.takod.sent(method::ERROR_ASK);
     assert_eq!(
         sent[0]["source"],
-        json!({"kind": "worktree", "worktree": API, "path": null})
+        json!({"kind": "worktree", "session": "api", "worktree": API, "path": null})
     );
     assert_eq!(sent[0]["shown"]["message"], "The worktree is gone.");
 }
@@ -241,7 +244,10 @@ fn a_worktree_that_goes_away_shows_at_once(cx: &mut TestAppContext) {
         .takod
         .notify_app(method::WORKTREE_CHANGED, Some(gone));
     cx.run_until_parked();
-    assert_eq!(body(&harness, API, cx), Some(Body::WorktreeGone));
+    assert_eq!(
+        body(&harness, API, cx),
+        Some(Body::Gone { is_plain: false })
+    );
     assert_eq!(shown_counts(&harness, cx), "");
     assert_eq!(shown_file_count(&harness, cx), None);
 }

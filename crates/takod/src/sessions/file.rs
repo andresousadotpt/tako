@@ -61,6 +61,8 @@ pub struct FirstWrite {
     pub at: String,
     #[serde(default)]
     pub is_said: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub started_again: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -394,6 +396,7 @@ mod tests {
             commit: "9f2c1e0".to_string(),
             at: "2026-12-25T14:02:00Z".to_string(),
             is_said: true,
+            started_again: true,
         });
         write(home.path(), &file).unwrap();
         let read = read_all(home.path()).remove(0).0;

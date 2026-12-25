@@ -48,9 +48,11 @@ pub fn fill(
     match source {
         ErrorSource::Arm { arm } => arm_report(daemon, arm, empty),
         ErrorSource::File { path } => file_report(daemon, path, picked_folder, empty),
-        ErrorSource::Worktree { worktree, path } => {
-            worktree_report(daemon, worktree, path.as_deref(), empty)
-        }
+        ErrorSource::Worktree {
+            session,
+            worktree,
+            path,
+        } => worktree_report(daemon, session, worktree, path.as_deref(), empty),
         ErrorSource::Changes { session, repo } => {
             changes_report(daemon, session, repo.as_ref(), empty)
         }
@@ -104,6 +106,7 @@ fn arm_report(daemon: &Daemon, arm: &ArmId, empty: ErrorReport) -> Result<ErrorR
 
 fn worktree_report(
     daemon: &Daemon,
+    session: &SessionId,
     worktree: &Path,
     path: Option<&str>,
     empty: ErrorReport,
@@ -112,11 +115,14 @@ fn worktree_report(
         return Err(RpcError::invalid_params("source"));
     }
     let not_found = || RpcError::not_found("worktree", &worktree.display().to_string());
-    let file = daemon
-        .session_with_worktree(worktree)
-        .ok_or_else(not_found)?;
+    let file = daemon.session_file(session)?;
+    if let Some(plain) = live::target_in(&file, worktree).filter(live::Target::is_plain) {
+        return plain_folder_report(daemon, &file, &plain, path, empty);
+    }
     let Some(record) = file.arms.iter().find(|record| record.works_in(worktree)) else {
-        let path = path.ok_or_else(not_found)?;
+        let path = path
+            .filter(|_| file.shows(worktree))
+            .ok_or_else(not_found)?;
         return their_diff_report(daemon, &file, path, empty);
     };
     let (arm, session) = (&record.arm, &file.session);
@@ -141,6 +147,45 @@ fn worktree_report(
         branch: branch_of(record),
         files: path.map(str::to_string).into_iter().collect(),
         versions: versions(agent_version(daemon, &record.agent)),
+        ..empty
+    })
+}
+
+fn plain_folder_report(
+    daemon: &Daemon,
+    file: &SessionFile,
+    plain: &live::Target,
+    path: Option<&str>,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let (session, folder) = (&file.session, &plain.worktree);
+    let (headline, what) = match path {
+        Some(path) => (
+            format!("The diff of “{path}” didn't load."),
+            format!(
+                "the diff of {path} in the folder {} in the session {session}",
+                folder.display()
+            ),
+        ),
+        None => {
+            let name = folder.file_name().unwrap_or(folder.as_os_str()).display();
+            (
+                format!("The folder “{name}” is gone."),
+                format!(
+                    "the folder {} of the session {session}, where arms work",
+                    folder.display()
+                ),
+            )
+        }
+    };
+    let agent = plain.arms.first().and_then(|arm| file.arm(arm));
+    Ok(ErrorReport {
+        headline,
+        what,
+        folder: Some(folder.clone()).filter(|folder| folder.is_dir()),
+        repo: Some(plain.repo.clone()),
+        files: path.map(str::to_string).into_iter().collect(),
+        versions: versions(agent.and_then(|record| agent_version(daemon, &record.agent))),
         ..empty
     })
 }
@@ -404,6 +449,7 @@ mod tests {
     use crate::agents::env::AgentEnv;
     use crate::arms::place::Place;
     use crate::config::Config;
+    use crate::sessions::file::FirstWrite;
     use crate::worktrees::Worktree;
 
     struct Setup {
@@ -639,7 +685,11 @@ mod tests {
         let worktree = open_worktree(&setup);
         let path = Some("src/deleted file.ts".to_string());
         let report = setup
-            .fill(&ErrorSource::Worktree { worktree, path })
+            .fill(&ErrorSource::Worktree {
+                session: SessionId("api".to_string()),
+                worktree,
+                path,
+            })
             .unwrap();
         assert_eq!(
             report.headline,
@@ -663,6 +713,7 @@ mod tests {
         assert!(!worktree.exists());
         let report = setup
             .fill(&ErrorSource::Worktree {
+                session: SessionId("api".to_string()),
                 worktree,
                 path: None,
             })
@@ -674,6 +725,47 @@ mod tests {
         );
         assert!(report.files.is_empty());
         assert_eq!(report.folder, Some(setup.repo_folder()));
+    }
+
+    #[test]
+    fn a_plain_folder_gives_its_session_and_no_branch() {
+        let setup = Setup::new();
+        let session = setup.open_session();
+        let folder = setup.folders.path().join("course");
+        let arm = ArmId("fake-1".to_string());
+        let in_your_folder = ArmRecord {
+            place: Some(Place::YourFolder {
+                your_folder: folder.clone(),
+            }),
+            ..record(&arm)
+        };
+        let first_write = FirstWrite {
+            folder: folder.clone(),
+            arm,
+            commit: "9f2c1e0".to_string(),
+            at: "2026-12-25T14:02:00Z".to_string(),
+            is_said: true,
+            started_again: false,
+        };
+        setup.daemon.change_session(&session, |file| {
+            file.arms.push(in_your_folder);
+            file.first_writes.push(first_write);
+        });
+        let source = |path: Option<&str>| ErrorSource::Worktree {
+            session: session.clone(),
+            worktree: folder.clone(),
+            path: path.map(str::to_string),
+        };
+
+        let gone = setup.fill(&source(None)).unwrap();
+        assert_eq!(gone.headline, "The folder “course” is gone.");
+        assert_eq!((gone.folder, gone.branch), (None, None));
+
+        fs::create_dir(&folder).unwrap();
+        let failed = setup.fill(&source(Some("notes.md"))).unwrap();
+        assert_eq!(failed.headline, "The diff of “notes.md” didn't load.");
+        assert_eq!(failed.folder, Some(folder.clone()));
+        assert_eq!(failed.files, ["notes.md"]);
     }
 
     #[test]
@@ -793,6 +885,7 @@ mod tests {
         for worktree in [setup.repo_folder(), known.join("src"), known.join("..")] {
             let error = setup
                 .fill(&ErrorSource::Worktree {
+                    session: SessionId("api".to_string()),
                     worktree,
                     path: None,
                 })
@@ -807,6 +900,7 @@ mod tests {
         let worktree = open_worktree(&setup);
         for path in ["", "/etc/hosts", "..", "../other/a.ts", "src/../../a.ts"] {
             let source = ErrorSource::Worktree {
+                session: SessionId("api".to_string()),
                 worktree: worktree.clone(),
                 path: Some(path.to_string()),
             };

@@ -117,8 +117,27 @@ impl Git {
         self
     }
 
+    pub fn with_index(mut self, index: &Path) -> Git {
+        let index = index.as_os_str().to_os_string();
+        self.own_env.push(("GIT_INDEX_FILE", index));
+        self
+    }
+
     pub fn read(&self, folder: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
         self.read_with(folder, args, Extra::default())
+    }
+
+    pub fn read_input(
+        &self,
+        folder: &Path,
+        args: &[&str],
+        input: Vec<u8>,
+    ) -> Result<Vec<u8>, GitError> {
+        let extra = Extra {
+            input: Some(input),
+            ..Extra::default()
+        };
+        self.read_with(folder, args, extra)
     }
 
     fn read_with(&self, folder: &Path, args: &[&str], extra: Extra) -> Result<Vec<u8>, GitError> {

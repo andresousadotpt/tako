@@ -3,12 +3,14 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::diff::{ChangedWords, FileDiff};
+use tako_protocol::types::SessionId;
 
 const MAX_DIFFS: usize = 200;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key {
+    pub session: SessionId,
     pub worktree: PathBuf,
     pub path: String,
     pub revision: u64,
@@ -62,6 +64,7 @@ mod tests {
 
     fn key(revision: usize) -> Key {
         Key {
+            session: SessionId("api".to_string()),
             worktree: PathBuf::from("/worktrees/writer-1"),
             path: "a.txt".to_string(),
             revision: revision as u64,

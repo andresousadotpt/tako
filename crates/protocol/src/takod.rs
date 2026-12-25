@@ -123,7 +123,12 @@ pub trait Takod: Send + Sync {
         &self,
         session: Option<&SessionId>,
     ) -> Result<WorktreeWatchResult, CallError>;
-    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
+    fn file_diff(
+        &self,
+        session: &SessionId,
+        worktree: &Path,
+        path: &str,
+    ) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
     fn read_pull_request(&self, link: &PullRequestLink)
     -> Result<PullRequestReadResult, CallError>;
@@ -391,8 +396,13 @@ impl Takod for Client {
         Client::watch_worktrees(self, session)
     }
 
-    fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
-        Client::file_diff(self, worktree, path)
+    fn file_diff(
+        &self,
+        session: &SessionId,
+        worktree: &Path,
+        path: &str,
+    ) -> Result<FileDiff, CallError> {
+        Client::file_diff(self, session, worktree, path)
     }
 
     fn read_pull_request(

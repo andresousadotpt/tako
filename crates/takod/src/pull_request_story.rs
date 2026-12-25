@@ -218,7 +218,7 @@ async fn show_again(daemon: &Arc<Daemon>, file: &SessionFile) {
     let Some(target) = live::pull_request(file) else {
         return;
     };
-    daemon.worktrees().forget(&target.worktree);
+    daemon.worktrees().forget(&target.shown());
     if let Err(error) = live::read(daemon, &target, None).await {
         tracing::warn!(%error, session = %file.session, "can't read the change of a pull request");
     }

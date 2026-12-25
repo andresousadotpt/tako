@@ -18,6 +18,7 @@ pub struct StoryFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoneWorktree {
+    pub is_plain: bool,
     pub key: SharedString,
     pub worktree: PathBuf,
     pub repo: RepoId,
@@ -199,6 +200,7 @@ impl StoryList {
 fn entries_of(worktree: &Worktree) -> Vec<Entry> {
     if worktree.watching == Watching::Gone {
         return vec![Entry::Gone(GoneWorktree {
+            is_plain: worktree.since.is_some(),
             key: key_of_worktree(&worktree.worktree),
             worktree: worktree.worktree.clone(),
             repo: worktree.repo.clone(),
@@ -271,11 +273,14 @@ mod tests {
             session: SessionId("retry".to_string()),
             repo: RepoId(format!("github.com/acme/{repo}")),
             arms: vec![ArmId("writer".to_string())],
-            branch: "tako/retry/writer".to_string(),
+            branch: Some("tako/retry/writer".to_string()),
+            since: None,
             base: "a".to_string(),
             head: "b".to_string(),
             files,
             more_files: 0,
+            left_out: Vec::new(),
+            more_left_out: 0,
             revision: 1,
             watching: Watching::Events,
             read_at: "2026-12-21T12:04:00Z".to_string(),

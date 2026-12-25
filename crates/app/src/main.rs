@@ -36,6 +36,7 @@ mod parts;
 mod path_link;
 mod permission_prompt;
 mod pins;
+mod plain_folder;
 mod plan_card;
 mod pull_request_story;
 mod pull_requests;

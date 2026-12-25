@@ -3,7 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tako_protocol::worktree::ChangedFile;
 
-use super::reading::{MAX_FILES, Reading};
+use super::MAX_FILES;
+use super::reading::Reading;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {

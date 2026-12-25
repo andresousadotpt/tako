@@ -6,9 +6,10 @@ use std::path::Path;
 
 use tako_protocol::worktree::FileStatus;
 
+use super::MAX_FILES;
 use super::file_diff::MAX_FILE_BYTES;
 use super::handoffs::{self, STORY_FILE};
-use super::reading::{MAX_FILES, OnDisk, Reading};
+use super::reading::{OnDisk, Reading};
 use super::story_names::{self, Span, StoryNames};
 use crate::git::objects::{self, TextLimits};
 use crate::git::{Git, attributes};
@@ -66,19 +67,32 @@ pub fn read(
         }
         _ => file_on_disk.and_then(|_| read_story_file(worktree, known_values)),
     };
+    StoryInputs {
+        story_file,
+        file_on_disk,
+        ..with_no_story_file(git, worktree, base, reading, before)
+    }
+}
+
+pub fn with_no_story_file(
+    git: &Git,
+    folder: &Path,
+    base: &str,
+    reading: &Reading,
+    before: Option<&Before>,
+) -> StoryInputs {
     let (generated, say_generated) = match before {
         Some(before) if before.reading == reading => (
             before.inputs.generated.clone(),
             before.inputs.say_generated.clone(),
         ),
-        _ => generated_files(git, worktree, reading, before),
+        _ => generated_files(git, folder, reading, before),
     };
     StoryInputs {
-        story_file,
         generated,
-        names: story_names::read(git, worktree, base, reading, before),
-        file_on_disk,
+        names: story_names::read(git, folder, base, reading, before),
         say_generated,
+        ..StoryInputs::default()
     }
 }
 
