@@ -59,6 +59,14 @@ impl SessionInfo {
             .filter(is_the_newest)
             .map(|entry| &entry.repo)
     }
+
+    pub fn repo_or_folder(&self) -> RepoOrFolder {
+        let is_a_repo = |folder: &PathBuf| {
+            let newest = self.newest_repo_of(folder);
+            newest.is_some_and(|repo| !repo.is_a_folder())
+        };
+        RepoOrFolder::with(self.folders.iter().any(is_a_repo))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,17 +81,6 @@ pub enum WhyOnlyReads {
     BigFolder,
     HoldsTooMuch,
     HoldsTako,
-}
-
-impl SessionInfo {
-    pub fn repo_or_folder(&self) -> RepoOrFolder {
-        let is_a_repo = |folder: &PathBuf| {
-            let mut newest_first = self.repos.iter().rev();
-            let newest = newest_first.find(|entry| entry.folder == *folder);
-            newest.is_some_and(|entry| !entry.repo.is_a_folder())
-        };
-        RepoOrFolder::with(self.folders.iter().any(is_a_repo))
-    }
 }
 
 impl OnlyReads {
