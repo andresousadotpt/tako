@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::{FileCheckResult, FileError};
 
 use super::list::{self, Entry, Server, Source};
@@ -10,9 +11,13 @@ use crate::secrets::is_valid_name;
 const KEYCHAIN_IN_ARGS: &str =
     "a Keychain value in args shows to other programs on your Mac. Put it in env.";
 
-pub fn check(home: &Path, folders: &[PathBuf], found: &mut FileCheckResult) {
+pub fn check(home: &Path, folders: &[(PathBuf, RepoOrFolder)], found: &mut FileCheckResult) {
     let sources: Vec<Source> = std::iter::once(Source::global(home))
-        .chain(folders.iter().map(|folder| Source::repo(folder, true)))
+        .chain(
+            folders
+                .iter()
+                .map(|(folder, own)| Source::repo(folder, *own, true)),
+        )
         .collect();
     found.checked.extend(
         sources
@@ -36,7 +41,7 @@ fn check_keychain_values(home: &Path, server: &Server, entry: &Entry, found: &mu
         return;
     }
     if !fill::is_in_tako_home(&server.file, home) {
-        let message = FillError::RepoFile.to_string();
+        let message = FillError::RepoFile(server.own).to_string();
         found.errors.push(at_server(server, &message));
         return;
     }
@@ -71,6 +76,10 @@ mod tests {
     }
 
     fn checked(yours: &str, repo_file: Option<&str>) -> Checked {
+        checked_in(RepoOrFolder::Repo, yours, repo_file)
+    }
+
+    fn checked_in(own: RepoOrFolder, yours: &str, repo_file: Option<&str>) -> Checked {
         let home = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         fs::write(home.path().join(layout::MCP_FILE), yours).unwrap();
@@ -80,7 +89,7 @@ mod tests {
             fs::write(file, text).unwrap();
         }
         let mut found = FileCheckResult::default();
-        check(home.path(), &[repo.path().to_path_buf()], &mut found);
+        check(home.path(), &[(repo.path().to_path_buf(), own)], &mut found);
         Checked {
             found,
             _home: home,
@@ -136,17 +145,18 @@ mod tests {
 
     #[test]
     fn a_keychain_value_in_a_repo_file_is_an_error() {
-        let checked = checked(
-            "{}",
-            Some(
-                r#"{ "mcpServers": { "linear": { "command": "npx", "env": { "T": "${keychain:linear}" } } } }"#,
+        let servers = r#"{ "mcpServers": { "linear": { "command": "npx", "env": { "T": "${keychain:linear}" } } } }"#;
+        for (own, why) in [
+            (RepoOrFolder::Repo, "Repo files can't use Keychain values."),
+            (
+                RepoOrFolder::Folder,
+                "This folder's files can't use Keychain values.",
             ),
-        );
-        assert!(
-            checked.found.errors[0]
-                .message
-                .contains("Repo files can't use Keychain values")
-        );
+        ] {
+            let checked = checked_in(own, "{}", Some(servers));
+            let message = &checked.found.errors[0].message;
+            assert!(message.contains(why), "{message}");
+        }
     }
 
     #[test]

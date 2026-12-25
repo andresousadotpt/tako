@@ -19,7 +19,7 @@ pub const RULES_FILE: [&str; 2] = [".tako", "permissions.yaml"];
 pub struct RepoRules {
     pub file: PathBuf,
     pub bytes: Option<Vec<u8>>,
-    pub ignored: Option<&'static str>,
+    pub ignored: Option<String>,
 }
 
 pub fn trusted_folders(daemon: &Daemon, folders: &[PathBuf]) -> Vec<PathBuf> {
@@ -75,7 +75,7 @@ pub fn read(daemon: &Daemon, folders: &[PathBuf]) -> Vec<RepoRules> {
         .iter()
         .map(|folder| {
             let file = rules_file(folder);
-            let ignored = why_tako_ignores(folder, &file);
+            let ignored = why_tako_ignores(folder, &file, daemon.trust().repo_or_folder(folder));
             let bytes = ignored.is_none().then(|| read_bytes(&file)).flatten();
             RepoRules {
                 file,

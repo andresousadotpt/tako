@@ -16,10 +16,10 @@ use crate::editor::language_server::labels::{
 };
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::view::EditorView;
-use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::place_list::{self as part, Head, Message};
 use crate::parts::problem_row::{ProblemLine, problem_row};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 struct WhyNone {
     title: String,

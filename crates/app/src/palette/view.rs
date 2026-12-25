@@ -24,6 +24,7 @@ use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
 use tako_protocol::file::{FileFindParams, FileFindResult, TextFound};
 use tako_protocol::pull_request::link::PullRequestLink;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::SessionId;
 
 use crate::connection::{Connection, ConnectionEvent};
@@ -431,12 +432,21 @@ impl PaletteView {
             .or_else(|| known.map(Path::to_path_buf))
     }
 
+    fn repo_or_folder(&self, cx: &App) -> RepoOrFolder {
+        let live = self.connection.read(cx).live_sessions();
+        let session = self.session.as_ref().and_then(|open| live.session(open));
+        session
+            .map(|session| session.info().repo_or_folder())
+            .unwrap_or_default()
+    }
+
     fn now(&self, cx: &App) -> Now {
         let anywhere = Now {
             linked: self.linked(cx),
             window_open: self.session_view.is_some(),
             on_new_session_page: self.on_new_session_page,
             session_open: self.session.is_some(),
+            own: self.repo_or_folder(cx),
             has_files_to_search: self.session_to_search(cx).is_some(),
             ..Now::default()
         };

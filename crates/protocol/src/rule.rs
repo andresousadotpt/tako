@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::repo_or_folder::RepoOrFolder;
 use crate::types::{Empty, SessionId};
 use crate::{code, method};
 
@@ -107,10 +108,14 @@ impl RpcError {
         })
     }
 
-    pub fn not_trusted(folder: &Path) -> RpcError {
+    pub fn not_trusted(folder: &Path, own: RepoOrFolder) -> RpcError {
         RpcError::new(
             code::NOT_TRUSTED,
-            format!("You haven't trusted the repo at {}.", folder.display()),
+            format!(
+                "You haven't trusted the {} at {}.",
+                own.word(),
+                folder.display()
+            ),
         )
         .with_data(NotTrustedData {
             folder: folder.to_path_buf(),

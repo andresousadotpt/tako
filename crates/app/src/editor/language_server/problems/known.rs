@@ -9,7 +9,7 @@ use tako_protocol::types::SessionId;
 use super::rows::{ProblemCount, ProblemRows};
 use crate::editor::folders::{RealFolders, SessionFolders};
 use crate::editor::view::EditorView;
-use crate::labels::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 #[derive(Default)]
 pub struct Known {

@@ -49,14 +49,17 @@ pub fn check(daemon: &Daemon, params: Option<&Value>) -> Result<FileCheckResult,
     if let Some(folder) = folders.iter().find(|folder| !is_folder(folder)) {
         return Err(RpcError::bad_folder(folder));
     }
-    Ok(check_folders(&daemon.config().home, &folders))
+    Ok(check_folders(daemon, &folders))
 }
 
-pub fn check_folders(home: &Path, folders: &[PathBuf]) -> FileCheckResult {
+pub fn check_folders(daemon: &Daemon, folders: &[PathBuf]) -> FileCheckResult {
+    let home = &daemon.config().home;
+    let own = |folder: &PathBuf| (folder.clone(), daemon.trust().repo_or_folder(folder));
+    let folders: Vec<_> = folders.iter().map(own).collect();
     let mut found = FileCheckResult::default();
     agents::load::check(home, &mut found);
-    rules::check::check(home, folders, &mut found);
-    mcp::problems::check(home, folders, &mut found);
+    rules::check::check(home, &folders, &mut found);
+    mcp::problems::check(home, &folders, &mut found);
     syntax_themes::check(home, &mut found);
     found
 }

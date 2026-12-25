@@ -8,7 +8,7 @@ use tako_protocol::trust::{
 
 use super::reports::{Asked, file_name};
 use crate::labels;
-use crate::labels::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 const CONFIG_STAYS_OFF: &str = "Not now keeps the config off. You can review it later.";
 

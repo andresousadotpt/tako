@@ -38,6 +38,14 @@ impl Repo {
         })
     }
 
+    pub(super) fn titles_in_the_palette(&self, cx: &mut TestAppContext) -> Vec<String> {
+        let palette = self.palette(cx);
+        cx.read_entity(&palette, |palette, _| {
+            let rows = palette.groups().iter().flat_map(|group| &group.rows);
+            rows.map(|row| row.title.clone()).collect()
+        })
+    }
+
     pub(super) fn why_it_waits(&self, title: &str, cx: &mut TestAppContext) -> Option<String> {
         self.type_in_the_palette(title, cx);
         let row = self.row(title, cx).unwrap();

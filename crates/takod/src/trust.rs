@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{ArmConfig, TrustState};
 
@@ -39,6 +40,12 @@ pub struct Trust {
 impl Trust {
     pub fn known(&self, folder: &Path) -> Option<Known> {
         locked(&self.known).get(folder).cloned()
+    }
+
+    pub fn repo_or_folder(&self, folder: &Path) -> RepoOrFolder {
+        self.known(folder)
+            .map(|known| RepoOrFolder::of(known.repo.as_ref()))
+            .unwrap_or_default()
     }
 
     pub fn remember(&self, folder: &Path, known: Known) -> Option<Known> {
@@ -130,6 +137,21 @@ mod tests {
         assert!(!trust.is_trusted(folder));
         trust.remember(folder, known(TrustState::Trusted));
         assert!(trust.is_trusted(folder));
+    }
+
+    #[test]
+    fn a_folder_is_a_repo_until_a_check_says_it_isnt() {
+        let trust = Trust::default();
+        let folder = Path::new("/course");
+        assert_eq!(trust.repo_or_folder(folder), RepoOrFolder::Repo);
+        trust.remember(folder, known(TrustState::Trusted));
+        assert_eq!(trust.repo_or_folder(folder), RepoOrFolder::Repo);
+        let plain = Known {
+            repo: Some(RepoId("folder/9f2c".to_string())),
+            ..known(TrustState::Trusted)
+        };
+        trust.remember(folder, plain);
+        assert_eq!(trust.repo_or_folder(folder), RepoOrFolder::Folder);
     }
 
     #[test]

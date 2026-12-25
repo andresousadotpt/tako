@@ -11,6 +11,7 @@ use crate::error::RpcError;
 use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
 use crate::pull_request::story::PullRequestToRead;
+use crate::repo_or_folder::RepoOrFolder;
 use crate::storage::RepoId;
 use crate::task::Task;
 use crate::trust::ArmConfig;
@@ -54,6 +55,17 @@ pub enum WhyOnlyReads {
     BigFolder,
     HoldsTooMuch,
     HoldsTako,
+}
+
+impl SessionInfo {
+    pub fn repo_or_folder(&self) -> RepoOrFolder {
+        let is_a_repo = |folder: &PathBuf| {
+            let mut newest_first = self.repos.iter().rev();
+            let newest = newest_first.find(|entry| entry.folder == *folder);
+            newest.is_some_and(|entry| !entry.repo.is_a_folder())
+        };
+        RepoOrFolder::with(self.folders.iter().any(is_a_repo))
+    }
 }
 
 impl OnlyReads {
@@ -274,6 +286,51 @@ mod tests {
     fn sentence(folder: &str, why: WhyOnlyReads) -> Option<String> {
         let folder = PathBuf::from(folder);
         OnlyReads { folder, why }.sentence(Some(Path::new("/Users/example")))
+    }
+
+    fn session_in(folders: &[&str], repos: &[(&str, &str)]) -> SessionInfo {
+        let repos = repos.iter().map(|(folder, repo)| SessionRepo {
+            repo: RepoId(repo.to_string()),
+            folder: PathBuf::from(folder),
+        });
+        SessionInfo {
+            session: SessionId("course".to_string()),
+            title: SessionTitle::default(),
+            folders: folders.iter().map(PathBuf::from).collect(),
+            repos: repos.collect(),
+            mode: PermissionMode::Ask,
+            only_reads: None,
+            model: None,
+            arms: Vec::new(),
+            first_message: None,
+            task: None,
+            pull_request: None,
+        }
+    }
+
+    #[test]
+    fn a_session_is_in_a_repo_when_one_of_its_folders_has_one_now() {
+        let course = ("/course", "folder/9f2c");
+        let committed = ("/course", "local/9f2c");
+        let api = ("/api", "github.com/acme/api");
+        for (folders, repos, expected) in [
+            (vec!["/course"], vec![course], RepoOrFolder::Folder),
+            (
+                vec!["/course", "/api"],
+                vec![course, api],
+                RepoOrFolder::Repo,
+            ),
+            (vec!["/course"], vec![course, api], RepoOrFolder::Folder),
+            (vec!["/course"], vec![course, committed], RepoOrFolder::Repo),
+            (
+                vec!["/course"],
+                vec![committed, course],
+                RepoOrFolder::Folder,
+            ),
+        ] {
+            let session = session_in(&folders, &repos);
+            assert_eq!(session.repo_or_folder(), expected, "{folders:?} {repos:?}");
+        }
     }
 
     #[test]

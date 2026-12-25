@@ -1,7 +1,7 @@
 use tako_protocol::language_server::CallDirection;
 
 use crate::editor::language_server::labels::grouped;
-use crate::labels::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 pub const CALLS_OF: &str = "Calls of";
 pub const CALLERS: &str = "Callers";

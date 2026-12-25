@@ -12,6 +12,7 @@ use tako_protocol::language_server::{
     LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature,
     LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
 
@@ -370,10 +371,11 @@ pub async fn choices(
         let choice = choices::read(home, &repo, language).map_err(RpcError::settings_broken)?;
         let (found, reach) = find_program_files(&daemon, &place, language)?;
         let accepted = Accepted::of(home, &repo);
+        let own = RepoOrFolder::of(Some(&repo));
         let repo_folders = reach.map_or_else(Vec::new, |reach| reach.repo_folders(home));
         Ok(LanguageServerChoices {
             language,
-            has_repo: !repo.is_a_folder(),
+            has_repo: own == RepoOrFolder::Repo,
             run_in: choice.map(|choice| choice.run_in),
             repo_code: choice.map(|choice| choice.repo_code),
             digest: found.digest(),
@@ -382,7 +384,7 @@ pub async fn choices(
                 .iter()
                 .map(|(path, content)| ProgramFile {
                     repo_programs: found.repo_programs(path, &repo_folders),
-                    ..shown_file(&accepted, path, content)
+                    ..shown_file(&accepted, path, content, own)
                 })
                 .collect(),
         })
@@ -390,10 +392,15 @@ pub async fn choices(
     .await
 }
 
-fn shown_file(accepted: &Accepted, path: &str, content: &Content) -> ProgramFile {
+fn shown_file(
+    accepted: &Accepted,
+    path: &str,
+    content: &Content,
+    own: RepoOrFolder,
+) -> ProgramFile {
     let (diff, problem) = match content {
         Content::Text(text) => (accepted.diff(path, text), None),
-        Content::Problem(problem) => (Vec::new(), Some(problem.clone())),
+        Content::Problem(problem) => (Vec::new(), Some(problem.text(own))),
     };
     ProgramFile {
         path: PathBuf::from(path),

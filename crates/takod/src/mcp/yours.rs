@@ -84,11 +84,14 @@ pub fn sources(daemon: &Daemon, session: Option<&SessionId>) -> Vec<Source> {
         .and_then(|session| daemon.session_folders(session).ok())
         .unwrap_or_default();
     std::iter::once(Source::global(&daemon.config().home))
-        .chain(
-            folders
-                .iter()
-                .map(|folder| Source::repo(folder, daemon.trust().is_trusted(folder))),
-        )
+        .chain(folders.iter().map(|folder| {
+            let trust = daemon.trust();
+            Source::repo(
+                folder,
+                trust.repo_or_folder(folder),
+                trust.is_trusted(folder),
+            )
+        }))
         .collect()
 }
 

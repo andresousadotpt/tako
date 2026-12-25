@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use tako_app::terminal::{ListedTerminal, TerminalKey};
 use tako_protocol::agent::{Agent, AgentCli, shown_name};
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::RepoTrust;
@@ -149,7 +150,10 @@ impl WhyNot {
             WhyNot::NotPrompted => labels::has_no_agent_session(&arm.arm),
             WhyNot::NotTrusted(report) => match &report.arm {
                 Some(arm) => labels::worktree_isnt_trusted(arm),
-                None => labels::isnt_trusted(&report.folder),
+                None => {
+                    let own = RepoOrFolder::of(report.repo.as_ref());
+                    labels::isnt_trusted(&report.folder, own)
+                }
             },
         }
     }

@@ -21,6 +21,7 @@ pub mod model;
 pub mod name_match;
 pub mod permission;
 pub mod pull_request;
+pub mod repo_or_folder;
 pub mod rule;
 pub mod session;
 pub mod socket;

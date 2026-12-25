@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use tako_platform::secrets::{SecretError, SecretStore};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use super::is_valid_name;
 use crate::worktrees::WORKTREES;
@@ -12,7 +13,7 @@ pub const CLOSING: char = '}';
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FillError {
-    RepoFile,
+    RepoFile(RepoOrFolder),
     BadName(String),
     Missing(String),
     Store(String),
@@ -21,8 +22,10 @@ pub enum FillError {
 impl fmt::Display for FillError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FillError::RepoFile => formatter.write_str(
-                "Repo files can't use Keychain values. Move this server to `~/.tako/mcp.json`.",
+            FillError::RepoFile(own) => write!(
+                formatter,
+                "{} Move this server to `~/.tako/mcp.json`.",
+                cant_use_keychain_values(*own)
             ),
             FillError::BadName(name) => {
                 write!(formatter, "`{name}` isn't a secret name tako can use.")
@@ -35,9 +38,17 @@ impl fmt::Display for FillError {
 
 impl std::error::Error for FillError {}
 
+pub fn cant_use_keychain_values(own: RepoOrFolder) -> &'static str {
+    match own {
+        RepoOrFolder::Repo => "Repo files can't use Keychain values.",
+        RepoOrFolder::Folder => "This folder's files can't use Keychain values.",
+    }
+}
+
 pub fn fill(
     value: &str,
     origin: &Path,
+    own: RepoOrFolder,
     home: &Path,
     store: &dyn SecretStore,
 ) -> Result<String, FillError> {
@@ -45,7 +56,7 @@ pub fn fill(
         return Ok(value.to_string());
     }
     if !is_in_tako_home(origin, home) {
-        return Err(FillError::RepoFile);
+        return Err(FillError::RepoFile(own));
     }
     replace_each(value, store)
 }
@@ -124,7 +135,8 @@ mod tests {
         }
 
         fn fill_from(&self, origin: &Path, value: &str) -> Result<String, FillError> {
-            fill(value, origin, self.home.path(), &self.store)
+            let own = RepoOrFolder::Repo;
+            fill(value, origin, own, self.home.path(), &self.store)
         }
     }
 
@@ -146,8 +158,20 @@ mod tests {
     fn refuses_a_keychain_value_in_a_repo_file() {
         let places = Places::new();
         let filled = places.fill_from(&places.file_in_repo(), "${keychain:linear-token}");
-        assert_eq!(filled, Err(FillError::RepoFile));
+        assert_eq!(filled, Err(FillError::RepoFile(RepoOrFolder::Repo)));
         assert_eq!(places.store.reads(), 0);
+    }
+
+    #[test]
+    fn a_refusal_names_the_repo_or_the_folder() {
+        assert_eq!(
+            FillError::RepoFile(RepoOrFolder::Repo).to_string(),
+            "Repo files can't use Keychain values. Move this server to `~/.tako/mcp.json`."
+        );
+        assert_eq!(
+            FillError::RepoFile(RepoOrFolder::Folder).to_string(),
+            "This folder's files can't use Keychain values. Move this server to `~/.tako/mcp.json`."
+        );
     }
 
     #[test]
@@ -156,7 +180,7 @@ mod tests {
         let link = places.home.path().join("mcp.json");
         symlink(places.file_in_repo(), &link).unwrap();
         let filled = places.fill_from(&link, "${keychain:linear-token}");
-        assert_eq!(filled, Err(FillError::RepoFile));
+        assert_eq!(filled, Err(FillError::RepoFile(RepoOrFolder::Repo)));
     }
 
     #[test]
@@ -167,7 +191,7 @@ mod tests {
         let file = worktree.join("mcp.json");
         fs::write(&file, "{}").unwrap();
         let filled = places.fill_from(&file, "${keychain:linear-token}");
-        assert_eq!(filled, Err(FillError::RepoFile));
+        assert_eq!(filled, Err(FillError::RepoFile(RepoOrFolder::Repo)));
     }
 
     #[test]

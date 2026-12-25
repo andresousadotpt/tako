@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::RuleScope;
 use tako_protocol::storage::{FileCheckResult, FileError};
 
@@ -13,16 +14,16 @@ use crate::file_methods::error_at;
 use crate::trust::links::why_tako_ignores;
 use crate::{layout, settings, yaml};
 
-pub fn check(home: &Path, folders: &[PathBuf], found: &mut FileCheckResult) {
+pub fn check(home: &Path, folders: &[(PathBuf, RepoOrFolder)], found: &mut FileCheckResult) {
     let settings_file = layout::settings_path(home);
     let mut sources = vec![scope::shipped()];
     if let Some(values) = read(&settings_file, settings::parse_settings, found) {
         let lists = values.get(PERMISSIONS_KEY).cloned().unwrap_or(Value::Null);
         sources.push(source(RuleScope::Global, settings_file, lists));
     }
-    for folder in folders {
+    for (folder, own) in folders {
         let file = repo::rules_file(folder);
-        if let Some(why) = why_tako_ignores(folder, &file) {
+        if let Some(why) = why_tako_ignores(folder, &file, *own) {
             found.errors.push(yaml::file_error(&file, why));
             found.checked.push(file);
             continue;
@@ -94,8 +95,12 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, text).unwrap();
         }
+        check_repo(home.path(), repo.path(), RepoOrFolder::Repo)
+    }
+
+    fn check_repo(home: &Path, repo: &Path, own: RepoOrFolder) -> FileCheckResult {
         let mut found = FileCheckResult::default();
-        check(home.path(), &[repo.path().to_path_buf()], &mut found);
+        check(home, &[(repo.to_path_buf(), own)], &mut found);
         found
     }
 
@@ -104,13 +109,20 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(home.path(), repo.path().join(".tako")).unwrap();
-        let mut found = FileCheckResult::default();
-        check(home.path(), &[repo.path().to_path_buf()], &mut found);
-        assert_eq!(found.checked, [repo::rules_file(repo.path())]);
-        assert_eq!(
-            found.errors[0].message,
-            "This link points outside the repo. tako ignores it."
-        );
+        for (own, message) in [
+            (
+                RepoOrFolder::Repo,
+                "This link points outside the repo. tako ignores it.",
+            ),
+            (
+                RepoOrFolder::Folder,
+                "This link points outside the folder. tako ignores it.",
+            ),
+        ] {
+            let found = check_repo(home.path(), repo.path(), own);
+            assert_eq!(found.checked, [repo::rules_file(repo.path())]);
+            assert_eq!(found.errors[0].message, message);
+        }
     }
 
     #[test]

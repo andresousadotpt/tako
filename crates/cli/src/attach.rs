@@ -5,6 +5,7 @@ use std::process::{Command, ExitStatus};
 use tako_protocol::agent::{Agent, shown_name};
 use tako_protocol::arm::ArmId;
 use tako_protocol::attach::ArmAttachResult;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::NotTrustedData;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::types::{Empty, SessionId};
@@ -25,7 +26,9 @@ pub fn attach(cli: &mut Cli, session: OsString, arm: Option<OsString>) -> Result
         Some(name) => named_arm(&session, &name.to_string_lossy(), &arms, &agents)?,
         None => pick_arm(cli, &session, &arms, &agents)?,
     };
-    let command = client.attach_arm(&chosen.arm).map_err(refusal)?;
+    let command = client
+        .attach_arm(&chosen.arm)
+        .map_err(|error| refusal(error, RepoOrFolder::of(Some(&chosen.repo))))?;
     writeln!(cli.output, "{}", notice(shown_name(&agents, &chosen.agent)))?;
     if let Some(note) = &command.note {
         writeln!(cli.output, "{note}")?;
@@ -42,14 +45,15 @@ pub fn notice(agent: &str) -> String {
     )
 }
 
-fn refusal(error: CallError) -> Failure {
+fn refusal(error: CallError, own: RepoOrFolder) -> Failure {
     match not_trusted(&error) {
         Some(NotTrustedData { arm: Some(arm), .. }) => Failure::new(format!(
             "The config in {arm}'s worktree isn't what you trusted. It can run commands in the CLI, so review it first. Open the session in tako to do that."
         )),
         Some(NotTrustedData { folder, arm: None }) => Failure::new(format!(
-            "{} isn't trusted in tako. Its files can run commands in the CLI, so review the repo first. Open the session in tako to do that.",
-            folder.display()
+            "{} isn't trusted in tako. Its files can run commands in the CLI, so review the {} first. Open the session in tako to do that.",
+            folder.display(),
+            own.word()
         )),
         None => error.into(),
     }

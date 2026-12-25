@@ -11,6 +11,7 @@ use tako_protocol::agent::AgentState;
 use tako_protocol::arm::{AgentNotReadyData, ArmId, ArmParams};
 use tako_protocol::attach::{ArmAttachResult, ArmCliStartedParams, NoAttachData};
 use tako_protocol::code;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, NotFoundData};
 use tokio::sync::oneshot;
@@ -273,7 +274,10 @@ async fn refuse_an_untrusted_repo(
         }
     };
     match untrusted.as_deref().or(record.worktree_folder()) {
-        Some(folder) => Err(RpcError::not_trusted(folder)),
+        Some(folder) => {
+            let own = RepoOrFolder::of(Some(&record.repo));
+            Err(RpcError::not_trusted(folder, own))
+        }
         None => Err(no_worktree(&record.arm)),
     }
 }

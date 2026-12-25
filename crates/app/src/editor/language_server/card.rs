@@ -22,10 +22,10 @@ use crate::connection::ServerKey;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
-use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::repo_badge::repo_name;
 use crate::parts::status_line::{OnClick, StatusNote, status_button};
 use crate::theme::{TakoTheme, hsla};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 const STATUS_LINE: f32 = 24.;
 const FROM_THE_LEFT: f32 = 84.;

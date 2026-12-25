@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::SessionId;
 
 use crate::sessions::folder_name;
@@ -57,10 +58,10 @@ pub fn open_in_another_terminal(arm: &ArmId) -> String {
     format!("tako attach opened {arm} in another terminal. Exit the CLI there first.")
 }
 
-pub fn isnt_trusted(folder: &Path) -> String {
-    let repo = folder_name(folder);
+pub fn isnt_trusted(folder: &Path, own: RepoOrFolder) -> String {
+    let (name, own) = (folder_name(folder), own.word());
     format!(
-        "{repo} isn't trusted in tako. Its files can run commands in the CLI, so review the repo first."
+        "{name} isn't trusted in tako. Its files can run commands in the CLI, so review the {own} first."
     )
 }
 
@@ -109,8 +110,15 @@ mod tests {
     }
 
     #[test]
-    fn a_repo_you_havent_trusted_goes_by_its_folder_name() {
-        let shown = isnt_trusted(Path::new("/Users/example/repos/sync-service"));
-        assert!(shown.starts_with("sync-service isn't trusted in tako."));
+    fn a_repo_or_a_folder_you_havent_trusted_goes_by_its_folder_name() {
+        let shown = |own| isnt_trusted(Path::new("/Users/example/repos/sync-service"), own);
+        assert_eq!(
+            shown(RepoOrFolder::Repo),
+            "sync-service isn't trusted in tako. Its files can run commands in the CLI, so review the repo first."
+        );
+        assert_eq!(
+            shown(RepoOrFolder::Folder),
+            "sync-service isn't trusted in tako. Its files can run commands in the CLI, so review the folder first."
+        );
     }
 }

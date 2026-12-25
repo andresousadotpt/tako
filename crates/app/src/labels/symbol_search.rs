@@ -1,8 +1,8 @@
 use super::all_of;
 use crate::editor::language_server::program_name;
 use tako_protocol::language_server::Language;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
-pub const SYMBOLS_IN_THE_REPO: &str = "Symbols in the repo";
 pub const SYMBOLS: &str = "Symbols";
 pub const TYPE_THE_NAME: &str = "Type the name of a function, a type, or a constant.";
 pub const FINDING_SYMBOLS: &str = "Finding symbols…";
@@ -12,6 +12,13 @@ pub const TEXT_SEARCH_LOOKS_FOR_IT: &str = "⇧⌘F looks for it in the text of 
 pub const NO_SERVER_RUNS_HERE: &str = "No language server runs in this session";
 pub const WHERE_SYMBOLS_COME_FROM: &str =
     "Symbols come from one. It starts when you open a Rust or TypeScript file.";
+
+pub const fn symbols_in(own: RepoOrFolder) -> &'static str {
+    match own {
+        RepoOrFolder::Repo => "Symbols in the repo",
+        RepoOrFolder::Folder => "Symbols in the folder",
+    }
+}
 
 pub fn looks_in(repos: &[String]) -> String {
     format!("tako looks in {}.", all_of(repos))

@@ -1,7 +1,8 @@
-use tako_protocol::storage::RepoId;
+use crate::storage::RepoId;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RepoOrFolder {
+    #[default]
     Repo,
     Folder,
 }

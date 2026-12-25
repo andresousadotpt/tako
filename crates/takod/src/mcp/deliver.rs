@@ -64,12 +64,12 @@ pub fn send(list: &ServerList, target: &Target<'_>) -> Vec<McpServer> {
 
 fn deliver_one(server: &Server, entry: &Entry, target: &Target<'_>) -> Result<McpServer, String> {
     let planned = plan(entry, &server.file, target)?;
-    to_acp(&server.name, planned, &server.file, target).map_err(|error| error.to_string())
+    to_acp(server, planned, target).map_err(|error| error.to_string())
 }
 
 pub fn preview(server: &Server, entry: &Entry, target: &Target<'_>) -> AgentDelivery {
     let checked = plan(entry, &server.file, target).and_then(|planned| {
-        check_secrets(entry, &server.file, target)?;
+        check_secrets(server, entry, target)?;
         Ok(planned)
     });
     let (state, reason) = match checked {
@@ -161,13 +161,13 @@ fn find_command(command: &str, file: &Path, env: &AgentEnv) -> Option<PathBuf> {
     env.find(&file.parent()?.join(path))
 }
 
-fn check_secrets(entry: &Entry, file: &Path, target: &Target<'_>) -> Result<(), String> {
+fn check_secrets(server: &Server, entry: &Entry, target: &Target<'_>) -> Result<(), String> {
     let names = entry.secret_names();
     if names.is_empty() {
         return Ok(());
     }
-    if !fill::is_in_tako_home(file, target.home) {
-        return Err(FillError::RepoFile.to_string());
+    if !fill::is_in_tako_home(&server.file, target.home) {
+        return Err(FillError::RepoFile(server.own).to_string());
     }
     for name in names {
         match target.store.contains(&name) {
@@ -181,13 +181,10 @@ fn check_secrets(entry: &Entry, file: &Path, target: &Target<'_>) -> Result<(), 
     Ok(())
 }
 
-fn to_acp(
-    name: &str,
-    planned: Planned,
-    file: &Path,
-    target: &Target<'_>,
-) -> Result<McpServer, FillError> {
-    let filled = |value: &str| fill::fill(value, file, target.home, target.store);
+fn to_acp(server: &Server, planned: Planned, target: &Target<'_>) -> Result<McpServer, FillError> {
+    let name = server.name.as_str();
+    let filled =
+        |value: &str| fill::fill(value, &server.file, server.own, target.home, target.store);
     let filled_pairs = |pairs: &[(String, String)]| {
         pairs
             .iter()
@@ -252,6 +249,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use serde_json::{Value, json};
+    use tako_protocol::repo_or_folder::RepoOrFolder;
     use tako_testkit::MemorySecretStore;
 
     use super::*;
@@ -313,7 +311,7 @@ mod tests {
         fn send_with(&self, capabilities: &McpCapabilities, tako_cli: &Path) -> Value {
             let list = list::read_all(&[
                 Source::global(self.home.path()),
-                Source::repo(self.repo.path(), true),
+                Source::repo(self.repo.path(), RepoOrFolder::Repo, true),
             ]);
             let env = self.env();
             let target = Target {

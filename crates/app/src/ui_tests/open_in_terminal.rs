@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::error::RpcError;
 use tako_protocol::method;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::{CantStartShellData, MAX_TERMINALS};
 use tako_protocol::trust::{RepoTrust, TrustState};
@@ -346,7 +347,7 @@ fn a_repo_that_changed_since_the_box_opened_shows_review(cx: &mut TestAppContext
     harness.takod.set_repo_trust_report(untrusted_api());
     harness.takod.fail_with(
         method::TERMINAL_OPEN,
-        RpcError::not_trusted(std::path::Path::new(API_FOLDER)),
+        RpcError::not_trusted(std::path::Path::new(API_FOLDER), RepoOrFolder::Repo),
     );
     harness.click(OPEN, cx);
     assert!(harness.is_on_screen("why-it-cant-open", cx));

@@ -404,7 +404,7 @@ fn repo_root(path: &Path, tako_home: &Path) -> Option<PathBuf> {
 fn file_error(daemon: &Daemon, path: &Path, folder: Option<&Path>) -> Option<FileError> {
     let folders: Vec<PathBuf> = folder.map(Path::to_path_buf).into_iter().collect();
     let settings = daemon.settings().error;
-    let checked = file_methods::check_folders(&daemon.config().home, &folders).errors;
+    let checked = file_methods::check_folders(daemon, &folders).errors;
     settings
         .into_iter()
         .chain(checked)

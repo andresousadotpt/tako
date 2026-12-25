@@ -11,6 +11,7 @@ use serde_json::json;
 use tako_app::transcript::Entry;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::{
     MismatchData, RunningTerminal, SessionId, SessionState, SessionSummary, SessionTitle, Status,
     TerminalId,
@@ -1410,7 +1411,7 @@ fn an_untrusted_repo_shows_in_the_field(cx: &mut TestAppContext) {
     );
     harness.takod.fail_with(
         method::PERMISSION_RULE_ADD,
-        RpcError::not_trusted(std::path::Path::new(API_FOLDER)),
+        RpcError::not_trusted(std::path::Path::new(API_FOLDER), RepoOrFolder::Repo),
     );
     harness.click("scope-repo-p1", cx);
     harness.click("add-and-allow-p1", cx);

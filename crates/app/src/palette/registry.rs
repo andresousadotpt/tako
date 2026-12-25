@@ -1,6 +1,7 @@
 use gpui::Action;
 use gpui_kit_assets::IconName;
 use tako_protocol::agent::PermissionMode;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use crate::delete_session::question::STOP_ITS_ARMS_FIRST;
 use crate::editor::formatter::Formatter;
@@ -20,6 +21,7 @@ pub enum When {
     NoArmWorks,
     ModeOffered(PermissionMode),
     OnCode,
+    OnCodeIn(RepoOrFolder),
     OnRustCode,
     InAFileWithSymbols,
     OnABlockToFold,
@@ -73,6 +75,7 @@ pub fn actions_to_list(now: &Now) -> impl Iterator<Item = &'static PaletteAction
     actions().filter(move |action| match action.when {
         When::AWindowIsOpen => has_a_window,
         When::InATypescriptFile => !is_in_rust,
+        When::OnCodeIn(own) => own == now.own,
         _ => true,
     })
 }
@@ -83,6 +86,7 @@ pub struct Now {
     pub window_open: bool,
     pub on_new_session_page: bool,
     pub session_open: bool,
+    pub own: RepoOrFolder,
     pub has_files_to_search: bool,
     pub has_an_arm: bool,
     pub arm_running: bool,
@@ -139,6 +143,7 @@ impl When {
             When::NoArmWorks if now.arm_works => Some(STOP_ITS_ARMS_FIRST.to_string()),
             When::ModeOffered(mode) if !now.modes.contains(&mode) => Some(now.why_no_mode.clone()),
             When::OnCode
+            | When::OnCodeIn(_)
             | When::OnRustCode
             | When::InAFileWithSymbols
             | When::OnABlockToFold
@@ -195,13 +200,14 @@ mod tests {
         assert_eq!(names.len(), actions().count());
     }
 
-    const NEEDS_A_SESSION: [When; 15] = [
+    const NEEDS_A_SESSION: [When; 16] = [
         When::TakesAFolder,
         When::HasAnArm,
         When::ArmRunning,
         When::NoArmWorks,
         When::ModeOffered(PermissionMode::Ask),
         When::OnCode,
+        When::OnCodeIn(RepoOrFolder::Repo),
         When::OnRustCode,
         When::InAFileWithSymbols,
         When::OnABlockToFold,
@@ -317,6 +323,28 @@ mod tests {
         let shown = reason(When::NoArmWorks, &now);
         assert_eq!(shown.as_deref(), Some("Stop its arms first"));
         assert_eq!(reason(When::TakesAFolder, &now), None);
+    }
+
+    #[test]
+    fn symbols_name_the_repo_or_the_folder_of_the_session() {
+        let listed = |own| -> Vec<&str> {
+            let now = Now {
+                own,
+                ..in_a_session()
+            };
+            let names = actions_to_list(&now).map(|action| action.name);
+            names
+                .filter(|name| name.starts_with("Symbols in the "))
+                .collect()
+        };
+        assert_eq!(
+            listed(RepoOrFolder::Repo),
+            ["Symbols in the file", "Symbols in the repo"]
+        );
+        assert_eq!(
+            listed(RepoOrFolder::Folder),
+            ["Symbols in the file", "Symbols in the folder"]
+        );
     }
 
     #[test]

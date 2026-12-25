@@ -3,8 +3,8 @@ use std::path::Path;
 use gpui::SharedString;
 use tako_protocol::language_server::{Language, LanguageServerChoices, PlaceKind, RunIn};
 
-use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::labels::thousands;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 pub const CHOOSE: &str = "Choose";
 pub const CHANGE: &str = "Change";

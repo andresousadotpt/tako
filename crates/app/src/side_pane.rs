@@ -15,6 +15,7 @@ use tako_app::terminal::TerminalKey;
 use tako_protocol::agent::Agent;
 use tako_protocol::arm::ArmId;
 use tako_protocol::pull_request::PullRequests;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::task::{Pin, Plan, PlanState};
 use tako_protocol::types::SessionId;
@@ -377,7 +378,10 @@ impl SidePane {
         let shows_files = self.tab == Tab::Files;
         match (shows_files, has_no_changes) {
             (false, true) => self.no_changes(cx),
-            (true, true) => no_changed_files(cx),
+            (true, true) => {
+                let own = self.info(cx).map(SessionInfo::repo_or_folder);
+                no_changed_files(own.unwrap_or_default(), cx)
+            }
             (false, false) => self.diff(cx),
             (true, false) => self.files(cx).into_any_element(),
         }
@@ -497,10 +501,10 @@ fn new_terminal(folder: PathBuf, cx: &Context<SidePane>) -> AnyElement {
         .into_any_element()
 }
 
-fn no_changed_files(cx: &App) -> AnyElement {
+fn no_changed_files(own: RepoOrFolder, cx: &App) -> AnyElement {
     empty_tab(
         labels::NO_CHANGED_FILES,
-        labels::NO_CHANGED_FILES_MEANS,
+        labels::no_changed_files_means(own),
         Vec::new(),
         cx,
     )

@@ -2,7 +2,7 @@ use tako_protocol::language_server::{LanguageServerChoices, ProgramFile, RunIn};
 use tako_protocol::trust::LineChange;
 
 use super::labels::{self, About, Here};
-use crate::labels::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 const EVERY_ANSWER: [RunIn; 3] = [RunIn::Off, RunIn::YourFolder, RunIn::Everywhere];
 

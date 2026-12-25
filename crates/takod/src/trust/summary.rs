@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::trust::TrustItem;
 
 use super::files::{self, ConfigFile, Content, MCP_FILE};
 use super::shown;
 use super::{change, digest};
-use crate::secrets::fill::OPENING;
+use crate::secrets::fill::{OPENING, cant_use_keychain_values};
 use crate::yaml;
 
 pub const PERMISSIONS_FILE: &str = ".tako/permissions.yaml";
 pub const RULE_LISTS: [&str; 3] = ["allow", "ask", "deny"];
-pub const KEYCHAIN_WARNING: &str = "Repo files can't use Keychain values.";
 pub const READ_ONLY: &str = "tako will read this.";
 
 const KINDS: [(&str, &[&str]); 4] = [
@@ -21,14 +21,14 @@ const KINDS: [(&str, &[&str]); 4] = [
     (".tako/loops/", &["stages"]),
 ];
 
-pub fn item(file: &ConfigFile) -> TrustItem {
+pub fn item(file: &ConfigFile, own: RepoOrFolder) -> TrustItem {
     let (text, mut warnings) = match &file.content {
         Content::Text(bytes) if files::is_tako_path(&file.path) => {
-            text_summary(&file.path, &String::from_utf8_lossy(bytes))
+            text_summary(&file.path, &String::from_utf8_lossy(bytes), own)
         }
         _ => (change::text_of(file).unwrap_or_default(), Vec::new()),
     };
-    warnings.extend(change::warning(file));
+    warnings.extend(change::warning(file, own));
     let lines = shown::lines(&text);
     TrustItem {
         path: PathBuf::from(&file.path),
@@ -40,10 +40,10 @@ pub fn item(file: &ConfigFile) -> TrustItem {
     }
 }
 
-fn text_summary(path: &str, text: &str) -> (String, Vec<String>) {
+fn text_summary(path: &str, text: &str, own: RepoOrFolder) -> (String, Vec<String>) {
     let mut warnings = Vec::new();
     if text.contains(OPENING) {
-        warnings.push(KEYCHAIN_WARNING.to_string());
+        warnings.push(cant_use_keychain_values(own).to_string());
     }
     match what_runs(path, text) {
         Ok(lines) if lines.is_empty() => (READ_ONLY.to_string(), warnings),
@@ -178,12 +178,20 @@ mod tests {
     use super::*;
     use crate::trust::files::Ignored;
 
-    fn summary(path: &str, text: &str) -> TrustItem {
-        item(&ConfigFile {
+    fn item(file: &ConfigFile) -> TrustItem {
+        super::item(file, RepoOrFolder::Repo)
+    }
+
+    fn text_file(path: &str, text: &str) -> ConfigFile {
+        ConfigFile {
             path: path.to_string(),
             content: Content::Text(text.as_bytes().to_vec()),
             agents: Vec::new(),
-        })
+        }
+    }
+
+    fn summary(path: &str, text: &str) -> TrustItem {
+        item(&text_file(path, text))
     }
 
     #[test]
@@ -208,7 +216,16 @@ mod tests {
     #[test]
     fn warns_about_a_keychain_value() {
         let text = r#"{"mcpServers": {"linear": {"url": "https://mcp.example.com/mcp", "headers": {"Authorization": "Bearer ${keychain:linear-token}"}}}}"#;
-        assert_eq!(summary(MCP_FILE, text).warnings, [KEYCHAIN_WARNING]);
+        let file = text_file(MCP_FILE, text);
+        let warnings = |own| super::item(&file, own).warnings;
+        assert_eq!(
+            warnings(RepoOrFolder::Repo),
+            ["Repo files can't use Keychain values."]
+        );
+        assert_eq!(
+            warnings(RepoOrFolder::Folder),
+            ["This folder's files can't use Keychain values."]
+        );
     }
 
     #[test]

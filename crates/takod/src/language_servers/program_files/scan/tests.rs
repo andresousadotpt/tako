@@ -46,7 +46,7 @@ impl Repo {
         self.scan().files.into_keys().collect()
     }
 
-    fn problem(&self, path: &str) -> String {
+    fn problem(&self, path: &str) -> Problem {
         match self.scan().files.get(path) {
             Some(Content::Problem(problem)) => problem.clone(),
             other => panic!("{path} has no problem: {other:?}"),
@@ -78,6 +78,28 @@ fn finds_each_program_file_in_any_folder() {
     ];
     assert_eq!(repo.paths(), expected);
     assert_eq!(repo.needs_repo_code(), Some(OffReason::RustAnalyzerToml));
+}
+
+#[test]
+fn a_problem_names_the_repo_or_the_folder_and_its_hash_stays_the_same() {
+    for (problem, in_a_repo, in_a_folder) in [
+        (
+            Problem::Outside,
+            "This file is outside the repo.",
+            "This file is outside the folder.",
+        ),
+        (
+            Problem::TooMany,
+            "The repo has too many program files, or they hold too much text.",
+            "The folder has too many program files, or they hold too much text.",
+        ),
+        (NOT_TEXT.into(), NOT_TEXT, NOT_TEXT),
+    ] {
+        assert_eq!(problem.text(RepoOrFolder::Repo), in_a_repo);
+        assert_eq!(problem.text(RepoOrFolder::Folder), in_a_folder);
+        let known_hash = bytes_hash(format!("problem: {in_a_repo}").as_bytes());
+        assert_eq!(Content::Problem(problem).hash(), known_hash);
+    }
 }
 
 #[test]
@@ -143,7 +165,7 @@ fn an_included_file_outside_the_repo_is_a_problem() {
             .iter()
             .find(|(path, _)| path.ends_with(name))
             .map(|(_, content)| content.clone());
-        assert_eq!(problem, Some(Content::problem(OUTSIDE)), "{shown}");
+        assert_eq!(problem, Some(Content::problem(Problem::Outside)), "{shown}");
     }
 }
 
@@ -165,8 +187,8 @@ fn a_link_that_leaves_the_repo_or_points_nowhere_is_a_problem() {
     fs::write(repo.outside.join("rust-toolchain"), "stable").unwrap();
     repo.link("rust-toolchain", "../rust-toolchain");
     repo.link("rust-analyzer.toml", "gone.toml");
-    assert_eq!(repo.problem("rust-toolchain"), OUTSIDE);
-    assert_eq!(repo.problem("rust-analyzer.toml"), BROKEN_LINK);
+    assert_eq!(repo.problem("rust-toolchain"), Problem::Outside);
+    assert_eq!(repo.problem("rust-analyzer.toml"), BROKEN_LINK.into());
 }
 
 #[test]
@@ -179,7 +201,7 @@ fn a_linked_folder_counts_too() {
     fs::create_dir(repo.outside.join("other")).unwrap();
     fs::write(repo.outside.join("other/rust-toolchain"), "").unwrap();
     repo.link("other", "../other");
-    assert_eq!(repo.problem("other/rust-toolchain"), OUTSIDE);
+    assert_eq!(repo.problem("other/rust-toolchain"), Problem::Outside);
 }
 
 #[test]
@@ -211,9 +233,12 @@ fn a_file_tako_cant_show_is_a_problem() {
         ),
     ]);
     fs::write(repo.root.join("rust-toolchain"), [0xff, 0xfe]).unwrap();
-    assert_eq!(repo.problem(".cargo/config.toml"), NOT_A_CARGO_CONFIG);
-    assert_eq!(repo.problem("rust-toolchain.toml"), TOO_BIG);
-    assert_eq!(repo.problem("rust-toolchain"), NOT_TEXT);
+    assert_eq!(
+        repo.problem(".cargo/config.toml"),
+        NOT_A_CARGO_CONFIG.into()
+    );
+    assert_eq!(repo.problem("rust-toolchain.toml"), TOO_BIG.into());
+    assert_eq!(repo.problem("rust-toolchain"), NOT_TEXT.into());
 }
 
 #[test]
@@ -222,7 +247,7 @@ fn a_problem_stays_when_the_same_file_is_reached_twice() {
         (".cargo/config.toml", "include = ['../rust-toolchain']"),
         ("rust-toolchain", "stable"),
     ]);
-    assert_eq!(repo.problem("rust-toolchain"), NOT_A_CARGO_CONFIG);
+    assert_eq!(repo.problem("rust-toolchain"), NOT_A_CARGO_CONFIG.into());
 }
 
 #[test]
@@ -237,7 +262,7 @@ fn too_many_files_or_too_much_text_is_a_problem() {
         found
             .files
             .values()
-            .any(|content| *content == Content::problem(TOO_MANY))
+            .any(|content| *content == Content::problem(Problem::TooMany))
     );
     let long = repo(&[]);
     for number in 0..4 {
@@ -247,7 +272,7 @@ fn too_many_files_or_too_much_text_is_a_problem() {
     assert!(
         files
             .values()
-            .any(|content| *content == Content::problem(TOO_MANY))
+            .any(|content| *content == Content::problem(Problem::TooMany))
     );
 }
 
@@ -327,7 +352,7 @@ fn a_file_that_a_config_above_the_repo_includes_keeps_the_server_off() {
     let found = scan(&repo.root, &repo.root, std::slice::from_ref(&repo.outside)).unwrap();
     let included = repo.outside.join(".cargo/more.toml");
     let content = &found.files[included.to_str().unwrap()];
-    assert_eq!(*content, Content::problem(OUTSIDE));
+    assert_eq!(*content, Content::problem(Problem::Outside));
 }
 
 #[test]
@@ -437,6 +462,6 @@ fn a_toolchain_or_project_file_tako_cant_read_is_a_problem() {
         ("rust-toolchain.toml", "[toolchain\nchannel = 1"),
         ("rust-project.json", "{"),
     ]);
-    assert_eq!(repo.problem("rust-toolchain.toml"), NOT_TOML);
-    assert_eq!(repo.problem("rust-project.json"), NOT_JSON);
+    assert_eq!(repo.problem("rust-toolchain.toml"), NOT_TOML.into());
+    assert_eq!(repo.problem("rust-project.json"), NOT_JSON.into());
 }

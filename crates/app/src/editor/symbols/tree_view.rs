@@ -10,6 +10,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use tako_protocol::language_server::{FileSymbol, ServerState, TextPlace};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use super::around::indexes_around;
 use super::labels;
@@ -46,6 +47,7 @@ enum TreeEvent {
 
 #[derive(Default, Clone)]
 struct Content {
+    own: RepoOrFolder,
     symbols: Rc<Vec<FileSymbol>>,
     is_listed: bool,
     only_passes_on_names: bool,
@@ -225,10 +227,8 @@ impl SymbolTree {
         }
         if !self.content.symbols.is_empty() {
             let title = labels::no_name_matches(&self.filter(cx));
-            return Some(
-                part::message(title, Some(labels::REPO_SEARCH_LOOKS_FURTHER.into()), cx)
-                    .into_any_element(),
-            );
+            let detail = labels::repo_search_looks_further(self.content.own);
+            return Some(part::message(title, Some(detail), cx).into_any_element());
         }
         self.content.is_listed.then(|| {
             let detail = self
@@ -323,6 +323,7 @@ impl EditorView {
             .shown_server(cx)
             .filter(|server| is_flat && server.state == ServerState::Starting);
         Content {
+            own: self.shown_repo_or_folder(),
             symbols: listed
                 .map(|listed| listed.symbols.clone())
                 .unwrap_or_default(),

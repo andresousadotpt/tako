@@ -390,6 +390,7 @@ With rust-analyzer 1.96.0, `make test-mac` passed on 2026-12-24: it finds a defi
 `takod` asks the language servers of the session for names, and ranks them like file names. It asks only the servers that run now, and never starts one.
 
 - **⌘T** opens the palette with only this group, and so does the action **Symbols in the repo**. In an open palette, ⌘T keeps your text.
+- **In a [plain folder](0017-no-repo.md),** the name is **Symbols in the folder.** The editor's menu goes by the file it shows. The palette goes by the session on screen, and says "folder" only when none of its folders has a repo.
 - **Where it looks:** in the session on screen, or in the newest one. It asks one server for each repo and language: the one of your folder, or of the newest arm's worktree when only that one runs.
 - **A row** has the name, a word for its kind, the repo, and the path in the repo. Enter opens the file at the name.
 - **It asks when you stop typing** for 150 ms. The last symbols stay until the new ones come. When a server is ready or stops, tako asks again.

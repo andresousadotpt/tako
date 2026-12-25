@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{ChangeKind, RepoTrust, TrustItem, TrustState};
 
@@ -94,7 +95,7 @@ pub fn report(
         repo: repo.cloned(),
         state: look.state,
         digest: look.snapshot.digest.clone(),
-        items: items(&look.snapshot, &mut first_lines),
+        items: items(&look.snapshot, RepoOrFolder::of(repo), &mut first_lines),
         changes: changed_paths(look)
             .into_iter()
             .filter_map(|path| compared(home, repo, look, agents, path))
@@ -103,11 +104,15 @@ pub fn report(
     }
 }
 
-pub fn items(snapshot: &Snapshot, first_lines: &mut FirstLines) -> Vec<TrustItem> {
+pub fn items(
+    snapshot: &Snapshot,
+    own: RepoOrFolder,
+    first_lines: &mut FirstLines,
+) -> Vec<TrustItem> {
     snapshot
         .files
         .iter()
-        .map(|file| first_lines.item(summary::item(file)))
+        .map(|file| first_lines.item(summary::item(file, own)))
         .collect()
 }
 
@@ -140,6 +145,7 @@ pub fn compared<'a>(
         (false, _) => ChangeKind::New,
     };
     Some(Compared {
+        own: RepoOrFolder::of(repo),
         path,
         agents: files::agents_that_load(path, agents),
         kind,

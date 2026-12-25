@@ -22,6 +22,7 @@ use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::{PermissionRuleChangeParams, RuleList, RuleScope};
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::task::{Plan, PlanState, Task as TaskOfYours};
@@ -2168,6 +2169,9 @@ impl SessionView {
             .filter_map(|asked| {
                 let prompt = Prompt {
                     asked,
+                    own: info
+                        .map(|info| RepoOrFolder::of(Some(&info.repo)))
+                        .unwrap_or_default(),
                     agent: info.map_or("", |info| shown_name(&self.agents, &info.agent)),
                     worktree: info
                         .and_then(|info| info.work_folder())

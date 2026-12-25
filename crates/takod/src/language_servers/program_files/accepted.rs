@@ -159,7 +159,7 @@ mod tests {
     fn a_file_with_a_problem_is_never_accepted() {
         let home = tempfile::tempdir().unwrap();
         let accepted = accepted(home.path());
-        let broken = found(PATH, Content::Problem("Permission denied".to_string()));
+        let broken = found(PATH, Content::Problem("Permission denied".into()));
         accept(&accepted, &broken);
         assert!(accepted.first_not_accepted(&broken).is_some());
     }

@@ -2,12 +2,13 @@ use gpui::{
     Action, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Styled, Window, div,
     px,
 };
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use super::PaletteView;
 use super::text::Switches;
 use crate::actions::{SearchSymbols, SearchText};
 use crate::labels;
-use crate::labels::symbol_search::SYMBOLS_IN_THE_REPO;
+use crate::labels::symbol_search::symbols_in;
 use crate::labels::text_search::{CLOSE_HINT, TEXT_SEARCH};
 use crate::palette::instead::Message;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -41,9 +42,9 @@ impl OnlyGroup {
         }
     }
 
-    fn placeholder(self) -> &'static str {
+    fn placeholder(self, own: RepoOrFolder) -> &'static str {
         match self {
-            OnlyGroup::Symbols => SYMBOLS_IN_THE_REPO,
+            OnlyGroup::Symbols => symbols_in(own),
             OnlyGroup::Text => TEXT_SEARCH,
         }
     }
@@ -89,8 +90,9 @@ impl PaletteView {
         }
         self.groups_shown = group.at_first();
         self.folder_list = None;
+        let placeholder = group.placeholder(self.repo_or_folder(cx));
         self.field.update(cx, |field, cx| {
-            field.set_placeholder(group.placeholder(), window, cx);
+            field.set_placeholder(placeholder, window, cx);
             field.focus(window, cx);
         });
         self.query_changed(cx);
@@ -160,5 +162,17 @@ pub(super) fn footer_hints(has_a_row: bool) -> Vec<&'static str> {
         vec![labels::MOVE_HINT, labels::OPEN_HINT]
     } else {
         vec![CLOSE_HINT]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_search_says_where_it_looks_for_symbols() {
+        let shown = |own| OnlyGroup::Symbols.placeholder(own);
+        assert_eq!(shown(RepoOrFolder::Repo), "Symbols in the repo");
+        assert_eq!(shown(RepoOrFolder::Folder), "Symbols in the folder");
     }
 }

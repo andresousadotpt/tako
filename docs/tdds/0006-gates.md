@@ -373,6 +373,8 @@ files:
 4. **Trust** calls `repo_trust.set` with the `digest` the prompt showed. If the files changed while it was open, `takod` refuses with `-32014`, and a new prompt shows. It names the files that changed. Otherwise it writes `trust.yaml` and `trusted/`, then turns the repo's config on. Open requests get the gate again, so one a repo rule now covers gets its answer.
 5. **The watcher** routes changes in `.tako/`, `.agents/`, and each profile's `repo_config` to `trust` ([TDD 0003](0003-storage.md#watcher)). A changed hash turns the repo's config off at once for new arms and bot runs. Running ones keep what they loaded.
 
+**In a [plain folder](0017-no-repo.md),** the texts say "folder" where they say "repo", like "This link points outside the folder." The Keychain text is "This folder's files can't use Keychain values." The word comes from the ID that `trust` keeps for the folder, so tako runs no git for it. `tako check` says "repo" for a folder whose trust `takod` hasn't checked since it started. A hash never depends on the word.
+
 **Repo bots and schedules start off.** After you trust a repo, each of its bots and schedules stays off until you turn it on ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). The repo's settings file, `repos/<repo ID>/settings.yaml`, keeps the names under `on`. The bots work adds the switch. Each stays on after you trust a later change: you saw the diff.
 
 **Files that aren't plain.** An agent follows links, so tako does too, as far as it's safe:

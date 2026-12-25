@@ -14,6 +14,7 @@ use tako_protocol::diff::{NoLines, NoText};
 use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::model::{ArmModel, ModelSetting, ModelSource};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::RuleScope;
 use tako_protocol::session::{ArmPause, ArmState, SessionArm};
 use tako_protocol::terminal::TerminalExit;
@@ -29,7 +30,6 @@ pub mod compare;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;
-pub mod repo_or_folder;
 pub mod symbol_search;
 pub mod task;
 pub mod text_search;
@@ -79,7 +79,6 @@ pub const NO_CHANGES: &str = "No changes yet";
 pub const NO_CHANGES_MEANS: &str = "When an arm changes a file, its diff shows here.";
 pub const NO_ARMS_MEANS: &str = "Send a message to start an arm. Its changes show here.";
 pub const NO_CHANGED_FILES: &str = "No changed files yet";
-pub const NO_CHANGED_FILES_MEANS: &str = "When an arm changes a file, it shows here with its repo.";
 pub const LOADING_DIFF: &str = "Loading…";
 pub const TOO_BIG: &str = "Too big to show.";
 pub const OPEN_IT_IN_THE_EDITOR: &str = "Open it in the editor";
@@ -104,7 +103,6 @@ pub const ALWAYS_ALLOW: &str = "Always allow";
 pub const DENY: &str = "Deny";
 pub const GLOBAL_SCOPE: &str = "Global";
 pub const RULE: &str = "rule";
-pub const REPO_SCOPE: &str = "Repo";
 pub const ADD_AND_ALLOW: &str = "Add and allow";
 pub const ALWAYS_ALLOW_NOTE: &str =
     "Always allow adds a rule, then allows this run. Edit the rule first if you want.";
@@ -970,13 +968,26 @@ pub fn no_one_time_yes(agent: &str) -> String {
     format!("{agent} offers no one-time yes here")
 }
 
-pub fn repo_scope(repo: &str) -> String {
-    format!("{REPO_SCOPE}: {repo}")
+pub fn no_changed_files_means(own: RepoOrFolder) -> String {
+    let own = own.word();
+    format!("When an arm changes a file, it shows here with its {own}.")
 }
 
-pub fn scope_hint(scope: RuleScope) -> &'static str {
-    match scope {
-        RuleScope::Repo => "This repo only, in .tako",
+pub fn repo_scope(folder: &Path, own: RepoOrFolder) -> String {
+    let scope = match own {
+        RepoOrFolder::Repo => "Repo",
+        RepoOrFolder::Folder => "Folder",
+    };
+    match folder.file_name() {
+        Some(name) => format!("{scope}: {}", name.to_string_lossy()),
+        None => scope.to_string(),
+    }
+}
+
+pub fn scope_hint(scope: RuleScope, own: RepoOrFolder) -> &'static str {
+    match (scope, own) {
+        (RuleScope::Repo, RepoOrFolder::Repo) => "This repo only, in .tako",
+        (RuleScope::Repo, RepoOrFolder::Folder) => "This folder only, in .tako",
         _ => "Every repo, in ~/.tako",
     }
 }
@@ -1086,6 +1097,33 @@ mod tests {
 
     const CLAUDE_CODE: &str = "Claude Code";
     const WORKTREE: &str = "/Users/example/.tako/worktrees/api/claude-code-1";
+
+    #[test]
+    fn a_plain_folder_is_never_called_a_repo() {
+        let texts = |own| {
+            [
+                repo_scope(Path::new("/Users/example/course"), own),
+                scope_hint(RuleScope::Repo, own).to_string(),
+                no_changed_files_means(own),
+            ]
+        };
+        assert_eq!(
+            texts(RepoOrFolder::Repo),
+            [
+                "Repo: course",
+                "This repo only, in .tako",
+                "When an arm changes a file, it shows here with its repo.",
+            ]
+        );
+        assert_eq!(
+            texts(RepoOrFolder::Folder),
+            [
+                "Folder: course",
+                "This folder only, in .tako",
+                "When an arm changes a file, it shows here with its folder.",
+            ]
+        );
+    }
 
     #[test]
     fn a_copy_names_the_program_and_counts_the_lines() {

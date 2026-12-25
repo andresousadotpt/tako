@@ -1,6 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::trust::{ChangeKind, LineChange, TrustChange};
 
 use super::diff::line_diff;
@@ -10,6 +11,7 @@ use super::shown;
 pub const NO_LINES_CHANGED: &str = "Only bytes that don't show as text changed.";
 
 pub struct Compared<'a> {
+    pub own: RepoOrFolder,
     pub path: &'a str,
     pub agents: Vec<String>,
     pub kind: ChangeKind,
@@ -22,7 +24,11 @@ pub fn change(compared: Compared) -> TrustChange {
     let after = compared.after.and_then(text_of).unwrap_or_default();
     let lines = shown::diff_lines(line_diff(&before, &after));
     let count = |change| lines.iter().filter(|line| line.change == change).count() as u32;
-    let mut warnings: Vec<String> = compared.after.and_then(warning).into_iter().collect();
+    let mut warnings: Vec<String> = compared
+        .after
+        .and_then(|file| warning(file, compared.own))
+        .into_iter()
+        .collect();
     if warnings.is_empty() && lines.is_empty() && compared.kind == ChangeKind::Changed {
         warnings.push(NO_LINES_CHANGED.to_string());
     }
@@ -38,13 +44,13 @@ pub fn change(compared: Compared) -> TrustChange {
     }
 }
 
-pub fn warning(file: &ConfigFile) -> Option<String> {
+pub fn warning(file: &ConfigFile, own: RepoOrFolder) -> Option<String> {
     match &file.content {
         Content::Text(_) => None,
         Content::Big { .. } => Some(TOO_BIG_TO_SHOW.to_string()),
-        Content::OutsideLink(link) => Some(link.warning(!file.agents.is_empty()).to_string()),
+        Content::OutsideLink(link) => Some(link.warning(!file.agents.is_empty(), own)),
         Content::Ignored(ignored) => Some(ignored.reason().to_string()),
-        Content::Unreadable(error) => Some(format!("tako can't read it: {error}")),
+        Content::Unreadable(why) => Some(format!("tako can't read it: {}", why.reason(own))),
     }
 }
 
@@ -63,6 +69,7 @@ fn text(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trust::files::Unreadable;
 
     const HOOK: &str = ".claude/hooks/format.sh";
 
@@ -80,6 +87,7 @@ mod tests {
 
     fn compared<'a>(before: &str, after: &'a ConfigFile) -> Compared<'a> {
         Compared {
+            own: RepoOrFolder::Repo,
             path: HOOK,
             agents: vec!["Claude Code".to_string()],
             kind: ChangeKind::Changed,
@@ -104,6 +112,33 @@ mod tests {
         });
         let found = change(compared("#!/bin/sh\n", &after));
         assert_eq!(found.warnings, [TOO_BIG_TO_SHOW]);
+    }
+
+    #[test]
+    fn a_warning_names_the_repo_or_the_folder() {
+        for (why, in_a_repo, in_a_folder) in [
+            (
+                Unreadable::MovedOut,
+                "tako can't read it: It moved out of the repo while tako checked it.",
+                "tako can't read it: It moved out of the folder while tako checked it.",
+            ),
+            (
+                Unreadable::TooManyFiles,
+                "tako can't read it: The repo's config has over 10000 files and folders. tako stops here and can't check the rest.",
+                "tako can't read it: The folder's config has over 10000 files and folders. tako stops here and can't check the rest.",
+            ),
+        ] {
+            let after = file(Content::Unreadable(why));
+            let warnings = |own| {
+                let compared = Compared {
+                    own,
+                    ..compared("", &after)
+                };
+                change(compared).warnings
+            };
+            assert_eq!(warnings(RepoOrFolder::Repo), [in_a_repo]);
+            assert_eq!(warnings(RepoOrFolder::Folder), [in_a_folder]);
+        }
     }
 
     #[test]

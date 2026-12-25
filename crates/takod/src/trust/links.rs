@@ -3,6 +3,8 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
+use tako_protocol::repo_or_folder::RepoOrFolder;
+
 const HASH_CONTEXT: &str = "tako repo trust: a link out of the repo";
 const MAX_LINKS_IN_A_CHAIN: usize = 40;
 
@@ -38,16 +40,20 @@ impl OutsideLink {
         hasher.finalize().to_hex().to_string()
     }
 
-    pub fn warning(&self, an_agent_loads_it: bool) -> &'static str {
+    pub fn warning(&self, an_agent_loads_it: bool, own: RepoOrFolder) -> String {
+        let own = own.word();
         match (&self.real, an_agent_loads_it) {
-            (Some(_), true) => {
-                "This link points outside the repo. The agent may follow it, but tako can't see changes there."
-            }
+            (Some(_), true) => format!(
+                "This link points outside the {own}. The agent may follow it, but tako can't see changes there."
+            ),
             (None, true) => {
                 "This link is broken. The agent may follow it later, but tako can't see changes there."
+                    .to_string()
             }
-            (Some(_), false) => "This link points outside the repo. tako ignores it.",
-            (None, false) => "This link is broken. tako ignores it.",
+            (Some(_), false) => {
+                format!("This link points outside the {own}. tako ignores it.")
+            }
+            (None, false) => "This link is broken. tako ignores it.".to_string(),
         }
     }
 
@@ -75,10 +81,10 @@ pub fn first_outside_link(
     })
 }
 
-pub fn why_tako_ignores(folder: &Path, file: &Path) -> Option<&'static str> {
+pub fn why_tako_ignores(folder: &Path, file: &Path, own: RepoOrFolder) -> Option<String> {
     let real_folder = fs::canonicalize(folder).ok()?;
     let (_, link) = first_outside_link(folder, &real_folder, file)?;
-    Some(link.warning(false))
+    Some(link.warning(false, own))
 }
 
 pub fn places_on_the_way(link: &Path) -> Vec<PathBuf> {
@@ -195,7 +201,8 @@ mod tests {
         fs::create_dir(&target).unwrap();
         let works = link_to(&folders, &target).unwrap();
         assert_ne!(broken.hash(), works.hash());
-        assert_ne!(broken.warning(true), works.warning(true));
+        let warning = |link: &OutsideLink| link.warning(true, RepoOrFolder::Repo);
+        assert_ne!(warning(&broken), warning(&works));
         let elsewhere = link_to(&folders, &folders.shared.join("never")).unwrap();
         assert_ne!(broken.hash(), elsewhere.hash());
     }
@@ -248,13 +255,39 @@ mod tests {
         fs::create_dir(folders.repo.join("ours")).unwrap();
         relink(Path::new("ours"), &folders.repo.join(".agents"));
         let list = folders.repo.join(".agents/mcp.json");
-        assert_eq!(why_tako_ignores(&folders.repo, &list), None);
+        let why = |own| why_tako_ignores(&folders.repo, &list, own);
+        assert_eq!(why(RepoOrFolder::Repo), None);
         relink(&folders.shared, &folders.repo.join(".agents"));
-        let why = why_tako_ignores(&folders.repo, &list).unwrap();
-        assert_eq!(why, "This link points outside the repo. tako ignores it.");
+        for (own, expected) in [
+            (
+                RepoOrFolder::Repo,
+                "This link points outside the repo. tako ignores it.",
+            ),
+            (
+                RepoOrFolder::Folder,
+                "This link points outside the folder. tako ignores it.",
+            ),
+        ] {
+            assert_eq!(why(own).as_deref(), Some(expected));
+        }
         relink(Path::new("../missing"), &folders.repo.join(".agents"));
-        let why = why_tako_ignores(&folders.repo, &list).unwrap();
-        assert_eq!(why, "This link is broken. tako ignores it.");
+        let broken = why(RepoOrFolder::Repo);
+        let expected = "This link is broken. tako ignores it.";
+        assert_eq!(broken.as_deref(), Some(expected));
+    }
+
+    #[test]
+    fn a_link_that_an_agent_loads_names_the_repo_or_the_folder() {
+        let folders = folders();
+        let link = link_to(&folders, &folders.shared.join("skills")).unwrap();
+        assert_eq!(
+            link.warning(true, RepoOrFolder::Repo),
+            "This link points outside the repo. The agent may follow it, but tako can't see changes there."
+        );
+        assert_eq!(
+            link.warning(true, RepoOrFolder::Folder),
+            "This link points outside the folder. The agent may follow it, but tako can't see changes there."
+        );
     }
 
     #[test]

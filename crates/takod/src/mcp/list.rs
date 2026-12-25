@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use tako_protocol::mcp_server::{McpScope, McpTransport};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::FileError;
 
 use super::SERVER_NAME;
@@ -13,7 +14,6 @@ use crate::trust::files::MCP_FILE as REPO_FILE;
 use crate::trust::links::why_tako_ignores;
 
 pub const SERVERS_KEY: &str = "mcpServers";
-pub const UNTRUSTED: &str = "Trust this repo to send its servers.";
 const LOCAL_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +34,7 @@ pub enum Entry {
 pub struct Server {
     pub name: String,
     pub scope: McpScope,
+    pub own: RepoOrFolder,
     pub file: PathBuf,
     pub entry: Result<Entry, String>,
 }
@@ -43,6 +44,7 @@ pub struct Source {
     pub scope: McpScope,
     pub file: PathBuf,
     pub folder: Option<PathBuf>,
+    pub own: RepoOrFolder,
     pub trusted: bool,
 }
 
@@ -91,15 +93,17 @@ impl Source {
             scope: McpScope::Global,
             file: home.join(crate::layout::MCP_FILE),
             folder: None,
+            own: RepoOrFolder::Repo,
             trusted: true,
         }
     }
 
-    pub fn repo(folder: &Path, trusted: bool) -> Source {
+    pub fn repo(folder: &Path, own: RepoOrFolder, trusted: bool) -> Source {
         Source {
             scope: McpScope::Repo,
             file: folder.join(REPO_FILE),
             folder: Some(folder.to_path_buf()),
+            own,
             trusted,
         }
     }
@@ -131,26 +135,30 @@ pub fn read_all(sources: &[Source]) -> ServerList {
     list
 }
 
-pub fn refuse_a_link_out_of_the_repo(folder: &Path, file: &Path) -> Result<(), FileError> {
-    match why_tako_ignores(folder, file) {
-        Some(why) => Err(plain_error(file, why)),
+pub fn refuse_a_link_out_of_the_repo(
+    folder: &Path,
+    own: RepoOrFolder,
+    file: &Path,
+) -> Result<(), FileError> {
+    match why_tako_ignores(folder, file, own) {
+        Some(why) => Err(plain_error(file, &why)),
         None => Ok(()),
     }
 }
 
 fn read_source(source: &Source) -> Result<Vec<Server>, FileError> {
     if let Some(folder) = &source.folder {
-        refuse_a_link_out_of_the_repo(folder, &source.file)?;
+        refuse_a_link_out_of_the_repo(folder, source.own, &source.file)?;
     }
     let text = match fs::read_to_string(&source.file) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(plain_error(&source.file, &error.to_string())),
     };
-    let mut servers = parse(source.scope, &source.file, &text)?;
+    let mut servers = parse(source, &text)?;
     if !source.trusted {
         for server in &mut servers {
-            server.entry = Err(UNTRUSTED.to_string());
+            server.entry = Err(trust_it_first(source.own));
         }
     }
     Ok(servers)
@@ -165,17 +173,22 @@ pub fn parse_file(path: &Path, text: &str) -> Result<Map<String, Value>, FileErr
     }
 }
 
-pub fn parse(scope: McpScope, path: &Path, text: &str) -> Result<Vec<Server>, FileError> {
-    let servers = parse_file(path, text)?;
+fn parse(source: &Source, text: &str) -> Result<Vec<Server>, FileError> {
+    let servers = parse_file(&source.file, text)?;
     Ok(servers
         .iter()
         .map(|(name, value)| Server {
             name: name.clone(),
-            scope,
-            file: path.to_path_buf(),
+            scope: source.scope,
+            own: source.own,
+            file: source.file.clone(),
             entry: check_name(name).and_then(|()| parse_entry(value)),
         })
         .collect())
+}
+
+fn trust_it_first(own: RepoOrFolder) -> String {
+    format!("Trust this {} to send its servers.", own.word())
 }
 
 pub fn json_error(path: &Path, error: &serde_json::Error) -> FileError {
@@ -301,7 +314,11 @@ fn is_local_http(url: &str) -> bool {
 fn mark_clashes(servers: &mut [Server]) {
     let mut first: HashMap<String, (McpScope, PathBuf)> = HashMap::new();
     for server in servers.iter_mut() {
-        if server.entry.as_ref().is_err_and(|error| error == UNTRUSTED) {
+        if server
+            .entry
+            .as_ref()
+            .is_err_and(|error| *error == trust_it_first(server.own))
+        {
             continue;
         }
         match first.get(&server.name) {
@@ -345,7 +362,7 @@ mod tests {
     }
 
     fn global(text: &str) -> Vec<Server> {
-        parse(McpScope::Global, Path::new("/home/mcp.json"), text).unwrap()
+        parse(&Source::global(Path::new("/home")), text).unwrap()
     }
 
     #[test]
@@ -401,12 +418,8 @@ mod tests {
 
     #[test]
     fn a_file_that_doesnt_parse_names_the_line_and_column() {
-        let error = parse(
-            McpScope::Global,
-            Path::new("mcp.json"),
-            "{\n  \"mcpServers\": {,\n",
-        )
-        .unwrap_err();
+        let global = Source::global(Path::new("/home"));
+        let error = parse(&global, "{\n  \"mcpServers\": {,\n").unwrap_err();
         assert_eq!(error.line, Some(2));
         assert!(error.column.is_some());
     }
@@ -438,7 +451,10 @@ mod tests {
             ".agents/mcp.json",
             r#"{"mcpServers": {"linear": {"command": "b"}, "docs": {"command": "c"}}}"#,
         );
-        let list = read_all(&[Source::global(home.path()), Source::repo(repo.path(), true)]);
+        let list = read_all(&[
+            Source::global(home.path()),
+            Source::repo(repo.path(), RepoOrFolder::Repo, true),
+        ]);
         let names: Vec<(&str, bool)> = list
             .servers
             .iter()
@@ -459,8 +475,8 @@ mod tests {
         write(api.path(), ".agents/mcp.json", server);
         write(web.path(), ".agents/mcp.json", server);
         let list = read_all(&[
-            Source::repo(api.path(), true),
-            Source::repo(web.path(), true),
+            Source::repo(api.path(), RepoOrFolder::Repo, true),
+            Source::repo(web.path(), RepoOrFolder::Repo, true),
         ]);
         assert!(list.servers[0].entry.is_ok());
         assert!(
@@ -480,8 +496,35 @@ mod tests {
             ".agents/mcp.json",
             r#"{"mcpServers": {"docs": {"command": "a"}}}"#,
         );
-        let list = read_all(&[Source::repo(repo.path(), false)]);
-        assert_eq!(list.servers[0].entry, Err(UNTRUSTED.to_string()));
+        for (own, why) in [
+            (RepoOrFolder::Repo, "Trust this repo to send its servers."),
+            (
+                RepoOrFolder::Folder,
+                "Trust this folder to send its servers.",
+            ),
+        ] {
+            let list = read_all(&[Source::repo(repo.path(), own, false)]);
+            assert_eq!(list.servers[0].entry, Err(why.to_string()));
+        }
+    }
+
+    #[test]
+    fn a_list_behind_a_link_out_names_the_repo_or_the_folder() {
+        let (repo, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::os::unix::fs::symlink(outside.path(), repo.path().join(".agents")).unwrap();
+        for (own, why) in [
+            (
+                RepoOrFolder::Repo,
+                "This link points outside the repo. tako ignores it.",
+            ),
+            (
+                RepoOrFolder::Folder,
+                "This link points outside the folder. tako ignores it.",
+            ),
+        ] {
+            let list = read_all(&[Source::repo(repo.path(), own, true)]);
+            assert_eq!(list.broken[0].message, why);
+        }
     }
 
     #[test]

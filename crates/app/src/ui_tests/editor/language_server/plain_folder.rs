@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui_tests::editor::menu::right_click_in_the_text;
 
 const CHOICE: &str = "language-server-choice";
 
@@ -18,7 +19,7 @@ impl Repo {
         let repo = Repo::open(&[], cx);
         let takod = &repo.harness.takod;
         let mut plain = info("api", &repo.folder, &repo.worktree);
-        plain["repos"] = json!([]);
+        plain["repos"] = json!([{"repo": "folder/9f2c", "folder": repo.folder}]);
         plain["arms"] = json!([]);
         takod.set_reply(method::SESSION_GET, plain.clone());
         takod.notify_app(method::SESSION_CHANGED, Some(plain));
@@ -41,6 +42,23 @@ impl Repo {
         let sent = self.sent(method::LANGUAGE_SERVER_CHOOSE);
         let answers = |sent: &Value| ["run_in", "repo_code"].map(|key| sent[key].clone());
         sent.iter().map(answers).collect()
+    }
+
+    fn searches_in_the_menu(&self, cx: &mut TestAppContext) -> Vec<&'static str> {
+        right_click_in_the_text(self, cx);
+        let editor = self.editor(cx);
+        let searches = cx.read_entity(&editor, |editor, _| editor.searches_in_the_menu());
+        self.press("escape", cx);
+        searches
+    }
+
+    fn symbol_searches_in_the_palette(&self, cx: &mut TestAppContext) -> Vec<String> {
+        self.type_in_the_palette("symbols in the", cx);
+        let mut titles = self.titles_in_the_palette(cx);
+        titles.retain(|title| title.starts_with("Symbols in the "));
+        titles.sort();
+        self.press("cmd-k", cx);
+        titles
     }
 }
 
@@ -102,4 +120,29 @@ fn answers_for_a_plain_folder_are_kept_until_a_save_works(cx: &mut TestAppContex
     repo.click("save-choice", cx);
     let kept = ["your_folder", "your_folder"];
     assert_eq!(repo.chosen_answers(), [kept, kept]);
+}
+
+#[gpui::test]
+fn in_a_repo_the_symbols_are_in_the_repo(cx: &mut TestAppContext) {
+    let repo = Repo::with_a_server("rust", "running", cx);
+    let in_the_menu = ["Symbols in the file", "Symbols in the repo", "Text search"];
+    assert_eq!(repo.searches_in_the_menu(cx), in_the_menu);
+    let in_the_palette = ["Symbols in the file", "Symbols in the repo"];
+    assert_eq!(repo.symbol_searches_in_the_palette(cx), in_the_palette);
+}
+
+#[gpui::test]
+fn in_a_plain_folder_the_symbols_are_in_the_folder(cx: &mut TestAppContext) {
+    let repo = Repo::in_a_plain_folder("running", cx);
+    let in_the_menu = [
+        "Symbols in the file",
+        "Symbols in the folder",
+        "Text search",
+    ];
+    assert_eq!(repo.searches_in_the_menu(cx), in_the_menu);
+    let in_the_palette = ["Symbols in the file", "Symbols in the folder"];
+    assert_eq!(repo.symbol_searches_in_the_palette(cx), in_the_palette);
+    repo.type_in_the_palette("symbols in the folder", cx);
+    repo.press("enter", cx);
+    assert_eq!(repo.sent(method::LANGUAGE_SERVER_FIND_SYMBOLS).len(), 1);
 }

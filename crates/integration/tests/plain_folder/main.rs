@@ -24,6 +24,7 @@ mod empty_clone;
 mod extra;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod undo;
+mod words;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const WRITES: &str = "    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - text: Done\n    - end_turn\n";

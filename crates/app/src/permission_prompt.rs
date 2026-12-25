@@ -11,6 +11,7 @@ use gpui_component::input::{Input, InputState};
 use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::RuleScope;
 
 use crate::labels;
@@ -172,6 +173,7 @@ impl PromptState {
 
 pub struct Prompt<'a> {
     pub asked: &'a PermissionAsked,
+    pub own: RepoOrFolder,
     pub agent: &'a str,
     pub worktree: &'a Path,
     pub mode: Option<PermissionMode>,
@@ -200,7 +202,7 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
         subject_box::render(&asked.permission, subject, subject_box, view.clone(), cx)
     });
     let body = match prompt.editor {
-        Some(editor) => rule_editor(editor, asked, view, cx).into_any_element(),
+        Some(editor) => rule_editor(editor, asked, prompt.own, view, cx).into_any_element(),
         None => answers(&prompt, scroll_note, view, cx).into_any_element(),
     };
     div()
@@ -363,6 +365,7 @@ fn answers(
 fn rule_editor(
     editor: &RuleEditor,
     asked: &PermissionAsked,
+    own: RepoOrFolder,
     view: WeakEntity<SessionView>,
     cx: &App,
 ) -> impl IntoElement {
@@ -393,7 +396,7 @@ fn rule_editor(
         .child(rule_fields(editor, permission, cx))
         .child(labeled_row(
             Some(labels::SAVE_IN_HEADING),
-            save_in(editor, asked, view, cx),
+            save_in(editor, asked, own, view, cx),
             cx,
         ))
         .child(
@@ -478,18 +481,14 @@ fn labeled_row(heading: Option<&'static str>, content: impl IntoElement, cx: &Ap
 fn save_in(
     editor: &RuleEditor,
     asked: &PermissionAsked,
+    own: RepoOrFolder,
     view: WeakEntity<SessionView>,
     cx: &App,
 ) -> impl IntoElement {
     let permission = &asked.permission;
     let free = !editor.saving;
-    let repo = asked
-        .repo_folder
-        .as_ref()
-        .map(|folder| match folder.file_name() {
-            Some(name) => labels::repo_scope(&name.to_string_lossy()),
-            None => labels::REPO_SCOPE.to_string(),
-        });
+    let repo_folder = asked.repo_folder.as_ref();
+    let repo = repo_folder.map(|folder| labels::repo_scope(folder, own));
     let options = std::iter::once((RuleScope::Global, labels::GLOBAL_SCOPE.to_string()))
         .chain(repo.map(|label| (RuleScope::Repo, label)));
     let segment = |(scope, label): (RuleScope, String)| {
@@ -522,7 +521,7 @@ fn save_in(
                 .bg(hsla(palette.fill))
                 .children(options.map(segment)),
         )
-        .child(note(labels::scope_hint(editor.scope), cx))
+        .child(note(labels::scope_hint(editor.scope, own), cx))
 }
 
 fn segment(

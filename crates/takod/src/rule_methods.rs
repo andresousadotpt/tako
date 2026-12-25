@@ -94,8 +94,9 @@ fn change_repo(
     }
     let folder = repo_folder(params.folder.as_deref())?;
     let file = repo::rules_file(&folder);
-    if let Some(why) = why_tako_ignores(&folder, &file) {
-        return Err(write_error(WriteError::Broken(why.to_string()), rule));
+    let own = daemon.trust().repo_or_folder(&folder);
+    if let Some(why) = why_tako_ignores(&folder, &file, own) {
+        return Err(write_error(WriteError::Broken(why), rule));
     }
     let edit = write::edit_repo_file(&file, params.list, rule, change)
         .map_err(|error| write_error(error, rule))?;
@@ -108,7 +109,10 @@ fn change_repo(
 fn record_own_write(daemon: &Daemon, folder: &Path, edit: &RepoEdit) -> Result<(), RpcError> {
     match repo::record_own_write(daemon, folder, edit) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(RpcError::not_trusted(folder)),
+        Ok(false) => {
+            let own = daemon.trust().repo_or_folder(folder);
+            Err(RpcError::not_trusted(folder, own))
+        }
         Err(error) => Err(RpcError::internal(format!(
             "Can't write the trust record: {error}"
         ))),

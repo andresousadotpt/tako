@@ -6,6 +6,7 @@ use gpui::{
     anchored, deferred, px,
 };
 use gpui_component::input::{Copy, Cut, Paste};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use crate::actions::{
     FindUses, Format, GoToDeclaration, GoToDefinition, GoToImplementations, GoToTypeDefinition,
@@ -15,7 +16,7 @@ use crate::actions::{
 use crate::editor::labels;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
-use crate::labels::symbol_search::SYMBOLS_IN_THE_REPO;
+use crate::labels::symbol_search::symbols_in;
 use crate::labels::text_search::TEXT_SEARCH;
 use crate::parts::menu::{MenuRow, MenuSwitch, menu_box, menu_line, menu_row, menu_switch};
 
@@ -30,6 +31,7 @@ pub struct NewTerminalHere {
 }
 
 pub struct OpenMenu {
+    own: RepoOrFolder,
     position: Point<Pixels>,
     focus: FocusHandle,
     has_selection: bool,
@@ -151,7 +153,7 @@ impl OpenMenu {
         let in_the_repo = Row {
             shown: MenuRow {
                 id: "editor-repo-symbols",
-                label: SYMBOLS_IN_THE_REPO,
+                label: symbols_in(self.own),
                 keys: "⌘T",
                 is_on: self.a_server_answers,
             },
@@ -369,6 +371,7 @@ impl EditorView {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         self.menu = Some(OpenMenu {
+            own: self.shown_repo_or_folder(),
             position: window.mouse_position(),
             focus,
             has_selection,
@@ -382,6 +385,12 @@ impl EditorView {
             new_terminal,
         });
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn searches_in_the_menu(&self) -> Vec<&'static str> {
+        let searches = self.menu.iter().flat_map(OpenMenu::search_rows);
+        searches.map(|row| row.shown.label).collect()
     }
 
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {

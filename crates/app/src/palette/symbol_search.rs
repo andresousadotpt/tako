@@ -1,20 +1,28 @@
 use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
 use tako_protocol::language_server::{LanguageServerFindSymbolsParams, LanguageServerFoundSymbols};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::SessionId;
 
 use crate::actions::SearchSymbols;
-use crate::labels::symbol_search::SYMBOLS_IN_THE_REPO;
+use crate::labels::symbol_search::symbols_in;
 use crate::palette::files::Answer;
 use crate::palette::registry::{PaletteAction, When};
 
-pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
-    name: SYMBOLS_IN_THE_REPO,
-    keywords: &["workspace symbols"],
-    icon: IconName::Braces,
-    when: When::OnCode,
-    action: || Box::new(SearchSymbols),
-}];
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[
+    symbols_action(RepoOrFolder::Repo),
+    symbols_action(RepoOrFolder::Folder),
+];
+
+const fn symbols_action(own: RepoOrFolder) -> PaletteAction {
+    PaletteAction {
+        name: symbols_in(own),
+        keywords: &["workspace symbols"],
+        icon: IconName::Braces,
+        when: When::OnCodeIn(own),
+        action: || Box::new(SearchSymbols),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolQuery {

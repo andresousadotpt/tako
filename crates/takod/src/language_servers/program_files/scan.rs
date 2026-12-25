@@ -4,6 +4,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use tako_protocol::language_server::{OffReason, RepoProgram};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use super::cargo_config::CargoConfig;
 use super::folders::{FoldersToCheck, names_a_program_file};
@@ -21,7 +22,6 @@ const MOST_JSON_BYTES: usize = 3 * 1024 * 1024;
 const JSON_BYTES_PER_BYTE: usize = 6;
 const JSON_BYTES_PER_LINE: usize = 40;
 
-const OUTSIDE: &str = "This file is outside the repo.";
 const NOT_A_FILE: &str = "This isn't a regular file.";
 const TOO_BIG: &str = "This file is over 64 KiB.";
 const NOT_TEXT: &str = "This file isn't UTF-8 text.";
@@ -29,23 +29,53 @@ const NOT_A_CARGO_CONFIG: &str = "tako can't read this file as a Cargo config.";
 const NOT_JSON: &str = "tako can't read this file as JSON.";
 const NOT_TOML: &str = "tako can't read this file as TOML.";
 const BROKEN_LINK: &str = "This link points to a file that isn't there.";
-const TOO_MANY: &str = "The repo has too many program files, or they hold too much text.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
     Text(String),
-    Problem(String),
+    Problem(Problem),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    Outside,
+    TooMany,
+    InTheFile(String),
+}
+
+impl Problem {
+    pub fn text(&self, own: RepoOrFolder) -> String {
+        let own = own.word();
+        match self {
+            Problem::Outside => format!("This file is outside the {own}."),
+            Problem::TooMany => {
+                format!("The {own} has too many program files, or they hold too much text.")
+            }
+            Problem::InTheFile(text) => text.clone(),
+        }
+    }
+
+    fn hash(&self) -> String {
+        let the_same_everywhere = self.text(RepoOrFolder::Repo);
+        bytes_hash(format!("problem: {the_same_everywhere}").as_bytes())
+    }
+}
+
+impl From<&str> for Problem {
+    fn from(text: &str) -> Problem {
+        Problem::InTheFile(text.to_string())
+    }
 }
 
 impl Content {
-    fn problem(text: &str) -> Content {
-        Content::Problem(text.to_string())
+    fn problem(problem: impl Into<Problem>) -> Content {
+        Content::Problem(problem.into())
     }
 
     pub fn hash(&self) -> String {
         match self {
             Content::Text(text) => bytes_hash(text.as_bytes()),
-            Content::Problem(problem) => bytes_hash(format!("problem: {problem}").as_bytes()),
+            Content::Problem(problem) => problem.hash(),
         }
     }
 }
@@ -184,7 +214,7 @@ struct Scanner {
 enum Located {
     Inside(PathBuf),
     Missing(PathBuf),
-    Problem(&'static str),
+    Problem(Problem),
 }
 
 impl Scanner {
@@ -315,8 +345,8 @@ impl Scanner {
 
     fn locate(&self, path: &Path) -> Located {
         match real_place(path) {
-            None => Located::Problem(BROKEN_LINK),
-            Some(real) if !self.may_show(path, &real) => Located::Problem(OUTSIDE),
+            None => Located::Problem(BROKEN_LINK.into()),
+            Some(real) if !self.may_show(path, &real) => Located::Problem(Problem::Outside),
             Some(real) if real.exists() => Located::Inside(real),
             Some(real) => Located::Missing(real),
         }
@@ -336,7 +366,7 @@ impl Scanner {
         }
         let is_too_much = self.json_bytes > MOST_JSON_BYTES || self.found.files.len() >= MOST_FILES;
         if is_new && is_too_much {
-            Content::problem(TOO_MANY)
+            Content::problem(Problem::TooMany)
         } else {
             content
         }
@@ -363,7 +393,10 @@ fn read(path: &Path) -> Content {
     let mut bytes = Vec::new();
     let read = File::open(path).and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes));
     match read {
-        Err(error) => Content::Problem(format!("tako can't read this file: {error}.")),
+        Err(error) => {
+            let why = format!("tako can't read this file: {error}.");
+            Content::Problem(Problem::InTheFile(why))
+        }
         Ok(length) if length as u64 > MOST_BYTES => Content::problem(TOO_BIG),
         Ok(_) => String::from_utf8(bytes)
             .map(Content::Text)

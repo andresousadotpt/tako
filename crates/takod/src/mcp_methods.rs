@@ -7,6 +7,7 @@ use tako_protocol::mcp_server::{
     McpScope, McpServerList, McpServerSignInResult, NameTakenData, SignInAnswer, SignInId,
     secret_name,
 };
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::{Empty, InvalidParamsData, SessionId};
 use tako_protocol::{RpcError, code};
 
@@ -41,7 +42,12 @@ impl Planned {
 
 struct Place {
     file: PathBuf,
-    folder: Option<PathBuf>,
+    folder: Option<SessionFolder>,
+}
+
+struct SessionFolder {
+    path: PathBuf,
+    own: RepoOrFolder,
 }
 
 pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<McpServerList, RpcError> {
@@ -78,8 +84,11 @@ pub async fn add(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, Rp
     let server: Value = field(params, "server")?;
     let entry = list::parse_entry(&server).map_err(|reason| invalid("server", reason))?;
     let place = place(&daemon, params)?;
-    if place.folder.is_some() && !entry.secret_names().is_empty() {
-        return Err(invalid("server", FillError::RepoFile.to_string()));
+    if let Some(folder) = &place.folder
+        && !entry.secret_names().is_empty()
+    {
+        let refused = FillError::RepoFile(folder.own);
+        return Err(invalid("server", refused.to_string()));
     }
     write(&daemon, place, move |file| {
         edit::add(file, &name, server)
@@ -179,7 +188,10 @@ fn place(daemon: &Daemon, params: Option<&Value>) -> Result<Place, RpcError> {
             check_session_folder(daemon, &folder)?;
             Ok(Place {
                 file: folder.join(REPO_FILE),
-                folder: Some(folder),
+                folder: Some(SessionFolder {
+                    own: daemon.trust().repo_or_folder(&folder),
+                    path: folder,
+                }),
             })
         }
     }
@@ -220,7 +232,7 @@ fn apply(
     plan: impl FnOnce(&Path) -> Result<Planned, RpcError>,
 ) -> Result<(), RpcError> {
     if let Some(folder) = &place.folder {
-        list::refuse_a_link_out_of_the_repo(folder, &place.file)
+        list::refuse_a_link_out_of_the_repo(&folder.path, folder.own, &place.file)
             .map_err(RpcError::mcp_file_broken)?;
     }
     let planned = plan(&place.file)?;
@@ -233,9 +245,9 @@ fn apply(
 
 fn record_and_save(daemon: &Daemon, place: &Place, edit: &RepoEdit) -> Result<(), RpcError> {
     if let Some(folder) = &place.folder {
-        match repo::record_own_file(daemon, folder, REPO_FILE, edit) {
+        match repo::record_own_file(daemon, &folder.path, REPO_FILE, edit) {
             Ok(true) => {}
-            Ok(false) => return Err(RpcError::not_trusted(folder)),
+            Ok(false) => return Err(RpcError::not_trusted(&folder.path, folder.own)),
             Err(error) => {
                 return Err(RpcError::internal(format!(
                     "Can't write the trust record: {error}"
@@ -247,7 +259,7 @@ fn record_and_save(daemon: &Daemon, place: &Place, edit: &RepoEdit) -> Result<()
         RpcError::internal(format!("Can't write {}: {error}", place.file.display()))
     })?;
     if let Some(folder) = &place.folder {
-        trust_methods::check_now(daemon, folder);
+        trust_methods::check_now(daemon, &folder.path);
     }
     Ok(())
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{ChangeKind, RepoTrust, TrustState};
 use tako_protocol::types::SessionId;
@@ -29,6 +30,12 @@ pub struct ArmPlace {
     pub worktree: PathBuf,
     pub repo: RepoId,
     pub agent: AgentConfig,
+}
+
+impl ArmPlace {
+    fn own(&self) -> RepoOrFolder {
+        RepoOrFolder::of(Some(&self.repo))
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,7 +209,7 @@ pub fn report(home: &Path, arm: &ArmId, place: &ArmPlace, look: &Look) -> RepoTr
         repo: Some(place.repo.clone()),
         state: look.state(),
         digest: look.snapshot.digest.clone(),
-        items: check::items(&look.snapshot, &mut first_lines),
+        items: check::items(&look.snapshot, place.own(), &mut first_lines),
         changes: look
             .failing
             .iter()
@@ -215,6 +222,7 @@ pub fn compared<'a>(home: &Path, place: &ArmPlace, look: &'a Look, path: &'a str
     let after = look.snapshot.file(path);
     let is_known = look.known.hash_to_compare(path).is_some();
     Compared {
+        own: place.own(),
         path,
         agents: vec![place.agent.shown_name.clone()],
         kind: kind(after, is_known),

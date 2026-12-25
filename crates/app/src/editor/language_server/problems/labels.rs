@@ -3,7 +3,7 @@ use std::path::Path;
 use tako_protocol::language_server::{Language, Problem};
 
 use crate::editor::language_server::labels::grouped;
-use crate::labels::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 pub const QUICK_FIXES: &str = "Quick fixes";
 pub const PROBLEMS: &str = "Problems";

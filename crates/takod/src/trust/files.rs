@@ -3,6 +3,8 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use tako_protocol::repo_or_folder::RepoOrFolder;
+
 use super::links::{self, OutsideLink};
 use crate::yaml::MAX_YAML_BYTES;
 
@@ -13,8 +15,6 @@ pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 pub const TOO_BIG_TO_SHOW: &str =
     "This file is over 1 MiB, so tako can't show it. When it changes, tako asks again.";
-
-const MOVED_OUT: &str = "It moved out of the repo while tako checked it.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigFile {
@@ -35,7 +35,7 @@ pub enum Content {
     Big { hash: String },
     OutsideLink(OutsideLink),
     Ignored(Ignored),
-    Unreadable(String),
+    Unreadable(Unreadable),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +52,32 @@ impl Ignored {
             }
             Ignored::NotAFile => "This isn't a regular file. tako doesn't read it.",
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unreadable {
+    MovedOut,
+    TooManyFiles,
+    Because(String),
+}
+
+impl Unreadable {
+    pub fn reason(&self, own: RepoOrFolder) -> String {
+        let own = own.word();
+        match self {
+            Unreadable::MovedOut => format!("It moved out of the {own} while tako checked it."),
+            Unreadable::TooManyFiles => format!(
+                "The {own}'s config has over {MAX_ENTRIES} files and folders. tako stops here and can't check the rest."
+            ),
+            Unreadable::Because(reason) => reason.clone(),
+        }
+    }
+}
+
+impl From<&str> for Unreadable {
+    fn from(reason: &str) -> Unreadable {
+        Unreadable::Because(reason.to_string())
     }
 }
 
@@ -213,7 +239,7 @@ impl<'a> Walker<'a> {
         }
         self.entries += 1;
         if self.is_full() {
-            found.push(self.unreadable(path, &too_many()));
+            found.push(self.unreadable(path, Unreadable::TooManyFiles));
         } else if path.to_str().is_none() {
             found.push(self.unreadable(path, "tako can't read this name."));
         } else if metadata.is_dir() {
@@ -266,7 +292,7 @@ impl<'a> Walker<'a> {
             return;
         };
         if !real.starts_with(self.real_folder) {
-            found.push(self.unreadable(path, MOVED_OUT));
+            found.push(self.unreadable(path, Unreadable::MovedOut));
             return;
         }
         let Ok(entries) = fs::read_dir(path) else {
@@ -297,7 +323,7 @@ impl<'a> Walker<'a> {
             Err(error) => return unreadable(error),
         };
         if !real.starts_with(self.real_folder) {
-            return Content::Unreadable(MOVED_OUT.to_string());
+            return Content::Unreadable(Unreadable::MovedOut);
         }
         match fs::metadata(&real) {
             Ok(metadata) if !metadata.is_file() => Content::Ignored(Ignored::NotAFile),
@@ -334,8 +360,8 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn unreadable(&self, path: &Path, reason: &str) -> ConfigFile {
-        self.config_file(path, Content::Unreadable(reason.to_string()))
+    fn unreadable(&self, path: &Path, why: impl Into<Unreadable>) -> ConfigFile {
+        self.config_file(path, Content::Unreadable(why.into()))
     }
 
     fn config_file(&self, path: &Path, content: Content) -> ConfigFile {
@@ -357,21 +383,15 @@ fn is_loop(link: &Path, target: &Path, open_folders: &[PathBuf]) -> bool {
         .any(|folder| folder.starts_with(target))
 }
 
-fn too_many() -> String {
-    format!(
-        "The repo's config has over {MAX_ENTRIES} files and folders. tako stops here and can't check the rest."
-    )
-}
-
-fn too_many_bytes() -> String {
-    format!(
+fn too_many_bytes() -> Unreadable {
+    Unreadable::Because(format!(
         "The config is over {} GiB together. tako stops here and can't check the rest.",
         MAX_TOTAL_BYTES / (1024 * 1024 * 1024)
-    )
+    ))
 }
 
 fn unreadable(error: io::Error) -> Content {
-    Content::Unreadable(error.to_string())
+    Content::Unreadable(Unreadable::Because(error.to_string()))
 }
 
 fn relative(folder: &Path, path: &Path) -> String {

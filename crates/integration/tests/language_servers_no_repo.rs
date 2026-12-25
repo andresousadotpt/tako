@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -135,6 +136,18 @@ fn a_cargo_config_above_the_folder_counts_and_its_programs_need_your_yes() {
     assert_eq!(still_off.state, ServerState::Off);
     let allowed = editor.choose(&code, RunIn::YourFolder, RunIn::YourFolder);
     assert_eq!(allowed.state, ServerState::Starting);
+}
+
+#[test]
+fn a_program_file_outside_a_plain_folder_says_folder() {
+    let outside = tempfile::tempdir().unwrap();
+    write(outside.path(), "rust-toolchain", "stable");
+    let course = cargo_course();
+    let link = course.folder.path().join("rust-toolchain");
+    symlink(outside.path().join("rust-toolchain"), link).unwrap();
+    let choices = course.editor.choices(&course.code);
+    let problem = choices.program_files[0].problem.as_deref();
+    assert_eq!(problem, Some("This file is outside the folder."));
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::arm::ArmId;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{
     RepoTrust, RepoTrustFile, RepoTrustNotice, TrustItem, TrustPlace, TrustState,
@@ -186,7 +187,10 @@ async fn get_folder_file(
         let compared = check::compared(&home, repo.as_ref(), &looked, &agents, &path);
         Ok(match compared {
             Some(compared) => file_in_full(compared, looked.state),
-            None => looked.snapshot.file(&path).map(text_in_full),
+            None => {
+                let file = looked.snapshot.file(&path);
+                file.map(|file| text_in_full(file, RepoOrFolder::of(repo.as_ref())))
+            }
         })
     })
     .await?
@@ -194,15 +198,16 @@ async fn get_folder_file(
 
 fn file_in_full(compared: Compared, state: TrustState) -> Option<RepoTrustFile> {
     if state != TrustState::Changed {
-        return compared.after.map(text_in_full);
+        let own = compared.own;
+        return compared.after.map(|file| text_in_full(file, own));
     }
     Some(RepoTrustFile {
         runs: shown::runs(change::change(compared).lines),
     })
 }
 
-fn text_in_full(file: &ConfigFile) -> RepoTrustFile {
-    let TrustItem { lines, .. } = summary::item(file);
+fn text_in_full(file: &ConfigFile, own: RepoOrFolder) -> RepoTrustFile {
+    let TrustItem { lines, .. } = summary::item(file, own);
     RepoTrustFile {
         runs: shown::unchanged_run(&lines),
     }

@@ -81,6 +81,7 @@ use tako_protocol::pull_request::{
     PullRequestOpenParams, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
     SummaryCheck, SummaryCheckParams,
 };
+use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
     RuleError, RuleList, RuleScope,
@@ -2128,7 +2129,10 @@ fn rule_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "error-not-trusted",
-            error(RpcError::not_trusted(Path::new("/Users/example/repos/api"))),
+            error(RpcError::not_trusted(
+                Path::new("/Users/example/repos/api"),
+                RepoOrFolder::Repo,
+            )),
         ),
         (
             "error-worktree-not-trusted",

@@ -3,8 +3,8 @@ use tako_protocol::language_server::{Language, LanguageServer, OffReason, Server
 use super::labels;
 use super::problems::ProblemCount;
 use crate::editor::labels::{NEW_TERMINAL_HERE, UNDO, UNDO_RENAME};
-use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::status_line::StatusTone;
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Act {

@@ -14,7 +14,6 @@ use super::choice::{Choice, is_new};
 use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
 use super::labels::{self, About};
 use crate::editor::view::EditorView;
-use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
@@ -22,6 +21,7 @@ use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+use tako_protocol::repo_or_folder::RepoOrFolder;
 
 const WIDTH: f32 = 820.;
 const FROM_THE_STATUS_LINE: f32 = 9.;
