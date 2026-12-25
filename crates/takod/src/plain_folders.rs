@@ -12,6 +12,7 @@ use crate::copies::CantSave;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::mode_methods;
+use crate::scratch;
 use crate::sessions::file::SessionFile;
 
 const BIG_FOLDERS_IN_HOME: [&str; 3] = ["Documents", "Desktop", "Downloads"];
@@ -19,17 +20,19 @@ const BIG_FOLDERS_IN_HOME: [&str; 3] = ["Documents", "Desktop", "Downloads"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainFolder {
     folder: PathBuf,
+    is_scratch: bool,
     only_reads: Option<WhyOnlyReads>,
 }
 
-pub fn among(config: &Config, folders: &[PathBuf]) -> Vec<PlainFolder> {
-    let user_home = config.agent_env.user_home.as_deref();
-    folders
+pub fn among(config: &Config, file: &SessionFile) -> Vec<PlainFolder> {
+    let scratch = scratch::own_folder(&config.home, file);
+    file.folders
         .iter()
         .filter(|folder| is_plain(config, folder))
         .map(|folder| PlainFolder {
             folder: folder.clone(),
-            only_reads: why_only_reads(folder, user_home, &config.home),
+            is_scratch: scratch.as_ref() == Some(folder),
+            only_reads: why_the_session_only_reads(config, file, folder),
         })
         .collect()
 }
@@ -39,21 +42,46 @@ fn is_plain(config: &Config, folder: &Path) -> bool {
 }
 
 pub fn arms_only_read_in(config: &Config, folder: &Path) -> bool {
-    let user_home = config.agent_env.user_home.as_deref();
-    why_only_reads(folder, user_home, &config.home).is_some()
+    why_only_reads(config, folder).is_some()
 }
 
-fn why_only_reads(folder: &Path, user_home: Option<&Path>, home: &Path) -> Option<WhyOnlyReads> {
+pub fn arms_of_the_session_only_read_in(
+    daemon: &Daemon,
+    session: &SessionId,
+    folder: &Path,
+) -> bool {
+    match daemon.session_file(session) {
+        Ok(file) => why_the_session_only_reads(daemon.config(), &file, folder).is_some(),
+        Err(_) => arms_only_read_in(daemon.config(), folder),
+    }
+}
+
+fn why_the_session_only_reads(
+    config: &Config,
+    file: &SessionFile,
+    folder: &Path,
+) -> Option<WhyOnlyReads> {
+    let is_its_scratch_folder = scratch::own_folder(&config.home, file)
+        .is_some_and(|own| own == folder && scratch::is_in_place(&config.home, folder));
+    if is_its_scratch_folder {
+        None
+    } else {
+        why_only_reads(config, folder)
+    }
+}
+
+fn why_only_reads(config: &Config, folder: &Path) -> Option<WhyOnlyReads> {
     let folder = real(folder);
     let is_big = |home: &Path| {
         let home = real(home);
         let mut inside = BIG_FOLDERS_IN_HOME.iter().map(|name| home.join(name));
         folder == home || inside.any(|big| folder == real(&big))
     };
+    let user_home = config.agent_env.user_home.as_deref();
     if folder.parent().is_none() || user_home.is_some_and(is_big) {
         return Some(WhyOnlyReads::BigFolder);
     }
-    let home = real(home);
+    let home = real(&config.home);
     (folder.starts_with(&home) || home.starts_with(&folder)).then_some(WhyOnlyReads::HoldsTako)
 }
 
@@ -74,12 +102,13 @@ pub fn fit(file: &mut SessionFile, plain: &[PlainFolder], your_default: Permissi
     }
     let has_your_default = !file.picked_mode && file.mode == your_default;
     if was_locked || has_your_default {
-        file.mode = start_mode(!plain.is_empty(), your_default);
+        file.mode = start_mode(plain, your_default);
     }
 }
 
-fn start_mode(has_a_plain_folder: bool, your_default: PermissionMode) -> PermissionMode {
-    if has_a_plain_folder {
+fn start_mode(plain: &[PlainFolder], your_default: PermissionMode) -> PermissionMode {
+    let has_one_of_yours = plain.iter().any(|plain| !plain.is_scratch);
+    if has_one_of_yours {
         your_default.min(PermissionMode::Ask)
     } else {
         your_default
@@ -117,7 +146,7 @@ pub fn holds_too_much(daemon: &Arc<Daemon>, session: &SessionId, folder: &Path) 
     mode_methods::tell_arms_later(daemon, session, PermissionMode::ReadOnly);
 }
 
-fn fits_again(daemon: &Arc<Daemon>, session: &SessionId, folder: &Path) {
+fn fits_again(daemon: &Arc<Daemon>, session: &SessionId, folder: &Path, plain: &[PlainFolder]) {
     let held_too_much = daemon.session_file(session).is_ok_and(|file| {
         file.only_reads.is_some_and(|only_reads| {
             only_reads.why == WhyOnlyReads::HoldsTooMuch && only_reads.folder == folder
@@ -126,7 +155,7 @@ fn fits_again(daemon: &Arc<Daemon>, session: &SessionId, folder: &Path) {
     if !held_too_much {
         return;
     }
-    let mode = start_mode(true, mode_methods::default_mode(daemon));
+    let mode = start_mode(plain, mode_methods::default_mode(daemon));
     daemon.change_session(session, |file| {
         file.only_reads = None;
         file.mode = mode;
@@ -142,10 +171,8 @@ pub async fn save_copies(daemon: &Arc<Daemon>, session: &SessionId) {
     let (saving, saved) = (Arc::clone(daemon), session.clone());
     let done = tokio::task::spawn_blocking(move || {
         let home = &saving.config().home;
-        for plain in among(saving.config(), &file.folders) {
-            if plain.only_reads.is_some() {
-                continue;
-            }
+        let all = among(saving.config(), &file);
+        for plain in all.iter().filter(|plain| plain.only_reads.is_none()) {
             let copies = saving.copies().of(&git, home, &saved, &plain.folder);
             match copies
                 .map_err(CantSave::from)
@@ -153,7 +180,7 @@ pub async fn save_copies(daemon: &Arc<Daemon>, session: &SessionId) {
             {
                 Ok(save) => {
                     first_write::start_again_after(&saving, &saved, &plain.folder, &save);
-                    fits_again(&saving, &saved, &plain.folder);
+                    fits_again(&saving, &saved, &plain.folder, &all);
                 }
                 Err(CantSave::HoldsTooMuch) => holds_too_much(&saving, &saved, &plain.folder),
                 Err(CantSave::Failed(error)) => {

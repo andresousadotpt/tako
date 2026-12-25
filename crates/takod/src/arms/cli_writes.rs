@@ -90,7 +90,7 @@ async fn save_unless_arms_only_read(
     daemon: &Arc<Daemon>,
     turn: &TurnIn<'_>,
 ) -> Result<Option<SavedBefore>, RpcError> {
-    if plain_folders::arms_only_read_in(daemon.config(), turn.folder) {
+    if plain_folders::arms_of_the_session_only_read_in(daemon, turn.session, turn.folder) {
         return Ok(None);
     }
     match turn.save_before().await {

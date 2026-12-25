@@ -57,7 +57,8 @@ impl RepoFolder {
         if self.known_repo.is_some() {
             return Ok(self.known_repo.clone());
         }
-        repo_id::identify(&self.daemon.config().git, &self.folder)
+        let config = self.daemon.config();
+        repo_id::identify(&config.git, &config.home, &self.folder)
             .map_err(|error| self.git_failed(error))
     }
 

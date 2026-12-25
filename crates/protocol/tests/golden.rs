@@ -90,10 +90,10 @@ use tako_protocol::rule::{
     RuleError, RuleList, RuleScope,
 };
 use tako_protocol::session::{
-    ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, SessionAddFolderParams,
-    SessionAddFolderResult, SessionArm, SessionDeleteParams, SessionDeleteResult, SessionGetParams,
-    SessionInfo, SessionRenameParams, SessionRepo, SubmoduleCommits, UncommittedChangesData,
-    UncommittedWorktree,
+    ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, ScratchFiles,
+    SessionAddFolderParams, SessionAddFolderResult, SessionArm, SessionDeleteParams,
+    SessionDeleteResult, SessionGetParams, SessionInfo, SessionRenameParams, SessionRepo,
+    SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::{
     FileCheckParams, FileCheckResult, FileError, FileVaultCheckResult, FileVaultState, ListedRepo,
@@ -134,6 +134,7 @@ use tako_protocol::{Notification, PROTOCOL, Request, Response, RpcError, method}
 
 const UPDATE_VARIABLE: &str = "UPDATE_GOLDEN";
 const SNAPSHOT_FILE: &str = "snapshot.txt";
+const SCRATCH_FOLDER: &str = "/Users/example/.tako/scratch/session";
 
 fn golden_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
@@ -2068,6 +2069,12 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                     repo: RepoId("github.com/acme/web".to_string()),
                     folder: PathBuf::from("/Users/example/code/web"),
                 }],
+                scratch: Some(ScratchFiles {
+                    folder: PathBuf::from(SCRATCH_FOLDER),
+                    revision: 3,
+                    files: vec!["plan.md".to_string(), "sync.py".to_string()],
+                    more_files: 0,
+                }),
             })),
         ),
         (
@@ -2899,6 +2906,7 @@ fn session_info() -> SessionInfo {
             PathBuf::from("/Users/example/repos/api"),
             PathBuf::from("/Users/example/repos/web"),
         ],
+        scratch: None,
         repos: vec![SessionRepo {
             repo: api_repo(),
             folder: PathBuf::from("/Users/example/repos/api"),
@@ -3722,6 +3730,26 @@ fn core_messages() -> Vec<(&'static str, String)> {
             result(SessionOpenResult {
                 session: session(),
                 shown: true,
+                scratch: None,
+            }),
+        ),
+        (
+            "session-open-no-folder-request",
+            request(
+                method::SESSION_OPEN,
+                Some(value(SessionOpenParams {
+                    folders: Vec::new(),
+                    model: None,
+                    new: true,
+                })),
+            ),
+        ),
+        (
+            "session-open-no-folder-result",
+            result(SessionOpenResult {
+                session: SessionId("session".to_string()),
+                shown: true,
+                scratch: Some(PathBuf::from(SCRATCH_FOLDER)),
             }),
         ),
         ("session-list-request", request(method::SESSION_LIST, None)),

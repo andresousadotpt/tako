@@ -130,17 +130,17 @@ M1 is the first milestone, M1 Foundation.
 
 **M1 methods.**
 
-| Name               | Kind                   | Params                    | Result                                                                                                                            |
-| ------------------ | ---------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `takod.stop_all`   | Request                | none                      | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                                              |
-| `session.open`     | Request                | `folders`: absolute paths | `session`: its ID, `shown`: whether the app showed it                                                                             |
-| `session.list`     | Request                | none                      | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, `state`, `waits_for`, and `pull_requests_ended` |
-| `app.show_session` | Request, `takod` → app | `session`                 | `{}` once the window shows it                                                                                                     |
-| `secret.set`       | Request                | `name`, `value`           | `{}`. Saves the value in the Keychain under `name`                                                                                |
-| `secret.check`     | Request                | `name`                    | `exists`: whether the Keychain holds a secret with that name                                                                      |
-| `secret.delete`    | Request                | `name`                    | `{}`, or `-32004` if no secret has that name                                                                                      |
+| Name               | Kind                   | Params                             | Result                                                                                                                                      |
+| ------------------ | ---------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `takod.stop_all`   | Request                | none                               | `arms`, `bots`, `shells` stopped. Then `takod` quits                                                                                        |
+| `session.open`     | Request                | `folders`: absolute paths, or none | `session`: its ID, `shown`: whether the app showed it, `scratch`: its [scratch folder](0017-no-repo.md#a-session-with-no-folder), or `null` |
+| `session.list`     | Request                | none                               | `sessions`: open sessions, newest first, each with `session`, `title`, `folders`, `state`, `waits_for`, and `pull_requests_ended`           |
+| `app.show_session` | Request, `takod` → app | `session`                          | `{}` once the window shows it                                                                                                               |
+| `secret.set`       | Request                | `name`, `value`                    | `{}`. Saves the value in the Keychain under `name`                                                                                          |
+| `secret.check`     | Request                | `name`                             | `exists`: whether the Keychain holds a secret with that name                                                                                |
+| `secret.delete`    | Request                | `name`                             | `{}`, or `-32004` if no secret has that name                                                                                                |
 
-`session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)). With `new` set to `true`, it always makes a new session. Without it, it reuses the newest one with the same folders ([TDD 0013](0013-command-palette.md#takod)).
+`session.open` also takes an optional `model`: the [model setting](../adrs/0016-model-settings.md) you pick for the session ([TDD 0005](0005-agents.md#models)). With `new` set to `true`, it always makes a new session. Without it, it reuses the newest one with the same folders ([TDD 0013](0013-command-palette.md#takod)). With no folders, it always makes a new one.
 
 `title` in `session.list` is the [session title](0005-agents.md#session-title).
 

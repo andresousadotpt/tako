@@ -22,6 +22,7 @@ use self::file::{ArmRecord, SessionFile};
 use self::pull_request::PullRequestRecord;
 use self::state::States;
 use crate::arms::holder::Holder;
+use crate::scratch;
 
 pub const SESSIONS: &str = "sessions";
 pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
@@ -49,6 +50,7 @@ pub struct TakenOut {
 
 #[derive(Debug, Default)]
 pub struct Sessions {
+    home: PathBuf,
     folder: PathBuf,
     newest_first: Vec<SessionFile>,
 }
@@ -56,6 +58,7 @@ pub struct Sessions {
 impl Sessions {
     pub fn new(home: &Path) -> Sessions {
         Sessions {
+            home: home.to_path_buf(),
             folder: home.join(SESSIONS),
             newest_first: Vec::new(),
         }
@@ -76,6 +79,16 @@ impl Sessions {
 
     pub fn open_new(&mut self, folders: Vec<PathBuf>, mode: PermissionMode) -> io::Result<Opened> {
         self.add(SessionFile::new(self.free_id(&folders), mode, folders))
+    }
+
+    pub fn open_with_no_folder(&mut self, mode: PermissionMode) -> io::Result<Opened> {
+        let session = self.free_id(&[]);
+        let folder = scratch::make(&self.home, &session)?;
+        let mut new = SessionFile::new(session, mode, vec![folder.clone()]);
+        new.has_scratch_folder = true;
+        self.add(new).inspect_err(|_| {
+            let _ = fs::remove_dir(&folder);
+        })
     }
 
     pub fn open_with_first_message(
@@ -112,7 +125,12 @@ impl Sessions {
             let Some(changed) = self.changed_at(&file.session) else {
                 continue;
             };
-            for folder in &file.folders {
+            let scratch = scratch::own_folder(&self.home, file);
+            for folder in file
+                .folders
+                .iter()
+                .filter(|one| Some(*one) != scratch.as_ref())
+            {
                 let newest = last_used.entry(folder.clone()).or_insert(changed);
                 *newest = changed.max(*newest);
             }
@@ -321,6 +339,7 @@ impl Sessions {
         self.get(&id).is_some()
             || file::path(&self.folder, &id).exists()
             || self.folder.join(candidate).exists()
+            || scratch::is_taken(&self.home, &id)
     }
 }
 
@@ -526,6 +545,38 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let mut sessions = sessions(home.path());
         fs::create_dir(home.path().join("sessions/api")).unwrap();
+        assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
+    }
+
+    #[test]
+    fn each_session_with_no_folder_gets_its_own_scratch_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        for name in ["session", "session-2"] {
+            let opened = sessions.open_with_no_folder(DEFAULT_MODE).unwrap();
+            let file = sessions.get(&opened.session).unwrap();
+            let folder = home.path().join("scratch").join(name);
+            assert_eq!(opened.session.0, name);
+            assert_eq!(scratch::own_folder(home.path(), file), Some(folder.clone()));
+            assert_eq!(file.folders, [folder]);
+        }
+        assert!(sessions.last_used().is_empty());
+    }
+
+    #[test]
+    fn a_session_with_no_file_leaves_no_scratch_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = Sessions::new(home.path());
+        fs::write(home.path().join(SESSIONS), "not a folder").unwrap();
+        assert!(sessions.open_with_no_folder(DEFAULT_MODE).is_err());
+        assert!(!home.path().join("scratch/session").exists());
+    }
+
+    #[test]
+    fn a_name_with_an_old_scratch_folder_is_taken() {
+        let home = tempfile::tempdir().unwrap();
+        let mut sessions = sessions(home.path());
+        fs::create_dir_all(home.path().join("scratch/api")).unwrap();
         assert_eq!(open(&mut sessions, &["/repos/api"]).session.0, "api-2");
     }
 

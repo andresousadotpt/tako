@@ -174,6 +174,7 @@ mod tests {
             session: api(),
             title: SessionTitle::default(),
             folders: Vec::new(),
+            scratch: None,
             repos: Vec::new(),
             mode: PermissionMode::Ask,
             only_reads: None,

@@ -491,6 +491,7 @@ impl Takod for FakeTakod {
             Ok(SessionOpenResult {
                 session: self.state().session_with(folders),
                 shown: true,
+                scratch: None,
             })
         })
     }
@@ -505,6 +506,7 @@ impl Takod for FakeTakod {
             Ok(SessionOpenResult {
                 session: self.state().new_session_with(folders),
                 shown: true,
+                scratch: None,
             })
         })
     }

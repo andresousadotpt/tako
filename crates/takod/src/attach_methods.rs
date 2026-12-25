@@ -12,7 +12,6 @@ use tako_protocol::arm::{AgentNotReadyData, ArmId, ArmParams};
 use tako_protocol::attach::{ArmAttachResult, ArmCliStartedParams, NoAttachData};
 use tako_protocol::code;
 use tako_protocol::repo_or_folder::RepoOrFolder;
-use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, NotFoundData, SessionId};
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
@@ -31,6 +30,7 @@ use crate::comeback_methods::{no_worktree, place_of};
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::go_on;
+use crate::scratch::{self, ceiling};
 use crate::session_methods::identify_folders;
 use crate::sessions::AttachedArm;
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -193,6 +193,7 @@ pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcErr
     daemon.arms().until_saved(arm).await;
     go_on::after_a_merge(daemon, arm).await?;
     let (file, record) = arm_record(daemon, arm)?;
+    scratch::require(&daemon.config().home, &file)?;
     let env = daemon.agents().env().await;
     let command = attach_command(daemon, &record.agent, &env)?;
     refuse_untrusted_config(daemon, &file, &record).await?;
@@ -220,7 +221,13 @@ pub async fn close_agent_session(
         agent_session: saved_agent_session(daemon, arm)?,
         folder: place_of(&ready.record)?.folder(),
     };
-    Ok(filled(ready.command, &session, &ready.env))
+    let mut attach = filled(ready.command, &session, &ready.env);
+    if let Some((name, value)) = ceiling::for_programs_in(&daemon.config().home, &file) {
+        attach
+            .env
+            .insert(name, value.to_string_lossy().into_owned());
+    }
+    Ok(attach)
 }
 
 pub async fn detach(
@@ -323,7 +330,7 @@ async fn refuse_an_untrusted_repo(
     file: &SessionFile,
     record: &ArmRecord,
 ) -> Result<(), RpcError> {
-    let folders = checked_folders_of(daemon, file, &record.repo).await;
+    let folders = checked_folders_of(daemon, file, record).await;
     let untrusted = if folders.is_empty() {
         file.folder_of(&record.repo).map(Path::to_path_buf)
     } else {
@@ -344,14 +351,16 @@ async fn refuse_an_untrusted_repo(
 async fn checked_folders_of(
     daemon: &Arc<Daemon>,
     file: &SessionFile,
-    repo: &RepoId,
+    record: &ArmRecord,
 ) -> Vec<PathBuf> {
     let identified = identify_folders(daemon, file.folders.clone()).await;
     trust_methods::check_unchecked(daemon, &identified.repos).await;
     identified
         .repos
         .into_iter()
-        .filter(|(_, folder_repo)| folder_repo.as_ref() == Some(repo))
+        .filter(|(folder, repo)| {
+            repo.as_ref() == Some(&record.repo) || record.your_folder() == Some(folder)
+        })
         .map(|(folder, _)| folder)
         .collect()
 }

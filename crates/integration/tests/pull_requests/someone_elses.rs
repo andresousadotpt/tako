@@ -393,6 +393,8 @@ fn a_repo_tako_doesnt_know_waits_for_its_folder() {
     assert_eq!(reader.stops_at(&session), PullRequestReading::NeedsAFolder);
     assert!(reader.gh.calls().is_empty());
     assert!(reader.info(&session).folders.is_empty());
+    assert_eq!(reader.info(&session).scratch, None);
+    assert!(!reader.takod.home().join("scratch").exists());
 
     let other = Repo::new("web", "git@github.com:acme/web.git");
     let choose = |folder| {

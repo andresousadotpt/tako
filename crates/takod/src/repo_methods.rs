@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -9,6 +9,7 @@ use tako_protocol::storage::{ListedRepo, RepoBranchResult};
 
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::scratch;
 use crate::sessions::file::SessionFile;
 use crate::worktree_methods::git_failed;
 
@@ -22,6 +23,9 @@ pub async fn branch(
     if !folder.is_absolute() || !folder.is_dir() {
         return Err(RpcError::bad_folder(&folder));
     }
+    if scratch::holds(&daemon.config().home, &folder) {
+        return Ok(RepoBranchResult { branch: None });
+    }
     let git = daemon.git().await;
     let read = tokio::task::spawn_blocking(move || git.read_lines(&folder, &CURRENT_BRANCH))
         .await
@@ -32,10 +36,10 @@ pub async fn branch(
     })
 }
 
-pub fn list(newest_first: &[SessionFile]) -> Vec<ListedRepo> {
+pub fn list(home: &Path, newest_first: &[SessionFile]) -> Vec<ListedRepo> {
     let mut listed_folders = HashSet::new();
     let mut repos: Vec<ListedRepo> = Vec::new();
-    for entry in newest_first.iter().flat_map(current_repos) {
+    for entry in newest_first.iter().flat_map(|file| your_repos(home, file)) {
         if !listed_folders.insert(&entry.folder) {
             continue;
         }
@@ -50,6 +54,11 @@ pub fn list(newest_first: &[SessionFile]) -> Vec<ListedRepo> {
     repos
 }
 
+fn your_repos<'a>(home: &Path, file: &'a SessionFile) -> impl Iterator<Item = &'a SessionRepo> {
+    let scratch = scratch::own_folder(home, file);
+    current_repos(file).filter(move |entry| Some(&entry.folder) != scratch.as_ref())
+}
+
 fn current_repos(file: &SessionFile) -> impl Iterator<Item = &SessionRepo> {
     file.repos.iter().enumerate().filter_map(|(index, entry)| {
         let mut later = file.repos[index + 1..].iter();
@@ -60,13 +69,13 @@ fn current_repos(file: &SessionFile) -> impl Iterator<Item = &SessionRepo> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use tako_protocol::agent::PermissionMode;
     use tako_protocol::storage::RepoId;
     use tako_protocol::types::SessionId;
 
     use super::*;
+
+    const HOME: &str = "/Users/example/.tako";
 
     fn session(repos: &[(&str, &str)]) -> SessionFile {
         let folders = repos.iter().map(|(folder, _)| PathBuf::from(folder));
@@ -84,7 +93,7 @@ mod tests {
     }
 
     fn listed(files: &[SessionFile]) -> Vec<(String, Vec<PathBuf>)> {
-        list(files)
+        list(Path::new(HOME), files)
             .into_iter()
             .map(|listed| (listed.repo.0, listed.folders))
             .collect()
@@ -128,6 +137,16 @@ mod tests {
 
     #[test]
     fn no_sessions_give_no_repos() {
-        assert!(list(&[]).is_empty());
+        assert!(listed(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_scratch_folder_isnt_one_of_your_repos() {
+        let mut file = session(&[
+            ("/Users/example/.tako/scratch/api", "folder/9f2c"),
+            ("/repos/web", "acme/web"),
+        ]);
+        file.has_scratch_folder = true;
+        assert_eq!(listed(&[file]), [row("acme/web", &["/repos/web"])]);
     }
 }

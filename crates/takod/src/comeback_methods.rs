@@ -19,7 +19,8 @@ use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
-use crate::session_methods::{Identified, identify_folders};
+use crate::scratch;
+use crate::session_methods::{Identified, identify_folders_of};
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::worktrees::{self, NewWorktree, Worktree};
@@ -53,18 +54,25 @@ async fn restart(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
         .send(arm, Command::Stop(StopKind::Restart, done))?;
     let _ = stopped.await;
     let (file, record) = arm_record(daemon, arm)?;
-    let identified = identify_folders(daemon, file.folders.clone()).await;
-    let coming_back = ComingBack {
-        file: &file,
-        record: &record,
-        identified: &identified,
-        new_prompt: None,
-        restarts: true,
-    };
-    if let Err(error) = revive(daemon, &coming_back).await {
+    if let Err(error) = start_once_more(daemon, &file, &record).await {
         didnt_come_back(daemon, &record, error);
     }
     Ok(())
+}
+
+async fn start_once_more(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    record: &ArmRecord,
+) -> Result<Revived, RpcError> {
+    let coming_back = ComingBack {
+        file,
+        record,
+        identified: &identify_folders_of(daemon, file).await?,
+        new_prompt: None,
+        restarts: true,
+    };
+    revive(daemon, &coming_back).await
 }
 
 fn didnt_come_back(daemon: &Daemon, record: &ArmRecord, error: RpcError) {
@@ -97,8 +105,10 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
     if record.agent_session.is_none() || record.failure.is_some() {
         return;
     }
-    let identified = identify_folders(daemon, file.folders.clone()).await;
-    restore_arm(daemon, &file, &record, &identified).await;
+    match identify_folders_of(daemon, &file).await {
+        Ok(identified) => restore_arm(daemon, &file, &record, &identified).await,
+        Err(error) => didnt_come_back(daemon, &record, error),
+    }
 }
 
 pub async fn restore_queued_arms(
@@ -151,6 +161,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let record = coming_back.record;
     let may_be_new = coming_back.restarts || record.failure.is_some();
     let agent_session = old_agent_session(record, may_be_new)?;
+    scratch::require(&daemon.config().home, coming_back.file)?;
     let way_in = way_in(daemon, coming_back)?;
     let plan = arm_methods::plan(daemon, &record.agent).await?;
     let wanted = Wanted {
@@ -196,7 +207,7 @@ async fn revive_from_file(
     new_prompt: Option<&str>,
 ) -> Result<Revived, RpcError> {
     let (file, record) = arm_record(daemon, arm)?;
-    let identified = identify_folders(daemon, file.folders.clone()).await;
+    let identified = identify_folders_of(daemon, &file).await?;
     let coming_back = ComingBack {
         file: &file,
         record: &record,

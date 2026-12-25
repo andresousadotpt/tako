@@ -730,6 +730,7 @@ mod tests {
             session: session_id(),
             title: SessionTitle::default(),
             folders: vec![PathBuf::from("/Users/example/repos/api")],
+            scratch: None,
             repos: Vec::new(),
             mode: PermissionMode::Ask,
             only_reads: None,

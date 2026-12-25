@@ -20,6 +20,7 @@ use crate::arm_terminal;
 use crate::arms::attach::Owner;
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::scratch::{self, ceiling};
 use crate::sessions::file::SessionFile;
 use crate::terminals::shell::{login_shell, reason, title_of};
 use crate::terminals::{
@@ -53,9 +54,15 @@ async fn open_shell(
     size: GridSize,
     folder: PathBuf,
 ) -> Result<Terminal, RpcError> {
+    let home = &daemon.config().home;
+    scratch::require(home, file)?;
     require_folder(file, &folder)?;
     let place = reserve(daemon)?;
-    let shell = shell_in(daemon, folder.clone()).await?;
+    let mut shell = shell_in(daemon, folder.clone()).await?;
+    shell
+        .command
+        .env
+        .extend(ceiling::for_programs_in(home, file));
     let opened = start_program(daemon, size, shell).await?;
     let session = file.session.clone();
     let listener = listener(daemon, place.terminal(), session.clone(), None);

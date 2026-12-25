@@ -53,6 +53,7 @@ mod repo_settings;
 mod rule_methods;
 mod rules;
 mod sandbox_rules;
+mod scratch;
 pub mod secrets;
 mod serve;
 mod session_delete;

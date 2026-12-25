@@ -29,6 +29,7 @@ use crate::daemon::Daemon;
 use crate::first_commit::repo_now::RepoNow;
 use crate::git::changes::Change;
 use crate::git::{Git, GitError};
+use crate::scratch;
 use crate::story;
 use crate::timestamp;
 use crate::worktree_methods::git_failure_in;
@@ -466,11 +467,17 @@ async fn read_again(
     let copies = copies_of(daemon, &git, target)?;
     let reads = target.clone();
     let known_values = daemon.secret_values();
-    let story = target.merged_story(&daemon.config().home);
+    let home = daemon.config().home.clone();
+    let story = target.merged_story(&home);
     let read = tokio::task::spawn_blocking(move || {
         let before = before.as_deref();
         if reads.is_plain() {
-            return GoodRead::in_your_folder(&git, copies.as_deref(), &reads, scope, before);
+            let read = GoodRead::in_your_folder(&git, copies.as_deref(), &reads, scope, before)?;
+            let is_scratch = scratch::holds(&home, &reads.worktree);
+            return Ok(GoodRead {
+                can_be_a_repo: read.can_be_a_repo && !is_scratch,
+                ..read
+            });
         }
         match (&reads.merged, &reads.pull_request) {
             (Some(work), _) => GoodRead::merged(&git, &reads, work, before, story.as_deref()),

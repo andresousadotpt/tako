@@ -17,6 +17,7 @@ use crate::copies::{CantSave, Copies, Save};
 use crate::daemon::Daemon;
 use crate::error::without_code;
 use crate::git::GitError;
+use crate::scratch;
 
 pub struct WritingTurn {
     pub daemon: Arc<Daemon>,
@@ -62,6 +63,7 @@ pub enum NotStarted {
 
 impl WritingTurn {
     pub async fn start(self) -> Result<Writes, NotStarted> {
+        self.make_its_scratch_folder_again_if_gone()?;
         let locks = self.daemon.arms().write_locks();
         let tell = |ahead| super::waits_for(&self.daemon, &self.arm, ahead);
         let lock = locks.take(self.real_folders(), &self.arm, tell).await;
@@ -81,6 +83,17 @@ impl WritingTurn {
             arm: self.arm,
             _lock: lock,
             copies,
+        })
+    }
+
+    fn make_its_scratch_folder_again_if_gone(&self) -> Result<(), NotStarted> {
+        let home = &self.daemon.config().home;
+        let Ok(file) = self.daemon.session_file(&self.session) else {
+            return Ok(());
+        };
+        scratch::make_again_if_gone(home, &file).map_err(|error| {
+            let folder = scratch::folder_of(home, &self.session);
+            not_started(&folder, CantSave::from(error))
         })
     }
 
@@ -258,11 +271,13 @@ fn real(folder: &Path) -> PathBuf {
 }
 
 pub fn say_it_writes_in(daemon: &Daemon, session: &SessionId, arm: &ArmId, folder: &Path) {
-    let is_said = daemon.session_file(session).is_ok_and(|file| {
-        file.first_write_in(folder)
-            .is_some_and(|first| first.is_said)
+    let home = &daemon.config().home;
+    let has_no_need = daemon.session_file(session).is_ok_and(|file| {
+        let is_scratch = scratch::own_folder(home, &file).is_some_and(|own| own == folder);
+        let first = file.first_write_in(folder);
+        is_scratch || first.is_some_and(|first| first.is_said)
     });
-    if is_said {
+    if has_no_need {
         return;
     }
     daemon.change_session(session, |file| {

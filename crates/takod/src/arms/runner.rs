@@ -55,6 +55,7 @@ use crate::mcp::context::PullRequestContext;
 use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
 use crate::plain_folders;
+use crate::scratch::ceiling;
 use crate::tasks;
 use crate::trust_methods;
 
@@ -284,6 +285,10 @@ pub fn launch(
     let gate = ArmGate::new(spec, worktree);
     let delivery = gate.deny_delivery(daemon, &spec.temp);
     spec.plan = with_push_guard(with_deny(plan, delivery).map_err(internal_failure)?);
+    if let Ok(file) = daemon.session_file(&spec.session) {
+        let ceiling = ceiling::for_programs_in(&daemon.config().home, &file);
+        spec.plan.env.extend(ceiling);
+    }
     let process::Spawned { process, streams } = process::spawn(&spec.plan, worktree)
         .map_err(|error| internal_failure(format!("Can't start {}: {error}.", spec.shown_name)))?;
     Ok(Launched {

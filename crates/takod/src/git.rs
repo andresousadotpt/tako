@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 use self::hooks::Hooks;
 use self::process::{Finished, RunError, run_within};
 use self::writes::RepoWrites;
+use crate::scratch::ceiling::CEILING;
 
 pub const LOCAL_LIMIT: Duration = Duration::from_secs(10);
 pub const CHECKOUT_LIMIT: Duration = Duration::from_secs(120);
@@ -99,6 +100,11 @@ impl Git {
 
     pub fn with_search_path(mut self, path: OsString) -> Git {
         self.search_path = (!path.is_empty()).then_some(path);
+        self
+    }
+
+    pub fn with_ceiling(mut self, ceiling: OsString) -> Git {
+        self.own_env.push((CEILING.into(), ceiling));
         self
     }
 

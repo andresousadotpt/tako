@@ -458,7 +458,11 @@ mod tests {
     }
 
     fn asked(worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) -> Vec<Question> {
-        let lost = UncommittedChangesData { worktrees, gone };
+        let lost = UncommittedChangesData {
+            worktrees,
+            gone,
+            scratch: None,
+        };
         questions(lost, &folders(), Some(Path::new("/Users/example")))
     }
 

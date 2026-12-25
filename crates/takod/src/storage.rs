@@ -236,9 +236,12 @@ pub async fn identify_repo(
     if !path.is_absolute() || !path.is_dir() {
         return Err(RpcError::bad_folder(&path));
     }
-    let git = daemon.config().git.clone();
-    let folder = path.clone();
-    let identified = tokio::task::spawn_blocking(move || repo_id::identify(&git, &folder)).await;
+    let (asking, folder) = (Arc::clone(&daemon), path.clone());
+    let identified = tokio::task::spawn_blocking(move || {
+        let config = asking.config();
+        repo_id::identify(&config.git, &config.home, &folder)
+    })
+    .await;
     match identified {
         Ok(Ok(repo)) => {
             if let Some(repo) = repo.clone() {

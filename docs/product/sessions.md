@@ -73,9 +73,9 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 - **Language servers work in all three.**
 - **There are no pull requests** without a repo.
 - **Arms that write take turns in a plain folder,** also from two sessions. That includes an arm in a worktree, when the session has a plain folder too. The waiting arm says "Waits for writer-1".
-- **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't. A folder that holds more than 50,000 files or 1 GB is Read only too, and so is `~/.tako`.
+- **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't. A folder that holds more than 50,000 files or 1 GB is Read only too, and so is `~/.tako`. The session's own scratch folder isn't.
 
-Sessions with no folder aren't built yet: #206.
+The app can't open a session with no folder yet, and **Save as a folder** isn't built: #206.
 
 ## Where files live
 

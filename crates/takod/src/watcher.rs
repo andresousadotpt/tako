@@ -14,12 +14,13 @@ use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::load::agents_folder;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
+use crate::scratch::SCRATCH;
 use crate::sessions::SESSIONS;
 use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-pub const SKIPPED: [&str; 4] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES, CARGO_FOLDERS];
+pub const SKIPPED: [&str; 5] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES, SCRATCH, CARGO_FOLDERS];
 
 pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 pub type CodeWatcher = Debouncer<RecommendedWatcher, NoCache>;
@@ -129,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drops_paths_in_worktrees_adapters_sessions_and_cargo_folders() {
+    fn drops_paths_in_folders_that_arms_and_tools_fill() {
         let home = Path::new("/home/.tako");
         let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
         let note = home.join("notes/idea.md");
@@ -138,6 +139,7 @@ mod tests {
             home.join("adapters/codex-acp@2.16.1/package.json"),
             home.join("cargo/local/abc/registry/src/lib.rs"),
             home.join("sessions/api.yaml"),
+            home.join("scratch/session/notes.txt"),
             note.clone(),
         ]);
         assert_eq!(without_skipped(change, &skipped), Change::Paths(vec![note]));

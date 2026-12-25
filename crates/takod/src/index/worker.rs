@@ -250,7 +250,9 @@ impl Worker {
             self.reporter.stopped(path, RootKind::Library, &error);
             return;
         }
-        let repo = repo_id::identify(&self.git, path).ok().flatten();
+        let repo = repo_id::identify(&self.git, &self.home, path)
+            .ok()
+            .flatten();
         let walked = store
             .add_root(
                 path,
@@ -367,7 +369,9 @@ impl Worker {
                 return Ok(None);
             }
             if readable_folder(&path).is_ok() {
-                let repo = repo_id::identify(&self.git, &path).ok().flatten();
+                let repo = repo_id::identify(&self.git, &self.home, &path)
+                    .ok()
+                    .flatten();
                 let root = side.add_root(
                     &path,
                     RootKind::Library,

@@ -9,6 +9,7 @@ use tako_protocol::types::SessionId;
 use super::Copies;
 use crate::folder_id;
 use crate::git::Git;
+use crate::scratch;
 
 type Known = BTreeMap<SessionId, BTreeMap<PathBuf, Arc<Copies>>>;
 
@@ -26,6 +27,9 @@ impl SessionCopies {
         folder: &Path,
     ) -> io::Result<Arc<Copies>> {
         let real = fs::canonicalize(folder)?;
+        if scratch::is_replaced(home, folder) {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
         let hash = folder_id::hash_of(&real)?;
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         let copies = known
@@ -49,8 +53,24 @@ impl SessionCopies {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
     use crate::config::GIT;
+
+    #[test]
+    fn a_link_in_place_of_a_scratch_folder_gets_no_copies() {
+        let (home, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let session = SessionId("session".to_string());
+        let folder = scratch::make(home.path(), &session).unwrap();
+        let git = Git::new(Path::new(GIT));
+        let of = || SessionCopies::default().of(&git, home.path(), &session, &folder);
+        assert!(of().is_ok());
+        fs::remove_dir(&folder).unwrap();
+        assert_eq!(of().unwrap_err().kind(), io::ErrorKind::NotFound);
+        symlink(outside.path(), &folder).unwrap();
+        assert_eq!(of().unwrap_err().kind(), io::ErrorKind::NotADirectory);
+    }
 
     #[test]
     fn a_folder_has_one_store_in_a_session_and_none_after_it_ends() {

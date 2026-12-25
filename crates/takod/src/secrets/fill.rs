@@ -6,6 +6,7 @@ use tako_platform::secrets::{SecretError, SecretStore};
 use tako_protocol::repo_or_folder::RepoOrFolder;
 
 use super::is_valid_name;
+use crate::scratch::SCRATCH;
 use crate::worktrees::WORKTREES;
 
 pub const OPENING: &str = "${keychain:";
@@ -65,7 +66,10 @@ pub fn is_in_tako_home(origin: &Path, home: &Path) -> bool {
     let (Ok(origin), Ok(home)) = (fs::canonicalize(origin), fs::canonicalize(home)) else {
         return false;
     };
-    origin.starts_with(&home) && !origin.starts_with(home.join(WORKTREES))
+    let arms_write_there = [WORKTREES, SCRATCH]
+        .iter()
+        .any(|folder| origin.starts_with(home.join(folder)));
+    origin.starts_with(&home) && !arms_write_there
 }
 
 fn replace_each(value: &str, store: &dyn SecretStore) -> Result<String, FillError> {
@@ -184,14 +188,16 @@ mod tests {
     }
 
     #[test]
-    fn refuses_a_file_in_an_arms_worktree() {
+    fn refuses_a_file_where_arms_write() {
         let places = Places::new();
-        let worktree = places.home.path().join("worktrees/local/abc/api/fake-1");
-        fs::create_dir_all(&worktree).unwrap();
-        let file = worktree.join("mcp.json");
-        fs::write(&file, "{}").unwrap();
-        let filled = places.fill_from(&file, "${keychain:linear-token}");
-        assert_eq!(filled, Err(FillError::RepoFile(RepoOrFolder::Repo)));
+        for folder in ["worktrees/local/abc/api/fake-1", "scratch/session"] {
+            let folder = places.home.path().join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("mcp.json");
+            fs::write(&file, "{}").unwrap();
+            let filled = places.fill_from(&file, "${keychain:linear-token}");
+            assert_eq!(filled, Err(FillError::RepoFile(RepoOrFolder::Repo)));
+        }
     }
 
     #[test]

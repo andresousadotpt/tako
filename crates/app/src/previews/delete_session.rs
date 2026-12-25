@@ -66,7 +66,11 @@ fn work(name: &str, files: &[&str], more_files: u32, lines: (u32, u32)) -> Uncom
 
 fn would_lose(worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) -> Arc<FakeTakod> {
     let takod = takod_with(SAMPLE_SESSION, false);
-    let lost = UncommittedChangesData { worktrees, gone };
+    let lost = UncommittedChangesData {
+        worktrees,
+        gone,
+        scratch: None,
+    };
     takod.fail_with(method::SESSION_DELETE, RpcError::uncommitted_changes(lost));
     takod
 }

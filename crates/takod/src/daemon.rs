@@ -43,6 +43,7 @@ use crate::plain_folders;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
+use crate::scratch::ceiling;
 use crate::secrets::cache::CachedStore;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::state::{self, States};
@@ -140,7 +141,7 @@ impl Daemon {
             arms: Arms::default(),
             mcp: Mcp::default(),
             trust: Trust::default(),
-            git: Git::new(&config.git),
+            git: Git::new(&config.git).with_ceiling(ceiling::above_scratch_folders(&config.home)),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
             file_lists: FileLists::default(),
@@ -450,7 +451,7 @@ impl Daemon {
 
     pub fn fit_the_mode(&self, session: &SessionId) -> Option<PermissionMode> {
         let file = self.session_file(session).ok()?;
-        let plain = plain_folders::among(&self.config, &file.folders);
+        let plain = plain_folders::among(&self.config, &file);
         let your_default = mode_methods::default_mode(self);
         let mut fitted = file.clone();
         plain_folders::fit(&mut fitted, &plain, your_default);
@@ -602,6 +603,15 @@ impl Daemon {
         Ok(session)
     }
 
+    pub fn open_session_with_no_folder(
+        &self,
+        model: Option<ModelSetting>,
+    ) -> Result<SessionId, RpcError> {
+        let session = self.write_session_file(Sessions::open_with_no_folder)?;
+        self.set_model_of(&session, model);
+        Ok(session)
+    }
+
     pub fn open_new_session(
         &self,
         folders: Vec<PathBuf>,
@@ -695,7 +705,7 @@ impl Daemon {
     pub fn list_repos(&self) -> RepoListResult {
         let shared = self.shared();
         RepoListResult {
-            repos: repo_methods::list(shared.sessions.newest_first()),
+            repos: repo_methods::list(&self.config.home, shared.sessions.newest_first()),
             last_used: shared.sessions.last_used(),
         }
     }

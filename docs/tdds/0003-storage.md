@@ -110,6 +110,7 @@ It follows these docs:
 ├── sessions/<session>/copies/<folder hash>/  tako's copies of a folder with no repo (TDD 0017)
 ├── adapters/                    npm adapters, in <package>@<version>/
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
+├── scratch/<session>/           the scratch folder of a session with no folder (TDD 0017)
 ├── cargo/<repo ID>/             the Rust libraries of a repo, for its language server (TDD 0012)
 └── crashes/                     crash reports
 ```
@@ -138,6 +139,7 @@ Each file, its format, and who writes it:
 | `sessions/<session>/copies/`   | One bare git repo per plain folder, with no remote and mode `0700` ([TDD 0017](0017-no-repo.md#the-copies)). Goes with its session                                                                                                                                                                          | `takod`                                  | Diff tab, undo       |
 | `adapters/`                    | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                                                                                                                                                                                    | `takod`                                  | Adapters             |
 | `worktrees/`                   | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees)). Each goes with its session                                                                                                                                                                                                               | `git`, and the arms                      | Arms, code views     |
+| `scratch/<session>/`           | Any files, mode `0700` ([TDD 0017](0017-no-repo.md#a-session-with-no-folder)). Goes with its session                                                                                                                                                                                                        | The arms, you                            | Arms, code views     |
 | `cargo/<repo ID>/`             | Cargo's own folder format: `registry/` and `git/` ([TDD 0012](0012-editor.md#in-takos-sandbox)). Goes with the repo's last session                                                                                                                                                                          | rust-analyzer                            | rust-analyzer        |
 | `crashes/<time>-<program>.txt` | Plain text: a stack trace with secrets removed ([ADR 0006](../adrs/0006-system.md)). See [crates/](../../crates/README.md#crash-reports)                                                                                                                                                                    | The crash handler                        | Settings › Privacy   |
 
@@ -287,7 +289,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
-- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, `worktrees/` (#23), and `cargo/`. It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
+- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, `worktrees/` (#23), `scratch/`, and `cargo/`. It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
 - **What #28 built.** Repo trust has its own watcher on each session folder. It keeps only `.tako/` and `.agents/mcp.json`, and sends them to repo trust ([TDD 0006](0006-gates.md#repo-trust)).
 - **Router.**
 
@@ -300,7 +302,7 @@ This keeps your comments, your order, and every other line. A new list or block 
     | `syntax-themes/`                                                | The app, as a `settings.changed` with `syntax_theme`  |
     | A library root                                                  | Indexer, tantivy                                      |
     | A repo's `.tako/` or `.agents/`                                 | Repo trust                                            |
-    | `sessions/`, `adapters/`, `worktrees/`                          | Nothing: the router drops them, and a walk skips them |
+    | `sessions/`, `adapters/`, `worktrees/`, `scratch/`              | Nothing: the router drops them, and a walk skips them |
 
 ### The cache
 

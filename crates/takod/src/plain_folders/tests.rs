@@ -34,7 +34,7 @@ impl Setup {
     }
 
     fn why(&self, folder: &Path) -> Option<WhyOnlyReads> {
-        among(&self.config, &[folder.to_path_buf()])[0].only_reads
+        among(&self.config, &self.session(PermissionMode::Ask, folder))[0].only_reads
     }
 
     fn daemon(&self) -> Arc<Daemon> {
@@ -61,8 +61,23 @@ impl Setup {
         )
     }
 
+    fn scratch_session(&self) -> SessionFile {
+        let home = &self.config.home;
+        let folder = scratch::folder_of(home, &SessionId("course".to_string()));
+        let mut file = self.session(PermissionMode::AcceptEdits, &folder);
+        file.has_scratch_folder = true;
+        scratch::make_again_if_gone(home, &file).unwrap();
+        file
+    }
+
+    fn scratch_session_with(&self, folder: &Path) -> SessionFile {
+        let mut file = self.scratch_session();
+        file.folders.push(folder.to_path_buf());
+        file
+    }
+
     fn fit(&self, file: &mut SessionFile) {
-        let plain = among(&self.config, &file.folders);
+        let plain = among(&self.config, file);
         fit(file, &plain, PermissionMode::AcceptEdits);
     }
 }
@@ -102,7 +117,8 @@ fn takos_folder_and_the_folders_around_it_and_in_it_are_only_read() {
 fn a_repo_with_a_commit_isnt_a_plain_folder() {
     let setup = Setup::new();
     let (repo, no_commit) = (TestRepo::with_a_commit(), TestRepo::new());
-    assert!(among(&setup.config, &[repo.path().to_path_buf()]).is_empty());
+    let in_a_repo = setup.session(PermissionMode::Ask, repo.path());
+    assert!(among(&setup.config, &in_a_repo).is_empty());
     assert_eq!(setup.why(no_commit.path()), None);
 }
 
@@ -200,4 +216,65 @@ async fn a_session_with_a_folder_that_holds_too_much_becomes_read_only() {
     save_copies(&daemon, &session).await;
     let file = daemon.session_file(&session).unwrap();
     assert_eq!((file.mode, file.only_reads), (PermissionMode::Ask, None));
+}
+
+#[test]
+fn the_own_scratch_folder_starts_in_your_default() {
+    let setup = Setup::new();
+    let mut file = setup.scratch_session();
+    setup.fit(&mut file);
+    assert_eq!(
+        (file.mode, file.only_reads),
+        (PermissionMode::AcceptEdits, None)
+    );
+}
+
+#[test]
+fn a_folder_you_add_to_a_scratch_folder_moves_it_to_ask() {
+    let setup = Setup::new();
+    let mut file = setup.scratch_session();
+    file.folders.push(setup.course());
+    setup.fit(&mut file);
+    assert_eq!((file.mode, file.only_reads), (PermissionMode::Ask, None));
+}
+
+#[test]
+fn every_folder_around_the_own_scratch_folder_stays_read_only() {
+    let setup = Setup::new();
+    let own = setup.scratch_session().folders.remove(0);
+    let other = SessionId("other".to_string());
+    let others = scratch::make(&setup.config.home, &other).unwrap();
+    fs::create_dir(own.join("inside")).unwrap();
+    let every_scratch_folder = own.parent().unwrap();
+    for folder in [every_scratch_folder, &others, &own.join("inside")] {
+        let mut file = setup.scratch_session_with(folder);
+        setup.fit(&mut file);
+        let only_reads = file.only_reads.unwrap();
+        assert_eq!(only_reads.folder, folder);
+        assert_eq!(only_reads.why, WhyOnlyReads::HoldsTako);
+    }
+}
+
+#[test]
+fn a_link_in_place_of_the_own_scratch_folder_isnt_an_exception() {
+    let setup = Setup::new();
+    let file = setup.scratch_session();
+    let own = &file.folders[0];
+    fs::remove_dir(own).unwrap();
+    symlink(setup.config.home.join("sessions"), own).unwrap();
+    assert!(why_the_session_only_reads(&setup.config, &file, own).is_some());
+}
+
+#[tokio::test]
+async fn a_scratch_folder_that_fits_again_goes_back_to_your_default() {
+    let setup = Setup::new();
+    let daemon = setup.daemon();
+    let session = daemon.open_session_with_no_folder(None).unwrap();
+    let folder = daemon.session_file(&session).unwrap().folders.remove(0);
+    let mode = || daemon.session_file(&session).unwrap().mode;
+    assert_eq!(mode(), PermissionMode::AcceptEdits);
+    holds_too_much(&daemon, &session, &folder);
+    assert_eq!(mode(), PermissionMode::ReadOnly);
+    save_copies(&daemon, &session).await;
+    assert_eq!(mode(), PermissionMode::AcceptEdits);
 }

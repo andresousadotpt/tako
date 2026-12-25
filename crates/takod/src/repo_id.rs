@@ -4,11 +4,15 @@ use gix_url::Scheme;
 use tako_protocol::storage::{LOCAL_HOST, RepoId};
 
 use crate::git::{Git, GitError};
+use crate::scratch;
 
 const ORIGIN: &str = "origin";
 pub const UPSTREAM: &str = "upstream";
 
-pub fn identify(git: &Path, folder: &Path) -> Result<Option<RepoId>, GitError> {
+pub fn identify(git: &Path, home: &Path, folder: &Path) -> Result<Option<RepoId>, GitError> {
+    if scratch::holds(home, folder) {
+        return Ok(None);
+    }
     let git = Git::new(git);
     let Some(remotes) = git.read_lines(folder, &["remote"])? else {
         return Ok(None);

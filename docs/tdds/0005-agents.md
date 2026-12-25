@@ -485,7 +485,7 @@ Each arm gets its own worktree and branch in the repo it edits, so parallel arms
 2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder. An arm that goes on after a merge starts from the newest base branch instead ([TDD 0011](0011-git.md#after-a-pull-request-merges)).
 3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it. If this fails, `takod` removes the folder and the branch that the call made, and nothing that was there before.
 4. **Share:** an arm can start in another arm's worktree, like a Tester after a Writer. Only one turn writes a worktree at a time: the second arm's prompt waits until the first arm's turn ends.
-    - **In a folder with no repo or no commit,** an arm gets no worktree. It works right in your folder. See [TDD 0017](0017-no-repo.md#where-an-arm-works).
+    - **In a folder with no repo or no commit,** an arm gets no worktree. It works right in your folder. With no folder, it works in the session's scratch folder. See [TDD 0017](0017-no-repo.md#where-an-arm-works).
 5. **Remove:** when the branch merges, or you delete the session with `session.delete` ([TDD 0011](0011-git.md#removing-worktrees)). If it has changes that aren't committed, tako asks first ([ADR 0004](../adrs/0004-code-views.md#worktrees)).
 
 The folder holds your work, so it's hard to move later. It sits outside your repo, so your editor, `ripgrep`, and test runners don't pick up the copies, and the repo needs no `.git/info/exclude` entry. The watcher on `~/.tako` skips it. If you keep `~/.tako` in git or a sync tool, leave `worktrees/` and `adapters/` out: they get large.

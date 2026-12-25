@@ -79,7 +79,11 @@ fn gone(name: &str, folder: &str) -> GoneRepo {
 }
 
 fn would_lose(takod: &Arc<FakeTakod>, worktrees: Vec<UncommittedWorktree>, gone: Vec<GoneRepo>) {
-    let lost = UncommittedChangesData { worktrees, gone };
+    let lost = UncommittedChangesData {
+        worktrees,
+        gone,
+        scratch: None,
+    };
     takod.fail_with(method::SESSION_DELETE, RpcError::uncommitted_changes(lost));
 }
 

@@ -31,7 +31,8 @@ use crate::daemon::Daemon;
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::pull_requests::go_on;
-use crate::session_methods::{Identified, identify_folders};
+use crate::scratch;
+use crate::session_methods::{Identified, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
 
@@ -63,11 +64,12 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     if let Some(other) = &params.worktree_of {
         go_on::after_a_merge(&daemon, other).await?;
     }
-    let folders = daemon.session_folders(&params.session)?;
-    let identified = identify_folders(&daemon, folders).await;
+    let file = daemon.session_file(&params.session)?;
+    let identified = identify_folders_of(&daemon, &file).await?;
     daemon.add_repos(&params.session, &identified.repos);
     let file = daemon.session_file(&params.session)?;
-    let target = target(&file, &params, &identified)?;
+    let scratch = scratch::own_folder(&daemon.config().home, &file);
+    let target = target(&file, &params, &identified, scratch.as_deref())?;
     let model = model_settings::for_arm(
         &params.agent,
         params.model.clone(),
@@ -107,6 +109,7 @@ fn target(
     file: &SessionFile,
     params: &ArmStartParams,
     identified: &Identified,
+    scratch: Option<&Path>,
 ) -> Result<Target, RpcError> {
     let (repo, joins) = match &params.worktree_of {
         Some(other) => {
@@ -115,7 +118,10 @@ fn target(
                 .ok_or_else(|| RpcError::not_found("arm", &other.0))?;
             (record.repo.clone(), Some(place_of(record)?.clone()))
         }
-        None => (chosen_repo(file, params.repo.as_ref(), identified)?, None),
+        None => {
+            let asked = params.repo.as_ref();
+            (chosen_repo(file, asked, identified, scratch)?, None)
+        }
     };
     let folder = file
         .folder_of(&repo)
@@ -141,6 +147,7 @@ fn chosen_repo(
     file: &SessionFile,
     asked: Option<&RepoId>,
     identified: &Identified,
+    scratch: Option<&Path>,
 ) -> Result<RepoId, RpcError> {
     let before_its_first_commit = asked.filter(|repo| repo.is_a_folder());
     let folder = before_its_first_commit.and_then(|repo| file.folder_of(repo));
@@ -152,11 +159,20 @@ fn chosen_repo(
             .repos
             .iter()
             .find_map(|(_, repo)| repo.as_ref().filter(|repo| *repo == asked)),
-        None => identified.repos.first().and_then(|(_, repo)| repo.as_ref()),
+        None => first_of_yours(identified, scratch).and_then(|(_, repo)| repo.as_ref()),
     };
     found
         .cloned()
         .ok_or_else(|| RpcError::invalid_params("repo"))
+}
+
+fn first_of_yours<'a>(
+    identified: &'a Identified,
+    scratch: Option<&Path>,
+) -> Option<&'a (PathBuf, Option<RepoId>)> {
+    let mut all = identified.repos.iter();
+    let yours = all.find(|(folder, _)| Some(folder.as_path()) != scratch);
+    yours.or_else(|| identified.repos.first())
 }
 
 pub fn other_folders(identified: &Identified, repo: &RepoId, own: &Path) -> Vec<OtherFolder> {
@@ -419,8 +435,38 @@ mod tests {
         file.add_repos(&[(folder.clone(), Some(old.clone()))]);
         file.add_repos(&identified.repos);
         assert!(other_folders(&identified, &old, &folder).is_empty());
-        let chosen = chosen_repo(&file, Some(&old), &identified).unwrap();
+        let chosen = chosen_repo(&file, Some(&old), &identified, None).unwrap();
         assert_eq!(Some(&chosen), identified.repo_of(&folder));
         assert!(your_folder(&identified, &chosen, &folder).is_none());
+    }
+
+    #[test]
+    fn a_new_arm_works_in_the_folder_you_added_and_uses_the_scratch_folder_too() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        let session = SessionId("session".to_string());
+        let scratch = scratch::make(home.path(), &session).unwrap();
+        let git = tako_testkit::git_with_no_settings();
+        let chosen_in = |folders: &[&Path]| {
+            let folders: Vec<PathBuf> = folders.iter().map(|one| one.to_path_buf()).collect();
+            let identified = Identified::of(&git, home.path(), folders.clone());
+            let file = SessionFile::new(session.clone(), PermissionMode::Ask, folders);
+            let chosen = chosen_repo(&file, None, &identified, Some(&scratch)).unwrap();
+            let own = identified
+                .repos
+                .iter()
+                .find(|(_, one)| *one == Some(chosen.clone()));
+            let own = own.unwrap().0.clone();
+            let others = other_folders(&identified, &chosen, &own);
+            (own, others)
+        };
+        assert_eq!(chosen_in(&[&scratch]), (scratch.clone(), Vec::new()));
+        assert_eq!(
+            chosen_in(&[&scratch, repo.path()]),
+            (
+                repo.path().to_path_buf(),
+                vec![OtherFolder::Plain(scratch.clone())]
+            )
+        );
     }
 }

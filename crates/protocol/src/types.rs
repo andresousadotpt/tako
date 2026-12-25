@@ -105,6 +105,8 @@ pub struct SessionOpenParams {
 pub struct SessionOpenResult {
     pub session: SessionId,
     pub shown: bool,
+    #[serde(default)]
+    pub scratch: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

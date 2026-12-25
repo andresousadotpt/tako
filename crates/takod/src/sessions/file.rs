@@ -34,6 +34,8 @@ pub struct SessionFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_reads: Option<OnlyReads>,
     pub folders: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_scratch_folder: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelSetting>,
     #[serde(default)]
@@ -141,6 +143,7 @@ impl SessionFile {
             picked_mode: false,
             only_reads: None,
             folders,
+            has_scratch_folder: false,
             model: None,
             repos: Vec::new(),
             title: None,

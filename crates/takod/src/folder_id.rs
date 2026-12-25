@@ -10,6 +10,7 @@ use tako_protocol::storage::{FOLDER_HOST, RepoId};
 use crate::git::{Git, GitError};
 use crate::index::{Move, move_repo_data};
 use crate::repo_id;
+use crate::scratch;
 
 const HASH_CONTEXT: &str = "tako folder ID: inode, birth time, and real path";
 const GIT_FOLDER: &str = ".git";
@@ -39,7 +40,7 @@ fn made_at(metadata: &fs::Metadata) -> u128 {
 }
 
 pub fn identify_repo(git: &Path, home: &Path, folder: &Path) -> Result<Option<RepoId>, GitError> {
-    let repo = repo_id::identify(git, folder)?;
+    let repo = repo_id::identify(git, home, folder)?;
     if let Some(repo) = &repo {
         move_after_the_first_commit(home, folder, repo);
     }
@@ -72,6 +73,10 @@ pub fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
 }
 
 pub fn repo_or_folder(git: &Path, home: &Path, folder: &Path) -> Option<RepoId> {
+    if scratch::is_replaced(home, folder) {
+        tracing::warn!(folder = %folder.display(), "a scratch folder is gone or a link");
+        return None;
+    }
     match identify_repo(git, home, folder) {
         Ok(Some(repo)) => Some(repo),
         Ok(None) => of(folder)
@@ -107,10 +112,11 @@ fn move_after_the_first_commit(home: &Path, folder: &Path, repo: &RepoId) {
 mod tests {
     use std::os::unix::fs::symlink;
 
+    use tako_protocol::types::SessionId;
     use tako_testkit::git_with_no_settings;
 
     use super::*;
-    use crate::git::test_repo::TestRepo;
+    use crate::git::test_repo::{TestRepo, git_command};
     use crate::trust::record::repo_folder;
 
     const SETTINGS: &str = "settings.yaml";
@@ -220,7 +226,7 @@ mod tests {
         kept.keep(&kept.id_of(repo.path()), "old");
         repo.write("a.rs", "");
         repo.commit("First");
-        let repo_id = repo_id::identify(&git_with_no_settings(), repo.path());
+        let repo_id = repo_id::identify(&git_with_no_settings(), kept.home.path(), repo.path());
         let repo_id = repo_id.unwrap().unwrap();
         kept.keep(&repo_id, "new");
         assert_eq!(kept.id_of(repo.path()), repo_id);
@@ -252,6 +258,33 @@ mod tests {
         let repo_id = kept.id_of(&inside);
         assert!(repo_id.has_no_remote());
         assert_eq!(kept.read(&repo_id), None);
+    }
+
+    #[test]
+    fn a_scratch_folder_is_never_a_repo_or_part_of_one() {
+        let home = TestRepo::with_a_commit();
+        let scratch = scratch::make(home.path(), &SessionId("session".to_string())).unwrap();
+        let identity = || identify(&git_with_no_settings(), home.path(), &scratch).unwrap();
+        assert_eq!(identity().repo, of(&scratch).unwrap());
+        assert!(identity().is_plain);
+        fs::write(scratch.join("a.rs"), "").unwrap();
+        for args in [&["init", "--quiet"][..], &["add", "a.rs"]] {
+            assert!(git_command(&scratch, args).status().unwrap().success());
+        }
+        let commit = ["commit", "--quiet", "--message", "First"];
+        assert!(git_command(&scratch, &commit).status().unwrap().success());
+        assert_eq!(identity().repo, of(&scratch).unwrap());
+        assert!(identity().is_plain);
+    }
+
+    #[test]
+    fn a_link_in_place_of_a_scratch_folder_has_no_id() {
+        let (kept, outside) = (Kept::new(), tempfile::tempdir().unwrap());
+        let folder = kept.home.path().join("scratch/session");
+        fs::create_dir(folder.parent().unwrap()).unwrap();
+        symlink(outside.path(), &folder).unwrap();
+        let id = repo_or_folder(&git_with_no_settings(), kept.home.path(), &folder);
+        assert_eq!(id, None);
     }
 
     #[test]

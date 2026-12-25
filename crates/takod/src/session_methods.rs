@@ -20,6 +20,7 @@ use crate::index::Job;
 use crate::mode_methods;
 use crate::params::field;
 use crate::plain_folders;
+use crate::scratch;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::pull_request::PullRequestRecord;
@@ -63,6 +64,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
         session: file.session.clone(),
         title: title::of(file),
         folders: file.folders.clone(),
+        scratch: scratch::own_folder(&daemon.config().home, file),
         repos: file.repos.clone(),
         mode: file.mode,
         only_reads: file.only_reads.clone(),
@@ -176,16 +178,23 @@ pub async fn open(
     };
     let opening = Arc::clone(&daemon);
     let session = in_background(move || {
-        if params.new {
+        if params.folders.is_empty() {
+            opening.open_session_with_no_folder(params.model)
+        } else if params.new {
             opening.open_new_session(params.folders, params.model)
         } else {
             opening.open_session(params.folders, params.model)
         }
     })
     .await??;
+    let file = daemon.session_file(&session)?;
     opened(&daemon, session.clone());
     let shown = daemon.show_in_app(session.clone()).await;
-    Ok(SessionOpenResult { session, shown })
+    Ok(SessionOpenResult {
+        session,
+        shown,
+        scratch: scratch::own_folder(&daemon.config().home, &file),
+    })
 }
 
 pub async fn in_background<T: Send + 'static>(
@@ -210,6 +219,7 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
         let Ok(file) = daemon.session_file(&session) else {
             return;
         };
+        let _ = scratch::require(&daemon.config().home, &file);
         let identified = identify_folders(&daemon, file.folders.clone()).await;
         daemon.add_repos(&session, &identified.repos);
         let (saving, saved) = (Arc::clone(&daemon), session.clone());
@@ -217,6 +227,14 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
         trust_methods::check_all(Arc::clone(&daemon), identified.repos.clone()).await;
         comeback_methods::restore_queued_arms(&daemon, &file, &identified).await;
     });
+}
+
+pub async fn identify_folders_of(
+    daemon: &Daemon,
+    file: &SessionFile,
+) -> Result<Identified, RpcError> {
+    scratch::require(&daemon.config().home, file)?;
+    Ok(identify_folders(daemon, file.folders.clone()).await)
 }
 
 pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identified {

@@ -34,16 +34,16 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 ### Parts
 
-| Part         | Where                                                             | Job                                                                              |
-| ------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Copies       | `takod/src/copies.rs`                                             | Make the hidden store, save the folder, and list what it leaves out              |
-| Diff         | `takod/src/copies/look.rs`, `takod/src/worktrees/plain_folder.rs` | Compare the folder with the base                                                 |
-| Undo         | `takod/src/copies/undo.rs`, `takod/src/folder_methods.rs`         | Put files back, and redo                                                         |
-| Place        | `takod/src/arms/place.rs`                                         | Where an arm works: a worktree, a plain folder, or a scratch folder              |
-| Write lock   | `takod/src/arms/write_lock.rs`                                    | One arm writes in a folder, and in the folders inside it                         |
-| First commit | `takod/src/first_commit.rs`                                       | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit |
-| Scratch      | `takod/src/scratch.rs`                                            | Make, save, and delete a scratch folder                                          |
-| The app      | `new_session/`, `side_pane.rs`, `parts/`                          | The screens                                                                      |
+| Part         | Where                                                             | Job                                                                                    |
+| ------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Copies       | `takod/src/copies.rs`                                             | Make the hidden store, save the folder, and list what it leaves out                    |
+| Diff         | `takod/src/copies/look.rs`, `takod/src/worktrees/plain_folder.rs` | Compare the folder with the base                                                       |
+| Undo         | `takod/src/copies/undo.rs`, `takod/src/folder_methods.rs`         | Put files back, and redo                                                               |
+| Place        | `takod/src/arms/place.rs`                                         | Where an arm works: a worktree, or your folder. A scratch folder counts as your folder |
+| Write lock   | `takod/src/arms/write_lock.rs`                                    | One arm writes in a folder, and in the folders inside it                               |
+| First commit | `takod/src/first_commit.rs`                                       | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit       |
+| Scratch      | `takod/src/scratch.rs`                                            | Make, save, and delete a scratch folder                                                |
+| The app      | `new_session/`, `side_pane.rs`, `parts/`                          | The screens                                                                            |
 
 **`Place` is an enum,** and only its worktree case has a branch. So no code that removes a worktree, pushes, or opens a PR can get your folder by mistake: it doesn't compile.
 
@@ -59,7 +59,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 - **A repo with no commit is a plain folder, also with a remote,** like a fresh clone of an empty GitHub repo. With a remote, it has its repo ID and that repo's settings. After the first commit, a new arm gets a worktree. An arm that started in the folder goes on there.
 - **You pick another mode as always.** tako never changes a mode you picked. When you add a plain folder to a session with your default mode, the session goes to **Ask**, and the mode picker shows it.
-- **tako's own folder is Read only too:** `~/.tako`, a folder that holds it, and a folder inside it. So the copies never copy themselves. The scratch folder is the exception.
+- **tako's own folder is Read only too:** `~/.tako`, a folder that holds it, and a folder inside it. So the copies never copy themselves. A session's own scratch folder is [the exception](#a-session-with-no-folder).
 - **A session is Read only while one of its folders is.** A link to a big folder counts as that folder.
 - **An agent with no Read only mode doesn't start a turn there.** Nor when that folder is one of its [other folders](#one-arm-writes-at-a-time). The error names the agent and the mode, as for any mode it doesn't offer.
 - **A subfolder of a repo is in the repo,** as today.
@@ -222,7 +222,14 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 
 ### A session with no folder
 
-- **`session.open` with no folders** makes `~/.tako/scratch/<session>/`, mode `0700`. It's the session's only folder until you add one. `session.get` says that it's a scratch folder.
+- **`session.open` with no folders** always makes a new session, and `~/.tako/scratch/<session>/` for it, mode `0700`. It's the session's only folder until you add one. `session.get` says that it's a scratch folder.
+- **It works like a plain folder:** one arm writes at a time, and the Diff tab and undo use tako's copies. The mode is different, and the thread doesn't say that arms write in your folder.
+- **Only the session's own scratch folder isn't Read only.** When you open `~/.tako/scratch/`, another session's scratch folder, or a folder inside one, arms only read there.
+- **When it's gone,** `takod` makes it again, empty, before an arm or a shell uses it.
+- **When a link or a file took its place,** no arm or shell starts there. No copy, diff, or undo follows the link.
+- **tako never looks for a repo there,** also after an arm runs `git init`. The folder has no branch and no **Make it a repo** until you save it as a folder.
+- **Your last folder** and `repo.list` leave scratch folders out.
+- **A pull request session with no folder** gets no scratch folder. It waits until you pick the folder of its repo ([TDD 0011](0011-git.md)).
 - **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both.
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
 - **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run.
@@ -234,16 +241,16 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 
 ### Interfaces
 
-| Method              | Params                                                                     | Returns                                                                                                |
-| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `session.open`      | `folders` may be empty                                                     | As today, with `scratch`: the folder, or `null`                                                        |
-| `session.get`       | `session`                                                                  | As today, with `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
-| `arm.waits`         | Notification: `arm`, `waits_for`                                           |                                                                                                        |
-| `folder.undo`       | `session`, `folder`, `paths` or `null` for all, `lose_yours`, `keep_yours` | `files` and `not_put_back`, or error `-32035`                                                          |
-| `folder.redo`       | `session`, `folder`                                                        | The same                                                                                               |
-| `repo.first_commit` | `session`, `folder`                                                        | `rows`, `has_git`, and a `revision`                                                                    |
-| `repo.make`         | `session`, `folder`, `leave_out`, `revision`                               | `repo`, the new repo ID                                                                                |
-| `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                         |
+| Method              | Params                                                                     | Returns                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `session.open`      | `folders` may be empty                                                     | As today, with `scratch`: the folder, or `null`                                                                       |
+| `session.get`       | `session`                                                                  | As today, with `scratch`, and `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
+| `arm.waits`         | Notification: `arm`, `waits_for`                                           |                                                                                                                       |
+| `folder.undo`       | `session`, `folder`, `paths` or `null` for all, `lose_yours`, `keep_yours` | `files` and `not_put_back`, or error `-32035`                                                                         |
+| `folder.redo`       | `session`, `folder`                                                        | The same                                                                                                              |
+| `repo.first_commit` | `session`, `folder`                                                        | `rows`, `has_git`, and a `revision`                                                                                   |
+| `repo.make`         | `session`, `folder`, `leave_out`, `revision`                               | `repo`, the new repo ID                                                                                               |
+| `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                                        |
 
 **Only the app may call `folder.undo`, `folder.redo`, and `repo.make`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
 
@@ -331,6 +338,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
     - **An arm in its own CLI:** another arm waits, then goes on. The CLI never waits. A restart of `takod` with the CLI open, and with the CLI gone. A CLI that doesn't open. **Undo** after it, with an edit of yours from before.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
+    - **A scratch folder:** an arm writes there, also after a restart of `takod`, and when the folder is gone. With a link in its place, nothing goes through the link.
     - **Make it a repo** commits exactly what's checked: with a secret file, a repo inside, odd names, and a file that appears or changes before or after the click. With no git name set, and with a git that fails at each step, the folder stays as it was. Hooks, filters, templates, and signing never run. The arm goes on there, and a new one gets a worktree.
 
 ## Plan

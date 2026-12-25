@@ -139,7 +139,7 @@ fn left(
     }
     let lost = UncommittedChangesData {
         worktrees: vec![work.clone()],
-        gone: Vec::new(),
+        ..UncommittedChangesData::default()
     };
     let question = questions(lost, folders, home).pop()?;
     let discard = question.confirms.discard.first()?.clone();

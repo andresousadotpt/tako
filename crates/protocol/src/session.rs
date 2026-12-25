@@ -31,6 +31,8 @@ pub struct SessionInfo {
     #[serde(default)]
     pub title: SessionTitle,
     pub folders: Vec<PathBuf>,
+    #[serde(default)]
+    pub scratch: Option<PathBuf>,
     pub repos: Vec<SessionRepo>,
     pub mode: PermissionMode,
     #[serde(default)]
@@ -223,6 +225,16 @@ pub struct KeptBranch {
 pub struct UncommittedChangesData {
     pub worktrees: Vec<UncommittedWorktree>,
     pub gone: Vec<GoneRepo>,
+    #[serde(default)]
+    pub scratch: Option<ScratchFiles>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScratchFiles {
+    pub folder: PathBuf,
+    pub revision: u64,
+    pub files: Vec<String>,
+    pub more_files: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,6 +324,7 @@ mod tests {
             session: SessionId("course".to_string()),
             title: SessionTitle::default(),
             folders: folders.iter().map(PathBuf::from).collect(),
+            scratch: None,
             repos: repos.collect(),
             mode: PermissionMode::Ask,
             only_reads: None,
@@ -358,6 +371,7 @@ mod tests {
             session: SessionId("course".to_string()),
             title: SessionTitle::default(),
             folders: vec![PathBuf::from("/course"), PathBuf::from("/api")],
+            scratch: None,
             repos: vec![
                 entry("folder/1", "/course"),
                 entry("example.com/acme/api", "/api"),
