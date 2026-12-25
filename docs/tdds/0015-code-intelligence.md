@@ -80,12 +80,12 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 - **"TypeScript has no refactorings"** shows only when code is selected.
 - **Texts that no screen draws** are approved: why a name can't be used, what tako says when a change or an undo fails, and "No rename to undo".
 
-**Screen 157, as built.** What differs, and why:
+**Screen 157, as built.** @andresousadotpt approved this on 2026-12-25. What differs, and why:
 
 - **A function shows its arrow until you open it.** Screen 157 draws `push` with no arrow, but tako asks for a level only when you open it. An empty level loses its arrow then. A function outside the session's folders has no arrow from the start.
 - **Texts that no screen draws:** "No callees found" with "flush calls no other function.", "No function here" when there's no name at your caret, and the lines for a level that fails or is cut. See [Calls](#calls).
 
-**Screen 158, as built.** What differs, and why:
+**Screen 158, as built.** @andresousadotpt approved this on 2026-12-25. What differs, and why:
 
 - **rust-analyzer leaves out names that say little.** Screen 158 draws `other:` in `wait.min(other: MAX_DELAY)`. rust-analyzer sends no hint there.
 
@@ -332,7 +332,7 @@ Nobody has tested the whole repo's problems with the real rust-analyzer yet.
 - **A server can say that its hints changed.** `takod` tells the app only after the app asked for some, and tako asks again. rust-analyzer says it after every edit. So tako ignores it while your last edit waits for its own hints.
 - **Old hints stay** until new ones come: when the server doesn't answer, answers for an older text, or starts again. Hints never start a server that stopped.
 - **`tsc` needs a setting** to send hints, and `takod` sends it. rust-analyzer needs none.
-- **Only types and names of parameters.** `takod` leaves out other kinds, like the name of a function after its last `}`.
+- **Only types and names of parameters.** `takod` leaves out other kinds, like the name of a function after its last `}`. @andresousadotpt decided this on 2026-12-25.
 
 **The limits, in `takod`:** 1,000 lines in a request, 2,000 hints in an answer, and 100 characters in a hint. A line break in a hint becomes a space.
 
