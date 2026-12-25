@@ -40,6 +40,7 @@ struct Card {
     list: FirstCommit,
     left_out: BTreeSet<String>,
     has_changed: bool,
+    may_have_a_repo: bool,
     step: Step,
     focus: FocusHandle,
 }
@@ -104,6 +105,10 @@ impl Card {
         self.has_changed = true;
         self.step = Step::Asks;
     }
+}
+
+fn made_nothing(error: &CallError) -> bool {
+    matches!(error, CallError::Rpc(error) if error.code == code::GIT_FAILED)
 }
 
 fn left_out_at_first(list: &FirstCommit) -> BTreeSet<String> {
@@ -188,6 +193,7 @@ impl StoryView {
                     list,
                     folder,
                     has_changed: false,
+                    may_have_a_repo: false,
                     step: Step::Asks,
                     focus: cx.focus_handle(),
                 };
@@ -281,6 +287,7 @@ impl StoryView {
             let folder = card.folder.clone();
             self.read_the_first_commit(&folder, cx);
         } else {
+            card.may_have_a_repo |= !made_nothing(&error);
             card.step = Step::Failed(Failure::of(&error));
         }
     }

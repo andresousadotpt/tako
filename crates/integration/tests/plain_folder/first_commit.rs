@@ -186,6 +186,24 @@ fn a_change_after_the_card_makes_no_repo() {
 }
 
 #[test]
+fn a_second_try_says_the_first_commit_is_there() {
+    let course = Course::new(TURN);
+    let arms = open_with_git(&course, NAME);
+    let revision = look(&course, &arms).unwrap().revision;
+    make(&course, &arms, &revision).unwrap();
+    let before = course.files();
+    let refused = rpc_error(make(&course, &arms, &revision));
+    assert_eq!(refused.code, code::GIT_FAILED);
+    let data: GitFailedData = refused.data_as().unwrap();
+    assert!(
+        data.output.ends_with("already has its first commit."),
+        "{}",
+        data.output
+    );
+    assert_eq!(course.files(), before);
+}
+
+#[test]
 fn no_repo_while_an_arm_writes_and_never_later() {
     let course = Course::new(LONG_TURN);
     let arms = open_with_git(&course, NAME);

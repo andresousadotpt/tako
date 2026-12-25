@@ -201,11 +201,16 @@ impl UndoControls<'_> {
             .on_click(self.acts(StoryView::ask_about_the_repo));
         let again = self.make_button("repo-card-again", TRY_AGAIN, true, cx);
         let buttons = footer().justify_end().child(skip).child(ask).child(again);
+        let nothing_changed = (!card.may_have_a_repo).then(|| {
+            note(NOTHING_CHANGED, palette.muted, cx)
+                .debug_selector(|| "repo-card-nothing-changed".to_string())
+                .into_any_element()
+        });
         let mut content = vec![
             red_title(failed_title(&card.name()), cx).into_any_element(),
             output.into_any_element(),
-            note(NOTHING_CHANGED, palette.muted, cx).into_any_element(),
         ];
+        content.extend(nothing_changed);
         content.extend(ask_error);
         content.push(buttons.into_any_element());
         content

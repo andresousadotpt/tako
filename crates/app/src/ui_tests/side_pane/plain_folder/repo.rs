@@ -4,6 +4,7 @@ use crate::ui_tests::buttons;
 const BUTTON: &str = "make-it-a-repo";
 const CARD: &str = "repo-card";
 const OUTPUT: &str = "repo-card-output";
+const NOTHING_CHANGED: &str = "repo-card-nothing-changed";
 
 fn can_be_a_repo(mut folder: Value) -> Value {
     folder["can_be_a_repo"] = json!(true);
@@ -184,6 +185,7 @@ fn a_failed_git_shows_its_output_and_tries_again(cx: &mut TestAppContext) {
     harness.takod.fail_with(method::REPO_MAKE, git_failed());
     harness.click("make-the-repo", cx);
     assert!(harness.is_on_screen(OUTPUT, cx));
+    assert!(harness.is_on_screen(NOTHING_CHANGED, cx));
     harness.click("repo-card-again", cx);
     assert_eq!(made(&harness).len(), 2);
     assert_eq!(made(&harness)[0], made(&harness)[1]);
@@ -198,6 +200,27 @@ fn a_failed_git_shows_its_output_and_tries_again(cx: &mut TestAppContext) {
     );
     harness.press_keys("escape", cx);
     assert!(!harness.is_on_screen(CARD, cx));
+}
+
+#[gpui::test]
+fn a_repo_that_may_exist_never_says_nothing_changed(cx: &mut TestAppContext) {
+    let unknown: [fn(&FakeTakod); 3] = [
+        |takod| takod.time_out_on(method::REPO_MAKE),
+        |takod| takod.close_on(method::REPO_MAKE),
+        |takod| takod.fail_with(method::REPO_MAKE, RpcError::internal("can't read it")),
+    ];
+    for ends in unknown {
+        let harness = open_card(cx);
+        ends(&harness.takod);
+        harness.click("make-the-repo", cx);
+        assert!(harness.is_on_screen(OUTPUT, cx));
+        assert!(!harness.is_on_screen(NOTHING_CHANGED, cx));
+
+        harness.takod.fail_with(method::REPO_MAKE, git_failed());
+        harness.click("repo-card-again", cx);
+        assert_eq!(made(&harness).len(), 2);
+        assert!(!harness.is_on_screen(NOTHING_CHANGED, cx));
+    }
 }
 
 #[gpui::test]
