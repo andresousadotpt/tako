@@ -2,6 +2,7 @@ use gpui::SharedString;
 use tako_protocol::language_server::{Language, SymbolKind};
 
 use crate::editor::language_server::program_name;
+use crate::labels::repo_or_folder::RepoOrFolder;
 
 pub const FILTER: &str = "Filter symbols";
 pub const NO_SYMBOLS: &str = "No symbols in this file";
@@ -36,9 +37,10 @@ pub fn no_name_matches(filter: &str) -> SharedString {
     format!("No name matches “{filter}”").into()
 }
 
-pub fn the_tree_shows_later(language: Language) -> SharedString {
+pub fn the_tree_shows_later(language: Language, own: RepoOrFolder) -> SharedString {
     let name = program_name(language);
-    format!("The tree shows when {name} has read the repo.").into()
+    let word = own.word();
+    format!("The tree shows when {name} has read the {word}.").into()
 }
 
 #[cfg(test)]
@@ -48,7 +50,7 @@ mod tests {
     #[test]
     fn the_footer_names_the_program() {
         assert_eq!(
-            the_tree_shows_later(Language::Rust),
+            the_tree_shows_later(Language::Rust, RepoOrFolder::Repo),
             "The tree shows when rust-analyzer has read the repo."
         );
     }

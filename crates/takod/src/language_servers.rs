@@ -22,10 +22,12 @@ pub mod place;
 mod pool;
 mod problem_requests;
 pub mod program_files;
+pub mod reach;
 mod renames;
 mod repo_symbols;
 mod requests;
 mod running;
+mod rust_projects;
 mod same_symbol;
 mod sandbox;
 mod server;
@@ -383,6 +385,15 @@ impl LanguageServers {
 
     fn texts_of(&self, key: &ServerKey) -> Vec<(PathBuf, OpenText)> {
         self.state().texts.of_server(key)
+    }
+
+    pub fn open_files(&self, folder: &Path, language: Language) -> Vec<PathBuf> {
+        let key = ServerKey {
+            folder: folder.to_path_buf(),
+            language,
+        };
+        let texts = self.texts_of(&key);
+        texts.into_iter().map(|(file, _)| file).collect()
     }
 
     fn open_texts(&self, key: &ServerKey) -> Vec<(PathBuf, OpenText)> {

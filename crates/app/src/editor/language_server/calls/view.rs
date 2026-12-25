@@ -64,7 +64,7 @@ impl EditorView {
             Content::Found(tree) => rows(list, tree, cx),
             Content::None => message(
                 labels::found_none(direction),
-                labels::why_none(direction, &asked.name),
+                labels::why_none(direction, &asked.name, self.shown_repo_or_folder()),
             ),
             Content::Waiting => self.waiting(
                 asked,

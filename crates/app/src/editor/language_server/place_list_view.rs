@@ -38,7 +38,8 @@ impl EditorView {
             Content::None => part::message(
                 Message {
                     title: labels::found_none(list.kind).into(),
-                    detail: labels::nothing_uses(&list.asked.at.name).into(),
+                    detail: labels::nothing_uses(&list.asked.at.name, self.shown_repo_or_folder())
+                        .into(),
                     buttons: Vec::new(),
                     error: None,
                 },
@@ -76,7 +77,8 @@ impl EditorView {
         match reads_the_repo {
             Some(server) => part::message(
                 Message {
-                    title: labels::reads_the_repo(server.language).into(),
+                    title: labels::reads_the_code(server.language, self.shown_repo_or_folder())
+                        .into(),
                     detail: show_when_done.into(),
                     buttons: Vec::new(),
                     error: None,

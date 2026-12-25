@@ -100,7 +100,7 @@ It follows these docs:
 ├── practice/                    practice items, not tied to one repo
 ├── practice/reviews.jsonl       the review log for practice items with no repo
 ├── learner/                     the learner model, not tied to one repo
-├── repos/<repo ID>/             everything tako keeps about one repo
+├── repos/<repo ID>/             everything tako keeps about one repo, or a folder with a folder ID
 ├── usage/YYYY-MM.jsonl          the usage log
 ├── sessions/<session>.yaml      session files
 ├── sessions/<session>/task-<n>.yaml  a session's tasks: the plan and its compares
@@ -193,7 +193,7 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 2. **Read its URL** with `git remote get-url`, so `url.<base>.insteadOf` rewrites apply. `takod` runs `/usr/bin/git`, with `core.fsmonitor` off, on a blocking thread.
 3. **Parse it** with `gix-url`. It reads URLs, SCP-like SSH (`git@host:path`), and local paths.
 4. **Cut it down.** Drop the scheme, user, password, and port (see Ports below). Lowercase the host and the path. Drop a trailing `/` and `.git`.
-5. **No remote, or a local-path remote:** `local/` plus the hash of the repo's first commit. With several root commits, the smallest hash. With no commit yet, the folder isn't a repo for tako until the first commit.
+5. **No remote, or a local-path remote:** `local/` plus the hash of the repo's first commit. With several root commits, the smallest hash. With no commit yet, the folder isn't a repo for tako until the first commit. It has a [folder ID](#folder-id).
 6. **Check it's a safe path.** Each `/` part uses only letters, digits, `.`, `-`, `_`, and `~`. Any other byte becomes `%XX`. Empty parts are dropped, and a `.` or `..` part becomes `%2E` or `%2E%2E`.
 
 `repo.identify` returns the ID for a folder, or `null` when it isn't a repo yet.
@@ -203,8 +203,23 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 - **The `folders` table is a cache too.** A full rebuild copies it into the new cache. A lost cache loses it, so the next ID change of a folder moves nothing.
 - **Forks.** tako uses `origin` even when an `upstream` remote exists. A fork is your own repo, and one rule with no special cases is easy to predict. The cost: a fork and its source are two repos, with two brain maps.
 - **Ports.** Dropping the port merges a self-hosted server's SSH and HTTPS remotes, which is the aim. It also merges two servers on one host that differ only by port. That's rare, so tako accepts it.
-- **A bot can't be named `local`.** A global bot's memory is in `memory/<name>/`, and a repo bot's in `memory/<repo ID>/<name>/` ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). A global bot named `local` would clash with `memory/local/…`, so `tako check` refuses that name. A bot name can't hold a `.`, so hosts like `github.com` can't clash.
+- **A bot can't be named `local` or `folder`.** A global bot's memory is in `memory/<name>/`, and a repo bot's in `memory/<repo ID>/<name>/` ([ADR 0018](../adrs/0018-bot-files.md#where-they-live)). A global bot named `local` would clash with `memory/local/…`, so `tako check` refuses that name. It refuses `folder` too, for a [folder ID](#folder-id). A bot name can't hold a `.`, so hosts like `github.com` can't clash.
 - **Case.** GitHub and GitLab paths aren't case-sensitive, so lowercase is safe there `[AI INFERRED]`. A host with case-sensitive paths could merge two repos whose names differ only in case.
+
+### Folder ID
+
+A folder with no repo ID gets a folder ID: a folder with no git, or a repo with no commit. It's `folder/` and a `blake3` hash of three things:
+
+- **The folder's real path.**
+- **Its inode.**
+- **The time it was made.** On a disk that doesn't keep it, only the path and the inode count.
+
+So another folder at the same path is a new folder, and tako asks for your trust and your choice again.
+
+- **What it's for:** the folder's trust, the [language server choice](0012-editor.md#with-no-repo), the program files you accepted, and the Cargo folder. They're in the same places as for a repo, like `repos/folder/<hash>/settings.yaml`.
+- **What it isn't for:** `repo.identify` still returns `null`, and git, pull requests, and arms still see no repo.
+- **The first commit** gives the folder a `local/` ID. `takod` then moves the data there, with the same rules as a repo ID that changes. It does so only when the repo's top folder is this folder.
+- **A repo with a remote gets nothing.** tako asks again, since its code can be someone else's.
 
 ### YAML and frontmatter
 

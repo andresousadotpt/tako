@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
+use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{
     ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile, RepoTrustSetParams,
     TrustChange, TrustItem, TrustPlace, TrustState,
@@ -22,7 +23,7 @@ pub fn trust_report(state: TrustState) -> RepoTrust {
     RepoTrust {
         folder: PathBuf::from(API_FOLDER),
         arm: None,
-        repo: None,
+        repo: Some(RepoId("github.com/acme/api".to_string())),
         state,
         digest: "3f1c".to_string(),
         items: vec![TrustItem {

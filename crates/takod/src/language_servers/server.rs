@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::answers;
 use super::check::{Check, Checked, Outcome, Watching};
 use super::choices::{NeedsRepoCode, Verdict};
-use super::client::{Client, Event, Start};
+use super::client::{Client, Event};
 use super::closed_files::{ClosedFile, WithProblems};
 use super::list;
 use super::place::Place;
@@ -81,7 +81,7 @@ enum Step {
     },
     MakeRoom {
         repo_code: bool,
-        plan: SandboxedPlan,
+        plan: Box<SandboxedPlan>,
         room: BoxFuture<'static, ()>,
     },
     HearLastWords(BoxFuture<'static, Option<String>>),
@@ -91,7 +91,7 @@ enum StepDone {
     Checked(Intent, Checked),
     HasRoom {
         repo_code: bool,
-        plan: SandboxedPlan,
+        plan: Box<SandboxedPlan>,
     },
     LastWords(Option<String>),
 }
@@ -262,8 +262,14 @@ impl Server {
         self.place = place;
         self.replies.push(reply);
         self.with_problems.opened(file);
+        let has_checked_its_folders = self
+            .watching
+            .as_ref()
+            .is_none_or(|watching| watching.covers(file));
         if let Some(running) = &mut self.running {
-            if let Some(text) = daemon.language_servers().text(file) {
+            if !has_checked_its_folders {
+                self.start_again(daemon);
+            } else if let Some(text) = daemon.language_servers().text(file) {
                 running.open(file, &text);
             }
         } else if self.can_start() && self.shown.state != ServerState::Failed {
@@ -438,7 +444,7 @@ impl Server {
         }
     }
 
-    fn make_room(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: SandboxedPlan) {
+    fn make_room(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: Box<SandboxedPlan>) {
         self.take_down(daemon);
         let one_too_many = daemon.language_servers().admit(&self.key);
         let ending = self.ending.clone();
@@ -465,18 +471,9 @@ impl Server {
     }
 
     fn start_program(&mut self, daemon: &Arc<Daemon>, repo_code: bool, plan: &SandboxedPlan) {
-        let (sender, events) = mpsc::unbounded_channel();
-        let start = Start {
-            language: self.key.language,
-            folder: &self.place.real_folder,
-            repo_code,
-            plan,
-        };
-        match Client::start(&start, sender.clone()) {
-            Ok(client) => {
-                let fetch = plan.fetch.clone();
-                let running =
-                    Running::new(client, self.key.language, repo_code, events, sender, fetch);
+        let open_files = self.open_files(daemon);
+        match Running::start(self.key.language, repo_code, plan, open_files) {
+            Ok(running) => {
                 running.libraries_changed(mem::take(&mut self.libraries_changed));
                 self.running = Some(running);
             }
@@ -485,6 +482,11 @@ impl Server {
                 self.show(daemon, ServerState::Failed, Some(error.to_string()));
             }
         }
+    }
+
+    fn open_files(&self, daemon: &Arc<Daemon>) -> Vec<PathBuf> {
+        let texts = daemon.language_servers().texts_of(&self.key);
+        texts.into_iter().map(|(file, _)| file).collect()
     }
 
     fn heard(&mut self, daemon: &Arc<Daemon>, event: Event) {
@@ -584,16 +586,21 @@ impl Server {
                 }
             }
             (Change::Libraries(files), _) => match &self.running {
+                Some(running) if running.has_other_projects_now() => self.start_again(daemon),
                 Some(running) => running.libraries_changed(files),
                 None => self.libraries_changed.extend(files),
             },
             (Change::Unknown, Language::Typescript) if self.running.is_some() => {
-                self.take_down(daemon);
-                self.show(daemon, ServerState::Starting, None);
-                self.check(daemon, Intent::Start);
+                self.start_again(daemon);
             }
             (Change::ProgramFiles | Change::Unknown, _) => self.rules_changed(daemon),
         }
+    }
+
+    fn start_again(&mut self, daemon: &Arc<Daemon>) {
+        self.take_down(daemon);
+        self.show(daemon, ServerState::Starting, None);
+        self.check(daemon, Intent::Start);
     }
 
     fn stop_if_unused(&mut self, daemon: &Arc<Daemon>) {

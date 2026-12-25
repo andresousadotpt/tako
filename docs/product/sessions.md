@@ -71,7 +71,7 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 - **There are no pull requests** without a repo.
 - **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't.
 
-It isn't built yet: #204, #205, and #206.
+Language servers work in a plain folder. The rest isn't built yet: #205 and #206.
 
 ## Where files live
 

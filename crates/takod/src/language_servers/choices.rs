@@ -28,7 +28,6 @@ pub enum FolderKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    pub has_repo: bool,
     pub is_trusted: bool,
     pub choice: Option<Choice>,
     pub folder: FolderKind,
@@ -52,9 +51,6 @@ pub enum Verdict {
 }
 
 pub fn verdict(facts: &Facts) -> Verdict {
-    if !facts.has_repo {
-        return Verdict::Off(OffReason::NoRepo);
-    }
     if !facts.is_trusted {
         return Verdict::Off(OffReason::Untrusted);
     }

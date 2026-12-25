@@ -9,6 +9,7 @@ use tako_protocol::types::SessionId;
 use super::rows::{ProblemCount, ProblemRows};
 use crate::editor::folders::{RealFolders, SessionFolders};
 use crate::editor::view::EditorView;
+use crate::labels::repo_or_folder::RepoOrFolder;
 
 #[derive(Default)]
 pub struct Known {
@@ -157,8 +158,9 @@ impl EditorView {
         self.language.problems.rows.count()
     }
 
-    pub(in crate::editor::language_server) fn lists_the_whole_repo(&self) -> bool {
-        self.language.problems.rows_for.has_the_whole_repo
+    pub(in crate::editor::language_server) fn lists_all_of(&self) -> Option<RepoOrFolder> {
+        let has_everything = self.language.problems.rows_for.has_the_whole_repo;
+        has_everything.then(|| self.shown_repo_or_folder())
     }
 
     pub(in crate::editor) fn lists_problems(&self, cx: &App) -> bool {

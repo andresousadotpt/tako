@@ -328,7 +328,9 @@ impl EditorView {
                 .unwrap_or_default(),
             is_listed: listed.is_some(),
             only_passes_on_names: listed.is_some_and(|listed| listed.only_passes_on_names),
-            footer: reads_the_repo.map(|server| labels::the_tree_shows_later(server.language)),
+            footer: reads_the_repo.map(|server| {
+                labels::the_tree_shows_later(server.language, self.shown_repo_or_folder())
+            }),
         }
     }
 

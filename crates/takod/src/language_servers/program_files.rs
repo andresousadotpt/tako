@@ -12,7 +12,7 @@ use tako_protocol::language_server::RUST_ANALYZER_TOML;
 pub use folders::{has_a_git_folder, is_named_like_a_program_file};
 pub use paths::real_place;
 pub use registries::LibrarySource;
-pub use scan::{Content, Found, folders_above, scan};
+pub use scan::{Content, Found, folders_above, scan, scan_only};
 
 pub const CARGO_FOLDER: &str = ".cargo";
 const PROGRAM_FILES: [(&str, Kind); 7] = [

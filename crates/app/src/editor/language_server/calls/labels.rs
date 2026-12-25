@@ -1,6 +1,7 @@
 use tako_protocol::language_server::CallDirection;
 
 use crate::editor::language_server::labels::grouped;
+use crate::labels::repo_or_folder::RepoOrFolder;
 
 pub const CALLS_OF: &str = "Calls of";
 pub const CALLERS: &str = "Callers";
@@ -29,10 +30,11 @@ pub fn found_none(direction: CallDirection) -> String {
     format!("No {} found", calls(direction))
 }
 
-pub fn why_none(direction: CallDirection, name: &str) -> String {
+pub fn why_none(direction: CallDirection, name: &str, own: RepoOrFolder) -> String {
     match direction {
         CallDirection::Callers => format!(
-            "No code in this repo calls {name}. Find uses (⇧F12) also shows where it's passed on."
+            "No code in this {} calls {name}. Find uses (⇧F12) also shows where it's passed on.",
+            own.word()
         ),
         CallDirection::Callees => format!("{name} calls no other function."),
     }

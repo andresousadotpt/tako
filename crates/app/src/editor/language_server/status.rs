@@ -3,6 +3,7 @@ use tako_protocol::language_server::{Language, LanguageServer, OffReason, Server
 use super::labels;
 use super::problems::ProblemCount;
 use crate::editor::labels::{NEW_TERMINAL_HERE, UNDO, UNDO_RENAME};
+use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::status_line::StatusTone;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,13 +77,14 @@ pub fn server_note(
     server: &LanguageServer,
     changed_by: Option<&str>,
     problems: ProblemCount,
+    own: RepoOrFolder,
 ) -> ServerNote {
     let name = labels::name(server.language);
     match server.state {
         ServerState::Ask => {
             ServerNote::plain(format!("{name} is off until you choose")).with(Act::Choose)
         }
-        ServerState::Off => off_note(server),
+        ServerState::Off => off_note(server, own),
         ServerState::Changed => {
             let changed = server
                 .file
@@ -95,9 +97,8 @@ pub fn server_note(
             ServerNote::plain(text).with(Act::ReviewTheFile)
         }
         ServerState::NotInstalled => not_installed_note(server),
-        ServerState::Starting => {
-            ServerNote::plain(labels::reads_the_repo(server.language)).toned(StatusTone::Working)
-        }
+        ServerState::Starting => ServerNote::plain(labels::reads_the_code(server.language, own))
+            .toned(StatusTone::Working),
         ServerState::Running => running_note(server, problems),
         ServerState::Stopped => ServerNote::plain(format!(
             "{name} stopped to save memory. It starts again when you use it"
@@ -114,16 +115,14 @@ pub fn server_note(
     }
 }
 
-fn off_note(server: &LanguageServer) -> ServerNote {
+fn off_note(server: &LanguageServer, own: RepoOrFolder) -> ServerNote {
+    let word = own.word();
     let name = labels::name(server.language);
     let reason = server.reason.as_deref().and_then(off_reason);
     let file = server.file.as_deref().map(labels::short_path);
     match (reason, file) {
-        (Some(OffReason::NoRepo), _) => {
-            ServerNote::plain(format!("{name} is off. It needs a git repo with a commit"))
-        }
         (Some(OffReason::Untrusted), _) => {
-            ServerNote::plain(format!("{name} is off until you trust this repo"))
+            ServerNote::plain(format!("{name} is off until you trust this {word}"))
                 .with(Act::TrustTheRepo)
         }
         (Some(OffReason::ArmsWorktree), _) => {
@@ -131,7 +130,7 @@ fn off_note(server: &LanguageServer) -> ServerNote {
         }
         (Some(OffReason::RustAnalyzerToml | OffReason::RepoProgram), Some(file)) => {
             ServerNote::plain(format!(
-                "{name} is off. This repo's {file} can run its code"
+                "{name} is off. This {word}'s {file} can run its code"
             ))
             .with(Act::Change)
         }
@@ -198,9 +197,32 @@ mod tests {
         }
     }
 
+    fn note_in_a_repo(server: &LanguageServer) -> ServerNote {
+        server_note(server, None, ProblemCount::default(), RepoOrFolder::Repo)
+    }
+
     fn shown(server: &LanguageServer) -> (String, Option<&'static str>) {
-        let note = server_note(server, None, ProblemCount::default());
+        let note = note_in_a_repo(server);
         (note.text, note.act.map(|act| act.label()))
+    }
+
+    #[test]
+    fn a_folder_with_no_repo_is_never_called_a_repo() {
+        let text = |server: &LanguageServer| {
+            server_note(server, None, ProblemCount::default(), RepoOrFolder::Folder).text
+        };
+        assert_eq!(
+            text(&off(OffReason::Untrusted, None)),
+            "rust-analyzer is off until you trust this folder"
+        );
+        assert_eq!(
+            text(&off(OffReason::RepoProgram, Some(".cargo/config.toml"))),
+            "rust-analyzer is off. This folder's .cargo/config.toml can run its code"
+        );
+        assert_eq!(
+            text(&server(Language::Rust, ServerState::Starting)),
+            "rust-analyzer is reading the folder…"
+        );
     }
 
     #[test]
@@ -208,11 +230,6 @@ mod tests {
         let toml = Some("native/rust-analyzer.toml");
         let config = Some("native/.cargo/config.toml");
         let cases = [
-            (
-                off(OffReason::NoRepo, None),
-                "rust-analyzer is off. It needs a git repo with a commit",
-                None,
-            ),
             (
                 off(OffReason::Untrusted, None),
                 "rust-analyzer is off until you trust this repo",
@@ -262,7 +279,7 @@ mod tests {
             file: Some(PathBuf::from("native/rust-toolchain.toml")),
             ..server(Language::Rust, ServerState::Changed)
         };
-        let text = |by| server_note(&server, by, ProblemCount::default()).text;
+        let text = |by| server_note(&server, by, ProblemCount::default(), RepoOrFolder::Repo).text;
         assert_eq!(
             text(Some("Writer")),
             "rust-analyzer is off. Writer changed rust-toolchain.toml"
@@ -279,7 +296,7 @@ mod tests {
             install: Some("npm install -g typescript".to_string()),
             ..server(Language::Typescript, ServerState::NotInstalled)
         };
-        let note = server_note(&server, None, ProblemCount::default());
+        let note = note_in_a_repo(&server);
         assert_eq!(note.text, "TypeScript 7 isn't installed");
         assert_eq!(note.command.as_deref(), Some("npm install -g typescript"));
         let copy = Act::Copy("npm install -g typescript".to_string());
@@ -295,7 +312,7 @@ mod tests {
             ..rust.clone()
         };
         let note = |server: &LanguageServer| {
-            let note = server_note(server, None, ProblemCount::default());
+            let note = note_in_a_repo(server);
             (note.text, note.tone)
         };
         assert_eq!(
@@ -315,7 +332,7 @@ mod tests {
         let rust = server(Language::Rust, ServerState::Running);
         let note = |all, has_an_error| {
             let problems = ProblemCount { all, has_an_error };
-            let note = server_note(&rust, None, problems);
+            let note = server_note(&rust, None, problems, RepoOrFolder::Repo);
             (note.text, note.tone)
         };
         let warning = ("1 problem".to_string(), StatusTone::Warning);
@@ -326,14 +343,7 @@ mod tests {
 
     #[test]
     fn a_server_that_works_waits_or_stopped_says_so() {
-        let text = |state| {
-            server_note(
-                &server(Language::Rust, state),
-                None,
-                ProblemCount::default(),
-            )
-            .text
-        };
+        let text = |state| note_in_a_repo(&server(Language::Rust, state)).text;
         assert_eq!(
             text(ServerState::Starting),
             "rust-analyzer is reading the repo…"

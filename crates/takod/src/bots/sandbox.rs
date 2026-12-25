@@ -50,6 +50,7 @@ pub fn bot_policy(
         protect: with_parents(protected, &folders.home),
         except: paths::rules(&needs.protect.except, &slots)?,
         hidden: hidden(&folders.home, &folders.tako_home),
+        hidden_names: Vec::new(),
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
         blocked_sockets: vec![takods_socket(&folders.tako_home)],

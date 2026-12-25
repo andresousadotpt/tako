@@ -12,17 +12,18 @@ use super::labels;
 use super::list::ProblemList;
 use super::rows::Row;
 use crate::editor::language_server::labels::{
-    NO_SERVER_RUNS, WAITING_FOR_TAKOD, line_number, reads_the_repo,
+    NO_SERVER_RUNS, WAITING_FOR_TAKOD, line_number, reads_the_code,
 };
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::view::EditorView;
+use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::place_list::{self as part, Head, Message};
 use crate::parts::problem_row::{ProblemLine, problem_row};
 
 struct WhyNone {
     title: String,
-    detail: &'static str,
+    detail: String,
     act: Option<Act>,
 }
 
@@ -30,17 +31,17 @@ impl WhyNone {
     fn because_of(note: ServerNote) -> WhyNone {
         WhyNone {
             title: note.text,
-            detail: labels::COME_FROM_THE_SERVER,
+            detail: labels::COME_FROM_THE_SERVER.to_string(),
             act: note.act,
         }
     }
 
-    fn in_checked_files(server: &LanguageServer) -> WhyNone {
+    fn in_checked_files(server: &LanguageServer, own: RepoOrFolder) -> WhyNone {
         let (language, repo_code) = (server.language, server.repo_code);
         let is_rust = language == Language::Rust;
         WhyNone {
-            title: labels::none_in(is_rust && repo_code),
-            detail: labels::what_it_checks(language, repo_code),
+            title: labels::none_in((is_rust && repo_code).then_some(own)),
+            detail: labels::what_it_checks(language, repo_code, own),
             act: (is_rust && !repo_code).then_some(Act::Change),
         }
     }
@@ -53,9 +54,8 @@ impl EditorView {
     ) -> Option<AnyElement> {
         let list = self.shown_problem_list()?;
         let count = self.problem_count().all;
-        let whole_repo = self.lists_the_whole_repo();
-        let shown_count =
-            (count > 0).then(|| SharedString::from(labels::count_in(count, whole_repo)));
+        let all_of = self.lists_all_of();
+        let shown_count = (count > 0).then(|| SharedString::from(labels::count_in(count, all_of)));
         let close = part::close_button("close-problems", cx)
             .on_click(cx.listener(|view, _, window, cx| view.close_the_problems(window, cx)));
         let head = part::head(
@@ -91,11 +91,11 @@ impl EditorView {
         }
         match self.shown_server(cx) {
             Some(server) if server.state == ServerState::Running => {
-                WhyNone::in_checked_files(server)
+                WhyNone::in_checked_files(server, self.shown_repo_or_folder())
             }
             Some(server) if server.state == ServerState::Starting => WhyNone {
-                title: reads_the_repo(server.language),
-                detail: labels::SHOW_WHEN_DONE,
+                title: reads_the_code(server.language, self.shown_repo_or_folder()),
+                detail: labels::SHOW_WHEN_DONE.to_string(),
                 act: None,
             },
             Some(server) => WhyNone::because_of(self.note_about(server, file, cx)),

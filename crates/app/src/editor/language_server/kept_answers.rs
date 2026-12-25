@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use tako_protocol::language_server::Language;
 use tako_protocol::storage::RepoId;
@@ -6,8 +7,14 @@ use tako_protocol::storage::RepoId;
 use super::choice::Answers;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AskedIn {
+    Repo(RepoId),
+    Folder(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Question {
-    pub repo: RepoId,
+    pub place: AskedIn,
     pub language: Language,
 }
 

@@ -66,7 +66,7 @@ impl Repo {
     }
 
     fn trust_folder(&self) {
-        let snapshot = Snapshot::take(self.folder.path(), &[claude()]);
+        let snapshot = Snapshot::take(self.home.path(), self.folder.path(), &[claude()]);
         record::write(self.home.path(), &self.place().repo, &snapshot.files).unwrap();
     }
 

@@ -33,6 +33,10 @@ const REVIEW: &str = "editor/90-changed-program-file";
 const REVIEW_NOT_SAVED: &str = "editor/196-changed-program-file-not-saved";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
 const CHOICE_STATES: &str = "editor/190-language-server-choice-states";
+const NO_REPO: &str = "editor/209-language-server-no-repo";
+const COURSE: &str = "course";
+const MAIN: &str = "src/main.rs";
+const MAIN_TEXT: &str = "fn main() {\n    println!(\"Hello\");\n}\n";
 const NOT_SAVED_YET: &str = "editor/198-answers-not-saved-yet";
 const HOVER: &str = "ship-a-feature/12-editor";
 const PLACES_STATES: &str = "code-intelligence/141-places-states";
@@ -150,6 +154,7 @@ fn config(program: &str, repo_program: Option<&str>) -> Value {
 fn choices(language: &str, files: &[Value]) -> Value {
     json!({
         "language": language,
+        "has_repo": true,
         "run_in": null,
         "repo_code": null,
         "digest": "one",
@@ -370,7 +375,6 @@ fn every_state() -> Vec<Shown> {
         with_file(rust("changed"), "native/rust-toolchain.toml"),
         with_file(off("rust_analyzer_toml"), "native/rust-analyzer.toml"),
         with_file(off("repo_program"), "native/.cargo/config.toml"),
-        off("no_repo"),
         with_install(rust("not_installed"), "rustup component add rust-analyzer"),
         rust("starting"),
         rust("running"),
@@ -479,6 +483,56 @@ fn language_server_choice_state_screens() {
         open(preview);
         preview.click(REPO_CODE_WITH_NO_FILES);
         preview.cant_save_with(SAVE);
+    });
+}
+
+impl Preview {
+    fn open_a_plain_folder(&mut self, file: &str, text: &str, shown: &Shown) {
+        self.files.write(COURSE, file, text.as_bytes());
+        let mut session = self.files.session(false);
+        session["folders"] = json!([self.files.root.join(COURSE)]);
+        session["repos"] = json!([]);
+        session["arms"] = json!([]);
+        self.takod.set_reply(method::SESSION_GET, session.clone());
+        self.takod
+            .notify_app(method::SESSION_CHANGED, Some(session));
+        self.cx.run_until_parked();
+        let mut server = self.server(shown);
+        server["worktree"] = json!(self.files.root.join(COURSE));
+        self.takod.set_reply(method::LANGUAGE_SERVER_OPEN, server);
+        self.open(COURSE, file, 1);
+        self.expand();
+    }
+
+    fn asks_about_the_folder(&mut self, language: &str) {
+        let mut offered = choices(language, &[]);
+        offered["has_repo"] = json!(false);
+        self.offers(offered);
+        self.press_status_button();
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn language_server_no_repo_screens() {
+    preview_editor("209-folder", NO_REPO, WINDOW, |preview| {
+        preview.open_a_plain_folder(MAIN, MAIN_TEXT, &rust("ask"));
+        preview.asks_about_the_folder("rust");
+    });
+    preview_editor("209-folder-typescript", NO_REPO, WINDOW, |preview| {
+        preview.open_a_plain_folder(NET, NET_TEXT, &typescript("ask"));
+        preview.asks_about_the_folder("typescript");
+    });
+    preview_editor("209-before-you-choose", NO_REPO, WINDOW, |preview| {
+        preview.open_a_plain_folder(MAIN, MAIN_TEXT, &rust("ask"));
+    });
+    preview_editor("209-after", NO_REPO, WINDOW, |preview| {
+        preview.open_a_plain_folder(MAIN, MAIN_TEXT, &checked_rust());
+    });
+    preview_editor("209-repo", NO_REPO, WINDOW, |preview| {
+        preview.open_retry(1, &rust("ask"));
+        preview.expand();
+        asks(preview, &rust("ask"), choices("rust", &[]));
     });
 }
 

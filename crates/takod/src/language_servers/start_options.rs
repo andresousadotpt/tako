@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lsp_types::{CodeActionKind, Url};
 use serde_json::{Value, json};
@@ -6,7 +6,12 @@ use tako_protocol::language_server::Language;
 
 const MOST_FOUND_NAMES: u32 = 10_000;
 
-pub fn initialize_params(language: Language, folder: &Path, repo_code: bool) -> Option<Value> {
+pub fn initialize_params(
+    language: Language,
+    folder: &Path,
+    repo_code: bool,
+    settings: &Value,
+) -> Option<Value> {
     let folder_url = Url::from_directory_path(folder).ok()?;
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     Some(json!({
@@ -14,12 +19,20 @@ pub fn initialize_params(language: Language, folder: &Path, repo_code: bool) -> 
         "clientInfo": { "name": "tako", "version": tako_protocol::VERSION },
         "rootUri": folder_url,
         "workspaceFolders": [{ "uri": folder_url, "name": name }],
-        "initializationOptions": settings(language, repo_code),
+        "initializationOptions": settings,
         "capabilities": capabilities(language, repo_code),
     }))
 }
 
-fn settings(language: Language, repo_code: bool) -> Value {
+pub fn settings(language: Language, repo_code: bool, linked_projects: &[PathBuf]) -> Value {
+    let mut settings = own_settings(language, repo_code);
+    if !linked_projects.is_empty() {
+        settings["linkedProjects"] = json!(linked_projects);
+    }
+    settings
+}
+
+fn own_settings(language: Language, repo_code: bool) -> Value {
     match language {
         Language::Rust => json!({
             "cargo": {
@@ -171,9 +184,22 @@ pub fn configuration(section: Option<&str>) -> Value {
 mod tests {
     use super::*;
 
+    fn params(language: Language, repo_code: bool) -> Value {
+        let settings = settings(language, repo_code, &[]);
+        initialize_params(language, Path::new("/repos/api"), repo_code, &settings).unwrap()
+    }
+
     fn options(language: Language, repo_code: bool) -> Value {
-        let params = initialize_params(language, Path::new("/repos/api"), repo_code).unwrap();
-        params["initializationOptions"].clone()
+        params(language, repo_code)["initializationOptions"].clone()
+    }
+
+    #[test]
+    fn rust_analyzer_finds_the_projects_until_a_file_has_none() {
+        let linked =
+            |files: &[PathBuf]| settings(Language::Rust, false, files)["linkedProjects"].clone();
+        assert_eq!(linked(&[]), Value::Null);
+        let file = PathBuf::from("/repos/course/a.rs");
+        assert_eq!(linked(&[file]), json!(["/repos/course/a.rs"]));
     }
 
     #[test]
@@ -237,7 +263,7 @@ mod tests {
     #[test]
     fn both_servers_say_when_their_hints_and_colors_change() {
         for language in [Language::Rust, Language::Typescript] {
-            let params = initialize_params(language, Path::new("/repos/api"), false).unwrap();
+            let params = params(language, false);
             let hints = &params["capabilities"]["workspace"]["inlayHint"];
             assert_eq!(hints["refreshSupport"], true);
             let colors = &params["capabilities"]["workspace"]["semanticTokens"];
@@ -248,7 +274,7 @@ mod tests {
     #[test]
     fn completion_has_names_to_import_and_no_snippets() {
         for language in [Language::Rust, Language::Typescript] {
-            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            let params = params(language, true);
             let item = &params["capabilities"]["textDocument"]["completion"]["completionItem"];
             assert_eq!(item["snippetSupport"], false);
             let with_an_import = json!({ "properties": ["additionalTextEdits"] });
@@ -261,7 +287,7 @@ mod tests {
     #[test]
     fn takod_takes_edits_and_no_commands() {
         for language in [Language::Rust, Language::Typescript] {
-            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            let params = params(language, true);
             let workspace = &params["capabilities"]["workspace"];
             assert_eq!(workspace["applyEdit"], Value::Null);
             assert_eq!(workspace["executeCommand"], Value::Null);
@@ -275,7 +301,7 @@ mod tests {
     #[test]
     fn rust_analyzer_sends_its_own_problems() {
         let asks = |language| {
-            let params = initialize_params(language, Path::new("/repos/api"), false).unwrap();
+            let params = params(language, false);
             !params["capabilities"]["textDocument"]["diagnostic"].is_null()
         };
         for language in [Language::Rust, Language::Typescript] {
@@ -287,7 +313,7 @@ mod tests {
     #[test]
     fn only_tsc_gets_file_changes_from_tako() {
         let offers = |language| {
-            let params = initialize_params(language, Path::new("/repos/api"), true).unwrap();
+            let params = params(language, true);
             params["capabilities"]["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"]
                 .clone()
         };

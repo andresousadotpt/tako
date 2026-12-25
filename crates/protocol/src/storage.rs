@@ -61,10 +61,19 @@ pub struct SettingsConflictData {
 pub struct RepoId(pub String);
 
 pub const LOCAL_HOST: &str = "local";
+pub const FOLDER_HOST: &str = "folder";
 
 impl RepoId {
     pub fn has_no_remote(&self) -> bool {
-        self.0.split('/').next() == Some(LOCAL_HOST)
+        self.host() == LOCAL_HOST
+    }
+
+    pub fn is_a_folder(&self) -> bool {
+        self.host() == FOLDER_HOST
+    }
+
+    fn host(&self) -> &str {
+        self.0.split('/').next().unwrap_or_default()
     }
 }
 
@@ -174,5 +183,13 @@ mod tests {
         assert!(has_no_remote("local/9f2c4e1"));
         assert!(!has_no_remote("github.com/acme/local"));
         assert!(!has_no_remote("local.example.com/acme/api"));
+    }
+
+    #[test]
+    fn a_folder_id_isnt_a_repo() {
+        let is_a_folder = |id: &str| RepoId(id.to_string()).is_a_folder();
+        assert!(is_a_folder("folder/9f2c4e1"));
+        assert!(!is_a_folder("local/9f2c4e1"));
+        assert!(!is_a_folder("github.com/acme/folder"));
     }
 }

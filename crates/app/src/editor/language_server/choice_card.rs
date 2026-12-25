@@ -6,14 +6,15 @@ use gpui::{
     Styled, div, px,
 };
 use gpui_component::scroll::ScrollableElement;
-use tako_protocol::language_server::{ProgramFile, RunIn};
+use tako_protocol::language_server::ProgramFile;
 use tako_protocol::trust::LineChange;
 
 use super::card::{Card, Placed};
-use super::choice::{Choice, EVERY_ANSWER, is_new};
+use super::choice::{Choice, is_new};
 use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
 use super::labels::{self, About};
 use crate::editor::view::EditorView;
+use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
@@ -25,6 +26,8 @@ use crate::theme::{TakoTheme, hsla};
 const WIDTH: f32 = 820.;
 const FROM_THE_STATUS_LINE: f32 = 9.;
 const FILE_LINE: f32 = 16.;
+const BODY_LINE: f32 = 16.;
+const INTRO_LINE: f32 = 20.;
 pub(super) const PADDING: f32 = 20.;
 
 pub fn choice_card(
@@ -43,9 +46,14 @@ pub fn choice_card(
         .px(px(PADDING - 1.))
         .pt(px(PADDING - 2.))
         .child(title_line(cx).child(labels::when_may_it_run(language, &card.repo)))
-        .child(labels::what_it_is(language))
+        .child(
+            div()
+                .my(px(-(INTRO_LINE - BODY_LINE) / 2.))
+                .line_height(px(INTRO_LINE))
+                .children(labels::what_it_is(language, choice.own())),
+        )
         .child(question(About::WhereItRuns, choice, cx))
-        .child(question(About::TheReposOwnCode, choice, cx))
+        .child(question(About::ItsOwnCode, choice, cx))
         .children(program_files(choice, changed_by, cx))
         .children(choice.why_it_stays_off().map(|why| {
             div()
@@ -77,36 +85,48 @@ pub fn choice_card(
 
 fn question(about: About, choice: &Choice, cx: &Context<EditorView>) -> Div {
     let (id, title, picked) = match about {
-        About::WhereItRuns => ("where-it-runs", labels::WHERE_IT_RUNS, choice.run_in),
-        About::TheReposOwnCode => ("repo-code", labels::THE_REPOS_OWN_CODE, choice.repo_code),
+        About::WhereItRuns => (
+            "where-it-runs",
+            labels::WHERE_IT_RUNS.to_string(),
+            choice.run_in,
+        ),
+        About::ItsOwnCode => (
+            "repo-code",
+            labels::run_its_own_code(choice.own()),
+            choice.repo_code,
+        ),
     };
-    let rows = EVERY_ANSWER.map(|answer| {
-        let label = labels::option_name(about, answer).into();
-        match choice.why_you_cant_pick(about, answer) {
-            Some(why) => RadioRow {
-                label,
-                detail: why.into(),
-                is_picked: false,
-                is_a_risk: false,
-                can_pick: false,
-            },
-            None => RadioRow {
-                label,
-                detail: labels::option_detail(about, answer, &choice.choices).into(),
-                is_picked: answer == picked,
-                is_a_risk: about == About::TheReposOwnCode && answer == RunIn::Everywhere,
-                can_pick: true,
-            },
-        }
-    });
+    let answers = choice.answers_to_pick();
+    let rows: Vec<RadioRow> = answers
+        .iter()
+        .map(|&answer| {
+            let label = labels::option_name(about, answer, choice.own()).into();
+            match choice.why_you_cant_pick(about, answer) {
+                Some(why) => RadioRow {
+                    label,
+                    detail: why.into(),
+                    is_picked: false,
+                    is_a_risk: false,
+                    can_pick: false,
+                },
+                None => RadioRow {
+                    label,
+                    detail: labels::option_detail(about, answer, &choice.choices).into(),
+                    is_picked: answer == picked,
+                    is_a_risk: choice.runs_an_arms_code(about, answer),
+                    can_pick: true,
+                },
+            }
+        })
+        .collect();
     let view = cx.weak_entity();
     let on_pick = Rc::new(move |place: usize, _: &mut gpui::Window, cx: &mut App| {
-        let answer = EVERY_ANSWER[place];
+        let answer = answers[place];
         view.update(cx, |view, cx| {
             view.change_the_choice(
                 |choice| match about {
                     About::WhereItRuns => choice.pick_where_it_runs(answer),
-                    About::TheReposOwnCode => choice.pick_the_repos_code(answer),
+                    About::ItsOwnCode => choice.pick_the_repos_code(answer),
                 },
                 cx,
             )
@@ -147,12 +167,12 @@ fn program_files(choice: &Choice, changed_by: Option<&str>, cx: &App) -> Option<
                     .grid()
                     .grid_cols(2)
                     .gap(px(10.))
-                    .children(files.iter().map(|file| file_box(file, cx))),
+                    .children(files.iter().map(|file| file_box(file, choice.own(), cx))),
             ),
     )
 }
 
-fn file_box(file: &ProgramFile, cx: &App) -> Div {
+fn file_box(file: &ProgramFile, own: RepoOrFolder, cx: &App) -> Div {
     let palette = cx.palette();
     let path = file.path.display().to_string();
     let selector = format!("program-file-{path}");
@@ -180,7 +200,7 @@ fn file_box(file: &ProgramFile, cx: &App) -> Div {
         .problem
         .clone()
         .into_iter()
-        .chain(known.map(|program| labels::runs_a_program(&program.name)));
+        .chain(known.map(|program| labels::runs_a_program(&program.name, own)));
     div()
         .debug_selector(move || selector)
         .flex()
@@ -251,7 +271,7 @@ fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
             .child(why),
         None => line
             .text_color(hsla(palette.muted))
-            .child(labels::CHANGE_IT_LATER),
+            .child(labels::change_it_later(card.choice.own())),
     }
 }
 

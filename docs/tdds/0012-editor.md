@@ -373,11 +373,11 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 | **In your folder**                  | The server reads the repo's code and config. For Rust, the repo's [program files](#program-files) also pick which `rustc` and `cargo` run |
 | **In your folder and in worktrees** | The same, also on code an arm just wrote                                                                                                  |
 
-| Run the repo's own code             | What it lets the repo do                                                                                                                                                          |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Never**                           | No build scripts, proc macros, `cargo check`, content mappers, or [programs from the repo](#programs-from-the-repo). Names that a macro makes have no definition or type          |
-| **In your folder**                  | Rust: `build.rs`, proc macros, programs from the repo, and `cargo check` on save. TypeScript: content mappers. They run with your rights, on each load, like a `cargo build` does |
-| **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words           |
+| Run the repo's own code             | What it lets the repo do                                                                                                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Never**                           | No build scripts, proc macros, `cargo check`, content mappers, or [programs from the repo](#programs-from-the-repo). Names that a macro makes have no definition or type                                                  |
+| **In your folder**                  | Rust: `build.rs`, proc macros, programs from the repo, and `cargo check` on save. TypeScript: content mappers. They run in [tako's sandbox](#in-takos-sandbox), but can still read most of your files and use the network |
+| **In your folder and in worktrees** | The same, on code an arm just wrote. An arm in Accept edits can write a `build.rs`, and it then runs **without a permission prompt**. The choice says so in these words                                                   |
 
 **An answer you can't pick:** the repo's own code can't run where the server doesn't run. Such an answer is gray and says why: "rust-analyzer doesn't run in worktrees." A click on it does nothing.
 
@@ -400,18 +400,21 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002](../rfcs/0002-no-repo.md), [screen 209](../../design/previews/editor/209-language-server-no-repo.png)). It has no worktrees, so each question has two answers: **Off** or **In this folder**, and **Never** or **In this folder**.
 
-- **A folder ID** takes the place of the repo ID: `folder/` and a `blake3` hash of the folder's real path, its inode, and the time it was made. So another folder at the same path is a new folder, and tako asks again. Your trust, your choice, the program files you accepted, and the Cargo folder are kept under it.
-- **After the first commit,** all of them move to the new `local/` repo ID, and the server goes on with no restart of `takod`.
+- **A folder ID** takes the place of the repo ID ([TDD 0003](0003-storage.md#folder-id)). Your trust, your choice, the program files you accepted, and the Cargo folder are kept under it.
+- **After the first commit,** all of them move to the new `local/` repo ID, and the server goes on with no restart of `takod`. An answer for a folder inside a repo doesn't move, since the repo is more than that folder.
 - **With a remote, tako asks again.** The code in the folder can then be someone else's.
-- **The top folder** is the folder itself. Your home folder, Documents, Desktop, and Downloads are never one: a server would read everything in them. There, only the open file goes to the server.
-- **A single file works too.** With no `Cargo.toml` above it, rust-analyzer gets the file on its own. With no `tsconfig.json`, TypeScript makes its own project. TypeScript downloads no types.
+- **`takod` refuses** an answer that covers worktrees.
+- **The words change too.** Where a text says "this repo", it says "this folder".
+- **The top folder** is the folder itself, so a program file in a folder above it doesn't count.
+- **In your home folder, Documents, Desktop, and Downloads,** only the files you open go to the server: it would read everything in them. `takod` checks and watches only the folders on the way to those files. The server starts in its own temp folder. TypeScript can't read a `tsconfig.json` or `jsconfig.json` there, since one could name every file.
+- **A single file works too.** With no `Cargo.toml` above it, `takod` names the file in rust-analyzer's `linkedProjects`, next to the projects it found. When you open such a file later, `takod` sends the new list, and rust-analyzer reads it with no new start. With no `tsconfig.json`, TypeScript makes its own project. TypeScript downloads no types.
 - **Scratch folders** share one choice per language, asked once, with the code's own build scripts off. It comes with the scratch folder ([#206](https://github.com/andresousadotpt/tako/issues/206)).
 
-@andresousadotpt approved the look on 2026-12-25. It isn't built yet ([#204](https://github.com/andresousadotpt/tako/issues/204)).
+@andresousadotpt approved the look on 2026-12-25.
 
 **When a server may start.** All of these must hold:
 
-1. The folder belongs to a repo, so it has a repo ID. Without one, tako has no place to keep your choice. The status line says "rust-analyzer is off. It needs a git repo with a commit", with no button ([screen 167](../../design/previews/editor/167-language-server-no-repo.png)). [With no repo](#with-no-repo) replaces this rule.
+1. The folder has a repo ID or a [folder ID](#with-no-repo). When git fails there, it has none, and tako has no place to keep your choice. The status line then says that the server stopped, and why.
 2. Its trust state isn't `untrusted` or `changed`. An arm's worktree has the state of your folder.
 3. Your choice covers this language and this folder.
 4. You accepted every program file in this folder.
@@ -459,11 +462,11 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 | `target/rust-analyzer`, only when the repo's own code is on | Rust  |
 | The repo's `Cargo.lock`, but never as a link                | Rust  |
 
-- **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`. The server gets it as `CARGO_HOME`, can only read it, and never downloads: `takod` sets `CARGO_NET_OFFLINE`. See [Rust libraries](#rust-libraries).
+- **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`, or `~/.tako/cargo/<folder ID>/` [with no repo](#with-no-repo). The server gets it as `CARGO_HOME`, can only read it, and never downloads: `takod` sets `CARGO_NET_OFFLINE`. See [Rust libraries](#rust-libraries).
 - **Your Cargo settings still count.** Cargo also reads `~/.cargo/config.toml` for every repo inside your home folder. A repo on another disk doesn't get them.
 - **No compiler wrapper.** `takod` sets `RUSTC_WRAPPER` to nothing. A wrapper like `sccache` can hand the work to its own server, outside the sandbox.
 - **Which projects:** the folder's own `Cargo.toml` and each one above it in the repo. With none, the ones in the folders right inside. That's where rust-analyzer looks too. A `target` that's a link gets no writes, so `cargo check` fails there.
-- **It goes with the last session.** When you delete a session, `takod` stops the servers of each repo that no other session has, and deletes every Cargo folder that no repo uses.
+- **It goes with the last session.** When you delete a session, `takod` stops the servers of each repo and folder that no other session has, and deletes every Cargo folder that none of them uses.
 - **No sandbox, no server.** When `sandbox-exec` is missing, the server doesn't start.
 
 #### Rust libraries
@@ -481,16 +484,17 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 
 #### What tako sends
 
-| Server          | Setting                                         | When the repo's own code is off | When it's on  |
-| --------------- | ----------------------------------------------- | ------------------------------- | ------------- |
-| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable` | `false`                         | `true`        |
-| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                | `false`                         | `true`        |
-| `rust-analyzer` | The message that a file was saved               | Not sent                        | Sent          |
-| `rust-analyzer` | `cachePriming.enable`                           | `false`                         | `false`       |
-| `rust-analyzer` | `workspace.symbol.search.kind`                  | `all_symbols`                   | `all_symbols` |
-| `rust-analyzer` | `workspace.symbol.search.limit`                 | 10,000                          | 10,000        |
-| `tsc`           | `runExternalCode`                               | `false`                         | `true`        |
-| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`     | `false`                         | `false`       |
+| Server          | Setting                                                    | When the repo's own code is off | When it's on  |
+| --------------- | ---------------------------------------------------------- | ------------------------------- | ------------- |
+| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable`            | `false`                         | `true`        |
+| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                           | `false`                         | `true`        |
+| `rust-analyzer` | The message that a file was saved                          | Not sent                        | Sent          |
+| `rust-analyzer` | `linkedProjects`, only with a [single file](#with-no-repo) | The files and the projects      | The same      |
+| `rust-analyzer` | `cachePriming.enable`                                      | `false`                         | `false`       |
+| `rust-analyzer` | `workspace.symbol.search.kind`                             | `all_symbols`                   | `all_symbols` |
+| `rust-analyzer` | `workspace.symbol.search.limit`                            | 10,000                          | 10,000        |
+| `tsc`           | `runExternalCode`                                          | `false`                         | `true`        |
+| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`                | `false`                         | `false`       |
 
 **Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. There it runs on each save.
 
@@ -686,14 +690,14 @@ The editor's menu has **Cut**, **Copy**, **Paste**, **New terminal here**, and t
 
 ### Data
 
-| What                             | Where                                                                                                                                 |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Your language server choices     | `language_servers` in `~/.tako/repos/<repo ID>/settings.yaml`. Only you change it. The same key in a repo's own `.tako/` does nothing |
-| The program files you accepted   | A copy of each version, in `~/.tako/repos/<repo ID>/program_files/`. `takod` writes it                                                |
-| Your syntax themes               | `~/.tako/syntax-themes/*.json`                                                                                                        |
-| The syntax themes you picked     | `syntax_theme` in `~/.tako/settings.yaml`                                                                                             |
-| Ghost prediction on or off       | The setting that exists, in `~/.tako/settings.yaml`                                                                                   |
-| Unsaved text, open files, carets | The app's memory                                                                                                                      |
+| What                             | Where                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Your language server choices     | `language_servers` in `~/.tako/repos/<repo ID>/settings.yaml`, or under the [folder ID](#with-no-repo). Only you change it. The same key in a repo's own `.tako/` does nothing |
+| The program files you accepted   | A copy of each version, in `~/.tako/repos/<repo ID>/program_files/`. `takod` writes it                                                                                         |
+| Your syntax themes               | `~/.tako/syntax-themes/*.json`                                                                                                                                                 |
+| The syntax themes you picked     | `syntax_theme` in `~/.tako/settings.yaml`                                                                                                                                      |
+| Ghost prediction on or off       | The setting that exists, in `~/.tako/settings.yaml`                                                                                                                            |
+| Unsaved text, open files, carets | The app's memory                                                                                                                                                               |
 
 ```yaml
 language_servers:
@@ -866,13 +870,14 @@ Also measured, with no target yet: open to first frame, and the size the grammar
     - Byte to UTF-16 columns, with an emoji and an accent.
     - Pool rules, with a fake clock: 10 minutes, the fifth server, the third rust-analyzer, one restart, and a stop by tako that isn't a crash.
     - Choices: every mix of `run_in`, `repo_code`, your folder, a worktree, and each program file.
+    - With no repo: a new folder at the same path, the first commit, a remote, a folder inside a repo, your home folder, and a file with no project.
     - Programs from the repo: each setting that names one, a path outside the repo, a name from your `PATH`, a link in both directions, an included config, and a value that `takod` can't follow.
     - Syntax themes: the contrast of each built-in color, a file with two themes, an unknown name, a missing name, and a broken file. Markdown's bold, italic, blue, and gray text, and that no other language uses its names.
 - **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server, and so does a Cargo config that now names a program from the repo. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
 - **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
 - **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing. Each state of a language server, your choice, the review, Cmd+click in Rust and TypeScript, the hover card, problems of an old text, and a `takod` that comes back.
-- **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. Each new server version runs this again.
+- **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. In a folder with no git, in a repo with no commit, and for a single file, problems and definitions must work in both languages. Each new server version runs this again.
 
 ## Plan
 

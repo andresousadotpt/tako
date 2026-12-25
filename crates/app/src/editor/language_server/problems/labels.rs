@@ -3,35 +3,40 @@ use std::path::Path;
 use tako_protocol::language_server::{Language, Problem};
 
 use crate::editor::language_server::labels::grouped;
+use crate::labels::repo_or_folder::RepoOrFolder;
 
 pub const QUICK_FIXES: &str = "Quick fixes";
 pub const PROBLEMS: &str = "Problems";
 pub const SHOW_WHEN_DONE: &str = "Problems show here when it's done.";
 pub const COME_FROM_THE_SERVER: &str = "Problems come from the language server.";
 
-pub fn count_in(problems: usize, whole_repo: bool) -> String {
-    format!("{} in {}", grouped(problems), files(whole_repo))
+pub fn count_in(problems: usize, all_of: Option<RepoOrFolder>) -> String {
+    format!("{} in {}", grouped(problems), files(all_of))
 }
 
-pub fn none_in(whole_repo: bool) -> String {
-    format!("No problems in {}", files(whole_repo))
+pub fn none_in(all_of: Option<RepoOrFolder>) -> String {
+    format!("No problems in {}", files(all_of))
 }
 
-fn files(whole_repo: bool) -> &'static str {
-    if whole_repo { "the repo" } else { "open files" }
+fn files(all_of: Option<RepoOrFolder>) -> String {
+    match all_of {
+        Some(own) => format!("the {}", own.word()),
+        None => "open files".to_string(),
+    }
 }
 
 pub fn which_of(number: usize, all: usize) -> String {
     format!("Problem {} of {}", grouped(number + 1), grouped(all))
 }
 
-pub fn what_it_checks(language: Language, repo_code: bool) -> &'static str {
+pub fn what_it_checks(language: Language, repo_code: bool, own: RepoOrFolder) -> String {
     match (language, repo_code) {
-        (Language::Typescript, _) => "TypeScript checks only the files you have open.",
-        (Language::Rust, false) => {
-            "cargo check is off for this repo, so most Rust errors don't show."
-        }
-        (Language::Rust, true) => "cargo check runs on each save.",
+        (Language::Typescript, _) => "TypeScript checks only the files you have open.".to_string(),
+        (Language::Rust, false) => format!(
+            "cargo check is off for this {}, so most Rust errors don't show.",
+            own.word()
+        ),
+        (Language::Rust, true) => "cargo check runs on each save.".to_string(),
     }
 }
 
@@ -72,8 +77,9 @@ mod tests {
 
     #[test]
     fn the_counts_say_where_and_which() {
-        assert_eq!(count_in(1_204, false), "1,204 in open files");
-        assert_eq!(count_in(4, true), "4 in the repo");
+        assert_eq!(count_in(1_204, None), "1,204 in open files");
+        assert_eq!(count_in(4, Some(RepoOrFolder::Repo)), "4 in the repo");
+        assert_eq!(count_in(4, Some(RepoOrFolder::Folder)), "4 in the folder");
         assert_eq!(which_of(1, 1_204), "Problem 2 of 1,204");
     }
 }

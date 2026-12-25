@@ -414,7 +414,8 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 
 **What #28 built.** The `trust` module in `takod`, `repo_trust.*`, and the prompt in the app. The build decided these points:
 
-- **A folder that isn't a repo** has no repo ID, so tako can't keep its trust. Its config stays off, and tako doesn't ask.
+- **A folder that isn't a repo** has a [folder ID](0003-storage.md#folder-id), and tako keeps its trust under it. The question says "Trust this folder's config?". After the first commit, the trust moves to the `local/` repo ID. When git fails in the folder, it has no ID: its config stays off, and tako doesn't ask.
+- **Your home folder** holds `~/.tako`, tako's own home. It isn't the folder's config, so the trust check leaves it out there.
 - **Its own watcher.** A second `notify` watcher, on each session folder, keeps only paths in `.tako/`, `.agents/mcp.json`, each profile's `repo_config`, and the real folders that links in them point to. Those folders are in the repo, so the watch on the session folder already sees them. The home watcher stays as it was.
 - **`repo_trust.changed`** comes after each check whose state or digest changed, the first check too. So the app knows when a check ends.
 - **Only open folders.** `repo_trust.get` and `repo_trust.set` take a folder of an open session. Any other folder gets `-32004`.

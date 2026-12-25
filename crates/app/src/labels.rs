@@ -27,6 +27,7 @@ use crate::story_order::Section;
 
 pub mod compare;
 pub mod push;
+pub mod repo_or_folder;
 pub mod symbol_search;
 pub mod task;
 pub mod text_search;

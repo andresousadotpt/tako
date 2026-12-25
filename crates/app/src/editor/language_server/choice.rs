@@ -2,8 +2,9 @@ use tako_protocol::language_server::{LanguageServerChoices, ProgramFile, RunIn};
 use tako_protocol::trust::LineChange;
 
 use super::labels::{self, About, Here};
+use crate::labels::repo_or_folder::RepoOrFolder;
 
-pub const EVERY_ANSWER: [RunIn; 3] = [RunIn::Off, RunIn::YourFolder, RunIn::Everywhere];
+const EVERY_ANSWER: [RunIn; 3] = [RunIn::Off, RunIn::YourFolder, RunIn::Everywhere];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
@@ -21,7 +22,8 @@ pub struct Answers {
 
 impl Choice {
     pub fn new(choices: LanguageServerChoices, here: Here) -> Choice {
-        let run_in = choices.run_in.unwrap_or(RunIn::Everywhere);
+        let widest = widest(&choices);
+        let run_in = choices.run_in.unwrap_or(widest).min(widest);
         Choice {
             run_in,
             repo_code: choices.repo_code.unwrap_or(RunIn::Off).min(run_in),
@@ -31,10 +33,29 @@ impl Choice {
     }
 
     pub fn with_new_choices(&self, choices: LanguageServerChoices) -> Choice {
+        let widest = widest(&choices);
         Choice {
+            run_in: self.run_in.min(widest),
+            repo_code: self.repo_code.min(widest),
             choices,
-            ..self.clone()
+            here: self.here,
         }
+    }
+
+    pub fn own(&self) -> RepoOrFolder {
+        RepoOrFolder::with(self.choices.has_repo)
+    }
+
+    pub fn answers_to_pick(&self) -> Vec<RunIn> {
+        let widest = widest(&self.choices);
+        EVERY_ANSWER
+            .into_iter()
+            .filter(|answer| *answer <= widest)
+            .collect()
+    }
+
+    pub fn runs_an_arms_code(&self, about: About, answer: RunIn) -> bool {
+        about == About::ItsOwnCode && answer != RunIn::Off && answer == widest(&self.choices)
     }
 
     pub fn answers(&self) -> Answers {
@@ -50,8 +71,8 @@ impl Choice {
     }
 
     pub fn pick_where_it_runs(&mut self, run_in: RunIn) {
-        self.run_in = run_in;
-        self.repo_code = self.repo_code.min(run_in);
+        self.run_in = run_in.min(widest(&self.choices));
+        self.repo_code = self.repo_code.min(self.run_in);
     }
 
     fn can_run_the_repos_code(&self, repo_code: RunIn) -> bool {
@@ -60,7 +81,7 @@ impl Choice {
 
     pub fn why_you_cant_pick(&self, about: About, answer: RunIn) -> Option<String> {
         let can_pick = about == About::WhereItRuns || self.can_run_the_repos_code(answer);
-        (!can_pick).then(|| labels::doesnt_run_in(self.choices.language, answer))
+        (!can_pick).then(|| labels::doesnt_run_in(self.choices.language, answer, self.own()))
     }
 
     pub fn pick_the_repos_code(&mut self, repo_code: RunIn) {
@@ -95,7 +116,7 @@ impl Choice {
             .path;
         match (self.run_in, self.repo_code) {
             (_, RunIn::Off) if self.covers_this_place(self.run_in) => {
-                Some(labels::stays_off_with_never(file))
+                Some(labels::stays_off_with_never(file, self.own()))
             }
             (RunIn::Everywhere, RunIn::YourFolder) => Some(labels::stays_off_in_worktrees(file)),
             _ => None,
@@ -134,6 +155,14 @@ impl Choice {
         let first = waiting.next()?;
         let is_the_only_one = waiting.next().is_none() && first.problem.is_none();
         is_the_only_one.then_some(first)
+    }
+}
+
+fn widest(choices: &LanguageServerChoices) -> RunIn {
+    if choices.has_repo {
+        RunIn::Everywhere
+    } else {
+        RunIn::YourFolder
     }
 }
 
@@ -187,6 +216,7 @@ mod tests {
     fn choice(here: Here, program_files: Vec<ProgramFile>) -> Choice {
         let choices = LanguageServerChoices {
             language: Language::Rust,
+            has_repo: true,
             run_in: None,
             repo_code: None,
             digest: "one".to_string(),
@@ -207,6 +237,44 @@ mod tests {
             (choice.run_in, choice.repo_code),
             (RunIn::Everywhere, RunIn::Off)
         );
+    }
+
+    fn in_a_plain_folder(run_in: Option<RunIn>, repo_code: Option<RunIn>) -> Choice {
+        let choices = LanguageServerChoices {
+            has_repo: false,
+            run_in,
+            repo_code,
+            ..choice(Here::YourFolder, Vec::new()).choices
+        };
+        Choice::new(choices, Here::YourFolder)
+    }
+
+    #[test]
+    fn a_plain_folder_has_two_answers() {
+        let mut choice = in_a_plain_folder(None, None);
+        assert_eq!(choice.answers_to_pick(), [RunIn::Off, RunIn::YourFolder]);
+        let picked = |choice: &Choice| (choice.run_in, choice.repo_code);
+        assert_eq!(picked(&choice), (RunIn::YourFolder, RunIn::Off));
+        assert!(choice.starts_here());
+        choice.pick_where_it_runs(RunIn::Everywhere);
+        choice.pick_the_repos_code(RunIn::Everywhere);
+        assert_eq!(picked(&choice), (RunIn::YourFolder, RunIn::Off));
+        let wide = Some(RunIn::Everywhere);
+        let by_hand = in_a_plain_folder(wide, wide);
+        assert_eq!(picked(&by_hand), (RunIn::YourFolder, RunIn::YourFolder));
+    }
+
+    #[test]
+    fn the_widest_answer_runs_what_an_arm_wrote() {
+        let plain = in_a_plain_folder(None, None);
+        let in_a_repo = choice(Here::YourFolder, Vec::new());
+        let is_risky =
+            |choice: &Choice, answer| choice.runs_an_arms_code(About::ItsOwnCode, answer);
+        assert!(is_risky(&plain, RunIn::YourFolder));
+        assert!(!is_risky(&plain, RunIn::Off));
+        assert!(!is_risky(&in_a_repo, RunIn::YourFolder));
+        assert!(is_risky(&in_a_repo, RunIn::Everywhere));
+        assert!(!plain.runs_an_arms_code(About::WhereItRuns, RunIn::YourFolder));
     }
 
     #[test]
@@ -264,15 +332,15 @@ mod tests {
         };
         let in_your_folder = Some("rust-analyzer doesn't run in your folder.".to_string());
         let in_worktrees = Some("rust-analyzer doesn't run in worktrees.".to_string());
-        assert_eq!(whys(&choice, About::TheReposOwnCode), [None, None, None]);
+        assert_eq!(whys(&choice, About::ItsOwnCode), [None, None, None]);
         choice.pick_where_it_runs(RunIn::YourFolder);
         assert_eq!(
-            whys(&choice, About::TheReposOwnCode),
+            whys(&choice, About::ItsOwnCode),
             [None, None, in_worktrees.clone()]
         );
         choice.pick_where_it_runs(RunIn::Off);
         assert_eq!(
-            whys(&choice, About::TheReposOwnCode),
+            whys(&choice, About::ItsOwnCode),
             [None, in_your_folder, in_worktrees]
         );
         assert_eq!(whys(&choice, About::WhereItRuns), [None, None, None]);

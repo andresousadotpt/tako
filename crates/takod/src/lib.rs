@@ -22,6 +22,7 @@ mod error;
 mod file_methods;
 pub mod files;
 mod filevault;
+mod folder_id;
 mod framing;
 mod git;
 mod git_host_methods;

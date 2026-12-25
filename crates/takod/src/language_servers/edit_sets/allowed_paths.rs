@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use tako_protocol::language_server::Language;
 
 use super::cant_edit::{CantEdit, NotAllowed};
-use crate::git::{Git, ignored};
+use crate::git::{Git, GitError, ignored};
 use crate::language_servers::choices::FolderKind;
 use crate::language_servers::place::Place;
 use crate::language_servers::program_files::{
@@ -86,13 +86,23 @@ impl AllowedPaths<'_> {
             .map(|path| self.shown(&path.real).to_str())
             .collect();
         let ignored = shown
-            .and_then(|shown| ignored::ignored(self.git, &self.place.real_folder, &shown).ok())
+            .and_then(|shown| self.ignored_by_git(&shown).ok())
             .ok_or_else(|| CantEdit::Refused(NO_ANSWER_FROM_GIT.to_string()))?;
         refuse(NotAllowed::IgnoredByGit, paths, |path| {
             ignored
                 .iter()
                 .any(|ignored| Path::new(ignored) == self.shown(&path.real))
         })
+    }
+
+    fn ignored_by_git(&self, paths: &[&str]) -> Result<Vec<String>, GitError> {
+        let is_a_repo = matches!(&self.place.repo, Some(repo) if !repo.is_a_folder());
+        let folder = &self.place.real_folder;
+        if is_a_repo {
+            ignored::ignored(self.git, folder, paths)
+        } else {
+            ignored::ignored_if_in_a_repo(self.git, folder, paths)
+        }
     }
 
     fn found_program_files(&self, paths: &[RealPath]) -> Result<Option<Found>, CantEdit> {

@@ -12,13 +12,12 @@ use tako_protocol::RpcError;
 use tako_protocol::language_server::{EditAction, EditSet, FixId, Indent, TextSpan};
 
 use super::answers::shortened;
-use super::check::top_folder;
 use super::documents::{Lines, to_position};
 use super::edit_sets::{
     AllowedPaths, Base, CantEdit, KnownTexts, OldName, changes_only, edit_set, new_name, one_file,
 };
 use super::fixes::FoundFixes;
-use super::program_files::scan;
+use super::reach::Reach;
 use super::running::{Answer, Ask, Gone, Request, blocking, or_nothing};
 use super::{fixes, format, problem_requests, start_options};
 
@@ -236,7 +235,7 @@ impl Request {
         let (daemon, key) = (Arc::clone(&self.daemon), self.key.clone());
         let git = self.daemon.git().await;
         let made = blocking(move || {
-            let program_files = || scan(&top_folder(&git, &place)?, &place.real_folder);
+            let program_files = || Reach::now(&daemon, &place, key.language)?.scan();
             let made = make(&Base {
                 texts: &texts,
                 paths: AllowedPaths {

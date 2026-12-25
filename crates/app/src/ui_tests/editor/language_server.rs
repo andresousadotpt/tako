@@ -22,6 +22,7 @@ mod hover;
 mod list;
 mod menu;
 mod palette;
+mod plain_folder;
 mod problems;
 mod renames;
 mod repo_symbols;
@@ -220,11 +221,6 @@ fn each_state_shows_its_words_in_the_status_line(cx: &mut TestAppContext) {
             off("untrusted"),
             "rust-analyzer is off until you trust this repo",
             true,
-        ),
-        (
-            off("no_repo"),
-            "rust-analyzer is off. It needs a git repo with a commit",
-            false,
         ),
         (
             toml,

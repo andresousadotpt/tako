@@ -8,6 +8,7 @@ use tako_protocol::trust::{
 
 use super::reports::{Asked, file_name};
 use crate::labels;
+use crate::labels::repo_or_folder::RepoOrFolder;
 
 const CONFIG_STAYS_OFF: &str = "Not now keeps the config off. You can review it later.";
 
@@ -83,12 +84,13 @@ impl Question {
     }
 
     pub fn title(&self) -> String {
+        let word = RepoOrFolder::of(self.report().repo.as_ref()).word();
         match (&self.arm, self.report().state) {
             (Some(ArmQuestion { arm, .. }), _) => {
                 format!("Trust the config in {arm}'s worktree?")
             }
-            (None, TrustState::Changed) => "This repo's config changed".to_string(),
-            (None, _) => "Trust this repo's config?".to_string(),
+            (None, TrustState::Changed) => format!("This {word}'s config changed"),
+            (None, _) => format!("Trust this {word}'s config?"),
         }
     }
 
@@ -284,6 +286,8 @@ fn grouped<'a>(files: impl Iterator<Item = (&'a [String], File)>) -> Vec<Group> 
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::storage::RepoId;
+
     use std::sync::Arc;
 
     use super::super::reports::TrustReports;
@@ -319,7 +323,7 @@ mod tests {
         let report = RepoTrust {
             folder: PathBuf::from("/Users/example/repos/api"),
             arm: None,
-            repo: None,
+            repo: Some(RepoId("github.com/acme/api".to_string())),
             state,
             digest: "3f1c".to_string(),
             items,
@@ -370,6 +374,18 @@ mod tests {
             changed.body(),
             "tako turned off api's config until you check the changes. The code still works."
         );
+    }
+
+    #[test]
+    fn a_folder_with_no_repo_isnt_called_a_repo() {
+        let title = |state| {
+            let mut asked = question(state, Vec::new(), Vec::new());
+            let folder = RepoId("folder/9f2c".to_string());
+            Arc::make_mut(&mut asked.asked.report).repo = Some(folder);
+            asked.title()
+        };
+        assert_eq!(title(TrustState::Untrusted), "Trust this folder's config?");
+        assert_eq!(title(TrustState::Changed), "This folder's config changed");
     }
 
     #[test]

@@ -14,8 +14,10 @@ use tako_protocol::storage::RepoId;
 use tempfile::TempDir;
 
 use super::cargo_fetch::CargoFetch;
-use super::cargo_folder::{self, folders_in};
+use super::cargo_folder;
 use super::program_files::LibrarySource;
+use super::reach::Reach;
+use super::rust_projects::RustProjects;
 use crate::agents::env::AgentEnv;
 use crate::agents::start::StartPlan;
 use crate::sandbox_rules::{
@@ -23,19 +25,18 @@ use crate::sandbox_rules::{
 };
 
 const CARGO: &str = "cargo";
-const CARGO_TOML: &str = "Cargo.toml";
 const YOUR_CARGO_SETTINGS: [&str; 2] = [".cargo/config", ".cargo/config.toml"];
 const CARGO_LOCK: &str = "Cargo.lock";
 const TARGET: &str = "target";
 const RUST_ANALYZER_TARGET: &str = "rust-analyzer";
 const TEMP_PREFIX: &str = "tako-language-server-";
+const TYPESCRIPT_PROJECTS: [&str; 2] = ["tsconfig.json", "jsconfig.json"];
 const NOT_AVAILABLE: &str = "tako's sandbox isn't available.";
 
 pub struct Place<'a> {
     pub language: Language,
     pub repo: &'a RepoId,
-    pub folder: &'a Path,
-    pub top_folder: &'a Path,
+    pub reach: &'a Reach,
     pub repo_code: bool,
     pub libraries: &'a LibrarySource,
     pub fetch_limit: Duration,
@@ -45,7 +46,9 @@ pub struct Place<'a> {
 pub struct SandboxedPlan {
     pub plan: StartPlan,
     pub own_folder: Arc<TempDir>,
+    pub root: PathBuf,
     pub fetch: Option<Arc<CargoFetch>>,
+    pub projects: Option<RustProjects>,
 }
 
 struct Folders {
@@ -56,7 +59,7 @@ struct Folders {
 
 struct Cargo {
     folder: PathBuf,
-    projects: Vec<PathBuf>,
+    projects: RustProjects,
     locks: Vec<PathBuf>,
     targets: Vec<PathBuf>,
 }
@@ -84,6 +87,12 @@ pub fn wrap(
         .as_ref()
         .and_then(|cargo| fetch_for(cargo, place, &plan, &folders.home))
         .map(Arc::new);
+    let root = if place.reach.has_only_open_files() {
+        folders.own.join(TMP_FOLDER)
+    } else {
+        place.reach.folder.clone()
+    };
+    let projects = cargo.as_ref().map(|cargo| cargo.projects.clone());
     let policy = policy_for(&folders, place, cargo);
     let StartPlan {
         program,
@@ -103,7 +112,9 @@ pub fn wrap(
             meta,
         },
         own_folder: Arc::new(own_folder),
+        root,
         fetch,
+        projects,
     })
 }
 
@@ -127,13 +138,16 @@ fn fetch_for(
     let LibrarySource::Fetched { settings } = place.libraries else {
         return None;
     };
+    if cargo.projects.cargo.is_empty() {
+        return None;
+    }
     let path = path_of(plan);
     let program = AgentEnv { path: path.clone() }.find(Path::new(CARGO))?;
     Some(CargoFetch {
         cargo: program,
         path,
         cargo_folder: cargo.folder.clone(),
-        projects: cargo.projects.clone(),
+        projects: cargo.projects.cargo.clone(),
         repo_settings: settings.clone(),
         your_settings: YOUR_CARGO_SETTINGS
             .map(|file| home.join(file))
@@ -158,7 +172,7 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
     let tmp = folders.own.join(TMP_FOLDER);
     let mut writes = vec![PathRule::Folder(tmp.clone())];
     writes.extend(device_writes());
-    let mut readable = vec![place.top_folder.to_path_buf()];
+    let mut readable = vec![place.reach.top_folder.clone()];
     let mut env = temp_env(&tmp);
     let mut never_links = Vec::new();
     if let Some(cargo) = cargo {
@@ -174,11 +188,20 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
         writes,
         never_links,
         hidden: hidden(&folders.home, &folders.tako_home),
+        hidden_names: hidden_names(place),
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
         blocked_sockets: vec![takods_socket(&folders.tako_home)],
         env,
         ..SandboxPolicy::default()
+    }
+}
+
+fn hidden_names(place: &Place<'_>) -> Vec<String> {
+    if place.language == Language::Typescript && place.reach.has_only_open_files() {
+        TYPESCRIPT_PROJECTS.map(str::to_string).to_vec()
+    } else {
+        Vec::new()
     }
 }
 
@@ -194,36 +217,28 @@ fn cargo_env(folder: &Path) -> [(String, String); 3] {
 }
 
 fn prepare_cargo(folders: &Folders, place: &Place<'_>) -> io::Result<Cargo> {
-    let projects = cargo_projects(place.folder, place.top_folder)?;
+    let projects = RustProjects::find(place.reach)?;
     let mut targets = Vec::new();
     if place.repo_code {
-        for project in &projects {
+        for project in &projects.cargo {
             targets.extend(create_target(project)?);
         }
     }
     Ok(Cargo {
-        folder: cargo_folder::create(&folders.home, &folders.tako_home, place.repo)?,
+        folder: cargo_folder::create(
+            &folders.home,
+            &folders.tako_home,
+            place.repo,
+            &place.reach.folder,
+        )?,
         locks: projects
+            .cargo
             .iter()
             .map(|project| project.join(CARGO_LOCK))
             .collect(),
         targets,
         projects,
     })
-}
-
-fn cargo_projects(folder: &Path, top_folder: &Path) -> io::Result<Vec<PathBuf>> {
-    let is_project = |folder: &PathBuf| folder.join(CARGO_TOML).is_file();
-    let here_or_above: Vec<PathBuf> = folder
-        .ancestors()
-        .take_while(|above| above.starts_with(top_folder))
-        .map(Path::to_path_buf)
-        .filter(is_project)
-        .collect();
-    if !here_or_above.is_empty() {
-        return Ok(here_or_above);
-    }
-    Ok(folders_in(folder)?.into_iter().filter(is_project).collect())
 }
 
 fn create_target(project: &Path) -> io::Result<Option<PathBuf>> {
@@ -257,12 +272,11 @@ mod tests {
         top: PathBuf,
     }
 
-    fn repo_with(projects: &[&str]) -> Repo {
+    fn repo_with(folders: &[&str]) -> Repo {
         let folder = tempfile::tempdir().unwrap();
         let top = fs::canonicalize(folder.path()).unwrap();
-        for project in projects {
-            fs::create_dir_all(top.join(project)).unwrap();
-            fs::write(top.join(project).join(CARGO_TOML), "").unwrap();
+        for inside in folders {
+            fs::create_dir_all(top.join(inside)).unwrap();
         }
         Repo {
             _folder: folder,
@@ -271,16 +285,23 @@ mod tests {
     }
 
     fn policy_in(folder: &str, cargo: Option<Cargo>) -> SandboxPolicy {
+        policy_of(
+            &Reach::in_a_test(Path::new(folder), None),
+            Language::Rust,
+            cargo,
+        )
+    }
+
+    fn policy_of(reach: &Reach, language: Language, cargo: Option<Cargo>) -> SandboxPolicy {
         let folders = Folders {
             home: PathBuf::from(HOME),
             tako_home: PathBuf::from(TAKO),
             own: PathBuf::from(OWN),
         };
         let place = Place {
-            language: Language::Rust,
+            language,
             repo: &RepoId("local/abc".to_string()),
-            folder: Path::new(folder),
-            top_folder: Path::new(folder),
+            reach,
             repo_code: true,
             libraries: &LibrarySource::default(),
             fetch_limit: Duration::ZERO,
@@ -291,7 +312,7 @@ mod tests {
     fn cargo() -> Cargo {
         Cargo {
             folder: PathBuf::from("/Users/example/.tako/cargo/local/abc"),
-            projects: vec![PathBuf::from("/repos/api")],
+            projects: RustProjects::default(),
             locks: vec![PathBuf::from("/repos/api/Cargo.lock")],
             targets: vec![PathBuf::from("/repos/api/target/rust-analyzer")],
         }
@@ -336,23 +357,18 @@ mod tests {
     }
 
     #[test]
-    fn cargo_projects_are_here_or_above_and_never_above_the_repo() {
-        let repo = repo_with(&["", "app", "app/deep"]);
-        let deep = repo.top.join("app/deep");
-        let found = cargo_projects(&deep, &repo.top).unwrap();
+    fn typescript_finds_no_project_where_only_open_files_count() {
+        let names = |only, language| {
+            let reach = Reach::in_a_test(Path::new("/Users/example/Downloads"), only);
+            policy_of(&reach, language, None).hidden_names
+        };
+        let only = Some(Vec::new());
         assert_eq!(
-            found,
-            [deep.clone(), repo.top.join("app"), repo.top.clone()]
+            names(only.clone(), Language::Typescript),
+            TYPESCRIPT_PROJECTS
         );
-        assert_eq!(cargo_projects(&deep, &deep).unwrap(), [deep]);
-    }
-
-    #[test]
-    fn with_no_project_here_the_folders_right_inside_count() {
-        let repo = repo_with(&["server", "web/deep"]);
-        symlink("/Users", repo.top.join("link")).unwrap();
-        let found = cargo_projects(&repo.top, &repo.top).unwrap();
-        assert_eq!(found, [repo.top.join("server")]);
+        assert_eq!(names(only, Language::Rust), [] as [String; 0]);
+        assert_eq!(names(None, Language::Typescript), [] as [String; 0]);
     }
 
     #[test]

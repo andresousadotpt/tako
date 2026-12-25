@@ -1,5 +1,6 @@
 use gpui::Keystroke;
 use tako_protocol::code;
+use tako_protocol::storage::RepoId;
 use tako_protocol::trust::{
     ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile, TrustChange, TrustItem,
     TrustPlace, TrustState,
@@ -131,7 +132,7 @@ fn folder_report(items: Vec<TrustItem>, changes: Vec<TrustChange>) -> RepoTrust 
     RepoTrust {
         folder: sample_folder("sync-service"),
         arm: None,
-        repo: None,
+        repo: Some(RepoId("github.com/acme/sync-service".to_string())),
         state: if changes.is_empty() {
             TrustState::Untrusted
         } else {

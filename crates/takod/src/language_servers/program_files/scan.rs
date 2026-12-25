@@ -53,6 +53,8 @@ impl Content {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     pub(super) root: PathBuf,
+    root_is_your_home: bool,
+    looks_only_at_some_folders: bool,
     pub files: BTreeMap<String, Content>,
     named: BTreeMap<String, BTreeSet<Named>>,
     watched: BTreeSet<PathBuf>,
@@ -85,7 +87,7 @@ impl Found {
         };
         let real_folders: Vec<PathBuf> = repo_folders
             .iter()
-            .chain([&self.root])
+            .chain((!self.root_is_your_home).then_some(&self.root))
             .map(|folder| real_path(folder))
             .collect();
         named
@@ -127,26 +129,37 @@ impl Found {
         names_a_program_file(inside)
             || self.watched.iter().any(|watched| watched.starts_with(path))
             || path.is_symlink()
-            || (path.is_dir() && FoldersToCheck::under(path).next().is_some())
+            || (!self.looks_only_at_some_folders
+                && path.is_dir()
+                && FoldersToCheck::under(path).next().is_some())
     }
 }
 
 pub fn scan(repo: &Path, folder: &Path) -> io::Result<Found> {
     let root = fs::canonicalize(repo)?;
     let folder = fs::canonicalize(folder)?;
-    let mut scanner = Scanner {
-        found: Found {
-            root: root.clone(),
-            ..Found::default()
-        },
-        includes_read: BTreeSet::new(),
-        json_bytes: 0,
-    };
+    let mut scanner = Scanner::of(Found {
+        root: root.clone(),
+        ..Found::default()
+    });
     for above in folders_above(&root, &folder) {
         scanner.check_folder(above);
     }
     for folder in FoldersToCheck::under(&folder) {
         scanner.check_folder(&folder);
+    }
+    Ok(scanner.found)
+}
+
+pub fn scan_only(root: &Path, folders: &[PathBuf], root_is_your_home: bool) -> io::Result<Found> {
+    let mut scanner = Scanner::of(Found {
+        root: fs::canonicalize(root)?,
+        root_is_your_home,
+        looks_only_at_some_folders: true,
+        ..Found::default()
+    });
+    for folder in folders {
+        scanner.check_folder(folder);
     }
     Ok(scanner.found)
 }
@@ -171,6 +184,14 @@ enum Located {
 }
 
 impl Scanner {
+    fn of(found: Found) -> Scanner {
+        Scanner {
+            found,
+            includes_read: BTreeSet::new(),
+            json_bytes: 0,
+        }
+    }
+
     fn check_folder(&mut self, folder: &Path) {
         if self.is_walked_elsewhere(folder) {
             return;

@@ -14,7 +14,7 @@ use tako_protocol::{CallError, code};
 
 use super::choice::Choice;
 use super::choice_card::choice_card;
-use super::kept_answers::Question;
+use super::kept_answers::{AskedIn, Question};
 use super::labels::{self, Here};
 use super::review_card::review_card;
 use super::status::{Act, ServerNote, server_note};
@@ -22,6 +22,7 @@ use crate::connection::ServerKey;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
+use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::parts::repo_badge::repo_name;
 use crate::parts::status_line::{OnClick, StatusNote, status_button};
 use crate::theme::{TakoTheme, hsla};
@@ -91,7 +92,18 @@ fn here(file: &OpenFile) -> Here {
     }
 }
 
+pub(super) fn repo_or_folder(file: &OpenFile) -> RepoOrFolder {
+    match &file.disk.place {
+        Some(place) => RepoOrFolder::of(place.folder.repo.as_ref()),
+        None => RepoOrFolder::Repo,
+    }
+}
+
 impl EditorView {
+    pub(in crate::editor) fn shown_repo_or_folder(&self) -> RepoOrFolder {
+        self.shown_file().map_or(RepoOrFolder::Repo, repo_or_folder)
+    }
+
     pub(in crate::editor) fn language_server_kind(&self, cx: &App) -> Option<&'static str> {
         let is_ready = self.shown_server(cx)?.state == ServerState::Running;
         is_ready.then_some(labels::READY)
@@ -125,7 +137,12 @@ impl EditorView {
             .file
             .as_deref()
             .and_then(|changed| self.who_wrote(file, changed, cx));
-        server_note(server, changed_by.as_deref(), self.problem_count())
+        server_note(
+            server,
+            changed_by.as_deref(),
+            self.problem_count(),
+            repo_or_folder(file),
+        )
     }
 
     pub(in crate::editor) fn language_note(
@@ -274,12 +291,13 @@ impl EditorView {
         let folder = file.disk.place.as_ref().map(|place| &place.folder);
         let repo = repo_name(folder.map_or("", |folder| &folder.badge));
         let repo = SharedString::from(repo.to_string());
-        let question = folder
-            .and_then(|folder| folder.repo.clone())
-            .map(|repo| Question {
-                repo,
-                language: choice.choices.language,
-            });
+        let question = folder.map(|folder| Question {
+            place: match &folder.repo {
+                Some(repo) => AskedIn::Repo(repo.clone()),
+                None => AskedIn::Folder(folder.path.clone()),
+            },
+            language: choice.choices.language,
+        });
         self.put_the_card_away();
         let kept = question
             .as_ref()

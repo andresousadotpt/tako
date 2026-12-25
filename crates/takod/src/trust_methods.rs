@@ -14,8 +14,8 @@ use tako_protocol::{RpcError, method};
 use tokio::sync::mpsc;
 
 use crate::daemon::Daemon;
+use crate::folder_id;
 use crate::params::field;
-use crate::repo_id;
 use crate::session_methods::{Identified, identify_folders};
 use crate::trust::change::{self, Compared};
 use crate::trust::check::{self, Look, Snapshot};
@@ -79,19 +79,22 @@ pub async fn check_folder(
 ) {
     let agents = daemon.agents().repo_config();
     watch(&daemon, &folder, &agents);
-    let home = daemon.config().home.clone();
-    let (looking_in, looking_for) = (folder.clone(), repo.clone());
+    let (checking, looking_in) = (Arc::clone(&daemon), folder.clone());
     let looked = tokio::task::spawn_blocking(move || {
-        check::look(&home, &looking_in, looking_for.as_ref(), &agents)
+        let repo = repo_now(&checking, &looking_in, repo);
+        let home = &checking.config().home;
+        let looked = check::look(home, &looking_in, repo.as_ref(), &agents);
+        (repo, looked)
     })
     .await;
-    if let Ok(looked) = looked {
+    if let Ok((repo, looked)) = looked {
         note(&daemon, &folder, repo, &looked, reason);
     }
 }
 
 pub fn check_now(daemon: &Daemon, folder: &Path) {
-    let repo = daemon.trust().known(folder).and_then(|known| known.repo);
+    let known = daemon.trust().known(folder);
+    let repo = repo_now(daemon, folder, known.and_then(|known| known.repo));
     let agents = daemon.agents().repo_config();
     let looked = check::look(&daemon.config().home, folder, repo.as_ref(), &agents);
     note(daemon, folder, repo, &looked, Reason::FilesChanged);
@@ -269,7 +272,7 @@ fn trust_files(
     agents: &[AgentConfig],
     digest: &str,
 ) -> Result<Snapshot, RpcError> {
-    let snapshot = Snapshot::take(folder, agents);
+    let snapshot = Snapshot::take(home, folder, agents);
     refuse_a_change(folder, &snapshot, digest)?;
     if let Some(file) = snapshot.unreadable() {
         return Err(cant_read(file));
@@ -322,16 +325,25 @@ fn check_session_folder(daemon: &Daemon, folder: &Path) -> Result<(), RpcError> 
     }
 }
 
-pub async fn repo_of(daemon: &Daemon, folder: &Path) -> Option<RepoId> {
-    if let Some(known) = daemon.trust().known(folder) {
-        return known.repo;
-    }
-    let git = daemon.config().git.clone();
-    let folder = folder.to_path_buf();
-    tokio::task::spawn_blocking(move || repo_id::identify(&git, &folder).ok().flatten())
+pub async fn repo_of(daemon: &Arc<Daemon>, folder: &Path) -> Option<RepoId> {
+    let known = daemon.trust().known(folder);
+    let known_repo = known.as_ref().and_then(|known| known.repo.clone());
+    let (asking, asked, last) = (Arc::clone(daemon), folder.to_path_buf(), known_repo.clone());
+    let repo = tokio::task::spawn_blocking(move || repo_now(&asking, &asked, last))
         .await
         .ok()
-        .flatten()
+        .flatten();
+    if known.is_some() && repo != known_repo {
+        let (daemon, folder) = (Arc::clone(daemon), folder.to_path_buf());
+        check_folder(daemon, folder, repo.clone(), Reason::FilesChanged).await;
+    }
+    repo
+}
+
+pub fn repo_now(daemon: &Daemon, folder: &Path, last: Option<RepoId>) -> Option<RepoId> {
+    let config = daemon.config();
+    last.filter(|repo| !repo.is_a_folder())
+        .or_else(|| folder_id::repo_or_folder(&config.git, &config.home, folder))
 }
 
 fn watch(daemon: &Arc<Daemon>, folder: &Path, agents: &[AgentConfig]) {

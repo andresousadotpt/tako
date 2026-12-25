@@ -997,6 +997,7 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
             "language-server-choices-result",
             result(LanguageServerChoices {
                 language: Language::Rust,
+                has_repo: true,
                 run_in: Some(RunIn::Everywhere),
                 repo_code: Some(RunIn::Off),
                 digest: trust_digest(),

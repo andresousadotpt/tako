@@ -10,6 +10,7 @@ use crate::daemon::Daemon;
 use crate::trust::files::{ConfigFile, Content};
 use crate::trust::links::why_tako_ignores;
 use crate::trust::record;
+use crate::trust_methods;
 use crate::yaml;
 
 pub const RULES_FILE: [&str; 2] = [".tako", "permissions.yaml"];
@@ -42,7 +43,7 @@ pub fn record_own_file(
     let Some(known) = daemon.trust().known(folder) else {
         return Ok(false);
     };
-    let Some(repo) = known.repo else {
+    let Some(repo) = trust_methods::repo_now(daemon, folder, known.repo) else {
         return Ok(false);
     };
     let home = &daemon.config().home;

@@ -12,6 +12,7 @@ use lsp_types::{
     TextDocumentEdit, TextEdit, Url,
 };
 use tako_protocol::language_server::{CantEditReason, CantMakeEdit, EditAction, Language};
+use tako_protocol::storage::RepoId;
 
 use super::cant_edit::NotAllowed;
 use super::*;
@@ -35,6 +36,7 @@ struct Worktree {
     root: PathBuf,
     asked: PathBuf,
     kind: FolderKind,
+    repo_id: Option<RepoId>,
 }
 
 fn worktree() -> Worktree {
@@ -55,6 +57,7 @@ fn worktree() -> Worktree {
         repo,
         root,
         kind: FolderKind::YourFolder,
+        repo_id: Some(RepoId("local/9f2c".to_string())),
     }
 }
 
@@ -93,7 +96,7 @@ impl Worktree {
             folder: PathBuf::from("/shown"),
             real_folder: self.root.clone(),
             kind: self.kind,
-            repo: None,
+            repo: self.repo_id.clone(),
             trusted_as: self.root.clone(),
             session_folders: Vec::new(),
         };
@@ -331,6 +334,17 @@ fn a_repo_that_git_cant_read_refuses_the_set() {
     fs::rename(worktree.root.join(".git"), worktree.root.join("git")).unwrap();
     let refused = worktree.set(changes(&[&worktree.root.join("src/jobs.rs")]));
     assert!(matches!(refused, Err(CantEdit::Refused(_))));
+}
+
+#[test]
+fn a_folder_with_no_repo_has_no_ignored_files() {
+    let mut worktree = worktree();
+    let built = worktree.write("target/built.rs", CODE);
+    worktree.repo_id = Some(RepoId("folder/9f2c".to_string()));
+    let ignored_with_no_commit = (NotAllowed::IgnoredByGit, 1);
+    assert_eq!(worktree.why_not(changes(&[&built])), ignored_with_no_commit);
+    fs::rename(worktree.root.join(".git"), worktree.root.join("git")).unwrap();
+    assert!(worktree.set(changes(&[&built])).is_ok());
 }
 
 #[test]

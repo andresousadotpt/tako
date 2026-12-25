@@ -61,8 +61,17 @@ pub struct Found {
     pub linked: Vec<PathBuf>,
 }
 
-pub fn collect(folder: &Path, agents: &[AgentConfig]) -> Found {
-    collect_with(folder, agents, tako_files)
+pub fn collect(home: &Path, folder: &Path, agents: &[AgentConfig]) -> Found {
+    if holds_takos_home(folder, home) {
+        collect_with(folder, agents, |walker| walker.mcp_list())
+    } else {
+        collect_with(folder, agents, tako_files)
+    }
+}
+
+fn holds_takos_home(folder: &Path, home: &Path) -> bool {
+    let takos_home = fs::canonicalize(home).ok();
+    takos_home.is_some() && takos_home == fs::canonicalize(folder.join(TAKO_FOLDER)).ok()
 }
 
 pub fn collect_agents_only(folder: &Path, agents: &[AgentConfig]) -> Found {
@@ -377,6 +386,27 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    fn collect(folder: &Path, agents: &[AgentConfig]) -> Found {
+        super::collect(Path::new("/no/takos/home"), folder, agents)
+    }
+
+    #[test]
+    fn your_home_folder_doesnt_count_takos_own_files() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join(".tako")).unwrap();
+        fs::create_dir_all(home.path().join(".agents")).unwrap();
+        fs::write(home.path().join(".tako/settings.yaml"), "").unwrap();
+        fs::write(home.path().join(MCP_FILE), "{}").unwrap();
+        let paths = |found: Found| -> Vec<String> {
+            found.files.into_iter().map(|file| file.path).collect()
+        };
+        let takos_home = home.path().join(".tako");
+        let yours = super::collect(&takos_home, home.path(), &[]);
+        assert_eq!(paths(yours), [MCP_FILE]);
+        let another = paths(collect(home.path(), &[]));
+        assert_eq!(another, [MCP_FILE, ".tako/settings.yaml"]);
+    }
 
     fn write(folder: &Path, path: &str, text: &str) {
         let path = folder.join(path);

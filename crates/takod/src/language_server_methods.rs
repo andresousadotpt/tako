@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,12 +18,11 @@ use tako_protocol::types::{Empty, SessionId};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::error::without_code;
-use crate::git::Git;
-use crate::language_servers::check::top_folder;
 use crate::language_servers::choices::{self, Choice};
 use crate::language_servers::place::Place;
 use crate::language_servers::program_files::accepted::{Accepted, NewVersions};
-use crate::language_servers::program_files::{self, Content, Found};
+use crate::language_servers::program_files::{Content, Found};
+use crate::language_servers::reach::Reach;
 use crate::language_servers::{
     Answer, Asked, NewText, NewestSymbolSearch, Question, StateLater, SymbolSearch,
 };
@@ -364,15 +364,16 @@ pub async fn choices(
 ) -> Result<LanguageServerChoices, RpcError> {
     let session: SessionId = field(params.as_ref(), "session")?;
     let path: PathBuf = field(params.as_ref(), "path")?;
-    let (repo, place, language) = locate_in_a_repo(&daemon, &session, &path).await?;
+    let (repo, place, language) = locate_with_its_id(&daemon, &session, &path).await?;
     blocking(move || {
         let home = &daemon.config().home;
         let choice = choices::read(home, &repo, language).map_err(RpcError::settings_broken)?;
-        let found = find_program_files(&daemon, &place, language)?;
+        let (found, reach) = find_program_files(&daemon, &place, language)?;
         let accepted = Accepted::of(home, &repo);
-        let repo_folders = place.repo_folders(home);
+        let repo_folders = reach.map_or_else(Vec::new, |reach| reach.repo_folders(home));
         Ok(LanguageServerChoices {
             language,
+            has_repo: !repo.is_a_folder(),
             run_in: choice.map(|choice| choice.run_in),
             repo_code: choice.map(|choice| choice.repo_code),
             digest: found.digest(),
@@ -416,7 +417,11 @@ pub async fn choose(
     if params.repo_code > params.run_in {
         return Err(RpcError::invalid_params("repo_code"));
     }
-    let (repo, place, language) = locate_in_a_repo(&daemon, &params.session, &params.path).await?;
+    let (repo, place, language) =
+        locate_with_its_id(&daemon, &params.session, &params.path).await?;
+    if repo.is_a_folder() && params.run_in == RunIn::Everywhere {
+        return Err(RpcError::invalid_params("run_in"));
+    }
     let (writer, chosen_in) = (Arc::clone(&daemon), place.clone());
     blocking(move || write_choice(&writer, &repo, &chosen_in, language, &params)).await?;
     let shown = daemon.language_servers().check(&daemon, &place, language);
@@ -453,7 +458,7 @@ fn prepare_shown_versions(
     language: Language,
     shown_digest: &str,
 ) -> Result<NewVersions, RpcError> {
-    let found = find_program_files(daemon, place, language)?;
+    let (found, _) = find_program_files(daemon, place, language)?;
     let digest = found.digest();
     if digest != shown_digest {
         return Err(RpcError::trust_changed(&place.folder, None, &digest));
@@ -474,14 +479,17 @@ fn find_program_files(
     daemon: &Daemon,
     place: &Place,
     language: Language,
-) -> Result<Found, RpcError> {
+) -> Result<(Found, Option<Reach>), RpcError> {
     if language != Language::Rust {
-        return Ok(Found::default());
+        return Ok((Found::default(), None));
     }
-    let git = Git::new(&daemon.config().git);
-    top_folder(&git, place)
-        .and_then(|top| program_files::scan(&top, &place.real_folder))
-        .map_err(|error| RpcError::internal(format!("Can't look for program files: {error}")))
+    let reach = Reach::now(daemon, place, language).map_err(cant_look)?;
+    let found = reach.scan().map_err(cant_look)?;
+    Ok((found, Some(reach)))
+}
+
+fn cant_look(error: io::Error) -> RpcError {
+    RpcError::internal(format!("Can't look for program files: {error}"))
 }
 
 fn locate(
@@ -497,8 +505,8 @@ fn locate(
     Ok((place, real, language))
 }
 
-async fn locate_in_a_repo(
-    daemon: &Daemon,
+async fn locate_with_its_id(
+    daemon: &Arc<Daemon>,
     session: &SessionId,
     path: &Path,
 ) -> Result<(RepoId, Place, Language), RpcError> {
@@ -509,7 +517,7 @@ async fn locate_in_a_repo(
     let repo = place
         .repo
         .clone()
-        .ok_or_else(|| RpcError::not_found("repo", &place.folder.display().to_string()))?;
+        .ok_or_else(|| RpcError::not_found("folder", &place.folder.display().to_string()))?;
     Ok((repo, place, language))
 }
 

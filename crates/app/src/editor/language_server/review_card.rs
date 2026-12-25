@@ -40,11 +40,11 @@ pub fn review_card(
         .px(px(PADDING - 1.))
         .pt(px(PADDING - 2.))
         .child(title_line(cx).child(labels::who_changed(&changed.path, changed_by)))
-        .child(
-            div()
-                .line_height(px(LINE))
-                .child(labels::why_it_stopped(language, choice.here)),
-        )
+        .child(div().line_height(px(LINE)).child(labels::why_it_stopped(
+            language,
+            choice.here,
+            choice.own(),
+        )))
         .child(changed_file(changed, cx));
     let shown = raised(12., cx)
         .debug_selector(|| "program-file-review".to_string())

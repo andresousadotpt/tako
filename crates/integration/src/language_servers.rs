@@ -77,20 +77,37 @@ fn path_with(bin: &Path) -> OsString {
     env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap()
 }
 
+fn use_your_programs(config: &mut Config) {
+    config.agent_env.launch_path = env::var_os("PATH").unwrap_or_default();
+    config.sandbox = sandbox::of_this_system();
+}
+
 impl Editor {
     pub fn open(fakes: &Fakes<'_>, folder: &Path) -> Editor {
         Editor::open_with(fakes, folder, |_| {})
     }
 
     pub fn open_with_your_programs(fakes: &Fakes<'_>, folder: &Path) -> Editor {
-        Editor::open_with(fakes, folder, |config| {
-            config.agent_env.launch_path = env::var_os("PATH").unwrap_or_default();
-            config.sandbox = sandbox::of_this_system();
+        Editor::open_with(fakes, folder, use_your_programs)
+    }
+
+    pub fn open_your_home_with_your_programs(fakes: &Fakes<'_>, home: &Path) -> Editor {
+        Editor::open_with(fakes, home, |config| {
+            use_your_programs(config);
+            config.agent_env.user_home = Some(home.to_path_buf());
         })
     }
 
     pub fn open_with(fakes: &Fakes<'_>, folder: &Path, change: impl FnOnce(&mut Config)) -> Editor {
-        let home = Arc::new(TempHome::new());
+        Editor::open_in_home(Arc::new(TempHome::new()), fakes, folder, change)
+    }
+
+    pub fn open_in_home(
+        home: Arc<TempHome>,
+        fakes: &Fakes<'_>,
+        folder: &Path,
+        change: impl FnOnce(&mut Config),
+    ) -> Editor {
         let agent = FakeAgent {
             name: "fake",
             script: ONE_TURN,

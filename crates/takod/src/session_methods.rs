@@ -14,9 +14,9 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::comeback_methods;
 use crate::daemon::Daemon;
+use crate::folder_id;
 use crate::index::Job;
 use crate::params::field;
-use crate::repo_id;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::title;
@@ -138,12 +138,15 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
 }
 
 pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identified {
-    let git = daemon.config().git.clone();
+    let config = daemon.config();
+    let (git, home) = (config.git.clone(), config.home.clone());
     let identified: Identified = tokio::task::spawn_blocking(move || {
         folders
             .into_iter()
             .map(|folder| {
-                let repo = repo_id::identify(&git, &folder).ok().flatten();
+                let repo = folder_id::identify_repo(&git, &home, &folder)
+                    .ok()
+                    .flatten();
                 (folder, repo)
             })
             .collect()

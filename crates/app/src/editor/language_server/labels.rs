@@ -3,6 +3,7 @@ use std::path::Path;
 use gpui::SharedString;
 use tako_protocol::language_server::{Language, LanguageServerChoices, PlaceKind, RunIn};
 
+use crate::labels::repo_or_folder::RepoOrFolder;
 use crate::labels::thousands;
 
 pub const CHOOSE: &str = "Choose";
@@ -22,8 +23,6 @@ pub const SIGNATURE_KEYS: &str = "⇧⌘Space";
 pub const QUICK_FIXES_KEYS: &str = "⌘.";
 pub const RENAME_KEYS: &str = "F2";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
-pub const THE_REPOS_OWN_CODE: &str = "Run the repo's own code";
-pub const CHANGE_IT_LATER: &str = "You can change this later, here or in Repos.";
 pub const ACCEPT_AND_START: &str = "Accept and start";
 pub const NOT_NOW: &str = "Not now";
 
@@ -36,7 +35,7 @@ pub enum Here {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum About {
     WhereItRuns,
-    TheReposOwnCode,
+    ItsOwnCode,
 }
 
 pub fn name(language: Language) -> &'static str {
@@ -76,9 +75,10 @@ pub fn found_none(kind: PlaceKind) -> &'static str {
     }
 }
 
-pub fn nothing_uses(name: &str) -> String {
+pub fn nothing_uses(name: &str, own: RepoOrFolder) -> String {
     format!(
-        "Nothing in this repo uses {name}. Text search (⇧⌘F) also looks in comments and in other kinds of files."
+        "Nothing in this {} uses {name}. Text search (⇧⌘F) also looks in comments and in other kinds of files.",
+        own.word()
     )
 }
 
@@ -94,8 +94,8 @@ pub fn show_when_done(kind: PlaceKind) -> String {
     format!("The {} show here when it's done.", places(kind))
 }
 
-pub fn reads_the_repo(language: Language) -> String {
-    format!("{} is reading the repo…", name(language))
+pub fn reads_the_code(language: Language, own: RepoOrFolder) -> String {
+    format!("{} is reading the {}…", name(language), own.word())
 }
 
 pub fn press_again(keys: &str) -> String {
@@ -146,58 +146,105 @@ pub fn when_may_it_run(language: Language, repo: &str) -> String {
     format!("When may {} run in {repo}?", name(language))
 }
 
-pub fn what_it_is(language: Language) -> String {
-    format!(
-        "{} is a program that gives you definitions, types, and problems. It runs with your rights, with no sandbox.",
-        name(language)
-    )
+pub fn what_it_is(language: Language, own: RepoOrFolder) -> [String; 2] {
+    [
+        format!(
+            "{} is a program that gives you definitions, types, and problems. It runs in tako's sandbox.",
+            name(language)
+        ),
+        format!(
+            "The {}'s own code runs there too, but it can still read most of your files and use the network.",
+            own.word()
+        ),
+    ]
 }
 
-pub fn option_name(about: About, run_in: RunIn) -> &'static str {
-    match (about, run_in) {
-        (About::WhereItRuns, RunIn::Off) => "Off",
-        (About::TheReposOwnCode, RunIn::Off) => "Never",
-        (_, RunIn::YourFolder) => "In your folder",
-        (_, RunIn::Everywhere) => "In your folder and in worktrees",
+pub fn run_its_own_code(own: RepoOrFolder) -> String {
+    format!("Run the {}'s own code", own.word())
+}
+
+pub fn change_it_later(own: RepoOrFolder) -> &'static str {
+    match own {
+        RepoOrFolder::Repo => "You can change this later, here or in Repos.",
+        RepoOrFolder::Folder => "You can change this later, here.",
     }
 }
 
-pub fn option_detail(about: About, run_in: RunIn, choices: &LanguageServerChoices) -> &'static str {
-    match (about, run_in, choices.language) {
-        (About::WhereItRuns, RunIn::Off, _) => {
-            "Nothing runs. You still get highlighting, folding, and search."
+pub fn option_name(about: About, run_in: RunIn, own: RepoOrFolder) -> &'static str {
+    match (about, run_in, own) {
+        (About::WhereItRuns, RunIn::Off, _) => "Off",
+        (About::ItsOwnCode, RunIn::Off, _) => "Never",
+        (_, RunIn::YourFolder, RepoOrFolder::Repo) => "In your folder",
+        (_, RunIn::YourFolder, RepoOrFolder::Folder) => "In this folder",
+        (_, RunIn::Everywhere, _) => "In your folder and in worktrees",
+    }
+}
+
+pub fn option_detail(about: About, run_in: RunIn, choices: &LanguageServerChoices) -> String {
+    let own = RepoOrFolder::with(choices.has_repo);
+    match about {
+        About::WhereItRuns => where_it_runs(run_in, choices, own),
+        About::ItsOwnCode => its_own_code(run_in, choices.language, own),
+    }
+}
+
+fn where_it_runs(run_in: RunIn, choices: &LanguageServerChoices, own: RepoOrFolder) -> String {
+    let which_programs = if choices.program_files.is_empty() {
+        ""
+    } else {
+        " The program files below pick which rustc and cargo run."
+    };
+    match (run_in, own) {
+        (RunIn::Off, _) => {
+            "Nothing runs. You still get highlighting, folding, and search.".to_string()
         }
-        (About::WhereItRuns, RunIn::YourFolder, Language::Rust)
-            if !choices.program_files.is_empty() =>
-        {
-            "It reads the repo's code and config. The program files below pick which rustc and cargo run."
+        (RunIn::YourFolder, RepoOrFolder::Repo) => {
+            format!("It reads the repo's code and config.{which_programs}")
         }
-        (About::WhereItRuns, RunIn::YourFolder, _) => "It reads the repo's code and config.",
-        (About::WhereItRuns, RunIn::Everywhere, _) => "The same, also on code an arm just wrote.",
-        (About::TheReposOwnCode, RunIn::Off, Language::Rust) => {
-            "No build scripts, proc macros, cargo check, or programs from the repo. The editor misses most Rust errors."
+        (RunIn::YourFolder, RepoOrFolder::Folder) => format!(
+            "It reads the folder's code and config, also what an arm just wrote.{which_programs}"
+        ),
+        (RunIn::Everywhere, _) => "The same, also on code an arm just wrote.".to_string(),
+    }
+}
+
+fn its_own_code(run_in: RunIn, language: Language, own: RepoOrFolder) -> String {
+    let word = own.word();
+    let detail = match (run_in, own, language) {
+        (RunIn::Off, _, Language::Rust) => {
+            return format!(
+                "No build scripts, proc macros, cargo check, or programs from the {word}. The editor misses most Rust errors."
+            );
         }
-        (About::TheReposOwnCode, RunIn::Off, Language::Typescript) => "No content mappers.",
-        (About::TheReposOwnCode, RunIn::YourFolder, Language::Rust) => {
-            "build.rs, proc macros, and programs from the repo on each load, and cargo check on save. They run with your rights."
+        (RunIn::Off, _, Language::Typescript) => "No content mappers.",
+        (RunIn::YourFolder, RepoOrFolder::Repo, Language::Rust) => {
+            "build.rs, proc macros, and programs from the repo on each load, and cargo check on save."
         }
-        (About::TheReposOwnCode, RunIn::YourFolder, Language::Typescript) => {
-            "Content mappers on each load. They run with your rights."
+        (RunIn::YourFolder, RepoOrFolder::Repo, Language::Typescript) => {
+            "Content mappers on each load."
         }
-        (About::TheReposOwnCode, RunIn::Everywhere, Language::Rust) => {
+        (RunIn::YourFolder, RepoOrFolder::Folder, Language::Rust) => {
+            "build.rs, proc macros, programs from the folder, and cargo check. Also what an arm just wrote, without a permission prompt."
+        }
+        (RunIn::YourFolder, RepoOrFolder::Folder, Language::Typescript) => {
+            "Content mappers. Also what an arm just wrote, without a permission prompt."
+        }
+        (RunIn::Everywhere, _, Language::Rust) => {
             "The same, on code an arm just wrote. An arm in Accept edits can write a build.rs, and it then runs without a permission prompt."
         }
-        (About::TheReposOwnCode, RunIn::Everywhere, Language::Typescript) => {
+        (RunIn::Everywhere, _, Language::Typescript) => {
             "The same, on code an arm just wrote. An arm in Accept edits can write a content mapper, and it then runs without a permission prompt."
         }
-    }
+    };
+    detail.to_string()
 }
 
-pub fn doesnt_run_in(language: Language, run_in: RunIn) -> String {
-    let place = match run_in {
-        RunIn::Off => "here",
-        RunIn::YourFolder => "in your folder",
-        RunIn::Everywhere => "in worktrees",
+pub fn doesnt_run_in(language: Language, run_in: RunIn, own: RepoOrFolder) -> String {
+    let place = match (run_in, own) {
+        (RunIn::Off, _) => "here",
+        (RunIn::YourFolder, RepoOrFolder::Repo) => "in your folder",
+        (RunIn::YourFolder, RepoOrFolder::Folder) => "in this folder",
+        (RunIn::Everywhere, _) => "in worktrees",
     };
     format!("{} doesn't run {place}.", name(language))
 }
@@ -256,14 +303,15 @@ pub fn program_files(files: usize, changed: usize, by: Option<&str>) -> String {
     }
 }
 
-pub fn runs_a_program(program: &str) -> String {
-    format!("Runs {program}, a program from this repo")
+pub fn runs_a_program(program: &str, own: RepoOrFolder) -> String {
+    format!("Runs {program}, a program from this {}", own.word())
 }
 
-pub fn stays_off_with_never(file: &Path) -> String {
+pub fn stays_off_with_never(file: &Path, own: RepoOrFolder) -> String {
     format!(
-        "With Never, it stays off here, because {} runs a program from this repo.",
-        short_path(file)
+        "With Never, it stays off here, because {} runs a program from this {}.",
+        short_path(file),
+        own.word()
     )
 }
 
@@ -286,13 +334,14 @@ pub fn who_changed(file: &Path, by: Option<&str>) -> String {
     }
 }
 
-pub fn why_it_stopped(language: Language, here: Here) -> SharedString {
-    let place = match here {
-        Here::YourFolder => "your folder",
-        Here::ArmsWorktree => "this worktree",
+pub fn why_it_stopped(language: Language, here: Here, own: RepoOrFolder) -> SharedString {
+    let place = match (here, own) {
+        (Here::YourFolder, RepoOrFolder::Repo) => "your folder",
+        (Here::YourFolder, RepoOrFolder::Folder) => "this folder",
+        (Here::ArmsWorktree, _) => "this worktree",
     };
     format!(
-        "This file picks which rustc and cargo run. They run with your rights, with no sandbox. So tako stopped {} in {place} until you accept the change.",
+        "This file picks which rustc and cargo run. They run in tako's sandbox, but they can still read most of your files and use the network. So tako stopped {} in {place} until you accept the change.",
         name(language)
     )
     .into()

@@ -41,6 +41,7 @@ pub struct SandboxPolicy {
     pub protect: Vec<PathRule>,
     pub except: Vec<PathRule>,
     pub hidden: Vec<PathRule>,
+    pub hidden_names: Vec<String>,
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub blocked_sockets: Vec<PathBuf>,

@@ -108,7 +108,7 @@ fn a_chosen_server_answers_with_places_in_bytes() {
 
 #[test]
 fn the_repos_own_code_runs_only_when_you_chose_it() {
-    let setup = setup(&[]);
+    let setup = setup(&[("Cargo.toml", "")]);
     setup.run(RunIn::Off);
     let sent = |index: usize| {
         let started = setup.editor.rust.received("initialize");
@@ -423,16 +423,6 @@ fn a_changed_program_file_stays_off_when_tako_cant_save_your_answer() {
     assert_eq!(opened.state, ServerState::Changed);
     assert_eq!(setup.starts(), 1);
     assert_eq!(accept().unwrap().state, ServerState::Starting);
-}
-
-#[test]
-fn a_folder_with_no_repo_has_no_server() {
-    let folder = tempfile::tempdir().unwrap();
-    write(folder.path(), "a.rs", CODE);
-    let editor = open_in(folder.path());
-    let opened = editor.open_text(&folder.path().join("a.rs"));
-    assert_eq!(opened.state, ServerState::Off);
-    assert_eq!(opened.reason.as_deref(), Some("no_repo"));
 }
 
 #[test]

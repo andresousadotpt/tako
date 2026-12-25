@@ -12,7 +12,8 @@ use tako_protocol::language_server::Language;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::cargo_fetch::changes_libraries;
-use super::program_files::{self, CARGO_FOLDER, Found};
+use super::program_files::{CARGO_FOLDER, Found};
+use super::reach::{Reach, Watched};
 use crate::watcher::{CodeWatcher, watch_code};
 
 const MOST_NEW_FILES: usize = 10_000;
@@ -51,8 +52,7 @@ impl LastScan {
 }
 
 pub struct FolderWatch {
-    repo: PathBuf,
-    folder: PathBuf,
+    reach: Reach,
     last_scan: Arc<Mutex<LastScan>>,
     changed: UnboundedSender<Change>,
     _watcher: CodeWatcher,
@@ -61,8 +61,7 @@ pub struct FolderWatch {
 impl FolderWatch {
     pub fn start(
         language: Language,
-        repo: &Path,
-        folder: &Path,
+        reach: Reach,
         changed: UnboundedSender<Change>,
     ) -> notify::Result<FolderWatch> {
         let last_scan: Arc<Mutex<LastScan>> = Arc::default();
@@ -72,22 +71,35 @@ impl FolderWatch {
                 let _ = tells.send(change);
             }
         })?;
-        watcher.watch(folder, RecursiveMode::Recursive)?;
-        if language == Language::Rust {
-            watch_above(&mut watcher, repo, folder)?;
+        let Watched {
+            every_folder_in,
+            single_folders,
+        } = reach.watched();
+        if let Some(folder) = &every_folder_in {
+            watcher.watch(folder, RecursiveMode::Recursive)?;
+        }
+        if language == Language::Rust || every_folder_in.is_none() {
+            watch_each(&mut watcher, &single_folders)?;
         }
         Ok(FolderWatch {
-            repo: repo.to_path_buf(),
-            folder: folder.to_path_buf(),
+            reach,
             last_scan,
             changed,
             _watcher: watcher,
         })
     }
 
+    pub fn is_for(&self, reach: &Reach) -> bool {
+        self.reach.top_folder == reach.top_folder && self.reach.watched() == reach.watched()
+    }
+
+    pub fn covers(&self, file: &Path) -> bool {
+        self.reach.covers(file)
+    }
+
     pub fn scan(&self) -> io::Result<Found> {
         locked(&self.last_scan).changed_since = Some(Vec::new());
-        let scanned = program_files::scan(&self.repo, &self.folder);
+        let scanned = self.reach.scan();
         let mut last_scan = locked(&self.last_scan);
         let found = scanned.inspect_err(|_| last_scan.changed_since = None)?;
         if last_scan.finish(found.clone()) {
@@ -97,10 +109,10 @@ impl FolderWatch {
     }
 }
 
-fn watch_above(watcher: &mut CodeWatcher, repo: &Path, folder: &Path) -> notify::Result<()> {
-    for above in program_files::folders_above(repo, folder) {
-        watcher.watch(above, RecursiveMode::NonRecursive)?;
-        let cargo = above.join(CARGO_FOLDER);
+fn watch_each(watcher: &mut CodeWatcher, folders: &[PathBuf]) -> notify::Result<()> {
+    for folder in folders {
+        watcher.watch(folder, RecursiveMode::NonRecursive)?;
+        let cargo = folder.join(CARGO_FOLDER);
         if cargo.is_dir() {
             watcher.watch(&cargo, RecursiveMode::NonRecursive)?;
         }
@@ -188,6 +200,7 @@ mod tests {
     use notify_debouncer_full::notify::event::{CreateKind, DataChange, Flag};
 
     use super::*;
+    use crate::language_servers::program_files::scan;
 
     const TOOLCHAIN: &str = "rust-toolchain";
 
@@ -218,7 +231,7 @@ mod tests {
         }
 
         fn found(&self) -> Found {
-            program_files::scan(&self.root, &self.root).unwrap()
+            scan(&self.root, &self.root).unwrap()
         }
 
         fn change(&self, language: Language, kind: EventKind, path: &str) -> Option<Change> {

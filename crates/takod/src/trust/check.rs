@@ -20,8 +20,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn take(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
-        Snapshot::of(files::collect(folder, agents))
+    pub fn take(home: &Path, folder: &Path, agents: &[AgentConfig]) -> Snapshot {
+        Snapshot::of(files::collect(home, folder, agents))
     }
 
     pub fn take_agents_only(folder: &Path, agents: &[AgentConfig]) -> Snapshot {
@@ -57,7 +57,7 @@ pub struct Look {
 }
 
 pub fn look(home: &Path, folder: &Path, repo: Option<&RepoId>, agents: &[AgentConfig]) -> Look {
-    let snapshot = Snapshot::take(folder, agents);
+    let snapshot = Snapshot::take(home, folder, agents);
     let record = repo.and_then(|repo| record::read(home, repo));
     let state = state(&snapshot, record.as_ref());
     Look {
@@ -174,7 +174,12 @@ mod tests {
     }
 
     fn trust(home: &Path, folder: &Path) {
-        record::write(home, &repo(), &Snapshot::take(folder, &[claude()]).files).unwrap();
+        record::write(
+            home,
+            &repo(),
+            &Snapshot::take(home, folder, &[claude()]).files,
+        )
+        .unwrap();
     }
 
     #[test]

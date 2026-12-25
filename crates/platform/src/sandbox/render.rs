@@ -32,6 +32,7 @@ pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
     builder.block("deny file-write*", &policy.protect)?;
     builder.block("allow file-write*", &policy.except)?;
     builder.block("deny file-read*", &policy.hidden)?;
+    builder.hide_names(&policy.hidden_names);
     builder.block("allow file-read*", &folders(&policy.readable))?;
     builder.block("allow file-read-metadata", &files(&policy.folders))?;
     builder.block("deny network-outbound", &files(&policy.blocked_sockets))?;
@@ -63,6 +64,21 @@ impl Builder {
         Ok(())
     }
 
+    fn hide_names(&mut self, names: &[String]) {
+        for name in names {
+            let param = self.param(format!("/{}$", escape_regex(name)));
+            self.lines
+                .push(format!("(deny file-read*\n{INDENT}(regex {param}))"));
+        }
+    }
+
+    fn param(&mut self, value: String) -> String {
+        let name = format!("P{}", self.params.len());
+        let param = format!("(param \"{name}\")");
+        self.params.push((name, value));
+        param
+    }
+
     fn block(&mut self, operation: &str, rules: &[PathRule]) -> Result<(), SandboxError> {
         if rules.is_empty() {
             return Ok(());
@@ -87,9 +103,7 @@ impl Builder {
             PathRule::File(_) => (path.to_string(), "(literal {param})"),
             PathRule::Prefix(_) => (escape_regex(path), "(regex (string-append \"^\" {param}))"),
         };
-        let name = format!("P{}", self.params.len());
-        let param = format!("(param \"{name}\")");
-        self.params.push((name, value));
+        let param = self.param(value);
         Ok(filter.replace("{param}", &param))
     }
 }
@@ -115,16 +129,17 @@ mod tests {
             profile_file: PathBuf::from("/private/var/t/sandbox.sb"),
             writes: vec![
                 folder("/private/var/t/worktree"),
-                PathRule::Prefix(PathBuf::from("/Users/a/.claude.json")),
+                PathRule::Prefix(PathBuf::from("/Users/example/.claude.json")),
                 PathRule::File(PathBuf::from("/dev/null")),
             ],
             never_links: Vec::new(),
-            protect: vec![folder("/Users/a/.claude/hooks")],
-            except: vec![folder("/Users/a/.claude/projects/-a")],
-            hidden: vec![folder("/Users/a/.ssh")],
-            readable: vec![PathBuf::from("/Users/a/.tako/adapters/x")],
-            folders: vec![PathBuf::from("/Users/a/.tako")],
-            blocked_sockets: vec![PathBuf::from("/Users/a/.tako/takod.sock")],
+            protect: vec![folder("/Users/example/.claude/hooks")],
+            except: vec![folder("/Users/example/.claude/projects/-a")],
+            hidden: vec![folder("/Users/example/.ssh")],
+            hidden_names: vec!["tsconfig.json".to_string()],
+            readable: vec![PathBuf::from("/Users/example/.tako/adapters/x")],
+            folders: vec![PathBuf::from("/Users/example/.tako")],
+            blocked_sockets: vec![PathBuf::from("/Users/example/.tako/takod.sock")],
             env: Vec::new(),
         }
     }
@@ -144,12 +159,14 @@ mod tests {
     (subpath (param "P4")))
 (deny file-read*
     (subpath (param "P5")))
+(deny file-read*
+    (regex (param "P6")))
 (allow file-read*
-    (subpath (param "P6")))
+    (subpath (param "P7")))
 (allow file-read-metadata
-    (literal (param "P7")))
-(deny network-outbound
     (literal (param "P8")))
+(deny network-outbound
+    (literal (param "P9")))
 "#;
 
     #[test]
@@ -185,14 +202,15 @@ mod tests {
             params,
             [
                 ("P0", "/private/var/t/worktree"),
-                ("P1", "/Users/a/\\.claude\\.json"),
+                ("P1", "/Users/example/\\.claude\\.json"),
                 ("P2", "/dev/null"),
-                ("P3", "/Users/a/.claude/hooks"),
-                ("P4", "/Users/a/.claude/projects/-a"),
-                ("P5", "/Users/a/.ssh"),
-                ("P6", "/Users/a/.tako/adapters/x"),
-                ("P7", "/Users/a/.tako"),
-                ("P8", "/Users/a/.tako/takod.sock"),
+                ("P3", "/Users/example/.claude/hooks"),
+                ("P4", "/Users/example/.claude/projects/-a"),
+                ("P5", "/Users/example/.ssh"),
+                ("P6", "/tsconfig\\.json$"),
+                ("P7", "/Users/example/.tako/adapters/x"),
+                ("P8", "/Users/example/.tako"),
+                ("P9", "/Users/example/.tako/takod.sock"),
             ]
             .map(|(name, value)| (name.to_string(), value.to_string()))
         );
@@ -200,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_path_that_could_break_the_profile_stays_a_param() {
-        let hostile = "/Users/a/x\")(allow file-write* (subpath \"/\"))\n.";
+        let hostile = "/Users/example/x\")(allow file-write* (subpath \"/\"))\n.";
         let mut policy = policy();
         policy.writes = vec![folder(hostile)];
         policy.protect = vec![PathRule::Prefix(PathBuf::from(hostile))];

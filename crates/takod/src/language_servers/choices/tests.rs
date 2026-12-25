@@ -11,7 +11,6 @@ fn repo() -> RepoId {
 
 fn chosen(run_in: RunIn, repo_code: RunIn, folder: FolderKind) -> Facts {
     Facts {
-        has_repo: true,
         is_trusted: true,
         choice: Some(Choice { run_in, repo_code }),
         folder,
@@ -54,11 +53,7 @@ fn every_choice_covers_only_the_folders_it_names() {
 }
 
 #[test]
-fn nothing_runs_with_no_repo_no_trust_or_no_choice() {
-    let no_repo = Facts {
-        has_repo: false,
-        ..runs_everything()
-    };
+fn nothing_runs_with_no_trust_or_no_choice() {
     let not_trusted = Facts {
         is_trusted: false,
         ..runs_everything()
@@ -67,7 +62,6 @@ fn nothing_runs_with_no_repo_no_trust_or_no_choice() {
         choice: None,
         ..runs_everything()
     };
-    assert_eq!(verdict(&no_repo), Verdict::Off(OffReason::NoRepo));
     assert_eq!(verdict(&not_trusted), Verdict::Off(OffReason::Untrusted));
     assert_eq!(verdict(&no_choice), Verdict::Ask);
 }

@@ -7,18 +7,19 @@ use std::time::Duration;
 use async_lsp::router::Router;
 use async_lsp::{AnyNotification, AnyRequest, ErrorCode, MainLoop, ResponseError, ServerSocket};
 use lsp_types::notification::{
-    DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument, DidOpenTextDocument,
-    DidSaveTextDocument, Exit, Initialized, Notification, PublishDiagnostics,
+    DidChangeConfiguration, DidChangeTextDocument, DidChangeWatchedFiles, DidCloseTextDocument,
+    DidOpenTextDocument, DidSaveTextDocument, Exit, Initialized, Notification, PublishDiagnostics,
 };
 use lsp_types::request::{
     InlayHintRefreshRequest, RegisterCapability, Request, SemanticTokensRefresh, Shutdown,
     UnregisterCapability,
 };
 use lsp_types::{
-    DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, FileChangeType, InitializedParams,
-    PublishDiagnosticsParams, SemanticTokensLegend, TextDocumentContentChangeEvent,
-    TextDocumentIdentifier, TextDocumentItem, Url, VersionedTextDocumentIdentifier,
+    DidChangeConfigurationParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    FileChangeType, InitializedParams, PublishDiagnosticsParams, SemanticTokensLegend,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, TextDocumentItem, Url,
+    VersionedTextDocumentIdentifier,
 };
 use serde_json::Value;
 use tako_protocol::language_server::Language;
@@ -36,6 +37,7 @@ pub const INITIALIZE_LIMIT: Duration = Duration::from_secs(60);
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(2);
 const SERVER_STATUS: &str = "experimental/serverStatus";
 const CONFIGURATION: &str = "workspace/configuration";
+const RUST_ANALYZER: &str = "rust-analyzer";
 const NEW_PROGRESS: &str = "window/workDoneProgress/create";
 
 enum Initialize {}
@@ -67,9 +69,9 @@ pub enum Event {
 
 pub struct Start<'a> {
     pub language: Language,
-    pub folder: &'a Path,
     pub repo_code: bool,
     pub plan: &'a SandboxedPlan,
+    pub linked_projects: &'a [PathBuf],
 }
 
 #[derive(Clone)]
@@ -77,7 +79,9 @@ pub struct Client {
     socket: ServerSocket,
     process: AgentProcess,
     watched_files: Arc<Mutex<WatchedFiles>>,
+    settings: Arc<Mutex<Value>>,
     language: Language,
+    repo_code: bool,
     takes_saves: bool,
     color_legend: Arc<OnceLock<SemanticTokensLegend>>,
 }
@@ -86,27 +90,33 @@ struct FromServer {
     folder: PathBuf,
     events: mpsc::UnboundedSender<Event>,
     watched_files: Arc<Mutex<WatchedFiles>>,
+    settings: Arc<Mutex<Value>>,
 }
 
 impl Client {
     pub fn start(start: &Start<'_>, events: mpsc::UnboundedSender<Event>) -> io::Result<Client> {
-        let params =
-            start_options::initialize_params(start.language, start.folder, start.repo_code)
-                .ok_or_else(|| io::Error::other("the folder's path isn't absolute"))?;
-        let piped = process::spawn_piped(&start.plan.plan, start.folder)?;
+        let (language, repo_code, root) = (start.language, start.repo_code, &start.plan.root);
+        let settings = start_options::settings(language, repo_code, start.linked_projects);
+        let params = start_options::initialize_params(language, root, repo_code, &settings)
+            .ok_or_else(|| io::Error::other("the folder's path isn't absolute"))?;
+        let piped = process::spawn_piped(&start.plan.plan, root)?;
+        let settings = Arc::new(Mutex::new(settings));
         let watched_files = Arc::new(Mutex::new(WatchedFiles::default()));
         let from_server = FromServer {
-            folder: start.folder.to_path_buf(),
+            folder: root.clone(),
             events: events.clone(),
             watched_files: Arc::clone(&watched_files),
+            settings: Arc::clone(&settings),
         };
         let (main_loop, socket) = MainLoop::new_client(|_| router(from_server));
         let client = Client {
             socket,
             process: piped.process,
             watched_files,
-            language: start.language,
-            takes_saves: start_options::takes_saves(start.language, start.repo_code),
+            settings,
+            language,
+            repo_code,
+            takes_saves: start_options::takes_saves(language, repo_code),
             color_legend: Arc::default(),
         };
         let messages = tokio::spawn(main_loop.run_buffered(piped.stdout, piped.stdin));
@@ -145,6 +155,13 @@ impl Client {
             }
         };
         let _ = events.send(event);
+    }
+
+    pub fn link(&self, projects: &[PathBuf]) {
+        *locked(&self.settings) = start_options::settings(self.language, self.repo_code, projects);
+        self.notify::<DidChangeConfiguration>(DidChangeConfigurationParams {
+            settings: Value::Null,
+        });
     }
 
     pub fn open(&self, path: &Path, document: &Document) {
@@ -277,7 +294,7 @@ impl FromServer {
 
     fn answer(&self, request: AnyRequest) -> Result<Value, ResponseError> {
         match request.method.as_str() {
-            CONFIGURATION => Ok(configurations(&request.params)),
+            CONFIGURATION => Ok(configurations(&request.params, &locked(&self.settings))),
             RegisterCapability::METHOD => {
                 let params = params(request.params)?;
                 locked(&self.watched_files).register(&self.folder, params);
@@ -311,11 +328,14 @@ fn legend_in(answer: &Value) -> Option<SemanticTokensLegend> {
     serde_json::from_value(legend).ok()
 }
 
-fn configurations(params: &Value) -> Value {
+fn configurations(params: &Value, settings: &Value) -> Value {
     let items = params["items"].as_array().cloned().unwrap_or_default();
     items
         .iter()
-        .map(|item| start_options::configuration(item["section"].as_str()))
+        .map(|item| match item["section"].as_str() {
+            Some(RUST_ANALYZER) => settings.clone(),
+            section => start_options::configuration(section),
+        })
         .collect()
 }
 
@@ -324,8 +344,8 @@ fn params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, ResponseEr
         .map_err(|error| ResponseError::new(ErrorCode::INVALID_PARAMS, error))
 }
 
-fn locked(files: &Mutex<WatchedFiles>) -> MutexGuard<'_, WatchedFiles> {
-    files.lock().unwrap_or_else(PoisonError::into_inner)
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -349,10 +369,11 @@ mod tests {
 
     #[test]
     fn every_asked_setting_gets_an_answer_in_order() {
-        let asked =
-            serde_json::json!({ "items": [{ "section": "editor" }, { "section": "js/ts" }] });
-        let answer = configurations(&asked);
+        let asked = serde_json::json!({ "items": [{ "section": "editor" }, { "section": "js/ts" }, { "section": "rust-analyzer" }] });
+        let settings = serde_json::json!({ "linkedProjects": ["/repos/course/a.rs"] });
+        let answer = configurations(&asked, &settings);
         assert_eq!(answer[0], Value::Null);
         assert!(answer[1].is_object());
+        assert_eq!(answer[2], settings);
     }
 }

@@ -92,7 +92,10 @@ impl EditorView {
             (_, None) => Reason::new(labels::NO_SERVER_RUNS, asked_for),
             (_, Some((language, ServerState::Starting))) => Reason {
                 detail: Some(labels::press_again(asked_for.keys()).into()),
-                ..Reason::new(labels::reads_the_repo(language), asked_for)
+                ..Reason::new(
+                    labels::reads_the_code(language, self.shown_repo_or_folder()),
+                    asked_for,
+                )
             },
             (WhyNot::NoServerAnswers, Some(_)) => Reason::new(labels::NO_SERVER_RUNS, asked_for),
             (WhyNot::NoAnswer, Some((language, state))) => {

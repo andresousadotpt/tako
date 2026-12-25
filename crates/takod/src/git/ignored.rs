@@ -5,10 +5,23 @@ use super::{Extra, Git, GitError};
 
 const ARGS: [&str; 3] = ["check-ignore", "-z", "--stdin"];
 
+const IS_IN_A_REPO: [&str; 2] = ["rev-parse", "--is-inside-work-tree"];
+
 const IGNORES_NONE: i32 = 1;
 
 pub fn ignores_all(git: &Git, worktree: &Path, paths: &[&str]) -> bool {
     ignored(git, worktree, paths).is_ok_and(|ignored| ignored.len() == paths.len())
+}
+
+pub fn ignored_if_in_a_repo(
+    git: &Git,
+    folder: &Path,
+    paths: &[&str],
+) -> Result<Vec<String>, GitError> {
+    match git.read_lines(folder, &IS_IN_A_REPO)? {
+        Some(_) => ignored(git, folder, paths),
+        None => Ok(Vec::new()),
+    }
 }
 
 pub fn ignored(git: &Git, worktree: &Path, paths: &[&str]) -> Result<Vec<String>, GitError> {
@@ -67,6 +80,18 @@ mod tests {
         assert!(ask(repo.path(), &["src/main.rs"]).unwrap().is_empty());
         let no_repo = tempfile::tempdir().unwrap();
         assert!(ask(no_repo.path(), &["src/main.rs"]).is_err());
+    }
+
+    #[test]
+    fn a_folder_with_no_repo_ignores_nothing() {
+        let ask = |folder: &Path| {
+            ignored_if_in_a_repo(&test_repo::git(), folder, &["target/app"]).unwrap()
+        };
+        let no_repo = tempfile::tempdir().unwrap();
+        assert!(ask(no_repo.path()).is_empty());
+        let no_commit = TestRepo::new();
+        no_commit.write(".gitignore", "target/\n");
+        assert_eq!(ask(no_commit.path()), ["target/app"]);
     }
 
     #[test]

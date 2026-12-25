@@ -187,7 +187,7 @@ impl EditorView {
             }
         });
         let count = rows.count().all;
-        let head = (count > 0).then(|| labels::count_in(count, self.lists_the_whole_repo()));
+        let head = (count > 0).then(|| labels::count_in(count, self.lists_all_of()));
         Some(head.into_iter().chain(shown).collect())
     }
 }

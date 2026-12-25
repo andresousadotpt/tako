@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,7 +26,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::answers;
 use super::calls::{FoundCalls, KeptCalls};
 use super::cargo_fetch::CargoFetch;
-use super::client::{Client, Event, url};
+use super::client::{Client, Event, Start, url};
 use super::closed_files::ClosedFiles;
 use super::completion::{Kept, KeptCompletion, ShownRow, Word, context, row_docs};
 use super::documents::{Document, to_position};
@@ -36,7 +37,9 @@ use super::place::Place;
 use super::pool::ServerKey;
 use super::problem_requests::ProblemRequests;
 use super::requests::Requests;
+use super::rust_projects::RustProjects;
 use super::same_symbol::same_symbol;
+use super::sandbox::SandboxedPlan;
 use super::signature::signature;
 use super::start_options;
 use super::symbols::file_symbols;
@@ -147,22 +150,41 @@ pub struct Running {
     calls: KeptCalls,
     requests: Requests,
     fetch: Option<Arc<CargoFetch>>,
+    projects: Option<RustProjects>,
+    files_on_their_own: Vec<PathBuf>,
 }
 
 impl Running {
-    pub fn new(
-        client: Client,
+    pub fn start(
         language: Language,
         repo_code: bool,
-        events: mpsc::UnboundedReceiver<Event>,
-        found_problems: mpsc::UnboundedSender<Event>,
-        fetch: Option<Arc<CargoFetch>>,
-    ) -> Running {
+        plan: &SandboxedPlan,
+        open_files: Vec<PathBuf>,
+    ) -> io::Result<Running> {
+        let (found_problems, events) = mpsc::unbounded_channel();
+        let (projects, mut files_on_their_own) = (plan.projects.clone(), open_files);
+        files_on_their_own.retain(|file| {
+            let projects = projects.as_ref();
+            projects.is_some_and(|projects| projects.is_on_its_own(file))
+        });
+        let linked_projects = match &projects {
+            Some(projects) if !files_on_their_own.is_empty() => {
+                projects.linked_with(&files_on_their_own)
+            }
+            _ => Vec::new(),
+        };
+        let start = Start {
+            language,
+            repo_code,
+            plan,
+            linked_projects: &linked_projects,
+        };
+        let client = Client::start(&start, found_problems.clone())?;
         let problem_requests = start_options::sends_problems_only_when_asked(language)
             .then(|| ProblemRequests::new(client.clone(), found_problems.clone()));
         let closed_files = start_options::checks_the_whole_repo(language, repo_code)
             .then(|| ClosedFiles::new(found_problems));
-        Running {
+        Ok(Running {
             client,
             repo_code,
             is_ready: false,
@@ -178,8 +200,29 @@ impl Running {
             fixes: KeptFixes::default(),
             calls: KeptCalls::default(),
             requests: Requests::default(),
-            fetch,
+            fetch: plan.fetch.clone(),
+            projects,
+            files_on_their_own,
+        })
+    }
+
+    pub fn has_other_projects_now(&self) -> bool {
+        self.projects
+            .as_ref()
+            .is_some_and(RustProjects::have_changed)
+    }
+
+    fn link_if_on_its_own(&mut self, file: &Path) {
+        let Some(projects) = &self.projects else {
+            return;
+        };
+        let is_known = self.files_on_their_own.iter().any(|known| known == file);
+        if is_known || !projects.is_on_its_own(file) {
+            return;
         }
+        self.files_on_their_own.push(file.to_path_buf());
+        self.client
+            .link(&projects.linked_with(&self.files_on_their_own));
     }
 
     pub async fn next_event(&mut self) -> Event {
@@ -208,6 +251,7 @@ impl Running {
             return;
         }
         self.close(file);
+        self.link_if_on_its_own(file);
         self.client.open(file, &text.document);
         let opened = Opened {
             opening: text.opening,

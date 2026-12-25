@@ -1,3 +1,4 @@
+use gpui::{Size, px, size};
 use tako_protocol::code;
 
 use super::*;
@@ -6,6 +7,7 @@ mod answers_not_saved_yet;
 mod kept_answers;
 mod review_not_saved;
 
+const FITS_THE_CARD: Size<Pixels> = size(px(1440.), px(900.));
 const CHOICE: &str = "language-server-choice";
 const REVIEW: &str = "program-file-review";
 const EVERYWHERE: &str = "where-it-runs-2";
@@ -31,6 +33,7 @@ fn program_file(path: &str, diff: Value) -> Value {
 fn choices(run_in: Value, repo_code: Value, files: &[Value]) -> Value {
     json!({
         "language": "rust",
+        "has_repo": true,
         "run_in": run_in,
         "repo_code": repo_code,
         "digest": "one",
@@ -68,6 +71,7 @@ impl Repo {
 
     fn asks(choices: Value, cx: &mut TestAppContext) -> Repo {
         let repo = Repo::with_a_server("rust", "ask", cx);
+        repo.mouse(cx, |window| window.simulate_resize(FITS_THE_CARD));
         repo.offers(choices);
         repo.click(BUTTON, cx);
         repo

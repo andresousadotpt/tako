@@ -28,6 +28,7 @@ use tako_protocol::storage::RepoId;
 use crate::watcher::HomeWatcher;
 
 pub use cache::{mac_cache_folder, xdg_cache_folder};
+pub use folders::{Move, move_repo_data};
 pub use live::Live;
 pub use store::StoreError;
 

@@ -72,7 +72,6 @@ pub enum ServerState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OffReason {
-    NoRepo,
     Untrusted,
     YourChoice,
     ArmsWorktree,
@@ -91,7 +90,6 @@ impl OffReason {
 
     pub fn name(self) -> &'static str {
         match self {
-            OffReason::NoRepo => "no_repo",
             OffReason::Untrusted => "untrusted",
             OffReason::YourChoice => "your_choice",
             OffReason::ArmsWorktree => "arms_worktree",
@@ -608,6 +606,7 @@ pub struct LanguageServerChoicesParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoices {
     pub language: Language,
+    pub has_repo: bool,
     pub run_in: Option<RunIn>,
     pub repo_code: Option<RunIn>,
     pub digest: String,
@@ -886,7 +885,6 @@ mod tests {
     #[test]
     fn an_off_reason_has_one_name() {
         for reason in [
-            OffReason::NoRepo,
             OffReason::Untrusted,
             OffReason::YourChoice,
             OffReason::ArmsWorktree,
@@ -913,6 +911,7 @@ mod tests {
         };
         let choices = |program_files| LanguageServerChoices {
             language: Language::Rust,
+            has_repo: true,
             run_in: None,
             repo_code: None,
             digest: String::new(),
