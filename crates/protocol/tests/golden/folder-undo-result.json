@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"files":["src/lifetimes.rs"],"more_files":0,"more_not_put_back":1,"not_put_back":[{"path":"notes.md","why":"changed_again"},{"path":"private.md","why":"no_copy"},{"path":"data/words.csv","what":"data","why":"in_the_way"},{"message":"No space left on device","path":"week-1/tree.py","why":"failed"}]}}

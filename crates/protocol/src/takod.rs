@@ -7,6 +7,7 @@ use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
+use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
@@ -130,6 +131,8 @@ pub trait Takod: Send + Sync {
         path: &str,
     ) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
+    fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError>;
+    fn redo_in_folder(&self, params: &FolderRedoParams) -> Result<PutBack, CallError>;
     fn read_pull_request(&self, link: &PullRequestLink)
     -> Result<PullRequestReadResult, CallError>;
     fn read_pull_request_again(
@@ -426,6 +429,14 @@ impl Takod for Client {
 
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {
         Client::diff_story(self, session)
+    }
+
+    fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError> {
+        Client::undo_in_folder(self, params)
+    }
+
+    fn redo_in_folder(&self, params: &FolderRedoParams) -> Result<PutBack, CallError> {
+        Client::redo_in_folder(self, params)
     }
 
     fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError> {

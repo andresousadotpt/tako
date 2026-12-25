@@ -28,7 +28,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `start`                   | The home folder `0700`, the lock `takod.lock`, the socket `takod.sock` `0600`                                                                                                                                                                                                                                     |
 | `peer`                    | The peer check: refuse a connection from another user ID                                                                                                                                                                                                                                                          |
 | `only_holder`             | Close a new connection when `takod` isn't the only holder of its end ([TDD 0016](../docs/tdds/0016-terminal.md#the-only-holder))                                                                                                                                                                                  |
-| `app_check`               | The app check: only the app may call `terminal.*` and most of `pull_request.*` ([TDD 0016](../docs/tdds/0016-terminal.md#the-app-check))                                                                                                                                                                          |
+| `app_check`               | The app check: only the app may call `terminal.*`, `folder.*`, and most of `pull_request.*` ([TDD 0016](../docs/tdds/0016-terminal.md#the-app-check))                                                                                                                                                             |
 | `connection`              | One connection: read lines, check the hello, answer each method                                                                                                                                                                                                                                                   |
 | `daemon`                  | What all connections share: sessions, tasks, clients, the drain, and the stop                                                                                                                                                                                                                                     |
 | `clients`                 | Each client that said hello. Notifications and `app.*` requests go to apps                                                                                                                                                                                                                                        |
@@ -52,6 +52,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `repo_id`                 | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                                                                                                                |
 | `folder_id`               | Give a folder with no repo ID its folder ID, and move what's kept under it after the first commit. Say if a folder is plain                                                                                                                                                                                       |
 | `plain_folders`           | Find a session's plain folders, set its mode for them, say where arms only read, and save the first copies                                                                                                                                                                                                        |
+| `folder_methods`          | Answer `folder.undo` and `folder.redo`: take the lock, put the files back, and remember what **Redo** goes back to ([TDD 0017](../docs/tdds/0017-no-repo.md#undo))                                                                                                                                                |
 | `git`                     | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                                                                                                            |
 | `git_hosts`               | The `GitHost` trait, its drivers for `gh` and `glab`, and the choice of host. See [Git hosts](#git-hosts)                                                                                                                                                                                                         |
 | `repo_folder`             | A repo's settings, remotes, and git host, with `-32026` when the host isn't ready                                                                                                                                                                                                                                 |
@@ -174,7 +175,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/workplace.rs`     | Create or join the arm's place, and keep its entry, with or without a worktree, and its agent session ID in the session file                                         |
 | `arms/place.rs`         | `Place`: the worktree or the plain folder an arm works in. Only a worktree has a branch                                                                              |
 | `arms/other_folder.rs`  | `OtherFolder`: a folder of the session that isn't the arm's own, in a repo or plain                                                                                  |
-| `arms/write_lock.rs`    | `WriteLocks`: one arm writes in a folder and in the folders inside it. One place in line for all the folders of a turn                                               |
+| `arms/write_lock.rs`    | `WriteLocks`: one arm or undo writes in a folder and in the folders inside it. One place in line for all the folders of a turn                                       |
 | `arms/writes.rs`        | A turn that can write: wait for the locks, save a copy of each plain folder before and after, and add the first line to the thread                                   |
 | `arms/first_write.rs`   | Remember the save before a session's first turn that can write in a plain folder. It's the base of the Diff tab, and starts again when the copies broke              |
 | `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                                             |
@@ -217,7 +218,7 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `ignored.rs`      | Ask git whether it ignores every path in a list                                                                       |
 | `attributes.rs`   | Ask git which files `.gitattributes` marks as generated, or as not generated                                          |
 | `pull_request.rs` | Fetch someone else's pull request, keep its commits in hidden git references, and count the new ones                  |
-| `objects.rs`      | Read one file or many as they were in a commit, and check whether a file has a git filter                             |
+| `objects.rs`      | Read one file or many as they were in a commit or by ID, and check whether a file has a git filter                    |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
 - **A store outside the folder.** `with_no_settings` keeps your git config out. `with_store` reads the files from one folder and keeps git's data in another, so the rest of the module works there as it is.
@@ -226,15 +227,21 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 The `copies` module saves a folder with no repo, so tako can show and undo a change there ([TDD 0017](../docs/tdds/0017-no-repo.md#the-copies)). A session saves its folders when it opens, and before and after each turn that can write.
 
-| File             | Job                                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `copies.rs`      | `Copies::save`: one save at a time. `Copies::look`: what changed since a save. A broken store starts again |
-| `of_sessions.rs` | `SessionCopies`: one `Copies` for each folder of a session. None after you delete the session              |
-| `listing.rs`     | List the files to copy, name the ones left out and why, and stop at the limits                             |
-| `store.rs`       | Make the hidden git repo with its settings, commit, and check whether it's broken                          |
-| `index.rs`       | Give git the exact list of files, and take out the ones that are gone                                      |
-| `look.rs`        | Compare the folder on disk with a saved commit, in a temporary copy of the index                           |
-| `scope.rs`       | `Scope`: the whole folder, or only the paths that changed                                                  |
+| File               | Job                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `copies.rs`        | `Copies::save`: one save at a time. `Copies::look`: what changed since a save. A broken store starts again                                                          |
+| `of_sessions.rs`   | `SessionCopies`: one `Copies` for each folder of a session. None after you delete the session                                                                       |
+| `listing.rs`       | List the files to copy, name the ones left out and why, and stop at the limits                                                                                      |
+| `store.rs`         | Make the hidden git repo with its settings, commit, and check whether it's broken                                                                                   |
+| `index.rs`         | Give git the exact list of files, and take out the ones that are gone                                                                                               |
+| `look.rs`          | Compare the folder on disk with a saved commit, in a temporary copy of the index                                                                                    |
+| `scope.rs`         | `Scope`: the whole folder, or only the paths that changed                                                                                                           |
+| `base.rs`          | The record of a folder at its base: its folders, the files tako didn't copy, and the ID on disk of each copied one. Undo deletes and replaces only what this allows |
+| `tree.rs`          | The files of a save, with their kind, ID, and size                                                                                                                  |
+| `undo.rs`          | `Copies::undo` and `Copies::redo`: save first, find your own changes, put the files back, and check the result                                                      |
+| `undo/plan.rs`     | What an undo changes: a file alone, or both names of a renamed one                                                                                                  |
+| `undo/put_back.rs` | Put the files back in an order that works, and remove the new folders that are empty then                                                                           |
+| `undo/disk.rs`     | Change one file on disk: open each folder without following a link, check the file, swap it, and check again                                                        |
 
 ## Git hosts
 
@@ -305,7 +312,7 @@ The `worktrees` module holds each arm's worktree ([TDD 0011](../docs/tdds/0011-g
 | `remove.rs`       | Remove a worktree and its merged branch, and list the branches it keeps                                                                                                         |
 
 - **Which ones:** the worktrees and plain folders of arms in a turn, and of each session that a connection watches with `worktree.watch`.
-- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, `diff.get`, and `session.delete`. [integration/tests/plain_folder/](integration/tests/plain_folder) does the same for a plain folder, and checks that no byte in it changes. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
+- **Tests.** Unit tests run real `git` in temp repos. [integration/tests/worktrees.rs](integration/tests/worktrees.rs) checks over the socket that an edit arrives in under a second, that an ignored file sends nothing, the polling, `diff.get`, and `session.delete`. [integration/tests/plain_folder/](integration/tests/plain_folder) does the same for a plain folder, checks that no byte in it changes, and undoes and redoes changes there. [app/tests/diff_patch.rs](app/tests/diff_patch.rs) checks that the app's diff view reads each patch.
 - **Speed.** `make check-speed` runs [takod/examples/diff-speed.rs](takod/examples/diff-speed.rs): the median time to compare a 10,000-line file.
 
 ## Diff story

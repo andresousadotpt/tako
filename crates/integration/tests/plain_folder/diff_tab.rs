@@ -16,25 +16,25 @@ use super::{Course, WRITES, open_another_session, saved_store, start_and_end_the
 const A_SECOND: Duration = Duration::from_secs(1);
 const LONGER_THAN_A_CHANGE_TAKES: Duration = Duration::from_millis(1500);
 
-struct Viewer {
+pub struct Viewer {
     client: Client,
     session: SessionId,
 }
 
 impl Viewer {
-    fn of(arms: &Arms, session: &SessionId) -> Viewer {
+    pub fn of(arms: &Arms, session: &SessionId) -> Viewer {
         Viewer {
             client: arms.takod.connect_as(ClientKind::Test),
             session: session.clone(),
         }
     }
 
-    fn look(&self) -> Vec<Worktree> {
+    pub fn look(&self) -> Vec<Worktree> {
         let watched = self.client.watch_worktrees(Some(&self.session));
         watched.unwrap().worktrees
     }
 
-    fn look_at(&self, folder: &Path) -> Worktree {
+    pub fn look_at(&self, folder: &Path) -> Worktree {
         let mut shown = self.look().into_iter();
         shown.find(|shown| shown.worktree == folder).unwrap()
     }
@@ -50,11 +50,11 @@ impl Viewer {
         }
     }
 
-    fn settle(&self) {
+    pub fn settle(&self) {
         while self.next_change(LONGER_THAN_A_CHANGE_TAKES).is_some() {}
     }
 
-    fn change_where(&self, wanted: impl Fn(&Worktree) -> bool) -> Worktree {
+    pub fn change_where(&self, wanted: impl Fn(&Worktree) -> bool) -> Worktree {
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());

@@ -2,7 +2,7 @@ pub mod attributes;
 pub mod base_branch;
 pub mod changes;
 pub mod commit;
-mod fields;
+pub mod fields;
 pub mod hooks;
 pub mod ignored;
 pub mod lfs;

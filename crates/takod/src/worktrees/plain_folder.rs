@@ -5,11 +5,21 @@ use super::reading::Reading;
 use crate::copies::scope::Scope;
 use crate::copies::{Copies, LeftOut, Look};
 use crate::git::GitError;
-use crate::git::changes::Change;
+use crate::git::changes::{self, Change};
 
 pub struct ReadFolder {
     pub reading: Reading,
     pub look: Look,
+    left_out: Vec<LeftOut>,
+    scope: Scope,
+}
+
+impl ReadFolder {
+    pub fn is_as_in(&self, folder: &Path, save: &str) -> bool {
+        let only: Vec<&str> = self.scope.paths().filter_map(Path::to_str).collect();
+        let changes = changes::since_only(&self.look.git, folder, save, &only);
+        changes.is_ok_and(|changes| without(&self.left_out, changes).is_empty())
+    }
 }
 
 pub fn read(
@@ -36,8 +46,10 @@ pub fn read(
     let changes = std::mem::take(&mut look.changes);
     let changes = without(&left_out, changes);
     Ok(ReadFolder {
-        reading: Reading::of_your_folder(folder, changes, left_out),
+        reading: Reading::of_your_folder(folder, changes, left_out.clone()),
         look,
+        left_out,
+        scope,
     })
 }
 

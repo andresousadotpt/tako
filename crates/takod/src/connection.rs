@@ -24,6 +24,7 @@ use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::file_methods;
+use crate::folder_methods;
 use crate::framing::read_frame;
 use crate::git_host_methods;
 use crate::index_methods;
@@ -556,6 +557,14 @@ impl Connection {
             method::STORY_GET => self.reply_later(
                 id,
                 story_methods::get(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::FOLDER_UNDO => self.reply_later(
+                id,
+                folder_methods::undo(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::FOLDER_REDO => self.reply_later(
+                id,
+                folder_methods::redo(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::DIFF_GET => self.reply_later(
                 id,

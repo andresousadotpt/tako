@@ -7,6 +7,7 @@ pub enum Refusal {
     NotTheApp(io::Error),
     SystemProtectionIsOff,
     SystemProtectionIsOffForPushes,
+    SystemProtectionIsOffForUndo,
     #[cfg(debug_assertions)]
     NotTheDevelopmentApp(&'static str),
 }
@@ -19,6 +20,8 @@ impl Refusal {
     pub fn without_system_protection(wanted: Option<&str>) -> Refusal {
         if wanted.is_some_and(method::is_about_pull_requests) {
             Refusal::SystemProtectionIsOffForPushes
+        } else if wanted.is_some_and(method::is_about_your_folder) {
+            Refusal::SystemProtectionIsOffForUndo
         } else {
             Refusal::SystemProtectionIsOff
         }
@@ -31,6 +34,7 @@ impl Refusal {
             Refusal::SystemProtectionIsOffForPushes => {
                 RpcError::system_protection_is_off_for_pushes()
             }
+            Refusal::SystemProtectionIsOffForUndo => RpcError::system_protection_is_off_for_undo(),
             #[cfg(debug_assertions)]
             Refusal::NotTheDevelopmentApp(_) => RpcError::only_the_development_app(),
         }
@@ -47,7 +51,9 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::NotTheApp(error) => error.fmt(formatter),
-            Refusal::SystemProtectionIsOff | Refusal::SystemProtectionIsOffForPushes => {
+            Refusal::SystemProtectionIsOff
+            | Refusal::SystemProtectionIsOffForPushes
+            | Refusal::SystemProtectionIsOffForUndo => {
                 formatter.write_str("System Integrity Protection is off")
             }
             #[cfg(debug_assertions)]

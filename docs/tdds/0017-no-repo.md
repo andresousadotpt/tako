@@ -38,7 +38,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 | ------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | Copies       | `takod/src/copies.rs`                                             | Make the hidden store, save the folder, and list what it leaves out              |
 | Diff         | `takod/src/copies/look.rs`, `takod/src/worktrees/plain_folder.rs` | Compare the folder with the base                                                 |
-| Undo         | `takod/src/copies/undo.rs`                                        | Put files back, and redo                                                         |
+| Undo         | `takod/src/copies/undo.rs`, `takod/src/folder_methods.rs`         | Put files back, and redo                                                         |
 | Place        | `takod/src/arms/place.rs`                                         | Where an arm works: a worktree, a plain folder, or a scratch folder              |
 | Write lock   | `takod/src/arms/write_lock.rs`                                    | One arm writes in a folder, and in the folders inside it                         |
 | First commit | `takod/src/first_commit.rs`                                       | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit |
@@ -136,12 +136,26 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 ### Undo
 
-- **Undo** on a file puts back the file from the base. A new file goes away, and a deleted one comes back. **Undo all** does it for every file.
-- **Your own change asks first.** When the file isn't what it was after the last turn, the card says "You changed it after writer-1. Undo also takes back your change." **Keep it** is the dark button. For **Undo all**, the card lists all these files, and **Keep them** leaves only those.
-- **Redo:** `takod` saves the folder before each undo. **Redo** goes back to it, until the next change.
-- **It takes the write lock.** While an arm works, both buttons are gray.
-- **It never follows a link.** When an arm turned a folder into a link, git replaces the link and leaves what's behind it alone.
-- **A file tako didn't copy is never deleted.**
+- **Undo** on a file puts back the file from the base: its bytes, and whether it runs as a program. A new file goes away, a deleted one comes back, and a renamed one gets its old name back. **Undo all** does it for every file.
+- **Your own change asks first.** When the file isn't what it was after the last turn that could write there, the card says "You changed it after writer-1. Undo also takes back your change." **Keep it** is the dark button. For **Undo all**, the card lists all these files, and **Keep them** leaves only those.
+- **Your answer counts for what the card showed.** `takod` looks again right before it writes. If you changed one of these files since the card opened, the card comes back.
+- **A save comes first.** `takod` saves the folder before each undo. If that save fails, it changes nothing.
+- **Redo** goes back to that save, until the next change. If something changed after the undo, **Redo** changes nothing and says so.
+- **It takes the write lock,** and never waits for it. While an arm works, the buttons are gray. An arm that's open in a CLI blocks it too, because tako can't see when that arm writes.
+- **When a file can't come back,** the others still do. The Diff tab names each one that didn't, and why. A second **Undo** tries again, and **Redo** still goes back to before the first one.
+
+**An undo never leaves the folder:**
+
+- **It never follows a link.** `takod` opens each folder on the way to a file one by one, and refuses a link. When an arm turned a folder into a link, undo removes the link and leaves what's behind it alone.
+- **It never enters a repo inside the folder,** nor a folder named `.git`.
+- **Each write is a new file next to the old one,** and one call swaps the two. Then `takod` checks the file it took out. If that isn't the one it saved, it swaps them back. So a change you make at that moment stays.
+- **A disk that can't swap two files** gives an error for the files that changed. New and deleted files still work.
+
+**A file tako has no copy of is never deleted, changed, or replaced,** also when it stands where another file must go. Next to the base, the store keeps a record of the folder at that moment: its folders, the files tako didn't copy, and the ID on disk of each copied file. `takod` deletes or replaces a file only when that record has its ID, or when the file was made after the base. So:
+
+- A `.env` that an arm renamed to `notes.txt` stays. So does a file that came into the folder with an older date, like one from an archive. The Diff tab says "tako has no copy of it".
+- When the record is lost, undo changes only links, and brings deleted files back.
+- An empty folder goes away only when the record says it's new.
 
 ### Make it a repo
 
@@ -168,16 +182,21 @@ It's gray while an arm works.
 
 ### Interfaces
 
-| Method              | Params                                            | Returns                                                                                                |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `session.open`      | `folders` may be empty                            | As today, with `scratch`: the folder, or `null`                                                        |
-| `session.get`       | `session`                                         | As today, with `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
-| `arm.waits`         | Notification: `arm`, `waits_for`                  |                                                                                                        |
-| `folder.undo`       | `session`, `folder`, `paths` or all, `lose_yours` | The files, or error `-32035` with the files you changed                                                |
-| `folder.redo`       | `session`, `folder`                               | The files                                                                                              |
-| `repo.first_commit` | `folder`                                          | The files, their size, why one isn't checked, and a revision                                           |
-| `repo.make`         | `folder`, `leave_out`, `revision`                 | The repo ID                                                                                            |
-| `scratch.save_as`   | `session`, `to`                                   | The new folder                                                                                         |
+| Method              | Params                                                                     | Returns                                                                                                |
+| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `session.open`      | `folders` may be empty                                                     | As today, with `scratch`: the folder, or `null`                                                        |
+| `session.get`       | `session`                                                                  | As today, with `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
+| `arm.waits`         | Notification: `arm`, `waits_for`                                           |                                                                                                        |
+| `folder.undo`       | `session`, `folder`, `paths` or `null` for all, `lose_yours`, `keep_yours` | `files` and `not_put_back`, or error `-32035`                                                          |
+| `folder.redo`       | `session`, `folder`                                                        | The same                                                                                               |
+| `repo.first_commit` | `folder`                                                                   | The files, their size, why one isn't checked, and a revision                                           |
+| `repo.make`         | `folder`, `leave_out`, `revision`                                          | The repo ID                                                                                            |
+| `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                         |
+
+**Only the app may call `folder.undo` and `folder.redo`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
+
+- **`not_put_back`** has up to 100 files: `path`, and `why`: `changed_again`, `in_the_way` with `what`, `no_copy`, or `failed` with a `message`. `more_files` and `more_not_put_back` count the rest.
+- **Error `-32035`** has `files`, `more_files`, `after` (the last arm that could write there), and `revision`. Send that `revision` as `lose_yours` to undo these files too. Send `keep_yours` to undo only the others. For `folder.redo`, there's no such answer.
 
 The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
@@ -190,6 +209,7 @@ The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` 
 | `since`         | `arm` and `at`: who started, and when. `started_again` is true after the copies broke. `null` in a worktree                               |
 | `left_out`      | Up to 100 files tako doesn't copy: `path`, and `why`: `too_large` with its `bytes`, `often_holds_secrets`, `repo_of_its_own`, `cant_read` |
 | `more_left_out` | How many more there are                                                                                                                   |
+| `can_redo`      | True after an undo, until something changes                                                                                               |
 
 Two sessions can show the same plain folder, each since its own first write. So `diff.get` and an error's source name the `session` too. `PROTOCOL` goes up with each step that changes a message.
 
@@ -200,6 +220,11 @@ Two sessions can show the same plain folder, each since its own first write. So 
 | The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent**                                                              |
 | The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                                                                                          |
 | The hidden store is broken                   | `git fsck` finds it after a save fails, and `takod` makes a new one. The Diff tab starts again from now: "tako's copies broke, so this starts at 14:31". The same when only the base is lost |
+| The save before an undo fails                | Nothing changes: "tako couldn't save a copy of course: No space left on device"                                                                                                              |
+| An arm or another undo has the folder        | Nothing changes, and tako says which                                                                                                                                                         |
+| Some files don't come back                   | "tako didn't put back 2 files:", then each file and why: 5 at most, then "and 3 more files"                                                                                                  |
+| Something changed after an undo              | **Redo** changes nothing: "Something changed after the undo, so tako can't redo it."                                                                                                         |
+| Undo takes over 2 minutes to get ready       | Nothing changes, and tako says so                                                                                                                                                            |
 | The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#errors)): "The folder is gone.", with **Ask an agent**                                                                                 |
 | The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                                                                              |
 
@@ -239,6 +264,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **A plain folder is never deleted.** Delete the session, clean up, and stop halfway: each file is still there, byte for byte.
     - **Nothing is added.** A list of the folder before and after a turn with no change is the same, handoff files and `.git` too.
     - **Undo** with Windows line endings, other encodings, scripts, links, a folder turned into a link, and a file you changed.
+    - **Undo never loses a file.** A file tako didn't copy, also renamed or in the way. A change between the card and the click. A folder with no write permission. **Redo** after half an undo.
     - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **Make it a repo** with a secret file, with no git name set, and with a full disk.

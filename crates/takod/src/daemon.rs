@@ -328,6 +328,19 @@ impl Daemon {
         self.shared().sessions.with_worktree(worktree).cloned()
     }
 
+    pub fn arms_and_their_folders(&self) -> Vec<(ArmId, Vec<PathBuf>)> {
+        let shared = self.shared();
+        let mut arms = Vec::new();
+        for file in shared.sessions.newest_first() {
+            for record in &file.arms {
+                let own = record.your_folder().map(Path::to_path_buf);
+                let folders = file.folders.iter().cloned().chain(own).collect();
+                arms.push((record.arm.clone(), folders));
+            }
+        }
+        arms
+    }
+
     pub fn sessions_with_a_loading_pull_request(&self) -> Vec<SessionId> {
         let shared = self.shared();
         let files = shared.sessions.newest_first().iter();

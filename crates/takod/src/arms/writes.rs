@@ -4,12 +4,14 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, WritesInYourFolderUpdate};
 use tako_protocol::types::SessionId;
 
+use super::attach::arm_works;
 use super::first_write;
 use super::place::Place;
-use super::write_lock::WriteLock;
+use super::write_lock::{WriteLock, Writer, share_files};
 use crate::copies::{CantSave, Copies, Save};
 use crate::daemon::Daemon;
 use crate::error::without_code;
@@ -26,6 +28,7 @@ pub struct WritingTurn {
 pub struct Writes {
     daemon: Arc<Daemon>,
     session: SessionId,
+    arm: ArmId,
     _lock: WriteLock,
     copies: Vec<FolderCopies>,
 }
@@ -33,7 +36,7 @@ pub struct Writes {
 struct FolderCopies {
     folder: PathBuf,
     copies: Arc<Copies>,
-    before: String,
+    before: Save,
 }
 
 #[derive(Debug, Default)]
@@ -58,8 +61,7 @@ impl WritingTurn {
             copies.push(self.save_a_copy(folder).await?);
         }
         for saved in &copies {
-            let (folder, commit) = (&saved.folder, &saved.before);
-            first_write::remember(&self.daemon, &self.session, &self.arm, folder, commit);
+            self.remember(saved);
         }
         if let Some(folder) = self.place.your_folder() {
             say_it_writes_in(&self.daemon, &self.session, &self.arm, folder);
@@ -67,16 +69,29 @@ impl WritingTurn {
         Ok(Writes {
             daemon: self.daemon,
             session: self.session,
+            arm: self.arm,
             _lock: lock,
             copies,
         })
+    }
+
+    fn remember(&self, saved: &FolderCopies) {
+        let (daemon, session) = (&self.daemon, &self.session);
+        let is_the_first = daemon
+            .session_file(session)
+            .is_ok_and(|file| file.first_write_in(&saved.folder).is_none());
+        if is_the_first {
+            saved.copies.keep_as_the_base(&saved.before);
+        }
+        let commit = &saved.before.commit;
+        first_write::remember(daemon, session, &self.arm, &saved.folder, commit);
     }
 
     fn real_folders(&self) -> Vec<PathBuf> {
         let others = self.other_plain_folders.iter().map(PathBuf::as_path);
         iter::once(self.place.folder())
             .chain(others)
-            .map(|folder| fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf()))
+            .map(real)
             .collect()
     }
 
@@ -100,7 +115,7 @@ impl WritingTurn {
         Ok(FolderCopies {
             folder: folder.to_path_buf(),
             copies,
-            before: saved.commit,
+            before: saved,
         })
     }
 }
@@ -109,12 +124,14 @@ impl Writes {
     pub async fn end(self) -> SavedAfter {
         let mut after = SavedAfter::default();
         for saved in &self.copies {
+            let (daemon, session, folder) = (&self.daemon, &self.session, &saved.folder);
             match save(&saved.copies).await {
-                Ok(save) if save.commit == saved.before => {}
                 Ok(save) => {
-                    let (daemon, session) = (&self.daemon, &self.session);
-                    first_write::start_again_after(daemon, session, &saved.folder, &save);
-                    after.changed.push(saved.folder.clone());
+                    first_write::start_again_after(daemon, session, folder, &save);
+                    first_write::arm_wrote(daemon, session, &self.arm, folder, &save.commit);
+                    if save.commit != saved.before.commit {
+                        after.changed.push(folder.clone());
+                    }
                 }
                 Err(error) => {
                     let problem = message(&saved.folder, &error);
@@ -125,6 +142,31 @@ impl Writes {
         }
         after
     }
+}
+
+pub fn lock_for_undo(daemon: &Daemon, folder: &Path) -> Result<WriteLock, RpcError> {
+    let real = real(folder);
+    let lock = daemon
+        .arms()
+        .write_locks()
+        .take_now(vec![real.clone()])
+        .map_err(|ahead| match ahead {
+            Writer::Arm(arm) => arm_works(&arm),
+            Writer::Undo => RpcError::undo_runs(),
+        })?;
+    for (arm, folders) in daemon.arms_and_their_folders() {
+        if folders
+            .iter()
+            .any(|other| share_files(&real, &self::real(other)))
+        {
+            daemon.arms().refuse_attached(&arm)?;
+        }
+    }
+    Ok(lock)
+}
+
+fn real(folder: &Path) -> PathBuf {
+    fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
 }
 
 pub fn say_it_writes_in(daemon: &Daemon, session: &SessionId, arm: &ArmId, folder: &Path) {
@@ -160,7 +202,7 @@ fn not_started(folder: &Path, error: CantSave) -> NotStarted {
     }
 }
 
-fn message(folder: &Path, error: &CantSave) -> String {
+pub fn message(folder: &Path, error: &CantSave) -> String {
     let name = folder.file_name().unwrap_or(folder.as_os_str());
     let reason = match error {
         CantSave::HoldsTooMuch => "it holds too much".to_string(),

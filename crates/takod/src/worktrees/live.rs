@@ -20,6 +20,7 @@ pub use super::target::{
     Target, everything_shown, pull_request, target_in, target_of_worktree, targets,
 };
 use super::{plain_folder, reading};
+use crate::arms::first_write;
 use crate::clients::ConnectionId;
 use crate::copies::scope::Scope;
 use crate::copies::{self, Copies};
@@ -37,6 +38,7 @@ struct GoodRead {
     base: String,
     snapshot: Snapshot,
     story: StoryInputs,
+    can_redo: bool,
     at: String,
 }
 
@@ -52,6 +54,7 @@ impl GoodRead {
             base: target.base.clone(),
             snapshot: Snapshot::next(before, reading, milliseconds_now()),
             story,
+            can_redo: false,
             at: timestamp::now(),
         }
     }
@@ -78,12 +81,12 @@ impl GoodRead {
             &read.reading,
             inputs_before.as_ref(),
         );
-        Ok(GoodRead::next(
-            target,
-            from_the_same_base,
-            read.reading,
-            story,
-        ))
+        let can_redo = target.redo.as_ref().is_some_and(|redo| {
+            let after = redo.after.as_deref();
+            after.is_none_or(|after| read.is_as_in(folder, after))
+        });
+        let next = GoodRead::next(target, from_the_same_base, read.reading, story);
+        Ok(GoodRead { can_redo, ..next })
     }
 
     fn can_go_on_from(&self, target: &Target) -> bool {
@@ -390,6 +393,9 @@ pub async fn read_in(
             known.good.take().ok_or(error)?
         }
     };
+    if !good.can_redo && !good.snapshot.reading.is_gone {
+        first_write::cant_redo(daemon, target);
+    }
     let watching = live.watching(&target.shown());
     let worktree = worktree_of(target, &good, known.shown_failure(), watching);
     let is_story_news = live
@@ -483,6 +489,7 @@ fn worktree_of(
             .map(left_out)
             .collect(),
         more_left_out: more_than_shown(reading.left_out.len()),
+        can_redo: good.can_redo,
         revision: snapshot.revision,
         watching: match (&target.merged, &target.pull_request) {
             (Some(_), _) => Watching::Merged,

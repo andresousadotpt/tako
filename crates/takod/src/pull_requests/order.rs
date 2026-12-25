@@ -45,6 +45,7 @@ mod tests {
             merged: None,
             pull_request: None,
             since: None,
+            redo: None,
         }
     }
 

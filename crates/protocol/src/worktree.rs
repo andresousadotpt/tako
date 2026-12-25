@@ -35,6 +35,8 @@ pub struct Worktree {
     pub left_out: Vec<LeftOut>,
     #[serde(default)]
     pub more_left_out: u32,
+    #[serde(default)]
+    pub can_redo: bool,
     pub revision: u64,
     pub watching: Watching,
     pub read_at: String,

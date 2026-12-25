@@ -9,6 +9,7 @@ use tako_protocol::method;
 use tako_protocol::session::SessionArm;
 use tako_protocol::types::SessionSummary;
 use tako_testkit::TempHome;
+use takod::Config;
 
 use crate::TestTakod;
 use crate::arms::{Arms, FakeAgent, script_path, write_agents};
@@ -77,8 +78,13 @@ impl OneAgent {
     }
 
     pub fn open_in(&self, folders: &[&Path]) -> Arms {
+        self.open_with_config(folders, |_| ())
+    }
+
+    pub fn open_with_config(&self, folders: &[&Path], change: impl FnOnce(&mut Config)) -> Arms {
         let takod = TestTakod::start_shared(Arc::clone(&self.home), |config| {
             config.shipped_agents = Vec::new();
+            change(config);
         });
         Arms::open(takod, folders)
     }

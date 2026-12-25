@@ -746,6 +746,8 @@ mod tests {
             at: "2026-12-25T14:02:00Z".to_string(),
             is_said: true,
             started_again: false,
+            last_write: None,
+            undone: None,
         };
         setup.daemon.change_session(&session, |file| {
             file.arms.push(in_your_folder);

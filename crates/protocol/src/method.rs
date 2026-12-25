@@ -19,6 +19,8 @@ pub const FILE_CHECK: &str = "file.check";
 pub const FILE_FIND: &str = "file.find";
 pub const FILE_SEARCH_TEXT: &str = "file.search_text";
 pub const FILE_TEXT_FOUND: &str = "file.text_found";
+pub const FOLDER_UNDO: &str = "folder.undo";
+pub const FOLDER_REDO: &str = "folder.redo";
 pub const REPO_IDENTIFY: &str = "repo.identify";
 pub const REPO_BRANCH: &str = "repo.branch";
 pub const REPO_LIST: &str = "repo.list";
@@ -147,6 +149,7 @@ pub const TERMINAL_EXITED: &str = "terminal.exited";
 
 const TERMINAL_METHODS: &str = "terminal.";
 const PULL_REQUEST_METHODS: &str = "pull_request.";
+const FOLDER_METHODS: &str = "folder.";
 
 pub const STABLE_CORE: [&str; 6] = [
     HELLO,
@@ -165,8 +168,13 @@ pub fn is_about_pull_requests(method: &str) -> bool {
     method.starts_with(PULL_REQUEST_METHODS)
 }
 
+pub fn is_about_your_folder(method: &str) -> bool {
+    method.starts_with(FOLDER_METHODS)
+}
+
 pub fn is_only_for_the_app(method: &str) -> bool {
     method.starts_with(TERMINAL_METHODS)
+        || is_about_your_folder(method)
         || matches!(
             method,
             PULL_REQUEST_EDIT
@@ -207,6 +215,13 @@ mod tests {
         assert!(is_only_for_the_app(PULL_REQUEST_DELETE_WORKTREE));
         assert!(!is_only_for_the_app(PULL_REQUEST_GET));
         assert!(!is_only_for_the_app(PULL_REQUEST_CHECK_ENDED));
+    }
+
+    #[test]
+    fn only_the_app_puts_files_back_in_your_folder() {
+        assert!(is_only_for_the_app(FOLDER_UNDO));
+        assert!(is_only_for_the_app(FOLDER_REDO));
+        assert!(!is_only_for_the_app(FILE_CHECK));
     }
 
     #[test]

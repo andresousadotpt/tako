@@ -37,3 +37,4 @@ pub const TERMINALS_RUNNING: i32 = -32031;
 pub const TOO_MANY_TERMINALS: i32 = -32032;
 pub const ONLY_THE_APP: i32 = -32033;
 pub const CANT_SAVE_A_COPY: i32 = -32034;
+pub const YOUR_CHANGES: i32 = -32035;

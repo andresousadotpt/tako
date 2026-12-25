@@ -22,6 +22,8 @@ use tako_protocol::{Outcome, code, method};
 mod diff_tab;
 mod empty_clone;
 mod extra;
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod undo;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const WRITES: &str = "    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - text: Done\n    - end_turn\n";
@@ -56,6 +58,14 @@ impl Course {
 
     fn open(&self) -> Arms {
         self.agent.open_in(&[self.folder.path()])
+    }
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    fn open_as_the_app(&self) -> Arms {
+        self.agent
+            .open_with_config(&[self.folder.path()], |config| {
+                config.app_rule = takod::app_check::AppRule::ThisProcess;
+            })
     }
 
     fn files(&self) -> Files {

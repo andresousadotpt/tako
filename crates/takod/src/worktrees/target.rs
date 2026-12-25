@@ -22,6 +22,12 @@ pub struct Target {
     pub merged: Option<CommittedWork>,
     pub pull_request: Option<PullRequestWork>,
     pub since: Option<Since>,
+    pub redo: Option<ToRedo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToRedo {
+    pub after: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +98,7 @@ pub fn targets(file: &SessionFile) -> Vec<Target> {
                 merged: merged_work(file, record),
                 pull_request: None,
                 since: None,
+                redo: None,
             }),
         }
     }
@@ -133,6 +140,9 @@ fn plain_folder(file: &SessionFile, first: &FirstWrite) -> Option<Target> {
             at: first.at.clone(),
             started_again: first.started_again,
         }),
+        redo: first.undone.as_ref().map(|undone| ToRedo {
+            after: undone.after.clone(),
+        }),
     })
 }
 
@@ -158,6 +168,7 @@ pub fn pull_request(file: &SessionFile) -> Option<Target> {
             title: read.title.clone(),
         }),
         since: None,
+        redo: None,
     })
 }
 

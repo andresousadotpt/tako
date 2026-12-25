@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -69,6 +69,30 @@ pub fn texts(
         texts.insert(path.to_string(), content.to_vec());
     }
     Ok(texts)
+}
+
+pub fn blobs(
+    git: &Git,
+    folder: &Path,
+    ids: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
+    let printed = batch(
+        git,
+        folder,
+        "--batch",
+        ids.iter().map(|id| (*id).to_string()),
+    )?;
+    let unreadable = || fields::unreadable(&["cat-file", "--batch"]);
+    let mut rest = printed.as_slice();
+    let mut blobs = BTreeMap::new();
+    for id in ids {
+        let header = rest.split(|byte| *byte == b'\n').next();
+        let header = header.and_then(|header| std::str::from_utf8(header).ok());
+        let blob = header.and_then(Blob::parse).ok_or_else(unreadable)?;
+        let content = next_content(&mut rest, blob.size).ok_or_else(unreadable)?;
+        blobs.insert((*id).to_string(), content.to_vec());
+    }
+    Ok(blobs)
 }
 
 struct Blob {

@@ -63,6 +63,24 @@ pub struct FirstWrite {
     pub is_said: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub started_again: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_write: Option<LastWrite>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<Undone>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastWrite {
+    pub arm: ArmId,
+    pub commit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undone {
+    pub before: String,
+    pub after: Option<String>,
+    pub made_folders: Vec<PathBuf>,
+    pub is_partial: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -397,6 +415,16 @@ mod tests {
             at: "2026-12-25T14:02:00Z".to_string(),
             is_said: true,
             started_again: true,
+            last_write: Some(LastWrite {
+                arm: ArmId("writer-1".to_string()),
+                commit: "1c0f3aa".to_string(),
+            }),
+            undone: Some(Undone {
+                before: "1c0f3aa".to_string(),
+                after: Some("9f2c1e0".to_string()),
+                made_folders: vec![PathBuf::from("week-1")],
+                is_partial: true,
+            }),
         });
         write(home.path(), &file).unwrap();
         let read = read_all(home.path()).remove(0).0;

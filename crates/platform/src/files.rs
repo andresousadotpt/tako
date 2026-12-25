@@ -1,10 +1,10 @@
-use std::ffi::{CString, OsStr};
-use std::fs::File;
+use std::ffi::{CString, OsStr, OsString};
+use std::fs::{File, Metadata};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use libc::{c_int, mode_t};
 
@@ -13,9 +13,12 @@ const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW_ANY;
 #[cfg(not(target_os = "macos"))]
 const FOLLOW_NO_LINK: c_int = libc::O_NOFOLLOW;
 
-const ONLY_YOU: mode_t = 0o600;
+pub type Mode = mode_t;
+
+const ONLY_YOU: Mode = 0o600;
 const NEW_FOLDER: mode_t = 0o777;
 const PERMISSION_BITS: u32 = 0o7777;
+const LONGEST_LINK: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -25,6 +28,14 @@ pub enum Access {
 
 pub struct Folder {
     folder: File,
+}
+
+#[derive(Debug)]
+pub enum Found {
+    Nothing,
+    File(File),
+    Link(PathBuf),
+    Other,
 }
 
 impl Folder {
@@ -47,6 +58,50 @@ impl Folder {
 
     pub fn create_file(&self, name: &OsStr) -> io::Result<File> {
         self.open_at(name, libc::O_RDWR | libc::O_CREAT | libc::O_EXCL)
+    }
+
+    pub fn create_file_with(&self, name: &OsStr, mode: Mode) -> io::Result<File> {
+        let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL;
+        self.open_with_mode(name, flags, mode)
+    }
+
+    pub fn create_link(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        let (name, target) = (c_string(name)?, c_string(target.as_os_str())?);
+        done(unsafe { libc::symlinkat(target.as_ptr(), self.folder.as_raw_fd(), name.as_ptr()) })
+    }
+
+    pub fn find(&self, name: &OsStr) -> io::Result<Found> {
+        match self.open_file(name, Access::Read) {
+            Ok(file) if file.metadata()?.is_file() => Ok(Found::File(file)),
+            Ok(_) => Ok(Found::Other),
+            Err(error) => match error.raw_os_error() {
+                Some(libc::ENOENT) => Ok(Found::Nothing),
+                Some(libc::ELOOP) => self.read_link(name).map(Found::Link),
+                Some(libc::ENXIO | libc::EOPNOTSUPP) => Ok(Found::Other),
+                _ => Err(error),
+            },
+        }
+    }
+
+    fn read_link(&self, name: &OsStr) -> io::Result<PathBuf> {
+        let name = c_string(name)?;
+        let mut target = vec![0_u8; LONGEST_LINK];
+        let folder = self.folder.as_raw_fd();
+        let read = unsafe {
+            libc::readlinkat(
+                folder,
+                name.as_ptr(),
+                target.as_mut_ptr().cast(),
+                target.len(),
+            )
+        };
+        let length = usize::try_from(read).map_err(|_| io::Error::last_os_error())?;
+        target.truncate(length);
+        Ok(PathBuf::from(OsString::from_vec(target)))
+    }
+
+    pub fn metadata(&self) -> io::Result<Metadata> {
+        self.folder.metadata()
     }
 
     pub fn open_folder(&self, name: &OsStr) -> io::Result<Folder> {
@@ -78,6 +133,36 @@ impl Folder {
         self.remove(from)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn swap(&self, one: &OsStr, other: &OsStr) -> io::Result<()> {
+        let (one, other) = (c_string(one)?, c_string(other)?);
+        let folder = self.folder.as_raw_fd();
+        done(unsafe {
+            libc::renameatx_np(
+                folder,
+                one.as_ptr(),
+                folder,
+                other.as_ptr(),
+                libc::RENAME_SWAP,
+            )
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn swap(&self, one: &OsStr, other: &OsStr) -> io::Result<()> {
+        let (one, other) = (c_string(one)?, c_string(other)?);
+        let folder = self.folder.as_raw_fd();
+        done(unsafe {
+            libc::renameat2(
+                folder,
+                one.as_ptr(),
+                folder,
+                other.as_ptr(),
+                libc::RENAME_EXCHANGE,
+            )
+        })
+    }
+
     pub fn rename(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
         let (from, to) = (c_string(from)?, c_string(to)?);
         let folder = self.folder.as_raw_fd();
@@ -85,8 +170,16 @@ impl Folder {
     }
 
     pub fn remove(&self, name: &OsStr) -> io::Result<()> {
+        self.unlink(name, 0)
+    }
+
+    pub fn remove_empty_folder(&self, name: &OsStr) -> io::Result<()> {
+        self.unlink(name, libc::AT_REMOVEDIR)
+    }
+
+    fn unlink(&self, name: &OsStr, flags: c_int) -> io::Result<()> {
         let name = c_string(name)?;
-        done(unsafe { libc::unlinkat(self.folder.as_raw_fd(), name.as_ptr(), 0) })
+        done(unsafe { libc::unlinkat(self.folder.as_raw_fd(), name.as_ptr(), flags) })
     }
 
     pub fn flush(&self) -> io::Result<()> {
@@ -94,10 +187,14 @@ impl Folder {
     }
 
     fn open_at(&self, name: &OsStr, flags: c_int) -> io::Result<File> {
+        self.open_with_mode(name, flags, ONLY_YOU)
+    }
+
+    fn open_with_mode(&self, name: &OsStr, flags: c_int, mode: Mode) -> io::Result<File> {
         let name = c_string(name)?;
         let flags = flags | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         let folder = self.folder.as_raw_fd();
-        file(unsafe { libc::openat(folder, name.as_ptr(), flags, libc::c_uint::from(ONLY_YOU)) })
+        file(unsafe { libc::openat(folder, name.as_ptr(), flags, libc::c_uint::from(mode)) })
     }
 }
 
@@ -254,6 +351,51 @@ mod tests {
         symlink("lib", folder.join("link")).unwrap();
         assert!(opened.open_folder(OsStr::new("lib")).is_ok());
         assert!(opened.open_folder(OsStr::new("link")).is_err());
+    }
+
+    #[test]
+    fn finds_what_stands_at_a_name_and_follows_no_link() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        fs::create_dir(folder.join("lib")).unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        opened
+            .create_link(OsStr::new("link"), Path::new("../a.txt"))
+            .unwrap();
+        let find = |name: &str| opened.find(OsStr::new(name)).unwrap();
+        assert!(matches!(find("a.txt"), Found::File(_)));
+        assert!(matches!(find("lib"), Found::Other));
+        assert!(matches!(find("gone"), Found::Nothing));
+        assert!(matches!(find("link"), Found::Link(target) if target == Path::new("../a.txt")));
+    }
+
+    #[test]
+    fn a_swap_changes_two_files_at_once() {
+        let (_root, folder) = sample();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        fs::write(folder.join("b.txt"), "b").unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        opened
+            .swap(OsStr::new("a.txt"), OsStr::new("b.txt"))
+            .unwrap();
+        assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(folder.join("b.txt")).unwrap(), "a");
+        let error = opened.swap(OsStr::new("a.txt"), OsStr::new("gone"));
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn only_an_empty_folder_goes_away() {
+        let (_root, folder) = sample();
+        fs::create_dir(folder.join("lib")).unwrap();
+        fs::write(folder.join("lib/a.txt"), "a").unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        let lib = OsStr::new("lib");
+        assert!(opened.remove_empty_folder(lib).is_err());
+        assert!(folder.join("lib/a.txt").exists());
+        fs::remove_file(folder.join("lib/a.txt")).unwrap();
+        opened.remove_empty_folder(lib).unwrap();
+        assert!(!folder.join("lib").exists());
     }
 
     #[test]

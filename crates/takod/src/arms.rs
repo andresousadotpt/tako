@@ -19,8 +19,8 @@ pub mod runner;
 pub mod signed_out;
 pub mod temp;
 pub mod workplace;
-mod write_lock;
-mod writes;
+pub mod write_lock;
+pub mod writes;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

@@ -25,7 +25,13 @@ struct Places {
 struct InLine {
     ticket: u64,
     folders: Vec<PathBuf>,
-    arm: ArmId,
+    writer: Writer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Writer {
+    Arm(ArmId),
+    Undo,
 }
 
 #[derive(Debug)]
@@ -42,12 +48,12 @@ impl WriteLocks {
         waits_for: impl Fn(Option<ArmId>),
     ) -> WriteLock {
         let mut moved = self.line.moved.subscribe();
-        let lock = self.get_in_line(folders, arm);
+        let lock = self.get_in_line(folders, Writer::Arm(arm.clone()));
         let mut told = None;
         loop {
             let ahead = lock.first_ahead();
             if ahead != told {
-                waits_for(ahead.clone());
+                waits_for(ahead.clone().and_then(Writer::arm));
                 told.clone_from(&ahead);
             }
             if ahead.is_none() || moved.changed().await.is_err() {
@@ -56,14 +62,22 @@ impl WriteLocks {
         }
     }
 
-    fn get_in_line(&self, folders: Vec<PathBuf>, arm: &ArmId) -> WriteLock {
+    pub fn take_now(&self, folders: Vec<PathBuf>) -> Result<WriteLock, Writer> {
+        let lock = self.get_in_line(folders, Writer::Undo);
+        match lock.first_ahead() {
+            Some(ahead) => Err(ahead),
+            None => Ok(lock),
+        }
+    }
+
+    fn get_in_line(&self, folders: Vec<PathBuf>, writer: Writer) -> WriteLock {
         let mut places = self.line.places();
         places.last_ticket += 1;
         let ticket = places.last_ticket;
         places.in_order.push(InLine {
             ticket,
             folders,
-            arm: arm.clone(),
+            writer,
         });
         WriteLock {
             line: Arc::clone(&self.line),
@@ -72,8 +86,17 @@ impl WriteLocks {
     }
 }
 
+impl Writer {
+    fn arm(self) -> Option<ArmId> {
+        match self {
+            Writer::Arm(arm) => Some(arm),
+            Writer::Undo => None,
+        }
+    }
+}
+
 impl WriteLock {
-    fn first_ahead(&self) -> Option<ArmId> {
+    fn first_ahead(&self) -> Option<Writer> {
         let places = self.line.places();
         let mine = places
             .in_order
@@ -84,7 +107,7 @@ impl WriteLock {
         ahead
             .iter()
             .find(|one| one.shares_files_with(mine))
-            .map(|one| one.arm.clone())
+            .map(|one| one.writer.clone())
     }
 }
 
@@ -112,7 +135,7 @@ impl Line {
     }
 }
 
-fn share_files(one: &Path, other: &Path) -> bool {
+pub fn share_files(one: &Path, other: &Path) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
 
@@ -160,6 +183,45 @@ mod tests {
             drop(held);
             assert!(try_to_take(&locks, &[second], "writer-2").is_ok());
         }
+    }
+
+    #[test]
+    fn an_undo_never_waits_in_line() {
+        let locks = WriteLocks::default();
+        let held = try_to_take(&locks, &["/course/week-1"], "writer-1").unwrap();
+        let ahead = locks.take_now(folders(&["/course"])).unwrap_err();
+        assert_eq!(ahead, Writer::Arm(arm("writer-1")));
+        drop(held);
+        assert!(try_to_take(&locks, &["/course"], "writer-2").is_ok());
+        assert!(locks.take_now(folders(&["/course"])).is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_undo_lets_no_arm_that_already_waits_wait_longer() {
+        let locks = WriteLocks::default();
+        let held = try_to_take(&locks, &["/course"], "writer-1").unwrap();
+        let second = arm("writer-2");
+        let mut waits = pin!(locks.take(folders(&["/course"]), &second, |_| ()));
+        assert!(poll(waits.as_mut()).is_pending());
+        drop(held);
+        let ahead = locks.take_now(folders(&["/course"])).unwrap_err();
+        assert_eq!(ahead, Writer::Arm(second.clone()));
+        drop(waits.await);
+    }
+
+    #[tokio::test]
+    async fn an_arm_waits_for_an_undo() {
+        let locks = WriteLocks::default();
+        let undo = locks.take_now(folders(&["/course"])).unwrap();
+        assert_eq!(
+            locks.take_now(folders(&["/course"])).unwrap_err(),
+            Writer::Undo
+        );
+        let first = arm("writer-1");
+        let mut waits = pin!(locks.take(folders(&["/course"]), &first, |_| ()));
+        assert!(poll(waits.as_mut()).is_pending());
+        drop(undo);
+        drop(waits.await);
     }
 
     #[test]

@@ -180,7 +180,7 @@ If a step fails, `takod` unlocks the arm and starts no CLI. An arm's terminal di
 
 ### The app check
 
-`takod` must know that the app sent a `terminal.*` request, not another program that runs as you. The same check guards `pull_request.edit` and `pull_request.open` ([TDD 0011](0011-git.md#push-and-pull-requests)).
+`takod` must know that the app sent a `terminal.*` request, not another program that runs as you. The same check guards most of `pull_request.*` ([TDD 0011](0011-git.md#push-and-pull-requests)), and `folder.undo` and `folder.redo` ([TDD 0017](0017-no-repo.md#interfaces)).
 
 **Why one look at the caller isn't enough.** macOS gives `takod` the caller's audit token (`LOCAL_PEERTOKEN`): its process ID, and a version that changes when the process runs another program. But the token names the process that used the socket last, not the one that connected. A program can connect, send a request, then start the app with the same socket. A simple check then sees the app.
 

@@ -21,6 +21,7 @@ const SETTINGS: &str = "\
 \temail = tako@localhost
 ";
 const INDEX: &str = "index";
+const AT_THE_BASE: &str = "info/tako-base";
 const MESSAGE: &str = "Save";
 
 #[derive(Debug)]
@@ -91,6 +92,10 @@ impl Store {
 
     pub fn copy_index_to(&self, place: &Path) -> Result<(), GitError> {
         ok_if_missing(fs::copy(self.path.join(INDEX), place).map(drop)).map_err(GitError::Files)
+    }
+
+    pub fn at_the_base(&self) -> PathBuf {
+        self.path.join(AT_THE_BASE)
     }
 
     pub fn last_save(&self) -> Result<Option<String>, GitError> {

@@ -16,6 +16,7 @@ use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     TextFound, TextSearchId,
 };
+use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
@@ -785,6 +786,22 @@ impl Takod for FakeTakod {
             Some(DiffReply::Closed) => Err(CallError::Closed),
             None => Ok(FileDiff::default()),
         })
+    }
+
+    fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError> {
+        self.answer(
+            method::FOLDER_UNDO,
+            json!(params),
+            || Ok(PutBack::default()),
+        )
+    }
+
+    fn redo_in_folder(&self, params: &FolderRedoParams) -> Result<PutBack, CallError> {
+        self.answer(
+            method::FOLDER_REDO,
+            json!(params),
+            || Ok(PutBack::default()),
+        )
     }
 
     fn read_pull_request(

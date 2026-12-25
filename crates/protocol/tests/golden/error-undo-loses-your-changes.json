@@ -1,0 +1,1 @@
+{"error":{"code":-32035,"data":{"after":"claude-code-1","files":["src/lifetimes.rs"],"more_files":2,"revision":"8f3c1a2e5b7d9f0a1c2e4b6d8f0a2c4e6b8d0f1a"},"message":"Undo would also take back changes you made after the arm."},"id":1,"jsonrpc":"2.0"}

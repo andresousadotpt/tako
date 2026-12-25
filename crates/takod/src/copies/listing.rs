@@ -38,6 +38,7 @@ pub struct Listing<'a> {
     bytes: u64,
     pub scope: &'a Scope,
     pub copied: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
     pub left_out: Vec<LeftOut>,
 }
 
@@ -60,6 +61,7 @@ impl<'a> Listing<'a> {
             bytes: 0,
             scope,
             copied: Vec::new(),
+            folders: Vec::new(),
             left_out: Vec::new(),
         };
         let (found, repos) = mpsc::channel();
@@ -97,6 +99,10 @@ impl<'a> Listing<'a> {
     }
 
     pub fn add(&mut self, path: PathBuf, metadata: &Metadata) -> Result<(), CantSave> {
+        if metadata.is_dir() {
+            self.folders.push(path);
+            return Ok(());
+        }
         if !metadata.is_file() && !metadata.is_symlink() {
             return Ok(());
         }

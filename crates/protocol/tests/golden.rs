@@ -20,6 +20,9 @@ use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
 };
+use tako_protocol::folder::{
+    FolderRedoParams, FolderUndoParams, NotPutBack, PutBack, WhyNotPutBack, YourChangesData,
+};
 use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
     NotReadyReason,
@@ -1754,12 +1757,15 @@ fn changed_worktree() -> Worktree {
         more_files: 0,
         left_out: Vec::new(),
         more_left_out: 0,
+        can_redo: false,
         revision: 1_787_300_000_250,
         watching: Watching::Events,
         read_at: "2026-12-21T09:41:00Z".to_string(),
         failed: None,
     }
 }
+
+const SAVE: &str = "8f3c1a2e5b7d9f0a1c2e4b6d8f0a2c4e6b8d0f1a";
 
 fn changed_plain_folder() -> Worktree {
     let left_out = |path: &str, why| LeftOut {
@@ -1782,7 +1788,36 @@ fn changed_plain_folder() -> Worktree {
             left_out("private.md", WhyLeftOut::CantRead),
         ],
         more_left_out: 3,
+        can_redo: true,
         ..changed_worktree()
+    }
+}
+
+fn put_back() -> PutBack {
+    let not_put_back = |path: &str, why| NotPutBack {
+        path: path.to_string(),
+        why,
+    };
+    PutBack {
+        files: vec!["src/lifetimes.rs".to_string()],
+        more_files: 0,
+        not_put_back: vec![
+            not_put_back("notes.md", WhyNotPutBack::ChangedAgain),
+            not_put_back("private.md", WhyNotPutBack::NoCopy),
+            not_put_back(
+                "data/words.csv",
+                WhyNotPutBack::InTheWay {
+                    what: "data".to_string(),
+                },
+            ),
+            not_put_back(
+                "week-1/tree.py",
+                WhyNotPutBack::Failed {
+                    message: "No space left on device".to_string(),
+                },
+            ),
+        ],
+        more_not_put_back: 1,
     }
 }
 
@@ -1890,6 +1925,48 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
         (
             "worktree-changed-plain-folder",
             notification(method::WORKTREE_CHANGED, changed_plain_folder()),
+        ),
+        (
+            "folder-undo-request",
+            request(
+                method::FOLDER_UNDO,
+                Some(value(FolderUndoParams {
+                    session: session(),
+                    folder: changed_plain_folder().worktree,
+                    paths: Some(vec!["src/lifetimes.rs".to_string()]),
+                    lose_yours: Some(SAVE.to_string()),
+                    keep_yours: false,
+                })),
+            ),
+        ),
+        ("folder-undo-result", result(put_back())),
+        (
+            "folder-redo-request",
+            request(
+                method::FOLDER_REDO,
+                Some(value(FolderRedoParams {
+                    session: session(),
+                    folder: changed_plain_folder().worktree,
+                })),
+            ),
+        ),
+        (
+            "error-undo-loses-your-changes",
+            error(RpcError::undo_loses_your_changes(YourChangesData {
+                files: vec!["src/lifetimes.rs".to_string()],
+                more_files: 2,
+                after: Some(arm()),
+                revision: Some(SAVE.to_string()),
+            })),
+        ),
+        (
+            "error-redo-loses-your-changes",
+            error(RpcError::redo_loses_your_changes(YourChangesData {
+                files: vec!["src/lifetimes.rs".to_string()],
+                more_files: 0,
+                after: None,
+                revision: None,
+            })),
         ),
         (
             "session-delete-request",
