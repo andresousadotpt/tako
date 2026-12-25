@@ -12,6 +12,7 @@ use super::prompt::{self, ChangedRepo, ChangedText};
 use super::reader::{self, Read};
 use super::{CheckedFiles, SavedCheck};
 use crate::arm_methods::{self, Placement};
+use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
 use crate::arms::runner::ArmSpec;
 use crate::arms::workplace::Workplace;
@@ -55,7 +56,7 @@ pub async fn spec(
     let placement = Placement {
         repo: record.repo.clone(),
         workplace: Workplace::Join(Place::from(worktree)),
-        additional_directories: worktrees.skip(1).cloned().collect(),
+        other_folders: worktrees.skip(1).cloned().map(OtherFolder::Repo).collect(),
     };
     let plan = arm_methods::plan(daemon, agent).await?;
     let id = ArmId(format!("summary-check-{}", file.session.0));

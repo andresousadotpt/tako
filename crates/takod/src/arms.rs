@@ -7,6 +7,7 @@ pub mod gate;
 pub mod holder;
 pub mod model;
 pub mod modes;
+pub mod other_folder;
 pub mod pause;
 pub mod permissions;
 pub mod place;

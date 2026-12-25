@@ -443,6 +443,10 @@ pub fn waits_for(writer: &ArmId) -> String {
     format!("Waits for {writer}")
 }
 
+pub fn would_change_the_same_files(writer: &ArmId, waiting: &ArmId) -> String {
+    format!("{writer} and {waiting} would change the same files. Arms that only read go on.")
+}
+
 pub fn writes_in_your_folder(writes: &WritesInYourFolderUpdate) -> String {
     let WritesInYourFolderUpdate { arm, folder } = writes;
     let name = visible(&folder.file_name().unwrap_or_default().to_string_lossy());

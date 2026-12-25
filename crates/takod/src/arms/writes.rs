@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -20,39 +21,64 @@ pub struct WritingTurn {
     pub session: SessionId,
     pub arm: ArmId,
     pub place: Place,
+    pub other_plain_folders: Vec<PathBuf>,
 }
 
 pub struct Writes {
     _lock: WriteLock,
-    copies: Option<FolderCopies>,
+    copies: Vec<FolderCopies>,
 }
 
 struct FolderCopies {
     folder: PathBuf,
     copies: Arc<Copies>,
+    before: String,
+}
+
+#[derive(Debug, Default)]
+pub struct SavedAfter {
+    pub changed: Vec<PathBuf>,
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotStarted {
-    HoldsTooMuch,
+    HoldsTooMuch(PathBuf),
     CantSave(String),
 }
 
 impl WritingTurn {
     pub async fn start(self) -> Result<Writes, NotStarted> {
-        let folder = self.place.folder();
-        let real = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
         let locks = self.daemon.arms().write_locks();
         let tell = |ahead| super::waits_for(&self.daemon, &self.arm, ahead);
-        let lock = locks.take(&real, &self.arm, tell).await;
-        let copies = match self.place.your_folder() {
-            Some(folder) => Some(self.save_a_copy(folder).await?),
-            None => None,
-        };
+        let lock = locks.take(self.real_folders(), &self.arm, tell).await;
+        let mut copies = Vec::new();
+        for folder in self.plain_folders() {
+            copies.push(self.save_a_copy(folder).await?);
+        }
+        for saved in &copies {
+            self.remember_the_first_write(saved);
+        }
+        if let Some(folder) = self.place.your_folder() {
+            say_it_writes_in(&self.daemon, &self.session, &self.arm, folder);
+        }
         Ok(Writes {
             _lock: lock,
             copies,
         })
+    }
+
+    fn real_folders(&self) -> Vec<PathBuf> {
+        let others = self.other_plain_folders.iter().map(PathBuf::as_path);
+        iter::once(self.place.folder())
+            .chain(others)
+            .map(|folder| fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf()))
+            .collect()
+    }
+
+    fn plain_folders(&self) -> impl Iterator<Item = &Path> {
+        let others = self.other_plain_folders.iter().map(PathBuf::as_path);
+        self.place.your_folder().into_iter().chain(others)
     }
 
     async fn save_a_copy(&self, folder: &Path) -> Result<FolderCopies, NotStarted> {
@@ -63,63 +89,85 @@ impl WritingTurn {
             .copies()
             .of(&git, home, &self.session, folder)
             .map_err(|error| not_started(folder, CantSave::from(error)))?;
-        let copies = FolderCopies {
-            folder: folder.to_path_buf(),
-            copies,
-        };
-        let commit = copies
-            .save()
+        let before = save(&copies)
             .await
             .map_err(|error| not_started(folder, error))?;
-        self.remember_the_first_write(folder, commit);
-        Ok(copies)
+        Ok(FolderCopies {
+            folder: folder.to_path_buf(),
+            copies,
+            before,
+        })
     }
 
-    fn remember_the_first_write(&self, folder: &Path, commit: String) {
+    fn remember_the_first_write(&self, saved: &FolderCopies) {
         let is_known = self
             .daemon
             .session_file(&self.session)
-            .is_ok_and(|file| file.first_write_in(folder).is_some());
+            .is_ok_and(|file| file.first_write_in(&saved.folder).is_some());
         if is_known {
             return;
         }
         let first = FirstWrite {
-            folder: folder.to_path_buf(),
+            folder: saved.folder.clone(),
             arm: self.arm.clone(),
-            commit,
+            commit: saved.before.clone(),
             at: timestamp::now(),
+            is_said: false,
         };
         self.daemon
             .change_session(&self.session, |file| file.first_writes.push(first));
-        let line = WritesInYourFolderUpdate {
-            arm: self.arm.clone(),
-            folder: folder.to_path_buf(),
-        };
-        super::add_line(&self.daemon, &self.arm, line.to_update());
     }
 }
 
 impl Writes {
-    pub async fn end(self) -> Option<String> {
-        let copies = self.copies.as_ref()?;
-        let error = copies.save().await.err()?;
-        Some(message(&copies.folder, &error))
+    pub async fn end(self) -> SavedAfter {
+        let mut after = SavedAfter::default();
+        for saved in &self.copies {
+            match save(&saved.copies).await {
+                Ok(commit) if commit == saved.before => {}
+                Ok(_) => after.changed.push(saved.folder.clone()),
+                Err(error) => {
+                    let problem = message(&saved.folder, &error);
+                    tracing::warn!(problem, "can't save the copy after a turn");
+                    after.problem.get_or_insert(problem);
+                }
+            }
+        }
+        after
     }
 }
 
-impl FolderCopies {
-    async fn save(&self) -> Result<String, CantSave> {
-        let copies = Arc::clone(&self.copies);
-        let saved = tokio::task::spawn_blocking(move || copies.save()).await;
-        saved
-            .unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))))
-            .map(|save| save.commit)
+pub fn say_it_writes_in(daemon: &Daemon, session: &SessionId, arm: &ArmId, folder: &Path) {
+    let is_said = daemon.session_file(session).is_ok_and(|file| {
+        file.first_write_in(folder)
+            .is_some_and(|first| first.is_said)
+    });
+    if is_said {
+        return;
     }
+    daemon.change_session(session, |file| {
+        if let Some(first) = file.first_write_in_mut(folder) {
+            first.is_said = true;
+        }
+    });
+    let line = WritesInYourFolderUpdate {
+        arm: arm.clone(),
+        folder: folder.to_path_buf(),
+    };
+    super::add_line(daemon, arm, line.to_update());
+}
+
+async fn save(copies: &Arc<Copies>) -> Result<String, CantSave> {
+    let copies = Arc::clone(copies);
+    let saved = tokio::task::spawn_blocking(move || copies.save()).await;
+    saved
+        .unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))))
+        .map(|save| save.commit)
 }
 
 fn not_started(folder: &Path, error: CantSave) -> NotStarted {
     match error {
-        CantSave::HoldsTooMuch => NotStarted::HoldsTooMuch,
+        CantSave::HoldsTooMuch => NotStarted::HoldsTooMuch(folder.to_path_buf()),
         CantSave::Failed(_) => NotStarted::CantSave(message(folder, &error)),
     }
 }
@@ -152,7 +200,7 @@ mod tests {
         );
         assert_eq!(
             not_started(Path::new("/code/course"), CantSave::HoldsTooMuch),
-            NotStarted::HoldsTooMuch
+            NotStarted::HoldsTooMuch(PathBuf::from("/code/course"))
         );
     }
 }

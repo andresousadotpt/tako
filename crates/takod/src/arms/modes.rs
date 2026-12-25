@@ -18,7 +18,7 @@ pub struct ArmModes {
     choice: ModeChoice,
     pending: Option<PermissionMode>,
     only_reads: bool,
-    turn_has_no_lock: bool,
+    turn_lacks_a_lock: bool,
     answered: Arc<AtomicBool>,
 }
 
@@ -54,7 +54,7 @@ impl ArmModes {
             choice,
             pending: None,
             only_reads: false,
-            turn_has_no_lock: false,
+            turn_lacks_a_lock: false,
             answered: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -71,8 +71,8 @@ impl ArmModes {
         self.only_reads = only_reads;
     }
 
-    pub fn set_turn_has_no_lock(&mut self, has_no_lock: bool) {
-        self.turn_has_no_lock = has_no_lock;
+    pub fn set_turn_lacks_a_lock(&mut self, lacks_a_lock: bool) {
+        self.turn_lacks_a_lock = lacks_a_lock;
     }
 
     pub fn only_reads(&self) -> bool {
@@ -134,7 +134,7 @@ impl ArmModes {
         }
         match mode::most_open_with_value(&profile, &value) {
             Some(reported) if self.may_follow(reported) => {
-                if self.turn_has_no_lock && self.opens_with(reported) {
+                if self.turn_lacks_a_lock && self.opens_with(reported) {
                     self.defer(reported);
                     return Reaction::SetBack;
                 }
@@ -305,9 +305,9 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_with_no_lock_keeps_its_mode_until_it_ends() {
+    fn a_turn_that_lacks_a_lock_keeps_its_mode_until_it_ends() {
         let mut modes = arm_modes(PermissionMode::ReadOnly);
-        modes.set_turn_has_no_lock(true);
+        modes.set_turn_lacks_a_lock(true);
         modes.answered_flag().store(true, Ordering::SeqCst);
         assert_eq!(
             modes.react(&agent_set("workspace-write")),

@@ -20,6 +20,7 @@ use tokio::time::timeout;
 use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::arms::model::ModelPlan;
+use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
@@ -39,14 +40,14 @@ pub const STOP_EVERY_ARM_LIMIT: Duration = Duration::from_secs(10);
 pub struct Placement {
     pub repo: RepoId,
     pub workplace: Workplace,
-    pub additional_directories: Vec<PathBuf>,
+    pub other_folders: Vec<OtherFolder>,
 }
 
 struct Target {
     repo: RepoId,
     folder: PathBuf,
     joins: Option<Place>,
-    additional_directories: Vec<PathBuf>,
+    other_folders: Vec<OtherFolder>,
 }
 
 pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStartResult, RpcError> {
@@ -92,7 +93,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     let placement = Placement {
         repo: target.repo,
         workplace,
-        additional_directories: target.additional_directories,
+        other_folders: target.other_folders,
     };
     let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
     daemon.keep_first_prompt(&params.session, &params.prompt);
@@ -122,7 +123,7 @@ fn target(
         .ok_or_else(|| RpcError::invalid_params("repo"))?;
     let joins = joins.or_else(|| your_folder(&repo, &folder));
     Ok(Target {
-        additional_directories: other_folders(identified, &repo),
+        other_folders: other_folders(identified, &repo),
         repo,
         folder,
         joins,
@@ -147,11 +148,11 @@ fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId
         .ok_or_else(|| RpcError::invalid_params("repo"))
 }
 
-pub fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<PathBuf> {
+pub fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<OtherFolder> {
     identified
         .iter()
         .filter(|(_, folder_repo)| folder_repo.as_ref() != Some(repo))
-        .map(|(folder, _)| folder.clone())
+        .map(|(folder, folder_repo)| OtherFolder::new(folder.clone(), folder_repo.as_ref()))
         .collect()
 }
 
@@ -172,7 +173,7 @@ pub fn arm_spec(
         shown_name: daemon.agents().shown_name(agent),
         repo: placement.repo,
         workplace: placement.workplace,
-        additional_directories: placement.additional_directories,
+        other_folders: placement.other_folders,
         mode: file.mode,
         modes: daemon.agents().modes(agent),
         requests: profile

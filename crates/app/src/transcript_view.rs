@@ -26,6 +26,7 @@ use crate::tool_title::without_shown_paths;
 pub const ROW_GAP: Pixels = px(18.);
 const GAP_BETWEEN_TOOL_CALLS: Pixels = px(10.);
 const GAP_BELOW_THE_ARMS: Pixels = px(10.);
+const GAP_ABOVE_WHO_WAITS: Pixels = px(14.);
 
 fn endings_and_arms(live: &LiveSession, arm: &ArmId) -> Vec<Row> {
     let endings = live.endings(arm);
@@ -164,10 +165,27 @@ impl Rows {
     }
 
     fn arms(&self, cx: &App) -> AnyElement {
-        self.view
+        let chips = self
+            .view
             .upgrade()
-            .and_then(|view| view.read(cx).arms_row(self.view.clone(), cx))
-            .unwrap_or_else(|| div().into_any_element())
+            .and_then(|view| view.read(cx).arms_row(self.view.clone(), cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(GAP_ABOVE_WHO_WAITS)
+            .children(chips)
+            .children(self.who_waits(cx))
+            .into_any_element()
+    }
+
+    fn who_waits(&self, cx: &App) -> Option<AnyElement> {
+        let sessions = self.connection.read(cx).live_sessions();
+        let arms = &sessions.session(&self.session)?.info().arms;
+        let (writer, waiting) = arms
+            .iter()
+            .find_map(|arm| Some((arm.waits_for.as_ref()?, &arm.arm)))?;
+        let text = labels::would_change_the_same_files(writer, waiting);
+        Some(named_line("who-waits", text, cx))
     }
 
     fn waits_for_the_limit(&self, cx: &App) -> AnyElement {

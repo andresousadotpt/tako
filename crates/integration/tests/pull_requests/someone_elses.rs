@@ -1,3 +1,6 @@
+use tako_integration::git::new_repo;
+use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm::ArmStartParams;
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{PullRequestReading, ReadPullRequest};
 use tako_protocol::session::{SessionDeleteParams, SessionInfo};
@@ -115,7 +118,15 @@ impl Reader {
         let gh = FakeCli::new(Path::new(FAKE_CLI), "gh", &["sign-in"]);
         let glab = FakeCli::new(Path::new(FAKE_CLI), "glab", &["sign-in"]);
         let test_git = TestGit::new();
-        let takod = TestTakod::start_with(|config| {
+        let home = Arc::new(TempHome::new());
+        let writer = FakeAgent {
+            name: "writer",
+            script: ONE_TURN,
+            extra: "",
+        };
+        write_agents(home.path(), Path::new(FAKE_AGENT), &[writer]);
+        let takod = TestTakod::start_shared(home, |config| {
+            config.shipped_agents = Vec::new();
             config.app_rule = AppRule::ThisProcess;
             config.git = test_git.program();
             config.gh = gh.program();
@@ -183,6 +194,34 @@ impl Reader {
 
     fn story(&self, session: &SessionId) -> DiffStory {
         self.app.diff_story(session).unwrap()
+    }
+
+    fn delete(&self, session: &SessionId) {
+        let delete = SessionDeleteParams {
+            session: session.clone(),
+            discard: Vec::new(),
+            delete_anyway: Vec::new(),
+            end_terminals: Vec::new(),
+        };
+        self.app.delete_session(&delete).unwrap();
+    }
+
+    fn write_in(&self, session: &SessionId, folder: &Path) {
+        let repos = self.info(session).repos;
+        let its_id = repos.into_iter().find(|repo| repo.folder == folder);
+        let start = ArmStartParams {
+            session: session.clone(),
+            repo: Some(its_id.unwrap().repo),
+            agent: "writer".to_string(),
+            prompt: "Write an example".to_string(),
+            worktree_of: None,
+            model: None,
+        };
+        self.app.start_arm(&start).unwrap();
+        wait_until("the arm wrote its file", || {
+            let is_done = self.info(session).arms.iter().all(|arm| !arm.in_turn);
+            is_done && folder.join("client.rs").exists()
+        });
     }
 
     fn kept_references(&self) -> Vec<String> {
@@ -361,15 +400,55 @@ fn a_delete_forgets_the_commits_and_keeps_the_folder() {
     let reader = Reader::of_github();
     let (session, _) = reader.open(API_URL);
     assert_eq!(reader.kept_references().len(), 2);
-    let delete = SessionDeleteParams {
-        session: session.clone(),
-        discard: Vec::new(),
-        delete_anyway: Vec::new(),
-        end_terminals: Vec::new(),
-    };
-    reader.app.delete_session(&delete).unwrap();
+    reader.delete(&session);
     assert!(reader.kept_references().is_empty());
     assert!(reader.repo.path().join("README.md").exists());
+}
+
+#[test]
+fn an_arm_writes_in_a_plain_folder_next_to_the_story() {
+    let reader = Reader::of_github();
+    let (session, read) = reader.open(API_URL);
+    let course = tempfile::tempdir().unwrap();
+    let folder = course.path().to_path_buf();
+    reader.app.add_folder(&session, folder.clone()).unwrap();
+    wait_until("tako knows the folder", || {
+        reader.info(&session).repos.len() == 2
+    });
+    assert_eq!(reader.info(&session).mode, PermissionMode::Ask);
+    reader.write_in(&session, &folder);
+    let change = reader.change(&session);
+    assert_eq!(change.worktree, read.worktree);
+    assert_eq!(paths(&change), ["client.rs", "index.rs"]);
+    assert_eq!(reader.story(&session).main[0].paths, ["client.rs"]);
+    let files = reader.takod.home().join("sessions").join(&session.0);
+    assert!(files.join("copies").is_dir());
+    reader.delete(&session);
+    assert!(!files.exists());
+    assert!(reader.kept_references().is_empty());
+    assert_eq!(
+        fs::read_to_string(folder.join("client.rs")).unwrap(),
+        "one\n"
+    );
+}
+
+#[test]
+fn a_plain_folder_isnt_a_place_to_read_a_pull_request() {
+    let reader = Reader::of_github();
+    let plain = new_repo();
+    let folder = plain.path().to_path_buf();
+    let upstream = ["remote", "add", "upstream", "git@github.com:acme/api.git"];
+    git(&folder, &upstream);
+    reader.app.open_session(vec![folder.clone()]).unwrap();
+    wait_until("tako knows the folder", || {
+        !reader.app.list_repos().unwrap().repos.is_empty()
+    });
+    let session = reader.start(API_URL);
+    assert_eq!(reader.stops_at(&session), PullRequestReading::NeedsAFolder);
+    let again = reader.app.read_pull_request_again(&session, Some(folder));
+    again.unwrap();
+    assert_eq!(reader.stops_at(&session), PullRequestReading::NeedsAFolder);
+    assert_eq!(git(plain.path(), &["for-each-ref"]), "");
 }
 
 #[test]

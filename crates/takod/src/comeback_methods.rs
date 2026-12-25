@@ -172,10 +172,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let placement = Placement {
         repo: won.record.repo.clone(),
         workplace,
-        additional_directories: arm_methods::other_folders(
-            coming_back.identified,
-            &won.record.repo,
-        ),
+        other_folders: arm_methods::other_folders(coming_back.identified, &won.record.repo),
     };
     let spec = arm_methods::arm_spec(
         daemon,

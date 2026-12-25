@@ -173,8 +173,9 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/comeback.rs`      | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                                                       |
 | `arms/workplace.rs`     | Create or join the arm's place, and keep its entry, with or without a worktree, and its agent session ID in the session file                                         |
 | `arms/place.rs`         | `Place`: the worktree or the plain folder an arm works in. Only a worktree has a branch                                                                              |
-| `arms/write_lock.rs`    | `WriteLocks`: one arm writes in a folder and in the folders inside it. First come, first served                                                                      |
-| `arms/writes.rs`        | A turn that can write: wait for the lock, save a copy of a plain folder before and after, and add the first line to the thread                                       |
+| `arms/other_folder.rs`  | `OtherFolder`: a folder of the session that isn't the arm's own, in a repo or plain                                                                                  |
+| `arms/write_lock.rs`    | `WriteLocks`: one arm writes in a folder and in the folders inside it. One place in line for all the folders of a turn                                               |
+| `arms/writes.rs`        | A turn that can write: wait for the locks, save a copy of each plain folder before and after, and add the first line to the thread                                   |
 | `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                                             |
 | `arms/temp.rs`          | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                                                           |
 | `arms/attach.rs`        | The attach lock: who holds each attached arm, and what may unlock it: a connection, a terminal, or the cleanup after a crash. A prompt to a locked arm gets `-32010` |

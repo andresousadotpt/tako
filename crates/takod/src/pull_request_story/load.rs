@@ -76,6 +76,7 @@ fn folders_to_search(daemon: &Daemon, link: &PullRequestLink) -> Vec<PathBuf> {
     repos.sort_by_key(|listed| listed.repo != its_repo);
     repos
         .into_iter()
+        .filter(|listed| !listed.repo.is_a_folder())
         .flat_map(|listed| listed.folders)
         .collect()
 }
@@ -103,7 +104,9 @@ async fn remember_the_folder(
 ) -> Result<(), PullRequestReading> {
     let identified = identify_folders(daemon, vec![folder.to_path_buf()]).await;
     let repo = identified.first().and_then(|(_, repo)| repo.clone());
-    let repo = repo.ok_or(PullRequestReading::NeedsAFolder)?;
+    let repo = repo
+        .filter(|repo| !repo.is_a_folder())
+        .ok_or(PullRequestReading::NeedsAFolder)?;
     trust_methods::check_folders(daemon, &identified);
     let place = Place {
         folder: folder.to_path_buf(),

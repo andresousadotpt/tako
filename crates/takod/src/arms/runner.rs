@@ -27,13 +27,14 @@ use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
+use super::other_folder::OtherFolder;
 use super::pause::{self, Waiting};
 use super::place::Place;
 use super::push_guard::with_push_guard;
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
 use super::workplace::{self, OldAgentSession, Workplace};
-use super::writes::{NotStarted, WritingTurn};
+use super::writes::{self, NotStarted, SavedAfter, WritingTurn};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
@@ -71,7 +72,7 @@ pub struct ArmSpec {
     pub shown_name: String,
     pub repo: RepoId,
     pub workplace: Workplace,
-    pub additional_directories: Vec<PathBuf>,
+    pub other_folders: Vec<OtherFolder>,
     pub mode: PermissionMode,
     pub modes: Option<Modes>,
     pub requests: Option<Requests>,
@@ -82,6 +83,14 @@ pub struct ArmSpec {
 }
 
 impl ArmSpec {
+    fn folders_it_gets(&self, capabilities: &AgentCapabilities) -> &[OtherFolder] {
+        if client::takes_additional_directories(capabilities) {
+            &self.other_folders
+        } else {
+            &[]
+        }
+    }
+
     fn failing<'a>(&'a self, process: Option<&'a AgentProcess>) -> Failing<'a> {
         Failing {
             arm: &self.arm,
@@ -96,14 +105,14 @@ type TurnEnd = Result<Ended, NotStarted>;
 
 struct Ended {
     answer: Result<PromptResponse, Error>,
-    not_saved: Option<String>,
+    saved: SavedAfter,
 }
 
 impl From<Result<PromptResponse, Error>> for Ended {
     fn from(answer: Result<PromptResponse, Error>) -> Ended {
         Ended {
             answer,
-            not_saved: None,
+            saved: SavedAfter::default(),
         }
     }
 }
@@ -150,6 +159,7 @@ impl Turn {
 
 struct SetUp {
     capabilities: AgentCapabilities,
+    other_plain_folders: Vec<PathBuf>,
     session: SessionId,
     session_to_save: AgentSessionId,
     opened: Opened,
@@ -171,6 +181,7 @@ struct Runner {
     capabilities: AgentCapabilities,
     session: SessionId,
     place: Place,
+    other_plain_folders: Vec<PathBuf>,
     modes: ArmModes,
     gate: ArmGate,
     model: Applied,
@@ -216,6 +227,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     match set_up(&daemon, &client, &spec, place.folder()).await {
         Ok(SetUp {
             capabilities,
+            other_plain_folders,
             session,
             session_to_save,
             opened,
@@ -233,6 +245,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 capabilities,
                 session,
                 place,
+                other_plain_folders,
                 modes,
                 gate,
                 model,
@@ -361,8 +374,14 @@ async fn set_up(
         .await
         .map_err(|error| agent_failure(&error))?;
     let model = set_model(client, spec, &id, options).await?;
+    let gets = spec.folders_it_gets(&capabilities).iter();
+    let other_plain_folders = gets
+        .filter_map(OtherFolder::plain)
+        .map(Path::to_path_buf)
+        .collect();
     Ok(SetUp {
         capabilities,
+        other_plain_folders,
         session: id,
         session_to_save,
         opened,
@@ -431,14 +450,12 @@ pub fn session_setup(
     capabilities: &AgentCapabilities,
     tako: &TakoSetup,
 ) -> SessionSetup {
-    let additional_directories = if client::takes_additional_directories(capabilities) {
-        spec.additional_directories.clone()
-    } else {
-        Vec::new()
-    };
+    let other_folders = spec.folders_it_gets(capabilities).iter();
     SessionSetup {
         cwd: worktree.to_path_buf(),
-        additional_directories,
+        additional_directories: other_folders
+            .map(|other| other.path().to_path_buf())
+            .collect(),
         mcp_servers: tako.mcp_servers.clone(),
         system_prompt: tako.system_prompt.clone(),
         meta: spec.plan.meta.clone(),
@@ -765,8 +782,12 @@ impl Runner {
         }
     }
 
+    fn reaches_a_plain_folder(&self) -> bool {
+        self.place.your_folder().is_some() || !self.other_plain_folders.is_empty()
+    }
+
     fn cant_only_read(&self) -> Option<Failure> {
-        let must = self.modes.only_reads() && self.place.your_folder().is_some();
+        let must = self.modes.only_reads() && self.reaches_a_plain_folder();
         (must && self.modes.may_write()).then(|| Failure {
             code: code::MODE_NOT_OFFERED,
             message: mode::not_offered(&self.spec.shown_name, PermissionMode::ReadOnly).0,
@@ -797,14 +818,10 @@ impl Runner {
         let client = self.client.clone();
         let session = self.session.clone();
         let text = prompt.text().to_string();
-        let takes_the_lock = self.place.worktree().is_some() || self.modes.may_write();
-        self.modes.set_turn_has_no_lock(!takes_the_lock);
-        let writing = takes_the_lock.then(|| WritingTurn {
-            daemon: Arc::clone(&self.daemon),
-            session: self.spec.session.clone(),
-            arm: self.spec.arm.clone(),
-            place: self.place.clone(),
-        });
+        let may_write = self.modes.may_write();
+        self.modes
+            .set_turn_lacks_a_lock(!may_write && self.reaches_a_plain_folder());
+        let writing = self.writing_turn(may_write);
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
         let task = tokio::spawn(async move {
@@ -814,11 +831,11 @@ impl Runner {
             };
             started.store(true, Ordering::Release);
             let answer = client.prompt(&session, &text).await;
-            let not_saved = match writes {
+            let saved = match writes {
                 Some(writes) => writes.end().await,
-                None => None,
+                None => SavedAfter::default(),
             };
-            Ok(Ended { answer, not_saved })
+            Ok(Ended { answer, saved })
         });
         self.turn = Some(Turn {
             prompt,
@@ -828,6 +845,24 @@ impl Runner {
             sent_update: false,
             is_canceled: false,
         });
+    }
+
+    fn writing_turn(&self, may_write: bool) -> Option<WritingTurn> {
+        let turn = WritingTurn {
+            daemon: Arc::clone(&self.daemon),
+            session: self.spec.session.clone(),
+            arm: self.spec.arm.clone(),
+            place: self.place.clone(),
+            other_plain_folders: Vec::new(),
+        };
+        if may_write {
+            let other_plain_folders = self.other_plain_folders.clone();
+            return Some(WritingTurn {
+                other_plain_folders,
+                ..turn
+            });
+        }
+        self.place.worktree().is_some().then_some(turn)
     }
 
     fn is_busy(&self) -> bool {
@@ -950,8 +985,9 @@ impl Runner {
         self.flush();
         match ended {
             Ok(ended) => {
+                self.say_where_it_wrote(&ended.saved);
                 let flow = self.end_started_turn(ended.answer);
-                if let (Flow::Go, Some(message)) = (&flow, ended.not_saved) {
+                if let (Flow::Go, Some(message)) = (&flow, ended.saved.problem) {
                     self.show_turn_failure(&cant_save(message));
                 }
                 flow
@@ -963,15 +999,20 @@ impl Runner {
         }
     }
 
+    fn say_where_it_wrote(&self, saved: &SavedAfter) {
+        for folder in &saved.changed {
+            writes::say_it_writes_in(&self.daemon, &self.spec.session, &self.spec.arm, folder);
+        }
+    }
+
     fn give_the_prompt_back(&mut self, not_started: NotStarted) {
         let Some(turn) = self.take_turn() else {
             return;
         };
         let (arms, arm) = (self.daemon.arms(), &self.spec.arm);
         match not_started {
-            NotStarted::HoldsTooMuch => {
-                let folder = self.place.folder();
-                plain_folders::holds_too_much(&self.daemon, &self.spec.session, folder);
+            NotStarted::HoldsTooMuch(folder) => {
+                plain_folders::holds_too_much(&self.daemon, &self.spec.session, &folder);
                 arms.send_again(arm, turn.prompt);
                 self.notify_stop_reason(QUEUED.to_string());
             }
@@ -1133,9 +1174,10 @@ impl Runner {
         match timeout(TURN_END_WAIT, turn.end()).await {
             Ok(Ok(Ended {
                 answer: Ok(response),
-                ..
+                saved,
             })) => {
                 self.flush();
+                self.say_where_it_wrote(&saved);
                 self.notify_turn_ended(&response);
             }
             Ok(_) => {}
@@ -1165,9 +1207,10 @@ impl Runner {
         self.flush();
         if let Some(Ok(Ended {
             answer: Ok(response),
-            ..
+            saved,
         })) = answer
         {
+            self.say_where_it_wrote(&saved);
             self.take_turn();
             self.went_on();
             self.notify_turn_ended(&response);

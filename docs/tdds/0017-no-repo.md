@@ -59,7 +59,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - **You pick another mode as always.** tako never changes a mode you picked. When you add a plain folder to a session with your default mode, the session goes to **Ask**, and the mode picker shows it.
 - **tako's own folder is Read only too:** `~/.tako`, a folder that holds it, and a folder inside it. So the copies never copy themselves. The scratch folder is the exception.
 - **A session is Read only while one of its folders is.** A link to a big folder counts as that folder.
-- **An agent with no Read only mode doesn't start a turn there.** The error names the agent and the mode, as for any mode it doesn't offer.
+- **An agent with no Read only mode doesn't start a turn there.** Nor when that folder is one of its [other folders](#one-arm-writes-at-a-time). The error names the agent and the mode, as for any mode it doesn't offer.
 - **A subfolder of a repo is in the repo,** as today.
 - **Scratch folders never count as part of a repo.** If you keep `~/.tako` in git, git finds that repo from inside a scratch folder. So `takod` doesn't look for a repo there, and sets `GIT_CEILING_DIRECTORIES` for the agent and the shells.
 - **The folder ID** ([TDD 0012](0012-editor.md#with-no-repo)) fills each `repo` field of an arm, so no message changes for it.
@@ -68,9 +68,12 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 - **The lock covers folders inside folders.** An arm in `~/course` and one in `~/course/week-1` wait for each other, also from two sessions.
 - **An arm takes the lock for one turn,** before the save. It gives it back after the save at the end of the turn.
-- **A Read only arm takes no lock** in a plain folder. Its mode counts at the start of its turn. If you or the agent change it during the turn, the new mode starts with the next turn. In a worktree, every turn takes the lock, as today.
+- **An arm can write in more than one folder.** Many agents also get the session's [other folders](0005-agents.md#sessions), and their sandbox lets them write there. So a turn takes the lock of its own folder and of each plain folder its agent got. That holds for an arm in a worktree too.
+- **A folder counts from when the agent gets it.** An agent that takes no other folders never waits for them. One you add later counts when the agent session loads again.
+- **All its locks, or none.** An arm has one place in line for all its folders, and starts when each one is free. So two arms never both wait for the other.
+- **A Read only arm takes no lock** of a plain folder. Its mode counts at the start of its turn. If you or the agent pick a more open mode during the turn, it starts with the next turn. In a worktree, every turn takes the worktree's lock, as today.
 - **The first arm to ask is the first to write.**
-- **The waiting arm's chip** says "Waits for writer-1".
+- **The waiting arm's chip** says "Waits for writer-1". A line under the chips says why. When several arms wait, it names the first pair, and each chip says who it waits for.
 - **You can always edit.** The lock is only for arms and for **Undo**.
 
 ### The copies
@@ -80,8 +83,12 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 **A save** is a commit in the hidden store, with your folder as the work tree. `takod` lists the files itself and gives git the exact list, so nothing it leaves out gets in. When nothing changed, the last save counts. It runs at three moments:
 
 1. **When you open the session,** in the background, so your first message doesn't wait for it.
-2. **Before each turn** of an arm that can write.
-3. **After each turn.** So tako can tell the arm's change from yours.
+2. **Before each turn** of an arm that can write: each plain folder the turn has the lock of.
+3. **After each turn,** the same folders. So tako can tell the arm's change from yours.
+
+**Another folder of the session has the same rules** as the arm's own. If it holds too much, arms only read in the session. If its save fails, the turn doesn't start.
+
+**The first line in the thread** says "writer-1 changes the files in course directly", once per folder in a session. In the arm's own folder, it comes before the first turn that can write. In another folder, it comes after the first turn that changed something there, because most arms never touch it.
 
 **Nothing from the folder runs, and no byte changes:**
 
@@ -108,7 +115,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 ### The Diff tab
 
-- **The base** is the save before the first turn that wrote in this session. The bar says "Since writer-1 started, at 14:02".
+- **The base** is the save before the first turn of the session that could write there. The bar says "Since writer-1 started, at 14:02".
 - **It shows each change since then,** also yours, as in a worktree.
 - **Files tako doesn't copy** are named above the first file.
 - **There's no Create PR,** no merge order, and no Pull requests tab.
@@ -208,7 +215,7 @@ The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` 
     - **A plain folder is never deleted.** Delete the session, clean up, and stop halfway: each file is still there, byte for byte.
     - **Nothing is added.** A list of the folder before and after a turn with no change is the same, handoff files and `.git` too.
     - **Undo** with Windows line endings, other encodings, scripts, links, a folder turned into a link, and a file you changed.
-    - **Two arms** in one folder, and in a folder inside it, never write at the same time.
+    - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **Make it a repo** with a secret file, with no git name set, and with a full disk.
 

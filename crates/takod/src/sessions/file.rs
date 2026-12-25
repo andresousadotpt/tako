@@ -59,6 +59,8 @@ pub struct FirstWrite {
     pub arm: ArmId,
     pub commit: String,
     pub at: String,
+    #[serde(default)]
+    pub is_said: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -142,6 +144,12 @@ impl SessionFile {
     pub fn first_write_in(&self, folder: &Path) -> Option<&FirstWrite> {
         self.first_writes
             .iter()
+            .find(|first| first.folder == folder)
+    }
+
+    pub fn first_write_in_mut(&mut self, folder: &Path) -> Option<&mut FirstWrite> {
+        self.first_writes
+            .iter_mut()
             .find(|first| first.folder == folder)
     }
 
@@ -385,6 +393,7 @@ mod tests {
             arm: ArmId("writer-1".to_string()),
             commit: "9f2c1e0".to_string(),
             at: "2026-12-25T14:02:00Z".to_string(),
+            is_said: true,
         });
         write(home.path(), &file).unwrap();
         let read = read_all(home.path()).remove(0).0;

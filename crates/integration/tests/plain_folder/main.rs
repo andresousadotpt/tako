@@ -15,8 +15,11 @@ use tako_protocol::arm::{
     ArmFailed, ArmId, ArmStarted, ArmTurnEnded, ArmUpdate, ArmWaits, WRITES_IN_YOUR_FOLDER,
 };
 use tako_protocol::session::{SessionDeleteParams, SessionInfo, WhyOnlyReads};
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{Outcome, code, method};
+
+mod extra;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const WRITES: &str = "    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - text: Done\n    - end_turn\n";
@@ -83,7 +86,14 @@ fn list(folder: &Path, files: &mut Files) {
 }
 
 fn saved_store(copies: &Path) -> Option<PathBuf> {
-    let store = fs::read_dir(copies).ok()?.next()?.ok()?.path();
+    let is_ready = |store: &PathBuf| {
+        let name = store.file_name().unwrap_or_default();
+        !name.to_string_lossy().starts_with("new-")
+    };
+    let store = fs::read_dir(copies)
+        .ok()?
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .find(is_ready)?;
     let refs = git(&store, &["for-each-ref"]);
     (!refs.is_empty()).then_some(store)
 }
@@ -131,6 +141,14 @@ fn history(arms: &Arms, arm: &ArmId) -> Vec<String> {
 
 fn info(arms: &Arms) -> SessionInfo {
     arms.app.get_session(&arms.session).unwrap()
+}
+
+fn repo_of(arms: &Arms, folder: &Path) -> Option<RepoId> {
+    let repo = wait_until("repo ID", || {
+        let repos = info(arms).repos;
+        repos.into_iter().find(|repo| repo.folder == folder)
+    });
+    Some(repo.repo)
 }
 
 fn open_another_session(arms: &Arms, folder: &Path) -> SessionId {
@@ -245,12 +263,7 @@ fn arms_in_a_folder_and_in_one_inside_it_write_one_at_a_time() {
     let inside = course.folder.path().join("week-2");
     let arms = course.agent.open_in(&[course.folder.path(), &inside]);
     let first = start_a_long_turn(&arms);
-    let repo = info(&arms)
-        .repos
-        .iter()
-        .find(|repo| repo.folder == inside)
-        .map(|repo| repo.repo.clone());
-    let second = arms.start_in(repo, "fake", "Explain leaves");
+    let second = arms.start_in(repo_of(&arms, &inside), "fake", "Explain leaves");
     assert_eq!(waits_for(&arms, &second), Some(first.clone()));
     assert_eq!(listed_arm(&arms, &second).waits_for.as_ref(), Some(&first));
     assert_eq!(course.agent.prompts_sent(), ["Explain trees"]);

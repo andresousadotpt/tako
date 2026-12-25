@@ -1,4 +1,4 @@
-use gpui::TestAppContext;
+use gpui::{TestAppContext, VisualTestContext, px};
 use serde_json::{Value, json};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::WRITES_IN_YOUR_FOLDER;
@@ -53,6 +53,21 @@ fn a_waiting_arm_names_the_arm_it_waits_for(cx: &mut TestAppContext) {
     notify(&harness, method::ARM_WAITS, waits(json!(null)), cx);
     assert!(!harness.is_on_screen("waits-for-codex-1", cx));
     assert_eq!(chip_state(&harness, cx).as_deref(), Some("Working"));
+}
+
+#[gpui::test]
+fn while_an_arm_waits_a_line_under_the_chips_says_why(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![arm_in_course()], cx);
+    assert!(!harness.is_on_screen("who-waits", cx));
+    let waits = |writer: Value| json!({"arm": ARM, "waits_for": writer});
+    notify(&harness, method::ARM_WAITS, waits(json!("writer-1")), cx);
+    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
+    let chips = window.debug_bounds("arm-chips").unwrap();
+    let line = window.debug_bounds("who-waits").unwrap();
+    assert_eq!(line.top() - chips.bottom(), px(14.));
+    assert_eq!(line.left(), chips.left());
+    notify(&harness, method::ARM_WAITS, waits(json!(null)), cx);
+    assert!(!harness.is_on_screen("who-waits", cx));
 }
 
 #[gpui::test]
