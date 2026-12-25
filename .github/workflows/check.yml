@@ -41,9 +41,9 @@ jobs:
                       ~/.cargo/registry/cache/
                       ~/.cargo/git/db/
                       target/
-                  key: cargo-no-debug-info-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  key: cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
                   restore-keys: |
-                      cargo-no-debug-info-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+                      cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
 
             - name: Install cargo-deny
               run: |
@@ -60,12 +60,49 @@ jobs:
             - name: Build
               run: cargo build --workspace --locked
 
+            - name: Keep only the libraries in the cache
+              run: |
+                  cargo clean --workspace
+                  du -sh target
+                  df -h /
+
+    speed:
+        if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
+        runs-on: macos-15
+        timeout-minutes: 45
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-speed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-speed-${{ runner.os }}-${{ runner.arch }}-
+
             - name: Check the speed budget
               run: make check-speed MEASURE_START=--measure-start-window START_LIMIT_MS=600 TYPING_LIMIT_MS=30 FILE_PATHS_LIMIT_MS=30
 
             - name: Keep only the libraries in the cache
               run: |
-                  cargo clean --workspace
                   cargo clean --workspace --release
                   du -sh target
                   df -h /

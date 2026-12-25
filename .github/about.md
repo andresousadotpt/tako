@@ -16,11 +16,12 @@ Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKI
 
 The checks run when a PR has the `run-ci` label. Without it, they show as skipped. They also run on each push to `main`.
 
-| Job         | Runner         | What it runs                                                                                                            |
-| ----------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `rust`      | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`, then `make check-speed` with a real window |
-| `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux                                    |
-| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                                                       |
+| Job         | Runner         | What it runs                                                                         |
+| ----------- | -------------- | ------------------------------------------------------------------------------------ |
+| `rust`      | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`          |
+| `speed`     | `macos-15`     | `make check-speed` with a real window                                                |
+| `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux |
+| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                    |
 
 Run the same checks on your Mac:
 
