@@ -37,6 +37,7 @@ pub struct Place<'a> {
     pub language: Language,
     pub repo: &'a RepoId,
     pub reach: &'a Reach,
+    pub open_files: &'a [PathBuf],
     pub repo_code: bool,
     pub libraries: &'a LibrarySource,
     pub fetch_limit: Duration,
@@ -220,7 +221,7 @@ fn cargo_env(folder: &Path) -> [(String, String); 3] {
 }
 
 fn prepare_cargo(folders: &Folders, place: &Place<'_>) -> io::Result<Cargo> {
-    let projects = RustProjects::find(place.reach)?;
+    let projects = RustProjects::find(place.reach, place.open_files.to_vec())?;
     let mut targets = Vec::new();
     if place.repo_code {
         for project in &projects.cargo {
@@ -305,6 +306,7 @@ mod tests {
             language,
             repo: &RepoId("local/abc".to_string()),
             reach,
+            open_files: &[],
             repo_code: true,
             libraries: &LibrarySource::default(),
             fetch_limit: Duration::ZERO,

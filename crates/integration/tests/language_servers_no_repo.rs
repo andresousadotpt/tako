@@ -261,6 +261,32 @@ fn rust_analyzer_gets_a_file_with_no_project_by_its_path() {
 }
 
 #[test]
+fn a_project_deep_in_the_folder_is_linked_when_you_open_its_file() {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), "server/Cargo.toml", MANIFEST);
+    write(folder.path(), "week-1/api/Cargo.toml", MANIFEST);
+    write(folder.path(), "week-1/api/src/lib.rs", CODE);
+    write(folder.path(), "week-1/api/src/main.rs", CODE);
+    let mut course = course(folder, "server/src/main.rs");
+    course.run();
+    assert!(course.linked_at_the_start().is_empty());
+
+    course.code = course.folder.path().join("week-1/api/src/main.rs");
+    course.editor.open_text(&course.code);
+    wait_until("rust-analyzer starts with the project", || {
+        course.editor.rust.starts().len() == 2
+    });
+    course.editor.next_state(ServerState::Running);
+    assert_eq!(course.linked_at_the_start(), ["Cargo.toml", "Cargo.toml"]);
+
+    let next_file = course.folder.path().join("week-1/api/src/lib.rs");
+    course.editor.open_text(&next_file);
+    let found = course.editor.definition(&next_file, 1, place(3, 13));
+    assert!(!found.unwrap().is_empty());
+    assert_eq!(course.editor.rust.starts().len(), 2);
+}
+
+#[test]
 fn a_file_you_open_later_is_linked_with_no_new_start() {
     let folder = tempfile::tempdir().unwrap();
     write(folder.path(), "server/Cargo.toml", MANIFEST);

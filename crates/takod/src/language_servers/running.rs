@@ -167,12 +167,10 @@ impl Running {
             let projects = projects.as_ref();
             projects.is_some_and(|projects| projects.is_on_its_own(file))
         });
-        let linked_projects = match &projects {
-            Some(projects) if !files_on_their_own.is_empty() => {
-                projects.linked_with(&files_on_their_own)
-            }
-            _ => Vec::new(),
-        };
+        let linked_projects = projects
+            .as_ref()
+            .map(|projects| projects.linked_with(&files_on_their_own))
+            .unwrap_or_default();
         let start = Start {
             language,
             repo_code,
@@ -209,7 +207,13 @@ impl Running {
     pub fn has_other_projects_now(&self) -> bool {
         self.projects
             .as_ref()
-            .is_some_and(RustProjects::have_changed)
+            .is_some_and(|projects| projects.have_changed(&self.files_on_their_own))
+    }
+
+    pub fn lacks_the_project_of(&self, file: &Path) -> bool {
+        self.projects
+            .as_ref()
+            .is_some_and(|projects| projects.lack_the_one_of(file))
     }
 
     fn link_if_on_its_own(&mut self, file: &Path) {

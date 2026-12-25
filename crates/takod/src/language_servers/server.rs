@@ -267,7 +267,7 @@ impl Server {
             .as_ref()
             .is_none_or(|watching| watching.covers(file));
         if let Some(running) = &mut self.running {
-            if !has_checked_its_folders {
+            if !has_checked_its_folders || running.lacks_the_project_of(file) {
                 self.start_again(daemon);
             } else if let Some(text) = daemon.language_servers().text(file) {
                 running.open(file, &text);
@@ -391,7 +391,11 @@ impl Server {
                     }
                 }
             }
-            StepDone::HasRoom { .. } if self.check_again => self.check(daemon, Intent::Start),
+            StepDone::HasRoom { plan, .. }
+                if self.check_again || self.has_opened_another_project(daemon, &plan) =>
+            {
+                self.check(daemon, Intent::Start);
+            }
             StepDone::HasRoom { repo_code, plan } => self.start_program(daemon, repo_code, &plan),
             StepDone::LastWords(line) => {
                 let reason = line.unwrap_or_else(|| NO_LAST_WORDS.to_string());
@@ -482,6 +486,13 @@ impl Server {
                 self.show(daemon, ServerState::Failed, Some(error.to_string()));
             }
         }
+    }
+
+    fn has_opened_another_project(&self, daemon: &Arc<Daemon>, plan: &SandboxedPlan) -> bool {
+        plan.projects.as_ref().is_some_and(|projects| {
+            let mut open_files = self.open_files(daemon).into_iter();
+            open_files.any(|file| projects.lack_the_one_of(&file))
+        })
     }
 
     fn open_files(&self, daemon: &Arc<Daemon>) -> Vec<PathBuf> {

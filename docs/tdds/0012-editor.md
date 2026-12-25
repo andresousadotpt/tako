@@ -467,7 +467,9 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 - **Its Cargo folder** is `~/.tako/cargo/<repo ID>/`, or `~/.tako/cargo/<folder ID>/` [with no repo](#with-no-repo). The server gets it as `CARGO_HOME`, can only read it, and never downloads: `takod` sets `CARGO_NET_OFFLINE`. See [Rust libraries](#rust-libraries).
 - **Your Cargo settings still count.** Cargo also reads `~/.cargo/config.toml` for every repo inside your home folder. A repo on another disk doesn't get them.
 - **No compiler wrapper.** `takod` sets `RUSTC_WRAPPER` to nothing. A wrapper like `sccache` can hand the work to its own server, outside the sandbox.
-- **Which projects:** the folder's own `Cargo.toml` and each one above it in the repo. With none, the ones in the folders right inside. That's where rust-analyzer looks too. A `target` that's a link gets no writes, so `cargo check` fails there.
+- **Which projects:** the folder's own `Cargo.toml` and each one above it in the repo. With none, the ones in the folders right inside. That's where rust-analyzer looks too.
+- **A project deeper in the folder** counts when you open one of its files. `takod` names it in rust-analyzer's `linkedProjects`, next to the projects found. Of the folders above the file, the top one with a `Cargo.toml` is the project, so a crate goes with its workspace. A running server starts again, since its sandbox can't change. The next file in that project needs no new start.
+- **A `target` that's a link** gets no writes, so `cargo check` fails there.
 - **It goes with the last session.** When you delete a session, `takod` stops the servers of each repo and folder that no other session has, and deletes every Cargo folder that none of them uses.
 - **No sandbox, no server.** When `sandbox-exec` is missing, the server doesn't start.
 
@@ -486,17 +488,17 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 
 #### What tako sends
 
-| Server          | Setting                                                    | When the repo's own code is off | When it's on  |
-| --------------- | ---------------------------------------------------------- | ------------------------------- | ------------- |
-| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable`            | `false`                         | `true`        |
-| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                           | `false`                         | `true`        |
-| `rust-analyzer` | The message that a file was saved                          | Not sent                        | Sent          |
-| `rust-analyzer` | `linkedProjects`, only with a [single file](#with-no-repo) | The files and the projects      | The same      |
-| `rust-analyzer` | `cachePriming.enable`                                      | `false`                         | `false`       |
-| `rust-analyzer` | `workspace.symbol.search.kind`                             | `all_symbols`                   | `all_symbols` |
-| `rust-analyzer` | `workspace.symbol.search.limit`                            | 10,000                          | 10,000        |
-| `tsc`           | `runExternalCode`                                          | `false`                         | `true`        |
-| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`                | `false`                         | `false`       |
+| Server          | Setting                                                                                           | When the repo's own code is off | When it's on  |
+| --------------- | ------------------------------------------------------------------------------------------------- | ------------------------------- | ------------- |
+| `rust-analyzer` | `cargo.buildScripts.enable`, `procMacro.enable`                                                   | `false`                         | `true`        |
+| `rust-analyzer` | `checkOnSave`, `cargo.targetDir`                                                                  | `false`                         | `true`        |
+| `rust-analyzer` | The message that a file was saved                                                                 | Not sent                        | Sent          |
+| `rust-analyzer` | `linkedProjects`, only with a [single file](#with-no-repo) or a [deep project](#in-takos-sandbox) | The files and the projects      | The same      |
+| `rust-analyzer` | `cachePriming.enable`                                                                             | `false`                         | `false`       |
+| `rust-analyzer` | `workspace.symbol.search.kind`                                                                    | `all_symbols`                   | `all_symbols` |
+| `rust-analyzer` | `workspace.symbol.search.limit`                                                                   | 10,000                          | 10,000        |
+| `tsc`           | `runExternalCode`                                                                                 | `false`                         | `true`        |
+| `tsc`           | `tsserver.automaticTypeAcquisition.enabled`                                                       | `false`                         | `false`       |
 
 **Most Rust problems come from `cargo check`,** not from rust-analyzer itself ([diagnostics][ra-diagnostics]). `cargo check` runs the repo's code, so it runs only where you allowed that. There it runs on each save.
 

@@ -117,10 +117,13 @@ impl Check {
         repo_code: bool,
     ) -> Result<SandboxedPlan, String> {
         let config = self.daemon.config();
+        let servers = self.daemon.language_servers();
+        let open_files = servers.open_files(&self.place.real_folder, self.language);
         let place = sandbox::Place {
             language: self.language,
             repo,
             reach,
+            open_files: &open_files,
             repo_code,
             libraries: &self.libraries,
             fetch_limit: config.language_servers.fetch,

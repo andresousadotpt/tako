@@ -283,6 +283,22 @@ fn rust_analyzer_works_in_a_folder_with_no_repo() {
 
 #[test]
 #[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_works_for_a_project_deep_in_the_folder() {
+    let main = Shown {
+        file: "week-1/api/src/main.rs",
+        name: place(1, 20),
+        defined_in: "week-1/api/src/tools.rs",
+        defined_at: place(0, 7),
+        repo_code: RunIn::YourFolder,
+        problem: "E0308",
+    };
+    let files = RUST_PROJECT.map(|(path, text)| (format!("week-1/api/{path}"), text));
+    let files = files.each_ref().map(|(path, text)| (path.as_str(), *text));
+    with_no_git_and_with_no_commit(&files, &main);
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
 fn rust_analyzer_works_for_a_single_file() {
     let single = Shown {
         file: "a.rs",
