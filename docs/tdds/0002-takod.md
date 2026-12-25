@@ -314,6 +314,8 @@ The app registers and kickstarts only when it runs from `tako.app` and `TAKO_HOM
 
 **App closed:** `takod` replies `shown: false` at once and keeps the session to show. The CLI opens the app with `open -b`. When the app says hello, `takod` sends it `app.show_session`. With no launcher, the CLI prints "No tako app is open. The session shows when you open tako."
 
+**`tako --no-folder`:** calls `session.open` with no folders, so the session gets a [scratch folder](0017-no-repo.md#a-session-with-no-folder). It takes no other argument.
+
 **`tako restart`** (#6): restarts `takod`, for a mismatch when the app is closed.
 
 1. The CLI connects and says hello. A mismatch doesn't block it: `takod.status` and `takod.quit_when_idle` are in the stable core.

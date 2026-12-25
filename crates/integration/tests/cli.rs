@@ -186,6 +186,18 @@ fn a_folder_opens_in_the_app() {
 }
 
 #[test]
+fn no_folder_opens_a_session_in_a_scratch_folder() {
+    let takod = TestTakod::start();
+    let shown = answer_show_session(takod.connect_as(ClientKind::App));
+    let printed = tako(takod.home(), None, &["--no-folder"]);
+    assert_eq!(printed.code, EXIT_OK, "{}", printed.errors);
+    let shown = shown.join().unwrap();
+    let scratch = takod.home().join("scratch").join(&shown.session.0);
+    assert!(scratch.is_dir());
+    assert_eq!(session_folders(&takod), [scratch]);
+}
+
+#[test]
 fn folders_are_made_absolute() {
     let takod = TestTakod::start();
     let parent = tempfile::tempdir().unwrap();

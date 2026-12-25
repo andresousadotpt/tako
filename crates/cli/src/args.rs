@@ -8,6 +8,7 @@ use crate::mcp_relay::Mode;
 pub const USAGE: &str = "\
 Usage:
   tako [folder]...   Open a session in these folders, or in this folder
+  tako --no-folder   Open a session with no folder, just to ask or learn
   tako attach <session> [arm]
                      Open an arm of this session in its agent's CLI
   tako check [folder]...
@@ -21,6 +22,8 @@ Usage:
 
 To open a folder named attach, check, mcp, or restart, write ./attach,
 ./check, ./mcp, or ./restart.";
+
+const NO_FOLDER: &str = "--no-folder";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -48,6 +51,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, Failure> {
         "check" => check(&args),
         "restart" => alone(Command::Restart, &args),
         "mcp" => mcp(&args),
+        NO_FOLDER => alone(Command::Open(Vec::new()), &args),
         "--version" | "-V" => alone(Command::Version, &args),
         "--help" | "-h" => alone(Command::Help, &args),
         _ => open(args),
@@ -114,6 +118,9 @@ fn mcp(args: &[OsString]) -> Result<Command, Failure> {
 }
 
 fn open(args: Vec<OsString>) -> Result<Command, Failure> {
+    if let Some(no_folder) = args.iter().find(|arg| *arg == NO_FOLDER) {
+        return Err(usage_failure("takes no other arguments", no_folder));
+    }
     if let Some(option) = args.iter().find(|arg| is_option(arg)) {
         return Err(usage_failure("is not an option of tako", option));
     }
@@ -154,6 +161,18 @@ mod tests {
             parse_words(&["~/repos/api", "web"]).unwrap(),
             folders(&["~/repos/api", "web"])
         );
+    }
+
+    #[test]
+    fn no_folder_opens_a_session_with_none_and_takes_no_folder() {
+        assert_eq!(parse_words(&["--no-folder"]).unwrap(), folders(&[]));
+        for words in [["--no-folder", "api"], ["api", "--no-folder"]] {
+            let failure = parse_words(&words).unwrap_err().message;
+            assert!(
+                failure.starts_with("--no-folder takes no other arguments."),
+                "{failure}"
+            );
+        }
     }
 
     #[test]

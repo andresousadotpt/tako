@@ -19,7 +19,11 @@ tako ~/repos/api ~/repos/web   # one session, two folders
 
 You can also start one in the app. Press ⌘N, pick a folder, type what you want to do, and press Enter. The session opens when you send.
 
-To ask or learn something with [no folder](#with-no-repo), pick **No folder** there.
+To ask or learn something with [no folder](#with-no-repo), pick **No folder** in the app, or run:
+
+```sh
+tako --no-folder
+```
 
 You can add a folder from the UI while the session runs.
 
