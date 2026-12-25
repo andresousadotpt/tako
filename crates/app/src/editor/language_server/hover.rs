@@ -67,7 +67,8 @@ impl Hooks {
             let lsp = state.lsp_mut();
             lsp.hover_provider = Some(hooks.clone());
             lsp.definition_provider = Some(hooks.clone());
-            lsp.inlay_hint_provider = Some(hooks);
+            lsp.inlay_hint_provider = Some(hooks.clone());
+            lsp.semantic_tokens_provider = Some(hooks);
             lsp.show_document = Some(Rc::new(|_, _, _| true));
         });
     }

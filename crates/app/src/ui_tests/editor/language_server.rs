@@ -13,6 +13,7 @@ use crate::shell;
 
 mod calls;
 mod cards;
+mod colors;
 mod completion;
 mod definition;
 mod edits;

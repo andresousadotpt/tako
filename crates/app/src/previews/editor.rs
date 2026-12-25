@@ -17,6 +17,7 @@ use crate::editor::view::OpenInEditor;
 use super::*;
 
 mod calls;
+mod colors;
 mod completion;
 mod edits;
 mod hints;

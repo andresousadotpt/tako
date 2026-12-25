@@ -9,10 +9,10 @@ pub mod completion;
 pub mod edits;
 mod failed_save;
 pub mod go_to;
-pub mod hints;
 mod hover;
 mod kept_answers;
 mod labels;
+pub mod line_details;
 mod link;
 mod lookup;
 mod place_list;
@@ -41,6 +41,7 @@ use self::edits::Edits;
 use self::go_to::{Asking, FoundNone};
 use self::hover::HoverCard;
 use self::kept_answers::KeptAnswers;
+use self::line_details::ShownDetails;
 use self::link::Link;
 use self::place_list::{LitName, PlaceList};
 use self::problems::Problems;
@@ -63,7 +64,7 @@ pub struct LanguageTools {
     calls: Calls,
     lit_name: Option<LitName>,
     problems: Problems,
-    hints_show_in: Option<EntityId>,
+    details_show_in: Option<EntityId>,
     completion: Completion,
     signature: Option<OpenSignature>,
     reason: Option<ShownReason>,
@@ -75,5 +76,5 @@ pub struct LanguageTools {
 struct Shown {
     is_connected: bool,
     server: Option<LanguageServer>,
-    inlay_hints: bool,
+    details: ShownDetails,
 }

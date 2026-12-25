@@ -11,15 +11,16 @@ use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHints,
-    LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerColors,
+    LanguageServerColorsParams, LanguageServerCompleteParams, LanguageServerCompletion,
+    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHintsParams,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams,
 };
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -208,6 +209,10 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerHintsParams,
     ) -> Result<LanguageServerHints, CallError>;
+    fn find_colors(
+        &self,
+        params: &LanguageServerColorsParams,
+    ) -> Result<LanguageServerColors, CallError>;
     fn language_server_choices(
         &self,
         params: &LanguageServerChoicesParams,
@@ -597,6 +602,13 @@ impl Takod for Client {
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError> {
         Client::find_calls(self, params)
+    }
+
+    fn find_colors(
+        &self,
+        params: &LanguageServerColorsParams,
+    ) -> Result<LanguageServerColors, CallError> {
+        Client::find_colors(self, params)
     }
 
     fn find_hints(

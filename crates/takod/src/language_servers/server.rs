@@ -8,8 +8,8 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use lsp_types::{PublishDiagnosticsParams, TextDocumentContentChangeEvent};
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerHintsChanged, LanguageServerProblems, OffReason,
-    ServerState,
+    Language, LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged,
+    LanguageServerProblems, OffReason, ServerState,
 };
 use tako_protocol::{RpcError, method};
 use tokio::sync::{mpsc, oneshot};
@@ -507,6 +507,12 @@ impl Server {
                 }
                 return;
             }
+            Event::ColorsChanged => {
+                if running.shows_colors {
+                    self.say_that_the_colors_changed(daemon);
+                }
+                return;
+            }
             Event::Ended => return self.crashed(daemon),
         }
         self.answer_waiting_if_ready(daemon);
@@ -518,6 +524,14 @@ impl Server {
             language: self.shown.language,
         };
         daemon.notify_apps(method::LANGUAGE_SERVER_HINTS_CHANGED, changed);
+    }
+
+    fn say_that_the_colors_changed(&self, daemon: &Arc<Daemon>) {
+        let changed = LanguageServerColorsChanged {
+            worktree: self.shown.worktree.clone(),
+            language: self.shown.language,
+        };
+        daemon.notify_apps(method::LANGUAGE_SERVER_COLORS_CHANGED, changed);
     }
 
     fn answer_waiting_if_ready(&mut self, daemon: &Arc<Daemon>) {

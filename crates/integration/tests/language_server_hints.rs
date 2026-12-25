@@ -6,7 +6,7 @@ use tako_integration::arms::rpc_error;
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, wait_until, write};
 use tako_protocol::code;
-use tako_protocol::language_server::{Hint, HintKind, Language, LineRange, MAX_HINT_LINES, RunIn};
+use tako_protocol::language_server::{Hint, HintKind, Language, LineRange, MAX_ASKED_LINES, RunIn};
 use tako_testkit::fake_language_server::{
     CHANGES_THE_HINTS, FakeLanguageServer, HINT_WITH_A_LINE_BREAK, NEVER_ANSWERS, REFUSES_HINTS,
 };
@@ -87,8 +87,8 @@ fn a_server_is_asked_about_a_few_lines_at_most() {
         last: u32::MAX,
     };
     let found = setup.editor.hints(&setup.file, 1, every_line).unwrap();
-    assert_eq!(found.len(), MAX_HINT_LINES as usize);
-    let last = u64::from(MAX_HINT_LINES);
+    assert_eq!(found.len(), MAX_ASKED_LINES as usize);
+    let last = u64::from(MAX_ASKED_LINES);
     assert_eq!(setup.asked_lines(&setup.editor.typescript), [(1, last)]);
 }
 

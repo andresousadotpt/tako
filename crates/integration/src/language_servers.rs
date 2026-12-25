@@ -6,20 +6,21 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy, SandboxState};
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
-    CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
-    FilePlace, FileSymbol, Fix, Hint, LanguageServer, LanguageServerCalls,
+    CallDirection, CallsOf, ColoredName, CompletionAsked, CompletionRow, CompletionRowDocs,
+    EditAction, EditSet, FilePlace, FileSymbol, Fix, Hint, LanguageServer, LanguageServerCalls,
     LanguageServerCallsParams, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHintsChanged,
-    LanguageServerHintsParams, LanguageServerHoverParams, LanguageServerMakeEditsParams,
-    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
-    LanguageServerProblems, LanguageServerSameSymbolParams, LanguageServerSignatureParams,
-    LanguageServerSymbolsParams, LineRange, PlaceKind, RunIn, ServerState, Signature, TextEdit,
-    TextPlace, TextSpan,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerColorsChanged,
+    LanguageServerColorsParams, LanguageServerCompleteParams, LanguageServerCompletionDocsParams,
+    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHintsChanged, LanguageServerHintsParams,
+    LanguageServerHoverParams, LanguageServerMakeEditsParams, LanguageServerOpenParams,
+    LanguageServerPlaces, LanguageServerPlacesParams, LanguageServerProblems,
+    LanguageServerSameSymbolParams, LanguageServerSignatureParams, LanguageServerSymbolsParams,
+    LineRange, PlaceKind, RunIn, ServerState, Signature, TextEdit, TextPlace, TextSpan,
 };
 use tako_protocol::{CallError, Client, method};
 use tako_testkit::TempHome;
@@ -395,14 +396,38 @@ impl Editor {
         Ok(found.hints)
     }
 
+    pub fn colors(
+        &self,
+        path: &Path,
+        version: i32,
+        lines: LineRange,
+    ) -> Result<Vec<ColoredName>, CallError> {
+        let params = LanguageServerColorsParams {
+            path: path.to_path_buf(),
+            version,
+            lines,
+        };
+        let found = self.app().find_colors(&params)?;
+        assert_eq!(found.version, version);
+        Ok(found.names)
+    }
+
+    pub fn color_changes_within(&self, time: Duration) -> Vec<LanguageServerColorsChanged> {
+        self.heard_within(time, method::LANGUAGE_SERVER_COLORS_CHANGED)
+    }
+
     pub fn hint_changes_within(&self, time: Duration) -> Vec<LanguageServerHintsChanged> {
+        self.heard_within(time, method::LANGUAGE_SERVER_HINTS_CHANGED)
+    }
+
+    fn heard_within<T: DeserializeOwned>(&self, time: Duration, method: &str) -> Vec<T> {
         let heard = self.app().notifications();
         let ends = Instant::now() + time;
         std::iter::from_fn(|| {
             let left = ends.saturating_duration_since(Instant::now());
             heard.recv_timeout(left).ok()
         })
-        .filter(|heard| heard.method == method::LANGUAGE_SERVER_HINTS_CHANGED)
+        .filter(|heard| heard.method == method)
         .map(|heard| params(&heard))
         .collect()
     }

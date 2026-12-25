@@ -17,8 +17,8 @@ use tako_protocol::language_server::{
 
 use super::Shown;
 use super::change::Change;
-use super::hints::LineHints;
 use super::hover::Hooks;
+use super::line_details::LineDetails;
 use super::lookup::Lookups;
 use super::places::{edit_of, position_of};
 use super::sync::{Step, TextSync};
@@ -33,7 +33,7 @@ pub struct Link {
     pub(super) sync: TextSync,
     pub(super) server: Option<ServerKey>,
     pub(super) lookups: Lookups,
-    pub(super) hints: LineHints,
+    pub(super) details: LineDetails,
     owner: Option<Owner>,
     waiting: Vec<oneshot::Sender<i32>>,
     wake: mpsc::UnboundedSender<()>,
@@ -101,14 +101,16 @@ impl EditorView {
                 view.close_the_reason_you_left(cx);
                 view.follow_the_signature(cx);
                 view.leave_the_edits_you_moved_from(cx);
-                view.follow_the_hints(cx);
+                view.follow_the_line_details(cx);
             }),
             cx.observe(connection, |view, _, cx| view.follow_takod(cx)),
             cx.subscribe(connection, |view, _, event, cx| match event {
                 ConnectionEvent::LanguageServerProblems(found) => {
                     view.found_problems(found, cx);
                 }
-                ConnectionEvent::HintsChanged(server) => view.hints_changed(server, cx),
+                ConnectionEvent::LineDetailsChanged(detail, server) => {
+                    view.line_details_changed(*detail, server, cx);
+                }
                 _ => {}
             }),
         ]
@@ -242,7 +244,7 @@ impl EditorView {
         let shown = Shown {
             is_connected,
             server: self.shown_server(cx).cloned(),
-            inlay_hints: self.shows_inlay_hints(cx),
+            details: self.connection.read(cx).shown_line_details(),
         };
         if shown != self.language.shown {
             let is_running = |shown: &Shown| {
@@ -253,7 +255,7 @@ impl EditorView {
             self.language.shown = shown;
             if is_ready_now {
                 self.a_server_is_ready(cx);
-                self.ask_for_the_hints_again(cx);
+                self.ask_for_the_line_details_again(cx);
             }
             self.fill_the_tree(cx);
             cx.notify();
@@ -455,7 +457,7 @@ fn new_link(path: PathBuf, cx: &mut Context<EditorView>) -> Link {
         sync: TextSync::new(),
         server: None,
         lookups: Lookups::default(),
-        hints: LineHints::default(),
+        details: LineDetails::default(),
         owner: None,
         waiting: Vec::new(),
         wake,

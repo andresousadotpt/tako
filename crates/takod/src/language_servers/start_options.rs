@@ -68,6 +68,20 @@ pub fn sends_problems_only_when_asked(language: Language) -> bool {
     language == Language::Typescript
 }
 
+fn color_options() -> Value {
+    json!({
+        "dynamicRegistration": false,
+        "requests": { "range": true },
+        "tokenTypes": [
+            "class", "enum", "enumMember", "function", "interface", "macro", "method",
+            "namespace", "parameter", "property", "struct", "type", "typeParameter", "variable",
+        ],
+        "tokenModifiers": ["defaultLibrary", "readonly"],
+        "formats": ["relative"],
+        "augmentsSyntaxTokens": true,
+    })
+}
+
 fn capabilities(language: Language, repo_code: bool) -> Value {
     let is_typescript = language == Language::Typescript;
     let asks_for_problems = sends_problems_only_when_asked(language);
@@ -77,6 +91,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             "configuration": is_typescript,
             "workspaceFolders": true,
             "inlayHint": { "refreshSupport": true },
+            "semanticTokens": { "refreshSupport": true },
             "workspaceEdit": {
                 "documentChanges": true,
                 "resourceOperations": ["create", "rename"],
@@ -91,6 +106,7 @@ fn capabilities(language: Language, repo_code: bool) -> Value {
             "definition": { "linkSupport": false },
             "callHierarchy": { "dynamicRegistration": false },
             "inlayHint": { "dynamicRegistration": false },
+            "semanticTokens": color_options(),
             "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
             "completion": {
                 "contextSupport": true,
@@ -219,11 +235,13 @@ mod tests {
     }
 
     #[test]
-    fn both_servers_say_when_their_hints_change() {
+    fn both_servers_say_when_their_hints_and_colors_change() {
         for language in [Language::Rust, Language::Typescript] {
             let params = initialize_params(language, Path::new("/repos/api"), false).unwrap();
             let hints = &params["capabilities"]["workspace"]["inlayHint"];
             assert_eq!(hints["refreshSupport"], true);
+            let colors = &params["capabilities"]["workspace"]["semanticTokens"];
+            assert_eq!(colors["refreshSupport"], true);
         }
     }
 

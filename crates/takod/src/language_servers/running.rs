@@ -16,8 +16,9 @@ use lsp_types::{
 };
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
-    CallDirection, CallsOf, CompletionAsked, CompletionRow, CompletionRowDocs, EditAction, EditSet,
-    FileSymbol, Fix, Hint, Language, LineRange, PlaceKind, Signature, TextPlace, TextSpan,
+    CallDirection, CallsOf, ColoredName, CompletionAsked, CompletionRow, CompletionRowDocs,
+    EditAction, EditSet, FileSymbol, Fix, Hint, Language, LineRange, PlaceKind, Signature,
+    TextPlace, TextSpan,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -59,6 +60,7 @@ pub enum Question {
         direction: CallDirection,
     },
     Hints(LineRange),
+    Colors(LineRange),
 }
 
 impl Question {
@@ -79,6 +81,7 @@ impl Question {
                 direction: CallDirection::default(),
             },
             Question::Hints(_) => Question::Hints(LineRange::default()),
+            Question::Colors(_) => Question::Colors(LineRange::default()),
             question => question.clone(),
         }
     }
@@ -103,6 +106,7 @@ pub enum Answer {
     EditSet(EditSet),
     Calls(FoundCalls),
     Hints(Vec<Hint>),
+    Colors(Vec<ColoredName>),
 }
 
 pub struct Ask {
@@ -131,6 +135,7 @@ pub struct Running {
     pub repo_code: bool,
     pub is_ready: bool,
     pub shows_hints: bool,
+    pub shows_colors: bool,
     events: mpsc::UnboundedReceiver<Event>,
     is_initialized: bool,
     has_read_the_repo: bool,
@@ -162,6 +167,7 @@ impl Running {
             repo_code,
             is_ready: false,
             shows_hints: false,
+            shows_colors: false,
             events,
             is_initialized: false,
             has_read_the_repo: language == Language::Typescript,
@@ -287,6 +293,7 @@ impl Running {
             return;
         }
         self.shows_hints |= matches!(ask.question, Question::Hints(_));
+        self.shows_colors |= matches!(ask.question, Question::Colors(_));
         let request = Request {
             language: key.language,
             key: key.clone(),
@@ -381,6 +388,7 @@ impl Request {
             Question::MakeEdits(action) => self.make_edits(action, ask, at.text_document).await,
             Question::Calls { of, direction } => self.calls(of, direction, ask, at).await,
             Question::Hints(lines) => self.hints(lines, ask, at.text_document).await,
+            Question::Colors(lines) => self.colors(lines, ask, at.text_document).await,
         }
     }
 

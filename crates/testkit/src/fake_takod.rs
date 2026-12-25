@@ -18,10 +18,11 @@ use tako_protocol::file::{
 };
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
-    CallDirection, CallId, CallsOf, CompletionRow, CompletionRowDocs, EditBase, EditSet, FileEdits,
-    FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer, LanguageServerCalls,
-    LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
-    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
+    EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer,
+    LanguageServerCalls, LanguageServerCallsParams, LanguageServerCanRename,
+    LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesParams,
+    LanguageServerChooseParams, LanguageServerColors, LanguageServerColorsParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
     LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
@@ -102,6 +103,7 @@ struct State {
     function_calls: HashMap<(Option<CallId>, CallDirection), Vec<FunctionCall>>,
     total_calls: Option<usize>,
     hints: Vec<Hint>,
+    colors: Vec<ColoredName>,
     sent: Vec<(&'static str, Value)>,
     restarts: u32,
 }
@@ -278,6 +280,10 @@ impl FakeTakod {
         calls: Vec<FunctionCall>,
     ) {
         self.state().function_calls.insert((of, direction), calls);
+    }
+
+    pub fn set_colors(&self, colors: Vec<ColoredName>) {
+        self.state().colors = colors;
     }
 
     pub fn set_hints(&self, hints: Vec<Hint>) {
@@ -1045,6 +1051,21 @@ impl Takod for FakeTakod {
             Ok(EditSet {
                 files: changed.into_iter().collect(),
                 new_name: None,
+            })
+        })
+    }
+
+    fn find_colors(
+        &self,
+        params: &LanguageServerColorsParams,
+    ) -> Result<LanguageServerColors, CallError> {
+        self.answer(method::LANGUAGE_SERVER_COLORS, json!(params), || {
+            let state = self.state();
+            let names = state.colors.iter();
+            let in_view = names.filter(|name| params.lines.contains(name.span.start.line));
+            Ok(LanguageServerColors {
+                version: params.version,
+                names: in_view.cloned().collect(),
             })
         })
     }

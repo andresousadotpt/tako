@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.colors","params":{"lines":{"first":0,"last":90},"path":"/Users/example/api/src/lib.rs","version":7}}

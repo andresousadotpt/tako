@@ -25,7 +25,7 @@ use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
 };
 use tako_protocol::language_server::{
-    LanguageServer, LanguageServerHintsChanged, LanguageServerProblems,
+    LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems,
 };
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -60,7 +60,9 @@ pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
 use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
-use crate::editor::language_server::hints::setting as inlay_hints;
+use crate::editor::language_server::line_details::{
+    LineDetail, ShownDetails, setting as detail_setting,
+};
 use crate::link_state::LinkState;
 use crate::menus;
 use crate::parts::repo_badge;
@@ -82,7 +84,7 @@ pub enum ConnectionEvent {
     AskToRestart,
     AgentChanged(Box<Agent>),
     LanguageServerProblems(Box<LanguageServerProblems>),
-    HintsChanged(ServerKey),
+    LineDetailsChanged(LineDetail, ServerKey),
     TextFound(Box<TextFound>),
 }
 
@@ -109,6 +111,7 @@ pub struct Connection {
     your_model: Option<ModelSetting>,
     completion_setting: CompletionSetting,
     inlay_hints_shown: Value,
+    shows_semantic_colors: bool,
     trust: TrustReports,
     live: LiveSessions,
     changes_heard: u64,
@@ -138,6 +141,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::LANGUAGE_SERVER_CHANGED
             | method::LANGUAGE_SERVER_PROBLEMS
             | method::LANGUAGE_SERVER_HINTS_CHANGED
+            | method::LANGUAGE_SERVER_COLORS_CHANGED
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
@@ -171,6 +175,7 @@ impl Connection {
             your_model: None,
             completion_setting: CompletionSetting::default(),
             inlay_hints_shown: Value::Null,
+            shows_semantic_colors: false,
             trust: TrustReports::default(),
             live: LiveSessions::default(),
             changes_heard: 0,
@@ -246,7 +251,14 @@ impl Connection {
     }
 
     pub fn shows_inlay_hints(&self) -> bool {
-        inlay_hints::from_setting(Some(&self.inlay_hints_shown))
+        detail_setting::is_on(detail_setting::INLAY_HINTS, Some(&self.inlay_hints_shown))
+    }
+
+    pub fn shown_line_details(&self) -> ShownDetails {
+        ShownDetails {
+            hints: self.shows_inlay_hints(),
+            colors: self.shows_semantic_colors,
+        }
     }
 
     pub fn completion_setting(&self) -> CompletionSetting {
@@ -953,7 +965,7 @@ impl Connection {
     pub fn show_inlay_hints(&mut self, is_on: bool, cx: &mut Context<Connection>) {
         let value = json!(is_on);
         let shown = std::mem::replace(&mut self.inlay_hints_shown, value.clone());
-        self.save_a_setting(inlay_hints::SETTING, value, shown, cx);
+        self.save_a_setting(detail_setting::INLAY_HINTS, value, shown, cx);
         cx.notify();
     }
 
@@ -1003,8 +1015,10 @@ impl Connection {
         menus::set(cx);
         shortcut::use_setting(values.get(shortcut::SETTING), cx);
         self.completion_setting = CompletionSetting::from_setting(values.get(completion::SETTING));
-        let hints = values.get(inlay_hints::SETTING);
+        let hints = values.get(detail_setting::INLAY_HINTS);
         self.inlay_hints_shown = hints.cloned().unwrap_or(Value::Null);
+        let colors = detail_setting::SEMANTIC_COLORS;
+        self.shows_semantic_colors = detail_setting::is_on(colors, values.get(colors));
         self.appearance_shown = shown;
         self.your_model = values
             .get(YOUR_MODEL)
@@ -1223,10 +1237,28 @@ impl Connection {
                 if let Some(changed) =
                     read_params::<LanguageServerHintsChanged>(notification.params)
                 {
-                    cx.emit(ConnectionEvent::HintsChanged(ServerKey {
+                    let server = ServerKey {
                         worktree: changed.worktree,
                         language: changed.language,
-                    }));
+                    };
+                    cx.emit(ConnectionEvent::LineDetailsChanged(
+                        LineDetail::Hints,
+                        server,
+                    ));
+                }
+            }
+            method::LANGUAGE_SERVER_COLORS_CHANGED => {
+                if let Some(changed) =
+                    read_params::<LanguageServerColorsChanged>(notification.params)
+                {
+                    let server = ServerKey {
+                        worktree: changed.worktree,
+                        language: changed.language,
+                    };
+                    cx.emit(ConnectionEvent::LineDetailsChanged(
+                        LineDetail::Colors,
+                        server,
+                    ));
                 }
             }
             method::FILE_TEXT_FOUND => {
@@ -1336,7 +1368,7 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 8] = [
+const SETTINGS_THE_APP_USES: [&str; 9] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
@@ -1344,7 +1376,8 @@ const SETTINGS_THE_APP_USES: [&str; 8] = [
     shortcut::SETTING,
     YOUR_MODEL,
     completion::SETTING,
-    inlay_hints::SETTING,
+    detail_setting::INLAY_HINTS,
+    detail_setting::SEMANTIC_COLORS,
 ];
 
 fn touches_the_app(changed: &SettingsChanged) -> bool {

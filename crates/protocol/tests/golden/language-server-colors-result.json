@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"names":[{"kind":"constant","span":{"end":{"column":15,"line":0},"start":{"column":6,"line":0}}},{"kind":"type","span":{"end":{"column":25,"line":0},"start":{"column":17,"line":0}}},{"kind":"function","span":{"end":{"column":13,"line":1},"start":{"column":4,"line":1}}}],"version":7}}

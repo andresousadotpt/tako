@@ -6,15 +6,16 @@ use tako_protocol::CallError;
 use tako_protocol::language_server::{
     EditSet, Language, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerCompleteParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerCompletionDocsParams,
-    LanguageServerEditParams, LanguageServerFindSymbolsParams, LanguageServerFixes,
-    LanguageServerFixesParams, LanguageServerFoundSymbols, LanguageServerHints,
-    LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams,
+    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerColors,
+    LanguageServerColorsParams, LanguageServerCompleteParams, LanguageServerCompletion,
+    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHintsParams,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams,
 };
 use tako_protocol::types::Empty;
 
@@ -165,6 +166,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerCalls, CallError>> {
         self.call(cx, move |takod| takod.find_calls(&params))
+    }
+
+    pub fn find_colors(
+        &self,
+        params: LanguageServerColorsParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LanguageServerColors, CallError>> {
+        self.call(cx, move |takod| takod.find_colors(&params))
     }
 
     pub fn find_hints(

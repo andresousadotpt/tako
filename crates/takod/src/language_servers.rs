@@ -1,4 +1,5 @@
 mod answers;
+mod asked_lines;
 mod calls;
 mod cargo_fetch;
 mod cargo_folder;
@@ -6,6 +7,7 @@ pub mod check;
 pub mod choices;
 mod client;
 mod closed_files;
+mod colors;
 mod completion;
 mod documents;
 mod edit_sets;

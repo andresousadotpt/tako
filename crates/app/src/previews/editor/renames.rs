@@ -51,7 +51,7 @@ fn hash_of(text: &str) -> EditBase {
     EditBase::Hash(blake3::hash(text.as_bytes()).to_hex().to_string())
 }
 
-fn whole_net() -> String {
+pub(super) fn whole_net() -> String {
     NET_TEXT.replace("MAX_DELAY)\n    }", "MAX_DELAY))\n    }")
 }
 

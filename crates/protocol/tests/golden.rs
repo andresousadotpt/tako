@@ -28,11 +28,12 @@ use tako_protocol::index::{
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
 };
 use tako_protocol::language_server::{
-    CallDirection, CallId, CallsOf, CantEditReason, CompletionAsked, CompletionRow,
+    CallDirection, CallId, CallsOf, CantEditReason, ColoredName, CompletionAsked, CompletionRow,
     CompletionRowDocs, EditAction, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId,
     FixKind, FunctionCall, Hint, HintKind, Indent, Language, LanguageServer, LanguageServerCalls,
     LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
     LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerColors, LanguageServerColorsChanged, LanguageServerColorsParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
     LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
@@ -42,7 +43,7 @@ use tako_protocol::language_server::{
     LanguageServerPlacesParams, LanguageServerProblems, LanguageServerSameSymbol,
     LanguageServerSameSymbolParams, LanguageServerSignature, LanguageServerSignatureParams,
     LanguageServerStartParams, LanguageServerSymbols, LanguageServerSymbolsParams, LineRange,
-    LineSpan, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn,
+    LineSpan, NameKind, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn,
     SearchedServer, ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace,
     TextSpan,
 };
@@ -899,6 +900,49 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     },
                 }],
             }),
+        ),
+        (
+            "language-server-colors-request",
+            request(
+                method::LANGUAGE_SERVER_COLORS,
+                Some(value(LanguageServerColorsParams {
+                    path: "/Users/example/api/src/lib.rs".into(),
+                    version: 7,
+                    lines: LineRange { first: 0, last: 90 },
+                })),
+            ),
+        ),
+        (
+            "language-server-colors-result",
+            result(LanguageServerColors {
+                version: 7,
+                names: [
+                    (0, 6, 15, NameKind::Constant),
+                    (0, 17, 25, NameKind::Type),
+                    (1, 4, 13, NameKind::Function),
+                ]
+                .map(|(line, start, end, kind)| ColoredName {
+                    span: TextSpan {
+                        start: TextPlace {
+                            line,
+                            column: start,
+                        },
+                        end: TextPlace { line, column: end },
+                    },
+                    kind,
+                })
+                .to_vec(),
+            }),
+        ),
+        (
+            "language-server-colors-changed",
+            notification(
+                method::LANGUAGE_SERVER_COLORS_CHANGED,
+                value(LanguageServerColorsChanged {
+                    worktree: "/Users/example/api".into(),
+                    language: Language::Rust,
+                }),
+            ),
         ),
         (
             "language-server-hints-request",

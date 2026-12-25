@@ -6,10 +6,10 @@ use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     CallsOf, EditAction, EditSet, Language, LanguageServer, LanguageServerCalls,
     LanguageServerCanRename, LanguageServerChoices, LanguageServerChooseParams,
-    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
-    LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHover,
-    LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
-    MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
+    LanguageServerColors, LanguageServerCompletion, LanguageServerCompletionDocs,
+    LanguageServerEditParams, LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHints,
+    LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature,
+    LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -135,6 +135,11 @@ pub fn ask_calls(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcEr
 
 pub fn ask_hints(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
     let question = Question::Hints(field(params, "lines")?);
+    ask(daemon, params, TextPlace::default(), question)
+}
+
+pub fn ask_colors(daemon: &Daemon, params: Option<&Value>) -> Result<Asked, RpcError> {
+    let question = Question::Colors(field(params, "lines")?);
     ask(daemon, params, TextPlace::default(), question)
 }
 
@@ -286,6 +291,18 @@ pub async fn calls(
         total: found.total,
         calls: found.calls,
     })
+}
+
+pub async fn colors(
+    daemon: Arc<Daemon>,
+    asked: Result<Asked, RpcError>,
+) -> Result<LanguageServerColors, RpcError> {
+    let asked = asked?;
+    let version = asked.version;
+    let Answer::Colors(names) = answer(&daemon, asked).await? else {
+        return Err(another_answer());
+    };
+    Ok(LanguageServerColors { version, names })
 }
 
 pub async fn hints(

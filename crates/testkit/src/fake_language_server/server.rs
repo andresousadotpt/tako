@@ -8,20 +8,22 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::calls;
+use super::colors;
 use super::edits;
 use super::hints;
 use super::renames::{self, Asked};
 use super::text::{self, apply, find, word_at};
 use super::{
-    Behavior, CHANGES_THE_HINTS, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files, HAS_NO_DEFINITION,
-    INCOMPLETE, LAST_WORDS, NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM, PROBLEM_CODE, REFUSES_HINTS,
-    framing,
+    Behavior, CHANGES_THE_COLORS, CHANGES_THE_HINTS, CRASHES_ON_HOVER, CRASHES_WHEN_OPEN, Files,
+    HAS_NO_DEFINITION, INCOMPLETE, LAST_WORDS, NEVER_ANSWERS, OUTSIDE_THE_REPO, PROBLEM,
+    PROBLEM_CODE, REFUSES_COLORS, REFUSES_HINTS, framing,
 };
 
 const CONFIGURATION: u64 = 1;
 const WATCH: u64 = 2;
 const CHANGE_NOBODY_ASKED_FOR: u64 = 3;
 const HINTS_CHANGED: u64 = 4;
+const COLORS_CHANGED: u64 = 5;
 const TEXT_REQUESTS: &str = "textDocument/";
 
 struct Server<'a, O> {
@@ -66,7 +68,10 @@ impl<O: Write> Server<'_, O> {
         let result = match method {
             "initialize" => {
                 self.capabilities = params["capabilities"].clone();
-                json!({ "capabilities": { "aNewerCapability": { "deep": true } } })
+                json!({ "capabilities": {
+                    "aNewerCapability": { "deep": true },
+                    "semanticTokensProvider": colors::provider(),
+                } })
             }
             method if method.starts_with(TEXT_REQUESTS) && has_null(params) => {
                 return self.refuse(id, "null isn't allowed");
@@ -122,6 +127,15 @@ impl<O: Write> Server<'_, O> {
             }
             "callHierarchy/outgoingCalls" => {
                 calls::callees(&self.texts_in_the_repo()?, &params["item"])
+            }
+            "textDocument/semanticTokens/range" => {
+                if self.text(params).contains(NEVER_ANSWERS) {
+                    return Ok(());
+                }
+                if self.text(params).contains(REFUSES_COLORS) {
+                    return self.refuse(id, "content modified");
+                }
+                colors::colors(self.text(params), &params["range"])
             }
             "textDocument/inlayHint" => {
                 if self.text(params).contains(NEVER_ANSWERS) {
@@ -210,6 +224,10 @@ impl<O: Write> Server<'_, O> {
         }
         if self.texts[&uri].contains(CHANGES_THE_HINTS) {
             self.request(HINTS_CHANGED, "workspace/inlayHint/refresh", &Value::Null)?;
+        }
+        if self.texts[&uri].contains(CHANGES_THE_COLORS) {
+            let refresh = "workspace/semanticTokens/refresh";
+            self.request(COLORS_CHANGED, refresh, &Value::Null)?;
         }
         self.publish_problems(&uri, &document["version"])
     }

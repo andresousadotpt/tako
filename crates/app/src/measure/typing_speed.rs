@@ -12,10 +12,11 @@ use gpui_component::input::RopeExt;
 use gpui_platform_apple::AppleTextSystem;
 use serde_json::json;
 use tako_protocol::language_server::{
-    CallDirection, CallId, CompletionRow, CompletionRowDocs, FileSymbol, Fix, FixId, FixKind,
-    FunctionCall, Hint, HintKind, LanguageServerProblems, LineSpan, MAX_CALLS, MAX_COMPLETION_ROWS,
-    MAX_FIXES, MAX_HINTS, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES, MAX_SAME_SYMBOL, MAX_SYMBOLS,
-    Problem, Severity, Signature, SpanEdit, SymbolKind, TextPlace, TextSpan,
+    CallDirection, CallId, ColoredName, CompletionRow, CompletionRowDocs, FileSymbol, Fix, FixId,
+    FixKind, FunctionCall, Hint, HintKind, LanguageServerProblems, LineSpan, MAX_CALLS, MAX_COLORS,
+    MAX_COMPLETION_ROWS, MAX_FIXES, MAX_HINTS, MAX_PROBLEMS, MAX_PROBLEMS_IN_CLOSED_FILES,
+    MAX_SAME_SYMBOL, MAX_SYMBOLS, NameKind, Problem, Severity, Signature, SpanEdit, SymbolKind,
+    TextPlace, TextSpan,
 };
 use tako_protocol::method;
 use tako_protocol::types::SessionId;
@@ -24,6 +25,7 @@ use tako_testkit::FakeTakod;
 use crate::actions::{ShowCalls, SwitchInlayHints};
 use crate::assets;
 use crate::connector::Connector;
+use crate::editor::language_server::line_details::setting::SEMANTIC_COLORS;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::fake_connector::FakeConnector;
 use crate::measure::keys::{KEYS, Summary, keys};
@@ -41,9 +43,11 @@ const FORMATS: usize = 20;
 const KEYS_AFTER_EACH_FORMAT: usize = 5;
 const KEYS_WITH_THE_FIXES_OPEN: usize = 100;
 const KEYS_WITH_CALLS_AND_HINTS: usize = 200;
+const KEYS_WITH_COLORS: usize = 200;
+const COLORS_ON_A_LINE: usize = 50;
 const HINTS_ON_A_LINE: usize = 40;
 const LONGEST_HINT: usize = 100;
-const HINTS_COME_AFTER: Duration = Duration::from_millis(400);
+const LINE_DETAILS_COME_AFTER: Duration = Duration::from_millis(400);
 const WITH_A_SERVER: [&str; 2] = ["lines-1000.rs", "lines-34000.rs"];
 const WITH_NO_SERVER: [&str; 2] = ["lines-2000.md", "one-long-line.rs"];
 
@@ -143,6 +147,27 @@ fn as_many_calls_as_a_server_may(file: &Path) -> Vec<FunctionCall> {
         at: first_letter_of(number),
     });
     calls.collect()
+}
+
+fn as_many_colors_as_a_server_may(middle: usize) -> Vec<ColoredName> {
+    let first = middle - MAX_COLORS / COLORS_ON_A_LINE / 2;
+    let kinds = [NameKind::Type, NameKind::Constant, NameKind::Function];
+    let names = (0..MAX_COLORS).zip(kinds.into_iter().cycle());
+    let names = names.map(|(number, kind)| {
+        let place = |column| TextPlace {
+            line: (first + number / COLORS_ON_A_LINE) as u32,
+            column: column as u32,
+        };
+        let column = number % COLORS_ON_A_LINE;
+        ColoredName {
+            span: TextSpan {
+                start: place(column),
+                end: place(column + 1),
+            },
+            kind,
+        }
+    });
+    names.collect()
 }
 
 fn as_many_hints_as_a_server_may(middle: usize) -> Vec<Hint> {
@@ -457,6 +482,34 @@ impl Screen {
         self.settle();
     }
 
+    fn turn_the_colors_on(&mut self) {
+        let settings = json!({SEMANTIC_COLORS: "on"});
+        let settings = settings.as_object().unwrap().clone();
+        self.takod.set_settings_file(settings);
+        let changed = json!({"keys": [[SEMANTIC_COLORS]]});
+        self.takod
+            .notify_app(method::SETTINGS_CHANGED, Some(changed));
+        self.settle();
+    }
+
+    fn press_keys_with_colors(&mut self) -> (Summary, Summary) {
+        let middle = middle_line(&self.file).unwrap() as usize;
+        let colors = as_many_colors_as_a_server_may(middle);
+        self.takod.set_colors(colors);
+        self.turn_the_colors_on();
+        self.type_in_the_text_again();
+        let (mut keys, mut answers) = (Vec::new(), Vec::new());
+        for number in 0..KEYS_WITH_COLORS {
+            self.cx.advance_clock(LINE_DETAILS_COME_AFTER);
+            answers.push(self.answer_and_draw());
+            let asked = self.takod.sent(method::LANGUAGE_SERVER_COLORS).len();
+            assert!(asked > number, "{asked} of {number}");
+            keys.push(self.time_of("x"));
+        }
+        let keys = Summary::of(keys).unwrap();
+        (keys, Summary::of(answers).unwrap())
+    }
+
     fn press_keys_with_calls_and_hints(&mut self) -> (Summary, Summary) {
         let calls = as_many_calls_as_a_server_may(&self.file);
         self.takod.set_calls(None, CallDirection::Callers, calls);
@@ -470,7 +523,7 @@ impl Screen {
         for number in 0..KEYS_WITH_CALLS_AND_HINTS {
             let listed = self.cx.update(|cx| editor.read(cx).calls_text());
             assert!(listed.is_some_and(|rows| rows.len() >= MAX_CALLS));
-            self.cx.advance_clock(HINTS_COME_AFTER);
+            self.cx.advance_clock(LINE_DETAILS_COME_AFTER);
             answers.push(self.answer_and_draw());
             let asked = self.takod.sent(method::LANGUAGE_SERVER_HINTS).len();
             assert!(asked > number, "{asked} of {number}");
@@ -613,6 +666,21 @@ fn a_key_shows_in_under_16_ms_with_the_most_calls_and_hints() {
         let with = format!("{MAX_CALLS} calls and {MAX_HINTS} hints");
         println!("{sample}, with {with}: {}", keys.as_line());
         println!("{sample}, the hints arrive: {}", answers.as_line());
+        assert!(keys.percentile_99 < TARGET, "{sample}");
+    }
+}
+
+#[test]
+#[ignore = "measures a release build with macOS's fonts: run with make check-typing"]
+fn a_key_shows_in_under_16_ms_with_the_most_colors() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    write_samples(&folder);
+    for sample in WITH_A_SERVER {
+        let mut screen = Screen::open(&folder.join(sample));
+        let (keys, answers) = screen.press_keys_with_colors();
+        println!("{sample}, with {MAX_COLORS} colors: {}", keys.as_line());
+        println!("{sample}, the colors arrive: {}", answers.as_line());
         assert!(keys.percentile_99 < TARGET, "{sample}");
     }
 }

@@ -1,7 +1,7 @@
 use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use async_lsp::router::Router;
@@ -11,13 +11,14 @@ use lsp_types::notification::{
     DidSaveTextDocument, Exit, Initialized, Notification, PublishDiagnostics,
 };
 use lsp_types::request::{
-    InlayHintRefreshRequest, RegisterCapability, Request, Shutdown, UnregisterCapability,
+    InlayHintRefreshRequest, RegisterCapability, Request, SemanticTokensRefresh, Shutdown,
+    UnregisterCapability,
 };
 use lsp_types::{
     DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, DidSaveTextDocumentParams, FileChangeType, InitializedParams,
-    PublishDiagnosticsParams, TextDocumentContentChangeEvent, TextDocumentIdentifier,
-    TextDocumentItem, Url, VersionedTextDocumentIdentifier,
+    PublishDiagnosticsParams, SemanticTokensLegend, TextDocumentContentChangeEvent,
+    TextDocumentIdentifier, TextDocumentItem, Url, VersionedTextDocumentIdentifier,
 };
 use serde_json::Value;
 use tako_protocol::language_server::Language;
@@ -60,6 +61,7 @@ pub enum Event {
     Problems(PublishDiagnosticsParams),
     ProblemsInAClosedFile(ClosedFile),
     HintsChanged,
+    ColorsChanged,
     Ended,
 }
 
@@ -77,6 +79,7 @@ pub struct Client {
     watched_files: Arc<Mutex<WatchedFiles>>,
     language: Language,
     takes_saves: bool,
+    color_legend: Arc<OnceLock<SemanticTokensLegend>>,
 }
 
 struct FromServer {
@@ -104,6 +107,7 @@ impl Client {
             watched_files,
             language: start.language,
             takes_saves: start_options::takes_saves(start.language, start.repo_code),
+            color_legend: Arc::default(),
         };
         let messages = tokio::spawn(main_loop.run_buffered(piped.stdout, piped.stdin));
         let (process, ended) = (client.process.clone(), events.clone());
@@ -121,10 +125,17 @@ impl Client {
         Ok(client)
     }
 
+    pub fn color_legend(&self) -> Option<SemanticTokensLegend> {
+        self.color_legend.get().cloned()
+    }
+
     async fn initialize(self, params: Value, events: mpsc::UnboundedSender<Event>) {
         let answer = timeout(INITIALIZE_LIMIT, self.socket.request::<Initialize>(params)).await;
         let event = match answer {
-            Ok(Ok(_)) => {
+            Ok(Ok(answer)) => {
+                if let Some(legend) = legend_in(&answer) {
+                    let _ = self.color_legend.set(legend);
+                }
                 self.notify::<Initialized>(InitializedParams {});
                 Event::Initialized
             }
@@ -280,6 +291,10 @@ impl FromServer {
                 let _ = self.events.send(Event::HintsChanged);
                 Ok(Value::Null)
             }
+            SemanticTokensRefresh::METHOD => {
+                let _ = self.events.send(Event::ColorsChanged);
+                Ok(Value::Null)
+            }
             NEW_PROGRESS => Ok(Value::Null),
             method => Err(ResponseError::new(
                 ErrorCode::METHOD_NOT_FOUND,
@@ -287,6 +302,13 @@ impl FromServer {
             )),
         }
     }
+}
+
+fn legend_in(answer: &Value) -> Option<SemanticTokensLegend> {
+    let provider = &answer["capabilities"]["semanticTokensProvider"];
+    let takes_a_range = provider["range"] == true || provider["range"].is_object();
+    let legend = takes_a_range.then(|| provider["legend"].clone())?;
+    serde_json::from_value(legend).ok()
 }
 
 fn configurations(params: &Value) -> Value {

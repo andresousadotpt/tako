@@ -23,7 +23,8 @@ pub const MAX_COMPLETION_ROWS: usize = 50;
 pub const MAX_FIXES: usize = 50;
 pub const MAX_CALLS: usize = 500;
 pub const MAX_HINTS: usize = 2_000;
-pub const MAX_HINT_LINES: u32 = 1_000;
+pub const MAX_COLORS: usize = 10_000;
+pub const MAX_ASKED_LINES: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -566,6 +567,39 @@ pub struct LanguageServerHintsChanged {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerColorsParams {
+    pub path: PathBuf,
+    pub version: i32,
+    pub lines: LineRange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameKind {
+    Type,
+    Constant,
+    Function,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColoredName {
+    pub span: TextSpan,
+    pub kind: NameKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerColors {
+    pub version: i32,
+    pub names: Vec<ColoredName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerColorsChanged {
+    pub worktree: PathBuf,
+    pub language: Language,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoicesParams {
     pub session: SessionId,
     pub path: PathBuf,
@@ -772,6 +806,13 @@ impl Client {
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CALLS, params)
+    }
+
+    pub fn find_colors(
+        &self,
+        params: &LanguageServerColorsParams,
+    ) -> Result<LanguageServerColors, CallError> {
+        self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_COLORS, params)
     }
 
     pub fn find_hints(

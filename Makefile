@@ -56,7 +56,7 @@ check-speed:
 	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && $(SPEED_LIMITS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
 
 test-mac:
-	cargo test --locked -p tako-integration --test mac --test mac_language_servers --test mac_language_server_edits --test mac_language_server_calls --test mac_language_server_hints --test mac_language_server_sandbox -- --ignored
+	cargo test --locked -p tako-integration --test mac --test mac_language_servers --test mac_language_server_edits --test mac_language_server_calls --test mac_language_server_colors --test mac_language_server_hints --test mac_language_server_sandbox -- --ignored
 
 test-hosts:
 	cargo test --locked -p tako-integration --test hosts -- --ignored reads

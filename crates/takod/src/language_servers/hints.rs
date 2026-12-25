@@ -2,32 +2,18 @@ use std::sync::Arc;
 
 use lsp_types::request::InlayHintRequest;
 use lsp_types::{
-    InlayHint, InlayHintKind, InlayHintLabel, InlayHintParams, Range, TextDocumentIdentifier,
+    InlayHint, InlayHintKind, InlayHintLabel, InlayHintParams, TextDocumentIdentifier,
 };
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{
-    Hint, HintKind, LineRange, MAX_HINT_LINES, MAX_HINTS, TextPlace,
-};
+use tako_protocol::language_server::{Hint, HintKind, LineRange, MAX_HINTS};
 
-use super::documents::{Lines, to_position};
+use super::asked_lines::{at_most, range_of};
+use super::documents::Lines;
 use super::running::{Answer, Ask, Gone, Request, blocking, or_error};
 use super::symbols::on_one_line;
 
 const LONGEST_HINT: usize = 100;
 const CUT: &str = "…";
-
-fn at_most(asked: LineRange) -> LineRange {
-    let last_allowed = asked.first.saturating_add(MAX_HINT_LINES - 1);
-    LineRange {
-        last: asked.last.min(last_allowed),
-        ..asked
-    }
-}
-
-fn range_of(lines: LineRange, text: &str) -> Range {
-    let place = |line, column| to_position(text, TextPlace { line, column });
-    Range::new(place(lines.first, 0), place(lines.last, u32::MAX))
-}
 
 fn hints(found: Vec<InlayHint>, asked: LineRange, text: &str) -> Vec<Hint> {
     let lines = Lines::of(text);
@@ -107,6 +93,7 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use lsp_types::{InlayHintLabelPart, Position};
+    use tako_protocol::language_server::TextPlace;
 
     use super::*;
 
@@ -205,17 +192,5 @@ mod tests {
     fn too_many_hints_are_cut() {
         let answer = vec![found(0, 6, ": u16"); MAX_HINTS + 1];
         assert_eq!(texts(answer).len(), MAX_HINTS);
-    }
-
-    #[test]
-    fn the_asked_lines_have_a_limit_and_stay_in_the_text() {
-        let asked = at_most(LineRange {
-            first: 7,
-            last: u32::MAX,
-        });
-        assert_eq!(asked.last, 7 + MAX_HINT_LINES - 1);
-        assert_eq!(at_most(EVERY_LINE), EVERY_LINE);
-        let range = range_of(LineRange { first: 0, last: 0 }, TEXT);
-        assert_eq!(range, Range::new(Position::new(0, 0), Position::new(0, 18)));
     }
 }

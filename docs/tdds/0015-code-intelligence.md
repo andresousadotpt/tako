@@ -263,7 +263,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Symbols in the repo** is a group in the palette, from the servers that run now. ⌘T opens the palette with only this group. See [Symbols in the repo](#symbols-in-the-repo).
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it. See [Calls](#calls).
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. See [Inlay hints](#inlay-hints).
-- **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship.
+- **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship. See [Semantic colors](#semantic-colors).
 
 ### Symbols in the file
 
@@ -335,6 +335,18 @@ Nobody has tested the whole repo's problems with the real rust-analyzer yet.
 - **Only types and names of parameters.** `takod` leaves out other kinds, like the name of a function after its last `}`. @andresousadotpt decided this on 2026-12-25.
 
 **The limits, in `takod`:** 1,000 lines in a request, 2,000 hints in an answer, and 100 characters in a hint. A line break in a hint becomes a space.
+
+### Semantic colors
+
+**Semantic colors** come from the language server. It knows which names are types, constants, and functions, also where tree-sitter can't tell. They're off until you set `semantic_colors: on` in `settings.yaml` ([screen 159](../../design/previews/code-intelligence/159-semantic-colors.png)).
+
+- **They go on top of tree-sitter's colors,** and use the same six. Types, constants, and functions get the theme's `type`, `number`, and `function`.
+- **For about 0.1 seconds after you type,** the colors on that line can be a few letters off. Then the new ones come.
+- **When to ask** is the same as for [inlay hints](#inlay-hints), for the lines on your screen and one screen above and below. A server can also say that its colors changed.
+- **A constant** is what the server calls one, like a `const` in Rust or a value of an `enum`. `tsc` says that every `const` is read-only, so in TypeScript only a name in capitals counts, like `MAX_DELAY`.
+- **`Math` and `JSON`** are variables for `tsc`. tako shows them as types, because they come with the language and start with a capital.
+
+**The limits, in `takod`:** 1,000 lines in a request, and 10,000 names in an answer.
 
 ### Go to definition, or find uses
 
@@ -549,7 +561,7 @@ If a write fails in the middle, tako puts the written files back and says which 
 | Folding        | `folding.rs`                                                           | Fold, unfold, where the arrows go, and the count of hidden lines                                                                               |
 | Problems list  | `language_server/problems/`                                            | What tako knows about each file, the rows, the step to the next one, the list, and the card                                                    |
 | Calls          | `language_server/calls/`                                               | The tree of callers and callees: what to ask and when, its rows, and how it's drawn                                                            |
-| Inlay hints    | `language_server/hints/`                                               | When to ask, for which lines, and the setting                                                                                                  |
+| Line details   | `language_server/line_details/`                                        | Inlay hints and semantic colors: when to ask, for which lines, and the settings                                                                |
 | What you asked | `language_server/asked.rs`                                             | The name and the text you asked from, and whether that's still where you are. The list of places and Calls use it                              |
 | Completion     | `language_server/completion/`                                          | When the list opens, its rows and docs, where it goes, its keys, and the setting                                                               |
 | Signature help | `language_server/signature/`                                           | The call around your caret, the lines of the card, and where it goes                                                                           |
@@ -583,6 +595,7 @@ In `crates/app/src/palette/`, for the two groups that have their own key:
 | Requests        | `language_servers/requests.rs`        | One request per kind and file. Cancel the older one                                        |
 | Calls           | `language_servers/calls.rs`           | Ask for one level, cap it, and keep each function for the next level                       |
 | Inlay hints     | `language_servers/hints.rs`           | Keep types and names of parameters in the lines you see, and cap them                      |
+| Semantic colors | `language_servers/colors.rs`          | Pick the types, constants, and functions from what a server says, and cap them             |
 | Features        | `language_servers/features.rs`        | What each server can do, from its answer at start                                          |
 | Completion      | `language_servers/completion/`        | Read a server's names, filter, rank, and cap them, keep the last answer, and read the docs |
 | Signature       | `language_servers/signature.rs`       | Turn a server's signature into tako's. Pure                                                |
@@ -603,7 +616,7 @@ inlay_hints: off
 semantic_colors: off
 ```
 
-`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. With `off`, ⌃Space does nothing, and Completion is gray in the menu and the palette. The setting doesn't change signature help. `inlay_hints` is `on` or `off`. The switch writes `true` or `false`, which mean the same. In [Settings](../product/settings.md#general), the values of `completion` are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
+`completion` is `as_you_type`, `on_request` (only ⌃Space), or `off`. With `off`, ⌃Space does nothing, and Completion is gray in the menu and the palette. The setting doesn't change signature help. `inlay_hints` and `semantic_colors` are `on` or `off`. The switch for hints writes `true` or `false`, which mean the same. In [Settings](../product/settings.md#general), the values of `completion` are "As you type", "Only with ⌃Space", and "Off" ([screen 162](../../design/previews/code-intelligence/162-settings-editor-states.png)). All three settings are in General, in the group "Editor". The one for semantic colors ships only if you keep the feature after step 14.
 
 ### Interfaces
 
@@ -620,16 +633,17 @@ A place in the text is a line and a byte column, as in TDD 0012. Every request a
 | `language_server.completion_docs` |                                                                                                                                           | `rows`, one for each row of the last list: `detail`, `code`, `docs` in Markdown, and the edits of its `import`                                                          |
 | `language_server.signature`       | `at`                                                                                                                                      | `signature`: its `label`, the `parameters`, the `active` one, and `docs`: the first paragraph of the function's docs, in Markdown. Or `null`                            |
 | `language_server.hints`           | `lines`: the `first` and the `last`, at most 1,000                                                                                        | At most 2,000 `hints`: `at`, `text`, and `kind`: `type` or `parameter_name`                                                                                             |
-| `language_server.colors`          | `lines`                                                                                                                                   | Spans with a name from the syntax theme                                                                                                                                 |
+| `language_server.colors`          | `lines`: the `first` and the `last`, at most 1,000                                                                                        | At most 10,000 `names`: `span`, and `kind`: `type`, `constant`, or `function`                                                                                           |
 | `language_server.fixes`           | `span`                                                                                                                                    | At most 50 `fixes`: `id`, `title`, and `kind`: `quick_fix` or `refactoring`                                                                                             |
 | `language_server.can_rename`      | `at`                                                                                                                                      | `name`: the span of the name at `at`. Or an error that says why it can't change                                                                                         |
 | `language_server.make_edits`      | `action`: `rename` with `at` and `name`, `fix` with `id`, `format` with `indent`: `tabs`, or `spaces` with a count, or `organize_imports` | An edit set                                                                                                                                                             |
 | `file.search_text`                | `session`, `query`, `skip`: paths, `limit`, and true or false for `case`, `word`, and `pattern`. No `path`                                | `search`: an ID                                                                                                                                                         |
 
-| Notification                    | What it carries                                                   |
-| ------------------------------- | ----------------------------------------------------------------- |
-| `file.text_found`               | `search`, `files`, `searching`, `failed`, `cut_short`, and `done` |
-| `language_server.hints_changed` | `worktree` and `language`                                         |
+| Notification                     | What it carries                                                   |
+| -------------------------------- | ----------------------------------------------------------------- |
+| `file.text_found`                | `search`, `files`, `searching`, `failed`, `cut_short`, and `done` |
+| `language_server.hints_changed`  | `worktree` and `language`                                         |
+| `language_server.colors_changed` | `worktree` and `language`                                         |
 
 **`file.search_text`** gives one connection one search. The ID is new for each search, and only that connection gets its `file.text_found`. `limit` is the most lines: 1,000 at most, and by default. An empty `query` only cancels the search that runs. A wrong pattern gives `-32602`, with what's wrong and where. An unknown session gives `-32004`.
 
@@ -724,7 +738,7 @@ An edit set is `files` and `new_name`:
 - **A request leaves after the key's frame,** never in it.
 - **One request per kind and file.** A new one cancels the old one in `takod`. The server isn't told: `async-lsp` 0.2.4 gives tako no ID for a request, and `$/cancelRequest` needs one. The mouse never cancels a request you made.
 - **Answers are small.** `takod` sorts, filters, and caps them. The app reads them on a background thread, and only the drawing is on the main thread.
-- **Only visible lines** get hints and semantic colors.
+- **Only visible lines** get hints. Semantic colors also cover one screen above and below, so they're there when you scroll.
 
 The gate is the one from [TDD 0012](0012-editor.md#speed): `make check-speed` with `--measure-typing`, median under 30 ms in CI, and 99th percentile under 16 ms on your Mac before each release. Its fake language server also sends the largest allowed answer of each kind on every key: 50 completions, a signature, the symbols, the hints, and the colors. A step that adds a feature adds it to this run.
 
@@ -808,6 +822,7 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Files and arms:** a rename over one open unsaved, one open saved, and one closed file. A file that changes between preview and **Apply**. A write that fails in the middle. An arm in a turn. An undo after an arm changed one of the files.
 - **Calls:** callers, callees, three levels, the last level, and the keys. A function called at the top level of a file, one in a library, one with several definitions, and a word that's no function. A level that waits, fails, or is out of date, the limits, typing in between, and one list at a time.
 - **Inlay hints:** off at first with no request, the switch, the palette, and the setting. Only the lines you see, one request after fast typing or scrolling, a server that says its hints changed, stops, or starts, an old answer, and a failed one. What you copy, save, and send has no hints in it, and an edit from the server lands in the right place. The limits.
+- **Semantic colors:** off at first with no request, the setting, the lines you see and a screen around them, one request after fast typing or scrolling, a server that says its colors changed, and the names each real server gives.
 - **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
 - **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, inlay hints, a rename over two files from a use and from the definition, a quick fix, and a format.
