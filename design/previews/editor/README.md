@@ -30,3 +30,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 26. [196-changed-program-file-not-saved-dark.png](196-changed-program-file-not-saved-dark.png): the same in dark
 27. [198-answers-not-saved-yet.png](198-answers-not-saved-yet.png): your answers about a language server are still in the card, and aren't saved yet
 28. [198-answers-not-saved-yet-dark.png](198-answers-not-saved-yet-dark.png): the same in dark
+29. [209-language-server-no-repo.png](209-language-server-no-repo.png): the choice in a folder with no repo, and for all scratch folders
+30. [209-language-server-no-repo-dark.png](209-language-server-no-repo-dark.png): the same in dark

@@ -139,3 +139,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 135. [207-summary-check-dark.png](207-summary-check-dark.png): edge case: the same in dark
 136. [208-merged-with-no-pr.png](208-merged-with-no-pr.png): edge case: a branch that was merged in a repo with no PR
 137. [208-merged-with-no-pr-dark.png](208-merged-with-no-pr-dark.png): edge case: the same in dark
+138. [210-arm-in-your-folder.png](210-arm-in-your-folder.png): edge case: an arm works right in a folder with no git
+139. [210-arm-in-your-folder-dark.png](210-arm-in-your-folder-dark.png): edge case: the same in dark
+140. [211-no-folder.png](211-no-folder.png): edge case: a session with no folder
+141. [211-no-folder-dark.png](211-no-folder-dark.png): edge case: the same in dark

@@ -64,7 +64,7 @@ The docs promise more than the app does. The [learning loop](../loops/learning.m
 
 ### Language servers
 
-- **A folder ID.** With no repo ID, tako uses an ID from the folder's path. Your trust and your choice are kept under it. When the folder gets a repo ID, they move there.
+- **A folder ID.** With no repo ID, tako uses an ID from the folder's path. Your trust and your choice are kept under it. When the folder gets a repo ID, they move there. [TDD 0012](../tdds/0012-editor.md#with-no-repo) limits this to a repo with no remote.
 - **Everything else stays:** you choose once per folder and language, the server runs in tako's sandbox, and the folder's own code stays off until you allow it ([ADR 0014](../adrs/0014-trust-sandbox.md#language-servers)).
 - **One choice for all scratch folders,** per language. All their code comes from you and your arms, and asking in each new session would be noise. The code's build scripts stay off.
 - **A single file works too.** With no `Cargo.toml` or `tsconfig.json`, the server reads the file on its own.

@@ -45,7 +45,7 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 A language server can run the repo's own code, even in a repo with no config. So repo trust alone doesn't start one.
 
 - **You choose per repo and per language.** Where it runs: off, in your folder, or also in arms' worktrees. And where it may run the repo's own code, like build scripts, proc macros, and content mappers: never, in your folder, or also in arms' worktrees.
-- **A folder with no repo ID gets a choice too,** kept under its folder ID. Its code can change under an arm that works right in it, so the card says so.
+- **A folder with no repo ID gets a choice too,** kept under its folder ID ([TDD 0012](../tdds/0012-editor.md#with-no-repo)). Its code can change under an arm that works right in it, so the card says so.
 - **One choice for all scratch folders,** per language. All their code comes from you and your arms. Build scripts and proc macros stay off there.
 - **A repo starts with no choice.** Until you choose, no language server runs.
 - **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.

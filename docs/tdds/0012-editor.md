@@ -396,9 +396,22 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 - **The second answer can't be wider than the first.**
 - **There's no choice for all repos.** Each repo's code is a different risk.
 
+#### With no repo
+
+A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002](../rfcs/0002-no-repo.md), [screen 209](../../design/previews/editor/209-language-server-no-repo.png)). It has no worktrees, so each question has two answers: **Off** or **In this folder**, and **Never** or **In this folder**.
+
+- **A folder ID** takes the place of the repo ID: `folder/` and a `blake3` hash of the folder's real path, its inode, and the time it was made. So another folder at the same path is a new folder, and tako asks again. Your trust, your choice, the program files you accepted, and the Cargo folder are kept under it.
+- **After the first commit,** all of them move to the new `local/` repo ID, and the server goes on with no restart of `takod`.
+- **With a remote, tako asks again.** The code in the folder can then be someone else's.
+- **The top folder** is the folder itself. Your home folder, Documents, Desktop, and Downloads are never one: a server would read everything in them. There, only the open file goes to the server.
+- **A single file works too.** With no `Cargo.toml` above it, rust-analyzer gets the file on its own. With no `tsconfig.json`, TypeScript makes its own project. TypeScript downloads no types.
+- **Scratch folders** share one choice per language, asked once, with the code's own build scripts off. It comes with the scratch folder ([#206](https://github.com/andresousadotpt/tako/issues/206)).
+
+@andresousadotpt approved the look on 2026-12-25. It isn't built yet ([#204](https://github.com/andresousadotpt/tako/issues/204)).
+
 **When a server may start.** All of these must hold:
 
-1. The folder belongs to a repo, so it has a repo ID. Without one, tako has no place to keep your choice. The status line says "rust-analyzer is off. It needs a git repo with a commit", with no button ([screen 167](../../design/previews/editor/167-language-server-no-repo.png)).
+1. The folder belongs to a repo, so it has a repo ID. Without one, tako has no place to keep your choice. The status line says "rust-analyzer is off. It needs a git repo with a commit", with no button ([screen 167](../../design/previews/editor/167-language-server-no-repo.png)). [With no repo](#with-no-repo) replaces this rule.
 2. Its trust state isn't `untrusted` or `changed`. An arm's worktree has the state of your folder.
 3. Your choice covers this language and this folder.
 4. You accepted every program file in this folder.
