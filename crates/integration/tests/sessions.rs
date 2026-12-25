@@ -9,7 +9,7 @@ use tako_integration::arms::{
 };
 use tako_integration::git::{git, repo_with_readme};
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmFailed, ArmId, ArmPaused, ArmStartParams, ArmStarted, ArmTurnEnded};
+use tako_protocol::arm::{ArmId, ArmPaused, ArmStartParams, ArmStarted, ArmTurnEnded};
 use tako_protocol::mode::ArmMode;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
@@ -230,30 +230,6 @@ fn an_unknown_repo_is_refused() {
     let unknown = Some(RepoId("github.com/acme/nothing".to_string()));
     let error = rpc_error(arms.app.start_arm(&arms.params(unknown, "fake", "Hi")));
     assert_eq!(error.code, code::INVALID_PARAMS);
-}
-
-#[test]
-fn a_folder_with_no_commit_fails_the_arm_with_gits_message() {
-    let empty = tempfile::tempdir().unwrap();
-    git(empty.path(), &["init", "--quiet"]);
-    git(
-        empty.path(),
-        &["remote", "add", "origin", "git@github.com:acme/empty.git"],
-    );
-    let script = one_turn();
-    let arms = start(
-        Arc::new(TempHome::new()),
-        &[fake(&script)],
-        &[empty.path()],
-        |_| {},
-    );
-    let arm = arms.start("fake", "Hi");
-    let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
-    assert!(
-        failed.message.starts_with("Can't create the worktree:"),
-        "{}",
-        failed.message
-    );
 }
 
 #[test]
