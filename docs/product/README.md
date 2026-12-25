@@ -1,6 +1,6 @@
 # Product
 
-What tako is.
+What tako is: a place to learn something, to deliver something, or both. What you learn about can be a repo, a topic inside it, or a topic with no repo. @andresousadotpt set this on 2026-12-25. How tako works with no repo is in [RFC 0002](../rfcs/0002-no-repo.md), in review.
 
 | Page                            | What's in it                                                                                |
 | ------------------------------- | ------------------------------------------------------------------------------------------- |

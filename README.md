@@ -22,6 +22,12 @@ Most agent tools optimize for speed. You give an agent a task, take the diff, an
 
 tako does both. It runs several agents in parallel, so you deliver **faster and more**. And it turns that work into knowledge you keep: what changed, why it works, and what's worth remembering.
 
+**Learn, deliver, or both.** You choose each time:
+
+- **Deliver** a change in your repos, with or without learning from it.
+- **Learn** a repo you have, or one topic inside it.
+- **Learn** a topic that has nothing to do with your code.
+
 ## How it works
 
 - **Arms do the work.** Each arm is an agent with one job: split the task, read the repo, research, write, test, review. They run in parallel. → [Arms](docs/product/arms.md)
