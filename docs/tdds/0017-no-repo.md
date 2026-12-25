@@ -73,7 +73,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 **Where:** `~/.tako/sessions/<session>/copies/<folder hash>/`, mode `0700`. It's a bare git repo with no remote. **Delete session** deletes it.
 
-**A save** is `git add -A` and a commit in the hidden store, with your folder as the work tree:
+**A save** is a commit in the hidden store, with your folder as the work tree. `takod` lists the files itself and gives git the exact list, so nothing it leaves out gets in. When nothing changed, the last save counts. It runs at three moments:
 
 1. **When you open the session,** in the background, so your first message doesn't wait for it.
 2. **Before each turn** of an arm that can write.
@@ -83,7 +83,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 - `GIT_CONFIG_NOSYSTEM` and an empty global config, so a git filter or a hook of yours never runs.
 - The store's `info/attributes` has `* -text -eol -ident -filter -working-tree-encoding`. It wins over the folder's `.gitattributes`, so a file comes back byte for byte.
-- Git leaves out the folder's own `.git`.
+- The folder's own `.git` is left out, and stays as it is.
 
 **What it leaves out:**
 
@@ -91,11 +91,16 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 | ---------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | Files over 10 MB                                                                                                       | Yes, with the size         |
 | Names that often hold secrets: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `credentials*` | Yes: "often holds secrets" |
+| Files and folders tako can't read                                                                                      | Yes: "tako can't read it"  |
 | Repos inside the folder                                                                                                | Yes: "a repo of its own"   |
 | What the folder's `.gitignore` lists                                                                                   | No, as in a worktree       |
 | `node_modules/`, `target/`, `.venv/`, `__pycache__/`, and `.DS_Store`                                                  | No                         |
 
-**Limits:** 50,000 files or 1 GB. Over one, arms only read there, and the thread says: "Arms only read in course, because it holds too much. Open a folder in it to let them write." Counting stops at the limit, so it stays fast in a huge folder.
+- **Secret names count for files,** in any case, like `Server.PEM`. A folder named `credentials` is copied.
+- **What `.gitignore` lists stays unnamed,** also when its name often holds secrets.
+- **A file that was copied before keeps its last copy** when it gets too large, or when its folder becomes a repo. It stays copied when `.gitignore` lists it later.
+
+**Limits:** 50,000 files or 1 GB. Files that tako names but doesn't copy count as files, not as bytes. Over one, arms only read there, and the thread says: "Arms only read in course, because it holds too much. Open a folder in it to let them write." Counting stops at the limit, so it stays fast in a huge folder.
 
 ### The Diff tab
 
@@ -155,7 +160,7 @@ It's gray while an arm works.
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent** |
 | The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                             |
-| The hidden store is broken                   | `takod` makes a new one. The Diff tab starts again from now, and says so                                                        |
+| The hidden store is broken                   | `git fsck` finds it after a save fails, and `takod` makes a new one. The Diff tab starts again from now, and says so            |
 | The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#changed-files))                                                           |
 | The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                 |
 

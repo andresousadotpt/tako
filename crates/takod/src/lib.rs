@@ -14,6 +14,7 @@ mod clients;
 mod comeback_methods;
 mod config;
 mod connection;
+pub mod copies;
 mod daemon;
 pub mod diff;
 mod diff_methods;

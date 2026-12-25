@@ -59,6 +59,7 @@ pub struct Git {
     program: PathBuf,
     search_path: Option<OsString>,
     writes: Arc<RepoWrites>,
+    own_env: Vec<(&'static str, OsString)>,
 }
 
 #[derive(Debug)]
@@ -89,11 +90,29 @@ impl Git {
             program: program.to_path_buf(),
             search_path: None,
             writes: Arc::default(),
+            own_env: Vec::new(),
         }
     }
 
     pub fn with_search_path(mut self, path: OsString) -> Git {
         self.search_path = (!path.is_empty()).then_some(path);
+        self
+    }
+
+    pub fn with_no_settings(mut self) -> Git {
+        self.own_env.extend([
+            ("GIT_CONFIG_GLOBAL", OsString::from("/dev/null")),
+            ("GIT_CONFIG_NOSYSTEM", OsString::from("1")),
+            ("GIT_ATTR_NOSYSTEM", OsString::from("1")),
+        ]);
+        self
+    }
+
+    pub fn with_store(mut self, store: &Path, folder: &Path) -> Git {
+        self.own_env.extend([
+            ("GIT_DIR", store.as_os_str().to_os_string()),
+            ("GIT_WORK_TREE", folder.as_os_str().to_os_string()),
+        ]);
         self
     }
 
@@ -128,6 +147,23 @@ impl Git {
 
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
         self.write_with(folder, &[], args, limit)
+    }
+
+    pub fn write_input(
+        &self,
+        folder: &Path,
+        args: &[&str],
+        input: &[u8],
+        limit: Duration,
+    ) -> Result<(), GitError> {
+        let repo = self.shared_folder(folder)?;
+        self.writes.one_at_a_time(&repo, || {
+            retry_while_locked(|| {
+                let input = Some(input.to_vec());
+                run(&mut self.command(folder, args), args, input, limit)
+            })
+            .map(drop)
+        })
     }
 
     fn write_with(
@@ -173,7 +209,8 @@ impl Git {
             .args(["-c", "core.fsmonitor=false"])
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("SSH_ASKPASS_REQUIRE", "never");
+            .env("SSH_ASKPASS_REQUIRE", "never")
+            .envs(self.own_env.iter().map(|(name, value)| (name, value)));
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }

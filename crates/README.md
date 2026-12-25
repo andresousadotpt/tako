@@ -211,6 +211,18 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 | `objects.rs`     | Read a file as it was in a commit, and check whether a file has a git filter                                          |
 
 - **A locked index.** When git says `index.lock` exists, a write tries again for 2 seconds.
+- **A store outside the folder.** `with_no_settings` keeps your git config out. `with_store` reads the files from one folder and keeps git's data in another, so the rest of the module works there as it is.
+
+## Copies
+
+The `copies` module saves a folder with no repo, so tako can show and undo a change there ([TDD 0017](../docs/tdds/0017-no-repo.md#the-copies)). Nothing calls it yet.
+
+| File         | Job                                                                               |
+| ------------ | --------------------------------------------------------------------------------- |
+| `copies.rs`  | `Copies::save`: one save at a time. A broken store starts again                   |
+| `listing.rs` | List the files to copy, name the ones left out and why, and stop at the limits    |
+| `store.rs`   | Make the hidden git repo with its settings, commit, and check whether it's broken |
+| `index.rs`   | Give git the exact list of files, and take out the ones that are gone             |
 
 ## Git hosts
 
