@@ -689,7 +689,7 @@ After step 10, [TDD 0005](0005-agents.md#pty-arms)'s PTY arms can start.
 - **The right pane shows in every session,** with the empty tabs of [screen 122](../../design/previews/ship-a-feature/122-no-changes-yet.png) ([Where terminals live](#where-terminals-live)).
 - **No terminals with System Integrity Protection off.** The other choices were a warning with a way to turn terminals on, or only a line in the docs ([Other code in the app](#other-code-in-the-app)).
 - **"Close this terminal?" names the program in front,** not the title ([Closing and ending](#closing-and-ending)).
-- **The question before a restart can show a session's ID** after an app update ([TDD 0002](0002-takod.md#protocol-version)).
+- **The question before a restart can show a session's ID** after an update from a `takod` that doesn't send the title yet ([TDD 0002](0002-takod.md#protocol-version)).
 - **New terminal here closes the file,** then shows the terminal ([Where terminals live](#where-terminals-live)).
 - **Some small states have no drawing,** and stay as built: a shell that a signal ended, a muted "exit 0", no **Another folder** with one folder, other errors when a terminal opens, long titles, and long menus.
 - **Open in terminal is approved as built,** on 2026-12-23. These states have no drawing: "Copied", a box with one arm that can open, gray rows for arms that can't, more than 8 arms, other errors, and a crash or restart that ends several CLIs ([Open in terminal](#open-in-terminal)).

@@ -182,8 +182,10 @@ fn shell_status() -> Status {
             terminal: TerminalId("t1".to_string()),
             session: SessionId("1".to_string()),
             folder: Some(PathBuf::from("/Users/example/repos/api")),
+            repo: None,
             cli: None,
             title: "npm run dev".to_string(),
+            session_title: None,
         }],
         ..Status::default()
     }

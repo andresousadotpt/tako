@@ -146,7 +146,7 @@ M1 is the first milestone, M1 Foundation.
 
 `state` in `session.list` is the [session state](0005-agents.md#session-state): `needs_you`, `running`, or `done`. `waits_for` says why a session needs you: `permission`, `plan`, `compare`, `failed`, or `null`. `pull_requests_ended` says how and when its pull requests ended, or `null`.
 
-`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `folder`, and `title`, so a client can show what a restart ends. An arm's CLI also has `cli`, with its `arm`, `agent_name`, and `repo` ([TDD 0016](0016-terminal.md#the-shell)).
+`shells` is a count. `terminals` lists each running shell, with its `terminal` ID, `session`, `session_title`, `folder`, `repo`, and `title`, so a client can show what a restart ends. An arm's CLI also has `cli`, with its `arm`, `agent_name`, and `repo` ([TDD 0016](0016-terminal.md#the-shell)).
 
 No method returns a secret's value ([ADR 0006](../adrs/0006-system.md)). A `name` is 1 to 64 letters, digits, `-`, `_`, or `.`, like `linear-token` in `${keychain:linear-token}`. A `value` can't be empty. On Linux, `takod` has no secret store yet, so the `secret.*` methods get `-32006`.
 
@@ -217,7 +217,7 @@ A mismatch happens when the app updated while bots ran, so the old `takod` still
 - **Only shells run:** the app asks "Restart takod? These shells will end. Arms that work now finish first." It lists each shell with its repo, title, and session, in tako's own dialog ([screen 73](../../design/previews/terminal/73-questions.png)).
 - **An arm's CLI runs too:** it says "These terminals will end. Arms that work in tako finish first." With only one CLI, it says "writer's CLI will end." The CLI's row has the arm and its agent ([screen 132](../../design/previews/terminal/132-cli-ends.png)).
 
-After a mismatch, `takod` doesn't list its sessions, so an app that just started shows a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
+After a mismatch, `takod` doesn't list its sessions, so an app that just started shows the `session_title` and `repo` of each terminal. A `takod` that doesn't send them yet gives a session's ID. **Restart** goes on. **Not now** keeps the old `takod` and shows "Restart takod to finish the update", with **Restart now**. If the app is asking about [unsaved text](0012-editor.md#save), this question waits for your answer there.
 
 When `takod.quit_when_idle` arrives:
 

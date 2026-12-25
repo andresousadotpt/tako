@@ -189,6 +189,14 @@ impl SessionFile {
             .find(|first| first.folder == folder)
     }
 
+    pub fn repo_in(&self, folder: &Path) -> Option<&RepoId> {
+        let mut arms = self.arms.iter();
+        let works_there = arms.find(|arm| arm.worktree_folder() == Some(folder));
+        works_there
+            .map(|arm| &arm.repo)
+            .or_else(|| self.newest_repo_of(folder))
+    }
+
     pub fn newest_repo_of(&self, folder: &Path) -> Option<&RepoId> {
         self.repos
             .iter()

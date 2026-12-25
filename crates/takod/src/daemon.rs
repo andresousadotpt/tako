@@ -84,6 +84,10 @@ struct Shared {
 
 impl Shared {
     fn status(&self, terminals: Vec<RunningTerminal>) -> Status {
+        let terminals: Vec<RunningTerminal> = terminals
+            .into_iter()
+            .map(|terminal| self.with_its_session(terminal))
+            .collect();
         Status {
             sessions: self.sessions.count(),
             arms: self.work.arms,
@@ -91,6 +95,18 @@ impl Shared {
             shells: count(&terminals),
             terminals,
             draining: self.draining,
+        }
+    }
+
+    fn with_its_session(&self, terminal: RunningTerminal) -> RunningTerminal {
+        let Some(file) = self.sessions.get(&terminal.session) else {
+            return terminal;
+        };
+        let folder = terminal.folder.as_deref();
+        RunningTerminal {
+            repo: folder.and_then(|folder| file.repo_in(folder)).cloned(),
+            session_title: title::of(file).or_folders(&file.folders),
+            ..terminal
         }
     }
 

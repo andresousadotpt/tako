@@ -155,8 +155,10 @@ impl Terminals {
                     terminal: id(*number),
                     session: entry.origin.session.clone(),
                     folder: Some(entry.origin.folder.clone()),
+                    repo: None,
                     cli: entry.origin.cli.clone(),
                     title: shown.title,
+                    session_title: None,
                 })
             })
             .collect()

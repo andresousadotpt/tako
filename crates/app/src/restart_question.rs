@@ -3,6 +3,7 @@ use gpui::{
     Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 use tako_protocol::types::{RunningCli, RunningTerminal, SessionSummary};
+use tako_terminal::visible;
 
 use crate::connection::Connection;
 use crate::editor::question::SaveQuestion;
@@ -12,7 +13,7 @@ use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::dialog_rows;
 use crate::parts::question::{QuestionDialog, question_dialog};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
-use crate::sessions::title_of;
+use crate::sessions;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -154,29 +155,30 @@ fn what_ends(terminals: &[RunningTerminal]) -> String {
 }
 
 fn ending_terminal(terminal: &RunningTerminal, sessions: &[SessionSummary]) -> EndingTerminal {
-    let first_folder = || {
-        let summary = sessions
-            .iter()
-            .find(|one| one.session == terminal.session)?;
-        summary.folders.first().cloned()
-    };
-    let folder = terminal.folder.clone().or_else(first_folder);
-    let badge = folder.map_or_else(
+    let summary = sessions.iter().find(|one| one.session == terminal.session);
+    let sent_title = terminal.session_title.as_deref().map(visible);
+    let session = summary.map(sessions::title).or(sent_title);
+    let title = terminal.cli.as_ref().map_or_else(
+        || terminal.title.clone(),
+        |cli| format!("{} · {}", cli.arm, cli.agent_name),
+    );
+    EndingTerminal {
+        badge: badge(terminal, summary),
+        title,
+        session: session.unwrap_or_else(|| terminal.session.to_string()),
+    }
+}
+
+fn badge(terminal: &RunningTerminal, summary: Option<&SessionSummary>) -> String {
+    let its_cli = terminal.cli.as_ref();
+    if let Some(repo) = its_cli.map(|cli| &cli.repo).or(terminal.repo.as_ref()) {
+        return repo.0.clone();
+    }
+    let first_folder = summary.and_then(|summary| summary.folders.first());
+    terminal.folder.as_ref().or(first_folder).map_or_else(
         || terminal.session.to_string(),
         |folder| folder.display().to_string(),
-    );
-    let (badge, title) = match &terminal.cli {
-        Some(cli) => (
-            cli.repo.0.clone(),
-            format!("{} · {}", cli.arm, cli.agent_name),
-        ),
-        None => (badge, terminal.title.clone()),
-    };
-    EndingTerminal {
-        badge,
-        title,
-        session: title_of(&terminal.session, sessions),
-    }
+    )
 }
 
 fn terminal_row(terminal: EndingTerminal, cx: &Context<RestartQuestion>) -> Div {
@@ -231,8 +233,10 @@ mod tests {
             terminal: TerminalId("t1".to_string()),
             session: SessionId(session.to_string()),
             folder: folder.map(PathBuf::from),
+            repo: None,
             cli: None,
             title: "npm run dev".to_string(),
+            session_title: None,
         }
     }
 
@@ -292,6 +296,23 @@ mod tests {
             what_ends(&[running_cli(), shell]),
             "These terminals will end. Arms that work in tako finish first."
         );
+    }
+
+    #[test]
+    fn an_app_that_just_started_shows_what_takod_sends() {
+        let shell = RunningTerminal {
+            repo: Some(RepoId("github.com/acme/api".to_string())),
+            session_title: Some("Add retry\u{202e} to sync client".to_string()),
+            ..running("1", Some("/Users/example/repos/api"))
+        };
+        let terminal = ending_terminal(&shell, &[]);
+        assert_eq!(terminal.badge, "github.com/acme/api");
+        assert_eq!(
+            terminal.session,
+            visible("Add retry\u{202e} to sync client")
+        );
+        let terminal = ending_terminal(&shell, &sessions());
+        assert_eq!(terminal.session, "api, web");
     }
 
     #[test]

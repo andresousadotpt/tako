@@ -405,22 +405,26 @@ fn running_cli() -> RunningTerminal {
         terminal: TerminalId("1".to_string()),
         session: SessionId("sync-service".to_string()),
         folder: Some(sample_folder("sync-service")),
+        repo: None,
         cli: Some(RunningCli {
             arm: ArmId("writer".to_string()),
             agent_name: "Claude Code".to_string(),
             repo: RepoId("github.com/example/sync-service".to_string()),
         }),
         title: "Claude Code".to_string(),
+        session_title: Some("Add retry to sync client".to_string()),
     }
 }
 
-fn running_shell(folder: &str, title: &str) -> RunningTerminal {
+fn running_shell(folder: &str, title: &str, session_title: &str) -> RunningTerminal {
     RunningTerminal {
         terminal: TerminalId(title.to_string()),
         session: SessionId(folder.to_string()),
         folder: Some(sample_folder(folder)),
+        repo: Some(RepoId(format!("github.com/example/{folder}"))),
         cli: None,
         title: title.to_string(),
+        session_title: Some(session_title.to_string()),
     }
 }
 
@@ -467,8 +471,10 @@ fn cli_question_screens() {
         part_of(CLI_ENDS, area(RIGHT, 924., PANEL.width, PANEL.height)),
         around_a_dialog(48.),
         &question(|takod| {
-            let shells = [("web", "npm run dev"), ("api", "cargo watch")];
-            let shells = shells.map(|(folder, title)| running_shell(folder, title));
+            let shells = [
+                running_shell("web", "npm run dev", "Add retry to sync client"),
+                running_shell("api", "cargo watch", "Why is the cache cold?"),
+            ];
             old_takod_with(takod, [running_cli()].into_iter().chain(shells).collect());
         }),
     );

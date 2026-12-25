@@ -59,6 +59,12 @@ fn status_counts_only_running_shells() {
     assert_eq!(status.shells, 1);
     assert_eq!(status.terminals[0].terminal, terminal.terminal);
     assert_eq!(status.terminals[0].session, setup.session);
+    let info = setup.app.get_session(&setup.session).unwrap();
+    let title = info.title.or_folders(&info.folders);
+    assert_eq!(status.terminals[0].session_title, title);
+    let repo = info.repos.last().map(|entry| entry.repo.clone());
+    assert!(repo.is_some());
+    assert_eq!(status.terminals[0].repo, repo);
     fs::write(setup.file("go"), "\n").unwrap();
     next_notification_named(&setup.app, method::TERMINAL_EXITED);
     let status = setup.app.status().unwrap();

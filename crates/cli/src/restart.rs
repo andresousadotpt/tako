@@ -169,8 +169,10 @@ mod tests {
                 terminal: TerminalId(number.to_string()),
                 session: SessionId("1".to_string()),
                 folder: None,
+                repo: None,
                 cli: None,
                 title: title.to_string(),
+                session_title: None,
             })
             .collect();
         takod.set_status(Status {

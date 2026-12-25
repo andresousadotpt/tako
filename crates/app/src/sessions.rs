@@ -1,5 +1,5 @@
-use std::path::Path;
-
+use tako_protocol::types;
+pub use tako_protocol::types::folder_name;
 use tako_protocol::types::{SessionId, SessionSummary};
 use tako_terminal::visible;
 
@@ -27,16 +27,7 @@ pub fn names_to_search(summary: &SessionSummary) -> Vec<String> {
 }
 
 fn folder_names(summary: &SessionSummary) -> String {
-    let names: Vec<String> = summary
-        .folders
-        .iter()
-        .map(|folder| folder_name(folder))
-        .collect();
-    if names.is_empty() {
-        summary.session.to_string()
-    } else {
-        names.join(", ")
-    }
+    types::folder_names(&summary.folders).unwrap_or_else(|| summary.session.to_string())
 }
 
 pub fn title_of(session: &SessionId, sessions: &[SessionSummary]) -> String {
@@ -44,13 +35,6 @@ pub fn title_of(session: &SessionId, sessions: &[SessionSummary]) -> String {
         .iter()
         .find(|summary| &summary.session == session)
         .map_or_else(|| session.to_string(), title)
-}
-
-pub fn folder_name(folder: &Path) -> String {
-    folder.file_name().map_or_else(
-        || folder.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 #[cfg(test)]

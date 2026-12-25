@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -54,8 +54,12 @@ pub struct RunningTerminal {
     #[serde(default)]
     pub folder: Option<PathBuf>,
     #[serde(default)]
+    pub repo: Option<RepoId>,
+    #[serde(default)]
     pub cli: Option<RunningCli>,
     pub title: String,
+    #[serde(default)]
+    pub session_title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +154,23 @@ impl SessionTitle {
         let given = self.given.as_ref().map(|given| given.text.as_str());
         self.yours.as_deref().or(given)
     }
+
+    pub fn or_folders(&self, folders: &[PathBuf]) -> Option<String> {
+        let shown = self.shown().map(str::to_string);
+        shown.or_else(|| folder_names(folders))
+    }
+}
+
+pub fn folder_names(folders: &[PathBuf]) -> Option<String> {
+    let names: Vec<String> = folders.iter().map(|folder| folder_name(folder)).collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+pub fn folder_name(folder: &Path) -> String {
+    folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

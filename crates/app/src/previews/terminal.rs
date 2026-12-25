@@ -6,6 +6,7 @@ use gpui::{
     PlatformInput, Point, ScrollDelta, ScrollEvent, Size, point,
 };
 use tako_protocol::PROTOCOL;
+use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::CantStartShellData;
 use tako_protocol::types::{MismatchData, RunningTerminal, Status, TerminalId};
 
@@ -584,12 +585,14 @@ fn lost_terminal_screens() {
 }
 
 fn an_old_takod_with_two_shells(takod: &FakeTakod) {
-    let shell = |session: &str, folder: &str, title: &str| RunningTerminal {
+    let shell = |folder: &str, title: &str, session_title: &str| RunningTerminal {
         terminal: TerminalId(title.to_string()),
-        session: SessionId(session.to_string()),
+        session: SessionId(folder.to_string()),
         folder: Some(sample_folder(folder)),
+        repo: Some(RepoId(format!("github.com/example/{folder}"))),
         cli: None,
         title: title.to_string(),
+        session_title: Some(session_title.to_string()),
     };
     takod.fail_hello_with(RpcError::protocol_mismatch(
         PROTOCOL,
@@ -604,8 +607,8 @@ fn an_old_takod_with_two_shells(takod: &FakeTakod) {
     takod.set_status(Status {
         shells: 2,
         terminals: vec![
-            shell("sync-service", "web", "npm run dev"),
-            shell("api", "api", "cargo watch"),
+            shell("web", "npm run dev", "Add retry to sync client"),
+            shell("api", "cargo watch", "Why is the cache cold?"),
         ],
         ..Status::default()
     });
