@@ -38,7 +38,8 @@ pub fn fetch(git: &Git, folder: &Path, remote: &str, branch: &str) -> Result<(),
         remote,
         &refspec,
     ];
-    git.write_with(folder, Hooks::Off.options(), &args, FETCH_LIMIT)
+    git.with_hooks(Hooks::Off, folder)?
+        .write(folder, &args, FETCH_LIMIT)
 }
 
 pub fn commit_of(

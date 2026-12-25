@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use self::hooks::Hooks;
 use self::process::{Finished, RunError, run_within};
 use self::writes::RepoWrites;
 
@@ -61,7 +62,7 @@ pub struct Git {
     program: PathBuf,
     search_path: Option<OsString>,
     writes: Arc<RepoWrites>,
-    own_env: Vec<(&'static str, OsString)>,
+    own_env: Vec<(OsString, OsString)>,
 }
 
 #[derive(Debug)]
@@ -103,25 +104,32 @@ impl Git {
 
     pub fn with_no_settings(mut self) -> Git {
         self.own_env.extend([
-            ("GIT_CONFIG_GLOBAL", OsString::from("/dev/null")),
-            ("GIT_CONFIG_NOSYSTEM", OsString::from("1")),
-            ("GIT_ATTR_NOSYSTEM", OsString::from("1")),
+            ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into()),
+            ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+            ("GIT_ATTR_NOSYSTEM".into(), "1".into()),
         ]);
         self
     }
 
     pub fn with_store(mut self, store: &Path, folder: &Path) -> Git {
         self.own_env.extend([
-            ("GIT_DIR", store.as_os_str().to_os_string()),
-            ("GIT_WORK_TREE", folder.as_os_str().to_os_string()),
+            ("GIT_DIR".into(), store.into()),
+            ("GIT_WORK_TREE".into(), folder.into()),
         ]);
         self
     }
 
     pub fn with_index(mut self, index: &Path) -> Git {
-        let index = index.as_os_str().to_os_string();
-        self.own_env.push(("GIT_INDEX_FILE", index));
+        self.own_env.push(("GIT_INDEX_FILE".into(), index.into()));
         self
+    }
+
+    pub fn with_hooks(&self, hooks: Hooks, folder: &Path) -> Result<Git, GitError> {
+        let mut git = self.clone();
+        if hooks == Hooks::Off {
+            git.own_env.extend(hooks::all_off(self, folder)?);
+        }
+        Ok(git)
     }
 
     pub fn read(&self, folder: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
@@ -167,7 +175,10 @@ impl Git {
     }
 
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
-        self.write_with(folder, &[], args, limit)
+        let repo = self.shared_folder(folder)?;
+        self.writes.one_at_a_time(&repo, || {
+            retry_while_locked(|| run(&mut self.command(folder, args), args, None, limit)).map(drop)
+        })
     }
 
     pub fn write_input(
@@ -187,32 +198,15 @@ impl Git {
         })
     }
 
-    fn write_with(
-        &self,
-        folder: &Path,
-        options: &[&str],
-        args: &[&str],
-        limit: Duration,
-    ) -> Result<(), GitError> {
-        let command = [options, args].concat();
-        let repo = self.shared_folder(folder)?;
-        self.writes.one_at_a_time(&repo, || {
-            retry_while_locked(|| run(&mut self.command(folder, &command), args, None, limit))
-                .map(drop)
-        })
-    }
-
     fn finish_write(
         &self,
         folder: &Path,
-        options: &[&str],
         args: &[&str],
         limit: Duration,
     ) -> Result<Finished, GitError> {
-        let command = [options, args].concat();
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            finish(&mut self.command(folder, &command), args, None, limit)
+            finish(&mut self.command(folder, args), args, None, limit)
         })
     }
 

@@ -1,11 +1,11 @@
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::iter;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use super::{Git, GitError};
 
-const OFF: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
 const RUN_ON_A_COMMIT_OR_A_PUSH: [&str; 7] = [
     "pre-commit",
     "prepare-commit-msg",
@@ -22,49 +22,95 @@ pub enum Hooks {
     Off,
 }
 
-impl Hooks {
-    pub fn options(self) -> &'static [&'static str] {
-        match self {
-            Hooks::On => &[],
-            Hooks::Off => &OFF,
-        }
-    }
-}
-
 pub fn has_any(git: &Git, worktree: &Path) -> Result<bool, GitError> {
     let args = ["rev-parse", "--path-format=absolute", "--git-path", "hooks"];
     let folder = PathBuf::from(git.read_line(worktree, &args)?);
-    Ok(RUN_ON_A_COMMIT_OR_A_PUSH
+    let has_a_file = RUN_ON_A_COMMIT_OR_A_PUSH
         .iter()
-        .any(|name| runs(&folder.join(name))))
+        .any(|name| runs(&folder.join(name)));
+    Ok(has_a_file || HooksInTheConfig::read(git, worktree)?.any_runs_on_a_commit_or_a_push())
 }
 
-pub fn set_in_the_config_off(git: &Git, folder: &Path) -> Result<Vec<(String, String)>, GitError> {
-    let args = ["config", "-z", "--name-only", "--get-regexp", "^hook\\."];
-    let printed = match git.read(folder, &args) {
-        Ok(printed) => printed,
-        Err(GitError::Failed { .. }) => Vec::new(),
-        Err(error) => return Err(error),
-    };
-    let printed = String::from_utf8_lossy(&printed);
-    let mut names: Vec<&str> = printed
-        .split('\0')
-        .filter_map(|key| Some(key.strip_prefix("hook.")?.rsplit_once('.')?.0))
-        .chain(["reference-transaction"])
-        .collect();
+pub fn all_off(git: &Git, folder: &Path) -> Result<Vec<(OsString, OsString)>, GitError> {
+    let in_the_config = HooksInTheConfig::read(git, folder)?;
+    let mut names = in_the_config.names();
+    names.extend(RUN_ON_A_COMMIT_OR_A_PUSH.map(str::as_bytes));
     names.sort_unstable();
     names.dedup();
-    let count = ("GIT_CONFIG_COUNT".to_string(), names.len().to_string());
-    let settings = names.iter().enumerate().flat_map(|(number, name)| {
-        [
-            (
-                format!("GIT_CONFIG_KEY_{number}"),
-                format!("hook.{name}.enabled"),
-            ),
-            (format!("GIT_CONFIG_VALUE_{number}"), "false".to_string()),
-        ]
+    let no_folder = (
+        OsString::from("core.hooksPath"),
+        OsString::from("/dev/null"),
+    );
+    let each_off = names.into_iter().map(|name| {
+        let key = [b"hook.", name, b".enabled"].concat();
+        (OsStr::from_bytes(&key).to_os_string(), "false".into())
     });
-    Ok(iter::once(count).chain(settings).collect())
+    let settings: Vec<_> = [no_folder].into_iter().chain(each_off).collect();
+    Ok(as_env(settings))
+}
+
+fn as_env(settings: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    let count = settings.len().to_string();
+    let mut env = vec![("GIT_CONFIG_COUNT".into(), count.into())];
+    for (number, (key, value)) in settings.into_iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{number}").into(), key));
+        env.push((format!("GIT_CONFIG_VALUE_{number}").into(), value));
+    }
+    env
+}
+
+struct HooksInTheConfig {
+    printed: Vec<u8>,
+}
+
+impl HooksInTheConfig {
+    fn read(git: &Git, folder: &Path) -> Result<HooksInTheConfig, GitError> {
+        let args = ["config", "-z", "--get-regexp", "^hook\\."];
+        match git.read(folder, &args) {
+            Ok(printed) => Ok(HooksInTheConfig { printed }),
+            Err(GitError::Failed { .. }) => Ok(HooksInTheConfig {
+                printed: Vec::new(),
+            }),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn settings(&self) -> impl Iterator<Item = Setting<'_>> {
+        self.printed
+            .split(|byte| *byte == 0)
+            .filter_map(Setting::of)
+    }
+
+    fn names(&self) -> Vec<&[u8]> {
+        self.settings().map(|setting| setting.name).collect()
+    }
+
+    fn any_runs_on_a_commit_or_a_push(&self) -> bool {
+        self.settings().any(|setting| {
+            let event = str::from_utf8(setting.value).unwrap_or_default();
+            setting.variable == b"event" && RUN_ON_A_COMMIT_OR_A_PUSH.contains(&event)
+        })
+    }
+}
+
+struct Setting<'a> {
+    name: &'a [u8],
+    variable: &'a [u8],
+    value: &'a [u8],
+}
+
+impl Setting<'_> {
+    fn of(printed: &[u8]) -> Option<Setting<'_>> {
+        let end = printed.iter().position(|byte| *byte == b'\n');
+        let (key, value) = printed.split_at(end.unwrap_or(printed.len()));
+        let key = key.strip_prefix(b"hook.")?;
+        let dot = key.iter().rposition(|byte| *byte == b'.')?;
+        Some(Setting {
+            name: &key[..dot],
+            variable: &key[dot + 1..],
+            value: value.strip_prefix(b"\n").unwrap_or_default(),
+        })
+    }
 }
 
 fn runs(hook: &Path) -> bool {
@@ -87,25 +133,47 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_hook_in_the_config() {
+        let repo = TestRepo::with_a_commit();
+        repo.git(&["config", "hook.my.linter.command", "touch ran"]);
+        repo.git(&["config", "hook.my.linter.event", "post-merge"]);
+        assert!(!has_any(&test_repo::git(), repo.path()).unwrap());
+        repo.git(&["config", "--add", "hook.my.linter.event", "pre-push"]);
+        assert!(has_any(&test_repo::git(), repo.path()).unwrap());
+    }
+
+    #[test]
     fn each_hook_in_the_config_is_off() {
         let repo = TestRepo::new();
-        repo.git(&["config", "hook.my.linter.command", "touch ran"]);
-        repo.git(&["config", "hook.my.linter.event", "reference-transaction"]);
-        let env = set_in_the_config_off(&test_repo::git(), repo.path()).unwrap();
+        repo.git(&["config", "hook.my.linter=v2.command", "touch ran"]);
+        repo.git(&["config", "hook.my.linter=v2.event", "post-merge"]);
+        let env = all_off(&test_repo::git(), repo.path()).unwrap();
         let env: Vec<_> = env
             .iter()
-            .map(|(name, value)| format!("{name}={value}"))
+            .map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
+            .collect();
+        let keys: Vec<_> = env
+            .iter()
+            .filter(|(name, _)| name.starts_with("GIT_CONFIG_KEY_"))
+            .map(|(_, key)| *key)
             .collect();
         assert_eq!(
-            env,
+            keys,
             [
-                "GIT_CONFIG_COUNT=2",
-                "GIT_CONFIG_KEY_0=hook.my.linter.enabled",
-                "GIT_CONFIG_VALUE_0=false",
-                "GIT_CONFIG_KEY_1=hook.reference-transaction.enabled",
-                "GIT_CONFIG_VALUE_1=false",
+                "core.hooksPath",
+                "hook.commit-msg.enabled",
+                "hook.my.linter=v2.enabled",
+                "hook.post-commit.enabled",
+                "hook.post-index-change.enabled",
+                "hook.pre-commit.enabled",
+                "hook.pre-push.enabled",
+                "hook.prepare-commit-msg.enabled",
+                "hook.reference-transaction.enabled",
             ]
         );
+        assert!(env.contains(&("GIT_CONFIG_COUNT", "9")));
+        assert!(env.contains(&("GIT_CONFIG_VALUE_0", "/dev/null")));
+        assert!(env.contains(&("GIT_CONFIG_VALUE_2", "false")));
     }
 
     #[test]

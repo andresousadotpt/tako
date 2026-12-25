@@ -65,12 +65,13 @@ impl KeptPullRequest<'_> {
     }
 
     fn fetch_only(&self, remote: &str, refspec: &str) -> Result<(), GitError> {
-        let args = [Hooks::Off.options(), &FETCH, &[remote, refspec]].concat();
+        let args = [&FETCH[..], &[remote, refspec]].concat();
         let extra = Extra {
             limit: Some(FETCH_LIMIT),
             ..Extra::default()
         };
-        self.git.read_with(self.folder, &args, extra).map(|_| ())
+        let git = self.git.with_hooks(Hooks::Off, self.folder)?;
+        git.read_with(self.folder, &args, extra).map(|_| ())
     }
 
     fn has_commit(&self, commit: &str) -> Result<bool, GitError> {
@@ -95,10 +96,10 @@ impl KeptPullRequest<'_> {
     }
 
     fn update_reference(&self, args: &[&str]) -> Result<(), GitError> {
-        let options = Hooks::Off.options();
         let args = [&["update-ref"], args].concat();
         self.git
-            .write_with(self.folder, options, &args, LOCAL_LIMIT)
+            .with_hooks(Hooks::Off, self.folder)?
+            .write(self.folder, &args, LOCAL_LIMIT)
     }
 
     pub fn count_new(&self, shown: &Commits, newest: &Commits) -> Result<u32, GitError> {
@@ -256,6 +257,9 @@ mod tests {
         setup
             .yours
             .write_program(".git/hooks/reference-transaction", hook);
+        let set = |key: &str, value: &str| setup.yours.git(&["config", key, value]);
+        set("hook.mark.command", "touch hook-ran #");
+        set("hook.mark.event", "reference-transaction");
         let head = setup.push("fix.rs");
         setup.fetch(&setup.started_at);
         setup.kept(&session("api")).show(&head).unwrap();

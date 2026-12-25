@@ -34,7 +34,8 @@ pub fn push(git: &Git, worktree: &Path, push: &Push, hooks: Hooks) -> Result<(),
     let refspec = format!("{}:refs/heads/{}", push.commit, push.branch);
     let args = [&PUSH[..], &[push.remote, &refspec]].concat();
     let finished = git
-        .finish_write(worktree, hooks.options(), &args, CHECKOUT_LIMIT)
+        .with_hooks(hooks, worktree)
+        .and_then(|git| git.finish_write(worktree, &args, CHECKOUT_LIMIT))
         .map_err(PushError::Git)?;
     if finished.status.success() {
         Ok(())
@@ -212,6 +213,15 @@ mod tests {
             Err(PushError::Git(_))
         ));
         assert_eq!(pushed.on_the_remote(), "");
+        assert!(pushed.push().is_ok());
+    }
+
+    #[test]
+    fn a_push_hook_in_the_config_doesnt_run_when_hooks_are_off() {
+        let pushed = repo_and_remote();
+        let set = |key: &str, value: &str| pushed.repo.git(&["config", key, value]);
+        set("hook.tests.command", "exit 1 #");
+        set("hook.tests.event", "pre-push");
         assert!(pushed.push().is_ok());
     }
 

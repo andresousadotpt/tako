@@ -13,7 +13,8 @@ pub fn commit_all(
     hooks: Hooks,
 ) -> Result<String, GitError> {
     let entries = status::read(git, worktree)?.entries;
-    let write = |args: &[&str]| git.write_with(worktree, hooks.options(), args, CHECKOUT_LIMIT);
+    let writes = git.with_hooks(hooks, worktree)?;
+    let write = |args: &[&str]| writes.write(worktree, args, CHECKOUT_LIMIT);
     if !has_a_conflict(&entries) && !entries.is_empty() {
         write(&["add", "--all"])?;
     }
@@ -108,6 +109,15 @@ mod tests {
         repo.write("README.md", "# changed\n");
         let refused = commit_all(&test_repo::git(), repo.path(), TITLE, Hooks::On);
         assert_eq!(refused.unwrap_err().to_string(), "no");
+        assert!(commit(&repo).is_ok());
+    }
+
+    #[test]
+    fn a_hook_in_the_config_doesnt_run_when_hooks_are_off() {
+        let repo = TestRepo::with_your_name();
+        repo.git(&["config", "hook.linter.command", "exit 1 #"]);
+        repo.git(&["config", "hook.linter.event", "pre-commit"]);
+        repo.write("README.md", "# changed\n");
         assert!(commit(&repo).is_ok());
     }
 

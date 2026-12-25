@@ -262,7 +262,7 @@ The `first_commit` module turns a plain folder into a repo ([TDD 0017](../docs/t
 | `publish.rs`   | Move the new `.git` to its place, or add the commit to a repo that has none                     |
 | `replaced.rs`  | Swap a file with a new one, and swap it back if a later step fails                              |
 
-- **Tests.** `tests.rs` runs real `git` in temp folders: what's in the commit, odd names, a change at each step, a git that fails at each step, and hooks, filters, and templates that must not run. [integration/tests/plain_folder/first_commit.rs](integration/tests/plain_folder/first_commit.rs) checks the methods, the arms, and the trust after it.
+- **Tests.** `tests.rs` runs real `git` in temp folders: what's in the commit, odd names, a change at each step, a git that fails at each step, and hooks, filters, and templates that must not run. [integration/tests/plain_folder/first_commit.rs](integration/tests/plain_folder/first_commit.rs) checks the methods, the arms, and the trust after it. To run the tests with another git version, set `TAKO_TEST_GIT` to its full path.
 
 ## Git hosts
 

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::hooks::{self, Hooks};
+use super::hooks;
 use super::{CHECKOUT_LIMIT, Extra, Git, GitError, text};
 
 const NOWHERE: &str = "/dev/null";
@@ -29,7 +29,6 @@ pub struct NewRepo {
     folder: PathBuf,
     git_folder: PathBuf,
     options: Vec<String>,
-    hooks_off: Vec<(String, String)>,
 }
 
 pub struct EmptyRepo {
@@ -104,9 +103,10 @@ fn setting(git: &Git, folder: &Path, name: &str) -> Result<Option<String>, GitEr
 impl Git {
     fn with_only_these_settings(self) -> Git {
         let mut git = self.with_no_settings();
-        let nowhere = || OsString::from(NOWHERE);
-        git.own_env
-            .extend([("HOME", nowhere()), ("XDG_CONFIG_HOME", nowhere())]);
+        git.own_env.extend([
+            ("HOME".into(), NOWHERE.into()),
+            ("XDG_CONFIG_HOME".into(), NOWHERE.into()),
+        ]);
         git
     }
 }
@@ -122,21 +122,14 @@ impl NewRepo {
             Some(existing) => git.clone().with_store(existing, folder),
             None => git.clone(),
         };
-        let mut options: Vec<String> = Hooks::Off
-            .options()
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+        let mut options = Vec::new();
         for name in LINE_ENDINGS {
             if let Some(value) = setting(&yours, folder, name)? {
                 options.extend(["-c".to_string(), format!("{name}={value}")]);
             }
         }
-        let hooks_off = match existing {
-            Some(_) => hooks::set_in_the_config_off(&yours, folder)?,
-            None => Vec::new(),
-        };
-        let own = git.clone().with_only_these_settings();
+        let mut own = git.clone().with_only_these_settings();
+        own.own_env.extend(hooks::all_off(&yours, folder)?);
         let mut init = options.clone();
         if let Some(branch) = setting(&yours, folder, FIRST_BRANCH)? {
             init.extend(["-c".to_string(), format!("{FIRST_BRANCH}={branch}")]);
@@ -156,7 +149,6 @@ impl NewRepo {
             folder: folder.to_path_buf(),
             git_folder,
             options,
-            hooks_off,
         })
     }
 
@@ -212,10 +204,7 @@ impl NewRepo {
 
     fn set_head_with(&self, git: &Git, commit: &str, you: &You) -> Result<(), GitError> {
         let set = ["update-ref", "-m", REFLOG, "HEAD", commit, ONLY_IF_NEW];
-        let hooks_off = self.hooks_off.iter();
-        let hooks_off = hooks_off.map(|(name, value)| (name.as_str(), OsStr::new(value)));
-        let env: Vec<(&str, &OsStr)> = you.as_env().into_iter().chain(hooks_off).collect();
-        self.run_with(git, &set, None, &env).map(drop)
+        self.run_with(git, &set, None, &you.as_env()).map(drop)
     }
 
     fn run(
