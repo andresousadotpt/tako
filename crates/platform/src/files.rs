@@ -111,8 +111,12 @@ impl Folder {
     }
 
     pub fn create_folder(&self, name: &OsStr) -> io::Result<()> {
+        self.create_folder_with(name, NEW_FOLDER)
+    }
+
+    pub fn create_folder_with(&self, name: &OsStr, mode: Mode) -> io::Result<()> {
         let name = c_string(name)?;
-        done(unsafe { libc::mkdirat(self.folder.as_raw_fd(), name.as_ptr(), NEW_FOLDER) })
+        done(unsafe { libc::mkdirat(self.folder.as_raw_fd(), name.as_ptr(), mode) })
     }
 
     #[cfg(target_os = "macos")]

@@ -18,6 +18,7 @@ use crate::arms::holder::Holder;
 use crate::arms::place::Place;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
+use crate::copies::yours::Written;
 use crate::model_settings::Resolved;
 use crate::worktrees::Worktree;
 use crate::yaml;
@@ -81,6 +82,16 @@ pub struct Undone {
     pub after: Option<String>,
     pub made_folders: Vec<PathBuf>,
     pub is_partial: bool,
+}
+
+impl FirstWrite {
+    pub fn written(&self) -> Written<'_> {
+        Written {
+            base: &self.commit,
+            first_arm: &self.arm,
+            last_write: self.last_write.as_ref(),
+        }
+    }
 }
 
 fn is_false(value: &bool) -> bool {

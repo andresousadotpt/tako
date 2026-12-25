@@ -2,12 +2,12 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use tako_platform::files::Folder;
+use tako_platform::files::{Folder, Mode};
 use tako_protocol::folder::WhyNotPutBack;
 
-use super::disk::{Blobs, Copied, Problem, open_folder_of};
+use super::disk::{Blobs, Copied, Make, Problem, open_folder_of};
 use super::plan::Unit;
-use crate::copies::base::AtTheBase;
+use crate::copies::at_save::FolderAtSave;
 use crate::copies::tree::{Entry, Tree};
 use crate::git::{Git, objects};
 
@@ -18,7 +18,8 @@ pub struct PutBack<'a> {
     pub root: &'a Path,
     pub now: &'a Tree,
     pub wanted: &'a Tree,
-    pub at_the_base: Option<&'a AtTheBase>,
+    pub at_the_base: Option<&'a FolderAtSave>,
+    pub as_wanted: Option<&'a FolderAtSave>,
     pub is_new_folder: &'a dyn Fn(&Path) -> bool,
 }
 
@@ -130,7 +131,7 @@ impl PutBack<'_> {
                     let aside = place.set_aside(&now, self.at_the_base)?;
                     place.drop_for_good(&aside)
                 }
-                (None, Some(wanted)) => create(&root, path, &wanted, made),
+                (None, Some(wanted)) => self.create(&root, path, &wanted, made),
                 (None, None) => Ok(()),
             },
             [new, old] => match (
@@ -140,7 +141,7 @@ impl PutBack<'_> {
                 (Some(now), Some(wanted)) => {
                     let place = open_folder_of(&root, new, None)?;
                     let aside = place.set_aside(&now, self.at_the_base)?;
-                    match create(&root, old, &wanted, made) {
+                    match self.create(&root, old, &wanted, made) {
                         Ok(()) => place.drop_for_good(&aside),
                         Err(problem) => {
                             place.bring_back(&aside)?;
@@ -163,8 +164,30 @@ impl PutBack<'_> {
     ) -> Result<(), Problem> {
         let place = open_folder_of(root, path, None)?;
         let current = place.check(place.name, now, self.at_the_base)?;
-        let aside = place.write_aside(wanted, current.as_ref())?;
+        let aside = place.write_aside(wanted, current.as_ref(), self.private_mode_of(path))?;
         place.swap_with(&aside, now, wanted, self.at_the_base)
+    }
+
+    fn create(
+        &self,
+        root: &Folder,
+        path: &Path,
+        wanted: &Copied,
+        made: &mut Vec<PathBuf>,
+    ) -> Result<(), Problem> {
+        let private = |folder: &Path| self.private_mode_of(folder);
+        let make = Make {
+            private: &private,
+            made,
+        };
+        let place = open_folder_of(root, path, Some(make))?;
+        let aside = place.write_aside(wanted, None, self.private_mode_of(path))?;
+        place.put_in_place(&aside)
+    }
+
+    fn private_mode_of(&self, path: &Path) -> Option<Mode> {
+        self.as_wanted
+            .and_then(|as_wanted| as_wanted.private_mode_of(path))
     }
 
     fn remove_emptied(&self, units: &[Unit]) {
@@ -197,17 +220,6 @@ impl PutBack<'_> {
         self.remove_if_empty(made.iter().map(PathBuf::as_path));
         made.retain(|folder| self.root.join(folder).is_dir());
     }
-}
-
-fn create(
-    root: &Folder,
-    path: &Path,
-    wanted: &Copied,
-    made: &mut Vec<PathBuf>,
-) -> Result<(), Problem> {
-    let place = open_folder_of(root, path, Some(made))?;
-    let aside = place.write_aside(wanted, None)?;
-    place.put_in_place(&aside)
 }
 
 fn copied<'a>(

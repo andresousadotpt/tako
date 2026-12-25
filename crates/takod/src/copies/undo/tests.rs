@@ -6,9 +6,11 @@ use std::time::Duration;
 use tako_protocol::types::SessionId;
 
 use super::*;
+use crate::copies::yours::Turn;
 use crate::copies::{Limits, WhyLeftOut};
 use crate::git::Git;
 use crate::git::test_repo::git_in;
+use crate::sessions::file::LastWrite;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -29,6 +31,7 @@ struct Course {
     folder: PathBuf,
     copies: Copies,
     base: String,
+    first_arm: ArmId,
 }
 
 fn small_limits() -> Limits {
@@ -54,6 +57,7 @@ impl Course {
             folder,
             copies: copies.with_limits(small_limits()),
             base: String::new(),
+            first_arm: ArmId("writer-1".to_string()),
         };
         prepare(&course);
         let save = course.copies.save().unwrap();
@@ -100,6 +104,27 @@ impl Course {
         self.copies.save().unwrap().commit
     }
 
+    fn written<'a>(&'a self, last_write: Option<&'a LastWrite>) -> Written<'a> {
+        Written {
+            base: &self.base,
+            first_arm: &self.first_arm,
+            last_write,
+        }
+    }
+
+    fn arm_wrote(&self) -> LastWrite {
+        let last_write = LastWrite {
+            arm: self.first_arm.clone(),
+            commit: self.save(),
+        };
+        let turn = Turn {
+            before: &self.base,
+            after: &last_write.commit,
+        };
+        self.copies.keep_yours(self.written(None), turn).unwrap();
+        last_write
+    }
+
     fn text(&self, name: &str) -> String {
         fs::read_to_string(self.path(name)).unwrap()
     }
@@ -111,28 +136,27 @@ impl Course {
     fn try_undo(
         &self,
         paths: Option<&[&str]>,
-        last_write: Option<&str>,
+        last_write: Option<&LastWrite>,
         yours: Yours,
     ) -> Result<Done, CantUndo> {
         let paths: Option<Vec<String>> =
             paths.map(|paths| paths.iter().map(ToString::to_string).collect());
         let undo = Undo {
-            base: &self.base,
-            last_write,
+            written: self.written(last_write),
             paths: paths.as_deref(),
             yours,
             give_up_at: Instant::now() + LONG,
         };
-        self.copies.undo(&undo, |_| ())
+        self.copies.undo(&undo, str::to_string)
     }
 
     fn undo_all(&self) -> Done {
-        let last_write = self.save();
+        let last_write = self.arm_wrote();
         self.try_undo(None, Some(&last_write), Yours::Ask).unwrap()
     }
 
     fn undo(&self, paths: &[&str]) -> Done {
-        let last_write = self.save();
+        let last_write = self.arm_wrote();
         self.try_undo(Some(paths), Some(&last_write), Yours::Ask)
             .unwrap()
     }
@@ -191,7 +215,9 @@ fn in_the_way(what: &str) -> WhyNotPutBack {
 
 fn yours(result: Result<Done, CantUndo>) -> (Vec<String>, String) {
     match result {
-        Err(CantUndo::YourChanges { files, revision }) => (files, revision),
+        Err(CantUndo::YourChanges {
+            files, revision, ..
+        }) => (files, revision),
         other => panic!("not asked: {other:?}"),
     }
 }
@@ -334,7 +360,7 @@ fn a_link_in_the_middle_of_a_path_is_never_followed() {
     fs::remove_dir_all(course.path("a")).unwrap();
     course.link(outside, "a");
     course.write(".gitignore", "/a\n");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     let done = course
         .try_undo(Some(&["a/b/c.md"]), Some(&last_write), Yours::Ask)
         .unwrap();
@@ -352,17 +378,17 @@ fn a_link_that_shows_up_after_the_plan_is_not_followed() {
     fs::write(outside.join("a.md"), "changed\n").unwrap();
     fs::write(outside.join("new.md"), "new\n").unwrap();
     let outside_before = files_in(outside);
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     let undo = Undo {
-        base: &course.base,
-        last_write: Some(&last_write),
+        written: course.written(Some(&last_write)),
         paths: None,
         yours: Yours::Ask,
         give_up_at: Instant::now() + LONG,
     };
-    let done = course.copies.undo(&undo, |_| {
+    let done = course.copies.undo(&undo, |before| {
         course.rename("lib", "moved");
         course.link(outside, "lib");
+        before.to_string()
     });
     let done = done.unwrap();
     assert!(done.files.is_empty());
@@ -378,18 +404,18 @@ fn a_file_that_changes_after_the_plan_stays() {
     course.write("a.md", "arm\n");
     course.write("new.md", "arm\n");
     course.remove("gone.md");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     let undo = Undo {
-        base: &course.base,
-        last_write: Some(&last_write),
+        written: course.written(Some(&last_write)),
         paths: None,
         yours: Yours::Ask,
         give_up_at: Instant::now() + LONG,
     };
-    let done = course.copies.undo(&undo, |_| {
+    let done = course.copies.undo(&undo, |before| {
         course.write("a.md", "you\n");
         course.write("new.md", "you\n");
         course.write("gone.md", "you\n");
+        before.to_string()
     });
     let done = done.unwrap();
     assert!(done.files.is_empty());
@@ -542,7 +568,7 @@ fn your_own_change_asks_first() {
     let course = Course::with_files(&[("a.md", "a\n"), ("b.md", "b\n"), ("c.md", "c\n")]);
     course.write("a.md", "arm\n");
     course.write("b.md", "arm\n");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     course.write("a.md", "you\n");
     course.write("c.md", "you\n");
     course.write("d.md", "you\n");
@@ -574,7 +600,7 @@ fn keep_them_takes_back_only_the_arms_changes() {
     let course = Course::with_files(&[("a.md", "a\n"), ("b.md", "b\n")]);
     course.write("a.md", "arm\n");
     course.write("b.md", "arm\n");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     course.write("a.md", "you\n");
     let done = course.try_undo(None, Some(&last_write), Yours::Keep);
     assert_eq!(done.unwrap().files, ["b.md"]);
@@ -587,10 +613,41 @@ fn with_no_save_after_a_turn_every_change_can_be_yours() {
     let course = Course::with_files(&[("a.md", "a\n")]);
     course.write("a.md", "who wrote this\n");
     for unknown in [None, Some("nonsense"), Some("--help")] {
+        let unknown = unknown.map(|commit| LastWrite {
+            arm: ArmId("writer-2".to_string()),
+            commit: commit.to_string(),
+        });
+        let unknown = unknown.as_ref();
         let (files, _) = yours(course.try_undo(None, unknown, Yours::Ask));
         assert_eq!(files, ["a.md"]);
         let lose = Yours::Lose("--help".to_string());
         yours(course.try_undo(None, unknown, lose));
+    }
+}
+
+#[test]
+fn your_new_file_that_an_arm_renamed_still_asks() {
+    let course = Course::with_files(&[("a.md", "a\n")]);
+    let first = course.arm_wrote();
+    course.write("yours.md", "a file you made between two turns\n");
+    let before = course.save();
+    course.rename("yours.md", "named-by-the-arm.md");
+    let last_write = LastWrite {
+        arm: ArmId("writer-2".to_string()),
+        commit: course.save(),
+    };
+    let turn = Turn {
+        before: &before,
+        after: &last_write.commit,
+    };
+    let written = course.written(Some(&first));
+    course.copies.keep_yours(written, turn).unwrap();
+    match course.try_undo(None, Some(&last_write), Yours::Ask) {
+        Err(CantUndo::YourChanges { files, after, .. }) => {
+            assert_eq!(files, ["named-by-the-arm.md"]);
+            assert_eq!(after, Some(first.arm));
+        }
+        other => panic!("not asked: {other:?}"),
     }
 }
 
@@ -690,7 +747,7 @@ fn redo_works_after_an_undo_that_stopped_halfway_and_keeps_later_changes() {
 fn with_no_save_nothing_is_undone() {
     let course = Course::with_files(&[("a.md", "a\n")]);
     course.write("a.md", "arm\n");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     for name in 0..50 {
         course.write(&format!("many/{name}.md"), "x");
     }
@@ -707,10 +764,9 @@ fn with_no_save_nothing_is_undone() {
 fn with_no_base_or_no_time_left_nothing_is_undone() {
     let course = Course::with_files(&[("a.md", "a\n")]);
     course.write("a.md", "arm\n");
-    let last_write = course.save();
+    let last_write = course.arm_wrote();
     let undo = Undo {
-        base: &course.base,
-        last_write: Some(&last_write),
+        written: course.written(Some(&last_write)),
         paths: None,
         yours: Yours::Ask,
         give_up_at: Instant::now(),
@@ -758,6 +814,53 @@ fn a_file_keeps_its_permissions() {
     course.undo_all();
     let mode = fs::metadata(course.path("a.md")).unwrap().mode();
     assert_eq!(mode & 0o777, 0o640);
+}
+
+#[test]
+fn a_private_file_comes_back_private() {
+    let mode_of = |course: &Course, name: &str| {
+        let metadata = fs::metadata(course.path(name)).unwrap();
+        metadata.mode() & 0o777
+    };
+    let course = Course::with(|course| {
+        for name in ["gone.md", "moved.md", "opened.md", "diary/today.md"] {
+            course.write(name, format!("{name}, a private file with some text\n"));
+            course.set_mode(name, 0o600);
+        }
+        course.write("run.sh", "true\n");
+        course.set_mode("run.sh", 0o700);
+        course.set_mode("diary", 0o700);
+        course.write("open.md", "open\n");
+    });
+    for name in [
+        "gone.md",
+        "opened.md",
+        "run.sh",
+        "open.md",
+        "diary/today.md",
+    ] {
+        course.remove(name);
+    }
+    fs::remove_dir(course.path("diary")).unwrap();
+    course.write("opened.md", "arm\n");
+    course.set_mode("opened.md", 0o644);
+    course.write("arms.md", "arm\n");
+    course.set_mode("arms.md", 0o600);
+    course.rename("moved.md", "new-name.md");
+    let open = mode_of(&course, "opened.md");
+    let done = course.undo_all();
+    assert_eq!(not_put_back(&done), []);
+    for name in ["gone.md", "moved.md", "opened.md", "diary/today.md"] {
+        assert_eq!(mode_of(&course, name), 0o600, "{name}");
+    }
+    assert_eq!(mode_of(&course, "run.sh"), 0o700);
+    assert_eq!(mode_of(&course, "diary"), 0o700);
+    assert_eq!(mode_of(&course, "open.md"), open);
+
+    course.redo(&done);
+    for name in ["arms.md", "new-name.md"] {
+        assert_eq!(mode_of(&course, name), 0o600, "{name}");
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -814,7 +917,7 @@ mod race {
     #[test]
     fn a_file_that_changes_right_before_the_swap_comes_back() {
         let course = Course::with_files(&[("a.md", "arm\n")]);
-        let known = AtTheBase::read(&course.copies.store.at_the_base(), &course.base);
+        let known = FolderAtSave::read(&course.copies.store.at_the_base(), &course.base);
         let (now, wanted) = (entry("arm\n"), entry("base\n"));
         let now = Copied {
             entry: &now,
@@ -830,7 +933,10 @@ mod race {
             name: OsStr::new("a.md"),
         };
         let current = place.check(place.name, &now, known.as_ref()).ok().unwrap();
-        let aside = place.write_aside(&wanted, current.as_ref()).ok().unwrap();
+        let aside = place
+            .write_aside(&wanted, current.as_ref(), None)
+            .ok()
+            .unwrap();
         course.write("a.md", "you\n");
         let swapped = place.swap_with(&aside, &now, &wanted, known.as_ref());
         assert_eq!(swapped.err().unwrap().0, WhyNotPutBack::ChangedAgain);

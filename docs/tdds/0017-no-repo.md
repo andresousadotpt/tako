@@ -137,12 +137,26 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 ### Undo
 
 - **Undo** on a file puts back the file from the base: its bytes, and whether it runs as a program. A new file goes away, a deleted one comes back, and a renamed one gets its old name back. **Undo all** does it for every file.
-- **Your own change asks first.** When the file isn't what it was after the last turn that could write there, the card says "You changed it after writer-1. Undo also takes back your change." **Keep it** is the dark button. For **Undo all**, the card lists all these files, and **Keep them** leaves only those.
+- **Your own change asks first.** When [a file is yours](#which-files-are-yours), the card says "You changed it after writer-1. Undo also takes back your change." **Keep it** is the dark button. For **Undo all**, the card lists all these files, and **Keep them** leaves only those. Esc closes the card and changes nothing. ⏎ picks no button until you move to one with Tab.
 - **Your answer counts for what the card showed.** `takod` looks again right before it writes. If you changed one of these files since the card opened, the card comes back.
 - **A save comes first.** `takod` saves the folder before each undo. If that save fails, it changes nothing.
 - **Redo** goes back to that save, until the next change. If something changed after the undo, **Redo** changes nothing and says so.
 - **It takes the write lock,** and never waits for it. While an arm works, the buttons are gray. An arm that's open in a CLI blocks it too, because tako can't see when that arm writes.
 - **When a file can't come back,** the others still do. The Diff tab names each one that didn't, and why. A second **Undo** tries again, and **Redo** still goes back to before the first one.
+
+#### Which files are yours
+
+**A file is yours when it changed while no arm of this session had a turn, and it hasn't been back at the base since.** So `takod` compares the save after one turn with the save before the next one, and the save after the last turn with the folder now.
+
+- **An arm that changes your file after you** doesn't make it the arm's. The undo would take your edit back too. When an arm renames your file, the new name is yours.
+- **What tako did isn't your change.** A file you undid is back at the base, so it isn't yours when an arm changes it again. After **Redo**, the same files are yours as before the undo. After **Keep them**, the files you kept stay yours.
+- **Another session's arm** counts as you. So does another program.
+- **An edit during a turn counts as the arm's,** because tako can't tell them apart.
+- **The card names an arm that wrote before your edit.** With several files after several arms, it names the first arm that could write there.
+
+**The list is a file in the store,** next to the record of the base. It has each path with the arm before your edit, and the save it counts from. `takod` writes it after a turn that changed something. A turn with no change does nothing. A file that's back at the base leaves the list, so it never holds more than what differs from the base.
+
+**When tako can't read the list, every file asks.** When the save after a turn failed, the files that turn changed ask too.
 
 **An undo never leaves the folder:**
 
@@ -156,6 +170,8 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - A `.env` that an arm renamed to `notes.txt` stays. So does a file that came into the folder with an older date, like one from an archive. The Diff tab says "tako has no copy of it".
 - When the record is lost, undo changes only links, and brings deleted files back.
 - An empty folder goes away only when the record says it's new.
+
+**A private file comes back private.** The record also has the permissions of each file and folder that other users couldn't read. Any other file that comes back gets the default permissions. The macOS tags and access lists of a deleted file don't come back. A file that's still there keeps its permissions, but a private one never comes back more open than it was. For **Redo**, `takod` makes the same record of the folder right before the undo.
 
 ### Make it a repo
 
@@ -265,6 +281,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **Nothing is added.** A list of the folder before and after a turn with no change is the same, handoff files and `.git` too.
     - **Undo** with Windows line endings, other encodings, scripts, links, a folder turned into a link, and a file you changed.
     - **Undo never loses a file.** A file tako didn't copy, also renamed or in the way. A change between the card and the click. A folder with no write permission. **Redo** after half an undo.
+    - **Your files ask.** An edit before a later turn, also when an arm changed or renamed the file after it. After an undo, a redo, **Keep them**, and a restart of `takod`. With the list lost, or the store broken.
     - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **Make it a repo** with a secret file, with no git name set, and with a full disk.

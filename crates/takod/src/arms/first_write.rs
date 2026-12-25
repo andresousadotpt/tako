@@ -31,22 +31,16 @@ pub fn remember(daemon: &Daemon, session: &SessionId, arm: &ArmId, folder: &Path
 }
 
 pub fn arm_wrote(daemon: &Daemon, session: &SessionId, arm: &ArmId, folder: &Path, commit: &str) {
-    let last_write = LastWrite {
-        arm: arm.clone(),
-        commit: commit.to_string(),
-    };
-    let is_known = daemon.session_file(session).is_ok_and(|file| {
-        file.first_write_in(folder)
-            .is_none_or(|first| first.last_write.as_ref() == Some(&last_write))
-    });
-    if is_known {
-        return;
-    }
     daemon.change_session(session, |file| {
         if let Some(first) = file.first_write_in_mut(folder) {
-            first.last_write = Some(last_write);
+            first.last_write = Some(LastWrite {
+                arm: arm.clone(),
+                commit: commit.to_string(),
+            });
+            first.undone = None;
         }
     });
+    daemon.worktrees().plan_again();
 }
 
 pub fn start_again_after(daemon: &Daemon, session: &SessionId, folder: &Path, save: &Save) {

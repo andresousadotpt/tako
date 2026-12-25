@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 use std::time::Instant;
 
+use tako_protocol::arm::ArmId;
 use tako_protocol::folder::{NotPutBack, WhyNotPutBack};
 
 use self::plan::{Plan, Unit};
 use self::put_back::{Folders, PutBack};
-use super::base::AtTheBase;
+use super::at_save::FolderAtSave;
 use super::tree::Tree;
+use super::yours::{Written, one_arm};
 use super::{CantSave, Copies, LeftOut, Save};
 use crate::git::{GitError, changes};
 
@@ -25,8 +27,7 @@ pub enum Yours {
 
 #[derive(Debug)]
 pub struct Undo<'a> {
-    pub base: &'a str,
-    pub last_write: Option<&'a str>,
+    pub written: Written<'a>,
     pub paths: Option<&'a [String]>,
     pub yours: Yours,
     pub give_up_at: Instant,
@@ -56,6 +57,7 @@ pub enum CantUndo {
     NothingToGoBackTo(Box<Save>),
     YourChanges {
         files: Vec<String>,
+        after: Option<ArmId>,
         revision: String,
     },
     TooSlow,
@@ -67,12 +69,13 @@ struct Now {
 }
 
 impl Copies {
-    pub fn undo(&self, undo: &Undo, starts: impl FnOnce(&str)) -> Result<Done, CantUndo> {
+    pub fn undo(&self, undo: &Undo, starts: impl FnOnce(&str) -> String) -> Result<Done, CantUndo> {
         let is_over = self.one_at_a_time();
-        let now = self.now(&is_over, undo.base)?;
-        let base = self.tree(undo.base)?;
-        let at_the_base = AtTheBase::read(&self.store.at_the_base(), undo.base);
-        let renames = changes::between(self.git(), &self.folder, undo.base, &now.save.commit)?;
+        let base_commit = undo.written.base;
+        let now = self.now(&is_over, base_commit)?;
+        let base = self.tree(base_commit)?;
+        let at_the_base = FolderAtSave::read(&self.store.at_the_base(), base_commit);
+        let renames = changes::between(self.git(), &self.folder, base_commit, &now.save.commit)?;
         let mut plan = Plan::new(&now.tree, &base, &renames);
         if let Some(paths) = undo.paths {
             plan.only(paths, &now.tree, &base);
@@ -90,7 +93,10 @@ impl Copies {
         if Instant::now() >= undo.give_up_at {
             return Err(CantUndo::TooSlow);
         }
-        starts(&now.save.commit);
+        let redo_goes_to = starts(&now.save.commit);
+        if redo_goes_to == now.save.commit && !plan.units.is_empty() {
+            self.keep_the_folder(&now.save, &self.store.before_the_undo());
+        }
         let is_new = |folder: &Path| {
             base.get(folder).is_some()
                 || at_the_base
@@ -103,6 +109,7 @@ impl Copies {
             now: &now.tree,
             wanted: &base,
             at_the_base: at_the_base.as_ref(),
+            as_wanted: at_the_base.as_ref(),
             is_new_folder: &is_new,
         };
         let folders = put_back.every(&plan.units);
@@ -128,10 +135,12 @@ impl Copies {
         if !changed.is_empty() {
             return Err(CantUndo::YourChanges {
                 files: changed.iter().map(|path| shown(path)).collect(),
+                after: None,
                 revision: now.save.commit,
             });
         }
-        let at_the_base = AtTheBase::read(&self.store.at_the_base(), redo.base);
+        let at_the_base = FolderAtSave::read(&self.store.at_the_base(), redo.base);
+        let before_the_undo = FolderAtSave::read(&self.store.before_the_undo(), redo.before);
         let renames = changes::between(self.git(), &self.folder, &now.save.commit, redo.before)?;
         let mut plan = Plan::new(&now.tree, &before, &renames);
         let not_put_back = plan.leave_alone(|path| is_left_out(&now.save.left_out, path));
@@ -146,6 +155,7 @@ impl Copies {
             now: &now.tree,
             wanted: &before,
             at_the_base: at_the_base.as_ref(),
+            as_wanted: before_the_undo.as_ref(),
             is_new_folder: &|folder| made.contains(folder),
         };
         let folders = put_back.every(&plan.units);
@@ -169,19 +179,18 @@ impl Copies {
     }
 
     fn ask_for_yours(&self, undo: &Undo, now: &Now, plan: &mut Plan) -> Result<(), CantUndo> {
-        let last_write = undo
-            .last_write
-            .filter(|commit| self.is_a_save(commit))
-            .unwrap_or(undo.base);
-        let after_the_arm = now.tree.other_paths(&self.tree(last_write)?);
-        let yours = plan.units_with(&after_the_arm);
+        let after_arm = self
+            .yours_at(undo.written, &now.save.commit)
+            .map_err(CantUndo::CantSave)?;
+        let your_paths = after_arm.keys().cloned().collect();
+        let yours = plan.units_with(&your_paths);
         if yours.is_empty() {
             return Ok(());
         }
         let is_answered = match &undo.yours {
             Yours::Ask => false,
             Yours::Keep => {
-                plan.units.retain(|unit| !unit.has_one_of(&after_the_arm));
+                plan.units.retain(|unit| !unit.has_one_of(&your_paths));
                 true
             }
             Yours::Lose(revision) if self.is_a_save(revision) => {
@@ -195,8 +204,11 @@ impl Copies {
         if is_answered {
             return Ok(());
         }
+        let arms = yours.iter().flat_map(|unit| &unit.paths);
+        let arms = arms.filter_map(|path| after_arm.get(path).cloned());
         Err(CantUndo::YourChanges {
             files: yours.iter().map(Unit::shown).collect(),
+            after: Some(one_arm(undo.written.first_arm, arms)),
             revision: now.save.commit.clone(),
         })
     }
@@ -264,7 +276,7 @@ fn is_left_out(left_out: &[LeftOut], path: &Path) -> bool {
     left_out.iter().any(|one| path.starts_with(&one.path))
 }
 
-fn was_not_copied(at_the_base: Option<&AtTheBase>, path: &Path) -> bool {
+fn was_not_copied(at_the_base: Option<&FolderAtSave>, path: &Path) -> bool {
     at_the_base.is_some_and(|before| before.was_not_copied(path))
 }
 

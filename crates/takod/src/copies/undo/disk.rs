@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tako_platform::files::{Folder, Found, Mode, copy_permissions};
 use tako_protocol::folder::WhyNotPutBack;
 
-use crate::copies::base::AtTheBase;
+use crate::copies::at_save::FolderAtSave;
 use crate::copies::tree::{Entry, Kind};
 use crate::error::without_code;
 
@@ -19,6 +19,8 @@ const RUNS_FOR_YOU: u32 = 0o100;
 const RUNS: u32 = 0o111;
 const CAN_READ: u32 = 0o444;
 const ONLY_YOU: Mode = 0o600;
+const ONLY_YOU_IN_A_FOLDER: Mode = 0o700;
+const NEW_FOLDER: Mode = 0o777;
 const NEW_FILE: Mode = 0o666;
 const NEW_PROGRAM: Mode = 0o777;
 
@@ -31,6 +33,11 @@ pub struct Problem(pub WhyNotPutBack);
 pub struct Copied<'a> {
     pub entry: &'a Entry,
     pub bytes: &'a [u8],
+}
+
+pub struct Make<'a> {
+    pub private: &'a dyn Fn(&Path) -> Option<Mode>,
+    pub made: &'a mut Vec<PathBuf>,
 }
 
 pub struct Place<'a> {
@@ -78,7 +85,7 @@ impl Problem {
 pub fn open_folder_of<'a>(
     root: &Folder,
     path: &'a Path,
-    mut make: Option<&mut Vec<PathBuf>>,
+    mut make: Option<Make>,
 ) -> Result<Place<'a>, Problem> {
     let outside = || Problem::failed("The path isn't in the folder");
     let is_inside = path
@@ -94,11 +101,12 @@ pub fn open_folder_of<'a>(
         folder = match folder.open_folder(part) {
             Ok(inside) => inside,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let Some(made) = make.as_deref_mut() else {
+                let Some(make) = make.as_mut() else {
                     return Err(Problem::changed_again());
                 };
-                folder.create_folder(part)?;
-                made.push(so_far.clone());
+                let mode = (make.private)(&so_far).unwrap_or(NEW_FOLDER);
+                folder.create_folder_with(part, mode | ONLY_YOU_IN_A_FOLDER)?;
+                make.made.push(so_far.clone());
                 folder.open_folder(part)?
             }
             Err(error) => {
@@ -124,7 +132,7 @@ impl Place<'_> {
         &self,
         name: &OsStr,
         copied: &Copied,
-        at_the_base: Option<&AtTheBase>,
+        at_the_base: Option<&FolderAtSave>,
     ) -> Result<Option<File>, Problem> {
         match (self.folder.find(name)?, copied.entry.kind) {
             (Found::Link(target), Kind::Link) if target.as_os_str().as_bytes() == copied.bytes => {
@@ -145,31 +153,43 @@ impl Place<'_> {
         }
     }
 
-    pub fn write_aside(&self, new: &Copied, like: Option<&File>) -> Result<OsString, Problem> {
+    pub fn write_aside(
+        &self,
+        new: &Copied,
+        like: Option<&File>,
+        private: Option<Mode>,
+    ) -> Result<OsString, Problem> {
         let name = free_name();
-        let written = self.write_to(&name, new, like);
+        let written = self.write_to(&name, new, like, private);
         if written.is_err() {
             let _ = self.folder.remove(&name);
         }
         written.map(|()| name).map_err(Problem::from)
     }
 
-    fn write_to(&self, name: &OsStr, new: &Copied, like: Option<&File>) -> io::Result<()> {
+    fn write_to(
+        &self,
+        name: &OsStr,
+        new: &Copied,
+        like: Option<&File>,
+        private: Option<Mode>,
+    ) -> io::Result<()> {
         if new.entry.kind == Kind::Link {
             let target = Path::new(OsStr::from_bytes(new.bytes));
             return self.folder.create_link(name, target);
         }
         let is_a_program = new.entry.kind == Kind::Program;
-        let mode = match (like, is_a_program) {
-            (Some(_), _) => ONLY_YOU,
-            (None, true) => NEW_PROGRAM,
-            (None, false) => NEW_FILE,
+        let when_new = if is_a_program { NEW_PROGRAM } else { NEW_FILE };
+        let mode = match like {
+            Some(_) => ONLY_YOU,
+            None => private.map_or(when_new, |mode| mode & when_new),
         };
         let mut file = self.folder.create_file_with(name, mode)?;
         file.write_all(new.bytes)?;
         if let Some(like) = like {
             copy_permissions(like, &file)?;
             let mode = file.metadata()?.permissions().mode();
+            let mode = private.map_or(mode, |private| mode & u32::from(private));
             let mode = if is_a_program {
                 mode | RUNS_FOR_YOU | ((mode & CAN_READ) >> 2)
             } else {
@@ -185,7 +205,7 @@ impl Place<'_> {
         aside: &OsStr,
         now: &Copied,
         new: &Copied,
-        at_the_base: Option<&AtTheBase>,
+        at_the_base: Option<&FolderAtSave>,
     ) -> Result<(), Problem> {
         if let Err(error) = self.folder.swap(aside, self.name) {
             self.folder.remove(aside)?;
@@ -219,7 +239,7 @@ impl Place<'_> {
     pub fn set_aside(
         &self,
         now: &Copied,
-        at_the_base: Option<&AtTheBase>,
+        at_the_base: Option<&FolderAtSave>,
     ) -> Result<SetAside, Problem> {
         self.check(self.name, now, at_the_base)?;
         let aside = SetAside { name: free_name() };

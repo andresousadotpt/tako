@@ -1,12 +1,14 @@
-mod base;
+mod at_save;
 mod index;
 mod listing;
 mod look;
 mod of_sessions;
+mod record;
 pub mod scope;
 mod store;
 mod tree;
 pub mod undo;
+pub mod yours;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,7 @@ use std::time::SystemTime;
 
 use tako_protocol::types::SessionId;
 
-use self::base::Seen;
+use self::at_save::Seen;
 use self::listing::Listing;
 pub use self::listing::{LeftOut, Limits, WhyLeftOut, is_never_looked_in};
 pub use self::look::Look;
@@ -94,10 +96,13 @@ impl Copies {
     }
 
     pub fn keep_as_the_base(&self, save: &Save) {
-        let at_the_base = save.seen.clone().at_the_base(&self.folder, &save.commit);
-        let kept = at_the_base.and_then(|seen| seen.write(&self.store.at_the_base()));
-        if let Err(error) = kept {
-            tracing::warn!(%error, folder = %self.folder.display(), "can't keep what stood in a folder at the base");
+        self.keep_the_folder(save, &self.store.at_the_base());
+    }
+
+    fn keep_the_folder(&self, save: &Save, place: &Path) {
+        let at_save = save.seen.clone().at_save(&self.folder, &save.commit);
+        if let Err(error) = at_save.and_then(|at_save| at_save.write(place)) {
+            tracing::warn!(%error, folder = %self.folder.display(), "can't keep what a folder held at a save");
         }
     }
 

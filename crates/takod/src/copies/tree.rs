@@ -8,6 +8,22 @@ use crate::git::{Git, GitError};
 
 const LIST: [&str; 5] = ["ls-tree", "-r", "-l", "-z", "--full-tree"];
 
+const COMPARE: [&str; 4] = ["diff-tree", "-r", "-z", "--name-only"];
+
+pub type Paths = BTreeSet<PathBuf>;
+
+pub fn changed_paths(git: &Git, folder: &Path, from: &str, to: &str) -> Result<Paths, GitError> {
+    if from == to {
+        return Ok(Paths::new());
+    }
+    let printed = git.read(folder, &[&COMPARE[..], &[from, to]].concat())?;
+    let paths = printed.split(|byte| *byte == 0);
+    let paths = paths.filter(|path| !path.is_empty());
+    Ok(paths
+        .map(|path| PathBuf::from(OsStr::from_bytes(path)))
+        .collect())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     File,
@@ -48,7 +64,7 @@ impl Tree {
         self.entries.keys().map(PathBuf::as_path)
     }
 
-    pub fn other_paths(&self, other: &Tree) -> BTreeSet<PathBuf> {
+    pub fn other_paths(&self, other: &Tree) -> Paths {
         let both = self.entries.keys().chain(other.entries.keys());
         both.filter(|path| self.get(path) != other.get(path))
             .cloned()

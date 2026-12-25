@@ -227,21 +227,23 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 The `copies` module saves a folder with no repo, so tako can show and undo a change there ([TDD 0017](../docs/tdds/0017-no-repo.md#the-copies)). A session saves its folders when it opens, and before and after each turn that can write.
 
-| File               | Job                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `copies.rs`        | `Copies::save`: one save at a time. `Copies::look`: what changed since a save. A broken store starts again                                                          |
-| `of_sessions.rs`   | `SessionCopies`: one `Copies` for each folder of a session. None after you delete the session                                                                       |
-| `listing.rs`       | List the files to copy, name the ones left out and why, and stop at the limits                                                                                      |
-| `store.rs`         | Make the hidden git repo with its settings, commit, and check whether it's broken                                                                                   |
-| `index.rs`         | Give git the exact list of files, and take out the ones that are gone                                                                                               |
-| `look.rs`          | Compare the folder on disk with a saved commit, in a temporary copy of the index                                                                                    |
-| `scope.rs`         | `Scope`: the whole folder, or only the paths that changed                                                                                                           |
-| `base.rs`          | The record of a folder at its base: its folders, the files tako didn't copy, and the ID on disk of each copied one. Undo deletes and replaces only what this allows |
-| `tree.rs`          | The files of a save, with their kind, ID, and size                                                                                                                  |
-| `undo.rs`          | `Copies::undo` and `Copies::redo`: save first, find your own changes, put the files back, and check the result                                                      |
-| `undo/plan.rs`     | What an undo changes: a file alone, or both names of a renamed one                                                                                                  |
-| `undo/put_back.rs` | Put the files back in an order that works, and remove the new folders that are empty then                                                                           |
-| `undo/disk.rs`     | Change one file on disk: open each folder without following a link, check the file, swap it, and check again                                                        |
+| File               | Job                                                                                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `copies.rs`        | `Copies::save`: one save at a time. `Copies::look`: what changed since a save. A broken store starts again                                                                                                        |
+| `of_sessions.rs`   | `SessionCopies`: one `Copies` for each folder of a session. None after you delete the session                                                                                                                     |
+| `listing.rs`       | List the files to copy, name the ones left out and why, and stop at the limits                                                                                                                                    |
+| `store.rs`         | Make the hidden git repo with its settings, commit, and check whether it's broken                                                                                                                                 |
+| `index.rs`         | Give git the exact list of files, and take out the ones that are gone                                                                                                                                             |
+| `look.rs`          | Compare the folder on disk with a saved commit, in a temporary copy of the index                                                                                                                                  |
+| `scope.rs`         | `Scope`: the whole folder, or only the paths that changed                                                                                                                                                         |
+| `at_save.rs`       | The record of a folder at a save: its folders, the files tako didn't copy, the ID on disk of each copied one, and the permissions of private ones. Undo deletes and replaces only what the one of the base allows |
+| `yours.rs`         | Which files you changed between the turns of a session's arms, and after which arm. Undo asks for these                                                                                                           |
+| `record.rs`        | How tako writes and reads its own records in the store                                                                                                                                                            |
+| `tree.rs`          | The files of a save, with their kind, ID, and size                                                                                                                                                                |
+| `undo.rs`          | `Copies::undo` and `Copies::redo`: save first, find your own changes, put the files back, and check the result                                                                                                    |
+| `undo/plan.rs`     | What an undo changes: a file alone, or both names of a renamed one                                                                                                                                                |
+| `undo/put_back.rs` | Put the files back in an order that works, and remove the new folders that are empty then                                                                                                                         |
+| `undo/disk.rs`     | Change one file on disk: open each folder without following a link, check the file, swap it, and check again                                                                                                      |
 
 ## Git hosts
 

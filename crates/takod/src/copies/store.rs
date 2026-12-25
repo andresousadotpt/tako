@@ -22,6 +22,8 @@ const SETTINGS: &str = "\
 ";
 const INDEX: &str = "index";
 const AT_THE_BASE: &str = "info/tako-base";
+const BEFORE_THE_UNDO: &str = "info/tako-before-undo";
+const YOURS: &str = "info/tako-yours";
 const MESSAGE: &str = "Save";
 
 #[derive(Debug)]
@@ -96,6 +98,14 @@ impl Store {
 
     pub fn at_the_base(&self) -> PathBuf {
         self.path.join(AT_THE_BASE)
+    }
+
+    pub fn before_the_undo(&self) -> PathBuf {
+        self.path.join(BEFORE_THE_UNDO)
+    }
+
+    pub fn yours(&self) -> PathBuf {
+        self.path.join(YOURS)
     }
 
     pub fn last_save(&self) -> Result<Option<String>, GitError> {

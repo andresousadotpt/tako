@@ -12,6 +12,7 @@ use super::attach::arm_works;
 use super::first_write;
 use super::place::Place;
 use super::write_lock::{WriteLock, Writer, share_files};
+use crate::copies::yours::Turn;
 use crate::copies::{CantSave, Copies, Save};
 use crate::daemon::Daemon;
 use crate::error::without_code;
@@ -128,8 +129,9 @@ impl Writes {
             match save(&saved.copies).await {
                 Ok(save) => {
                     first_write::start_again_after(daemon, session, folder, &save);
-                    first_write::arm_wrote(daemon, session, &self.arm, folder, &save.commit);
                     if save.commit != saved.before.commit {
+                        self.keep_yours(saved, &save).await;
+                        first_write::arm_wrote(daemon, session, &self.arm, folder, &save.commit);
                         after.changed.push(folder.clone());
                     }
                 }
@@ -141,6 +143,31 @@ impl Writes {
             }
         }
         after
+    }
+
+    async fn keep_yours(&self, saved: &FolderCopies, after: &Save) {
+        let file = self.daemon.session_file(&self.session).ok();
+        let first = file.and_then(|file| file.first_write_in(&saved.folder).cloned());
+        let Some(first) = first else {
+            return;
+        };
+        let copies = Arc::clone(&saved.copies);
+        let (before, after) = (saved.before.commit.clone(), after.commit.clone());
+        let kept = tokio::task::spawn_blocking(move || {
+            let turn = Turn {
+                before: &before,
+                after: &after,
+            };
+            copies.keep_yours(first.written(), turn)
+        });
+        let kept = kept.await;
+        let kept = kept.unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))));
+        if let Err(error) = kept {
+            tracing::warn!(
+                ?error,
+                "can't keep which files are yours, so undo asks for each one"
+            );
+        }
     }
 }
 

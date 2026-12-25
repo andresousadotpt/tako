@@ -97,16 +97,16 @@ impl Job {
 
     fn undo(&self, paths: Option<&[String]>, yours: Yours) -> Result<PutBack, RpcError> {
         let earlier = self.first.undone.as_ref();
-        let last_write = self.first.last_write.as_ref();
         let undo = Undo {
-            base: &self.first.commit,
-            last_write: last_write.map(|last| last.commit.as_str()),
+            written: self.first.written(),
             paths,
             yours,
             give_up_at: self.give_up_at,
         };
         let done = self.copies.undo(&undo, |before| {
-            self.set_undone(Some(goes_on_from(earlier, before)));
+            let undone = goes_on_from(earlier, before);
+            self.set_undone(Some(undone.clone()));
+            undone.before
         });
         let done = done.map_err(|error| self.refused(error, RpcError::undo_loses_your_changes))?;
         let goes_on = goes_on_from(earlier, &done.before);
@@ -171,14 +171,16 @@ impl Job {
             ),
             CantUndo::YourChanges {
                 mut files,
+                after,
                 revision,
             } => {
                 let more_files = cut(&mut files);
                 let last_write = self.first.last_write.as_ref();
+                let last_arm = last_write.map_or(&self.first.arm, |last| &last.arm);
                 loses(YourChangesData {
                     files,
                     more_files,
-                    after: Some(last_write.map_or(&self.first.arm, |last| &last.arm).clone()),
+                    after: Some(after.unwrap_or_else(|| last_arm.clone())),
                     revision: Some(revision),
                 })
             }
