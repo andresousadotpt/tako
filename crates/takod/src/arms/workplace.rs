@@ -119,6 +119,7 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmReco
         model: spec.model.resolved.clone(),
         failure: None,
         attached: None,
+        before_cli: None,
     }
 }
 

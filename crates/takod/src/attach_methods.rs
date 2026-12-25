@@ -13,22 +13,26 @@ use tako_protocol::attach::{ArmAttachResult, ArmCliStartedParams, NoAttachData};
 use tako_protocol::code;
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::{Empty, NotFoundData};
+use tako_protocol::types::{Empty, NotFoundData, SessionId};
 use tokio::sync::oneshot;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use crate::agents::env::AgentEnv;
 use crate::arm_terminal;
 use crate::arms::Command;
 use crate::arms::agent_session::AgentSessionId;
 use crate::arms::attach::{Owner, arm_works};
+use crate::arms::cli_writes::CliWrites;
 use crate::arms::holder::{Holder, ProcessMark};
+use crate::arms::place::Place;
+use crate::arms::writes::SavedBefore;
 use crate::clients::ConnectionId;
 use crate::comeback_methods::{no_worktree, place_of};
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::go_on;
 use crate::session_methods::identify_folders;
+use crate::sessions::AttachedArm;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::trust_methods;
 
@@ -36,6 +40,7 @@ pub const SESSION_PLACEHOLDER: &str = "{session}";
 pub const QUOTED_WORKTREE_PLACEHOLDER: &str = "{quoted_worktree}";
 pub const PATH: &str = "PATH";
 const CHECK_GAP: Duration = Duration::from_secs(1);
+const LONGEST_LAST_SAVE: Duration = Duration::from_secs(20);
 
 struct AttachCommand {
     program: PathBuf,
@@ -51,6 +56,7 @@ pub struct Caller {
 }
 
 pub struct ReadyArm {
+    pub session: SessionId,
     pub record: ArmRecord,
     env: AgentEnv,
     command: AttachCommand,
@@ -60,6 +66,7 @@ pub struct ArmLock<'a> {
     daemon: &'a Daemon,
     arm: ArmId,
     owner: Owner,
+    writes: Option<(Arc<CliWrites>, SavedBefore)>,
     is_kept: bool,
 }
 
@@ -75,34 +82,78 @@ impl ArmLock<'_> {
             daemon,
             arm: arm.clone(),
             owner,
+            writes: None,
             is_kept: false,
         })
     }
 
+    pub async fn write_as_one_turn(
+        &mut self,
+        daemon: &Arc<Daemon>,
+        session: &SessionId,
+        place: &Place,
+    ) -> Result<(), RpcError> {
+        let Some(folder) = place.your_folder() else {
+            return Ok(());
+        };
+        let started = CliWrites::start(daemon, session, &self.arm, folder).await?;
+        let writes = self.daemon.arms().cli_writes(&self.arm, started.writes);
+        self.writes = started.saved.map(|saved| (writes, saved));
+        Ok(())
+    }
+
     pub fn keep(mut self) {
+        if let Some((writes, saved)) = &self.writes {
+            writes.remember(self.daemon, saved);
+        }
+        self.daemon.save_attached(&self.arm);
         self.is_kept = true;
     }
 }
 
 impl Drop for ArmLock<'_> {
     fn drop(&mut self) {
-        if !self.is_kept && self.daemon.arms().give_back(&self.arm, &self.owner) {
+        if self.is_kept {
+            return;
+        }
+        self.writes = None;
+        if self.daemon.arms().give_back(&self.arm, &self.owner) {
             self.daemon.save_attached(&self.arm);
         }
     }
 }
 
 pub fn start(daemon: &Arc<Daemon>) {
-    for (arm, holder) in daemon.saved_holders() {
+    for attached in daemon.attached_arms() {
+        let writes = CliWrites::again(daemon, &attached);
+        let AttachedArm { arm, holder, .. } = attached;
         match holder.lost_cli(look_up) {
-            Some(cli) => arm_terminal::end_lost_cli(daemon, arm, cli),
+            Some(cli) => arm_terminal::end_lost_cli(daemon, arm, cli, writes),
             None => {
-                let _ = daemon.arms().lock(&arm, Owner::Nobody, holder);
+                let arms = daemon.arms();
+                let _ = arms.lock_with(&arm, Owner::Nobody, holder, writes);
             }
         }
     }
     unlock_ended(daemon);
     tokio::spawn(unlock_when_the_cli_ends(Arc::clone(daemon)));
+    tokio::spawn(save_when_a_cli_ended(Arc::clone(daemon)));
+}
+
+async fn save_when_a_cli_ended(daemon: Arc<Daemon>) {
+    loop {
+        let (arm, writes) = daemon.arms().next_last_save().await;
+        writes.end(&daemon).await;
+        daemon.arms().is_saved(&arm, writes);
+        daemon.save_attached(&arm);
+    }
+}
+
+pub async fn until_all_are_saved(daemon: &Daemon) {
+    let saved = daemon.arms().until_all_are_saved();
+    if timeout(LONGEST_LAST_SAVE, saved).await.is_err() {
+        tracing::warn!("the save after a CLI goes on when takod starts again");
+    }
 }
 
 async fn unlock_when_the_cli_ends(daemon: Arc<Daemon>) {
@@ -128,15 +179,18 @@ pub async fn attach(
     let ready = ready(&daemon, &arm).await?;
     let owner = Owner::Connection(caller.connection);
     let holder = Holder::tako(caller.mark(&arm)?);
-    let lock = ArmLock::take(&daemon, &arm, owner, holder)?;
+    let mut lock = ArmLock::take(&daemon, &arm, owner, holder)?;
+    let place = place_of(&ready.record)?;
+    lock.write_as_one_turn(&daemon, &ready.session, place)
+        .await?;
     let command = close_agent_session(&daemon, ready).await?;
     daemon.forget_failure(&arm);
-    daemon.save_attached(&arm);
     lock.keep();
     Ok(command)
 }
 
 pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcError> {
+    daemon.arms().until_saved(arm).await;
     go_on::after_a_merge(daemon, arm).await?;
     let (file, record) = arm_record(daemon, arm)?;
     let env = daemon.agents().env().await;
@@ -145,6 +199,7 @@ pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcErr
     refuse_at_work(daemon, arm)?;
     saved_agent_session(daemon, arm)?;
     Ok(ReadyArm {
+        session: file.session,
         record,
         env,
         command,
@@ -168,15 +223,16 @@ pub async fn close_agent_session(
     Ok(filled(ready.command, &session, &ready.env))
 }
 
-pub fn detach(
-    daemon: &Daemon,
+pub async fn detach(
+    daemon: Arc<Daemon>,
     connection: ConnectionId,
-    params: Option<&Value>,
+    params: Option<Value>,
 ) -> Result<Empty, RpcError> {
     let params = ArmParams {
-        arm: field(params, "arm")?,
+        arm: field(params.as_ref(), "arm")?,
     };
     daemon.arms().unlock(&params.arm, connection, look_up)?;
+    daemon.arms().until_saved(&params.arm).await;
     daemon.save_attached(&params.arm);
     Ok(Empty {})
 }

@@ -3,10 +3,10 @@ use tako_protocol::arm::{ArmFailed, ArmId, ArmParams};
 use tako_protocol::{RpcError, method};
 
 use super::Daemon;
-use crate::arms::holder::Holder;
 use crate::arms::queued::QueuedPrompt;
 use crate::arms::{self, Commands, Failed, Restored};
 use crate::session_methods;
+use crate::sessions::AttachedArm;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::tasks;
 
@@ -60,18 +60,19 @@ impl Daemon {
     pub fn save_attached(&self, arm: &ArmId) {
         let changed = {
             let mut shared = self.shared();
-            let holder = self.arms.holder_of(arm);
-            shared
-                .sessions
-                .change_arm(arm, |record| record.attached = holder)
+            let attached = self.arms.attached(arm);
+            shared.sessions.change_arm(arm, |record| {
+                record.attached = attached.as_ref().map(|attached| attached.holder);
+                record.before_cli = attached.and_then(|attached| attached.before_cli);
+            })
         };
         if let Some(file) = changed {
             self.arm_record_changed(&file);
         }
     }
 
-    pub fn saved_holders(&self) -> Vec<(ArmId, Holder)> {
-        self.shared().sessions.holders()
+    pub fn attached_arms(&self) -> Vec<AttachedArm> {
+        self.shared().sessions.attached_arms()
     }
 
     pub fn arm_failed(&self, failed: ArmFailed, way_back: WayBack) -> bool {

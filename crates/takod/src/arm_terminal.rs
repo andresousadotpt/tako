@@ -17,8 +17,10 @@ use crate::agents::start::StartPlan;
 use crate::arm_methods::with_own_sandbox;
 use crate::arms::arm_not_found;
 use crate::arms::attach::Owner;
+use crate::arms::cli_writes::CliWrites;
 use crate::arms::holder::{Holder, ProcessMark};
 use crate::attach_methods::{self, ArmLock};
+use crate::comeback_methods::place_of;
 use crate::daemon::Daemon;
 use crate::git::is_about_a_repo;
 use crate::terminal_methods::{listener, reserve, start_program};
@@ -42,7 +44,10 @@ pub async fn open(
     let place = reserve(daemon)?;
     let terminal = place.terminal();
     let owner = Owner::Terminal(terminal.clone());
-    let lock = ArmLock::take(daemon, arm, owner, Holder::default())?;
+    let mut lock = ArmLock::take(daemon, arm, owner, Holder::default())?;
+    let place_of_arm = place_of(&ready.record)?;
+    lock.write_as_one_turn(daemon, &session, place_of_arm)
+        .await?;
     let command = attach_methods::close_agent_session(daemon, ready).await?;
     let origin = Origin {
         session: session.clone(),
@@ -54,18 +59,16 @@ pub async fn open(
         }),
     };
     let opened = start_program(daemon, size, cli(daemon, &agent, command)).await?;
-    save_process(daemon, arm, &terminal, opened.handle.pty.process());
+    keep_process(daemon, arm, &terminal, opened.handle.pty.process());
     daemon.forget_failure(arm);
-    let listener = listener(daemon, terminal, session, Some(arm.clone()));
-    let shown = place.take(origin, opened, listener);
     lock.keep();
-    Ok(shown)
+    let listener = listener(daemon, terminal, session, Some(arm.clone()));
+    Ok(place.take(origin, opened, listener))
 }
 
-fn save_process(daemon: &Daemon, arm: &ArmId, terminal: &TerminalId, process: u32) {
+fn keep_process(daemon: &Daemon, arm: &ArmId, terminal: &TerminalId, process: u32) {
     if let Some(mark) = ProcessMark::of(process, look_up) {
         daemon.arms().cli_runs_in(arm, terminal, mark);
-        daemon.save_attached(arm);
     }
 }
 
@@ -117,9 +120,12 @@ pub fn release(daemon: &Daemon, arm: &ArmId, owner: &Owner) {
     }
 }
 
-pub fn end_lost_cli(daemon: &Arc<Daemon>, arm: ArmId, cli: ProcessMark) {
+pub fn end_lost_cli(daemon: &Arc<Daemon>, arm: ArmId, cli: ProcessMark, writes: Option<CliWrites>) {
     let holder = Holder::terminal_cli(cli);
-    if daemon.arms().lock(&arm, Owner::Cleanup, holder).is_err() {
+    let locked = daemon
+        .arms()
+        .lock_with(&arm, Owner::Cleanup, holder, writes);
+    if locked.is_err() {
         return;
     }
     let daemon = Arc::clone(daemon);

@@ -27,6 +27,15 @@ pub const SESSIONS: &str = "sessions";
 pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedArm {
+    pub session: SessionId,
+    pub arm: ArmId,
+    pub holder: Holder,
+    pub your_folder: Option<PathBuf>,
+    pub before_cli: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Opened {
     pub session: SessionId,
     pub is_new: bool,
@@ -173,12 +182,21 @@ impl Sessions {
             .flat_map(|file| file.arms.iter().map(|record| &record.arm))
     }
 
-    pub fn holders(&self) -> Vec<(ArmId, Holder)> {
-        self.newest_first
-            .iter()
-            .flat_map(|file| &file.arms)
-            .filter_map(|record| Some((record.arm.clone(), record.attached?)))
-            .collect()
+    pub fn attached_arms(&self) -> Vec<AttachedArm> {
+        let mut attached = Vec::new();
+        for file in &self.newest_first {
+            let in_session = |record: &ArmRecord| {
+                Some(AttachedArm {
+                    session: file.session.clone(),
+                    arm: record.arm.clone(),
+                    holder: record.attached?,
+                    your_folder: record.your_folder().map(Path::to_path_buf),
+                    before_cli: record.before_cli.clone(),
+                })
+            };
+            attached.extend(file.arms.iter().filter_map(in_session));
+        }
+        attached
     }
 
     pub fn with_a_failed_arm(&self) -> impl Iterator<Item = (&SessionId, WaitsFor)> {

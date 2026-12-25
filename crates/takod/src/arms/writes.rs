@@ -31,13 +31,21 @@ pub struct Writes {
     session: SessionId,
     arm: ArmId,
     _lock: WriteLock,
-    copies: Vec<FolderCopies>,
+    copies: Vec<SavedBefore>,
 }
 
-struct FolderCopies {
+pub struct SavedBefore {
     folder: PathBuf,
     copies: Arc<Copies>,
-    before: Save,
+    save: Save,
+}
+
+#[derive(Clone, Copy)]
+pub struct TurnIn<'a> {
+    pub daemon: &'a Daemon,
+    pub session: &'a SessionId,
+    pub arm: &'a ArmId,
+    pub folder: &'a Path,
 }
 
 #[derive(Debug, Default)]
@@ -59,10 +67,10 @@ impl WritingTurn {
         let lock = locks.take(self.real_folders(), &self.arm, tell).await;
         let mut copies = Vec::new();
         for folder in self.plain_folders() {
-            copies.push(self.save_a_copy(folder).await?);
+            copies.push(self.turn_in(folder).save_before().await?);
         }
         for saved in &copies {
-            self.remember(saved);
+            self.turn_in(&saved.folder).remember(saved);
         }
         if let Some(folder) = self.place.your_folder() {
             say_it_writes_in(&self.daemon, &self.session, &self.arm, folder);
@@ -76,16 +84,13 @@ impl WritingTurn {
         })
     }
 
-    fn remember(&self, saved: &FolderCopies) {
-        let (daemon, session) = (&self.daemon, &self.session);
-        let is_the_first = daemon
-            .session_file(session)
-            .is_ok_and(|file| file.first_write_in(&saved.folder).is_none());
-        if is_the_first {
-            saved.copies.keep_as_the_base(&saved.before);
+    fn turn_in<'a>(&'a self, folder: &'a Path) -> TurnIn<'a> {
+        TurnIn {
+            daemon: &self.daemon,
+            session: &self.session,
+            arm: &self.arm,
+            folder,
         }
-        let commit = &saved.before.commit;
-        first_write::remember(daemon, session, &self.arm, &saved.folder, commit);
     }
 
     fn real_folders(&self) -> Vec<PathBuf> {
@@ -100,59 +105,101 @@ impl WritingTurn {
         let others = self.other_plain_folders.iter().map(PathBuf::as_path);
         self.place.your_folder().into_iter().chain(others)
     }
-
-    async fn save_a_copy(&self, folder: &Path) -> Result<FolderCopies, NotStarted> {
-        let git = self.daemon.git().await;
-        let home = &self.daemon.config().home;
-        let copies = self
-            .daemon
-            .copies()
-            .of(&git, home, &self.session, folder)
-            .map_err(|error| not_started(folder, CantSave::from(error)))?;
-        let saved = save(&copies)
-            .await
-            .map_err(|error| not_started(folder, error))?;
-        first_write::start_again_after(&self.daemon, &self.session, folder, &saved);
-        Ok(FolderCopies {
-            folder: folder.to_path_buf(),
-            copies,
-            before: saved,
-        })
-    }
 }
 
 impl Writes {
     pub async fn end(self) -> SavedAfter {
         let mut after = SavedAfter::default();
         for saved in &self.copies {
-            let (daemon, session, folder) = (&self.daemon, &self.session, &saved.folder);
-            match save(&saved.copies).await {
-                Ok(save) => {
-                    first_write::start_again_after(daemon, session, folder, &save);
-                    if save.commit != saved.before.commit {
-                        self.keep_yours(saved, &save).await;
-                        first_write::arm_wrote(daemon, session, &self.arm, folder, &save.commit);
-                        after.changed.push(folder.clone());
-                    }
-                }
-                Err(error) => {
-                    let problem = message(&saved.folder, &error);
-                    tracing::warn!(problem, "can't save the copy after a turn");
+            let turn = TurnIn {
+                daemon: &self.daemon,
+                session: &self.session,
+                arm: &self.arm,
+                folder: &saved.folder,
+            };
+            match turn.save_after(saved.commit()).await {
+                Ok(true) => after.changed.push(saved.folder.clone()),
+                Ok(false) => {}
+                Err(problem) => {
                     after.problem.get_or_insert(problem);
                 }
             }
         }
         after
     }
+}
 
-    async fn keep_yours(&self, saved: &FolderCopies, after: &Save) {
-        let file = self.daemon.session_file(&self.session).ok();
-        let first = file.and_then(|file| file.first_write_in(&saved.folder).cloned());
+impl SavedBefore {
+    pub fn commit(&self) -> &str {
+        &self.save.commit
+    }
+}
+
+impl TurnIn<'_> {
+    pub async fn save_before(&self) -> Result<SavedBefore, NotStarted> {
+        let (copies, save) = self
+            .save()
+            .await
+            .map_err(|error| not_started(self.folder, error))?;
+        Ok(SavedBefore {
+            folder: self.folder.to_path_buf(),
+            copies,
+            save,
+        })
+    }
+
+    pub fn remember(&self, saved: &SavedBefore) {
+        let is_the_first = self
+            .daemon
+            .session_file(self.session)
+            .is_ok_and(|file| file.first_write_in(self.folder).is_none());
+        if is_the_first {
+            saved.copies.keep_as_the_base(&saved.save);
+        }
+        let commit = saved.commit();
+        first_write::remember(self.daemon, self.session, self.arm, self.folder, commit);
+    }
+
+    pub async fn save_after(&self, before: &str) -> Result<bool, String> {
+        let (copies, after) = self.save().await.map_err(|error| {
+            let problem = message(self.folder, &error);
+            tracing::warn!(problem, "can't save the copy after a turn");
+            problem
+        })?;
+        if after.commit == before {
+            return Ok(false);
+        }
+        self.keep_yours(&copies, before, &after.commit).await;
+        first_write::arm_wrote(
+            self.daemon,
+            self.session,
+            self.arm,
+            self.folder,
+            &after.commit,
+        );
+        Ok(true)
+    }
+
+    async fn save(&self) -> Result<(Arc<Copies>, Save), CantSave> {
+        let git = self.daemon.git().await;
+        let home = &self.daemon.config().home;
+        let copies = self
+            .daemon
+            .copies()
+            .of(&git, home, self.session, self.folder)?;
+        let saved = save(&copies).await?;
+        first_write::start_again_after(self.daemon, self.session, self.folder, &saved);
+        Ok((copies, saved))
+    }
+
+    async fn keep_yours(&self, copies: &Arc<Copies>, before: &str, after: &str) {
+        let file = self.daemon.session_file(self.session).ok();
+        let first = file.and_then(|file| file.first_write_in(self.folder).cloned());
         let Some(first) = first else {
             return;
         };
-        let copies = Arc::clone(&saved.copies);
-        let (before, after) = (saved.before.commit.clone(), after.commit.clone());
+        let copies = Arc::clone(copies);
+        let (before, after) = (before.to_string(), after.to_string());
         let kept = tokio::task::spawn_blocking(move || {
             let turn = Turn {
                 before: &before,
@@ -171,16 +218,29 @@ impl Writes {
     }
 }
 
+pub fn lock_now(daemon: &Daemon, folder: &Path, writer: Writer) -> Result<WriteLock, RpcError> {
+    let locks = daemon.arms().write_locks();
+    let ahead = match locks.take_now(vec![real(folder)], writer) {
+        Ok(lock) => return Ok(lock),
+        Err(ahead) => ahead,
+    };
+    match ahead {
+        Writer::Undo => Err(RpcError::undo_runs()),
+        Writer::Arm(arm) => {
+            daemon.arms().refuse_attached(&arm)?;
+            Err(arm_works(&arm))
+        }
+    }
+}
+
+pub fn lock_again(daemon: &Daemon, folder: &Path, arm: &ArmId) -> WriteLock {
+    let locks = daemon.arms().write_locks();
+    locks.get_in_line(vec![real(folder)], Writer::Arm(arm.clone()))
+}
+
 pub fn lock_for_undo(daemon: &Daemon, folder: &Path) -> Result<WriteLock, RpcError> {
     let real = real(folder);
-    let lock = daemon
-        .arms()
-        .write_locks()
-        .take_now(vec![real.clone()])
-        .map_err(|ahead| match ahead {
-            Writer::Arm(arm) => arm_works(&arm),
-            Writer::Undo => RpcError::undo_runs(),
-        })?;
+    let lock = lock_now(daemon, folder, Writer::Undo)?;
     for (arm, folders) in daemon.arms_and_their_folders() {
         if folders
             .iter()

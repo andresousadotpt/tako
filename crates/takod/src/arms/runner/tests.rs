@@ -169,6 +169,7 @@ fn record(worktree: Worktree) -> ArmRecord {
         model: None,
         failure: None,
         attached: None,
+        before_cli: None,
     }
 }
 

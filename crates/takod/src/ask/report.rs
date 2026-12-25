@@ -525,6 +525,7 @@ mod tests {
             model: None,
             failure: None,
             attached: None,
+            before_cli: None,
         }
     }
 

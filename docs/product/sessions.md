@@ -38,6 +38,8 @@ In the app, press ⌘T for **Open in terminal**, or **Attach** on an arm's card.
 
 A session can have arms on different agents, so you pick the arm. While it's attached, tako locks that arm, so two programs never write the same history. Come back to tako any time.
 
+In a [plain folder](#with-no-repo), the arm holds the folder while its CLI is open: other arms that write there wait. If one writes there now, the CLI doesn't open. What the arm changed in the CLI shows in the Diff tab, and **Undo** works on it after you exit the CLI.
+
 Trust the arm's repo in tako first, and the config in its worktree if it changed. If you haven't, `tako attach` says so and leaves the arm in tako.
 
 The agent's own CLI doesn't get tako's MCP server, and tako's permission rules don't apply in it. Some agents, like Claude Code and Codex, keep tako's system prompt. The agent's [profile](workspace.md#agent-profiles) says how to open it in its CLI. If the agent can't do that, tako tells you.

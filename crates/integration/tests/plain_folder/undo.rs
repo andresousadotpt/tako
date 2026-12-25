@@ -21,7 +21,7 @@ mod your_changes;
 
 const CHANGES_THREE: &str = "    - expect: session/prompt\n    - write: { path: notes.txt, text: \"one\" }\n    - write: { path: week-1.txt, text: \"arm\" }\n    - write: { path: week-2/tree.txt, text: \"arm\" }\n    - text: Done\n    - end_turn\n";
 
-fn undo(folder: &Path, arms: &Arms) -> FolderUndoParams {
+pub fn undo(folder: &Path, arms: &Arms) -> FolderUndoParams {
     FolderUndoParams {
         session: arms.session.clone(),
         folder: folder.to_path_buf(),
@@ -38,7 +38,7 @@ fn redo(folder: &Path, arms: &Arms) -> Result<PutBack, CallError> {
     })
 }
 
-fn asked(result: Result<PutBack, CallError>) -> YourChangesData {
+pub fn asked(result: Result<PutBack, CallError>) -> YourChangesData {
     let error = rpc_error(result);
     assert_eq!(error.code, code::YOUR_CHANGES, "{}", error.message);
     error.data_as().unwrap()

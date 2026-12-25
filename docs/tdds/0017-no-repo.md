@@ -77,8 +77,19 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - **A Read only arm takes no lock** of a plain folder. Its mode counts at the start of its turn. If you or the agent pick a more open mode during the turn, it starts with the next turn. In a worktree, every turn takes the worktree's lock, as today.
 - **The first arm to ask is the first to write.**
 - **The waiting arm's chip** says "Waits for writer-1". A line under the chips says why. When several arms wait, it names the first pair, and each chip says who it waits for. An arm that works shows only the blue dot, as on [screens 1 and 105](../../design/previews/README.md), without "Working…".
-- **An arm open in its own CLI** holds the lock until the CLI closes, so other arms that write there wait. `takod` saves the folder when the CLI opens and when it closes.
+- **An arm open in its own CLI** holds the lock of its folder until the CLI closes. See [below](#an-arm-in-its-own-cli).
 - **You can always edit.** The lock is only for arms and for **Undo**.
+
+#### An arm in its own CLI
+
+For an arm that works in a plain folder, its CLI counts as one long turn. That holds for `tako attach` and for **Open in terminal**.
+
+- **When it opens,** `takod` takes the lock of the arm's folder and saves the folder. It never waits: if another arm writes there, the CLI doesn't open, and tako names that arm. If the save fails, the CLI doesn't open either.
+- **While it's open,** the other arms that write there wait, and **Undo** is refused. The Diff tab shows the changes live.
+- **When it closes,** `takod` saves the folder, then gives the lock back. What changed since the CLI opened counts as the arm's. What you changed before that stays yours, so **Undo** asks for it.
+- **Its own folder only.** The CLI doesn't get the session's other folders, so the arm holds no lock there.
+- **A folder where arms only read** gets the lock and no copy, because the CLI can write there with its own rules. The same goes for a folder that holds too much. The CLI opens as before.
+- **After a restart of `takod`,** the arm takes the lock again before any arm or undo can start. The session file keeps the save from before the CLI, in the arm's `before_cli`. If the CLI ended in the meantime, `takod` saves the folder first, then gives the lock back.
 
 ### The copies
 
@@ -236,6 +247,8 @@ Two sessions can show the same plain folder, each since its own first write. So 
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent**                                                              |
 | The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                                                                                          |
+| The save before a CLI fails                  | The CLI doesn't open, and tako says "tako couldn't save a copy of course: No space left on device"                                                                                           |
+| The save after a CLI fails                   | Only the log says so, and the arm comes back. **Undo** then asks about what the CLI changed, as if it were yours                                                                             |
 | The hidden store is broken                   | `git fsck` finds it after a save fails, and `takod` makes a new one. The Diff tab starts again from now: "tako's copies broke, so this starts at 14:31". The same when only the base is lost |
 | The save before an undo fails                | Nothing changes: "tako couldn't save a copy of course: No space left on device"                                                                                                              |
 | An arm or another undo has the folder        | Nothing changes, and tako says which                                                                                                                                                         |
@@ -284,6 +297,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **Undo never loses a file.** A file tako didn't copy, also renamed or in the way. A change between the card and the click. A folder with no write permission. **Redo** after half an undo.
     - **Your files ask.** An edit before a later turn, also when an arm changed or renamed the file after it. After an undo, a redo, **Keep them**, and a restart of `takod`. With the list lost, or the store broken.
     - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
+    - **An arm in its own CLI:** another arm waits, then goes on. The CLI never waits. A restart of `takod` with the CLI open, and with the CLI gone. A CLI that doesn't open. **Undo** after it, with an edit of yours from before.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **Make it a repo** with a secret file, with no git name set, and with a full disk.
 

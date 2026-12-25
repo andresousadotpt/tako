@@ -31,6 +31,7 @@ pub enum Revived {
 
 pub async fn start_again(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
     let arm: ArmId = field(params.as_ref(), "arm")?;
+    daemon.arms().until_saved(&arm).await;
     let is_running = daemon.arms().is_running(&arm);
     if is_running && daemon.trust().arm_config(&arm) != ArmConfig::OnAtNextStart {
         daemon.arms().try_again(&arm);

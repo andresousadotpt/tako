@@ -1,8 +1,11 @@
+use std::sync::Arc;
+
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::attach::ArmBusyData;
 use tako_protocol::types::TerminalId;
 
+use super::cli_writes::CliWrites;
 use super::holder::{Holder, LookUp, ProcessMark};
 use super::{Arms, Registry};
 use crate::clients::ConnectionId;
@@ -12,30 +15,59 @@ pub enum Owner {
     Connection(ConnectionId),
     Terminal(TerminalId),
     Cleanup,
+    LastSave,
     Nobody,
 }
 
 impl Owner {
     fn unlocks_by_itself(&self) -> bool {
-        matches!(self, Owner::Terminal(_) | Owner::Cleanup)
+        matches!(self, Owner::Terminal(_) | Owner::Cleanup | Owner::LastSave)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct Lock {
     owner: Owner,
     holder: Holder,
+    writes: Option<Arc<CliWrites>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attached {
+    pub holder: Holder,
+    pub before_cli: Option<String>,
 }
 
 impl Arms {
     pub fn lock(&self, arm: &ArmId, owner: Owner, holder: Holder) -> Result<(), RpcError> {
+        self.lock_with(arm, owner, holder, None)
+    }
+
+    pub fn lock_with(
+        &self,
+        arm: &ArmId,
+        owner: Owner,
+        holder: Holder,
+        writes: Option<CliWrites>,
+    ) -> Result<(), RpcError> {
         let mut registry = self.registry();
         registry.refuse_attached(arm)?;
-        registry
-            .attached
-            .insert(arm.clone(), Lock { owner, holder });
+        let lock = Lock {
+            owner,
+            holder,
+            writes: writes.map(Arc::new),
+        };
+        registry.attached.insert(arm.clone(), lock);
         self.attaches.notify_one();
         Ok(())
+    }
+
+    pub fn cli_writes(&self, arm: &ArmId, writes: CliWrites) -> Arc<CliWrites> {
+        let writes = Arc::new(writes);
+        if let Some(lock) = self.registry().attached.get_mut(arm) {
+            lock.writes = Some(Arc::clone(&writes));
+        }
+        writes
     }
 
     pub fn give_back(&self, arm: &ArmId, owner: &Owner) -> bool {
@@ -57,8 +89,7 @@ impl Arms {
             return false;
         };
         if lock.holder.has_ended(look_up) {
-            registry.attached.remove(arm);
-            return true;
+            return self.save_or_unlock(&mut registry, arm);
         }
         lock.owner = Owner::Nobody;
         false
@@ -110,22 +141,66 @@ impl Arms {
         if lock.owner != Owner::Connection(connection) || cli_runs {
             return registry.refuse_attached(arm);
         }
-        registry.attached.remove(arm);
+        self.save_or_unlock(&mut registry, arm);
         Ok(())
     }
 
     pub fn unlock_ended(&self, look_up: LookUp) -> Vec<ArmId> {
         let mut registry = self.registry();
-        let ended: Vec<ArmId> = registry
+        let mut ended: Vec<ArmId> = registry
             .attached
             .iter()
             .filter(|(_, lock)| !lock.owner.unlocks_by_itself() && lock.holder.has_ended(look_up))
             .map(|(arm, _)| arm.clone())
             .collect();
-        for arm in &ended {
-            registry.attached.remove(arm);
-        }
+        ended.retain(|arm| self.save_or_unlock(&mut registry, arm));
         ended
+    }
+
+    fn save_or_unlock(&self, registry: &mut Registry, arm: &ArmId) -> bool {
+        match registry.attached.get_mut(arm) {
+            Some(lock) if lock.writes.is_some() => {
+                lock.owner = Owner::LastSave;
+                self.last_saves.notify_one();
+                false
+            }
+            Some(_) => registry.attached.remove(arm).is_some(),
+            None => false,
+        }
+    }
+
+    pub async fn next_last_save(&self) -> (ArmId, Arc<CliWrites>) {
+        loop {
+            if let Some(next) = self.registry().last_save() {
+                return next;
+            }
+            self.last_saves.notified().await;
+        }
+    }
+
+    pub fn is_saved(&self, arm: &ArmId, writes: Arc<CliWrites>) {
+        let mut registry = self.registry();
+        drop(writes);
+        registry.attached.remove(arm);
+        drop(registry);
+        self.unlocked.send_replace(());
+    }
+
+    pub async fn until_saved(&self, arm: &ArmId) {
+        self.until(|registry| !registry.is_in_last_save(arm)).await;
+    }
+
+    pub async fn until_all_are_saved(&self) {
+        self.until(|registry| registry.last_save().is_none()).await;
+    }
+
+    async fn until(&self, is_true: impl Fn(&Registry) -> bool) {
+        let mut unlocked = self.unlocked.subscribe();
+        while !is_true(&self.registry()) {
+            if unlocked.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     pub async fn until_one_is_attached(&self) {
@@ -136,6 +211,16 @@ impl Arms {
 
     pub fn holder_of(&self, arm: &ArmId) -> Option<Holder> {
         self.registry().attached.get(arm).map(|lock| lock.holder)
+    }
+
+    pub fn attached(&self, arm: &ArmId) -> Option<Attached> {
+        let registry = self.registry();
+        let lock = registry.attached.get(arm)?;
+        let before_cli = lock.writes.as_ref().and_then(|writes| writes.before());
+        Some(Attached {
+            holder: lock.holder,
+            before_cli: before_cli.map(str::to_string),
+        })
     }
 
     pub fn is_attached(&self, arm: &ArmId) -> bool {
@@ -153,6 +238,19 @@ impl Registry {
             Some(lock) => Err(RpcError::arm_in_cli(arm, lock.holder.process())),
             None => Ok(()),
         }
+    }
+
+    fn last_save(&self) -> Option<(ArmId, Arc<CliWrites>)> {
+        self.attached.iter().find_map(|(arm, lock)| {
+            let writes = lock.writes.as_ref()?;
+            let ends = lock.owner == Owner::LastSave;
+            ends.then(|| (arm.clone(), Arc::clone(writes)))
+        })
+    }
+
+    fn is_in_last_save(&self, arm: &ArmId) -> bool {
+        let lock = self.attached.get(arm);
+        lock.is_some_and(|lock| lock.owner == Owner::LastSave)
     }
 
     fn lock_of(&mut self, arm: &ArmId, connection: ConnectionId) -> Result<&mut Lock, RpcError> {

@@ -473,9 +473,10 @@ impl Connection {
                 id,
                 attach_methods::cli_started(&self.daemon, self.id, params),
             ),
-            method::ARM_DETACH => {
-                self.reply(id, attach_methods::detach(&self.daemon, self.id, params))
-            }
+            method::ARM_DETACH => self.reply_later(
+                id,
+                attach_methods::detach(Arc::clone(&self.daemon), self.id, params.cloned()),
+            ),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(
                 id,

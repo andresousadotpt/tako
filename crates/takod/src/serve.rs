@@ -61,6 +61,7 @@ pub async fn serve(
         daemon.language_servers().stop_all(),
     );
     terminal_methods::end_all(&daemon).await;
+    attach_methods::until_all_are_saved(&daemon).await;
     start::remove_socket(&home);
     let _ = timeout(FLUSH_TIMEOUT, connections.join_all()).await;
     Ok(reason)

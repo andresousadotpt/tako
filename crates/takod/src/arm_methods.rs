@@ -236,6 +236,7 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
+    daemon.arms().until_saved(&params.arm).await;
     let new_worktree = go_on::after_a_merge(&daemon, &params.arm).await?;
     let update = match comeback_methods::prompt_an_ended_arm(&daemon, &params).await? {
         Revived::Now(Some(shown)) => shown,

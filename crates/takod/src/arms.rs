@@ -1,6 +1,7 @@
 pub mod agent_session;
 pub mod attach;
 pub mod batch;
+pub mod cli_writes;
 pub mod comeback;
 pub mod failure;
 pub mod first_write;
@@ -38,7 +39,7 @@ use tako_protocol::session::ArmPause;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use self::attach::Lock;
@@ -144,6 +145,8 @@ pub struct Arms {
     registry: Mutex<Registry>,
     write_locks: WriteLocks,
     attaches: Notify,
+    last_saves: Notify,
+    unlocked: watch::Sender<()>,
 }
 
 impl Arms {

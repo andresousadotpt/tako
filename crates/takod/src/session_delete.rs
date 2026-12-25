@@ -46,6 +46,9 @@ pub async fn delete(
     let _no_push = turn.lock().await;
     let file = daemon.session_file(&params.session)?;
     refuse_a_name_with_a_path(&file.session)?;
+    for record in &file.arms {
+        daemon.arms().until_saved(&record.arm).await;
+    }
     refuse_busy(&daemon, &file)?;
     let lost = what_would_be_lost(&daemon, &file).await?;
     refuse_running_terminals(&daemon, &params, &lost)?;

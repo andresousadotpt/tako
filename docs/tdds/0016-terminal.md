@@ -160,13 +160,14 @@ No Keychain value, MCP token, or arm variable is ever in it.
 1. Check that the arm has an agent session with a usable ID, that it isn't working, and that you trust its repo and the config in its worktree.
 2. Reserve a terminal. The limit of 50 counts here too.
 3. Lock the arm. The terminal holds the lock, not a connection. So the arm stays locked after Cmd+Q, until its CLI exits.
-4. Close the arm's agent session in tako, and check again that you trust the config.
-5. Start the CLI, with no shell in between, and save its process ID and start time in the session file.
+4. For an arm in a plain folder, take the folder's write lock and save a copy ([TDD 0017](0017-no-repo.md#an-arm-in-its-own-cli)).
+5. Close the arm's agent session in tako, and check again that you trust the config.
+6. Start the CLI, with no shell in between, and save its process ID and start time in the session file.
 
-If a step fails, `takod` unlocks the arm and starts no CLI. An arm's terminal differs from a shell in four ways:
+If a step fails, `takod` unlocks the arm and its folder, and starts no CLI. An arm's terminal differs from a shell in four ways:
 
 - **Its environment** is the one the arm gets in tako ([TDD 0005](0005-agents.md#start-plan)), plus `TERM`, `COLORTERM`, `TERM_PROGRAM`, and `TERM_PROGRAM_VERSION`. When that environment has no `LANG`, the CLI gets the one a shell gets.
-- **When the CLI exits,** `takod` ends what it left behind: SIGTERM to every process of the CLI's session, and SIGKILL after 2 seconds. Then the arm unlocks, and the app gets `terminal.exited`. A program that starts its own macOS session goes on, as with a shell.
+- **When the CLI exits,** `takod` ends what it left behind: SIGTERM to every process of the CLI's session, and SIGKILL after 2 seconds. Then the app gets `terminal.exited`, and the arm unlocks. In a plain folder, `takod` saves a copy before it unlocks the arm. A program that starts its own macOS session goes on, as with a shell.
 - **After a `takod` crash,** `takod` ends a CLI that lost its terminal but still runs, with all of its session. Then it unlocks the arm. It ends only a process with the saved ID and the saved start time. A CLI in your own terminal goes on ([TDD 0005](0005-agents.md#attach)). So do programs a CLI left behind, if the CLI ended while `takod` was down.
 - **The command to copy** names the arm, like `tako attach add-retry writer`.
 

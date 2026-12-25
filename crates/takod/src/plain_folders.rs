@@ -38,6 +38,11 @@ fn is_plain(config: &Config, folder: &Path) -> bool {
     folder_id::identify(&config.git, &config.home, folder).is_some_and(|identity| identity.is_plain)
 }
 
+pub fn arms_only_read_in(config: &Config, folder: &Path) -> bool {
+    let user_home = config.agent_env.user_home.as_deref();
+    why_only_reads(folder, user_home, &config.home).is_some()
+}
+
 fn why_only_reads(folder: &Path, user_home: Option<&Path>, home: &Path) -> Option<WhyOnlyReads> {
     let folder = real(folder);
     let is_big = |home: &Path| {

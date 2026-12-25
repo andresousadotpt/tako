@@ -23,6 +23,8 @@ mod diff_tab;
 mod empty_clone;
 mod extra;
 #[cfg(all(target_os = "macos", debug_assertions))]
+mod own_cli;
+#[cfg(all(target_os = "macos", debug_assertions))]
 mod undo;
 mod words;
 
@@ -47,12 +49,16 @@ impl Course {
     }
 
     fn with_profile(script: &str, extra: &str) -> Course {
+        Course::with_agent(Path::new(FAKE_AGENT), script, extra)
+    }
+
+    fn with_agent(agent: &Path, script: &str, extra: &str) -> Course {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("week-1.txt"), "one\r\ntwo\r\n").unwrap();
         fs::create_dir(folder.path().join("week-2")).unwrap();
         fs::write(folder.path().join("week-2/tree.txt"), [0xff, 0, 0xfe]).unwrap();
         Course {
-            agent: OneAgent::with_profile(Path::new(FAKE_AGENT), script, extra),
+            agent: OneAgent::with_profile(agent, script, extra),
             folder,
         }
     }

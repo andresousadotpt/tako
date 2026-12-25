@@ -62,15 +62,15 @@ impl WriteLocks {
         }
     }
 
-    pub fn take_now(&self, folders: Vec<PathBuf>) -> Result<WriteLock, Writer> {
-        let lock = self.get_in_line(folders, Writer::Undo);
+    pub fn take_now(&self, folders: Vec<PathBuf>, writer: Writer) -> Result<WriteLock, Writer> {
+        let lock = self.get_in_line(folders, writer);
         match lock.first_ahead() {
             Some(ahead) => Err(ahead),
             None => Ok(lock),
         }
     }
 
-    fn get_in_line(&self, folders: Vec<PathBuf>, writer: Writer) -> WriteLock {
+    pub fn get_in_line(&self, folders: Vec<PathBuf>, writer: Writer) -> WriteLock {
         let mut places = self.line.places();
         places.last_ticket += 1;
         let ticket = places.last_ticket;
@@ -189,11 +189,13 @@ mod tests {
     fn an_undo_never_waits_in_line() {
         let locks = WriteLocks::default();
         let held = try_to_take(&locks, &["/course/week-1"], "writer-1").unwrap();
-        let ahead = locks.take_now(folders(&["/course"])).unwrap_err();
+        let ahead = locks
+            .take_now(folders(&["/course"]), Writer::Undo)
+            .unwrap_err();
         assert_eq!(ahead, Writer::Arm(arm("writer-1")));
         drop(held);
         assert!(try_to_take(&locks, &["/course"], "writer-2").is_ok());
-        assert!(locks.take_now(folders(&["/course"])).is_ok());
+        assert!(locks.take_now(folders(&["/course"]), Writer::Undo).is_ok());
     }
 
     #[tokio::test]
@@ -204,7 +206,9 @@ mod tests {
         let mut waits = pin!(locks.take(folders(&["/course"]), &second, |_| ()));
         assert!(poll(waits.as_mut()).is_pending());
         drop(held);
-        let ahead = locks.take_now(folders(&["/course"])).unwrap_err();
+        let ahead = locks
+            .take_now(folders(&["/course"]), Writer::Undo)
+            .unwrap_err();
         assert_eq!(ahead, Writer::Arm(second.clone()));
         drop(waits.await);
     }
@@ -212,9 +216,11 @@ mod tests {
     #[tokio::test]
     async fn an_arm_waits_for_an_undo() {
         let locks = WriteLocks::default();
-        let undo = locks.take_now(folders(&["/course"])).unwrap();
+        let undo = locks.take_now(folders(&["/course"]), Writer::Undo).unwrap();
         assert_eq!(
-            locks.take_now(folders(&["/course"])).unwrap_err(),
+            locks
+                .take_now(folders(&["/course"]), Writer::Undo)
+                .unwrap_err(),
             Writer::Undo
         );
         let first = arm("writer-1");
