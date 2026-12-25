@@ -21,6 +21,8 @@ use super::{
 
 const WRITES_UNTIL_THE_END: &str =
     "echo cli > cli.txt; while [ ! -e \"${0%/*}/end\" ]; do /bin/sleep 0.05; done";
+const READS_SETTINGS: &str =
+    "untrusted: { meta: { fake.trustWorkspace: false } }\nrepo_config: [settings.json]\n";
 const NO_PROGRAM: &str = "exit 0";
 const WAITS_AND_CLOSES: &str = "    - expect: session/close\n";
 
@@ -48,7 +50,7 @@ impl Setup {
         let course = Course::with_agent(
             agent,
             &format!("{LOADS}{NEW}{turn}{WAITS_AND_CLOSES}"),
-            &format!("attach: {} {{session}}\n", path.display()),
+            &format!("attach: {} {{session}}\n{READS_SETTINGS}", path.display()),
         );
         let arms = course.open_as_the_app();
         let arm = start_and_end_the_turn(&arms);
@@ -141,6 +143,15 @@ fn busy_arm(refused: &RpcError) -> (ArmId, bool) {
 fn end(mut process: Child) {
     process.kill().unwrap();
     process.wait().unwrap();
+}
+
+#[test]
+fn a_cli_never_opens_with_settings_that_just_changed() {
+    let setup = Setup::new(WRITES);
+    setup.write("settings.json");
+    let cli = setup.arms.takod.connect_as(ClientKind::Cli);
+    let refused = rpc_error(cli.attach_arm(&setup.arm));
+    assert_eq!(refused.code, code::NOT_TRUSTED);
 }
 
 #[test]

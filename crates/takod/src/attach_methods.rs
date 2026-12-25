@@ -311,6 +311,9 @@ async fn refuse_untrusted_config(
     file: &SessionFile,
     record: &ArmRecord,
 ) -> Result<(), RpcError> {
+    if let Some(your_folder) = record.your_folder() {
+        trust_methods::arm::look_again(daemon, your_folder).await?;
+    }
     refuse_an_untrusted_repo(daemon, file, record).await?;
     trust_methods::arm::refuse_a_changed_worktree(daemon, &record.arm).await
 }

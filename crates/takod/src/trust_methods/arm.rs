@@ -95,7 +95,7 @@ pub async fn refuse_a_changed_worktree(daemon: &Arc<Daemon>, arm: &ArmId) -> Res
     Err(RpcError::worktree_not_trusted(&place.folder, arm))
 }
 
-async fn look_again(daemon: &Arc<Daemon>, folder: &Path) -> Result<(), RpcError> {
+pub async fn look_again(daemon: &Arc<Daemon>, folder: &Path) -> Result<(), RpcError> {
     let (looking, folder) = (Arc::clone(daemon), folder.to_path_buf());
     in_background(move || super::check_now(&looking, &folder)).await
 }

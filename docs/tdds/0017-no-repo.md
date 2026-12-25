@@ -84,7 +84,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 For an arm that works in a plain folder, its CLI counts as one long turn. That holds for `tako attach` and for **Open in terminal**.
 
-- **When it opens,** `takod` takes the lock of the arm's folder and saves the folder. It never waits: if another arm writes there, the CLI doesn't open, and tako names that arm. If the save fails, the CLI doesn't open either.
+- **When it opens,** `takod` reads the agent's settings there again, and doesn't open it with settings you didn't trust. Then it takes the lock of the arm's folder and saves the folder. It never waits: if another arm writes there, the CLI doesn't open, and tako names that arm. If the save fails, the CLI doesn't open either.
 - **While it's open,** the other arms that write there wait, and **Undo** is refused. The Diff tab shows the changes live.
 - **When it closes,** `takod` saves the folder, then gives the lock back. What changed since the CLI opened counts as the arm's. What you changed before that stays yours, so **Undo** asks for it.
 - **Its own folder only.** The CLI doesn't get the session's other folders, so the arm holds no lock there.
