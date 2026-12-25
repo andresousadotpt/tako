@@ -45,12 +45,14 @@ pub fn side_effect_file_row(
     pins: Vec<Stateful<Div>>,
     note: Option<FileNote>,
     is_open: bool,
+    action: Option<Div>,
     cx: &App,
 ) -> Div {
     row(repo, cx)
         .child(path_before(&pins, path, cx))
         .children(pins)
         .children(note.map(|note| file_note(note, cx)))
+        .children(action)
         .child(arrow(is_open, cx))
 }
 

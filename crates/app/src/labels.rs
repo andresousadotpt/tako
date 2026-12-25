@@ -33,6 +33,7 @@ pub mod repo_or_folder;
 pub mod symbol_search;
 pub mod task;
 pub mod text_search;
+pub mod undo;
 
 pub const THREAD: &str = "Thread";
 pub const EDITOR: &str = "Editor";

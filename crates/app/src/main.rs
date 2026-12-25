@@ -13,6 +13,7 @@ mod delete_session;
 mod diff_colors;
 mod editor;
 mod focus;
+mod folder_undo;
 mod install_cli;
 mod labels;
 mod launch;

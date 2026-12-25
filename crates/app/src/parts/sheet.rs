@@ -419,6 +419,7 @@ fn diff_story_rows(cx: &App) -> Div {
                 Vec::new(),
                 Some(counts),
                 true,
+                None,
                 cx,
             )),
         cx,

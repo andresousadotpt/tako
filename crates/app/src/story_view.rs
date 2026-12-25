@@ -30,6 +30,7 @@ use tako_protocol::{CallError, code};
 use crate::connection::Connection;
 use crate::diff_colors::{Marks, id_at, line_color, word_colors};
 use crate::editor::view::OpenInEditor;
+use crate::folder_undo::{FolderUndo, an_arm_can_write, width_of_undo};
 use crate::labels;
 use crate::link_state::LinkState;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
@@ -74,6 +75,7 @@ pub struct StoryView {
     output_scroll: ScrollHandle,
     ask_error: Option<(SharedString, String)>,
     changes_ask_error: Option<String>,
+    folder_undo: FolderUndo,
     _subscription: Subscription,
 }
 
@@ -83,6 +85,7 @@ struct Seen {
     worktrees: Vec<(PathBuf, u64, Watching)>,
     working: Vec<ArmId>,
     is_open_in_a_cli: bool,
+    an_arm_can_write: bool,
 }
 
 #[derive(Default)]
@@ -163,8 +166,21 @@ impl StoryView {
             output_scroll: ScrollHandle::new(),
             ask_error: None,
             changes_ask_error: None,
+            folder_undo: FolderUndo::default(),
             _subscription: subscription,
         }
+    }
+
+    pub fn connection(&self) -> &Entity<Connection> {
+        &self.connection
+    }
+
+    pub fn folder_undo(&self) -> &FolderUndo {
+        &self.folder_undo
+    }
+
+    pub fn folder_undo_mut(&mut self) -> &mut FolderUndo {
+        &mut self.folder_undo
     }
 
     pub fn session(&self) -> Option<&SessionId> {
@@ -175,6 +191,7 @@ impl StoryView {
         self.session = session;
         self.listing = None;
         self.older = None;
+        self.forget_the_undo();
         self.forget_files(cx);
         self.sync(cx);
         cx.notify();
@@ -459,6 +476,7 @@ impl StoryView {
                 .map(|arm| arm.arm.clone())
                 .collect(),
             is_open_in_a_cli: arms().any(|arm| arm.state == ArmState::Attached),
+            an_arm_can_write: self.info(cx).is_some_and(an_arm_can_write),
         };
         if seen != self.seen {
             let list = StoryList::a_to_z(worktrees);
@@ -569,7 +587,7 @@ impl StoryView {
         self.read_story(cx);
     }
 
-    fn info<'a>(&self, cx: &'a App) -> Option<&'a SessionInfo> {
+    pub fn info<'a>(&self, cx: &'a App) -> Option<&'a SessionInfo> {
         let live = self.connection.read(cx).live_sessions();
         Some(live.session(self.session.as_ref()?)?.info())
     }
@@ -910,12 +928,22 @@ impl StoryView {
         pin_row(pins, under, self.width.get(), window, cx).into_any_element()
     }
 
-    fn header(&self, entry: &Entry, window: &Window, cx: &App) -> Div {
+    fn undo_of(&self, file: &StoryFile, cx: &Context<StoryView>) -> Option<Div> {
+        let is_plain = self.seen.plain_folders.has(&file.worktree);
+        is_plain.then(|| {
+            let controls = self.undo_controls(cx.weak_entity(), cx);
+            controls.undo_file(&file.worktree, &file.changed.path, cx)
+        })
+    }
+
+    fn header(&self, entry: &Entry, window: &Window, cx: &Context<StoryView>) -> Div {
         match entry {
             Entry::File(file) => {
                 let path = file.changed.path.clone().into();
-                let pins = self.pins_on_the_header(file, 0., window, cx);
-                file_header(&file.repo.0, path, pins, self.note(file), cx)
+                let undo = self.undo_of(file, cx);
+                let after_the_note = undo.as_ref().map_or(0., |_| width_of_undo(window, cx));
+                let pins = self.pins_on_the_header(file, after_the_note, window, cx);
+                file_header(&file.repo.0, path, pins, self.note(file), cx).children(undo)
             }
             Entry::Gone(gone) => {
                 let path = labels::home_path(&gone.worktree, env::home_dir().as_deref());
@@ -983,9 +1011,13 @@ impl StoryView {
             (Entry::File(file), Fold::Open | Fold::Closed) => {
                 let path = file.changed.path.clone().into();
                 let is_open = fold.shows_lines();
-                let pins = self.pins_on_the_header(file, GAP + ARROW_WIDTH, window, cx);
+                let undo = self.undo_of(file, cx);
+                let undo_width = undo.as_ref().map_or(0., |_| width_of_undo(window, cx));
+                let after_the_note = undo_width + GAP + ARROW_WIDTH;
+                let pins = self.pins_on_the_header(file, after_the_note, window, cx);
                 let note = self.note(file);
-                let header = side_effect_file_row(&file.repo.0, path, pins, note, is_open, cx);
+                let header =
+                    side_effect_file_row(&file.repo.0, path, pins, note, is_open, undo, cx);
                 self.opens_on_click(header, row, cx)
             }
         };

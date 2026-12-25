@@ -389,15 +389,25 @@ impl SidePane {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .children(self.story.read(cx).plain_folders().bars(cx))
+            .children(self.folder_bars(cx))
             .child(filling(self.story.clone()))
             .into_any_element()
     }
 
+    fn folder_bars(&self, cx: &App) -> Vec<AnyElement> {
+        let story = self.story.read(cx);
+        let controls = story.undo_controls(self.story.downgrade(), cx);
+        story.plain_folders().bars(&controls, cx)
+    }
+
     fn no_changes(&self, cx: &Context<SidePane>) -> AnyElement {
-        if let Some(as_it_was) = self.story.read(cx).plain_folders().no_changes(cx) {
+        let story = self.story.read(cx);
+        let controls = story.undo_controls(self.story.downgrade(), cx);
+        if let Some(as_it_was) = story.plain_folders().no_changes(&controls, cx) {
             return as_it_was;
         }
+        let bars = story.plain_folders().can_redo();
+        let bars = bars.then(|| story.plain_folders().bars(&controls, cx));
         let info = self.info(cx);
         let has_arms = info.is_some_and(|info| !info.arms.is_empty());
         let text = if has_arms {
@@ -408,9 +418,15 @@ impl SidePane {
         let first_folder = info.and_then(|info| info.folders.first());
         let new_terminal = first_folder.map(|folder| new_terminal(folder.clone(), cx));
         let buttons = new_terminal.into_iter().collect();
-        empty_tab(labels::NO_CHANGES, text, buttons, cx)
-            .debug_selector(|| "no-changes".to_string())
-            .into_any_element()
+        let tab = empty_tab(labels::NO_CHANGES, text, buttons, cx)
+            .debug_selector(|| "no-changes".to_string());
+        match bars {
+            Some(bars) => {
+                let column = div().flex().flex_col().flex_1().min_h_0();
+                column.children(bars).child(tab).into_any_element()
+            }
+            None => tab.into_any_element(),
+        }
     }
 
     pub fn open_terminal(&mut self, folder: PathBuf, cx: &mut Context<SidePane>) {
@@ -517,6 +533,8 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 
 impl Render for SidePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
+        self.story
+            .update(cx, |story, cx| story.focus_the_undo_question(window, cx));
         let body = (!self.shows_the_thread()).then(|| self.body(window, cx));
         let shows_changes = !self.shows_the_thread() && matches!(self.tab, Tab::Story | Tab::Files);
         let shows_a_bar = self.place == Place::InOneColumn || self.shows_the_usual_tabs(cx);

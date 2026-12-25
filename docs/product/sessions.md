@@ -65,6 +65,7 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 | No folder                                     | A **scratch folder** that tako makes, in `~/.tako/scratch/` | Accept edits |
 
 - **Diff and undo work there too.** tako keeps its own copies in `~/.tako`, and adds nothing to your folder. It doesn't copy big files, or files that often hold secrets, like `.env`. The Diff tab says which.
+- **Undo** puts one file back as it was before the first arm started there, and **Undo all** every file. It asks first when you changed a file after the arm. **Redo** takes the undo back.
 - **Make it a repo** in the Diff tab runs `git init`, after it shows you the files of the first commit. Then arms get worktrees.
 - **Save as a folder** copies a scratch folder to a place you pick. **Delete session** deletes the scratch folder, and asks first if it has files.
 - **Language servers work in all three.**
@@ -72,7 +73,7 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 - **Arms that write take turns in a plain folder,** also from two sessions. That includes an arm in a worktree, when the session has a plain folder too. The waiting arm says "Waits for writer-1".
 - **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't. A folder that holds more than 50,000 files or 1 GB is Read only too, and so is `~/.tako`.
 
-Arms, language servers, and the Diff tab work in a plain folder. Undo, **Make it a repo**, and sessions with no folder aren't built yet: #205 and #206.
+Arms, language servers, the Diff tab, and undo work in a plain folder. **Make it a repo** and sessions with no folder aren't built yet: #205 and #206.
 
 ## Where files live
 

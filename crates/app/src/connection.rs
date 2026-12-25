@@ -24,6 +24,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
 };
+use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems,
 };
@@ -425,6 +426,22 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<DiffStory, CallError>> {
         self.call(cx, move |takod| takod.diff_story(&session))
+    }
+
+    pub fn undo_in_folder(
+        &mut self,
+        params: FolderUndoParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PutBack, CallError>> {
+        self.call(cx, move |takod| takod.undo_in_folder(&params))
+    }
+
+    pub fn redo_in_folder(
+        &mut self,
+        params: FolderRedoParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PutBack, CallError>> {
+        self.call(cx, move |takod| takod.redo_in_folder(&params))
     }
 
     pub fn repo_branch(

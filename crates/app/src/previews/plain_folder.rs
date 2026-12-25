@@ -6,6 +6,8 @@ use tako_protocol::session::WhyOnlyReads;
 use super::right_pane::{SYNC, patch, sample_changed_file, sample_worktree, set_counted_diffs};
 use super::*;
 
+mod undo;
+
 const FOLDER_ID: &str = "folder/9f2c1e0";
 const LIFETIMES: &str = "src/lifetimes.rs";
 const LIFETIMES_CHANGE: &str = "@@ -3,3 +3,3 @@

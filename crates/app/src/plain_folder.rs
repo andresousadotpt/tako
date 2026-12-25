@@ -1,8 +1,11 @@
+use std::path::{Path, PathBuf};
+
 use gpui::{AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, Styled, div, px};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::worktree::{LeftOut, Since, Watching, Worktree};
 
+use crate::folder_undo::UndoControls;
 use crate::labels::plain_folder::{
     Clock, NO_CHANGES, as_it_was, doesnt_copy, names_and_why, since,
 };
@@ -16,6 +19,9 @@ const SPACE_AROUND_THE_NOTE: f32 = 10.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainFolder {
+    folder: PathBuf,
+    has_changes: bool,
+    can_redo: bool,
     name: String,
     since: Since,
     left_out: Vec<LeftOut>,
@@ -34,7 +40,7 @@ impl PlainFolders {
         let mut places = 0;
         for worktree in shown {
             let is_only_shared = worktree.since.is_some() && worktree.arms.is_empty();
-            if is_only_shared && worktree.files.is_empty() {
+            if is_only_shared && worktree.files.is_empty() && !worktree.can_redo {
                 continue;
             }
             places += 1;
@@ -44,7 +50,15 @@ impl PlainFolders {
         plain
     }
 
-    pub fn bars(&self, cx: &App) -> Vec<AnyElement> {
+    pub fn has(&self, folder: &Path) -> bool {
+        self.shown.iter().any(|shown| shown.folder == folder)
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.shown.iter().any(|shown| shown.can_redo)
+    }
+
+    pub fn bars(&self, controls: &UndoControls, cx: &App) -> Vec<AnyElement> {
         let zone = TimeZone::system();
         let shown = self.shown.iter();
         shown
@@ -52,14 +66,15 @@ impl PlainFolders {
                 let name = self.is_next_to_others.then_some(folder.name.as_str());
                 div()
                     .flex_none()
-                    .child(folder.bar(name, clock(&zone), cx))
+                    .child(folder.bar(name, clock(&zone), controls, cx))
                     .children(folder.note(cx))
+                    .children(controls.under_the_bar(&folder.folder, cx))
                     .into_any_element()
             })
             .collect()
     }
 
-    pub fn no_changes(&self, cx: &App) -> Option<AnyElement> {
+    pub fn no_changes(&self, controls: &UndoControls, cx: &App) -> Option<AnyElement> {
         let [folder] = self.shown.as_slice() else {
             return None;
         };
@@ -68,7 +83,8 @@ impl PlainFolders {
         }
         let zone = TimeZone::system();
         let text = as_it_was(&folder.name, &folder.since, clock(&zone));
-        let tab = empty_tab(NO_CHANGES, text, Vec::new(), cx)
+        let redo = folder.can_redo.then(|| controls.redo(&folder.folder, cx));
+        let tab = empty_tab(NO_CHANGES, text, redo.into_iter().collect(), cx)
             .debug_selector(|| "no-changes-in-your-folder".to_string());
         let shown = div()
             .flex()
@@ -76,6 +92,7 @@ impl PlainFolders {
             .flex_1()
             .min_h_0()
             .children(folder.note(cx))
+            .children(controls.under_the_bar(&folder.folder, cx))
             .child(tab);
         Some(shown.into_any_element())
     }
@@ -87,6 +104,9 @@ impl PlainFolder {
             return None;
         }
         Some(PlainFolder {
+            folder: worktree.worktree.clone(),
+            has_changes: !worktree.files.is_empty(),
+            can_redo: worktree.can_redo,
             name: folder_name(&worktree.worktree),
             since: worktree.since.clone()?,
             left_out: worktree.left_out.clone(),
@@ -94,7 +114,11 @@ impl PlainFolder {
         })
     }
 
-    fn bar(&self, name: Option<&str>, clock: Clock, cx: &App) -> Div {
+    fn bar(&self, name: Option<&str>, clock: Clock, controls: &UndoControls, cx: &App) -> Div {
+        let redo = self.can_redo.then(|| controls.redo(&self.folder, cx));
+        let undo_all = self
+            .has_changes
+            .then(|| controls.undo_all(&self.folder, cx));
         let selector = format!("since-{}", self.name);
         let text = div()
             .flex_1()
@@ -108,6 +132,8 @@ impl PlainFolder {
             .gap_2()
             .h(px(BAR_HEIGHT))
             .child(text)
+            .children(redo)
+            .children(undo_all)
     }
 
     fn note(&self, cx: &App) -> Option<Div> {

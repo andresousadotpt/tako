@@ -1,5 +1,7 @@
 use super::*;
 
+mod undo;
+
 const COURSE: &str = "/w/course";
 const SINCE: &str = "since-course";
 const LEFT_OUT: &str = "left-out-course";
