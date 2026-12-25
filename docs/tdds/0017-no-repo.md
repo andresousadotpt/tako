@@ -1,6 +1,6 @@
 # 0017 Arms with no repo
 
-**Status:** Review · 2026-12-25
+**Status:** Accepted · 2026-12-25
 
 ## Context
 
@@ -223,6 +223,7 @@ Each step leaves tako working.
 
 Nothing. What @andresousadotpt decided on 2026-12-25:
 
+- **This TDD.**
 - **RFC 0002** with its five suggestions.
 - **Screens 209, 210, and 211.** On 210, the card for the first commit has **Skip git**, not Cancel.
 

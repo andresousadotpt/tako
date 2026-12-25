@@ -143,3 +143,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 139. [210-arm-in-your-folder-dark.png](210-arm-in-your-folder-dark.png): edge case: the same in dark
 140. [211-no-folder.png](211-no-folder.png): edge case: a session with no folder
 141. [211-no-folder-dark.png](211-no-folder-dark.png): edge case: the same in dark
+142. [212-buttons-and-tab.png](212-buttons-and-tab.png): the focus ring on buttons, when you use Tab
+143. [212-buttons-and-tab-dark.png](212-buttons-and-tab-dark.png): the same in dark
+144. [213-pull-request-story.png](213-pull-request-story.png): the diff story of someone else's pull request
+145. [213-pull-request-story-dark.png](213-pull-request-story-dark.png): the same in dark
