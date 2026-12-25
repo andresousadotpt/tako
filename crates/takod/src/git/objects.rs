@@ -1,5 +1,7 @@
+use std::ffi::OsStr;
 use std::path::Path;
 
+use super::changes::index_env;
 use super::fields::{self, Fields};
 use super::{Extra, Git, GitError};
 
@@ -38,8 +40,15 @@ pub fn has_filter_in(
     commit: &str,
     paths: &[&str],
 ) -> Result<bool, GitError> {
-    let source = format!("--source={commit}");
-    let filters = filters_with(git, folder, &[&source], paths)?;
+    let temporary = tempfile::tempdir().map_err(GitError::Files)?;
+    let index = temporary.path().join("index");
+    let env = index_env(&index);
+    let extra = Extra {
+        env: &env,
+        ..Extra::default()
+    };
+    git.read_with(folder, &["read-tree", commit], extra)?;
+    let filters = filters_with(git, folder, &["--cached"], &env, paths)?;
     Ok(is_any_set(&filters))
 }
 
@@ -50,16 +59,18 @@ fn is_any_set(filters: &[String]) -> bool {
 }
 
 pub fn filters(git: &Git, worktree: &Path, paths: &[&str]) -> Result<Vec<String>, GitError> {
-    filters_with(git, worktree, &[], paths)
+    filters_with(git, worktree, &[], &[], paths)
 }
 
 fn filters_with(
     git: &Git,
     folder: &Path,
     options: &[&str],
+    env: &[(&str, &OsStr)],
     paths: &[&str],
 ) -> Result<Vec<String>, GitError> {
     let extra = Extra {
+        env,
         input: Some(fields::joined(paths.iter().copied())),
         ..Extra::default()
     };
@@ -104,5 +115,6 @@ mod tests {
         assert!(has("HEAD", "a.psd"));
         assert!(!has("HEAD", "a.txt"));
         assert!(!has("HEAD~1", "a.psd"));
+        assert_eq!(repo.git(&["status", "--porcelain"]), "M .gitattributes");
     }
 }
