@@ -16,12 +16,16 @@ Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKI
 
 The checks run when a PR has the `run-ci` label. Without it, they show as skipped. They also run on each push to `main`.
 
-| Job         | Runner         | What it runs                                                                         |
-| ----------- | -------------- | ------------------------------------------------------------------------------------ |
-| `rust`      | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`          |
-| `speed`     | `macos-15`     | `make check-speed` with a real window                                                |
-| `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux |
-| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                    |
+| Job         | Runner         | What it runs                                                                                                  |
+| ----------- | -------------- | ------------------------------------------------------------------------------------------------------------- |
+| `changes`   | `ubuntu-24.04` | [has-code-changes.sh](../scripts/has-code-changes.sh): does the push or PR change more than docs and designs? |
+| `docs`      | `ubuntu-24.04` | `make check-md check-comments`, when only docs or designs change                                              |
+| `rust`      | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`                                   |
+| `speed`     | `macos-15`     | `make check-speed` with a real window                                                                         |
+| `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux                          |
+| `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                                             |
+
+**A change to only docs or designs skips `rust` and `speed`,** the two slow jobs. That's a change to only `docs/`, `design/`, and the Markdown files at the top of the repo.
 
 Run the same checks on your Mac:
 

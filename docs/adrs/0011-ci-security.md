@@ -115,6 +115,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 
 - **2026-12-22:** @andresousadotpt decided that the checks also run on each push to `main`. Work lands there without a PR, so CI never saw it. The run has no secrets and a read-only token, as on a PR, and only the owner can push to `main` (rule 5). PRs still need the `run-ci` label.
 - **2026-12-23:** @andresousadotpt decided to ban code comments, and to check it with a linter. A strictly necessary comment needs approval first. So `make check` also runs `make check-comments` ([AGENTS.md](../../AGENTS.md#code-comments)).
+- **2026-12-25:** @andresousadotpt decided that a change to only docs or designs skips the two Mac jobs. Each push of docs held them for about 40 minutes. The other jobs still run ([TDD 0004](../tdds/0004-tests.md#ci)).
 
 ## Sources
 

@@ -10,8 +10,47 @@ permissions:
     contents: read
 
 jobs:
-    rust:
+    changes:
         if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        outputs:
+            code: ${{ steps.changes.outputs.code }}
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+                  filter: blob:none
+
+            - name: Look for changes to more than docs and designs
+              id: changes
+              env:
+                  BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+              run: echo "code=$(scripts/has-code-changes.sh "${BEFORE}")" | tee -a "${GITHUB_OUTPUT}"
+
+    docs:
+        needs: changes
+        if: needs.changes.outputs.code == 'false'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - name: Check the Markdown and the comments
+              run: make check-md check-comments
+
+    rust:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: macos-15
         timeout-minutes: 60
         env:
@@ -67,7 +106,8 @@ jobs:
                   df -h /
 
     speed:
-        if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: macos-15
         timeout-minutes: 45
         env:
