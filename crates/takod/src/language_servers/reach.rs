@@ -7,7 +7,7 @@ use tako_protocol::language_server::Language;
 
 use super::choices::FolderKind;
 use super::place::Place;
-use super::program_files::{self, Found, folders_above};
+use super::program_files::{self, CARGO_FOLDER, Found, files_read_from_above, folders_above};
 use crate::daemon::Daemon;
 use crate::git::Git;
 use crate::worktrees::WORKTREES;
@@ -27,6 +27,7 @@ pub struct Reach {
 pub struct Watched {
     pub every_folder_in: Option<PathBuf>,
     pub single_folders: Vec<PathBuf>,
+    pub above_the_top_folder: Vec<PathBuf>,
 }
 
 impl Reach {
@@ -89,7 +90,11 @@ impl Reach {
 
     pub fn scan(&self) -> io::Result<Found> {
         match &self.only {
-            None => program_files::scan(&self.top_folder, &self.folder),
+            None => program_files::scan(
+                &self.top_folder,
+                &self.folder,
+                &self.folders_above_the_top_one(),
+            ),
             Some(files) => program_files::scan_only(
                 &self.folder,
                 &self.folders_of(files),
@@ -105,12 +110,56 @@ impl Reach {
                 single_folders: folders_above(&self.top_folder, &self.folder)
                     .map(Path::to_path_buf)
                     .collect(),
+                above_the_top_folder: self.places_of_files_above(),
             },
             Some(files) => Watched {
                 every_folder_in: None,
                 single_folders: self.folders_of(files),
+                above_the_top_folder: Vec::new(),
             },
         }
+    }
+
+    pub fn missing_files_above(&self) -> Vec<PathBuf> {
+        let (_, missing) = self.files_above();
+        missing
+    }
+
+    fn places_of_files_above(&self) -> Vec<PathBuf> {
+        let (there, _) = self.files_above();
+        let places: BTreeSet<PathBuf> = there
+            .iter()
+            .flat_map(|file| {
+                let cargo_folder = file
+                    .parent()
+                    .filter(|folder| folder.ends_with(CARGO_FOLDER));
+                [
+                    cargo_folder.map(Path::to_path_buf),
+                    fs::canonicalize(file).ok(),
+                ]
+            })
+            .flatten()
+            .collect();
+        places.into_iter().collect()
+    }
+
+    fn files_above(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        self.folders_above_the_top_one()
+            .iter()
+            .flat_map(|folder| files_read_from_above(folder))
+            .partition(|file| file.is_symlink() || file.exists())
+    }
+
+    fn folders_above_the_top_one(&self) -> Vec<PathBuf> {
+        if self.has_only_open_files() {
+            return Vec::new();
+        }
+        self.top_folder
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| !self.holds_your_home(folder))
+            .map(Path::to_path_buf)
+            .collect()
     }
 
     pub fn repo_folders(&self, takos_home: &Path) -> Vec<PathBuf> {
@@ -257,6 +306,31 @@ mod tests {
                 "Downloads/rust-toolchain"
             ]
         );
+    }
+
+    #[test]
+    fn cargos_files_in_each_folder_above_count_up_to_your_home() {
+        let mac = mac();
+        let config = ".cargo/config.toml";
+        for inside in ["", "Downloads", "Downloads/course"] {
+            let folder = mac.home.join(inside);
+            fs::create_dir(folder.join(".cargo")).unwrap();
+            fs::write(folder.join(config), "").unwrap();
+        }
+        let reach = mac.reach("Downloads/course/week-1", &[]);
+        let there = ["Downloads", "Downloads/course"].map(|inside| mac.home.join(inside));
+        let configs = there.clone().map(|folder| folder.join(config));
+        let shown = configs.clone().map(|path| path.display().to_string());
+        assert_eq!(mac.found(&reach), shown);
+        let watched = reach.watched().above_the_top_folder;
+        for (folder, config) in there.iter().zip(&configs) {
+            assert!(watched.contains(&folder.join(".cargo")));
+            assert!(watched.contains(config));
+        }
+        let missing = reach.missing_files_above();
+        assert_eq!(missing.len(), 6);
+        assert!(missing.contains(&mac.home.join("Downloads/.cargo/config")));
+        assert!(!missing.contains(&configs[0]));
     }
 
     #[test]

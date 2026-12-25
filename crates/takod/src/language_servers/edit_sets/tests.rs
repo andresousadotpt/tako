@@ -100,7 +100,7 @@ impl Worktree {
             trusted_as: self.root.clone(),
             session_folders: Vec::new(),
         };
-        let program_files = || -> io::Result<Found> { scan(&self.root, &self.root) };
+        let program_files = || -> io::Result<Found> { scan(&self.root, &self.root, &[]) };
         let base = Base {
             texts,
             paths: AllowedPaths {

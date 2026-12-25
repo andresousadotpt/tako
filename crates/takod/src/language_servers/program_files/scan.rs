@@ -10,7 +10,7 @@ use super::folders::{FoldersToCheck, names_a_program_file};
 use super::named::{self, Named, Unreadable};
 use super::paths::{real_path, real_place, without_dots};
 use super::repo_code::is_repo_code;
-use super::{CARGO_FOLDER, Kind, PROGRAM_FILES};
+use super::{CARGO_FOLDER, Kind, PROGRAM_FILES, files_read_from_above};
 use crate::language_servers::choices::NeedsRepoCode;
 use crate::trust::digest::{self, Hashes, bytes_hash};
 
@@ -135,13 +135,16 @@ impl Found {
     }
 }
 
-pub fn scan(repo: &Path, folder: &Path) -> io::Result<Found> {
+pub fn scan(repo: &Path, folder: &Path, above_the_repo: &[PathBuf]) -> io::Result<Found> {
     let root = fs::canonicalize(repo)?;
     let folder = fs::canonicalize(folder)?;
     let mut scanner = Scanner::of(Found {
         root: root.clone(),
         ..Found::default()
     });
+    for above in above_the_repo {
+        scanner.check_folder_above_the_repo(above);
+    }
     for above in folders_above(&root, &folder) {
         scanner.check_folder(above);
     }
@@ -173,6 +176,7 @@ pub fn folders_above<'a>(repo: &Path, folder: &'a Path) -> impl Iterator<Item = 
 
 struct Scanner {
     found: Found,
+    above_the_repo: BTreeSet<PathBuf>,
     includes_read: BTreeSet<(PathBuf, PathBuf)>,
     json_bytes: usize,
 }
@@ -187,17 +191,26 @@ impl Scanner {
     fn of(found: Found) -> Scanner {
         Scanner {
             found,
+            above_the_repo: BTreeSet::new(),
             includes_read: BTreeSet::new(),
             json_bytes: 0,
         }
     }
 
+    fn check_folder_above_the_repo(&mut self, folder: &Path) {
+        self.above_the_repo.extend(files_read_from_above(folder));
+        self.check_files_in(folder, Kind::is_read_from_above);
+    }
+
     fn check_folder(&mut self, folder: &Path) {
-        if self.is_walked_elsewhere(folder) {
-            return;
+        if !self.is_walked_elsewhere(folder) {
+            self.check_files_in(folder, |_| true);
         }
+    }
+
+    fn check_files_in(&mut self, folder: &Path, counts: impl Fn(Kind) -> bool) {
         let has_linked_cargo_folder = folder.join(CARGO_FOLDER).is_symlink();
-        for (name, kind) in PROGRAM_FILES {
+        for (name, kind) in PROGRAM_FILES.into_iter().filter(|(_, kind)| counts(*kind)) {
             let path = folder.join(name);
             let may_appear = kind == Kind::CargoConfig && has_linked_cargo_folder;
             if path.is_symlink() || path.exists() || may_appear {
@@ -303,10 +316,14 @@ impl Scanner {
     fn locate(&self, path: &Path) -> Located {
         match real_place(path) {
             None => Located::Problem(BROKEN_LINK),
-            Some(real) if !real.starts_with(&self.found.root) => Located::Problem(OUTSIDE),
+            Some(real) if !self.may_show(path, &real) => Located::Problem(OUTSIDE),
             Some(real) if real.exists() => Located::Inside(real),
             Some(real) => Located::Missing(real),
         }
+    }
+
+    fn may_show(&self, path: &Path, real: &Path) -> bool {
+        real.starts_with(&self.found.root) || self.above_the_repo.contains(path)
     }
 
     fn within_the_limits(&mut self, shown: &str, content: Content) -> Content {

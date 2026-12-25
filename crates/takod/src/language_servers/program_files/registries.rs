@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
@@ -34,12 +35,15 @@ impl Found {
                 && cargo.ends_with(CARGO_FOLDER)
                 && folder.starts_with(cargo.parent()?);
             match content {
-                Content::Text(text) if is_config => text.parse::<Table>().ok(),
+                Content::Text(text) if is_config => Some((path, text.parse::<Table>().ok()?)),
                 _ => None,
             }
         });
+        let nearest_last: BTreeMap<(usize, PathBuf), Table> = configs
+            .map(|(path, config)| ((path.components().count(), path), config))
+            .collect();
         let mut settings = Vec::new();
-        for config in configs {
+        for config in nearest_last.into_values() {
             if tables(&config, SOURCES).any(|(_, source)| is_on_disk(source)) {
                 return LibrarySource::OnDisk;
             }
@@ -99,7 +103,7 @@ mod tests {
             fs::write(root.join(place).join(".cargo/config.toml"), text).unwrap();
         }
         let folder = root.join(folder);
-        scan(&root, &folder).unwrap().library_source(&folder)
+        scan(&root, &folder, &[]).unwrap().library_source(&folder)
     }
 
     fn fetched(settings: &[&str]) -> LibrarySource {

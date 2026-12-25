@@ -405,12 +405,12 @@ A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002
 - **With a remote, tako asks again.** The code in the folder can then be someone else's.
 - **`takod` refuses** an answer that covers worktrees.
 - **The words change too.** Where a text says "this repo", it says "this folder".
-- **The top folder** is the folder itself, so a program file in a folder above it doesn't count.
+- **The top folder** is the folder itself. Of the folders above it, only [the files Cargo reads there](#program-files) count.
 - **In your home folder, Documents, Desktop, and Downloads,** only the files you open go to the server: it would read everything in them. `takod` checks and watches only the folders on the way to those files. The server starts in its own temp folder. TypeScript can't read a `tsconfig.json` or `jsconfig.json` there, since one could name every file.
 - **A single file works too.** With no `Cargo.toml` above it, `takod` names the file in rust-analyzer's `linkedProjects`, next to the projects it found. When you open such a file later, `takod` sends the new list, and rust-analyzer reads it with no new start. With no `tsconfig.json`, TypeScript makes its own project. TypeScript downloads no types.
 - **Scratch folders** share one choice per language, asked once, with the code's own build scripts off. It comes with the scratch folder ([#206](https://github.com/andresousadotpt/tako/issues/206)).
 
-@andresousadotpt approved the look on 2026-12-25.
+@andresousadotpt approved the look on 2026-12-25, and the texts that the screen doesn't show.
 
 **When a server may start.** All of these must hold:
 
@@ -426,6 +426,8 @@ A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002
 
 Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, `rust-project.json`, `.rust-project.json`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
 
+- **Folders above the repo count too,** up to your home folder. Cargo and `rustup` read `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, and `rust-toolchain` there, and one of them can name a program in the repo. The files in your home folder itself are yours, so they don't count. @andresousadotpt decided this on 2026-12-25.
+- **A file that isn't above the repo when the server starts stays hidden from it.** tako checks it at the next start.
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
 - **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
 - **When tako can't save your answer,** the card stays open, says why in red, and offers **Ask an agent**, **Try again**, and **Not now**, still the dark button. @andresousadotpt approved this look on 2026-12-23 ([screen 196](../../design/previews/editor/196-changed-program-file-not-saved.png)).
@@ -474,7 +476,7 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 `takod` runs `cargo fetch` for each project, outside the sandbox. It does so before it starts rust-analyzer, and again when the text of a `Cargo.toml` or `Cargo.lock` changes. Then it asks the server to read the repo again.
 
 - **Only after the checks.** No fetch runs while a [program file](#program-files) or your choice keeps the server off.
-- **Not from the repo.** The fetch starts in the server's Cargo folder, so Cargo doesn't read the repo's config. `takod` passes on only the addresses of registries and mirrors, from the configs at or above the server's folder. A config that one of them includes doesn't count.
+- **Not from the repo.** The fetch starts in the server's Cargo folder, so Cargo doesn't read the repo's config. `takod` passes on only the addresses of registries and mirrors, from the configs at or above the server's folder. The nearest one wins. A config that one of them includes doesn't count.
 - **Your settings win.** `takod` passes your `~/.cargo/config.toml` last. A repo can't send your login for a registry to another address than the one you set there.
 - **Your logins** are links in the Cargo folder to `~/.cargo/credentials.toml`. The sandbox hides that file from the server.
 - **Your default Rust toolchain** does the fetch, not the one in the repo's `rust-toolchain.toml`.

@@ -35,7 +35,7 @@ impl Repo {
     }
 
     fn scan(&self) -> Found {
-        scan(&self.root, &self.root).unwrap()
+        scan(&self.root, &self.root, &[]).unwrap()
     }
 
     fn needs_repo_code(&self) -> Option<OffReason> {
@@ -272,7 +272,7 @@ fn only_a_change_that_can_matter_touches_the_program_files() {
 #[test]
 fn a_folder_that_isnt_there_is_an_error() {
     let repo = repo(&[]);
-    assert!(scan(&repo.root, &repo.root.join("gone")).is_err());
+    assert!(scan(&repo.root, &repo.root.join("gone"), &[]).is_err());
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn a_folder_inside_a_repo_also_counts_the_folders_above_it() {
         ("crates/app/rust-toolchain", ""),
         ("other/rust-toolchain", ""),
     ]);
-    let found = scan(&repo.root, &repo.root.join("crates/app")).unwrap();
+    let found = scan(&repo.root, &repo.root.join("crates/app"), &[]).unwrap();
     let paths: Vec<String> = found.files.into_keys().collect();
     let expected = [
         ".cargo/config.toml",
@@ -291,6 +291,43 @@ fn a_folder_inside_a_repo_also_counts_the_folders_above_it() {
         "crates/rust-toolchain",
     ];
     assert_eq!(paths, expected);
+}
+
+#[test]
+fn a_config_above_the_repo_counts_and_names_its_programs() {
+    let repo = repo(&[
+        ("../.cargo/config.toml", "[build]\nrustc = 'api/tools/run'"),
+        ("../rust-toolchain", "stable"),
+        ("../rust-analyzer.toml", ""),
+        ("../rust-project.json", "{}"),
+    ]);
+    let above = [repo.outside.clone()];
+    let found = scan(&repo.root, &repo.root, &above).unwrap();
+    let config = repo.outside.join(".cargo/config.toml");
+    let toolchain = repo.outside.join("rust-toolchain");
+    let shown = [&config, &toolchain].map(|path| path.to_str().unwrap());
+    assert_eq!(found.files.keys().collect::<Vec<_>>(), shown);
+    let is_text = |content: &Content| matches!(content, Content::Text(_));
+    assert!(found.files.values().all(is_text));
+    let need = found.needs_repo_code(&[]).unwrap();
+    assert_eq!(
+        (need.reason, need.file.as_str()),
+        (OffReason::RepoProgram, shown[0])
+    );
+    assert_eq!(found.repo_programs(shown[0], &[])[0].name, "tools/run");
+    assert!(found.is_touched_by(&config));
+}
+
+#[test]
+fn a_file_that_a_config_above_the_repo_includes_keeps_the_server_off() {
+    let repo = repo(&[
+        ("../.cargo/config.toml", "include = ['more.toml']"),
+        ("../.cargo/more.toml", ""),
+    ]);
+    let found = scan(&repo.root, &repo.root, std::slice::from_ref(&repo.outside)).unwrap();
+    let included = repo.outside.join(".cargo/more.toml");
+    let content = &found.files[included.to_str().unwrap()];
+    assert_eq!(*content, Content::problem(OUTSIDE));
 }
 
 #[test]

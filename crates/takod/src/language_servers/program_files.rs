@@ -7,6 +7,8 @@ mod registries;
 mod repo_code;
 mod scan;
 
+use std::path::{Path, PathBuf};
+
 use tako_protocol::language_server::RUST_ANALYZER_TOML;
 
 pub use folders::{has_a_git_folder, is_named_like_a_program_file};
@@ -25,10 +27,23 @@ const PROGRAM_FILES: [(&str, Kind); 7] = [
     (RUST_ANALYZER_TOML, Kind::RustAnalyzer),
 ];
 
+pub fn files_read_from_above(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let read_from_above = PROGRAM_FILES
+        .iter()
+        .filter(|(_, kind)| kind.is_read_from_above());
+    read_from_above.map(|(file, _)| folder.join(file))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     CargoConfig,
     Toolchain,
     RustProject,
     RustAnalyzer,
+}
+
+impl Kind {
+    fn is_read_from_above(self) -> bool {
+        matches!(self, Kind::CargoConfig | Kind::Toolchain)
+    }
 }

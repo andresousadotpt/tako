@@ -74,12 +74,18 @@ impl FolderWatch {
         let Watched {
             every_folder_in,
             single_folders,
+            above_the_top_folder,
         } = reach.watched();
         if let Some(folder) = &every_folder_in {
             watcher.watch(folder, RecursiveMode::Recursive)?;
         }
         if language == Language::Rust || every_folder_in.is_none() {
             watch_each(&mut watcher, &single_folders)?;
+        }
+        if language == Language::Rust {
+            for place in &above_the_top_folder {
+                watcher.watch(place, RecursiveMode::NonRecursive)?;
+            }
         }
         Ok(FolderWatch {
             reach,
@@ -231,7 +237,7 @@ mod tests {
         }
 
         fn found(&self) -> Found {
-            scan(&self.root, &self.root).unwrap()
+            scan(&self.root, &self.root, &[]).unwrap()
         }
 
         fn change(&self, language: Language, kind: EventKind, path: &str) -> Option<Change> {

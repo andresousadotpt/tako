@@ -110,6 +110,34 @@ fn a_server_runs_in_a_repo_with_no_commit() {
 }
 
 #[test]
+fn a_cargo_config_above_the_folder_counts_and_its_programs_need_your_yes() {
+    let above = tempfile::tempdir().unwrap();
+    let config = fs::canonicalize(above.path())
+        .unwrap()
+        .join(".cargo/config.toml");
+    write(above.path(), ".cargo/config.toml", "");
+    write(above.path(), "course/Cargo.toml", MANIFEST);
+    write(above.path(), "course/src/main.rs", CODE);
+    let folder = above.path().join("course");
+    let code = folder.join("src/main.rs");
+    let editor = Editor::open(&fakes(), &folder);
+    editor.open_text(&code);
+    assert_eq!(editor.choices(&code).program_files[0].path, config);
+    editor.choose(&code, RunIn::YourFolder, RunIn::Off);
+    editor.next_state(ServerState::Running);
+
+    let runs_the_course = "[build]\nrustc = \"course/tool\"\n";
+    write(above.path(), ".cargo/config.toml", runs_the_course);
+    let off = editor.next_state(ServerState::Off);
+    assert_eq!(off.reason.as_deref(), Some("repo_program"));
+    assert_eq!(off.file.as_ref(), Some(&config));
+    let still_off = editor.choose(&code, RunIn::YourFolder, RunIn::Off);
+    assert_eq!(still_off.state, ServerState::Off);
+    let allowed = editor.choose(&code, RunIn::YourFolder, RunIn::YourFolder);
+    assert_eq!(allowed.state, ServerState::Starting);
+}
+
+#[test]
 fn a_folder_with_no_repo_has_no_answer_for_worktrees() {
     let course = cargo_course();
     let choose = |run_in, repo_code| {

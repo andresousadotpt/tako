@@ -175,7 +175,10 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
     let mut readable = vec![place.reach.top_folder.clone()];
     let mut env = temp_env(&tmp);
     let mut never_links = Vec::new();
+    let mut hidden = hidden(&folders.home, &folders.tako_home);
     if let Some(cargo) = cargo {
+        let not_checked = place.reach.missing_files_above();
+        hidden.extend(not_checked.into_iter().map(PathRule::File));
         writes.extend(cargo.targets.into_iter().map(PathRule::Folder));
         writes.extend(cargo.locks.iter().cloned().map(PathRule::File));
         env.extend(cargo_env(&cargo.folder));
@@ -187,7 +190,7 @@ fn policy_for(folders: &Folders, place: &Place<'_>, cargo: Option<Cargo>) -> San
         profile_file: folders.own.join(PROFILE_FILE),
         writes,
         never_links,
-        hidden: hidden(&folders.home, &folders.tako_home),
+        hidden,
         hidden_names: hidden_names(place),
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
@@ -344,6 +347,17 @@ mod tests {
         assert!(has("CARGO_HOME", folder));
         assert!(has("CARGO_NET_OFFLINE", "true"));
         assert!(has("RUSTC_WRAPPER", ""));
+    }
+
+    #[test]
+    fn a_cargo_config_that_comes_later_above_the_folder_stays_hidden() {
+        let config = PathRule::File(PathBuf::from("/repos/.cargo/config.toml"));
+        assert!(
+            policy_in("/repos/api", Some(cargo()))
+                .hidden
+                .contains(&config)
+        );
+        assert!(!policy_in("/repos/api", None).hidden.contains(&config));
     }
 
     #[test]
