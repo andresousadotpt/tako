@@ -64,6 +64,11 @@ use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
 };
+use tako_protocol::pull_request::link::PullRequestLink;
+use tako_protocol::pull_request::story::{
+    PullRequestReadAgainParams, PullRequestReadParams, PullRequestReadResult, PullRequestReading,
+    PullRequestShowNewCommitsParams, PullRequestToRead, ReadPullRequest,
+};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DeleteWorktreeParams, Draft, DraftChange,
     DraftRepo, EndedPullRequest, FailedCheck, FailedStep, FailedStepReason, Finding, FindingKind,
@@ -465,6 +470,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(git_host_messages());
     all.extend(language_server_messages());
     all.extend(pull_request_messages());
+    all.extend(their_pull_request_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
     all
@@ -1482,6 +1488,108 @@ fn after_a_merge() -> PullRequests {
     state
 }
 
+const THEIR_LINK: &str = "https://github.com/acme/sync-service/pull/88";
+
+fn reading_theirs(reading: PullRequestReading) -> String {
+    let link = PullRequestLink::parse(THEIR_LINK).unwrap();
+    result(SessionInfo {
+        title: SessionTitle::default(),
+        arms: Vec::new(),
+        first_message: None,
+        task: None,
+        pull_request: Some(PullRequestToRead { link, reading }),
+        ..session_info()
+    })
+}
+
+fn their_pull_request_messages() -> Vec<(&'static str, String)> {
+    let read = ReadPullRequest {
+        worktree: PathBuf::from("/Users/example/.tako/sessions/api/pull-request"),
+        title: "Sync writes now retry with backoff".to_string(),
+        author: Some("maya".to_string()),
+        base: "main".to_string(),
+        branch: "fix/retry".to_string(),
+        ended: Some(PullRequestsEnded {
+            how: PullRequestEnd::Merged,
+            at: Some("2026-12-21T10:00:00Z".to_string()),
+        }),
+        new_commits: 2,
+    };
+    let done = PullRequestReading::Done {
+        pull_request: Box::new(read),
+    };
+    let signed_out = HostNotReadyData {
+        reason: NotReadyReason::SignedOut,
+        repo: None,
+        host: Some("github.com".to_string()),
+        host_type: Some(HostType::Github),
+        base_remote: None,
+        remotes: Vec::new(),
+        output: None,
+    };
+    let signed_out = PullRequestReading::NotReady {
+        problem: Box::new(signed_out),
+    };
+    let failed = PullRequestReading::Failed {
+        output: "fatal: couldn't find remote ref refs/pull/88/head".to_string(),
+    };
+    vec![
+        (
+            "pull-request-read-request",
+            request(
+                method::PULL_REQUEST_READ,
+                Some(value(PullRequestReadParams {
+                    url: THEIR_LINK.to_string(),
+                })),
+            ),
+        ),
+        (
+            "pull-request-read-result",
+            result(PullRequestReadResult { session: session() }),
+        ),
+        (
+            "pull-request-read-again-request",
+            request(
+                method::PULL_REQUEST_READ_AGAIN,
+                Some(value(PullRequestReadAgainParams {
+                    session: session(),
+                    folder: Some(PathBuf::from("/Users/example/repos/sync-service")),
+                })),
+            ),
+        ),
+        (
+            "pull-request-show-new-commits-request",
+            request(
+                method::PULL_REQUEST_SHOW_NEW_COMMITS,
+                Some(value(PullRequestShowNewCommitsParams {
+                    session: session(),
+                })),
+            ),
+        ),
+        (
+            "session-get-pull-request-loading-result",
+            reading_theirs(PullRequestReading::Loading),
+        ),
+        (
+            "session-get-pull-request-needs-a-folder-result",
+            reading_theirs(PullRequestReading::NeedsAFolder),
+        ),
+        (
+            "session-get-pull-request-not-ready-result",
+            reading_theirs(signed_out),
+        ),
+        (
+            "session-get-pull-request-not-found-result",
+            reading_theirs(PullRequestReading::NotFound),
+        ),
+        (
+            "session-get-pull-request-failed-result",
+            reading_theirs(failed),
+        ),
+        ("session-get-pull-request-done-result", reading_theirs(done)),
+    ]
+}
+
 fn pull_request_messages() -> Vec<(&'static str, String)> {
     let worktree = || changed_worktree().worktree;
     vec![
@@ -1686,6 +1794,11 @@ fn story_messages() -> Vec<(&'static str, String)> {
                 text: "Retry failed writes".to_string(),
                 repo: Some(RepoId("github.com/acme/web".to_string())),
                 from: WhyFrom::Prompt,
+            },
+            Why {
+                text: "Sync writes now retry with backoff".to_string(),
+                repo: Some(RepoId("github.com/acme/sync-service".to_string())),
+                from: WhyFrom::Title,
             },
         ],
         main: vec![story_entry(None, &["src/sync/client.ts"])],
@@ -2642,6 +2755,7 @@ fn session_info() -> SessionInfo {
             removed: 1,
         }),
         task: Some(task()),
+        pull_request: None,
     }
 }
 
@@ -2716,6 +2830,10 @@ fn ask_messages() -> Vec<(&'static str, String)> {
                 },
                 None,
             ),
+        ),
+        (
+            "error-ask-pull-request-request",
+            error_ask(ErrorSource::PullRequest { session: session() }, None),
         ),
         (
             "error-ask-push-request",

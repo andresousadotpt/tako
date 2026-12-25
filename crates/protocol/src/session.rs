@@ -10,6 +10,7 @@ use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::mode::ArmMode;
 use crate::model::{ArmModel, ModelSetting};
+use crate::pull_request::story::PullRequestToRead;
 use crate::storage::RepoId;
 use crate::task::Task;
 use crate::trust::ArmConfig;
@@ -35,6 +36,8 @@ pub struct SessionInfo {
     pub arms: Vec<SessionArm>,
     pub first_message: Option<FirstMessage>,
     pub task: Option<Task>,
+    #[serde(default)]
+    pub pull_request: Option<PullRequestToRead>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

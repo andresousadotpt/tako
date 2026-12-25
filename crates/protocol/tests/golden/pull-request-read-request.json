@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"pull_request.read","params":{"url":"https://github.com/acme/sync-service/pull/88"}}

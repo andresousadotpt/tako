@@ -24,7 +24,7 @@ const BASE: &str = "base";
 pub const LAST: &str = "last";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MergedWork {
+pub struct CommittedWork {
     pub folder: PathBuf,
     pub commit: String,
 }
@@ -75,7 +75,7 @@ pub fn read_story(path: &Path) -> StoryInputs {
     StoryInputs::saved(saved.story_file, saved.generated, saved.users)
 }
 
-pub fn read(git: &Git, base: &str, merged: &MergedWork) -> Result<Reading, GitError> {
+pub fn read(git: &Git, base: &str, merged: &CommittedWork) -> Result<Reading, GitError> {
     let changes = changes::between(git, &merged.folder, base, &merged.commit)?;
     let files = changes.into_iter().map(|change| {
         let path = change.path.clone();

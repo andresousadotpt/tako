@@ -9,6 +9,7 @@ use std::fmt;
 
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::PullRequestEnd;
+use tako_protocol::pull_request::link::{PullRequestLink, is_safe_path_part};
 
 pub use cli::{CliSetup, HostError};
 pub use text::HostText;
@@ -67,7 +68,7 @@ impl HostRepo {
         self.path.eq_ignore_ascii_case(path)
     }
 
-    fn is_same(&self, other: &HostRepo) -> bool {
+    pub fn is_same(&self, other: &HostRepo) -> bool {
         self.host == other.host && self.is_at(&other.path)
     }
 }
@@ -78,11 +79,6 @@ impl fmt::Display for HostRepo {
     }
 }
 
-fn is_safe_path_part(part: &str) -> bool {
-    let is_safe_byte = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
-    !part.is_empty() && part != "." && part != ".." && part.bytes().all(is_safe_byte)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequestId {
     pub repo: HostRepo,
@@ -91,13 +87,13 @@ pub struct PullRequestId {
 
 impl PullRequestId {
     pub fn from_url(url: &str) -> Option<PullRequestId> {
-        let (host, path) = url.strip_prefix("https://")?.split_once('/')?;
-        let (repo, number) = path
-            .split_once("/-/merge_requests/")
-            .or_else(|| path.split_once("/pull/"))?;
+        PullRequestId::of(&PullRequestLink::parse(url)?)
+    }
+
+    pub fn of(link: &PullRequestLink) -> Option<PullRequestId> {
         Some(PullRequestId {
-            repo: HostRepo::new(host, repo)?,
-            number: number.trim_end_matches('/').parse().ok()?,
+            repo: HostRepo::new(&link.host, &link.project)?,
+            number: link.number,
         })
     }
 }
@@ -127,7 +123,9 @@ pub struct PullRequest {
     pub state: PullRequestState,
     pub ended_at: Option<String>,
     pub draft: bool,
+    pub author: Option<String>,
     pub base: String,
+    pub base_commit: Option<String>,
     pub branch: String,
     pub commit: String,
 }
@@ -155,7 +153,9 @@ impl PullRequest {
             state: PullRequestState::Open,
             ended_at: None,
             draft: false,
+            author: None,
             base: request.base.clone(),
+            base_commit: None,
             branch: request.head.branch.clone(),
             commit: request.commit.clone(),
         })

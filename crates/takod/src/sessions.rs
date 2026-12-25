@@ -1,5 +1,6 @@
 pub mod file;
 pub mod name;
+pub mod pull_request;
 pub mod state;
 pub mod title;
 
@@ -14,9 +15,11 @@ use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::FirstMessage;
+use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use self::file::{ArmRecord, SessionFile};
+use self::pull_request::PullRequestRecord;
 use self::state::States;
 use crate::arms::holder::Holder;
 
@@ -79,6 +82,17 @@ impl Sessions {
         self.add(new)
     }
 
+    pub fn open_for_a_pull_request(
+        &mut self,
+        link: PullRequestLink,
+        mode: PermissionMode,
+    ) -> io::Result<Opened> {
+        let id = self.free_id(&[PathBuf::from(link.repo_name())]);
+        let mut new = SessionFile::new(id, mode, Vec::new());
+        new.pull_request = Some(PullRequestRecord::new(link));
+        self.add(new)
+    }
+
     pub fn newest_first(&self) -> &[SessionFile] {
         &self.newest_first
     }
@@ -115,9 +129,7 @@ impl Sessions {
     }
 
     pub fn with_worktree(&self, worktree: &Path) -> Option<&SessionFile> {
-        self.newest_first
-            .iter()
-            .find(|file| file.arms.iter().any(|record| record.works_in(worktree)))
+        self.newest_first.iter().find(|file| file.shows(worktree))
     }
 
     pub fn folders(&self, session: &SessionId) -> Option<Vec<PathBuf>> {
@@ -251,9 +263,11 @@ impl Sessions {
     }
 
     fn position_of(&self, folders: &[PathBuf]) -> Option<usize> {
-        self.newest_first
-            .iter()
-            .position(|session| session.folders == folders && session.first_message.is_none())
+        self.newest_first.iter().position(|session| {
+            session.folders == folders
+                && session.first_message.is_none()
+                && session.pull_request.is_none()
+        })
     }
 
     fn bring_to_front(&mut self, position: usize) -> Opened {

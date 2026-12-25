@@ -380,6 +380,7 @@ impl StoryView {
             | ErrorSource::Terminal { .. }
             | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
+            | ErrorSource::PullRequest { .. }
             | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {

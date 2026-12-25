@@ -35,6 +35,8 @@ use tako_protocol::language_server::{
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
+use tako_protocol::pull_request::link::PullRequestLink;
+use tako_protocol::pull_request::story::PullRequestReadResult;
 use tako_protocol::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestEnd,
     PullRequestOpenParams, PullRequests,
@@ -777,6 +779,34 @@ impl Takod for FakeTakod {
             Some(DiffReply::Failed(error)) => Err(CallError::Rpc(error)),
             Some(DiffReply::Closed) => Err(CallError::Closed),
             None => Ok(FileDiff::default()),
+        })
+    }
+
+    fn read_pull_request(
+        &self,
+        link: &PullRequestLink,
+    ) -> Result<PullRequestReadResult, CallError> {
+        let params = json!({"url": link.to_string()});
+        self.answer(method::PULL_REQUEST_READ, params, || {
+            Ok(PullRequestReadResult {
+                session: self.state().new_session_with(&[]),
+            })
+        })
+    }
+
+    fn read_pull_request_again(
+        &self,
+        session: &SessionId,
+        folder: Option<PathBuf>,
+    ) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "folder": folder});
+        self.answer(method::PULL_REQUEST_READ_AGAIN, params, || Ok(Empty {}))
+    }
+
+    fn show_new_commits(&self, session: &SessionId) -> Result<Empty, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::PULL_REQUEST_SHOW_NEW_COMMITS, params, || {
+            Ok(Empty {})
         })
     }
 

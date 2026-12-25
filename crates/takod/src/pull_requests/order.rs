@@ -43,6 +43,7 @@ mod tests {
             base: String::new(),
             base_branch: None,
             merged: None,
+            pull_request: None,
         }
     }
 

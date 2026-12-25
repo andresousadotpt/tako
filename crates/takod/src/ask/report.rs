@@ -3,6 +3,7 @@ use std::path::{Component, Path, PathBuf};
 use tako_platform::system;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, VERSION};
@@ -15,6 +16,7 @@ use crate::comeback_methods::worktree_of;
 use crate::daemon::Daemon;
 use crate::file_methods;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::worktrees::live;
 
 const REPO_CONFIG_FOLDERS: [&str; 2] = [".tako", ".agents"];
 const GIT_ENTRY: &str = ".git";
@@ -59,6 +61,7 @@ pub fn fill(
             terminal_report(daemon, session, folder, empty)
         }
         ErrorSource::Push { session, worktree } => push_report(daemon, session, worktree, empty),
+        ErrorSource::PullRequest { session } => pull_request_report(daemon, session, empty),
     }
 }
 
@@ -112,11 +115,10 @@ fn worktree_report(
     let file = daemon
         .session_with_worktree(worktree)
         .ok_or_else(not_found)?;
-    let record = file
-        .arms
-        .iter()
-        .find(|record| record.works_in(worktree))
-        .ok_or_else(not_found)?;
+    let Some(record) = file.arms.iter().find(|record| record.works_in(worktree)) else {
+        let path = path.ok_or_else(not_found)?;
+        return their_diff_report(daemon, &file, path, empty);
+    };
     let (arm, session) = (&record.arm, &file.session);
     let (headline, what) = match path {
         Some(path) => (
@@ -141,6 +143,44 @@ fn worktree_report(
         versions: versions(agent_version(daemon, &record.agent)),
         ..empty
     })
+}
+
+fn their_diff_report(
+    daemon: &Daemon,
+    file: &SessionFile,
+    path: &str,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let session = &file.session;
+    let link = link_of(file)?;
+    let repo = live::pull_request(file).map(|theirs| theirs.repo);
+    Ok(ErrorReport {
+        headline: format!("The diff of “{path}” didn't load."),
+        what: format!("the diff of {path} in the pull request {link} in the session {session}"),
+        files: vec![path.to_string()],
+        ..session_report(daemon, session, repo.as_ref(), empty)?
+    })
+}
+
+fn pull_request_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let file = daemon.session_file(session)?;
+    let link = link_of(&file)?;
+    Ok(ErrorReport {
+        headline: format!("tako can't open pull request #{}.", link.number),
+        what: format!("the pull request {link} in the session {session}"),
+        ..session_report(daemon, session, None, empty)?
+    })
+}
+
+fn link_of(file: &SessionFile) -> Result<&PullRequestLink, RpcError> {
+    let theirs = file.pull_request.as_ref();
+    theirs
+        .map(|theirs| &theirs.link)
+        .ok_or_else(|| RpcError::not_found("pull request", &file.session.0))
 }
 
 fn changes_report(

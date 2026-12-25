@@ -46,9 +46,8 @@ use tako_protocol::trust::{
     RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustNotice, TrustPlace,
 };
 use tako_protocol::types::{
-    ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionOpenResult,
-    SessionStateChanged, SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason,
-    Stopping,
+    ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionStateChanged,
+    SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
 };
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
@@ -590,7 +589,9 @@ impl Connection {
         folder: PathBuf,
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionId, CallError>> {
-        let opening = self.call(cx, move |takod| takod.open_session(&[folder]));
+        let opening = self.call(cx, move |takod| {
+            takod.open_session(&[folder]).map(|opened| opened.session)
+        });
         self.opened_session(opening, cx)
     }
 
@@ -601,22 +602,23 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionId, CallError>> {
         let opening = self.call(cx, move |takod| {
-            takod.open_new_session(&folders, model.as_ref())
+            let opened = takod.open_new_session(&folders, model.as_ref())?;
+            Ok(opened.session)
         });
         self.opened_session(opening, cx)
     }
 
     fn opened_session(
         &self,
-        opening: Task<Result<SessionOpenResult, CallError>>,
+        opening: Task<Result<SessionId, CallError>>,
         cx: &mut Context<Connection>,
     ) -> Task<Result<SessionId, CallError>> {
         cx.spawn(async move |this, cx| {
-            let opened = opening.await?;
+            let session = opening.await?;
             if let Ok(refresh) = this.update(cx, |connection, cx| connection.refresh(cx)) {
                 refresh.await;
             }
-            Ok(opened.session)
+            Ok(session)
         })
     }
 

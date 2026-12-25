@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -24,6 +25,93 @@ pub fn content_as_committed(
     path: &str,
 ) -> Result<Vec<u8>, GitError> {
     git.read(worktree, &["cat-file", "blob", &object(commit, path)])
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TextLimits {
+    pub file: u64,
+    pub total: u64,
+}
+
+pub fn texts(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    paths: &[&str],
+    limits: TextLimits,
+) -> Result<BTreeMap<String, Vec<u8>>, GitError> {
+    let mut left = limits.total;
+    let mut wanted = Vec::new();
+    let paths: Vec<&str> = paths
+        .iter()
+        .copied()
+        .filter(|path| !path.contains('\n'))
+        .collect();
+    let objects = paths.iter().map(|path| object(commit, path));
+    let printed = batch(git, folder, "--batch-check", objects)?;
+    let headers = String::from_utf8_lossy(&printed);
+    for (path, header) in paths.iter().zip(headers.lines()) {
+        let Some(blob) = Blob::parse(header) else {
+            continue;
+        };
+        if blob.size <= limits.file && blob.size <= left {
+            left -= blob.size;
+            wanted.push((*path, blob));
+        }
+    }
+    let ids = wanted.iter().map(|(_, blob)| blob.id.clone());
+    let printed = batch(git, folder, "--batch", ids)?;
+    let mut rest = printed.as_slice();
+    let mut texts = BTreeMap::new();
+    for (path, blob) in wanted {
+        let content = next_content(&mut rest, blob.size)
+            .ok_or_else(|| fields::unreadable(&["cat-file", "--batch"]))?;
+        texts.insert(path.to_string(), content.to_vec());
+    }
+    Ok(texts)
+}
+
+struct Blob {
+    id: String,
+    size: u64,
+}
+
+impl Blob {
+    fn parse(header: &str) -> Option<Blob> {
+        let mut parts = header.split(' ');
+        let id = parts.next()?.to_string();
+        let is_blob = parts.next()? == "blob";
+        let size = parts.next()?.parse().ok()?;
+        (is_blob && parts.next().is_none()).then_some(Blob { id, size })
+    }
+}
+
+fn batch(
+    git: &Git,
+    folder: &Path,
+    mode: &str,
+    objects: impl Iterator<Item = String>,
+) -> Result<Vec<u8>, GitError> {
+    let input: Vec<u8> = objects
+        .flat_map(|object| [object.into_bytes(), vec![b'\n']])
+        .flatten()
+        .collect();
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
+    let extra = Extra {
+        input: Some(input),
+        ..Extra::default()
+    };
+    git.read_with(folder, &["cat-file", mode], extra)
+}
+
+fn next_content<'a>(rest: &mut &'a [u8], size: u64) -> Option<&'a [u8]> {
+    let header_end = rest.iter().position(|byte| *byte == b'\n')?;
+    let after_header = &rest[header_end + 1..];
+    let (content, after) = after_header.split_at_checked(usize::try_from(size).ok()?)?;
+    *rest = after.strip_prefix(b"\n")?;
+    Some(content)
 }
 
 fn object(commit: &str, path: &str) -> String {
@@ -92,6 +180,38 @@ mod tests {
         assert_eq!(size(&git, repo.path(), "HEAD", "README.md").unwrap(), 6);
         let content = content(&git, repo.path(), "HEAD", "README.md").unwrap();
         assert_eq!(content, b"# api\n");
+    }
+
+    #[test]
+    fn reads_the_texts_of_a_commit_within_its_limits() {
+        let repo = TestRepo::new();
+        repo.write("a file.rs", "fn a() {}\n");
+        repo.write("empty.rs", "");
+        repo.write("large.rs", "x".repeat(60));
+        repo.write("second.rs", "y".repeat(45));
+        repo.write("folder/b.rs", "fn b() {}\n");
+        repo.commit("First");
+        repo.write("a file.rs", "changed\n");
+        let paths = [
+            "a file.rs",
+            "empty.rs",
+            "folder",
+            "gone.rs",
+            "large.rs",
+            "second.rs",
+            "folder/b.rs",
+        ];
+        let limits = TextLimits {
+            file: 50,
+            total: 60,
+        };
+        let texts = texts(&test_repo::git(), repo.path(), "HEAD", &paths, limits).unwrap();
+        assert_eq!(
+            texts.keys().collect::<Vec<_>>(),
+            ["a file.rs", "empty.rs", "second.rs"]
+        );
+        assert_eq!(texts["a file.rs"], b"fn a() {}\n");
+        assert_eq!(texts["empty.rs"], b"");
     }
 
     #[test]

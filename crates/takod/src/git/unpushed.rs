@@ -101,6 +101,7 @@ pub fn lines_not_committed(git: &Git, worktree: &Path) -> Result<Vec<AddedLines>
         .collect();
     let since = Since {
         commit: "HEAD",
+        until: None,
         new_files: &new_files,
         only: &[],
     };

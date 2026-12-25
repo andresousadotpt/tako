@@ -49,6 +49,7 @@ mod palette_shortcut;
 mod palette_stage;
 mod permission_files;
 mod plan;
+mod pull_request_story;
 pub mod pull_requests;
 mod rename_session;
 mod repo_symbols;

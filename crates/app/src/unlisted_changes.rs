@@ -1,4 +1,4 @@
-mod output;
+pub mod output;
 
 use std::env;
 

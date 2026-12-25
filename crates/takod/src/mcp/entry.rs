@@ -7,9 +7,10 @@ use agent_client_protocol::v1::schema::{
 use tako_protocol::arm::ArmId;
 use tako_protocol::mcp_server::McpTransport;
 
+use super::context::{self, PullRequestContext};
 use super::relay::{self, Relayed};
 use super::token::Grant;
-use super::{SERVER_NAME, context, server};
+use super::{SERVER_NAME, server};
 use crate::daemon::Daemon;
 
 pub const TOKEN_HEADER: &str = "Authorization";
@@ -25,6 +26,7 @@ pub struct SetupFor<'a> {
     pub arm: &'a ArmId,
     pub agent: &'a str,
     pub saved_context: Option<&'a str>,
+    pub pull_request: Option<PullRequestContext>,
 }
 
 pub fn tako_setup(
@@ -40,7 +42,7 @@ pub fn tako_setup(
     };
     let text = caller
         .saved_context
-        .map_or_else(|| context_text(daemon), str::to_string);
+        .map_or_else(|| new_context(daemon, caller), str::to_string);
     let grant = Grant {
         arm: caller.arm.clone(),
         agent: caller.agent.to_string(),
@@ -82,6 +84,14 @@ fn reach<'a>(daemon: &'a Daemon, capabilities: &AgentCapabilities) -> Option<Rea
         .inspect_err(|reason| tracing::warn!(reason, "can't give tako's MCP server to an agent"))
         .ok()
         .map(Reach::Relay)
+}
+
+fn new_context(daemon: &Daemon, caller: &SetupFor<'_>) -> String {
+    let text = context_text(daemon);
+    match &caller.pull_request {
+        Some(theirs) => format!("{text}\n{}", theirs.line()),
+        None => text,
+    }
 }
 
 fn context_text(daemon: &Daemon) -> String {
@@ -162,6 +172,7 @@ mod tests {
         let caller = SetupFor {
             arm: &arm,
             agent: "fake",
+            pull_request: None,
             saved_context: saved,
         };
         tako_setup(daemon, &caller, capabilities)

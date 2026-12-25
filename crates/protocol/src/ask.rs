@@ -38,6 +38,9 @@ pub enum ErrorSource {
         session: SessionId,
         worktree: PathBuf,
     },
+    PullRequest {
+        session: SessionId,
+    },
 }
 
 impl ErrorSource {
@@ -50,6 +53,7 @@ impl ErrorSource {
             ErrorSource::Delete { .. } => "delete",
             ErrorSource::Terminal { .. } => "terminal",
             ErrorSource::Push { .. } => "push",
+            ErrorSource::PullRequest { .. } => "pull_request",
         }
     }
 }

@@ -48,6 +48,7 @@ use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::mcp;
 use crate::mcp::asked::{self, Asker};
+use crate::mcp::context::PullRequestContext;
 use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
 use crate::tasks;
@@ -385,8 +386,19 @@ fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities)
         arm: &spec.arm,
         agent: &spec.agent,
         saved_context,
+        pull_request: pull_request_context(daemon, &spec.session),
     };
     mcp::entry::tako_setup(daemon, &setup_for, capabilities)
+}
+
+fn pull_request_context(daemon: &Daemon, session: &TakoSessionId) -> Option<PullRequestContext> {
+    let theirs = daemon.session_file(session).ok()?.pull_request?;
+    let shown = theirs.commits?.shown;
+    Some(PullRequestContext {
+        link: theirs.link.to_string(),
+        base: shown.base,
+        head: shown.head,
+    })
 }
 
 pub fn session_setup(

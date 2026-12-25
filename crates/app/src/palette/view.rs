@@ -23,6 +23,7 @@ use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
 use tako_protocol::file::{FileFindParams, FileFindResult, TextFound};
+use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::types::SessionId;
 
 use crate::connection::{Connection, ConnectionEvent};
@@ -327,13 +328,15 @@ impl PaletteView {
         let mut items = Vec::new();
         let mut index = 0;
         for group in &self.groups {
-            items.push(Placed {
-                item: Item::Heading {
-                    label: group.heading.clone(),
-                    beside: group.count.clone().or(group.more.map(str::to_string)),
-                },
-                height: self.heading_height(group),
-            });
+            if !group.heading.is_empty() {
+                items.push(Placed {
+                    item: Item::Heading {
+                        label: group.heading.clone(),
+                        beside: group.count.clone().or(group.more.map(str::to_string)),
+                    },
+                    height: self.heading_height(group),
+                });
+            }
             for row in &group.rows {
                 if let Pick::Text(line) = &row.pick
                     && line.is_first_in_its_file()
@@ -481,6 +484,9 @@ impl PaletteView {
 
     fn search(&mut self, cx: &mut Context<PaletteView>) {
         if self.groups_shown == GroupsShown::Every {
+            if PullRequestLink::parse(&self.field.read(cx).value()).is_some() {
+                return self.files.clear();
+            }
             self.search_files(cx);
         }
         self.look_for_symbols(cx);
@@ -726,6 +732,7 @@ impl PaletteView {
             Pick::Symbol(symbol) => self.open_file(symbol.file, cx),
             Pick::Text(line) => self.open_file(line.to_open(), cx),
             Pick::NewSession(task) => self.start_task(task, cx),
+            Pick::PullRequest(link) => self.read_pull_request(link, cx),
             Pick::FilesLater => {}
         }
     }
@@ -839,6 +846,32 @@ impl PaletteView {
             palette
                 .update(cx, |palette, cx| {
                     palette.opened(&folder, prompt, opened, cx)
+                })
+                .ok();
+        }));
+    }
+
+    fn read_pull_request(&mut self, link: PullRequestLink, cx: &mut Context<PaletteView>) {
+        if self.opening.is_some() {
+            return;
+        }
+        self.error = None;
+        let opening = self.connection.update(cx, |connection, cx| {
+            connection.read_pull_request(link.clone(), cx)
+        });
+        self.opening = Some(cx.spawn(async move |palette, cx| {
+            let opened = opening.await;
+            palette
+                .update(cx, |palette, cx| {
+                    palette.opening = None;
+                    match opened {
+                        Ok(session) => cx.emit(PaletteEvent::OpenSession(session)),
+                        Err(error) => {
+                            let name = format!("#{}", link.number);
+                            palette.error = Some(labels::cant_open(&name, &error));
+                            cx.notify();
+                        }
+                    }
                 })
                 .ok();
         }));
@@ -1109,7 +1142,10 @@ impl PaletteView {
         }
         let enter = self.selected_row().map(|row| enter_hint(&row.pick));
         let picks_folders = self.folder_list.is_some();
-        let moves = !picks_folders || enter.is_some();
+        let has_one_row = self
+            .selected_row()
+            .is_some_and(|row| matches!(row.pick, Pick::PullRequest(_)));
+        let moves = !has_one_row && (!picks_folders || enter.is_some());
         moves
             .then_some(labels::MOVE_HINT)
             .into_iter()
@@ -1150,6 +1186,7 @@ fn enter_hint(pick: &Pick) -> &'static str {
         Pick::Page(_)
         | Pick::Session(_)
         | Pick::Repo(_)
+        | Pick::PullRequest(_)
         | Pick::File(_)
         | Pick::FilesLater
         | Pick::Symbol(_)

@@ -22,6 +22,17 @@ pub enum NewSide<'a> {
     InCommit(&'a str),
 }
 
+type ReadContent = fn(&Git, &Path, &str, &str) -> Result<Vec<u8>, GitError>;
+
+impl NewSide<'_> {
+    fn how_to_read_a_commit(self) -> ReadContent {
+        match self {
+            NewSide::OnDisk => objects::content,
+            NewSide::InCommit(_) => objects::content_as_committed,
+        }
+    }
+}
+
 pub fn read(
     git: &Git,
     folder: &Path,
@@ -85,7 +96,7 @@ fn versions(
     if has_filter {
         return Ok(Err(NoText::Filtered));
     }
-    let old = match old_bytes(git, folder, base, change, old_path)? {
+    let old = match old_bytes(git, folder, base, change, new_side.how_to_read_a_commit())? {
         Ok(old) => old,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -116,8 +127,9 @@ fn old_bytes(
     worktree: &Path,
     base: &str,
     change: &Change,
-    path: &str,
+    content: ReadContent,
 ) -> Result<Bytes, GitError> {
+    let path = change.path_in_the_base();
     if change.status == FileStatus::Added {
         return Ok(Ok(None));
     }
@@ -127,25 +139,24 @@ fn old_bytes(
         }
         size => size?,
     };
-    text_of_size(git, worktree, base, path, size)
+    text_of_size(size, || content(git, worktree, base, path))
 }
 
 fn committed_bytes(git: &Git, folder: &Path, commit: &str, path: &str) -> Result<Bytes, GitError> {
     let size = objects::size(git, folder, commit, path)?;
-    text_of_size(git, folder, commit, path, size)
+    text_of_size(size, || {
+        objects::content_as_committed(git, folder, commit, path)
+    })
 }
 
 fn text_of_size(
-    git: &Git,
-    folder: &Path,
-    commit: &str,
-    path: &str,
     size: u64,
+    content: impl FnOnce() -> Result<Vec<u8>, GitError>,
 ) -> Result<Bytes, GitError> {
     if size > MAX_FILE_BYTES {
         return Ok(Err(NoText::TooBig));
     }
-    Ok(Ok(Some(objects::content(git, folder, commit, path)?)))
+    content().map(|bytes| Ok(Some(bytes)))
 }
 
 fn new_bytes(path: &Path) -> io::Result<Bytes> {
@@ -225,6 +236,7 @@ mod tests {
 
     use super::super::reading;
     use super::*;
+    use crate::git::changes;
     use crate::git::test_repo::{self, TestRepo};
 
     fn diff_of(repo: &TestRepo, path: &str) -> FileDiff {
@@ -248,6 +260,23 @@ mod tests {
         assert!(diff.patch.ends_with("@@ -1,1 +1,1 @@\n-# api\n+# web\n"));
         assert_eq!(diff.words.len(), 2);
         assert_eq!(diff.no_text, None);
+    }
+
+    #[test]
+    fn a_change_between_commits_runs_no_filter_from_your_folder() {
+        let repo = TestRepo::with_a_commit();
+        repo.write("a.txt", "one\n");
+        let base = repo.commit("Second");
+        repo.write("a.txt", "two\n");
+        let head = repo.commit("Third");
+        repo.write(".gitattributes", "*.txt filter=mark\n");
+        repo.git(&["config", "filter.mark.smudge", "touch filter-ran; cat"]);
+        let git = test_repo::git();
+        let changes = changes::between(&git, repo.path(), &base, &head).unwrap();
+        let new_side = NewSide::InCommit(&head);
+        let diff = read(&git, repo.path(), &base, new_side, &changes[0]).unwrap();
+        assert!(diff.patch.ends_with("-one\n+two\n"));
+        assert!(!repo.path().join("filter-ran").exists());
     }
 
     #[test]

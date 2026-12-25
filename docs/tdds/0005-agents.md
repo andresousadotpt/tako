@@ -402,6 +402,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **First message:** `first_message`, only in a session **Ask an agent** opened. The first `arm.start` clears it ([TDD 0010](0010-ask-an-agent.md#data)).
 - **First prompt:** `first_prompt`, the start of the first prompt you sent, redacted. The diff story shows it as the why ([TDD 0011](0011-git.md#no-story-file)).
 - **Titles:** `title`, the title you gave the session, and `error_title`, the one from **Ask an agent**. See [Session title](#session-title).
+- **Pull request:** `pull_request`, only in a session that reads someone else's: its link, what `takod` read, its folder, and its commits ([TDD 0011](0011-git.md#a-pull-request)).
 - **Tasks:** each task has its own file in `~/.tako/sessions/<session>/`, not in the session file ([TDD 0014](0014-plan-compare.md#data)).
 - **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
 - **Agent session ID:** `agent_session` starts with a letter or digit. It holds only letters, digits, `-`, `_`, `.`, and `:`, and has 200 characters at most. `takod` checks the rule before it saves an ID, and again before it loads the agent session or [attaches](#attach) the arm. An agent that sends any other ID fails to start. An arm whose saved ID breaks the rule keeps its record, worktree, and `queue`. It gets a new agent session when it comes back, and the transcript says so.
@@ -445,10 +446,11 @@ A session's title tells two tasks in one folder apart. The app shows the first o
 
 1. **Your title,** from **Rename** ([TDD 0008](0008-session-view.md#rename-a-session)).
 2. **The title of an error.** A session that **Ask an agent** opened is called "Ask an agent: Weekly stale branches failed" ([TDD 0010](0010-ask-an-agent.md#data)).
-3. **The first line of your first prompt.** `takod` reads it from `first_prompt`, so an old session has one too.
-4. **The folder names,** until you send a prompt.
+3. **The title of someone else's pull request,** in a session that reads one ([TDD 0011](0011-git.md#a-pull-request)).
+4. **The first line of your first prompt.** `takod` reads it from `first_prompt`, so an old session has one too.
+5. **The folder names,** until you send a prompt.
 
-- **What `takod` sends:** `title` in `session.list`, `session.get`, and `session.changed`. It holds `yours`, or `null`, and `given`, or `null`. `given` has the `text` and `from`: `prompt` or `error`. The app needs both titles, since the rename field shows what you get back when you empty it.
+- **What `takod` sends:** `title` in `session.list`, `session.get`, and `session.changed`. It holds `yours`, or `null`, and `given`, or `null`. `given` has the `text` and `from`: `prompt`, `error`, or `pull_request`. The app needs both titles, since the rename field shows what you get back when you empty it.
 - **`session.rename`** saves your title in the session file, then sends `session.changed`. An empty title clears yours. When the file can't be written, the old title stays and you get the reason.
 - **Your title is one line,** at most 200 characters. `takod` redacts it before it saves it.
 - **The session ID stays the same,** so branches, worktrees, and `tako attach` do too.

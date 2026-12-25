@@ -24,6 +24,7 @@ const OUTPUT_VARIABLES: [&str; 6] = [
     "GLAB_DEBUG_HTTP",
 ];
 const NOT_MODIFIED: u16 = 304;
+const NOT_FOUND: &str = "(HTTP 404)";
 
 pub struct CliSetup {
     program: PathBuf,
@@ -228,6 +229,12 @@ impl HostCli {
 
     pub fn text(&self, exact: &str) -> HostText {
         HostText::new(exact, &self.setup.known_values)
+    }
+}
+
+impl HostError {
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, HostError::Failed { output, .. } if output.contains(NOT_FOUND))
     }
 }
 

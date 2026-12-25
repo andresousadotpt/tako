@@ -74,6 +74,26 @@ pub fn read(
     Ok(Remotes { names, base, repo })
 }
 
+pub fn remote_of(
+    git: &Git,
+    ssh: &Path,
+    folder: &Path,
+    repo: &HostRepo,
+) -> Result<Option<String>, GitError> {
+    let names = names(git, folder)?;
+    for name in names.into_iter().filter(|name| !name.starts_with('-')) {
+        let urls = git.read_lines(folder, &["remote", "get-url", "--", &name])?;
+        let url = urls.and_then(|urls| urls.into_iter().next());
+        let is_it = url
+            .and_then(|url| from_url(&url, ssh))
+            .is_some_and(|found| found.is_same(repo));
+        if is_it {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 #[derive(Debug, Default)]
 pub struct PushUrls {
     remote: String,

@@ -140,6 +140,7 @@ pub struct GivenTitle {
 pub enum TitleFrom {
     Prompt,
     Error,
+    PullRequest,
 }
 
 impl SessionTitle {

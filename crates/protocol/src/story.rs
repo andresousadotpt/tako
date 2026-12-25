@@ -32,6 +32,7 @@ pub struct Why {
 pub enum WhyFrom {
     Writer,
     Prompt,
+    Title,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

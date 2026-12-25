@@ -16,6 +16,7 @@ use super::merged_with_no_pr;
 use super::send::tell_apps;
 use crate::daemon::Daemon;
 use crate::git_hosts::{HostError, Polled};
+use crate::pull_request_story::{LookAt, look_in_open_sessions};
 
 const LONGEST_WAIT: Duration = Duration::from_secs(600);
 const READS_AT_ONCE: usize = 4;
@@ -99,8 +100,10 @@ async fn keep_polling(daemon: Arc<Daemon>) {
             }
         }
         clean_up(&daemon, &mut clean_ups).await;
+        look_in_open_sessions(&daemon, LookAt::Every);
         let next = Instant::now() + every;
         while let Ok(()) = timeout_at(next, daemon.worktrees().next_opened()).await {
+            look_in_open_sessions(&daemon, LookAt::NotSeenLately);
             clean_up(&daemon, &mut clean_ups).await;
         }
     }

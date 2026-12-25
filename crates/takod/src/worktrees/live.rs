@@ -11,7 +11,7 @@ use tako_protocol::worktree::{FailedRead, GitFailedData, Watching, Worktree};
 use tokio::sync::{Mutex as ReadLock, Notify};
 
 use super::file_diff::NewSide;
-use super::merged::{self, MergedWork};
+use super::merged::{self, CommittedWork};
 use super::reading;
 use super::snapshot::{Snapshot, milliseconds_now};
 use super::stories::{self, Stories};
@@ -36,20 +36,31 @@ pub struct Target {
     pub branch: String,
     pub base: String,
     pub base_branch: Option<String>,
-    pub merged: Option<MergedWork>,
+    pub merged: Option<CommittedWork>,
+    pub pull_request: Option<PullRequestWork>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequestWork {
+    pub work: CommittedWork,
+    pub title: String,
 }
 
 impl Target {
     pub fn text_folder(&self) -> &Path {
-        self.merged
-            .as_ref()
-            .map_or(&self.worktree, |merged| &merged.folder)
+        self.committed()
+            .map_or(&self.worktree, |committed| &committed.folder)
+    }
+
+    fn committed(&self) -> Option<&CommittedWork> {
+        let of_a_pull_request = self.pull_request.as_ref().map(|theirs| &theirs.work);
+        self.merged.as_ref().or(of_a_pull_request)
     }
 
     pub fn new_side(&self) -> NewSide<'_> {
-        self.merged
-            .as_ref()
-            .map_or(NewSide::OnDisk, |merged| NewSide::InCommit(&merged.commit))
+        self.committed().map_or(NewSide::OnDisk, |committed| {
+            NewSide::InCommit(&committed.commit)
+        })
     }
 
     pub fn merged_story(&self, home: &Path) -> Option<PathBuf> {
@@ -68,7 +79,7 @@ impl GoodRead {
     fn merged(
         git: &Git,
         target: &Target,
-        work: &MergedWork,
+        work: &CommittedWork,
         before: Option<&GoodRead>,
         story: Option<&Path>,
     ) -> Result<GoodRead, GitError> {
@@ -81,6 +92,39 @@ impl GoodRead {
         })
     }
 
+    fn in_a_pull_request(
+        git: &Git,
+        target: &Target,
+        theirs: &PullRequestWork,
+        before: Option<&GoodRead>,
+    ) -> Result<GoodRead, GitError> {
+        let CommittedWork { folder, commit } = &theirs.work;
+        let reading = merged::read(git, &target.base, &theirs.work)?;
+        let inputs_before = before.map(GoodRead::as_before);
+        let before_the_story = inputs_before.as_ref();
+        let story = story_inputs::in_commits(
+            git,
+            folder,
+            &target.base,
+            commit,
+            &reading,
+            before_the_story,
+        );
+        let snapshot_before = before.map(|good| &good.snapshot);
+        Ok(GoodRead {
+            snapshot: Snapshot::next(snapshot_before, reading, milliseconds_now()),
+            story,
+            at: timestamp::now(),
+        })
+    }
+
+    fn as_before(&self) -> Before<'_> {
+        Before {
+            reading: &self.snapshot.reading,
+            inputs: &self.story,
+        }
+    }
+
     fn on_disk(
         git: &Git,
         target: &Target,
@@ -88,10 +132,7 @@ impl GoodRead {
         known_values: &[String],
     ) -> Result<GoodRead, GitError> {
         let reading = reading::read(git, &target.worktree, &target.base)?;
-        let inputs_before = before.map(|good| Before {
-            reading: &good.snapshot.reading,
-            inputs: &good.story,
-        });
+        let inputs_before = before.map(GoodRead::as_before);
         let story = story_inputs::read(
             git,
             &target.worktree,
@@ -284,21 +325,52 @@ pub fn targets(file: &SessionFile) -> Vec<Target> {
                 base: worktree.base.clone(),
                 base_branch: worktree.base_branch.clone(),
                 merged: merged_work(file, record),
+                pull_request: None,
             }),
         }
     }
     targets
 }
 
-fn merged_work(file: &SessionFile, record: &ArmRecord) -> Option<MergedWork> {
-    Some(MergedWork {
+pub fn everything_shown(file: &SessionFile) -> Vec<Target> {
+    let mut targets = targets(file);
+    targets.extend(pull_request(file));
+    targets
+}
+
+pub fn pull_request(file: &SessionFile) -> Option<Target> {
+    let theirs = file.pull_request.as_ref()?;
+    let place = theirs.place.as_ref()?;
+    let read = theirs.done()?;
+    let shown = &theirs.commits.as_ref()?.shown;
+    Some(Target {
+        worktree: read.worktree.clone(),
+        session: file.session.clone(),
+        repo: place.repo.clone(),
+        arms: Vec::new(),
+        branch: read.branch.clone(),
+        base: shown.base.clone(),
+        base_branch: Some(read.base.clone()),
+        merged: None,
+        pull_request: Some(PullRequestWork {
+            work: CommittedWork {
+                folder: place.folder.clone(),
+                commit: shown.head.clone(),
+            },
+            title: read.title.clone(),
+        }),
+    })
+}
+
+fn merged_work(file: &SessionFile, record: &ArmRecord) -> Option<CommittedWork> {
+    Some(CommittedWork {
         commit: record.merged_at.clone()?,
         folder: file.folder_of(&record.repo)?.to_path_buf(),
     })
 }
 
 pub fn target_of_worktree(daemon: &Daemon, worktree: &Path) -> Option<Target> {
-    targets(&daemon.session_with_worktree(worktree)?)
+    everything_shown(&daemon.session_with_worktree(worktree)?)
         .into_iter()
         .find(|target| target.worktree == worktree)
 }
@@ -362,9 +434,13 @@ pub async fn read(
     let (reads, before) = (target.clone(), known.good.clone());
     let known_values = daemon.secret_values();
     let story = target.merged_story(&daemon.config().home);
-    let good = tokio::task::spawn_blocking(move || match &reads.merged {
-        Some(work) => GoodRead::merged(&git, &reads, work, before.as_deref(), story.as_deref()),
-        None => GoodRead::on_disk(&git, &reads, before.as_deref(), &known_values),
+    let good = tokio::task::spawn_blocking(move || {
+        let before = before.as_deref();
+        match (&reads.merged, &reads.pull_request) {
+            (Some(work), _) => GoodRead::merged(&git, &reads, work, before, story.as_deref()),
+            (None, Some(theirs)) => GoodRead::in_a_pull_request(&git, &reads, theirs, before),
+            (None, None) => GoodRead::on_disk(&git, &reads, before, &known_values),
+        }
     })
     .await
     .unwrap_or_else(|error| Err(GitError::Io(error.into())));
@@ -383,7 +459,7 @@ pub async fn read(
     };
     let watching = live.watching(&target.worktree);
     let worktree = worktree_of(target, &good, known.shown_failure(), watching);
-    let is_story_news = live.stories.keep(change_of(&worktree, &good.story));
+    let is_story_news = live.stories.keep(change_of(target, &worktree, &good.story));
     known.good = Some(good);
     if known.is_news(&worktree) {
         known.sent = Some(worktree.clone());
@@ -403,7 +479,8 @@ pub async fn read(
     })
 }
 
-fn change_of(worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
+fn change_of(target: &Target, worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
+    let pull_request = target.pull_request.as_ref();
     story::Change {
         repo: worktree.repo.clone(),
         worktree: worktree.worktree.clone(),
@@ -411,6 +488,7 @@ fn change_of(worktree: &Worktree, inputs: &StoryInputs) -> story::Change {
         generated: inputs.generated.clone(),
         users: inputs.names.users.clone(),
         story_file: inputs.story_file.clone(),
+        title: pull_request.map(|theirs| theirs.title.clone()),
     }
 }
 
@@ -437,10 +515,11 @@ fn worktree_of(
         files: snapshot.files(),
         more_files: snapshot.more_files(),
         revision: snapshot.revision,
-        watching: match target.merged {
-            Some(_) => Watching::Merged,
-            None if reading.is_gone => Watching::Gone,
-            None => watching,
+        watching: match (&target.merged, &target.pull_request) {
+            (Some(_), _) => Watching::Merged,
+            (None, Some(_)) => Watching::PullRequest,
+            (None, None) if reading.is_gone => Watching::Gone,
+            (None, None) => watching,
         },
         read_at: good.at.clone(),
         failed,

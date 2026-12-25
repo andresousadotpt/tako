@@ -77,6 +77,8 @@ tako works with GitHub and GitLab, through their own CLIs (`gh` and `glab`). Git
 
 tako shows a change in an order that makes sense: why → main change → side effects. Not file by file in alphabetical order.
 
+Paste the link of someone else's pull request in the command palette, and tako shows it as a story too. It changes nothing in your folder. See [TDD 0011](../tdds/0011-git.md#a-pull-request).
+
 ## Respect flow
 
 tako never interrupts you while you're typing fast or in a hurry. Learning prompts only show up in natural gaps: while arms run, or after a merge.

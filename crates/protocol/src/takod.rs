@@ -26,6 +26,8 @@ use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
+use crate::pull_request::link::PullRequestLink;
+use crate::pull_request::story::PullRequestReadResult;
 use crate::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestOpenParams,
     PullRequests,
@@ -123,6 +125,14 @@ pub trait Takod: Send + Sync {
     ) -> Result<WorktreeWatchResult, CallError>;
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
+    fn read_pull_request(&self, link: &PullRequestLink)
+    -> Result<PullRequestReadResult, CallError>;
+    fn read_pull_request_again(
+        &self,
+        session: &SessionId,
+        folder: Option<PathBuf>,
+    ) -> Result<Empty, CallError>;
+    fn show_new_commits(&self, session: &SessionId) -> Result<Empty, CallError>;
     fn pull_requests(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn edit_pull_requests(&self, params: &PullRequestEditParams)
@@ -383,6 +393,25 @@ impl Takod for Client {
 
     fn file_diff(&self, worktree: &Path, path: &str) -> Result<FileDiff, CallError> {
         Client::file_diff(self, worktree, path)
+    }
+
+    fn read_pull_request(
+        &self,
+        link: &PullRequestLink,
+    ) -> Result<PullRequestReadResult, CallError> {
+        Client::read_pull_request(self, link)
+    }
+
+    fn read_pull_request_again(
+        &self,
+        session: &SessionId,
+        folder: Option<PathBuf>,
+    ) -> Result<Empty, CallError> {
+        Client::read_pull_request_again(self, session, folder)
+    }
+
+    fn show_new_commits(&self, session: &SessionId) -> Result<Empty, CallError> {
+        Client::show_new_commits(self, session)
     }
 
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {

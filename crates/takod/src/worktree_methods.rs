@@ -24,7 +24,7 @@ pub async fn watch(
     };
     let file = daemon.session_file(&session)?;
     daemon.worktrees().view(connection, &session);
-    let targets = live::targets(&file);
+    let targets = live::everything_shown(&file);
     let reads = targets.iter().map(async |target| {
         live::read(&daemon, target, Some(connection))
             .await

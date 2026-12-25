@@ -19,6 +19,7 @@ use crate::index::Job;
 use crate::params::field;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::sessions::pull_request::PullRequestRecord;
 use crate::sessions::title;
 use crate::trust_methods;
 
@@ -39,6 +40,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
             .collect(),
         first_message: file.first_message.clone(),
         task: daemon.task(&file.session),
+        pull_request: file.pull_request.as_ref().map(PullRequestRecord::shown),
     }
 }
 

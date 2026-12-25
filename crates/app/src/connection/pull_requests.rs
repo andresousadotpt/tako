@@ -4,13 +4,14 @@ use std::time::Duration;
 use futures::future::OptionFuture;
 use gpui::{Context, Task};
 use tako_protocol::git_host::{GitHostSetParams, HostType};
+use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::{
     DeleteWorktreeParams, Draft, DraftChange, KeepWorktreeParams, PullRequestEditParams,
     PullRequestOpenParams, PullRequests,
 };
 use tako_protocol::session::ConfirmedWorktree;
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::SessionId;
+use tako_protocol::types::{Empty, SessionId};
 use tako_protocol::{CallError, RpcError};
 
 use super::Connection;
@@ -53,6 +54,37 @@ impl Connection {
                 flow.forget_the_approval();
             }
         }
+    }
+
+    pub fn read_pull_request(
+        &mut self,
+        link: PullRequestLink,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<SessionId, CallError>> {
+        let opening = self.call(cx, move |takod| {
+            let read = takod.read_pull_request(&link)?;
+            Ok(read.session)
+        });
+        self.opened_session(opening, cx)
+    }
+
+    pub fn read_pull_request_again(
+        &mut self,
+        session: SessionId,
+        folder: Option<PathBuf>,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| {
+            takod.read_pull_request_again(&session, folder)
+        })
+    }
+
+    pub fn show_new_commits(
+        &mut self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.show_new_commits(&session))
     }
 
     pub fn read_pull_requests(

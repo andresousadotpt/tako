@@ -26,6 +26,7 @@ use crate::parts::button::{ButtonKind, button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
 use crate::parts::tabs::{tab, tab_bar};
+use crate::pull_request_story::PullRequestStory;
 use crate::pull_requests::tab as pull_request_rows;
 use crate::pull_requests::tab_view::pull_requests_tab;
 use crate::sessions::folder_name;
@@ -57,6 +58,7 @@ pub enum Place {
 pub struct SidePane {
     connection: Entity<Connection>,
     story: Entity<StoryView>,
+    pull_request_story: Entity<PullRequestStory>,
     terminal: Entity<TerminalTab>,
     tab: Tab,
     place: Place,
@@ -65,15 +67,17 @@ pub struct SidePane {
     plan_waited: bool,
     agents: Vec<Agent>,
     task_controls: TaskControls,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl SidePane {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<SidePane>) -> SidePane {
         let story = cx.new(|cx| StoryView::new(connection.clone(), cx));
+        let pull_request_story = cx.new(|cx| PullRequestStory::new(connection.clone(), cx));
         let terminal = cx.new(|cx| TerminalTab::new(connection.clone(), cx));
         let subscriptions = [
             cx.observe(&story, |_, _, cx| cx.notify()),
+            cx.observe(&pull_request_story, |_, _, cx| cx.notify()),
             cx.observe(&terminal, |pane, _, cx| {
                 pane.follow_the_plan(cx);
                 cx.notify();
@@ -82,6 +86,7 @@ impl SidePane {
         SidePane {
             connection,
             story,
+            pull_request_story,
             terminal,
             tab: Tab::default(),
             place: Place::default(),
@@ -102,6 +107,8 @@ impl SidePane {
         self.thread_is_open = true;
         self.plan_waited = false;
         self.story
+            .update(cx, |story, cx| story.show(session.clone(), cx));
+        self.pull_request_story
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.terminal
             .update(cx, |terminal, cx| terminal.show_session(session, cx));
@@ -147,6 +154,10 @@ impl SidePane {
 
     pub fn story(&self) -> &Entity<StoryView> {
         &self.story
+    }
+
+    pub fn pull_request_story(&self) -> &Entity<PullRequestStory> {
+        &self.pull_request_story
     }
 
     pub fn terminal(&self) -> &Entity<TerminalTab> {
@@ -348,7 +359,13 @@ impl SidePane {
         ))
     }
 
-    fn changed_files(&self, cx: &Context<SidePane>) -> AnyElement {
+    fn changed_files(&self, cx: &mut Context<SidePane>) -> AnyElement {
+        let stopped = self
+            .pull_request_story
+            .update(cx, |story, cx| story.instead_of_the_story(cx));
+        if let Some(stopped) = stopped {
+            return stopped;
+        }
         if let Some(unlisted) = unlisted_changes(&self.story, self.info(cx), cx) {
             return unlisted;
         }
@@ -492,12 +509,20 @@ impl Render for SidePane {
         let older = shows_changes
             .then(|| older_changes_band(&self.story, self.info(cx), cx))
             .flatten();
+        let shows_the_story = !self.shows_the_thread() && self.tab == Tab::Story;
+        let their_head = shows_the_story
+            .then(|| {
+                self.pull_request_story
+                    .update(cx, |story, cx| story.head(cx))
+            })
+            .flatten();
         div()
             .debug_selector(|| "side-pane".to_string())
             .flex()
             .flex_col()
             .size_full()
             .children(shows_a_bar.then(|| self.tabs(cx)))
+            .children(their_head)
             .children(older)
             .children(body)
     }

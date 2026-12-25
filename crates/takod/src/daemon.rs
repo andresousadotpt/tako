@@ -13,6 +13,8 @@ use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::pull_request::PullRequests;
+use tako_protocol::pull_request::link::PullRequestLink;
+use tako_protocol::pull_request::story::PullRequestReading;
 use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
@@ -34,6 +36,7 @@ use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
 use crate::secrets::cache::CachedStore;
@@ -114,6 +117,7 @@ pub struct Daemon {
     file_lists: FileLists,
     language_servers: LanguageServers,
     pull_requests: PullRequestStore,
+    pull_request_stories: PullRequestStories,
     terminals: Terminals,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -137,6 +141,7 @@ impl Daemon {
             file_lists: FileLists::default(),
             language_servers: LanguageServers::default(),
             pull_requests: PullRequestStore::new(&config.home),
+            pull_request_stories: PullRequestStories::default(),
             terminals: Terminals::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -163,6 +168,10 @@ impl Daemon {
 
     pub fn agents(&self) -> &Agents {
         &self.agents
+    }
+
+    pub fn pull_request_stories(&self) -> &PullRequestStories {
+        &self.pull_request_stories
     }
 
     pub fn arms(&self) -> &Arms {
@@ -303,6 +312,18 @@ impl Daemon {
         self.shared().sessions.with_worktree(worktree).cloned()
     }
 
+    pub fn sessions_with_a_loading_pull_request(&self) -> Vec<SessionId> {
+        let shared = self.shared();
+        let files = shared.sessions.newest_first().iter();
+        files
+            .filter(|file| {
+                let theirs = file.pull_request.as_ref();
+                theirs.is_some_and(|theirs| theirs.reading == PullRequestReading::Loading)
+            })
+            .map(|file| file.session.clone())
+            .collect()
+    }
+
     pub fn change_session(
         &self,
         session: &SessionId,
@@ -344,6 +365,7 @@ impl Daemon {
         self.worktrees.stop_every_view_of(session);
         self.arms.forget_histories_of(session);
         self.pull_requests.forget(session);
+        self.pull_request_stories.forget(session);
         let mut shared = self.shared();
         if shared.session_to_show.as_ref() == Some(session) {
             shared.session_to_show = None;
@@ -564,18 +586,32 @@ impl Daemon {
         }
     }
 
+    pub fn open_session_for_a_pull_request(
+        &self,
+        link: PullRequestLink,
+    ) -> Result<SessionId, RpcError> {
+        self.write_session_file(|sessions, mode| sessions.open_for_a_pull_request(link, mode))
+    }
+
     fn open_session_file(
         &self,
         folders: Vec<PathBuf>,
         open: impl FnOnce(&mut Sessions, Vec<PathBuf>, PermissionMode) -> io::Result<Opened>,
     ) -> Result<SessionId, RpcError> {
         sessions::check_folders(&folders)?;
+        self.write_session_file(|sessions, mode| open(sessions, folders, mode))
+    }
+
+    fn write_session_file(
+        &self,
+        open: impl FnOnce(&mut Sessions, PermissionMode) -> io::Result<Opened>,
+    ) -> Result<SessionId, RpcError> {
         let mode = mode_methods::default_mode(self);
         let mut shared = self.shared();
         if shared.draining {
             return Err(RpcError::draining(StopReason::Idle));
         }
-        let opened = open(&mut shared.sessions, folders, mode).map_err(|error| {
+        let opened = open(&mut shared.sessions, mode).map_err(|error| {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         if opened.is_new {

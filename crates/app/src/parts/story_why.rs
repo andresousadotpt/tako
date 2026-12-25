@@ -2,7 +2,6 @@ use gpui::{App, Div, InteractiveElement, ParentElement, Styled, div, px};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::Why;
 
-use crate::labels;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::parts::story_row::{SPACE_ABOVE_A_HEADING, heading};
 use crate::story_order::Section;
@@ -19,12 +18,14 @@ const SPACE_AFTER_THE_BADGES: f32 = 8.;
 
 pub fn why_row(number: usize, whys: &[Why], cx: &App) -> Div {
     let lines = why_lines::of(whys);
-    let are_all_your_prompt = lines.iter().all(WhyLine::is_your_prompt);
-    let heading_mark = are_all_your_prompt.then(|| from_your_prompt("why-mark".to_string(), cx));
+    let shared_mark = mark_of_all(&lines);
+    let heading_mark = shared_mark.map(|text| mark(text, "why-mark".to_string(), cx));
     let badges_width = badges_width(&lines);
     let shown = lines.iter().enumerate().map(|(place, line)| {
-        let mark =
-            (line.is_your_prompt() && !are_all_your_prompt).then(|| mark_on_the_line(place, cx));
+        let mark = line
+            .mark()
+            .filter(|_| shared_mark.is_none())
+            .map(|text| mark_on_the_line(text, place, cx));
         why_line(place, line, badges_width, mark, cx)
     });
     div()
@@ -43,6 +44,14 @@ pub fn why_row(number: usize, whys: &[Why], cx: &App) -> Div {
                 .children(heading_mark),
         )
         .child(div().children(shown))
+}
+
+fn mark_of_all(lines: &[WhyLine]) -> Option<&'static str> {
+    let first = lines.first()?.mark()?;
+    lines
+        .iter()
+        .all(|line| line.mark() == Some(first))
+        .then_some(first)
 }
 
 fn badges_width(lines: &[WhyLine]) -> f32 {
@@ -101,18 +110,18 @@ fn why_text(place: usize, text: String, cx: &App) -> Div {
         .debug_selector(|| format!("why-text-{place}"))
 }
 
-fn mark_on_the_line(place: usize, cx: &App) -> Div {
-    from_your_prompt(format!("why-mark-{place}"), cx)
+fn mark_on_the_line(text: &'static str, place: usize, cx: &App) -> Div {
+    mark(text, format!("why-mark-{place}"), cx)
         .flex_none()
         .self_start()
         .ml(px(SPACE_BEFORE_THE_MARK))
         .line_height(px(LINE_HEIGHT))
 }
 
-fn from_your_prompt(name: String, cx: &App) -> Div {
+fn mark(text: &'static str, name: String, cx: &App) -> Div {
     div()
         .text_role(TextRole::Small, cx)
         .text_color(hsla(cx.palette().muted))
-        .child(labels::FROM_YOUR_PROMPT)
+        .child(text)
         .debug_selector(|| name)
 }

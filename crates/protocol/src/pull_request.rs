@@ -1,3 +1,6 @@
+pub mod link;
+pub mod story;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

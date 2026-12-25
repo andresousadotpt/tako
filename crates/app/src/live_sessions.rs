@@ -696,6 +696,7 @@ mod tests {
             arms,
             first_message: None,
             task: None,
+            pull_request: None,
         }
     }
 

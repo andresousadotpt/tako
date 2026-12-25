@@ -22,6 +22,11 @@ const LIMITS: Limits = Limits {
     time: Duration::from_millis(500),
 };
 
+const IN_COMMITS: Limits = Limits {
+    files: 1_000,
+    time: Duration::from_secs(2),
+};
+
 const EVERY_LINE: Range<usize> = 0..usize::MAX;
 
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +48,12 @@ impl StoryNames {
             read: BTreeMap::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Span<'a> {
+    pub base: &'a str,
+    pub until: Option<&'a str>,
 }
 
 type LinesByPath = BTreeMap<String, Vec<Range<usize>>>;
@@ -78,8 +89,12 @@ fn read_within(
         .filter_map(|(_, file)| Unread::of(file))
         .collect();
     let next = &unread[..unread.len().min(limits.files)];
-    match changed_lines(git, worktree, base, next, limits.time) {
-        Ok(changed_lines) => read.extend(names_within(limits.time, worktree, next, &changed_lines)),
+    let span = Span { base, until: None };
+    match changed_lines(git, worktree, span, next, limits.time) {
+        Ok(changed_lines) => {
+            let text_of = |path: &str| text_on_disk(&worktree.join(path)).ok();
+            read.extend(names_within(limits.time, next, text_of, &changed_lines));
+        }
         Err(error) => {
             tracing::warn!(%error, worktree = %worktree.display(), "can't read the changed lines for a diff story");
         }
@@ -97,6 +112,36 @@ fn read_within(
     }
 }
 
+pub fn in_commits(
+    git: &Git,
+    folder: &Path,
+    span: Span,
+    reading: &Reading,
+    texts: &BTreeMap<String, String>,
+) -> StoryNames {
+    let files: Vec<Unread> = reading
+        .files
+        .iter()
+        .filter(|(path, _)| texts.contains_key(*path))
+        .filter_map(|(_, file)| Unread::in_a_known_language(file))
+        .collect();
+    if files.len() > IN_COMMITS.files {
+        return StoryNames::default();
+    }
+    let changed_lines = match changed_lines(git, folder, span, &files, IN_COMMITS.time) {
+        Ok(changed_lines) => changed_lines,
+        Err(error) => {
+            tracing::warn!(%error, "can't read the changed lines of a pull request");
+            return StoryNames::default();
+        }
+    };
+    let text_of = |path: &str| texts.get(path).cloned();
+    let read = names_within(IN_COMMITS.time, &files, text_of, &changed_lines);
+    let is_complete = read.len() == files.len();
+    let users = is_complete.then(|| count_users(&names_by_path(&read)));
+    StoryNames::with_users(users.unwrap_or_default())
+}
+
 fn still_true(reading: &Reading, before: &Before) -> BTreeMap<String, Option<Arc<Names>>> {
     let names = before.inputs.names.read.iter();
     names
@@ -111,21 +156,24 @@ fn still_true(reading: &Reading, before: &Before) -> BTreeMap<String, Option<Arc
 impl Unread<'_> {
     fn of(file: &File) -> Option<Unread<'_>> {
         let is_small = file.on_disk?.is_file_up_to(MAX_FILE_BYTES);
-        let grammar = Grammar::of(&file.change.path).filter(|_| is_small)?;
+        Unread::in_a_known_language(file).filter(|_| is_small)
+    }
+
+    fn in_a_known_language(file: &File) -> Option<Unread<'_>> {
         Some(Unread {
             change: &file.change,
-            grammar,
+            grammar: Grammar::of(&file.change.path)?,
         })
     }
 
     fn names(
         &self,
-        worktree: &Path,
+        text_of: &impl Fn(&str) -> Option<String>,
         changed_lines: &LinesByPath,
         is_time_over: &dyn Fn() -> bool,
     ) -> Option<Names> {
         let path = &self.change.path;
-        let text = text_of(&worktree.join(path)).ok()?;
+        let text = text_of(path)?;
         let source = Source {
             text: &text,
             changed_lines: changed_lines.get(path).map_or(&[], Vec::as_slice),
@@ -136,15 +184,15 @@ impl Unread<'_> {
 
 fn names_within(
     limit: Duration,
-    worktree: &Path,
     files: &[Unread],
+    text_of: impl Fn(&str) -> Option<String>,
     changed_lines: &LinesByPath,
 ) -> BTreeMap<String, Option<Arc<Names>>> {
     let started = Instant::now();
     let is_time_over = || started.elapsed() >= limit;
     let mut read = BTreeMap::new();
     for file in files {
-        let names = file.names(worktree, changed_lines, &is_time_over);
+        let names = file.names(&text_of, changed_lines, &is_time_over);
         let had_all_the_time = read.is_empty();
         if is_time_over() && names.is_none() && !had_all_the_time {
             break;
@@ -156,8 +204,8 @@ fn names_within(
 
 fn changed_lines(
     git: &Git,
-    worktree: &Path,
-    base: &str,
+    folder: &Path,
+    span: Span,
     files: &[Unread],
     limit: Duration,
 ) -> Result<LinesByPath, GitError> {
@@ -174,25 +222,27 @@ fn changed_lines(
         return Ok(lines);
     }
     let renamed = edited.iter().filter(|change| change.old_path.is_some());
-    let new_files: Vec<&str> = renamed.map(|change| change.path.as_str()).collect();
+    let on_disk_only = renamed.filter(|_| span.until.is_none());
+    let new_files: Vec<&str> = on_disk_only.map(|change| change.path.as_str()).collect();
     let only: Vec<&str> = edited
         .iter()
         .flat_map(|change| [&change.path].into_iter().chain(&change.old_path))
         .map(String::as_str)
         .collect();
     let since = Since {
-        commit: base,
+        commit: span.base,
+        until: span.until,
         new_files: &new_files,
         only: &only,
     };
-    for added in patch::added_since(git, worktree, &since, limit)? {
+    for added in patch::added_since(git, folder, &since, limit)? {
         let rows = added.rows();
         lines.entry(added.path).or_default().push(rows);
     }
     Ok(lines)
 }
 
-fn text_of(path: &Path) -> io::Result<String> {
+fn text_on_disk(path: &Path) -> io::Result<String> {
     let mut text = String::new();
     OpenOptions::new()
         .read(true)

@@ -39,6 +39,7 @@ use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
 use crate::pull_request_methods;
+use crate::pull_request_story;
 use crate::repo_methods;
 use crate::rule_methods;
 use crate::secrets::SecretCall;
@@ -602,6 +603,16 @@ impl Connection {
             method::PULL_REQUEST_DELETE_WORKTREE => self.reply_later(
                 id,
                 pull_request_methods::delete_worktree(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PULL_REQUEST_READ => {
+                self.reply(id, pull_request_story::read(&self.daemon, params));
+            }
+            method::PULL_REQUEST_READ_AGAIN => {
+                self.reply(id, pull_request_story::read_again(&self.daemon, params));
+            }
+            method::PULL_REQUEST_SHOW_NEW_COMMITS => self.reply_later(
+                id,
+                pull_request_story::show_new_commits(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::WORKTREE_WATCH => self.reply_later(
                 id,

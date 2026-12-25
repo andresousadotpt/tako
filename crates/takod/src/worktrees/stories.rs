@@ -7,7 +7,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::story::{DiffStory, StoryChanged};
 use tako_protocol::types::SessionId;
 
-use super::live::targets;
+use super::live::everything_shown;
 use super::snapshot::milliseconds_now;
 use crate::daemon::Daemon;
 use crate::sessions::file::SessionFile;
@@ -53,7 +53,7 @@ impl Stories {
 
     fn tell(&self, file: &SessionFile, repo_order: &[RepoId], now: u64) -> Option<Told> {
         let mut state = self.state();
-        let changes = targets(file)
+        let changes = everything_shown(file)
             .iter()
             .map(|target| state.changes.get(&target.worktree))
             .collect::<Option<Vec<&Change>>>()?;

@@ -144,15 +144,16 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 
 `ErrorSource` in this build:
 
-| `kind`     | Fields                | What `takod` adds                                                                                      |
-| ---------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `arm`      | `arm`                 | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
-| `file`     | `path`                | The file, its folder, and the line and column from `file.failed`                                       |
-| `worktree` | `worktree`, `path`    | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
-| `changes`  | `session`, `repo`     | The session, and the repo and folder where git failed. `repo` can be `null`                            |
-| `terminal` | `session`, `folder`   | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
-| `delete`   | `session`, `repo`     | The session, and the repo and folder where the delete failed                                           |
-| `push`     | `session`, `worktree` | The session, the repo, its folder and branch, and the command and exit code of the step that failed    |
+| `kind`         | Fields                | What `takod` adds                                                                                      |
+| -------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `arm`          | `arm`                 | The session, the arm's repo, folder, and branch, its agent and version, the last 3 tool calls it made  |
+| `file`         | `path`                | The file, its folder, and the line and column from `file.failed`                                       |
+| `worktree`     | `worktree`, `path`    | The session, the first arm in that worktree, the arm's repo, folder, and branch, its agent and version |
+| `changes`      | `session`, `repo`     | The session, and the repo and folder where git failed. `repo` can be `null`                            |
+| `terminal`     | `session`, `folder`   | The session, the terminal's folder and its repo, and the branch when the folder is an arm's worktree   |
+| `delete`       | `session`, `repo`     | The session, and the repo and folder where the delete failed                                           |
+| `push`         | `session`, `worktree` | The session, the repo, its folder and branch, and the command and exit code of the step that failed    |
+| `pull_request` | `session`             | The session, the link of someone else's pull request, and its repo and folder when tako knows them     |
 
 Later builds add `schedule`, `bot`, and `index`.
 
@@ -199,6 +200,7 @@ The session opens where the error happened. `error.ask` needs a folder with a re
 | `terminal`           | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
 | `delete`             | The session folder of the repo where the delete failed                                                                                                     |
 | `push`               | The session folder of the worktree's repo                                                                                                                  |
+| `pull_request`       | The folder of its repo, or none: `-32022`                                                                                                                  |
 | `file` in `~/.tako`  | None: `-32022`                                                                                                                                             |
 | Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                                                                                           |
 

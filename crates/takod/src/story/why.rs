@@ -69,9 +69,10 @@ fn says_the_same(why: &Why, other: &Why) -> bool {
 
 fn of(change: &Change, prompt: Option<&str>) -> Option<Why> {
     let written = change.story_file.as_ref().and_then(|file| file.why.clone());
-    let (text, from) = match written {
-        Some(text) => (text, WhyFrom::Writer),
-        None => (prompt?.to_string(), WhyFrom::Prompt),
+    let (text, from) = match (written, &change.title) {
+        (Some(text), _) => (text, WhyFrom::Writer),
+        (None, Some(title)) => (title.clone(), WhyFrom::Title),
+        (None, None) => (prompt?.to_string(), WhyFrom::Prompt),
     };
     Some(Why {
         text,
@@ -117,6 +118,18 @@ mod tests {
         assert_eq!(
             of_all(&[&api, &web], None),
             [why(None, "Retry", WhyFrom::Writer)]
+        );
+    }
+
+    #[test]
+    fn a_pull_request_shows_its_title_and_not_your_prompt() {
+        let theirs = Change {
+            title: Some("Fix retry".to_string()),
+            ..change("api", &["a.rs"])
+        };
+        assert_eq!(
+            of_all(&[&theirs], Some("Is this safe?")),
+            [why(None, "Fix retry", WhyFrom::Title)]
         );
     }
 

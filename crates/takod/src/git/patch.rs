@@ -22,6 +22,7 @@ pub(super) const PLAIN_PATHS: [&str; 2] = ["-c", "core.quotePath=false"];
 
 pub struct Since<'a> {
     pub commit: &'a str,
+    pub until: Option<&'a str>,
     pub new_files: &'a [&'a str],
     pub only: &'a [&'a str],
 }
@@ -38,11 +39,14 @@ pub fn added_since(
         Some(index_with(git, worktree, since.new_files)?)
     };
     let env = index.as_ref().map(|index| index_env(index.path()));
+    let until = since.until.as_slice();
     let args = [
         &PLAIN_PATHS[..],
         &["--literal-pathspecs", "diff"],
         &PATCH,
-        &[since.commit, "--"],
+        &[since.commit],
+        until,
+        &["--"],
         since.only,
     ]
     .concat();
@@ -251,6 +255,7 @@ mod tests {
         }
         let mut since = Since {
             commit: "HEAD",
+            until: None,
             new_files: &[],
             only: &["[ab].rs"],
         };
@@ -269,6 +274,7 @@ mod tests {
         repo.write("new.rs", format!("{text}seven\n"));
         let since = Since {
             commit: "HEAD",
+            until: None,
             new_files: &["new.rs"],
             only: &["old.rs", "new.rs"],
         };

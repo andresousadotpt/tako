@@ -211,7 +211,7 @@ fn entries_of(worktree: &Worktree) -> Vec<Entry> {
             repo: worktree.repo.clone(),
             arms: worktree.arms.clone(),
             changed: changed.clone(),
-            is_on_disk: worktree.watching != Watching::Merged,
+            is_on_disk: !matches!(worktree.watching, Watching::Merged | Watching::PullRequest),
         })
     });
     files.collect()

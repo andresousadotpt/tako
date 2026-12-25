@@ -491,6 +491,7 @@ impl TerminalTab {
             | ErrorSource::Worktree { .. }
             | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
+            | ErrorSource::PullRequest { .. }
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

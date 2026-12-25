@@ -1,0 +1,161 @@
+use tako_protocol::types::{GivenTitle, TitleFrom};
+
+use super::diff_story::{at_rest, entry, sync_files, tell, web_files};
+use super::right_pane::*;
+use super::*;
+
+const MOCKUP: &str = "213-pull-request-story";
+const LINK: &str = "https://github.com/acme/sync-service/pull/88";
+const TITLE: &str = "Sync writes now retry with backoff";
+const CLIENT: &str = "src/sync/client.ts";
+
+fn title() -> SessionTitle {
+    SessionTitle {
+        given: Some(GivenTitle {
+            text: TITLE.to_string(),
+            from: TitleFrom::PullRequest,
+        }),
+        ..SessionTitle::default()
+    }
+}
+
+fn reading(reading: Value) -> Arc<FakeTakod> {
+    let sync = sample_worktree(SYNC, "reader", &sync_files());
+    let web = sample_worktree(WEB, "reader", &web_files());
+    let takod = at_rest(&[sync, web]);
+    let mut session = sample_summary(SAMPLE_SESSION, &[SYNC], SessionState::Done);
+    session.title = title();
+    takod.set_sessions(vec![session]);
+    takod.set_reply(
+        method::SESSION_GET,
+        json!({
+            "session": SAMPLE_SESSION,
+            "title": title(),
+            "folders": [sample_folder(SYNC)],
+            "repos": [{
+                "repo": "github.com/acme/sync-service",
+                "folder": sample_folder(SYNC),
+            }],
+            "mode": "ask",
+            "model": null,
+            "arms": [],
+            "pull_request": {
+                "link": {
+                    "host_type": "github",
+                    "host": "github.com",
+                    "project": "acme/sync-service",
+                    "number": 88,
+                },
+                "reading": reading,
+            },
+        }),
+    );
+    takod
+}
+
+fn stopped(kind: Value) -> Arc<FakeTakod> {
+    let takod = reading(kind);
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": []}));
+    takod
+}
+
+fn done(ended: Value, new_commits: u32) -> Arc<FakeTakod> {
+    let takod = reading(json!({
+        "kind": "done",
+        "pull_request": {
+            "worktree": sample_worktree_folder(SYNC),
+            "title": TITLE,
+            "author": "maya",
+            "base": "main",
+            "branch": "fix/retry",
+            "ended": ended,
+            "new_commits": new_commits,
+        },
+    }));
+    let mut worktree = sample_worktree(SYNC, "reader", &sync_files());
+    worktree["watching"] = json!("pull_request");
+    worktree["arms"] = json!([]);
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": [worktree]}));
+    let why = json!({"text": TITLE, "repo": null, "from": "title"});
+    let side_effects = ["src/sync/client.test.ts", "src/sync/index.ts"];
+    let side_effects = side_effects.map(|path| entry(SYNC, None, &[path]));
+    let main = vec![entry(SYNC, None, &[CLIENT])];
+    tell(takod, vec![why], main, side_effects.to_vec())
+}
+
+fn ended_yesterday(how: &str) -> Value {
+    let yesterday = jiff::Zoned::now().yesterday().expect("there's a yesterday");
+    json!({"how": how, "at": yesterday.timestamp().to_string()})
+}
+
+fn open() -> Arc<FakeTakod> {
+    done(Value::Null, 0)
+}
+
+fn new_commits() -> Arc<FakeTakod> {
+    done(Value::Null, 2)
+}
+
+fn merged() -> Arc<FakeTakod> {
+    done(ended_yesterday("merged"), 0)
+}
+
+fn closed() -> Arc<FakeTakod> {
+    done(ended_yesterday("closed"), 0)
+}
+
+fn loading() -> Arc<FakeTakod> {
+    stopped(json!({"kind": "loading"}))
+}
+
+fn needs_a_folder() -> Arc<FakeTakod> {
+    stopped(json!({"kind": "needs_a_folder"}))
+}
+
+fn signed_out() -> Arc<FakeTakod> {
+    let problem =
+        json!({"reason": "signed_out", "host": "github.com", "host_type": "github", "remotes": []});
+    stopped(json!({"kind": "not_ready", "problem": problem}))
+}
+
+fn not_found() -> Arc<FakeTakod> {
+    stopped(json!({"kind": "not_found"}))
+}
+
+fn failed() -> Arc<FakeTakod> {
+    let output = "fatal: unable to access 'https://github.com/acme/sync-service.git/': Could not resolve host: github.com";
+    stopped(json!({"kind": "failed", "output": output}))
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pull_request_story_screens() {
+    preview_pane("213-open", MOCKUP, open, DIFF);
+    preview_pane("213-new-commits", MOCKUP, new_commits, DIFF);
+    preview_pane("213-merged", MOCKUP, merged, DIFF);
+    preview_pane("213-closed", MOCKUP, closed, DIFF);
+    preview_pane("213-loading", MOCKUP, loading, DIFF);
+    preview_pane("213-needs-a-folder", MOCKUP, needs_a_folder, DIFF);
+    preview_pane("213-signed-out", MOCKUP, signed_out, DIFF);
+    preview_pane("213-not-found", MOCKUP, not_found, DIFF);
+    preview_pane("213-failed", MOCKUP, failed, DIFF);
+    let narrow = Look {
+        window: NARROW,
+        ..DIFF
+    };
+    preview_pane("213-new-commits-narrow", MOCKUP, new_commits, narrow);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pull_request_link_in_the_palette_screen() {
+    let screen = Screen {
+        palette: Some(LINK),
+        ..Screen::session()
+    };
+    preview_screen(
+        "213-palette",
+        &format!("ship-a-feature/{MOCKUP}.png"),
+        screen,
+    );
+}

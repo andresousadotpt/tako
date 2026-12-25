@@ -34,6 +34,7 @@ pub fn change(repo: &str, files: &[&str]) -> Change {
         generated: BTreeSet::new(),
         users: BTreeMap::new(),
         story_file: None,
+        title: None,
     }
 }
 

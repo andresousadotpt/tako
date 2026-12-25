@@ -37,6 +37,7 @@ use crate::connection::{Connection, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
+use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::message_card::{self, MessageCardState};
@@ -201,6 +202,7 @@ impl SessionView {
         let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
         let story = side_pane.read(cx).story().clone();
         let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
+        let pull_request_story = side_pane.read(cx).pull_request_story().clone();
         let terminal = side_pane.read(cx).terminal().clone();
         let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
@@ -234,6 +236,9 @@ impl SessionView {
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
+            cx.subscribe(&pull_request_story, |_, _, ask: &AskAnAgent, cx| {
+                cx.emit(ask.clone())
+            }),
             cx.subscribe(&editor, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe(&editor, |view, _, review: &ReviewRepoTrust, cx| {
                 view.review_the_repo(review, cx)
@@ -731,6 +736,11 @@ impl SessionView {
     }
 
     #[cfg(test)]
+    pub fn composer_placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
+    #[cfg(test)]
     pub fn composer_text(&self, cx: &gpui::App) -> String {
         self.composer.read(cx).value().to_string()
     }
@@ -904,6 +914,8 @@ impl SessionView {
     ) {
         let story = self.side_pane.read(cx).story().clone();
         story.update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
+        let theirs = self.side_pane.read(cx).pull_request_story().clone();
+        theirs.update(cx, |story, cx| story.set_ask_error(error.as_ref(), cx));
         self.editor
             .update(cx, |editor, cx| editor.set_ask_error(error.as_ref(), cx));
         let terminal = self.side_pane.read(cx).terminal().clone();
@@ -2422,8 +2434,11 @@ impl SessionView {
                 let note = agent_for_new_arm(session_model, your_model, &self.agents)
                     .map(|agent| labels::new_arm_note(shown_name(&self.agents, &agent)))
                     .unwrap_or_default();
+                let info = self.live(cx).map(|live| live.info());
+                let is_about_a_pull_request = info.is_some_and(|info| info.pull_request.is_some());
                 let (placeholder, note) = match self.first_message(target, cx) {
                     Some(_) => (labels::NOTES_PLACEHOLDER, String::new()),
+                    None if is_about_a_pull_request => (ASK_ABOUT_IT, note),
                     None => (labels::NEW_ARM_PLACEHOLDER, note),
                 };
                 (placeholder.to_string(), note, Composer::Free)

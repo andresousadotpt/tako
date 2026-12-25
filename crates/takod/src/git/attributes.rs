@@ -4,18 +4,37 @@ use std::path::Path;
 use super::fields::{self, Fields};
 use super::{Extra, Git, GitError};
 
-const GENERATED: [&str; 4] = ["check-attr", "-z", "--stdin", "linguist-generated"];
+const GENERATED: [&str; 3] = ["-z", "--stdin", "linguist-generated"];
 
 pub fn marked_generated<'a>(
     git: &Git,
     worktree: &Path,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
+    marked(git, worktree, &["check-attr"], paths)
+}
+
+pub fn marked_generated_in<'a>(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<BTreeMap<String, bool>, GitError> {
+    let source = format!("--source={commit}");
+    marked(git, folder, &["check-attr", &source], paths)
+}
+
+fn marked<'a>(
+    git: &Git,
+    folder: &Path,
+    command: &[&str],
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<BTreeMap<String, bool>, GitError> {
     let extra = Extra {
         input: Some(fields::joined(paths)),
         ..Extra::default()
     };
-    let printed = git.read_with(worktree, &GENERATED, extra)?;
+    let printed = git.read_with(folder, &[command, &GENERATED].concat(), extra)?;
     let mut fields = Fields::new(&printed);
     let mut marked = BTreeMap::new();
     while let (Some(path), Some(_), Some(value)) = (fields.next(), fields.next(), fields.next()) {
@@ -64,5 +83,20 @@ mod tests {
             marked,
             expected.map(|(path, is)| (path.to_string(), is)).into()
         );
+    }
+
+    #[test]
+    fn a_commit_has_its_own_marks() {
+        let repo = TestRepo::with_a_commit();
+        repo.write(".gitattributes", "*.pb.go linguist-generated\n");
+        repo.commit("Marks");
+        repo.write(".gitattributes", "*.ts linguist-generated\n");
+        let marked = |commit: &str| {
+            let paths = ["a.pb.go", "a.ts"];
+            let marked = marked_generated_in(&test_repo::git(), repo.path(), commit, paths);
+            marked.unwrap().into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(marked("HEAD"), ["a.pb.go"]);
+        assert!(marked("HEAD~1").is_empty());
     }
 }

@@ -4,13 +4,15 @@ use tako_redact::redact;
 use super::file::SessionFile;
 use crate::story::plain_text;
 
-const MAX_TITLE: usize = 200;
+pub const MAX_TITLE: usize = 200;
 const ASK_AN_AGENT: &str = "Ask an agent";
 
 pub fn of(file: &SessionFile) -> SessionTitle {
     SessionTitle {
         yours: file.title.clone(),
-        given: about_the_error(file).or_else(|| from_the_prompt(file)),
+        given: about_the_error(file)
+            .or_else(|| of_the_pull_request(file))
+            .or_else(|| from_the_prompt(file)),
     }
 }
 
@@ -18,6 +20,18 @@ fn about_the_error(file: &SessionFile) -> Option<GivenTitle> {
     Some(GivenTitle {
         text: file.error_title.clone()?,
         from: TitleFrom::Error,
+    })
+}
+
+fn of_the_pull_request(file: &SessionFile) -> Option<GivenTitle> {
+    let theirs = file.pull_request.as_ref()?;
+    let link = &theirs.link;
+    Some(GivenTitle {
+        text: theirs.done().map_or_else(
+            || format!("{} #{}", link.project, link.number),
+            |read| read.title.clone(),
+        ),
+        from: TitleFrom::PullRequest,
     })
 }
 
@@ -44,11 +58,13 @@ fn first_line(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::pull_request::link::PullRequestLink;
     use tako_protocol::types::SessionId;
     use tako_testkit::sample;
 
     use super::*;
     use crate::sessions::DEFAULT_MODE;
+    use crate::sessions::pull_request::PullRequestRecord;
 
     const NO_VALUES: [&str; 0] = [];
 
@@ -86,6 +102,20 @@ mod tests {
             title.shown(),
             Some("Ask an agent: Weekly stale branches failed")
         );
+    }
+
+    #[test]
+    fn a_pull_request_names_its_session_until_you_do() {
+        let link = "https://github.com/acme/sync-service/pull/88";
+        let link = PullRequestLink::parse(link).unwrap();
+        let file = SessionFile {
+            pull_request: Some(PullRequestRecord::new(link)),
+            first_prompt: Some("Is this safe?".to_string()),
+            ..file()
+        };
+        let title = of(&file);
+        assert_eq!(title.given.as_ref().unwrap().from, TitleFrom::PullRequest);
+        assert_eq!(title.shown(), Some("acme/sync-service #88"));
     }
 
     #[test]

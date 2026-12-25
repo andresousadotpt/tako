@@ -270,7 +270,7 @@ pub fn block(place: usize, block: &Block, cx: &App) -> AnyElement {
     }
 }
 
-fn sign_in_command(place: usize, command: String, cx: &App) -> impl IntoElement {
+pub fn sign_in_command(place: usize, command: String, cx: &App) -> impl IntoElement {
     code_box("push-command", cx)
         .flex_row()
         .items_center()

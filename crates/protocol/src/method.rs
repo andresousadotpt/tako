@@ -128,6 +128,9 @@ pub const PULL_REQUEST_CHECK_SUMMARY: &str = "pull_request.check_summary";
 pub const PULL_REQUEST_STOP_CHECK: &str = "pull_request.stop_check";
 pub const PULL_REQUEST_KEEP_WORKTREE: &str = "pull_request.keep_worktree";
 pub const PULL_REQUEST_DELETE_WORKTREE: &str = "pull_request.delete_worktree";
+pub const PULL_REQUEST_READ: &str = "pull_request.read";
+pub const PULL_REQUEST_READ_AGAIN: &str = "pull_request.read_again";
+pub const PULL_REQUEST_SHOW_NEW_COMMITS: &str = "pull_request.show_new_commits";
 pub const PULL_REQUEST_CHANGED: &str = "pull_request.changed";
 pub const APP_CHECK_START: &str = "app_check.start";
 pub const APP_CHECK_FINISH: &str = "app_check.finish";
@@ -168,6 +171,9 @@ pub fn is_only_for_the_app(method: &str) -> bool {
             PULL_REQUEST_EDIT
                 | PULL_REQUEST_OPEN
                 | PULL_REQUEST_CHECK_SUMMARY
+                | PULL_REQUEST_READ
+                | PULL_REQUEST_READ_AGAIN
+                | PULL_REQUEST_SHOW_NEW_COMMITS
                 | PULL_REQUEST_STOP_CHECK
                 | PULL_REQUEST_KEEP_WORKTREE
                 | PULL_REQUEST_DELETE_WORKTREE
@@ -193,6 +199,9 @@ mod tests {
         assert!(is_only_for_the_app(PULL_REQUEST_OPEN));
         assert!(is_only_for_the_app(PULL_REQUEST_CHECK_SUMMARY));
         assert!(is_only_for_the_app(PULL_REQUEST_STOP_CHECK));
+        assert!(is_only_for_the_app(PULL_REQUEST_READ));
+        assert!(is_only_for_the_app(PULL_REQUEST_READ_AGAIN));
+        assert!(is_only_for_the_app(PULL_REQUEST_SHOW_NEW_COMMITS));
         assert!(is_only_for_the_app(PULL_REQUEST_KEEP_WORKTREE));
         assert!(is_only_for_the_app(PULL_REQUEST_DELETE_WORKTREE));
         assert!(!is_only_for_the_app(PULL_REQUEST_GET));

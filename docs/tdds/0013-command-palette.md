@@ -154,23 +154,24 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 
 ### What the palette lists
 
-| Group              | Rows                                             | Where it comes from                       | Enter                                                                 | Needs                             |
-| ------------------ | ------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------- | --------------------------------- |
-| New session        | Your text as a new task                          | What you typed                            | Opens a session in the chip's folder and starts an arm with your text | -                                 |
-| Actions            | Each [palette action](#add-an-action)            | The app's code                            | Runs it                                                               | -                                 |
-| Pages              | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                               | Opens the page                                                        | -                                 |
-| Sessions           | Title, folder names, state, and repo badges      | `session.list`, in the app's memory       | Opens the session                                                     | -                                 |
-| Repos              | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory          | Opens the session with only that folder, or a new one                 | -                                 |
-| Files              | Path, repo badge, and folder                     | `file.find` in `takod`                    | Opens the file in the editor                                          | #33                               |
-| Symbols            | Name, kind, repo badge, and path                 | `language_server.find_symbols` in `takod` | Opens the file at the name                                            | [0015](0015-code-intelligence.md) |
-| Text               | Lines with your text, by file                    | `file.search_text` in `takod`             | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
-| Loops              | `/debug`, with one line about it                 | The loop files                            | Puts the loop on the New session row                                  | #45                               |
-| Same task, urgent  | Your text, with the urgent loop                  | What you typed                            | Starts it in the urgent loop                                          | #45                               |
-| Notes              | Title                                            | `docs.search` in `takod`                  | Opens the note                                                        | #59                               |
-| Code areas         | "Take a 5-minute tour of api/auth"               | The brain map                             | Starts the tour                                                       | #60                               |
-| Ask the Researcher | Your text as a question                          | What you typed                            | Starts the research loop                                              | #46                               |
-| Settings           | Each section                                     | The Settings window                       | Opens the section                                                     | #12                               |
-| tako's tour        | "Start the tour again"                           | The onboarding tour                       | Starts it                                                             | #16                               |
+| Group                         | Rows                                             | Where it comes from                       | Enter                                                                 | Needs                             |
+| ----------------------------- | ------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------- | --------------------------------- |
+| New session                   | Your text as a new task                          | What you typed                            | Opens a session in the chip's folder and starts an arm with your text | -                                 |
+| Actions                       | Each [palette action](#add-an-action)            | The app's code                            | Runs it                                                               | -                                 |
+| Pages                         | The sidebar's pages, like "Go to Notes"          | `Page::ALL`                               | Opens the page                                                        | -                                 |
+| Sessions                      | Title, folder names, state, and repo badges      | `session.list`, in the app's memory       | Opens the session                                                     | -                                 |
+| Repos                         | One row per folder, like `api` with `~/code/api` | `repo.list`, in the app's memory          | Opens the session with only that folder, or a new one                 | -                                 |
+| Pull request, with no heading | "Read pull request #88", and nothing else        | The link you pasted                       | Opens its [diff story](0011-git.md#a-pull-request) in a new session   | -                                 |
+| Files                         | Path, repo badge, and folder                     | `file.find` in `takod`                    | Opens the file in the editor                                          | #33                               |
+| Symbols                       | Name, kind, repo badge, and path                 | `language_server.find_symbols` in `takod` | Opens the file at the name                                            | [0015](0015-code-intelligence.md) |
+| Text                          | Lines with your text, by file                    | `file.search_text` in `takod`             | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
+| Loops                         | `/debug`, with one line about it                 | The loop files                            | Puts the loop on the New session row                                  | #45                               |
+| Same task, urgent             | Your text, with the urgent loop                  | What you typed                            | Starts it in the urgent loop                                          | #45                               |
+| Notes                         | Title                                            | `docs.search` in `takod`                  | Opens the note                                                        | #59                               |
+| Code areas                    | "Take a 5-minute tour of api/auth"               | The brain map                             | Starts the tour                                                       | #60                               |
+| Ask the Researcher            | Your text as a question                          | What you typed                            | Starts the research loop                                              | #46                               |
+| Settings                      | Each section                                     | The Settings window                       | Opens the section                                                     | #12                               |
+| tako's tour                   | "Start the tour again"                           | The onboarding tour                       | Starts it                                                             | #16                               |
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 

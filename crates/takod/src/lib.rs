@@ -40,6 +40,7 @@ mod only_holder;
 mod params;
 mod peer;
 mod pull_request_methods;
+mod pull_request_story;
 mod pull_requests;
 mod repo_folder;
 mod repo_id;

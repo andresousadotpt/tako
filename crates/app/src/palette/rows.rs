@@ -5,12 +5,14 @@ use gpui::SharedString;
 use gpui_kit_assets::IconName;
 use tako_protocol::file::{FileFindResult, FoundFile};
 use tako_protocol::language_server::TextPlace;
+use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
 use tako_search::rank;
 
 use crate::connection::ServerKey;
 use crate::labels;
+use crate::labels::pull_request_story;
 use crate::pages::Page;
 use crate::palette::files::ShownFiles;
 use crate::palette::registry::{self, Now, PaletteAction};
@@ -75,6 +77,7 @@ pub enum Pick {
     File(PickedFile),
     Symbol(PickedSymbol),
     Text(TextLine),
+    PullRequest(PullRequestLink),
     FilesLater,
 }
 
@@ -82,6 +85,7 @@ pub enum Pick {
 pub enum Mark {
     Icon(IconName),
     Session(SessionState),
+    Repo(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,11 +184,33 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     if query.trim().is_empty() {
         return nothing_typed(lists);
     }
+    if let Some(link) = PullRequestLink::parse(query) {
+        return vec![Group {
+            rows: vec![pull_request_row(link, lists.linked)],
+            ..Group::with_heading("")
+        }];
+    }
     let mut groups = matching(query, lists);
     groups.extend(files_group(lists));
     groups.extend(symbol_rows::first_symbols(lists.symbols));
     groups.extend(text_rows::first_lines(lists.text));
     groups
+}
+
+fn pull_request_row(link: PullRequestLink, linked: bool) -> Row {
+    Row {
+        mark: Mark::Repo(format!("{}/{}", link.host, link.project)),
+        title: pull_request_story::read(&link),
+        detail: Some(if linked {
+            pull_request_story::in_a_new_session(&link)
+        } else {
+            labels::WAITING_FOR_TAKOD.to_string()
+        }),
+        badges: Vec::new(),
+        waits: !linked,
+        card: false,
+        pick: Pick::PullRequest(link),
+    }
 }
 
 pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
@@ -1051,6 +1077,20 @@ mod tests {
     }
 
     const TASK: &str = "login sometimes fails on the first try";
+
+    #[test]
+    fn a_pull_request_waits_for_takod() {
+        let link = "https://gitlab.com/acme/api/-/merge_requests/7/diffs?tab=1";
+        let row_of = |linked| {
+            let mut groups = with_repos(link, linked, &[]);
+            assert_eq!(headings(&groups), [""]);
+            groups.remove(0).rows.remove(0)
+        };
+        assert_eq!(row_of(true).title, "Read pull request #7");
+        assert!(!row_of(true).waits);
+        assert!(row_of(false).waits);
+        assert_eq!(row_of(false).detail.as_deref(), Some("Waiting for takod…"));
+    }
 
     #[test]
     fn one_word_puts_new_session_last() {

@@ -15,7 +15,7 @@ use crate::repo_folder::RepoFolder;
 use crate::sessions::file::SessionFile;
 use crate::trust_methods;
 use crate::worktrees::live::{self, Target};
-use crate::worktrees::merged::MergedWork;
+use crate::worktrees::merged::CommittedWork;
 use crate::worktrees::{self, NewWorktree, Worktree, next_branch};
 
 pub async fn after_a_merge(
@@ -112,7 +112,7 @@ async fn create(
     daemon: &Arc<Daemon>,
     arm: &ArmId,
     target: &Target,
-    merged: MergedWork,
+    merged: CommittedWork,
 ) -> Result<(Worktree, Option<Base>), RpcError> {
     let saved = daemon.pull_requests().saved(&target.session);
     let merged_into = saved.repo(&target.worktree).and_then(MergedInto::of);

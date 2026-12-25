@@ -379,7 +379,9 @@ impl ListedPullRequest {
             state: PullRequestState::Open,
             ended_at: None,
             draft: self.is_draft,
+            author: None,
             base: self.base_ref_name,
+            base_commit: None,
             branch: self.head_ref_name,
             commit: self.head_ref_oid,
         }
@@ -399,6 +401,8 @@ struct RestPullRequest {
     closed_at: Option<String>,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    user: Option<User>,
     base: Reference,
     head: Reference,
 }
@@ -427,7 +431,9 @@ impl RestPullRequest {
             },
             ended_at: ended_at(self.merged_at, self.closed_at),
             draft: self.draft,
+            author: self.user.map(|user| cli.redact(&user.login)),
             base: self.base.branch,
+            base_commit: Some(self.base.sha),
             branch: self.head.branch,
             commit: self.head.sha,
         }

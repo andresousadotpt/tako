@@ -26,6 +26,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod compare;
+pub mod pull_request_story;
 pub mod push;
 pub mod repo_or_folder;
 pub mod symbol_search;

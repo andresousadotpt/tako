@@ -89,7 +89,7 @@ impl RepoFolder {
             .map_err(|problem| RpcError::host_not_ready(*problem))
     }
 
-    fn sign_in(
+    pub fn sign_in(
         &self,
         remotes: Remotes,
         type_you_set: Option<HostType>,

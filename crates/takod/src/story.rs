@@ -28,6 +28,7 @@ pub struct Change {
     pub generated: BTreeSet<String>,
     pub users: BTreeMap<String, usize>,
     pub story_file: Option<StoryFile>,
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

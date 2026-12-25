@@ -287,6 +287,11 @@ struct User {
 }
 
 #[derive(Deserialize)]
+struct DiffReferences {
+    base_sha: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct MergeRequest {
     iid: u64,
     web_url: String,
@@ -295,9 +300,13 @@ struct MergeRequest {
     state: String,
     #[serde(default)]
     draft: bool,
+    #[serde(default)]
+    author: Option<User>,
     source_branch: String,
     target_branch: String,
     sha: Option<String>,
+    #[serde(default)]
+    diff_refs: Option<DiffReferences>,
     source_project_id: Option<u64>,
     target_project_id: u64,
     #[serde(default)]
@@ -323,7 +332,9 @@ impl MergeRequest {
             },
             ended_at: ended_at(self.merged_at, self.closed_at),
             draft: self.draft,
+            author: self.author.map(|author| cli.redact(&author.username)),
             base: self.target_branch,
+            base_commit: self.diff_refs.and_then(|references| references.base_sha),
             branch: self.source_branch,
             commit: self.sha.unwrap_or_default(),
         }

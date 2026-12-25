@@ -48,6 +48,7 @@ mod open_in_terminal;
 mod palette;
 mod permission_box;
 mod plan;
+mod pull_request_story;
 mod pull_requests;
 mod rename_session;
 mod restart;

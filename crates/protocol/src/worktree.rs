@@ -71,6 +71,7 @@ pub enum Watching {
     Polling,
     Gone,
     Merged,
+    PullRequest,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

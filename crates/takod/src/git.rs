@@ -11,6 +11,7 @@ pub mod objects;
 pub mod own_commits;
 pub mod patch;
 pub mod process;
+pub mod pull_request;
 pub mod push;
 pub mod remote_head;
 pub mod status;

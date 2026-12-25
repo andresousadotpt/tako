@@ -18,6 +18,7 @@ use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
 use crate::language_servers;
 use crate::params::field;
+use crate::pull_request_story;
 use crate::pull_requests::check;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
@@ -201,6 +202,10 @@ async fn delete_everything(
             }
         }
         daemon.worktrees().forget(&target.worktree);
+    }
+    pull_request_story::forget_commits_of(daemon, file).await;
+    if let Some(theirs) = live::pull_request(file) {
+        daemon.worktrees().forget(&theirs.worktree);
     }
     daemon
         .delete_session_files(&file.session)

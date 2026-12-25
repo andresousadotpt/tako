@@ -12,6 +12,7 @@ use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+use super::pull_request::PullRequestRecord;
 use crate::arms::agent_session::AgentSessionId;
 use crate::arms::holder::Holder;
 use crate::arms::queued::QueuedPrompt;
@@ -39,6 +40,8 @@ pub struct SessionFile {
     pub first_message: Option<FirstMessage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<PullRequestRecord>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
 }
@@ -88,8 +91,15 @@ impl SessionFile {
             error_title: None,
             first_message: None,
             first_prompt: None,
+            pull_request: None,
             arms: Vec::new(),
         }
+    }
+
+    pub fn shows(&self, worktree: &Path) -> bool {
+        let their_change = self.pull_request.as_ref().and_then(PullRequestRecord::done);
+        self.arms.iter().any(|record| record.works_in(worktree))
+            || their_change.is_some_and(|theirs| theirs.worktree == worktree)
     }
 
     pub fn arm(&self, arm: &ArmId) -> Option<&ArmRecord> {

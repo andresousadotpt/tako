@@ -26,21 +26,29 @@ pub fn tab_text() -> Div {
         .pt(px(56.))
 }
 
-pub fn title_and_text(title: &'static str, text: impl Into<SharedString>, cx: &App) -> [Div; 2] {
-    let palette = cx.palette();
-    [
-        div()
-            .text_role(TextRole::Label, cx)
-            .text_size(px(16.))
-            .line_height(px(19.))
-            .text_color(hsla(palette.text))
-            .child(title),
-        div()
-            .pt(px(9.))
-            .text_role(TextRole::Body, cx)
-            .text_color(hsla(palette.muted))
-            .child(text.into()),
-    ]
+pub fn title_and_text(
+    title: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    cx: &App,
+) -> [Div; 2] {
+    [tab_title(title, cx), text_under(text, cx)]
+}
+
+pub fn tab_title(title: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .text_role(TextRole::Label, cx)
+        .text_size(px(16.))
+        .line_height(px(19.))
+        .text_color(hsla(cx.palette().text))
+        .child(title.into())
+}
+
+pub fn text_under(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .pt(px(9.))
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(text.into())
 }
 
 pub fn button_row(buttons: Vec<AnyElement>) -> Div {

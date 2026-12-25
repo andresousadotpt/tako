@@ -12,6 +12,7 @@ use takod::git_hosts::{
 
 const FAKE_CLI: &str = env!("CARGO_BIN_EXE_fake-cli");
 const BRANCH: &str = "tako/retry/writer-1";
+const BASE_COMMIT: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
 const COMMIT: &str = "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e";
 const TITLE: &str = "Retry failed uploads";
 const BODY: &str = "Tries three times.";
@@ -241,6 +242,8 @@ fn read_gives_the_pull_request_and_its_etag() {
             panic!("{} said nothing changed", host.cli);
         };
         host.assert_expected(&pull_request);
+        assert_eq!(pull_request.author.as_deref(), Some("sam"));
+        assert_eq!(pull_request.base_commit.as_deref(), Some(BASE_COMMIT));
         assert_eq!(etag.as_deref(), Some(host.etag));
     }
 }

@@ -2,6 +2,9 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::story::{Why, WhyFrom};
 use tako_terminal::visible_lines;
 
+use crate::labels::FROM_YOUR_PROMPT;
+use crate::labels::pull_request_story::FROM_ITS_TITLE;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct WhyLine<'a> {
     pub text: &'a str,
@@ -33,7 +36,15 @@ impl<'a> WhyLine<'a> {
         visible_lines(self.text)
     }
 
-    pub fn is_your_prompt(&self) -> bool {
+    pub fn mark(&self) -> Option<&'static str> {
+        match self.from {
+            WhyFrom::Writer => None,
+            WhyFrom::Prompt => Some(FROM_YOUR_PROMPT),
+            WhyFrom::Title => Some(FROM_ITS_TITLE),
+        }
+    }
+
+    fn is_your_prompt(&self) -> bool {
         self.from == WhyFrom::Prompt
     }
 

@@ -29,6 +29,7 @@ const LINE_HEIGHT: Pixels = px(24.);
 pub const FILE_HEIGHT: Pixels = px(32.);
 pub const SMALL_NOTE_HEIGHT: Pixels = px(32.);
 const LINE_NUMBER_WIDTH: f32 = 64.;
+const PULL_REQUEST_HEIGHT: Pixels = px(50.);
 const CARD_HEIGHT: Pixels = px(70.);
 const CARD_HEADING_HEIGHT: Pixels = px(25.);
 const MARK_WIDTH: Pixels = px(14.);
@@ -44,6 +45,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
         Pick::File(file) => format!("palette-file-{}", file.path.display()),
+        Pick::PullRequest(_) => "palette-pull-request".to_string(),
         Pick::FilesLater => "palette-files-later".to_string(),
         Pick::Symbol(symbol) => {
             let (path, name) = (symbol.file.path.display(), &symbol.name);
@@ -61,6 +63,7 @@ pub fn row_id(pick: &Pick) -> String {
 pub fn height(row: &Row) -> Pixels {
     match row.pick {
         Pick::Text(_) => LINE_HEIGHT,
+        Pick::PullRequest(_) => PULL_REQUEST_HEIGHT,
         _ if row.card => CARD_HEIGHT,
         _ => ROW_HEIGHT,
     }
@@ -245,11 +248,56 @@ pub fn row(row: &Row, selected: bool, keys: Option<String>, cx: &App) -> Statefu
         .h(height(row))
         .px_3()
         .when(selected, |line| line.bg(hsla(cx.palette().fill)));
-    if row.card {
+    if matches!(row.pick, Pick::PullRequest(_)) {
+        fill_pull_request(line, row, selected, cx)
+    } else if row.card {
         fill_card(line, row, selected, keys, cx)
     } else {
         fill_line(line, row, selected, keys, cx)
     }
+}
+
+fn fill_pull_request(line: Stateful<Div>, row: &Row, selected: bool, cx: &App) -> Stateful<Div> {
+    let palette = cx.palette();
+    let text = if row.waits {
+        palette.faint
+    } else {
+        palette.text
+    };
+    let title = div()
+        .truncate()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(text))
+        .child(row.title.clone());
+    let detail = row.detail.clone().map(|detail| {
+        div()
+            .truncate()
+            .text_role(TextRole::Small, cx)
+            .text_color(hsla(palette.muted))
+            .child(detail)
+    });
+    let enter = div()
+        .flex_none()
+        .self_center()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(palette.label))
+        .child(labels::ENTER_KEY);
+    line.items_start()
+        .gap(px(10.))
+        .pt(px(8.))
+        .rounded(px(6.))
+        .child(mark(&row.mark, row.waits, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(3.))
+                .child(title)
+                .children(detail),
+        )
+        .children(selected.then_some(enter))
 }
 
 fn fill_line(
@@ -415,6 +463,7 @@ fn mark(mark: &Mark, waits: bool, cx: &App) -> Div {
             slot.child(icon(*name, cx).text_color(hsla(cx.palette().faint)))
         }
         Mark::Icon(name) => slot.child(icon(*name, cx)),
+        Mark::Repo(name) => slot.child(repo_badge(name, BadgeSize::Medium, cx)),
         Mark::Session(SessionState::NeedsYou) => slot.child(
             div()
                 .size(DOT_SIZE)
