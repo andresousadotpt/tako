@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::path::Path;
 
+use super::changes::IndexOfACommit;
 use super::fields::{self, Fields};
 use super::{Extra, Git, GitError};
 
@@ -11,7 +13,7 @@ pub fn marked_generated<'a>(
     worktree: &Path,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
-    marked(git, worktree, &["check-attr"], paths)
+    marked(git, worktree, &["check-attr"], &[], paths)
 }
 
 pub fn marked_generated_in<'a>(
@@ -20,17 +22,25 @@ pub fn marked_generated_in<'a>(
     commit: &str,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
-    let source = format!("--source={commit}");
-    marked(git, folder, &["check-attr", &source], paths)
+    let index = IndexOfACommit::read(git, folder, commit)?;
+    marked(
+        git,
+        folder,
+        &["check-attr", "--cached"],
+        &index.env(),
+        paths,
+    )
 }
 
 fn marked<'a>(
     git: &Git,
     folder: &Path,
     command: &[&str],
+    env: &[(&str, &OsStr)],
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
     let extra = Extra {
+        env,
         input: Some(fields::joined(paths)),
         ..Extra::default()
     };

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use super::changes::index_env;
+use super::changes::IndexOfACommit;
 use super::fields::{self, Fields};
 use super::{Extra, Git, GitError};
 
@@ -128,15 +128,8 @@ pub fn has_filter_in(
     commit: &str,
     paths: &[&str],
 ) -> Result<bool, GitError> {
-    let temporary = tempfile::tempdir().map_err(GitError::Files)?;
-    let index = temporary.path().join("index");
-    let env = index_env(&index);
-    let extra = Extra {
-        env: &env,
-        ..Extra::default()
-    };
-    git.read_with(folder, &["read-tree", commit], extra)?;
-    let filters = filters_with(git, folder, &["--cached"], &env, paths)?;
+    let index = IndexOfACommit::read(git, folder, commit)?;
+    let filters = filters_with(git, folder, &["--cached"], &index.env(), paths)?;
     Ok(is_any_set(&filters))
 }
 

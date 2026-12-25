@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tako_protocol::worktree::FileStatus;
 
@@ -74,6 +74,31 @@ pub fn between(
     commit: &str,
 ) -> Result<Vec<Change>, GitError> {
     read_against(git, folder, &[base, commit], &[])
+}
+
+pub struct IndexOfACommit {
+    _temporary: tempfile::TempDir,
+    index: PathBuf,
+}
+
+impl IndexOfACommit {
+    pub fn read(git: &Git, folder: &Path, commit: &str) -> Result<IndexOfACommit, GitError> {
+        let temporary = tempfile::tempdir().map_err(GitError::Files)?;
+        let index = temporary.path().join("index");
+        let extra = Extra {
+            env: &index_env(&index),
+            ..Extra::default()
+        };
+        git.read_with(folder, &["read-tree", commit], extra)?;
+        Ok(IndexOfACommit {
+            _temporary: temporary,
+            index,
+        })
+    }
+
+    pub fn env(&self) -> [(&'static str, &OsStr); 1] {
+        index_env(&self.index)
+    }
 }
 
 pub fn index_env(index: &Path) -> [(&'static str, &OsStr); 1] {
