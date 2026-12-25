@@ -167,6 +167,7 @@ memory_mb() {
 stop_takod() {
     kill "$takod_pid"
     wait "$takod_pid" 2>/dev/null || true
+    rm -f "$TAKO_HOME/takod.sock"
     takod_pid=""
 }
 
