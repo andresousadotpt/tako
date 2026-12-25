@@ -1,6 +1,6 @@
 # Sessions
 
-tako has no projects. You open sessions, and each session works in one or more folders.
+tako has no projects. You open sessions. A session works in one or more folders, or in none.
 
 ## Start a session
 
@@ -53,6 +53,25 @@ When a session has several repos:
 - **Tests.** The Tester can build and run several repos together.
 - **Diffs as a story.** One story for the whole task: why → API change → client update.
 - **Pull requests.** One PR per repo, linked to each other, with a merge order. Your summary covers the whole task. Each PR gets its own part.
+
+## With no repo
+
+You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo.md) for why it works like this.
+
+| The session has                               | Where an arm works                                          | Starts in    |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------ |
+| A repo with a commit                          | Its own worktree                                            | Accept edits |
+| A **plain folder:** no repo, or no commit yet | Right in the folder, one arm that writes at a time          | Ask          |
+| No folder                                     | A **scratch folder** that tako makes, in `~/.tako/scratch/` | Accept edits |
+
+- **Diff and undo work there too.** tako keeps its own copies in `~/.tako`, and adds nothing to your folder. It doesn't copy big files, or files that often hold secrets, like `.env`. The Diff tab says which.
+- **Make it a repo** in the Diff tab runs `git init`, after it shows you the files of the first commit. Then arms get worktrees.
+- **Save as a folder** copies a scratch folder to a place you pick. **Delete session** deletes the scratch folder, and asks first if it has files.
+- **Language servers work in all three.**
+- **There are no pull requests** without a repo.
+- **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't.
+
+It isn't built yet: #204, #205, and #206.
 
 ## Where files live
 

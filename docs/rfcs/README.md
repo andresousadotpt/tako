@@ -9,4 +9,4 @@ To write one, use the [`rfc` skill](../../.agents/skills/rfc/SKILL.md).
 | RFC                       | Proposal                                                                                                                            | Status   |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | [0001](0001-token-use.md) | Use fewer tokens: only the arms a task needs, your choice of model per arm, loop, and session, short handoffs, and tokens on screen | Accepted |
-| [0002](0002-no-repo.md)   | Work with no repo: arms and language servers in any folder, and sessions with no folder                                             | Review   |
+| [0002](0002-no-repo.md)   | Work with no repo: arms and language servers in any folder, and sessions with no folder                                             | Accepted |

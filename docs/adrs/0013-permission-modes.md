@@ -44,6 +44,8 @@ Sessions and bots use the same five modes, plus one list of allow, ask, and deny
 - **Only real modes.** tako shows the modes the agent lists in its config options. A mode the agent doesn't offer is grayed out, with the reason. tako never maps it to a different mode.
 - **Always set.** tako sets the mode when every session starts. It never keeps the agent's own start mode: `codex-acp`, for example, starts in Auto review.
 - **Default for sessions: Accept edits.** Arms edit their own [worktree](../product/sessions.md#a-task-across-repos), never your files. You review every change in the diff, where you compare it with your prediction. A prompt per edit, across parallel arms, slows you down and teaches nothing. Commands, the network, and files outside the worktree still ask, unless your agent settings let a [command in the agent's sandbox](#commands-in-the-agents-sandbox) run without asking. You change the default in Settings, and the mode of one session from its header.
+- **Ask in a folder with no commit.** There, an arm works right in your folder, not in a worktree. So a session starts in Ask when one of its folders is a [plain folder](../product/sessions.md#with-no-repo). A scratch folder has none of your files, so it starts in Accept edits. @andresousadotpt decided this on 2026-12-25.
+- **Read only in your biggest folders.** In `~`, `~/Documents`, `~/Desktop`, and `~/Downloads` themselves, arms only read. Their subfolders have every mode. @andresousadotpt decided this on 2026-12-25.
 - **Separate from the learning dial.** The [learning dial](../planning/risks.md#people-skip-everything) sets how much you learn. The permission mode sets what an agent may do. Ship on the dial never turns on Full access.
 
 ### Commands in the agent's sandbox
@@ -130,6 +132,7 @@ permissions:
 ## Changes
 
 - **2026-12-20:** @andresousadotpt decided that arms follow your own agent settings for a command in the agent's sandbox. A real run showed a Claude Code arm and a Codex arm in Ask mode run `python3 -c 'print(6*7)'` with no prompt, so tako's rules never saw it. Codex runs a sandboxed command without asking. Claude Code asks by default, but the Claude Code settings in that run set `autoAllowBashIfSandboxed: true`. tako's profiles send nothing for it ([#113](https://github.com/andresousadotpt/tako/issues/113)).
+- **2026-12-25:** @andresousadotpt decided that a session starts in Ask in a folder with no commit, and that arms only read in your home folder, Documents, Desktop, and Downloads themselves. See [Modes](#modes) and [RFC 0002](../rfcs/0002-no-repo.md).
 
 ## Sources
 

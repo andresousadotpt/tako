@@ -34,13 +34,13 @@ Intent → Predict → Delegate → Compare → Keep
 
 tako reads each prompt with fixed rules, in `takod`. It doesn't ask a model, so it costs no tokens and no wait. Before arms start, the plan shows what tako found. You change it, then go.
 
-| What                         | How tako finds it                                                                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Intent**                   | Words in the prompt, like "error" or a stack trace for debug, "why" for research, "rename" for refactor, "hotfix" for urgent. Nothing matches: feature |
-| **Area**                     | The paths the prompt names, or the file open in the editor. With none, the repo                                                                        |
-| **You know it, or it's new** | The area's level in the [learner model](../learning/model.md). No data yet: new                                                                        |
-| **Stakes**                   | High when the prompt or the area matches the stakes list: auth, payments, migrations, concurrency, deleting data. A repo can add its own paths         |
-| **How many arms** (in Auto)  | From the intent, the stakes, and how many repos the session has. See [TDD 0001](../tdds/0001-token-use.md#planner)                                     |
+| What                         | How tako finds it                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Intent**                   | Words in the prompt, like "error" or a stack trace for debug, "why" for research, "teach me" or "learn" for learning, "rename" for refactor, "hotfix" for urgent. Nothing matches: feature |
+| **Area**                     | The paths the prompt names, or the file open in the editor. With none, the repo. With no repo, the topic in the prompt                                                                     |
+| **You know it, or it's new** | The area's level in the [learner model](../learning/model.md). No data yet: new                                                                                                            |
+| **Stakes**                   | High when the prompt or the area matches the stakes list: auth, payments, migrations, concurrency, deleting data. A repo can add its own paths                                             |
+| **How many arms** (in Auto)  | From the intent, the stakes, and how many repos the session has. See [TDD 0001](../tdds/0001-token-use.md#planner)                                                                         |
 
 - **Stakes only go up.** When an arm's diff touches a path on the stakes list, the task turns high stakes, and explain back comes before approval.
 - **Your change wins.** A loop you name (`/debug`) skips the intent rules. A change in the plan holds for the rest of the task.

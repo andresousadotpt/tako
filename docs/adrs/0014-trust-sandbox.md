@@ -45,6 +45,8 @@ tako asks before it trusts a repo's config, keeps secrets and pushes out of arms
 A language server can run the repo's own code, even in a repo with no config. So repo trust alone doesn't start one.
 
 - **You choose per repo and per language.** Where it runs: off, in your folder, or also in arms' worktrees. And where it may run the repo's own code, like build scripts, proc macros, and content mappers: never, in your folder, or also in arms' worktrees.
+- **A folder with no repo ID gets a choice too,** kept under its folder ID. Its code can change under an arm that works right in it, so the card says so.
+- **One choice for all scratch folders,** per language. All their code comes from you and your arms. Build scripts and proc macros stay off there.
 - **A repo starts with no choice.** Until you choose, no language server runs.
 - **Program files need your yes.** A file that picks which program a server starts, like `rust-toolchain.toml`, keeps the server off until you accept that version of it. When the repo's own code is off, a `rust-analyzer.toml` always keeps rust-analyzer off: that file can turn the code back on.
 - **Repo trust still comes first.** In a repo you haven't trusted, or whose config changed, no server runs.
@@ -346,6 +348,7 @@ From the [spike](#spike-results). [TDD 0006](../tdds/0006-gates.md) decided its 
 - **2026-12-24:** A program in tako's sandbox can't start or control other apps. The profile has a rule for each.
 - **2026-12-24:** @andresousadotpt decided that both language servers always run in tako's sandbox. Rust's server gets a Cargo folder of its own per repo, in `~/.tako`, and may write the repo's `Cargo.lock`. See [Language servers](#language-servers) and [the test](#language-servers-in-the-sandbox).
 - **2026-12-24:** @andresousadotpt decided that `takod` fetches Rust libraries outside the sandbox, so private ones load too. The server can only read its Cargo folder.
+- **2026-12-25:** @andresousadotpt decided that a folder with no repo ID also gets its own trust and its own language server choice, and that one choice covers all scratch folders. See [RFC 0002](../rfcs/0002-no-repo.md).
 
 ## Sources
 

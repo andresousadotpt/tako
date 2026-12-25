@@ -1,6 +1,6 @@
 # 0002 Work with no repo
 
-**Status:** Review · 2026-12-25
+**Status:** Accepted · 2026-12-25
 
 ## Summary
 
@@ -111,7 +111,9 @@ A TDD plans steps 2 and 3. Step 1 goes into [TDD 0012](../tdds/0012-editor.md).
 
 **Docs that change:** [Sessions](../product/sessions.md), [Workspace](../product/workspace.md), ADR 0013, ADR 0014, TDDs 0003, 0005, 0006, 0008, 0011, and 0012, the learning loop, and the glossary (plain folder, scratch folder, folder ID).
 
-## Open questions
+## Questions
+
+@andresousadotpt answered them on 2026-12-25. See [Outcome](#outcome).
 
 1. **Does an arm work right in a plain folder,** one writer at a time, with tako's copies for undo? Suggestion: yes.
 2. **Which permission mode does a plain folder start in?** Sessions start in **Accept edits**, because an arm edits only its own worktree ([ADR 0013](../adrs/0013-permission-modes.md)). That's not true here. Suggestion: **Ask** in a plain folder, and **Accept edits** in a scratch folder.
@@ -121,7 +123,15 @@ A TDD plans steps 2 and 3. Step 1 goes into [TDD 0012](../tdds/0012-editor.md).
 
 ## Outcome
 
-Empty until @andresousadotpt decides.
+Accepted by @andresousadotpt on 2026-12-25, with the suggestion of each open question:
+
+1. An arm works right in a plain folder, one writer at a time, with tako's copies for undo.
+2. A session starts in **Ask** in a plain folder, and in **Accept edits** in a scratch folder: [ADR 0013](../adrs/0013-permission-modes.md#modes).
+3. A session with no folder gets a scratch folder in `~/.tako/scratch/`: [Sessions](../product/sessions.md#with-no-repo).
+4. One language server choice covers all scratch folders, with the code's build scripts off: [ADR 0014](../adrs/0014-trust-sandbox.md#language-servers).
+5. Arms are Read only in `~`, `~/Documents`, `~/Desktop`, and `~/Downloads` themselves.
+
+The work is in #204 (language servers), #205 (arms, with a TDD), and #206 (no folder).
 
 ## Sources
 

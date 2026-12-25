@@ -137,3 +137,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 133. [206-go-on-after-a-merge-dark.png](206-go-on-after-a-merge-dark.png): edge case: the same in dark
 134. [207-summary-check.png](207-summary-check.png): edge case: every state of the summary check
 135. [207-summary-check-dark.png](207-summary-check-dark.png): edge case: the same in dark
+136. [208-merged-with-no-pr.png](208-merged-with-no-pr.png): edge case: a branch that was merged in a repo with no PR
+137. [208-merged-with-no-pr-dark.png](208-merged-with-no-pr-dark.png): edge case: the same in dark
