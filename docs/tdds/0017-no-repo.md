@@ -152,6 +152,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - **What tako did isn't your change.** A file you undid is back at the base, so it isn't yours when an arm changes it again. After **Redo**, the same files are yours as before the undo. After **Keep them**, the files you kept stay yours.
 - **Another session's arm** counts as you. So does another program.
 - **An edit during a turn counts as the arm's,** because tako can't tell them apart.
+- **A file of yours that an arm renames and mostly rewrites** counts as the arm's new file, because git doesn't see the rename. Undo doesn't ask, but **Redo** brings it back.
 - **The card names an arm that wrote before your edit.** With several files after several arms, it names the first arm that could write there.
 
 **The list is a file in the store,** next to the record of the base. It has each path with the arm before your edit, and the save it counts from. `takod` writes it after a turn that changed something. A turn with no change does nothing. A file that's back at the base leaves the list, so it never holds more than what differs from the base.
