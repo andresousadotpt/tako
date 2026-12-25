@@ -1,3 +1,4 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Render, StatefulInteractiveElement, Styled, Window, div,
@@ -8,6 +9,7 @@ use tako_protocol::types::SessionId;
 use crate::editor::labels;
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
+use crate::focus::stays_inside;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::{dialog_box, dialog_rows, over_the_window, title_line};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
@@ -86,6 +88,11 @@ impl SaveQuestion {
         cx.notify();
     }
 
+    fn has_focus_on_no_button(&self, window: &Window) -> bool {
+        let asking = self.asking.as_ref();
+        asking.is_some_and(|asking| asking.focus.is_focused(window))
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<SaveQuestion>) -> Option<Asking> {
         let asking = self.asking.take()?;
         if let Some(before) = &asking.focus_before {
@@ -111,12 +118,15 @@ fn question(asking: &Asking, cx: &Context<SaveQuestion>) -> impl IntoElement {
     dialog_box("save-question", WIDTH, cx)
         .child(title_line(cx).child(title))
         .track_focus(&asking.focus)
+        .map(|card| stays_inside(card, &asking.focus))
         .on_key_down(cx.listener(|question, event: &KeyDownEvent, window, cx| {
             match event.keystroke.key.as_str() {
                 "escape" => {
                     question.close(window, cx);
                 }
-                "enter" => question.answer(Answer::Save, window, cx),
+                "enter" if question.has_focus_on_no_button(window) => {
+                    question.answer(Answer::Save, window, cx)
+                }
                 _ => {}
             }
         }))

@@ -329,7 +329,7 @@ fn tab_reaches_the_next_step(cx: &mut TestAppContext) {
 fn shift_tab_goes_from_the_composer_to_the_plan(cx: &mut TestAppContext) {
     let harness = waiting_plan(cx);
     harness.click("composer-input", cx);
-    press(&harness, "shift-tab backspace", cx);
+    press(&harness, "shift-tab shift-tab shift-tab backspace", cx);
     assert_eq!(changes(&harness), [json!({"kind": "skip", "step": "s4"})]);
 }
 

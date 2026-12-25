@@ -10,6 +10,7 @@ use tako_protocol::task::{Found, Plan, Stakes};
 
 use crate::composer;
 use crate::labels;
+use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::raised::raised;
 use crate::parts::repo_badge::name_of_repo;
@@ -57,11 +58,9 @@ fn which_loop(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
                 })),
         )
         .children(pick_another.cloned().map(|pick_another| {
-            div()
-                .id("change-loop")
+            text_button(div().id("change-loop"), cx)
                 .debug_selector(|| "change-loop".to_string())
                 .flex_none()
-                .cursor_pointer()
                 .text_role(TextRole::Button, cx)
                 .text_color(hsla(palette.tako_blue_text))
                 .child(labels::task::CHANGE)

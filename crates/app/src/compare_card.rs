@@ -12,7 +12,6 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::connection::Connection;
 use crate::labels::{self, Composer};
-use crate::plan_card::{FocusNext, FocusPrevious};
 use crate::side_pane::SidePane;
 use crate::transcript_view::ROW_GAP;
 
@@ -25,11 +24,7 @@ actions!(compare, [FoldOrOpen]);
 
 pub fn bind_keys(cx: &mut App) {
     let context = Some(KEY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("space", FoldOrOpen, context),
-        KeyBinding::new("tab", FocusNext, context),
-        KeyBinding::new("shift-tab", FocusPrevious, context),
-    ]);
+    cx.bind_keys([KeyBinding::new("space", FoldOrOpen, context)]);
 }
 
 pub struct AskedTheArm(pub ArmId);

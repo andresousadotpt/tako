@@ -2,6 +2,7 @@ use tako_protocol::{RpcError, code};
 
 use super::*;
 use crate::shortcut::fake::FakeHost;
+use crate::ui_tests::buttons;
 use crate::ui_tests::shortcut::{give_tako_shortcuts, press_the_shortcut, use_another_app};
 
 fn quit(repo: &Repo, cx: &mut TestAppContext) {
@@ -44,6 +45,19 @@ fn closing_the_editor_asks_about_its_file_only(cx: &mut TestAppContext) {
     assert!(!repo.sees("editor", cx));
     assert_eq!(repo.unsaved(cx), ["lib/net.ts"]);
     assert_eq!(repo.on_disk("lib/time.ts"), "sleep\n");
+}
+
+#[gpui::test]
+fn enter_presses_the_button_with_the_focus_and_saves_nothing_else(cx: &mut TestAppContext) {
+    let repo = with_unsaved_text(cx);
+    let before = repo.on_disk("lib/net.ts");
+    repo.press("cmd-w", cx);
+    buttons::press(&repo.harness, "tab tab enter", cx);
+    assert!(repo.sees("editor", cx));
+    assert_eq!(repo.on_disk("lib/net.ts"), before);
+    repo.press("cmd-w enter", cx);
+    assert!(!repo.sees("editor", cx));
+    assert_eq!(repo.on_disk("lib/net.ts"), "one\nmine two\nthree\n");
 }
 
 #[gpui::test]

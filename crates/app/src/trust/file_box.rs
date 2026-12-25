@@ -11,6 +11,7 @@ use tako_protocol::trust::DiffLine;
 
 use super::question::{File, Note};
 use crate::labels;
+use crate::parts::button::text_button;
 use crate::parts::diff_line::diff_line;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -275,11 +276,9 @@ fn toggle(
     } else {
         labels::SHOW_ALL
     };
-    div()
-        .id((id, "show-all"))
+    text_button(div().id((id, "show-all")), cx)
         .debug_selector(move || selector)
         .flex_none()
-        .cursor_pointer()
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(SharedString::from(label))

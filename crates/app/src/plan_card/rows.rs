@@ -6,6 +6,7 @@ use gpui::{
 use tako_protocol::task::{Plan, PlanState, Step, StepId, StepState};
 
 use crate::labels;
+use crate::parts::button::text_button;
 use crate::parts::repo_badge::BadgeSize;
 use crate::plan_card::drag::{DraggedStep, Landing, drop_line};
 use crate::plan_card::edit::{EditedStep, step_badge};
@@ -180,11 +181,13 @@ impl PlanCard {
     ) -> impl IntoElement {
         let id = format!("skip-{}", step.step.0);
         let selector = id.clone();
+        let stays_on_screen = step.state == StepState::Skipped;
         let step = step.step.clone();
         div()
             .id(SharedString::from(id))
             .debug_selector(move || selector)
             .cursor_pointer()
+            .when(stays_on_screen, |undo| text_button(undo, cx))
             .text_role(TextRole::Button, cx)
             .text_color(hsla(cx.palette().tako_blue_text))
             .child(label)

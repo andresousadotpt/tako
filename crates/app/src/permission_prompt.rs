@@ -2,9 +2,9 @@ use std::path::Path;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, AppContext, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    Pixels, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window,
-    div, px,
+    AnyElement, App, AppContext, Div, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Pixels, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, WeakEntity, Window, div, px,
 };
 use gpui_component::Sizable;
 use gpui_component::input::{Input, InputState};
@@ -156,6 +156,20 @@ pub fn cancel_rules_id(permission: &PermissionId) -> String {
     format!("cancel-rules-{permission}")
 }
 
+pub struct PromptState {
+    pub subject_box: SubjectBox,
+    pub first_answer: FocusHandle,
+}
+
+impl PromptState {
+    pub fn new(cx: &App) -> PromptState {
+        PromptState {
+            subject_box: SubjectBox::new(cx),
+            first_answer: cx.focus_handle().tab_index(0).tab_stop(true),
+        }
+    }
+}
+
 pub struct Prompt<'a> {
     pub asked: &'a PermissionAsked,
     pub agent: &'a str,
@@ -163,7 +177,7 @@ pub struct Prompt<'a> {
     pub mode: Option<PermissionMode>,
     pub answering: bool,
     pub editor: Option<&'a RuleEditor>,
-    pub subject_box: &'a SubjectBox,
+    pub state: &'a PromptState,
 }
 
 const LABEL_WIDTH: f32 = 54.;
@@ -177,18 +191,13 @@ pub fn render(prompt: Prompt, view: WeakEntity<SessionView>, cx: &App) -> AnyEle
     let question =
         labels::prompt_question(&asked.arm, prompt.agent, &asked.tool_call, prompt.worktree);
     let selector = prompt_id(&asked.permission);
-    let drawn = prompt.subject_box.drawn();
+    let subject_box = &prompt.state.subject_box;
+    let drawn = subject_box.drawn();
     let scroll_note = drawn
         .scrolls
         .then(|| labels::scroll_to_see_all(question.counts, drawn.lines));
     let subject = question.subject.map(|subject| {
-        subject_box::render(
-            &asked.permission,
-            subject,
-            prompt.subject_box,
-            view.clone(),
-            cx,
-        )
+        subject_box::render(&asked.permission, subject, subject_box, view.clone(), cx)
     });
     let body = match prompt.editor {
         Some(editor) => rule_editor(editor, asked, view, cx).into_any_element(),
@@ -284,14 +293,17 @@ fn answers(
         let view = view.clone();
         let permission = permission.clone();
         option.filter(|_| free).map(|option| {
-            move |_: &mut Window, cx: &mut App| {
+            move |window: &mut Window, cx: &mut App| {
                 view.update(cx, |view, cx| {
-                    view.answer(permission.clone(), option.clone(), cx)
+                    view.answer(permission.clone(), option.clone(), cx);
+                    view.go_on_typing_after_a_key(window, cx);
                 })
                 .ok();
             }
         })
     };
+    let allow_once_is_first = choices.allow_once.is_some();
+    let first_answer = &prompt.state.first_answer;
     let always_allow = (free && choices.allow_once.is_some()).then(|| {
         let view = view.clone();
         let permission = permission.clone();
@@ -313,13 +325,18 @@ fn answers(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(answer_button(
-                    allow_once_id(permission),
-                    labels::ALLOW_ONCE,
-                    ButtonKind::Primary,
-                    answer(choices.allow_once.clone()),
-                    cx,
-                ))
+                .child(
+                    answer_button(
+                        allow_once_id(permission),
+                        labels::ALLOW_ONCE,
+                        ButtonKind::Primary,
+                        answer(choices.allow_once.clone()),
+                        cx,
+                    )
+                    .when(allow_once_is_first && free, |button| {
+                        button.track_focus(first_answer)
+                    }),
+                )
                 .child(answer_button(
                     always_allow_id(permission),
                     labels::ALWAYS_ALLOW,
@@ -327,13 +344,18 @@ fn answers(
                     always_allow,
                     cx,
                 ))
-                .child(answer_button(
-                    deny_id(permission),
-                    labels::DENY,
-                    ButtonKind::Secondary,
-                    answer(choices.deny.clone()),
-                    cx,
-                ))
+                .child(
+                    answer_button(
+                        deny_id(permission),
+                        labels::DENY,
+                        ButtonKind::Secondary,
+                        answer(choices.deny.clone()),
+                        cx,
+                    )
+                    .when(!allow_once_is_first && free, |button| {
+                        button.track_focus(first_answer)
+                    }),
+                )
                 .children(no_one_time_yes.map(|reason| note(reason, cx))),
         )
 }
@@ -584,7 +606,7 @@ fn answer_button(
     kind: ButtonKind,
     on_click: Option<impl Fn(&mut Window, &mut App) + 'static>,
     cx: &App,
-) -> impl IntoElement {
+) -> Stateful<Div> {
     let selector = id.clone();
     let Some(on_click) = on_click else {
         return button(id, label, ButtonKind::Disabled, cx).debug_selector(move || selector);

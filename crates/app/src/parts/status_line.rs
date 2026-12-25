@@ -4,6 +4,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
+use crate::parts::button::text_button;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -101,11 +102,9 @@ pub fn status_button(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    text_button(div().id(id), cx)
         .debug_selector(move || id.to_string())
         .flex_none()
-        .cursor_pointer()
         .text_role(TextRole::Section, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(label.into())

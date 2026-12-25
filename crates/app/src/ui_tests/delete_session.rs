@@ -16,7 +16,7 @@ use tako_protocol::types::{SessionId, SessionState, TerminalId};
 use tako_protocol::{RpcError, code, method};
 use tako_testkit::FakeTakod;
 
-use super::{API_FOLDER, Harness, WEB_FOLDER, session, type_in_composer};
+use super::{API_FOLDER, Harness, WEB_FOLDER, buttons, session, type_in_composer};
 use crate::delete_session::question::Question;
 use crate::link_state::LinkState;
 use crate::workspace::Selection;
@@ -266,6 +266,21 @@ fn deleting_another_session_keeps_yours_on_screen(cx: &mut TestAppContext) {
     harness.delete_from_the_menu(cx);
     let web = Selection::Session(SessionId("web".to_string()));
     assert_eq!(harness.selection(cx), web);
+}
+
+#[gpui::test]
+fn tab_stays_inside_the_question_and_enter_presses_its_buttons(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    would_lose(&harness.takod, vec![changes(7, &["a.ts"], &[])], Vec::new());
+    harness.delete_from_the_menu(cx);
+    let asked = harness.calls_to(method::SESSION_DELETE);
+    buttons::press(&harness, "tab tab tab tab enter", cx);
+    assert!(!harness.is_on_screen("delete-session-question", cx));
+    assert_eq!(harness.calls_to(method::SESSION_DELETE), asked);
+
+    harness.delete_from_the_menu(cx);
+    buttons::press(&harness, "tab enter", cx);
+    assert_eq!(harness.calls_to(method::SESSION_DELETE), asked + 2);
 }
 
 #[gpui::test]

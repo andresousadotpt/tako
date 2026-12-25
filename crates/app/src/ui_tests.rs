@@ -35,6 +35,7 @@ use crate::workspace::{Selection, Workspace};
 mod appearance;
 mod ask_an_agent;
 mod attach;
+mod buttons;
 mod compare;
 mod copy_text;
 mod delete_session;

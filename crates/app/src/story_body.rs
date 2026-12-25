@@ -7,7 +7,7 @@ use gpui::{
 use tako_protocol::diff::NoText;
 
 use crate::labels;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::ask_button;
 use crate::story_files::FileContent;
@@ -103,12 +103,10 @@ impl BodyOf {
     fn open_in_the_editor(&self, cx: &App) -> Stateful<Div> {
         let (view, key) = (self.view.clone(), self.key.clone());
         let selector = format!("open-in-the-editor-{key}");
-        div()
-            .id(SharedString::from(selector.clone()))
+        text_button(div().id(SharedString::from(selector.clone())), cx)
             .debug_selector(move || selector)
             .pl_1()
             .text_color(hsla(cx.palette().tako_blue_text))
-            .cursor_pointer()
             .hover(|link| link.underline())
             .on_click(move |_, _, cx| {
                 view.update(cx, |view, cx| view.open_in_the_editor(&key, cx))

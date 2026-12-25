@@ -204,7 +204,7 @@ fn the_box_scrolls_with_the_keyboard(cx: &mut TestAppContext) {
     let harness = with_prompt(to_run("p1", &command_of(23)), cx);
     let to_the_end = px(23. * LINE + 14.) - (TALLEST - px(2.));
     harness.click("composer-input", cx);
-    press(&harness, "shift-tab", cx);
+    press(&harness, "shift-tab shift-tab shift-tab shift-tab", cx);
     for (key, from_the_top) in [
         ("down", px(LINE)),
         ("up", px(0.)),

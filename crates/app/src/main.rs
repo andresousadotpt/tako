@@ -12,6 +12,7 @@ mod connector;
 mod delete_session;
 mod diff_colors;
 mod editor;
+mod focus;
 mod install_cli;
 mod labels;
 mod launch;

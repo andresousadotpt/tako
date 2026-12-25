@@ -7,6 +7,7 @@ use tako_protocol::agent::Agent;
 use tako_protocol::task::{ArmOff, LoopChoice, LoopLevel, Plan, PlanArm};
 
 use crate::labels;
+use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::repo_badge::name_of_repo;
 use crate::task_controls::{OnClick, OnUndoArmOff, TaskControls};
@@ -338,11 +339,9 @@ fn undo_button(arm: &PlanArm, undo: OnUndoArmOff, cx: &App) -> impl IntoElement 
     let name = arm.name.clone();
     let id = SharedString::from(format!("undo-off-{name}"));
     let selector = id.to_string();
-    div()
-        .id(id)
+    text_button(div().id(id), cx)
         .debug_selector(move || selector)
         .flex_none()
-        .cursor_pointer()
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(labels::task::UNDO)

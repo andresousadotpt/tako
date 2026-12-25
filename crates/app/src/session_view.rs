@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Pixels, Point, Render,
-    StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window,
-    actions, div, px,
+    Anchor, AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Pixels, Point,
+    Render, StatefulInteractiveElement, StyleRefinement, Styled, Subscription, Task, WeakEntity,
+    Window, actions, div, px,
 };
 use gpui_base::ElementExt;
 use gpui_component::input::{Escape, InputEvent, TextareaState};
@@ -46,9 +46,9 @@ use crate::open_in_terminal::TerminalBox;
 use crate::palette::registry::OpenCode;
 use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
-use crate::permission_prompt::subject_box::SubjectBox;
+use crate::permission_prompt::PromptState;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
-use crate::plan_card::{FocusNext, FocusPrevious, PlanCard};
+use crate::plan_card::PlanCard;
 use crate::pull_requests::Offer;
 use crate::pull_requests::after_merge_view::AfterMergeView;
 use crate::pull_requests::review_card::ReviewCard;
@@ -149,7 +149,7 @@ pub struct SessionView {
     sending: bool,
     answering: BTreeSet<PermissionId>,
     editors: BTreeMap<PermissionId, RuleEditor>,
-    prompt_boxes: BTreeMap<PermissionId, SubjectBox>,
+    prompt_states: BTreeMap<PermissionId, PromptState>,
     history_error: Option<(ArmId, String)>,
     open_entries: BTreeSet<usize>,
     scroller: Entity<MessageScrollerState>,
@@ -176,10 +176,14 @@ pub struct SessionView {
     _subscriptions: Vec<Subscription>,
 }
 
-actions!(session, [StartPlan]);
+actions!(session, [StartPlan, LeaveTheEmptyComposer]);
 
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-enter", StartPlan, Some(KEY_CONTEXT))]);
+    let typing_to_an_arm = format!("{KEY_CONTEXT} > {} > {TEXT_INPUT}", composer::KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("cmd-enter", StartPlan, Some(KEY_CONTEXT)),
+        KeyBinding::new("tab", LeaveTheEmptyComposer, Some(&typing_to_an_arm)),
+    ]);
 }
 
 type StartingArm = Task<Result<ArmStartResult, CallError>>;
@@ -280,7 +284,7 @@ impl SessionView {
             sending: false,
             answering: BTreeSet::new(),
             editors: BTreeMap::new(),
-            prompt_boxes: BTreeMap::new(),
+            prompt_states: BTreeMap::new(),
             history_error: None,
             open_entries: BTreeSet::new(),
             scroller,
@@ -543,7 +547,7 @@ impl SessionView {
         self.composer_error = None;
         self.history_error = None;
         self.editors.clear();
-        self.prompt_boxes.clear();
+        self.prompt_states.clear();
         self.setting_mode = None;
         self.mode_outcomes.clear();
         self.branches.clear();
@@ -1295,20 +1299,23 @@ impl SessionView {
             .collect();
         self.editors
             .retain(|permission, _| open.contains(permission));
-        self.prompt_boxes
+        self.prompt_states
             .retain(|permission, _| open.contains(permission));
     }
 
     pub fn measure_prompt(&mut self, permission: &PermissionId, cx: &mut Context<SessionView>) {
-        let prompt_box = self.prompt_boxes.get_mut(permission);
-        if prompt_box.is_some_and(SubjectBox::measure) {
+        let prompt = self.prompt_states.get_mut(permission);
+        if prompt.is_some_and(|prompt| prompt.subject_box.measure()) {
             draw_again(cx);
         }
     }
 
     #[cfg(test)]
-    pub fn prompt_box(&self, permission: &str) -> &SubjectBox {
-        &self.prompt_boxes[&PermissionId(permission.to_string())]
+    pub fn prompt_box(
+        &self,
+        permission: &str,
+    ) -> &crate::permission_prompt::subject_box::SubjectBox {
+        &self.prompt_states[&PermissionId(permission.to_string())].subject_box
     }
 
     pub fn is_open(&self, index: usize) -> bool {
@@ -1896,6 +1903,43 @@ impl SessionView {
         }
     }
 
+    fn leave_the_empty_composer(
+        &mut self,
+        _: &LeaveTheEmptyComposer,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        if !self.composer.read(cx).value().is_empty() {
+            return cx.propagate();
+        }
+        match self.first_answer(cx) {
+            Some(button) => button.focus(window, cx),
+            None => window.focus_next(cx),
+        }
+    }
+
+    pub fn go_on_typing_after_a_key(&self, window: &mut Window, cx: &mut Context<SessionView>) {
+        if window.last_input_was_keyboard() {
+            self.focus_the_composer(window, cx);
+        }
+    }
+
+    pub fn focus_the_composer(&self, window: &mut Window, cx: &mut Context<SessionView>) {
+        self.composer
+            .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    fn first_answer(&self, cx: &App) -> Option<FocusHandle> {
+        let Target::Arm(arm) = self.target(cx) else {
+            return None;
+        };
+        let first = self.prompts_of(&arm, cx).into_iter().next()?;
+        let is_answered_with_buttons =
+            !self.is_answering(&first) && self.rule_editor(&first).is_none();
+        let prompt = self.prompt_states.get(&first)?;
+        is_answered_with_buttons.then(|| prompt.first_answer.clone())
+    }
+
     fn is_typing(&self, window: &Window, cx: &App) -> bool {
         let contexts = window.context_stack();
         let is_in = |name: &str| contexts.iter().any(|context| context.contains(name));
@@ -2082,7 +2126,7 @@ impl SessionView {
     }
 
     fn prompt_cards(&mut self, target: &Target, cx: &Context<SessionView>) -> Vec<AnyElement> {
-        self.add_prompt_boxes(target, cx);
+        self.add_prompt_states(target, cx);
         let (Target::Arm(arm), Some(session)) = (target, self.session.as_ref()) else {
             return Vec::new();
         };
@@ -2107,21 +2151,21 @@ impl SessionView {
                         .and_then(|mode| mode.mode),
                     answering: self.is_answering(&asked.permission),
                     editor: self.rule_editor(&asked.permission),
-                    subject_box: self.prompt_boxes.get(&asked.permission)?,
+                    state: self.prompt_states.get(&asked.permission)?,
                 };
                 Some(permission_prompt::render(prompt, view.clone(), cx))
             })
             .collect()
     }
 
-    fn add_prompt_boxes(&mut self, target: &Target, cx: &Context<SessionView>) {
+    fn add_prompt_states(&mut self, target: &Target, cx: &Context<SessionView>) {
         let Target::Arm(arm) = target else {
             return;
         };
         for permission in self.prompts_of(arm, cx) {
-            self.prompt_boxes
+            self.prompt_states
                 .entry(permission)
-                .or_insert_with(|| SubjectBox::new(cx));
+                .or_insert_with(|| PromptState::new(cx));
         }
     }
 
@@ -2422,8 +2466,7 @@ impl Render for SessionView {
             .debug_selector(|| "session-view".to_string())
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(SessionView::start_the_plan))
-            .on_action(|_: &FocusNext, window, cx| window.focus_next(cx))
-            .on_action(|_: &FocusPrevious, window, cx| window.focus_prev(cx))
+            .on_action(cx.listener(SessionView::leave_the_empty_composer))
             .flex()
             .flex_col()
             .flex_1()

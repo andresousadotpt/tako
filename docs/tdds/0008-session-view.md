@@ -376,6 +376,17 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 - **The sidebar row's title** is the [session title](0005-agents.md#session-title), with hidden characters shown. A title that's cut shows in full when you point at it. **Search sessions** finds a session by its title and by its folder names.
 - **Prompts from before the app connected:** the app calls `permission.list` once with no `session` after each `session.list`, when it starts and after a reconnect.
 
+### Tab and the buttons
+
+You can answer and press every button without the mouse ([screen 212](../../design/previews/ship-a-feature/212-buttons-and-tab.png), approved by @andresousadotpt on 2026-12-25).
+
+- **Tab** goes to the next button, and **⇧Tab** goes back. Enter or Space presses it. Tab skips a gray button.
+- **The ring** shows only when you use the keyboard ([TDD 0009](0009-theme.md#shared-parts)).
+- **A click keeps the focus where it was,** so you can go on typing.
+- **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.
+- **In a question, like Delete session,** Tab stays inside until you answer.
+- **In a terminal and in the editor,** Tab does what it does there.
+
 ### Rename a session
 
 Right-click a session in the sidebar and pick **Rename** ([screen 203](../../design/previews/ship-a-feature/203-rename-session.png)). It works while an arm does.

@@ -1,3 +1,5 @@
+use crate::focus;
+use gpui::prelude::FluentBuilder;
 use std::path::PathBuf;
 
 use gpui::{
@@ -892,6 +894,7 @@ impl Render for Workspace {
             .id("workspace")
             .key_context("Workspace")
             .track_focus(&self.focus_handle)
+            .map(focus::moves_everywhere)
             .on_action(cx.listener(Workspace::close_window))
             .on_action(cx.listener(Workspace::copy_selected_text))
             .on_action(cx.listener(Workspace::on_new_session))

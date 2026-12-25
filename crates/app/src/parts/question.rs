@@ -1,8 +1,10 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, SharedString, Stateful, Styled, Window, anchored, div, point, px,
 };
 
+use crate::focus::stays_inside;
 use crate::parts::dialog::{dialog_box, over_the_window, title_line};
 
 const WIDTH: f32 = 460.;
@@ -43,6 +45,7 @@ fn card(
 ) -> Stateful<Div> {
     dialog_box(question.id, WIDTH, cx)
         .track_focus(focus)
+        .map(|card| stays_inside(card, focus))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             if event.keystroke.key == "escape" {
                 on_escape(window, cx);

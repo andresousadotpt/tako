@@ -1,9 +1,11 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Styled, div, px,
 };
 
 use super::DeleteSession;
+use crate::focus::stays_inside;
 use crate::parts::dialog::{dialog_box, over_the_window};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -24,6 +26,7 @@ impl Dialog {
         dialog_box(self.id, self.width, cx)
             .gap(px(self.gap))
             .track_focus(focus)
+            .map(|panel| stays_inside(panel, focus))
             .on_key_down(cx.listener(|delete, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     delete.dismiss(window, cx);

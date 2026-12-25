@@ -37,6 +37,7 @@ use crate::shortcut::host::Refusal;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
+mod buttons;
 mod copy_text;
 mod delete_session;
 mod diff_story;

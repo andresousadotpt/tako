@@ -10,7 +10,7 @@ use tako_protocol::storage::RepoId;
 use tako_terminal::{address_to_open, visible};
 
 use crate::labels::push;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::hover_text::hover_text;
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
 use crate::parts::working::working;
@@ -118,12 +118,9 @@ pub fn blue_text(
 ) -> Stateful<Div> {
     let id = id.into();
     let selector = id.to_string();
-    div()
-        .id(id)
+    text_button(div().id(id), cx)
         .debug_selector(move || selector)
         .flex_none()
-        .tab_index(0)
-        .cursor_pointer()
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(text.into())

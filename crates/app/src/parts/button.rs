@@ -1,9 +1,23 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, Div, ElementId, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div, px,
+    App, BoxShadow, Div, ElementId, InteractiveElement, MouseButton, ParentElement, SharedString,
+    Stateful, Styled, div, point, px,
 };
 
+use crate::focus;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+struct Ring {
+    gap: f32,
+    line: f32,
+}
+
+const BUTTON_RING: Ring = Ring {
+    gap: 1.5,
+    line: 1.5,
+};
+const TEXT_RING: Ring = Ring { gap: 3., line: 1. };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
@@ -22,8 +36,12 @@ pub fn button(
     cx: &App,
 ) -> Stateful<Div> {
     let palette = cx.palette();
+    let active = hsla(palette.active);
+    let ring = focus_ring(BUTTON_RING, cx);
+    let is_pressable = !matches!(kind, ButtonKind::Waiting | ButtonKind::Disabled);
     let base = div()
         .id(id)
+        .when(is_pressable, is_a_stop_for_tab)
         .flex()
         .flex_none()
         .items_center()
@@ -40,6 +58,7 @@ pub fn button(
                 .text_role(TextRole::Button, cx)
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
+                .focus_visible(move |style| style.shadow(ring))
         }
         ButtonKind::Secondary => {
             let hover = hsla(palette.fill);
@@ -50,6 +69,7 @@ pub fn button(
                 .text_role(TextRole::Detail, cx)
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
+                .focus_visible(move |style| style.border_color(active))
         }
         ButtonKind::Waiting => base
             .bg(hsla(palette.background))
@@ -64,6 +84,7 @@ pub fn button(
                 .text_role(TextRole::Button, cx)
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
+                .focus_visible(move |style| style.shadow(ring))
         }
         ButtonKind::Disabled => base
             .bg(hsla(palette.border))
@@ -75,8 +96,39 @@ pub fn button(
                 .text_role(TextRole::Detail, cx)
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
+                .focus_visible(move |style| style.shadow(ring))
         }
     }
+}
+
+fn is_a_stop_for_tab(element: Stateful<Div>) -> Stateful<Div> {
+    element
+        .key_context(focus::BUTTON)
+        .tab_index(0)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
+pub fn text_button(element: Stateful<Div>, cx: &App) -> Stateful<Div> {
+    let ring = focus_ring(TEXT_RING, cx);
+    is_a_stop_for_tab(element)
+        .cursor_pointer()
+        .rounded(px(2.))
+        .focus_visible(move |style| style.shadow(ring))
+}
+
+fn focus_ring(ring: Ring, cx: &App) -> Vec<BoxShadow> {
+    let palette = cx.palette();
+    let around = |color, width: f32| BoxShadow {
+        color: hsla(color),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(width),
+        inset: false,
+    };
+    vec![
+        around(palette.active, ring.gap + ring.line),
+        around(palette.background, ring.gap),
+    ]
 }
 
 pub fn shortcut_hint(keys: impl Into<SharedString>, cx: &App) -> Div {

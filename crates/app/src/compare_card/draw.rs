@@ -9,7 +9,7 @@ use tako_protocol::task::{Compare, CompareOutcome, PinKind};
 use crate::compare_card::columns::{self, Column, Line, Mark, Tone};
 use crate::compare_card::{CompareCards, FoldOrOpen, KEY_CONTEXT};
 use crate::labels;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::line_under_a_card::line_under_a_card;
 use crate::parts::tag::{TagKind, tag};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -175,11 +175,9 @@ impl CompareCards {
         cx: &Context<CompareCards>,
     ) -> Stateful<Div> {
         let compare = compare.compare.clone();
-        div()
-            .id("show-more")
+        text_button(div().id("show-more"), cx)
             .debug_selector(move || format!("{column}-more"))
             .ml(MARK_WIDTH)
-            .cursor_pointer()
             .text_role(TextRole::Button, cx)
             .line_height(px(16.))
             .text_color(hsla(cx.palette().tako_blue_text))

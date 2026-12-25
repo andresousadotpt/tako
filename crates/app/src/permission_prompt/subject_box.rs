@@ -1,32 +1,22 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, FocusHandle, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, ParentElement,
-    Pixels, ScrollHandle, StatefulInteractiveElement, Styled, WeakEntity, div, point, px,
+    App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels,
+    ScrollHandle, StatefulInteractiveElement, Styled, WeakEntity, div, point, px,
 };
 use tako_protocol::permission::PermissionId;
 
 use super::subject_box_id;
 use crate::parts::scroll_bar::scroll_bar;
-use crate::plan_card::{FocusNext, FocusPrevious};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
-const KEY_CONTEXT: &str = "PromptBox";
 const LINE_HEIGHT: Pixels = px(18.);
 const ABOVE_AND_BELOW: Pixels = px(7.);
 const BORDER: Pixels = px(1.);
 const FEWEST_LINES: usize = 2;
 pub const TALLEST: Pixels = px(170.);
 pub const SCROLL_BAR_WIDTH: Pixels = px(5.);
-
-pub fn bind_keys(cx: &mut App) {
-    let context = Some(KEY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("tab", FocusNext, context),
-        KeyBinding::new("shift-tab", FocusPrevious, context),
-    ]);
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Drawn {
@@ -93,7 +83,6 @@ pub fn render(
             let selector = selector.clone();
             move || selector
         })
-        .key_context(KEY_CONTEXT)
         .when(state.drawn.scrolls, |subject_box| {
             subject_box
                 .track_focus(&state.focus)
