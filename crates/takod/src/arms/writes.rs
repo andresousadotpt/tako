@@ -226,6 +226,7 @@ pub fn lock_now(daemon: &Daemon, folder: &Path, writer: Writer) -> Result<WriteL
     };
     match ahead {
         Writer::Undo => Err(RpcError::undo_runs()),
+        Writer::NewRepo => Err(RpcError::a_repo_is_made()),
         Writer::Arm(arm) => {
             daemon.arms().refuse_attached(&arm)?;
             Err(arm_works(&arm))
@@ -238,9 +239,9 @@ pub fn lock_again(daemon: &Daemon, folder: &Path, arm: &ArmId) -> WriteLock {
     locks.get_in_line(vec![real(folder)], Writer::Arm(arm.clone()))
 }
 
-pub fn lock_for_undo(daemon: &Daemon, folder: &Path) -> Result<WriteLock, RpcError> {
+pub fn lock_for_you(daemon: &Daemon, folder: &Path, writer: Writer) -> Result<WriteLock, RpcError> {
     let real = real(folder);
-    let lock = lock_now(daemon, folder, Writer::Undo)?;
+    let lock = lock_now(daemon, folder, writer)?;
     for (arm, folders) in daemon.arms_and_their_folders() {
         if folders
             .iter()

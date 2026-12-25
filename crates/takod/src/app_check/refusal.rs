@@ -8,6 +8,7 @@ pub enum Refusal {
     SystemProtectionIsOff,
     SystemProtectionIsOffForPushes,
     SystemProtectionIsOffForUndo,
+    SystemProtectionIsOffForANewRepo,
     #[cfg(debug_assertions)]
     NotTheDevelopmentApp(&'static str),
 }
@@ -22,6 +23,8 @@ impl Refusal {
             Refusal::SystemProtectionIsOffForPushes
         } else if wanted.is_some_and(method::is_about_your_folder) {
             Refusal::SystemProtectionIsOffForUndo
+        } else if wanted == Some(method::REPO_MAKE) {
+            Refusal::SystemProtectionIsOffForANewRepo
         } else {
             Refusal::SystemProtectionIsOff
         }
@@ -35,6 +38,9 @@ impl Refusal {
                 RpcError::system_protection_is_off_for_pushes()
             }
             Refusal::SystemProtectionIsOffForUndo => RpcError::system_protection_is_off_for_undo(),
+            Refusal::SystemProtectionIsOffForANewRepo => {
+                RpcError::system_protection_is_off_for_a_new_repo()
+            }
             #[cfg(debug_assertions)]
             Refusal::NotTheDevelopmentApp(_) => RpcError::only_the_development_app(),
         }
@@ -53,7 +59,8 @@ impl fmt::Display for Refusal {
             Refusal::NotTheApp(error) => error.fmt(formatter),
             Refusal::SystemProtectionIsOff
             | Refusal::SystemProtectionIsOffForPushes
-            | Refusal::SystemProtectionIsOffForUndo => {
+            | Refusal::SystemProtectionIsOffForUndo
+            | Refusal::SystemProtectionIsOffForANewRepo => {
                 formatter.write_str("System Integrity Protection is off")
             }
             #[cfg(debug_assertions)]

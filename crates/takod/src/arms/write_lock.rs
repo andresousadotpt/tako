@@ -32,6 +32,7 @@ struct InLine {
 pub enum Writer {
     Arm(ArmId),
     Undo,
+    NewRepo,
 }
 
 #[derive(Debug)]
@@ -90,7 +91,7 @@ impl Writer {
     fn arm(self) -> Option<ArmId> {
         match self {
             Writer::Arm(arm) => Some(arm),
-            Writer::Undo => None,
+            Writer::Undo | Writer::NewRepo => None,
         }
     }
 }

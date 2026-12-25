@@ -24,6 +24,7 @@ use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::file_methods;
+use crate::first_commit_methods;
 use crate::folder_methods;
 use crate::framing::read_frame;
 use crate::git_host_methods;
@@ -566,6 +567,14 @@ impl Connection {
             method::FOLDER_REDO => self.reply_later(
                 id,
                 folder_methods::redo(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::REPO_FIRST_COMMIT => self.reply_later(
+                id,
+                first_commit_methods::first_commit(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::REPO_MAKE => self.reply_later(
+                id,
+                first_commit_methods::make(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::DIFF_GET => self.reply_later(
                 id,

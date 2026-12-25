@@ -115,7 +115,7 @@ fn target(
                 .ok_or_else(|| RpcError::not_found("arm", &other.0))?;
             (record.repo.clone(), Some(place_of(record)?.clone()))
         }
-        None => (chosen_repo(params.repo.as_ref(), identified)?, None),
+        None => (chosen_repo(file, params.repo.as_ref(), identified)?, None),
     };
     let folder = file
         .folder_of(&repo)
@@ -123,7 +123,7 @@ fn target(
         .ok_or_else(|| RpcError::invalid_params("repo"))?;
     let joins = joins.or_else(|| your_folder(identified, &repo, &folder));
     Ok(Target {
-        other_folders: other_folders(identified, &repo),
+        other_folders: other_folders(identified, &repo, &folder),
         repo,
         folder,
         joins,
@@ -137,7 +137,16 @@ pub fn your_folder(identified: &Identified, repo: &RepoId, folder: &Path) -> Opt
     })
 }
 
-fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId, RpcError> {
+fn chosen_repo(
+    file: &SessionFile,
+    asked: Option<&RepoId>,
+    identified: &Identified,
+) -> Result<RepoId, RpcError> {
+    let before_its_first_commit = asked.filter(|repo| repo.is_a_folder());
+    let folder = before_its_first_commit.and_then(|repo| file.folder_of(repo));
+    let asked = folder
+        .and_then(|folder| identified.repo_of(folder))
+        .or(asked);
     let found = match asked {
         Some(asked) => identified
             .repos
@@ -150,9 +159,9 @@ fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId
         .ok_or_else(|| RpcError::invalid_params("repo"))
 }
 
-pub fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<OtherFolder> {
+pub fn other_folders(identified: &Identified, repo: &RepoId, own: &Path) -> Vec<OtherFolder> {
     let mut others = Vec::new();
-    for (folder, its_repo) in &identified.repos {
+    for (folder, its_repo) in identified.repos.iter().filter(|(folder, _)| folder != own) {
         match its_repo {
             None => {
                 tracing::warn!(folder = %folder.display(), "tako can't identify a folder, so no agent gets it");
@@ -369,6 +378,8 @@ pub fn list_permissions(
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::agent::PermissionMode;
+
     use super::*;
     use crate::git::test_repo::TestRepo;
 
@@ -379,7 +390,8 @@ mod tests {
         let folders = vec![repo.path().to_path_buf(), plain.path().to_path_buf()];
         let others = |git: &Path| {
             let identified = Identified::of(git, home.path(), folders.clone());
-            other_folders(&identified, &RepoId("example.com/acme/api".to_string()))
+            let repo = RepoId("example.com/acme/api".to_string());
+            other_folders(&identified, &repo, Path::new("/acme/api"))
         };
         assert_eq!(
             others(&tako_testkit::git_with_no_settings()),
@@ -389,5 +401,26 @@ mod tests {
             ]
         );
         assert!(others(Path::new("/no/such/git")).is_empty());
+    }
+
+    #[test]
+    fn a_folder_that_became_a_repo_is_no_other_folder_and_its_old_id_still_finds_it() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = TestRepo::with_a_commit();
+        let folder = repo.path().to_path_buf();
+        let git = tako_testkit::git_with_no_settings();
+        let identified = Identified::of(&git, home.path(), vec![folder.clone()]);
+        let old = crate::folder_id::of(&folder).unwrap();
+        let mut file = SessionFile::new(
+            SessionId("course".to_string()),
+            PermissionMode::Ask,
+            vec![folder.clone()],
+        );
+        file.add_repos(&[(folder.clone(), Some(old.clone()))]);
+        file.add_repos(&identified.repos);
+        assert!(other_folders(&identified, &old, &folder).is_empty());
+        let chosen = chosen_repo(&file, Some(&old), &identified).unwrap();
+        assert_eq!(Some(&chosen), identified.repo_of(&folder));
+        assert!(your_folder(&identified, &chosen, &folder).is_none());
     }
 }

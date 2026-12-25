@@ -170,10 +170,12 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
         WayIn::First(place) => Workplace::Join(place),
         WayIn::New(new) => Workplace::Create(new),
     };
+    let repo = won.record.repo.clone();
+    let own = won.file.folder_of(&repo).unwrap_or(Path::new(""));
     let placement = Placement {
-        repo: won.record.repo.clone(),
+        other_folders: arm_methods::other_folders(coming_back.identified, &repo, own),
+        repo,
         workplace,
-        other_folders: arm_methods::other_folders(coming_back.identified, &won.record.repo),
     };
     let spec = arm_methods::arm_spec(
         daemon,

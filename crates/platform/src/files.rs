@@ -138,6 +138,22 @@ impl Folder {
     }
 
     #[cfg(target_os = "macos")]
+    pub fn move_to_a_free_name(&self, from: &OsStr, into: &Folder, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (c_string(from)?, c_string(to)?);
+        let (folder, into) = (self.folder.as_raw_fd(), into.folder.as_raw_fd());
+        let only_if_free = libc::RENAME_EXCL;
+        done(unsafe { libc::renameatx_np(folder, from.as_ptr(), into, to.as_ptr(), only_if_free) })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn move_to_a_free_name(&self, from: &OsStr, into: &Folder, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (c_string(from)?, c_string(to)?);
+        let (folder, into) = (self.folder.as_raw_fd(), into.folder.as_raw_fd());
+        let only_if_free = libc::RENAME_NOREPLACE;
+        done(unsafe { libc::renameat2(folder, from.as_ptr(), into, to.as_ptr(), only_if_free) })
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn swap(&self, one: &OsStr, other: &OsStr) -> io::Result<()> {
         let (one, other) = (c_string(one)?, c_string(other)?);
         let folder = self.folder.as_raw_fd();
@@ -345,6 +361,23 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read_to_string(folder.join("c.txt")).unwrap(), "a");
         assert!(!folder.join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_folder_moves_only_to_a_free_name() {
+        let (_root, folder) = sample();
+        let name = OsStr::new("lib");
+        fs::create_dir_all(folder.join("new/lib")).unwrap();
+        fs::write(folder.join("new/lib/a.txt"), "a").unwrap();
+        fs::create_dir(folder.join("lib")).unwrap();
+        let opened = Folder::open(&folder).unwrap();
+        let new = opened.open_folder(OsStr::new("new")).unwrap();
+        let error = new.move_to_a_free_name(name, &opened, name).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        fs::remove_dir(folder.join("lib")).unwrap();
+        new.move_to_a_free_name(name, &opened, name).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("lib/a.txt")).unwrap(), "a");
+        assert!(!folder.join("new/lib").exists());
     }
 
     #[test]

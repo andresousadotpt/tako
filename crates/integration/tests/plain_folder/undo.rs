@@ -31,7 +31,7 @@ pub fn undo(folder: &Path, arms: &Arms) -> FolderUndoParams {
     }
 }
 
-fn redo(folder: &Path, arms: &Arms) -> Result<PutBack, CallError> {
+pub fn redo(folder: &Path, arms: &Arms) -> Result<PutBack, CallError> {
     arms.app.redo_in_folder(&FolderRedoParams {
         session: arms.session.clone(),
         folder: folder.to_path_buf(),

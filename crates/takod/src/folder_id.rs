@@ -67,7 +67,7 @@ pub fn identify(git: &Path, home: &Path, folder: &Path) -> Option<Identity> {
     })
 }
 
-fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
+pub fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
     Ok(git.read_lines(folder, &HEAD_COMMIT)?.is_some())
 }
 

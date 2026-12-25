@@ -43,6 +43,24 @@ pub struct SessionInfo {
     pub pull_request: Option<PullRequestToRead>,
 }
 
+impl SessionInfo {
+    pub fn newest_repo_of(&self, folder: &Path) -> Option<&RepoId> {
+        let mut newest_first = self.repos.iter().rev();
+        newest_first
+            .find(|entry| entry.folder == folder)
+            .map(|entry| &entry.repo)
+    }
+
+    pub fn repos_now(&self) -> impl Iterator<Item = &RepoId> {
+        let is_the_newest =
+            |entry: &&SessionRepo| self.newest_repo_of(&entry.folder) == Some(&entry.repo);
+        self.repos
+            .iter()
+            .filter(is_the_newest)
+            .map(|entry| &entry.repo)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnlyReads {
     pub folder: PathBuf,
@@ -331,6 +349,36 @@ mod tests {
             let session = session_in(&folders, &repos);
             assert_eq!(session.repo_or_folder(), expected, "{folders:?} {repos:?}");
         }
+    }
+
+    #[test]
+    fn a_folder_with_a_first_commit_has_its_newest_repo() {
+        let entry = |repo: &str, folder: &str| SessionRepo {
+            repo: RepoId(repo.to_string()),
+            folder: PathBuf::from(folder),
+        };
+        let info = SessionInfo {
+            session: SessionId("course".to_string()),
+            title: SessionTitle::default(),
+            folders: vec![PathBuf::from("/course"), PathBuf::from("/api")],
+            repos: vec![
+                entry("folder/1", "/course"),
+                entry("example.com/acme/api", "/api"),
+                entry("local/9f2c", "/course"),
+            ],
+            mode: PermissionMode::Ask,
+            only_reads: None,
+            model: None,
+            arms: Vec::new(),
+            first_message: None,
+            task: None,
+            pull_request: None,
+        };
+        let newest = info.newest_repo_of(Path::new("/course"));
+        assert_eq!(newest, Some(&RepoId("local/9f2c".to_string())));
+        assert_eq!(info.newest_repo_of(Path::new("/gone")), None);
+        let now: Vec<&str> = info.repos_now().map(|repo| repo.0.as_str()).collect();
+        assert_eq!(now, ["example.com/acme/api", "local/9f2c"]);
     }
 
     #[test]

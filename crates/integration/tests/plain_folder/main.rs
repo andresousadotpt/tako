@@ -23,6 +23,8 @@ mod diff_tab;
 mod empty_clone;
 mod extra;
 #[cfg(all(target_os = "macos", debug_assertions))]
+mod first_commit;
+#[cfg(all(target_os = "macos", debug_assertions))]
 mod own_cli;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod undo;

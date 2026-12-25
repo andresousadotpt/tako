@@ -37,6 +37,8 @@ pub struct Worktree {
     pub more_left_out: u32,
     #[serde(default)]
     pub can_redo: bool,
+    #[serde(default)]
+    pub can_be_a_repo: bool,
     pub revision: u64,
     pub watching: Watching,
     pub read_at: String,

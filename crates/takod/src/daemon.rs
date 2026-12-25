@@ -1,6 +1,8 @@
 pub mod arm_records;
 
+use std::fs;
 use std::io;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -326,6 +328,23 @@ impl Daemon {
 
     pub fn session_with_worktree(&self, worktree: &Path) -> Option<SessionFile> {
         self.shared().sessions.with_worktree(worktree).cloned()
+    }
+
+    pub fn sessions_in(&self, folder: &Path) -> Vec<(SessionId, PathBuf)> {
+        let of_each_session = |file: &SessionFile| {
+            let folders = file.folders.iter().cloned();
+            let sessions = iter::repeat(file.session.clone());
+            sessions.zip(folders).collect::<Vec<_>>()
+        };
+        let mut all: Vec<(SessionId, PathBuf)> = {
+            let shared = self.shared();
+            let files = shared.sessions.newest_first().iter();
+            files.flat_map(of_each_session).collect()
+        };
+        let real = |folder: &Path| fs::canonicalize(folder).ok();
+        let wanted = real(folder);
+        all.retain(|(_, one)| one == folder || real(one).is_some_and(|one| Some(one) == wanted));
+        all
     }
 
     pub fn arms_and_their_folders(&self) -> Vec<(ArmId, Vec<PathBuf>)> {

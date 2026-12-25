@@ -12,8 +12,8 @@ use super::scope::Scope;
 
 const MB: u64 = 1024 * 1024;
 const GIT_FOLDER: &str = ".git";
-const NEVER_COPIED_FOLDERS: [&str; 4] = ["node_modules", "target", ".venv", "__pycache__"];
-const NEVER_COPIED_FILE: &str = ".DS_Store";
+pub const NEVER_COPIED_FOLDERS: [&str; 4] = ["node_modules", "target", ".venv", "__pycache__"];
+pub const NEVER_COPIED_FILE: &str = ".DS_Store";
 const SECRET_NAMES: [&str; 2] = [".npmrc", ".netrc"];
 const SECRET_STARTS: [&str; 4] = [".env", "id_rsa", "id_ed25519", "credentials"];
 const SECRET_ENDS: [&str; 2] = [".pem", ".key"];
@@ -156,14 +156,14 @@ fn within<'a>(folder: &Path, path: &'a Path) -> &'a Path {
     path.strip_prefix(folder).unwrap_or(path)
 }
 
-fn is_repo_of_its_own(entry: &DirEntry) -> bool {
+pub fn is_repo_of_its_own(entry: &DirEntry) -> bool {
     entry.depth() > 0
         && is_folder(entry)
         && !is_gits_own(entry)
         && fs::symlink_metadata(entry.path().join(GIT_FOLDER)).is_ok()
 }
 
-fn is_never_copied(entry: &DirEntry) -> bool {
+pub fn is_never_copied(entry: &DirEntry) -> bool {
     let name = entry.file_name();
     let is_a_known_one = if is_folder(entry) {
         is_never_looked_in(name)
@@ -186,7 +186,7 @@ fn is_gits_own(entry: &DirEntry) -> bool {
     entry.file_name().eq_ignore_ascii_case(GIT_FOLDER)
 }
 
-fn often_holds_secrets(path: &Path) -> bool {
+pub fn often_holds_secrets(path: &Path) -> bool {
     let Some(name) = path.file_name() else {
         return false;
     };
@@ -196,11 +196,11 @@ fn often_holds_secrets(path: &Path) -> bool {
         || SECRET_ENDS.iter().any(|end| name.ends_with(end))
 }
 
-fn is_closed_to_tako(path: &Path) -> bool {
+pub fn is_closed_to_tako(path: &Path) -> bool {
     File::open(path).is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
 }
 
-fn path_of(error: &ignore::Error) -> Option<&Path> {
+pub fn path_of(error: &ignore::Error) -> Option<&Path> {
     match error {
         ignore::Error::WithPath { path, .. } => Some(path),
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {

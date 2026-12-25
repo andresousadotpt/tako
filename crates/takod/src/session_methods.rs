@@ -35,6 +35,11 @@ pub struct Identified {
 }
 
 impl Identified {
+    pub fn repo_of(&self, folder: &Path) -> Option<&RepoId> {
+        let found = self.repos.iter().find(|(one, _)| one == folder);
+        found.and_then(|(_, repo)| repo.as_ref())
+    }
+
     pub fn is_plain(&self, folder: &Path) -> bool {
         self.plain.contains(folder)
     }

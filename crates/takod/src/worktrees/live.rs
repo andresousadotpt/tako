@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -25,6 +26,7 @@ use crate::clients::ConnectionId;
 use crate::copies::scope::Scope;
 use crate::copies::{self, Copies};
 use crate::daemon::Daemon;
+use crate::first_commit::repo_now::RepoNow;
 use crate::git::changes::Change;
 use crate::git::{Git, GitError};
 use crate::story;
@@ -39,6 +41,7 @@ struct GoodRead {
     snapshot: Snapshot,
     story: StoryInputs,
     can_redo: bool,
+    can_be_a_repo: bool,
     at: String,
 }
 
@@ -55,11 +58,13 @@ impl GoodRead {
             snapshot: Snapshot::next(before, reading, milliseconds_now()),
             story,
             can_redo: false,
+            can_be_a_repo: false,
             at: timestamp::now(),
         }
     }
 
     fn in_your_folder(
+        git: &Git,
         copies: Option<&Copies>,
         target: &Target,
         scope: Scope,
@@ -86,7 +91,11 @@ impl GoodRead {
             after.is_none_or(|after| read.is_as_in(folder, after))
         });
         let next = GoodRead::next(target, from_the_same_base, read.reading, story);
-        Ok(GoodRead { can_redo, ..next })
+        Ok(GoodRead {
+            can_redo,
+            can_be_a_repo: can_be_a_repo(git, folder),
+            ..next
+        })
     }
 
     fn can_go_on_from(&self, target: &Target) -> bool {
@@ -434,7 +443,7 @@ async fn read_again(
     let read = tokio::task::spawn_blocking(move || {
         let before = before.as_deref();
         if reads.is_plain() {
-            return GoodRead::in_your_folder(copies.as_deref(), &reads, scope, before);
+            return GoodRead::in_your_folder(&git, copies.as_deref(), &reads, scope, before);
         }
         match (&reads.merged, &reads.pull_request) {
             (Some(work), _) => GoodRead::merged(&git, &reads, work, before, story.as_deref()),
@@ -490,6 +499,7 @@ fn worktree_of(
             .collect(),
         more_left_out: more_than_shown(reading.left_out.len()),
         can_redo: good.can_redo,
+        can_be_a_repo: good.can_be_a_repo,
         revision: snapshot.revision,
         watching: match (&target.merged, &target.pull_request) {
             (Some(_), _) => Watching::Merged,
@@ -500,6 +510,13 @@ fn worktree_of(
         read_at: good.at.clone(),
         failed,
     }
+}
+
+fn can_be_a_repo(git: &Git, folder: &Path) -> bool {
+    let repo = fs::canonicalize(folder)
+        .map_err(GitError::Files)
+        .and_then(|folder| RepoNow::of(git, &folder));
+    repo.is_ok_and(|repo| repo.can_get_a_first_commit())
 }
 
 fn left_out(one: &copies::LeftOut) -> LeftOut {

@@ -3,6 +3,7 @@ pub mod base_branch;
 pub mod changes;
 pub mod commit;
 pub mod fields;
+pub mod first_commit;
 pub mod hooks;
 pub mod ignored;
 pub mod lfs;

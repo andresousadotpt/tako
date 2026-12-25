@@ -282,6 +282,7 @@ mod tests {
             left_out: Vec::new(),
             more_left_out: 0,
             can_redo: false,
+            can_be_a_repo: false,
             revision: 1,
             watching: Watching::Events,
             read_at: "2026-12-21T12:04:00Z".to_string(),

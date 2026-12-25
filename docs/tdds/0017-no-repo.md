@@ -187,14 +187,38 @@ For an arm that works in a plain folder, its CLI counts as one long turn. That h
 
 ### Make it a repo
 
-1. **The card lists the files** of the first commit, by top folder. Files that often hold secrets, and files over 10 MB, aren't checked.
-2. **Skip git** closes the card. Nothing changes, arms go on in your folder, and the button stays in the Diff tab.
-3. **Make it a repo** runs `git init`, adds what you left out to `.gitignore`, and commits the rest with your git name and email. Git hooks are off. In a repo with no commit, it skips `git init`.
-4. **If something changed since the card opened,** `takod` reads the list again and asks again.
-5. **If git fails,** the card shows its output, with **Try again** and **Ask an agent**. `takod` removes the `.git` it made, and nothing else.
-6. **After it,** your trust and your language server choice move to the new repo ID. A new arm gets a worktree. An arm that started in the folder goes on there, because its agent can't move.
+1. **The card lists the files** of the first commit, by top folder. Files that often hold secrets, and files over 10 MB, aren't checked, but you can check them. These rows stay unchecked: a repo inside the folder, a file or folder tako can't read, and what tools make, like `node_modules/`.
+2. **Skip git** closes the card, and so does Esc. Nothing changes, arms go on in your folder, and the button stays in the Diff tab. ⏎ picks no button until you move to one with Tab.
+3. **Make it a repo** runs `git init`, adds what you left out to `.gitignore`, and commits the rest with your git name and email. In a repo with no commit, it skips `git init`.
+4. **If something changed since the card opened,** `takod` makes nothing. The app reads the list again, keeps your answers for the same rows, and asks again.
+5. **If git fails,** the card shows its output, with **Try again** and **Ask an agent**. `takod` removes the `.git` it made, and puts `.gitignore` back.
+6. **After it,** your trust and your language server choice move to the new repo ID, in each session with this folder. A new arm gets a worktree. An arm that started in the folder goes on there, because its agent can't move. Its bar, **Undo**, **Undo all**, and **Redo** stay, and they never change git.
 
-It's gray while an arm works.
+The button is gray while an arm works. `takod` takes the write lock, and never waits for it. An arm that starts in the meantime waits.
+
+**What the card shows is what git commits:**
+
+- **git lists the files,** with your ignore files. So nothing is in the commit that `git add` would skip.
+- **The revision** covers the name, size, times, and ID on disk of each file, the text of `.gitignore`, and the branch. `takod` compares it when you click, and again right before the repo appears.
+- **At most 2,000 rows.** With more, or in a folder that holds too much, tako refuses. Then you make the first commit in a terminal.
+
+**The repo appears in one step.** `takod` builds it in a new folder, `.tako-new-repo-…`, inside yours. Only when the commit is done, it moves the `.git` to its place, and only if that name is free. If `takod` stops halfway, that folder can stay behind. It holds nothing of yours that isn't also in your folder.
+
+**In a repo with no commit,** `takod` builds the commit the same way. Then it adds the objects, swaps the index, and sets the branch. Your remotes, settings, and branch name stay. The index then has exactly the files of the commit, so files you staged but left out are no longer staged. If it fails, the old index comes back. Some objects can stay, and `git gc` removes them.
+
+**No program runs:**
+
+- No hook runs, not even one from `core.hooksPath` or your git config. No template from `init.templateDir`, and no fsmonitor. The commit isn't signed.
+- No filter from `.gitattributes` runs. So a file for Git LFS goes in as it is.
+- tako still uses your name and email, `init.defaultBranch`, `core.autocrlf`, and `core.eol`.
+
+**`.gitignore` is only added to.** Each name is escaped, so it matches only that file or folder. A line can't hold a line break, so a `?` stands for it. If `.gitignore` is a link and tako must add to it, tako refuses.
+
+**tako refuses these folders,** and says why:
+
+- A folder inside another git repo. Make the first commit there.
+- A `.git` that's a link or a file, or one whose parts are links. tako could write outside the folder.
+- A repo that another git command works in.
 
 ### A session with no folder
 
@@ -217,14 +241,17 @@ It's gray while an arm works.
 | `arm.waits`         | Notification: `arm`, `waits_for`                                           |                                                                                                        |
 | `folder.undo`       | `session`, `folder`, `paths` or `null` for all, `lose_yours`, `keep_yours` | `files` and `not_put_back`, or error `-32035`                                                          |
 | `folder.redo`       | `session`, `folder`                                                        | The same                                                                                               |
-| `repo.first_commit` | `folder`                                                                   | The files, their size, why one isn't checked, and a revision                                           |
-| `repo.make`         | `folder`, `leave_out`, `revision`                                          | The repo ID                                                                                            |
+| `repo.first_commit` | `session`, `folder`                                                        | `rows`, `has_git`, and a `revision`                                                                    |
+| `repo.make`         | `session`, `folder`, `leave_out`, `revision`                               | `repo`, the new repo ID                                                                                |
 | `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                         |
 
-**Only the app may call `folder.undo` and `folder.redo`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
+**Only the app may call `folder.undo`, `folder.redo`, and `repo.make`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
 
 - **`not_put_back`** has up to 100 files: `path`, and `why`: `changed_again`, `in_the_way` with `what`, `no_copy`, or `failed` with a `message`. `more_files` and `more_not_put_back` count the rest.
 - **Error `-32035`** has `files`, `more_files`, `after` (the last arm that could write there), and `revision`. Send that `revision` as `lose_yours` to undo these files too. Send `keep_yours` to undo only the others. For `folder.redo`, there's no such answer.
+- **A row of `repo.first_commit`** has `path`, `files`, `bytes`, and `why_not`: `often_holds_secrets`, `too_large`, `repo_of_its_own`, `cant_read`, `made_by_tools`, or `null` when it's checked. The path of a folder ends with `/`.
+- **`leave_out`** has the `path` of each row that isn't checked. Rows you can't check stay out in any case.
+- **Error `-32036`** means that something changed after `repo.first_commit`. Read the list again.
 
 The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
@@ -238,6 +265,7 @@ The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` 
 | `left_out`      | Up to 100 files tako doesn't copy: `path`, and `why`: `too_large` with its `bytes`, `often_holds_secrets`, `repo_of_its_own`, `cant_read` |
 | `more_left_out` | How many more there are                                                                                                                   |
 | `can_redo`      | True after an undo, until something changes                                                                                               |
+| `can_be_a_repo` | True when tako can make the first commit                                                                                                  |
 
 Two sessions can show the same plain folder, each since its own first write. So `diff.get` and an error's source name the `session` too. `PROTOCOL` goes up with each step that changes a message.
 
@@ -255,6 +283,10 @@ Two sessions can show the same plain folder, each since its own first write. So 
 | Some files don't come back                   | "tako didn't put back 2 files:", then each file and why: 5 at most, then "and 3 more files"                                                                                                  |
 | Something changed after an undo              | **Redo** changes nothing: "Something changed after the undo, so tako can't redo it."                                                                                                         |
 | Undo takes over 2 minutes to get ready       | Nothing changes, and tako says so                                                                                                                                                            |
+| git fails in **Make it a repo**              | The card shows "tako couldn't make course a git repo" and git's output, with **Skip git**, **Ask an agent**, and **Try again**                                                               |
+| git has no name or email for you             | The same card, with the two `git config` commands that set them                                                                                                                              |
+| Something changed since the card opened      | The card asks again: "Something in course changed, so look at the files again."                                                                                                              |
+| tako can't read the list for the card        | No card. The red box under the bar says why, with **Close**                                                                                                                                  |
 | The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#errors)): "The folder is gone.", with **Ask an agent**                                                                                 |
 | The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                                                                              |
 
@@ -299,7 +331,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **Two arms** in one folder, in a folder inside it, or in each other's folders never write at the same time, and never both wait.
     - **An arm in its own CLI:** another arm waits, then goes on. The CLI never waits. A restart of `takod` with the CLI open, and with the CLI gone. A CLI that doesn't open. **Undo** after it, with an edit of yours from before.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
-    - **Make it a repo** with a secret file, with no git name set, and with a full disk.
+    - **Make it a repo** commits exactly what's checked: with a secret file, a repo inside, odd names, and a file that appears or changes before or after the click. With no git name set, and with a git that fails at each step, the folder stays as it was. Hooks, filters, templates, and signing never run. The arm goes on there, and a new one gets a worktree.
 
 ## Plan
 
@@ -323,7 +355,14 @@ Each step leaves tako working.
 
 ## Open
 
-Nothing. What @andresousadotpt decided on 2026-12-25:
+- **What no screen shows in step 5,** not approved yet:
+    - **The button:** gray while an arm works. Next to **Redo**, or alone, under "No changes". In each bar when the session has several folders.
+    - **The card:** the reasons "A repo of its own", "tako can't read it", and "Made by tools". All gray while tako makes the repo. A list that scrolls after 10 rows. The orange line "Something in course changed, so look at the files again."
+    - **The first line** "tako makes the first commit." for a repo with no commit. "course has no files yet, so the first commit is empty."
+    - **The error state** of the card, with **Skip git**, **Ask an agent**, and **Try again**, also for a missing name and email.
+    - **The red box** with **Close** when tako can't list the files.
+
+What @andresousadotpt decided on 2026-12-25:
 
 - **This TDD.**
 - **RFC 0002** with its five suggestions.

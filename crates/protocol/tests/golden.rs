@@ -20,6 +20,9 @@ use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
 };
+use tako_protocol::first_commit::{
+    FirstCommit, FirstCommitParams, FirstCommitRow, RepoMakeParams, RepoMakeResult, WhyNotCommitted,
+};
 use tako_protocol::folder::{
     FolderRedoParams, FolderUndoParams, NotPutBack, PutBack, WhyNotPutBack, YourChangesData,
 };
@@ -1759,6 +1762,7 @@ fn changed_worktree() -> Worktree {
         left_out: Vec::new(),
         more_left_out: 0,
         can_redo: false,
+        can_be_a_repo: false,
         revision: 1_787_300_000_250,
         watching: Watching::Events,
         read_at: "2026-12-21T09:41:00Z".to_string(),
@@ -1790,7 +1794,35 @@ fn changed_plain_folder() -> Worktree {
         ],
         more_left_out: 3,
         can_redo: true,
+        can_be_a_repo: true,
         ..changed_worktree()
+    }
+}
+
+fn first_commit() -> FirstCommit {
+    let row = |path: &str, files, bytes, why_not| FirstCommitRow {
+        path: path.to_string(),
+        files,
+        bytes,
+        why_not,
+    };
+    FirstCommit {
+        has_git: false,
+        rows: vec![
+            row("src/", 4, 8_192, None),
+            row("Cargo.toml", 1, 210, None),
+            row(".env", 1, 40, Some(WhyNotCommitted::OftenHoldsSecrets)),
+            row(
+                "data/words.bin",
+                1,
+                12_582_912,
+                Some(WhyNotCommitted::TooLarge),
+            ),
+            row("old/", 0, 0, Some(WhyNotCommitted::RepoOfItsOwn)),
+            row("private.md", 0, 0, Some(WhyNotCommitted::CantRead)),
+            row("target/", 0, 0, Some(WhyNotCommitted::MadeByTools)),
+        ],
+        revision: SAVE.to_string(),
     }
 }
 
@@ -1950,6 +1982,39 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
                     folder: changed_plain_folder().worktree,
                 })),
             ),
+        ),
+        (
+            "repo-first-commit-request",
+            request(
+                method::REPO_FIRST_COMMIT,
+                Some(value(FirstCommitParams {
+                    session: session(),
+                    folder: changed_plain_folder().worktree,
+                })),
+            ),
+        ),
+        ("repo-first-commit-result", result(first_commit())),
+        (
+            "repo-make-request",
+            request(
+                method::REPO_MAKE,
+                Some(value(RepoMakeParams {
+                    session: session(),
+                    folder: changed_plain_folder().worktree,
+                    leave_out: vec![".env".to_string(), "data/words.bin".to_string()],
+                    revision: SAVE.to_string(),
+                })),
+            ),
+        ),
+        (
+            "repo-make-result",
+            result(RepoMakeResult {
+                repo: RepoId("local/4d1b7a0".to_string()),
+            }),
+        ),
+        (
+            "error-first-commit-changed",
+            error(RpcError::first_commit_changed("course")),
         ),
         (
             "error-undo-loses-your-changes",

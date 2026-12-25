@@ -16,6 +16,7 @@ use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     TextFound, TextSearchId,
 };
+use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
@@ -786,6 +787,16 @@ impl Takod for FakeTakod {
             Some(DiffReply::Closed) => Err(CallError::Closed),
             None => Ok(FileDiff::default()),
         })
+    }
+
+    fn first_commit(&self, params: &FirstCommitParams) -> Result<FirstCommit, CallError> {
+        self.answer(method::REPO_FIRST_COMMIT, json!(params), || {
+            Err(CallError::Closed)
+        })
+    }
+
+    fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError> {
+        self.answer(method::REPO_MAKE, json!(params), || Err(CallError::Closed))
     }
 
     fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError> {

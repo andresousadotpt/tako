@@ -8,7 +8,7 @@ use tako_protocol::folder::{NotPutBack, PutBack, YourChangesData};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, code};
 
-use crate::arms::write_lock::WriteLock;
+use crate::arms::write_lock::{WriteLock, Writer};
 use crate::arms::{first_write, writes};
 use crate::copies::undo::{CantUndo, Done, Redo, Undo, Yours};
 use crate::copies::{CantSave, Copies, Save};
@@ -56,7 +56,7 @@ impl Job {
         daemon.refuse_new_work()?;
         let git = daemon.git().await;
         first_write_in(daemon, &session, &folder)?;
-        let lock = writes::lock_for_undo(daemon, &folder)?;
+        let lock = writes::lock_for_you(daemon, &folder, Writer::Undo)?;
         let home = &daemon.config().home;
         let copies = daemon
             .copies()

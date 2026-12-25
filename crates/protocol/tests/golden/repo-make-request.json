@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"repo.make","params":{"folder":"/Users/example/course","leave_out":[".env","data/words.bin"],"revision":"8f3c1a2e5b7d9f0a1c2e4b6d8f0a2c4e6b8d0f1a","session":"api"}}

@@ -7,6 +7,7 @@ use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
+use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
@@ -132,6 +133,8 @@ pub trait Takod: Send + Sync {
     ) -> Result<FileDiff, CallError>;
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError>;
     fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError>;
+    fn first_commit(&self, params: &FirstCommitParams) -> Result<FirstCommit, CallError>;
+    fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError>;
     fn redo_in_folder(&self, params: &FolderRedoParams) -> Result<PutBack, CallError>;
     fn read_pull_request(&self, link: &PullRequestLink)
     -> Result<PullRequestReadResult, CallError>;
@@ -429,6 +432,14 @@ impl Takod for Client {
 
     fn diff_story(&self, session: &SessionId) -> Result<DiffStory, CallError> {
         Client::diff_story(self, session)
+    }
+
+    fn first_commit(&self, params: &FirstCommitParams) -> Result<FirstCommit, CallError> {
+        Client::first_commit(self, params)
+    }
+
+    fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError> {
+        Client::make_a_repo(self, params)
     }
 
     fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError> {

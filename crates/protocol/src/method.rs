@@ -24,6 +24,8 @@ pub const FOLDER_REDO: &str = "folder.redo";
 pub const REPO_IDENTIFY: &str = "repo.identify";
 pub const REPO_BRANCH: &str = "repo.branch";
 pub const REPO_LIST: &str = "repo.list";
+pub const REPO_FIRST_COMMIT: &str = "repo.first_commit";
+pub const REPO_MAKE: &str = "repo.make";
 pub const FILEVAULT_CHECK: &str = "filevault.check";
 pub const DOCS_SEARCH: &str = "docs.search";
 pub const CODE_SEARCH: &str = "code.search";
@@ -177,7 +179,8 @@ pub fn is_only_for_the_app(method: &str) -> bool {
         || is_about_your_folder(method)
         || matches!(
             method,
-            PULL_REQUEST_EDIT
+            REPO_MAKE
+                | PULL_REQUEST_EDIT
                 | PULL_REQUEST_OPEN
                 | PULL_REQUEST_CHECK_SUMMARY
                 | PULL_REQUEST_READ
@@ -222,6 +225,12 @@ mod tests {
         assert!(is_only_for_the_app(FOLDER_UNDO));
         assert!(is_only_for_the_app(FOLDER_REDO));
         assert!(!is_only_for_the_app(FILE_CHECK));
+    }
+
+    #[test]
+    fn only_the_app_makes_a_repo() {
+        assert!(is_only_for_the_app(REPO_MAKE));
+        assert!(!is_only_for_the_app(REPO_FIRST_COMMIT));
     }
 
     #[test]
