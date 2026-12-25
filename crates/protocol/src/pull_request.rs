@@ -51,6 +51,11 @@ pub struct PullRequestOpenParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryCheckParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeepWorktreeParams {
     pub session: SessionId,
     pub worktree: PathBuf,
@@ -66,6 +71,7 @@ pub struct DeleteWorktreeParams {
 pub struct PullRequests {
     pub session: SessionId,
     pub draft: Draft,
+    pub check: SummaryCheck,
     pub sending: bool,
     pub progress: Vec<RepoProgress>,
     pub pull_requests: Vec<OpenedPullRequest>,
@@ -84,7 +90,68 @@ pub struct EndedPullRequest {
 pub struct Draft {
     pub revision: u64,
     pub summary: String,
+    pub order_reason: Option<String>,
     pub repos: Vec<DraftRepo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryCheck {
+    pub cant_check: Option<String>,
+    pub is_running: bool,
+    pub has_failed: bool,
+    pub result: Option<CheckedSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckedSummary {
+    pub summary: String,
+    pub files_changed: bool,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finding {
+    pub kind: FindingKind,
+    pub title: String,
+    pub detail: String,
+    pub sentence: Option<String>,
+    pub suggestion: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    Wrong,
+    Missing,
+    Right,
+}
+
+impl Finding {
+    pub fn still_counts_in(&self, summary: &str) -> bool {
+        let has = |text: &Option<String>| text.as_ref().map(|text| summary.contains(text));
+        match self.kind {
+            FindingKind::Wrong => has(&self.sentence).unwrap_or(true),
+            FindingKind::Missing => !has(&self.suggestion).unwrap_or(false),
+            FindingKind::Right => true,
+        }
+    }
+
+    pub fn taken_into(&self, summary: &str) -> Option<String> {
+        let suggestion = self.suggestion.as_ref()?;
+        match self.kind {
+            FindingKind::Wrong => {
+                let sentence = self.sentence.as_ref()?;
+                let has_it = summary.contains(sentence);
+                has_it.then(|| summary.replacen(sentence, suggestion, 1))
+            }
+            FindingKind::Missing => {
+                let summary = summary.trim_end();
+                let gap = if summary.is_empty() { "" } else { "\n" };
+                Some(format!("{summary}{gap}{suggestion}"))
+            }
+            FindingKind::Right => None,
+        }
+    }
 }
 
 impl PullRequests {
@@ -341,6 +408,20 @@ impl Client {
         self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_EDIT, params)
     }
 
+    pub fn check_summary(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = SummaryCheckParams {
+            session: session.clone(),
+        };
+        self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_CHECK_SUMMARY, &params)
+    }
+
+    pub fn stop_summary_check(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = SummaryCheckParams {
+            session: session.clone(),
+        };
+        self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_STOP_CHECK, &params)
+    }
+
     pub fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {
         self.call_as_app_within(READ_TIMEOUT, method::PULL_REQUEST_KEEP_WORKTREE, params)
     }
@@ -357,5 +438,58 @@ impl Client {
         params: &PullRequestOpenParams,
     ) -> Result<PullRequests, CallError> {
         self.call_as_app_within(OPEN_TIMEOUT, method::PULL_REQUEST_OPEN, params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SUMMARY: &str = "Writes retry now.\nEvery request retries. The banner shows it.";
+
+    fn finding(kind: FindingKind, sentence: Option<&str>, suggestion: Option<&str>) -> Finding {
+        Finding {
+            kind,
+            title: "Only push() retries.".to_string(),
+            detail: String::new(),
+            sentence: sentence.map(str::to_string),
+            suggestion: suggestion.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_fix_puts_the_suggestion_in_the_sentences_place() {
+        let wrong = finding(
+            FindingKind::Wrong,
+            Some("Every request retries."),
+            Some("Only push() retries."),
+        );
+        assert!(wrong.still_counts_in(SUMMARY));
+        let fixed = wrong.taken_into(SUMMARY).unwrap();
+        assert_eq!(
+            fixed,
+            "Writes retry now.\nOnly push() retries. The banner shows it."
+        );
+        assert!(!wrong.still_counts_in(&fixed));
+        assert_eq!(wrong.taken_into(&fixed), None);
+    }
+
+    #[test]
+    fn a_missing_sentence_goes_on_a_line_of_its_own() {
+        let missing = finding(FindingKind::Missing, None, Some("api reads a header."));
+        assert!(missing.still_counts_in(SUMMARY));
+        let added = missing.taken_into(&format!("{SUMMARY}\n\n")).unwrap();
+        assert_eq!(added, format!("{SUMMARY}\napi reads a header."));
+        assert!(!missing.still_counts_in(&added));
+        assert_eq!(missing.taken_into(" ").unwrap(), "api reads a header.");
+    }
+
+    #[test]
+    fn a_finding_with_nothing_to_put_in_stays_and_changes_nothing() {
+        for kind in [FindingKind::Wrong, FindingKind::Missing, FindingKind::Right] {
+            let finding = finding(kind, None, None);
+            assert!(finding.still_counts_in(SUMMARY));
+            assert_eq!(finding.taken_into(SUMMARY), None);
+        }
     }
 }

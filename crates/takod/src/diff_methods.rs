@@ -10,19 +10,28 @@ use crate::diff::cache::Key;
 use crate::git::GitError;
 use crate::params::field;
 use crate::worktree_methods::git_failed;
-use crate::worktrees::{file_diff, live};
+use crate::worktrees::file_diff;
+use crate::worktrees::live::{self, Target};
 
 pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<FileDiff, RpcError> {
     let worktree: PathBuf = field(params.as_ref(), "worktree")?;
     let path: String = field(params.as_ref(), "path")?;
     let target = live::target_of_worktree(&daemon, &worktree)
         .ok_or_else(|| RpcError::not_found("worktree", &worktree.to_string_lossy()))?;
-    let file = live::changed_file(&daemon, &target, &path)
+    of_file(&daemon, target, path).await
+}
+
+pub async fn of_file(
+    daemon: &Arc<Daemon>,
+    target: Target,
+    path: String,
+) -> Result<FileDiff, RpcError> {
+    let file = live::changed_file(daemon, &target, &path)
         .await
-        .map_err(|error| git_failed(&daemon, error))?
+        .map_err(|error| git_failed(daemon, error))?
         .ok_or_else(|| RpcError::not_found("changed file", &path))?;
     let key = Key {
-        worktree,
+        worktree: target.worktree.clone(),
         path,
         revision: file.revision,
     };
@@ -37,7 +46,7 @@ pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<FileDiff,
             let diff = tokio::task::spawn_blocking(read)
                 .await
                 .unwrap_or_else(|error| Err(GitError::Io(error.into())))
-                .map_err(|error| git_failed(&daemon, error))?;
+                .map_err(|error| git_failed(daemon, error))?;
             daemon.diffs().keep(key, diff.clone());
             diff
         }

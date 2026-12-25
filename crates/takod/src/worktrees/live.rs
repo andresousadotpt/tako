@@ -317,6 +317,12 @@ pub async fn changed_file(
     }))
 }
 
+pub async fn files_digest(daemon: &Daemon, worktree: &Path) -> Option<String> {
+    let known = daemon.worktrees().known(worktree);
+    let known = known.lock().await;
+    Some(known.good.as_deref()?.snapshot.reading.files_digest())
+}
+
 pub async fn story_inputs(daemon: &Daemon, target: &Target) -> Result<StoryInputs, GitError> {
     read(daemon, target, None).await?;
     let known = daemon.worktrees().known(&target.worktree);

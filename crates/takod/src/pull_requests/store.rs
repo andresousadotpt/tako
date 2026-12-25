@@ -2,11 +2,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tako_protocol::pull_request::{Draft, EndedPullRequest, OpenedPullRequest, PullRequests};
+use tako_protocol::pull_request::{
+    CheckedSummary, Draft, EndedPullRequest, OpenedPullRequest, PullRequests, SummaryCheck,
+};
 use tako_protocol::session::UncommittedWorktree;
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 use tokio::sync::Mutex as Turn;
 
+use super::check::{Facts, Running, SavedCheck};
 use super::clean_up::is_merged;
 use super::file::{self, Saved, SavedRepo};
 use super::scan::IdKey;
@@ -20,6 +23,15 @@ struct Known {
     told: Draft,
     passed_secrets: BTreeSet<String>,
     left_worktrees: Vec<UncommittedWorktree>,
+    check: CheckState,
+}
+
+#[derive(Default)]
+struct CheckState {
+    facts: Facts,
+    running: Option<Running>,
+    has_failed: bool,
+    last_run: u64,
 }
 
 #[derive(Default)]
@@ -74,8 +86,45 @@ impl PullRequestStore {
         self.with(session, |known| known.passed_secrets.contains(id))
     }
 
-    pub fn tell(&self, session: &SessionId, draft: Draft) -> PullRequests {
+    pub fn start_check(&self, session: &SessionId, start: impl FnOnce(u64) -> Running) {
         self.with(session, |known| {
+            let check = &mut known.check;
+            if check.running.is_some() {
+                return;
+            }
+            check.last_run += 1;
+            check.has_failed = false;
+            check.running = Some(start(check.last_run));
+        });
+    }
+
+    pub fn take_check(&self, session: &SessionId) -> Option<Running> {
+        self.with(session, |known| known.check.running.take())
+    }
+
+    pub fn take_every_check(&self) -> Vec<Running> {
+        let mut state = self.state();
+        let known = state.known.values_mut();
+        known
+            .filter_map(|known| known.check.running.take())
+            .collect()
+    }
+
+    pub fn end_check(&self, session: &SessionId, run: u64, checked: Option<SavedCheck>) {
+        let was_running = self.with(session, |known| {
+            let check = &mut known.check;
+            let ended = check.running.take_if(|running| running.run == run);
+            check.has_failed = ended.is_some() && checked.is_none();
+            ended.is_some()
+        });
+        if let Some(checked) = checked.filter(|_| was_running) {
+            self.change(session, |saved| saved.check = Some(checked));
+        }
+    }
+
+    pub fn tell(&self, session: &SessionId, draft: Draft, facts: Facts) -> PullRequests {
+        self.with(session, |known| {
+            known.check.facts = facts;
             let last = known.told.revision;
             let as_before = Draft {
                 revision: last,
@@ -176,6 +225,7 @@ impl PullRequestStore {
             told: Draft::default(),
             passed_secrets: BTreeSet::new(),
             left_worktrees: Vec::new(),
+            check: CheckState::default(),
         });
         work(known)
     }
@@ -189,11 +239,26 @@ fn told(session: &SessionId, known: &Known) -> PullRequests {
     PullRequests {
         session: session.clone(),
         draft: known.told.clone(),
+        check: check_of(known),
         sending: known.is_sending,
         progress: known.saved.progress.clone(),
         pull_requests: in_draft_order(known),
         ended: known.saved.repos.iter().filter_map(ended_one).collect(),
         left_worktrees: known.left_worktrees.clone(),
+    }
+}
+
+fn check_of(known: &Known) -> SummaryCheck {
+    let result = known.saved.check.as_ref().map(|saved| CheckedSummary {
+        summary: saved.summary.clone(),
+        files_changed: known.check.facts.files_changed,
+        findings: saved.findings.clone(),
+    });
+    SummaryCheck {
+        cant_check: known.check.facts.cant_check.clone(),
+        is_running: known.check.running.is_some(),
+        has_failed: known.check.has_failed,
+        result,
     }
 }
 
@@ -262,10 +327,22 @@ mod tests {
     fn a_draft_gets_a_new_revision_only_when_it_changes() {
         let home = tempfile::tempdir().unwrap();
         let store = PullRequestStore::new(home.path());
-        let first = store.tell(&retry(), draft("One")).draft.revision;
+        let first = store
+            .tell(&retry(), draft("One"), Facts::default())
+            .draft
+            .revision;
         assert!(first > 0);
-        assert_eq!(store.tell(&retry(), draft("One")).draft.revision, first);
-        let second = store.tell(&retry(), draft("Two")).draft.revision;
+        assert_eq!(
+            store
+                .tell(&retry(), draft("One"), Facts::default())
+                .draft
+                .revision,
+            first
+        );
+        let second = store
+            .tell(&retry(), draft("Two"), Facts::default())
+            .draft
+            .revision;
         assert!(second > first);
         assert_eq!(store.last_told(&retry()).draft.revision, second);
     }

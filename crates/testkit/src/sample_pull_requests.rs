@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{
     Draft, DraftRepo, FailedStep, FailedStepReason, LfsServer, OpenedPullRequest, PossibleSecret,
-    PullRequests, SendStep,
+    PullRequests, SendStep, SummaryCheck,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
@@ -32,6 +32,7 @@ pub fn sample_pull_requests(session: &str, worktree_of: impl Fn(&str) -> PathBuf
         draft: Draft {
             revision: 1,
             summary: SAMPLE_SUMMARY.to_string(),
+            order_reason: None,
             repos: vec![
                 repo(
                     "api",
@@ -46,6 +47,7 @@ pub fn sample_pull_requests(session: &str, worktree_of: impl Fn(&str) -> PathBuf
                 ),
             ],
         },
+        check: SummaryCheck::default(),
         sending: false,
         progress: Vec::new(),
         pull_requests: Vec::new(),

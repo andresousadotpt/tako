@@ -655,6 +655,20 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn check_summary(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::PULL_REQUEST_CHECK_SUMMARY, params, || {
+            Ok(self.state().pull_requests.check_summary(session))
+        })
+    }
+
+    fn stop_summary_check(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::PULL_REQUEST_STOP_CHECK, params, || {
+            Ok(self.state().pull_requests.stop_check(session))
+        })
+    }
+
     fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {
         let sent = json!({"session": params.session, "worktree": params.worktree});
         self.answer(method::PULL_REQUEST_KEEP_WORKTREE, sent, || {

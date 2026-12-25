@@ -13,8 +13,9 @@ use tokio::sync::OwnedMutexGuard;
 
 use super::file::{Ended, Saved, SavedRepo};
 use super::lfs::Pushed;
+use super::links::{Links, with_links};
 use super::scan::{Scan, keep_the_first};
-use super::{body, draft, ended, lfs, links};
+use super::{body, draft, ended, lfs};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
@@ -144,17 +145,21 @@ async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Resu
         sending.show(SendStep::Open, repo, open).await?;
     }
     let store = sending.daemon.pull_requests();
-    let opened = store.last_told(&sending.session).pull_requests;
+    let told = store.last_told(&sending.session);
+    let opened = told.pull_requests;
     if opened.len() < 2 {
         return Ok(());
     }
-    let urls: Vec<String> = opened.iter().map(|opened| opened.url.clone()).collect();
+    let links = Links {
+        urls: opened.iter().map(|opened| opened.url.clone()).collect(),
+        reason: told.draft.order_reason,
+    };
     for repo in repos {
         let place = opened
             .iter()
             .position(|opened| opened.worktree == repo.target.worktree);
         if let Some(place) = place {
-            let link = sending.link(repo, &opened[place], &urls, place);
+            let link = sending.link(repo, &opened[place], &links, place);
             sending.show(SendStep::Link, repo, link).await?;
         }
     }
@@ -164,7 +169,7 @@ async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Resu
     };
     for (place, opened) in opened.iter().enumerate() {
         if !is_in_the_run(opened) {
-            sending.link_another(opened, &urls, place).await;
+            sending.link_another(opened, &links, place).await;
         }
     }
     Ok(())
@@ -332,7 +337,7 @@ impl Sending {
         &self,
         repo: &Arc<RepoToSend>,
         opened: &OpenedPullRequest,
-        urls: &[String],
+        links: &Links,
         place: usize,
     ) -> Result<(), FailedStep> {
         let store = self.daemon.pull_requests();
@@ -340,11 +345,11 @@ impl Sending {
         let saved = store.saved(&self.session);
         if saved
             .repo(worktree)
-            .is_some_and(|saved| saved.linked == urls)
+            .is_some_and(|saved| saved.linked == links.urls)
         {
             return Ok(());
         }
-        let (url, to_link) = (opened.url.clone(), urls.to_vec());
+        let (url, to_link) = (opened.url.clone(), links.clone());
         self.in_step(SendStep::Link, repo, move |repo| {
             let id = id_of(&url, SendStep::Link)?;
             link(repo.driver.as_ref(), &id, &to_link, place)
@@ -352,16 +357,16 @@ impl Sending {
         })
         .await?;
         store.change(&self.session, |saved| {
-            saved.repo_mut(worktree).linked = urls.to_vec();
+            saved.repo_mut(worktree).linked.clone_from(&links.urls);
         });
         Ok(())
     }
 
-    async fn link_another(&self, opened: &OpenedPullRequest, urls: &[String], place: usize) {
+    async fn link_another(&self, opened: &OpenedPullRequest, links: &Links, place: usize) {
         let store = self.daemon.pull_requests();
         let worktree = opened.worktree.as_path();
         let saved = store.saved(&self.session);
-        let has_old_links = |repo: &SavedRepo| !repo.left_out && repo.linked != urls;
+        let has_old_links = |repo: &SavedRepo| !repo.left_out && repo.linked != links.urls;
         if !saved.repo(worktree).is_some_and(has_old_links) {
             return;
         }
@@ -369,14 +374,14 @@ impl Sending {
         let folder =
             RepoFolder::of_worktree(daemon, opened.repo.clone(), worktree.to_path_buf()).await;
         let (host_type, id) = (opened.host_type, PullRequestId::from_url(&opened.url));
-        let to_link = urls.to_vec();
+        let to_link = links.clone();
         let linked = in_background(move || {
             let linked = folder.driver(host_type).zip(id);
             Ok(linked.map(|(driver, id)| link(driver.as_ref(), &id, &to_link, place)))
         });
         match linked.await {
             Ok(Some(Ok(()))) => store.change(&self.session, |saved| {
-                saved.repo_mut(worktree).linked = urls.to_vec();
+                saved.repo_mut(worktree).linked.clone_from(&links.urls);
             }),
             Ok(Some(Err(error))) => {
                 tracing::warn!(%error, "can't change the links of a pull request with nothing new");
@@ -552,7 +557,7 @@ fn id_of(url: &str, step: SendStep) -> Result<PullRequestId, FailedStep> {
 fn link(
     driver: &dyn GitHost,
     id: &PullRequestId,
-    urls: &[String],
+    links: &Links,
     place: usize,
 ) -> Result<(), HostError> {
     let not_merged = |found: &PullRequest| found.state != PullRequestState::Merged;
@@ -560,7 +565,7 @@ fn link(
         return Ok(());
     };
     let text = pull_request.body.exact_to_send_back();
-    let linked = links::with_links(text, urls, place);
+    let linked = with_links(text, links, place);
     if linked == text {
         return Ok(());
     }

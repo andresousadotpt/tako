@@ -18,6 +18,7 @@ use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
 use crate::language_servers;
 use crate::params::field;
+use crate::pull_requests::check;
 use crate::sessions::TakenOut;
 use crate::sessions::file::SessionFile;
 use crate::terminal_methods;
@@ -180,6 +181,7 @@ async fn delete_everything(
     worktrees: &[PathBuf],
 ) -> Result<Vec<KeptBranch>, RpcError> {
     arm_methods::stop_arms_of(daemon, &file.session).await;
+    check::stop(daemon, &file.session).await;
     terminal_methods::end_every_one_of(daemon, &file.session).await;
     refuse_to_lose_work(&what_would_be_lost(daemon, file).await?, params)?;
     daemon.language_servers().hold(worktrees).await;

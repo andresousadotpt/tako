@@ -6,6 +6,7 @@ use tako_protocol::pull_request::{Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMM
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{Watching, Worktree};
 
+use super::check;
 use super::file::{Saved, SavedRepo};
 use super::lfs::{self, Pushed};
 use super::order::in_merge_order;
@@ -68,9 +69,12 @@ pub async fn read(daemon: &Arc<Daemon>, session: &SessionId) -> Result<Read, Rpc
     let file = daemon.session_file(session)?;
     let store = daemon.pull_requests();
     let of_the_story = stories::repo_order(daemon, &file);
+    let before = store.saved(session);
+    let of_the_check = before.check.map(|check| check.order).unwrap_or_default();
     let targets = in_merge_order(
         live::targets(&file),
-        &store.saved(session).order,
+        &before.order,
+        &of_the_check,
         &of_the_story,
     );
     let reads = targets.iter().map(|target| read_repo(daemon, target));
@@ -87,13 +91,16 @@ pub async fn read(daemon: &Arc<Daemon>, session: &SessionId) -> Result<Read, Rpc
             Some(RepoRead { target, row, facts })
         })
         .collect();
+    let facts = check::facts(daemon, &file, saved.check.as_ref(), &repos).await;
+    let rows: Vec<DraftRepo> = repos.iter().map(|repo| repo.row.clone()).collect();
     let draft = Draft {
         revision: 0,
         summary: saved.summary,
-        repos: repos.iter().map(|repo| repo.row.clone()).collect(),
+        order_reason: saved.check.and_then(|check| check.reason_for(&rows)),
+        repos: rows,
     };
     Ok(Read {
-        state: store.tell(session, draft),
+        state: store.tell(session, draft, facts),
         repos,
     })
 }

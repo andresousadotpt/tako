@@ -56,6 +56,7 @@ pub async fn serve(
     drop(listener);
     tokio::join!(
         arm_methods::stop_every_arm(&daemon),
+        pull_requests::check::stop_all(&daemon),
         daemon.language_servers().stop_all(),
     );
     terminal_methods::end_all(&daemon).await;

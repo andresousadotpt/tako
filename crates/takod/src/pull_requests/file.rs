@@ -9,6 +9,7 @@ use tako_protocol::pull_request::{
 };
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 
+use super::check::SavedCheck;
 use crate::atomic;
 use crate::git_hosts::PullRequest;
 use crate::layout::FOLDER_MODE;
@@ -27,6 +28,8 @@ pub struct Saved {
     pub repos: Vec<SavedRepo>,
     #[serde(default)]
     pub progress: Vec<RepoProgress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<SavedCheck>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,10 +229,11 @@ fn path(sessions: &Path, session: &SessionId) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use tako_protocol::git_host::HostType;
-    use tako_protocol::pull_request::FailedStepReason;
+    use tako_protocol::pull_request::{FailedStepReason, Finding, FindingKind};
     use tako_protocol::storage::RepoId;
 
     use super::*;
+    use crate::pull_requests::check::CheckedFiles;
 
     fn retry() -> SessionId {
         SessionId("retry".to_string())
@@ -271,6 +275,22 @@ mod tests {
             order: vec!["/w/api".into(), "/w/web".into()],
             repos: Vec::new(),
             progress: Vec::new(),
+            check: Some(SavedCheck {
+                summary: "Retry failed uploads".to_string(),
+                files: vec![CheckedFiles {
+                    worktree: "/w/api".into(),
+                    digest: "0099".to_string(),
+                }],
+                findings: vec![Finding {
+                    kind: FindingKind::Wrong,
+                    title: "Only push() retries: see line 42".to_string(),
+                    detail: String::new(),
+                    sentence: Some("true".to_string()),
+                    suggestion: None,
+                }],
+                order: vec!["/w/web".into(), "/w/api".into()],
+                order_reason: Some("web first".to_string()),
+            }),
         };
         let repo = saved.repo_mut(Path::new("/w/api"));
         repo.title = Some("true".to_string());

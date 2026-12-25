@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::git_host::{GitHostSetParams, HostType};
 use tako_protocol::pull_request::{
-    Draft, DraftChange, DraftRepo, PullRequestEnd, PullRequests, RepoProgress,
+    Draft, DraftChange, DraftRepo, PullRequestEnd, PullRequests, RepoProgress, SummaryCheck,
 };
 use tako_protocol::types::SessionId;
 
@@ -65,6 +65,19 @@ impl FakePullRequests {
         state.clone()
     }
 
+    pub fn check_summary(&mut self, session: &SessionId) -> PullRequests {
+        let state = self.of(session);
+        state.check.is_running = true;
+        state.check.has_failed = false;
+        state.clone()
+    }
+
+    pub fn stop_check(&mut self, session: &SessionId) -> PullRequests {
+        let state = self.of(session);
+        state.check.is_running = false;
+        state.clone()
+    }
+
     pub fn set_host(&mut self, params: &GitHostSetParams) {
         for state in self.sessions.values_mut() {
             let mut repos = state.draft.repos.iter_mut();
@@ -90,6 +103,7 @@ impl FakePullRequests {
             .or_insert_with(|| PullRequests {
                 session: session.clone(),
                 draft: Draft::default(),
+                check: SummaryCheck::default(),
                 sending: false,
                 progress: Vec::new(),
                 pull_requests: Vec::new(),

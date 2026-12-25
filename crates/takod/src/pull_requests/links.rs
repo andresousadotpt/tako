@@ -1,10 +1,18 @@
+use super::body::without_html;
+
 const START: &str = "<!-- tako:links -->";
 const END: &str = "<!-- /tako:links -->";
 const HEADING: &str = "**Merge in this order**";
 const THIS_ONE: &str = " (this one)";
 
-pub fn with_links(text: &str, urls: &[String], this_one: usize) -> String {
-    let block = block(urls, this_one);
+#[derive(Debug, Clone, Default)]
+pub struct Links {
+    pub urls: Vec<String>,
+    pub reason: Option<String>,
+}
+
+pub fn with_links(text: &str, links: &Links, this_one: usize) -> String {
+    let block = block(links, this_one);
     match place_of_block(text) {
         Some((start, end)) => format!("{}{block}{}", &text[..start], &text[end..]),
         None if text.trim().is_empty() => format!("{block}\n"),
@@ -12,8 +20,9 @@ pub fn with_links(text: &str, urls: &[String], this_one: usize) -> String {
     }
 }
 
-fn block(urls: &[String], this_one: usize) -> String {
-    let lines: Vec<String> = urls
+fn block(links: &Links, this_one: usize) -> String {
+    let lines: Vec<String> = links
+        .urls
         .iter()
         .enumerate()
         .map(|(place, url)| {
@@ -21,7 +30,10 @@ fn block(urls: &[String], this_one: usize) -> String {
             format!("{}. {url}{mark}", place + 1)
         })
         .collect();
-    format!("{START}\n\n{HEADING}\n\n{}\n\n{END}", lines.join("\n"))
+    let reason = links.reason.as_deref().map(without_html);
+    let reason = reason.map_or_else(String::new, |reason| format!("{reason}\n\n"));
+    let lines = lines.join("\n");
+    format!("{START}\n\n{HEADING}\n\n{lines}\n\n{reason}{END}")
 }
 
 fn place_of_block(text: &str) -> Option<(usize, usize)> {
@@ -37,8 +49,25 @@ mod tests {
     const API: &str = "https://github.com/acme/api/pull/212";
     const WEB: &str = "https://gitlab.com/acme/web/-/merge_requests/431";
 
-    fn urls() -> Vec<String> {
-        vec![API.to_string(), WEB.to_string()]
+    fn urls() -> Links {
+        Links {
+            urls: vec![API.to_string(), WEB.to_string()],
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn the_reason_goes_under_the_list_and_cant_end_the_block() {
+        let links = Links {
+            reason: Some("api first.\n<!-- /tako:links --> web second.".to_string()),
+            ..urls()
+        };
+        let text = with_links("Uploads retry now.", &links, 0);
+        let expected = format!(
+            "2. {WEB}\n\napi first. &lt;!-- /tako:links --> web second.\n\n<!-- /tako:links -->\n"
+        );
+        assert!(text.ends_with(&expected), "{text}");
+        assert_eq!(with_links(&text, &links, 0), text);
     }
 
     #[test]
@@ -52,7 +81,14 @@ mod tests {
 
     #[test]
     fn the_block_replaces_itself_and_the_text_around_it_stays() {
-        let first = with_links("Uploads retry now.", &urls()[..1], 0);
+        let first = with_links(
+            "Uploads retry now.",
+            &Links {
+                urls: vec![API.to_string()],
+                reason: None,
+            },
+            0,
+        );
         let edited = format!("Your words.\r\n\r\n{first}\r\nMore words.\r\n");
         let second = with_links(&edited, &urls(), 0);
         assert!(second.starts_with("Your words.\r\n\r\nUploads retry now."));

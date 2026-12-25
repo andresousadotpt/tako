@@ -126,6 +126,8 @@ pub trait Takod: Send + Sync {
     fn check_ended(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn edit_pull_requests(&self, params: &PullRequestEditParams)
     -> Result<PullRequests, CallError>;
+    fn check_summary(&self, session: &SessionId) -> Result<PullRequests, CallError>;
+    fn stop_summary_check(&self, session: &SessionId) -> Result<PullRequests, CallError>;
     fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError>;
     fn delete_worktree(&self, params: &DeleteWorktreeParams) -> Result<PullRequests, CallError>;
     fn open_pull_requests(&self, params: &PullRequestOpenParams)
@@ -402,6 +404,14 @@ impl Takod for Client {
         params: &PullRequestOpenParams,
     ) -> Result<PullRequests, CallError> {
         Client::open_pull_requests(self, params)
+    }
+
+    fn check_summary(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        Client::check_summary(self, session)
+    }
+
+    fn stop_summary_check(&self, session: &SessionId) -> Result<PullRequests, CallError> {
+        Client::stop_summary_check(self, session)
     }
 
     fn keep_worktree(&self, params: &KeepWorktreeParams) -> Result<PullRequests, CallError> {

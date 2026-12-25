@@ -11,7 +11,7 @@ use tako_protocol::types::SessionId;
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::file::Saved;
-use crate::pull_requests::{clean_up, draft, ended, open};
+use crate::pull_requests::{check, clean_up, draft, ended, open};
 use crate::worktrees::live;
 
 pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {
@@ -46,6 +46,24 @@ pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequ
         passed_secrets: field(params.as_ref(), "passed_secrets")?,
     };
     open::open(daemon, params).await
+}
+
+pub async fn check_summary(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PullRequests, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    check::start(&daemon, &session).await
+}
+
+pub async fn stop_check(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PullRequests, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    daemon.session_file(&session)?;
+    check::stop(&daemon, &session).await;
+    tell_apps(&daemon, &session).await
 }
 
 pub async fn keep_worktree(

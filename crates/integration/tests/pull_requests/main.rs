@@ -1,5 +1,6 @@
 #![cfg(all(target_os = "macos", debug_assertions))]
 
+mod check;
 mod merged;
 mod watching;
 
@@ -162,17 +163,21 @@ impl Setup {
     }
 
     fn that_polls_every(every: Duration) -> Setup {
+        let writer = FakeAgent {
+            name: "writer",
+            script: ONE_TURN,
+            extra: "",
+        };
+        Setup::with_agent(writer, every)
+    }
+
+    fn with_agent(agent: FakeAgent, every: Duration) -> Setup {
         let mut api = Repo::new("retry", "git@github.com:acme/api.git");
         let mut web = Repo::new("web", "git@gitlab.com:acme/api.git");
         let gh = FakeCli::new(Path::new(FAKE_CLI), "gh", &EVERY_CALL);
         let glab = FakeCli::with_changes(Path::new(FAKE_CLI), "glab", &EVERY_CALL, &[SECOND_ARM]);
         let test_git = TestGit::new();
         let home = Arc::new(TempHome::new());
-        let agent = FakeAgent {
-            name: "writer",
-            script: ONE_TURN,
-            extra: "",
-        };
         write_agents(home.path(), Path::new(FAKE_AGENT), &[agent]);
         let takod = TestTakod::start_shared(home, |config| {
             config.app_rule = AppRule::ThisProcess;

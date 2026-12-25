@@ -7,7 +7,7 @@ mod random_tests;
 #[cfg(test)]
 pub(crate) mod samples;
 pub mod shown_last;
-mod why;
+pub mod why;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

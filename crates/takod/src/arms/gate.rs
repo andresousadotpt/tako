@@ -30,6 +30,7 @@ pub struct ArmGate {
     requests: Option<Requests>,
     deny: Option<Deny>,
     cache: RuleCache,
+    is_unattended: bool,
 }
 
 impl ArmGate {
@@ -43,6 +44,14 @@ impl ArmGate {
             requests: spec.requests.clone(),
             deny: spec.deny.clone(),
             cache: RuleCache::default(),
+            is_unattended: false,
+        }
+    }
+
+    pub fn with_nobody_there(self) -> ArmGate {
+        ArmGate {
+            is_unattended: true,
+            ..self
         }
     }
 
@@ -58,7 +67,7 @@ impl ArmGate {
             refuse_all: modes.refuse_all(),
             rules: self.rules(daemon),
             requests: self.requests.clone(),
-            unattended: false,
+            unattended: self.is_unattended,
         };
         RuleGate.decide(&context, request)
     }

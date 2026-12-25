@@ -64,11 +64,11 @@ use tako_protocol::permission::{
     PermissionListResult,
 };
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, DeleteWorktreeParams, Draft, DraftChange, DraftRepo,
-    EndedPullRequest, FailedStep, FailedStepReason, KeepWorktreeParams, LfsServer,
-    OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams, PullRequestEditParams,
-    PullRequestEnd, PullRequestGetParams, PullRequestOpenParams, PullRequests, PushChange,
-    PushPlace, RepoProgress, SendStep,
+    CantOpenData, CantOpenReason, CheckedSummary, DeleteWorktreeParams, Draft, DraftChange,
+    DraftRepo, EndedPullRequest, FailedStep, FailedStepReason, Finding, FindingKind,
+    KeepWorktreeParams, LfsServer, OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams,
+    PullRequestEditParams, PullRequestEnd, PullRequestGetParams, PullRequestOpenParams,
+    PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck, SummaryCheckParams,
 };
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -1303,8 +1303,13 @@ fn pull_requests() -> PullRequests {
         draft: Draft {
             revision: 1_785_000_000_001,
             summary: "Retry failed uploads\n\nOnly push() retries.".to_string(),
+            order_reason: Some(
+                "api first: the server must accept the header before the client sends it."
+                    .to_string(),
+            ),
             repos: vec![draft.clone()],
         },
+        check: summary_check(),
         sending: true,
         progress: vec![RepoProgress {
             worktree: draft.worktree.clone(),
@@ -1329,6 +1334,54 @@ fn pull_requests() -> PullRequests {
         ended: Vec::new(),
         left_worktrees: Vec::new(),
     }
+}
+
+fn summary_check() -> SummaryCheck {
+    let finding = |kind, title: &str, detail: &str| Finding {
+        kind,
+        title: title.to_string(),
+        detail: detail.to_string(),
+        sentence: None,
+        suggestion: None,
+    };
+    SummaryCheck {
+        cant_check: None,
+        is_running: false,
+        has_failed: false,
+        result: Some(CheckedSummary {
+            summary: "Retry failed uploads\n\nEvery request retries.".to_string(),
+            files_changed: false,
+            findings: vec![
+                Finding {
+                    sentence: Some("Every request retries.".to_string()),
+                    suggestion: Some("Only push() retries.".to_string()),
+                    ..finding(
+                        FindingKind::Wrong,
+                        "Not every request. Only push() retries.",
+                        "pull() is unchanged. See src/sync/client.ts line 42.",
+                    )
+                },
+                Finding {
+                    suggestion: Some("api now reads an Idempotency-Key header.".to_string()),
+                    ..finding(
+                        FindingKind::Missing,
+                        "Missing: the api change",
+                        "Reviewers of api need to know.",
+                    )
+                },
+                finding(FindingKind::Right, "Backoff matches the diff.", ""),
+            ],
+        }),
+    }
+}
+
+fn a_check_that_runs() -> PullRequests {
+    let mut state = pull_requests();
+    state.check = SummaryCheck {
+        is_running: true,
+        ..SummaryCheck::default()
+    };
+    state
 }
 
 fn uncommitted_worktree() -> UncommittedWorktree {
@@ -1426,6 +1479,24 @@ fn pull_request_messages() -> Vec<(&'static str, String)> {
                     revision: 1_785_000_000_001,
                     passed_secrets: vec!["7c1e".to_string()],
                 })),
+            ),
+        ),
+        (
+            "pull-request-check-summary-request",
+            request(
+                method::PULL_REQUEST_CHECK_SUMMARY,
+                Some(value(SummaryCheckParams { session: session() })),
+            ),
+        ),
+        (
+            "pull-request-check-summary-result",
+            result(a_check_that_runs()),
+        ),
+        (
+            "pull-request-stop-check-request",
+            request(
+                method::PULL_REQUEST_STOP_CHECK,
+                Some(value(SummaryCheckParams { session: session() })),
             ),
         ),
         (

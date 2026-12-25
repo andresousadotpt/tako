@@ -20,31 +20,62 @@ use crate::trust::change::Compared;
 use crate::trust::files::AgentConfig;
 use crate::trust::worktree::{self, ArmPlace, Look};
 
+struct Fit {
+    plan: Result<StartPlan, Failure>,
+    needs_an_answer: Option<ArmPlace>,
+}
+
 pub async fn fit_plan(
     daemon: &Arc<Daemon>,
     spec: &ArmSpec,
     worktree: &Path,
 ) -> Result<StartPlan, Failure> {
+    let fit = fit(daemon, spec, worktree).await?;
+    match &fit.needs_an_answer {
+        Some(place) => ask(daemon, &spec.arm, place),
+        None => set_config(daemon, &spec.arm, ArmConfig::On),
+    }
+    fit.plan
+}
+
+pub async fn fit_plan_quietly(
+    daemon: &Arc<Daemon>,
+    spec: &ArmSpec,
+    worktree: &Path,
+) -> Result<StartPlan, Failure> {
+    fit(daemon, spec, worktree).await?.plan
+}
+
+async fn fit(daemon: &Arc<Daemon>, spec: &ArmSpec, worktree: &Path) -> Result<Fit, Failure> {
     let file = daemon.session_file(&spec.session)?;
     super::check_folders_never_checked(daemon, &file.folders).await;
     let not_trusted = daemon.trust().not_trusted(&file.folders);
     let place = place(daemon, &file, &spec.agent, &spec.repo, worktree);
     if not_trusted.contains(&place.folder) {
-        set_config(daemon, &spec.arm, ArmConfig::On);
-        return without_repo_config(daemon, spec, &with_worktree(&not_trusted, worktree))
+        let plan = without_repo_config(daemon, spec, &with_worktree(&not_trusted, worktree))
             .ok_or_else(|| cant_skip_the_repos_config(spec, &place.folder));
+        return Ok(Fit {
+            plan,
+            needs_an_answer: None,
+        });
     }
     if !check_and_keep(daemon, &place).await? {
-        ask(daemon, &spec.arm, &place);
-        return without_repo_config(daemon, spec, &with_worktree(&not_trusted, worktree))
+        let plan = without_repo_config(daemon, spec, &with_worktree(&not_trusted, worktree))
             .ok_or_else(|| cant_skip_the_worktrees_config(spec));
+        return Ok(Fit {
+            plan,
+            needs_an_answer: Some(place),
+        });
     }
-    set_config(daemon, &spec.arm, ArmConfig::On);
-    match not_trusted.first() {
+    let plan = match not_trusted.first() {
         None => Ok(spec.plan.clone()),
         Some(folder) => without_repo_config(daemon, spec, &not_trusted)
             .ok_or_else(|| cant_skip_the_repos_config(spec, folder)),
-    }
+    };
+    Ok(Fit {
+        plan,
+        needs_an_answer: None,
+    })
 }
 
 pub async fn refuse_a_changed_worktree(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {

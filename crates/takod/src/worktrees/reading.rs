@@ -3,6 +3,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
 use tako_protocol::worktree::FileStatus;
 
 use crate::git::changes::{self, Change, Modes};
@@ -71,6 +72,11 @@ impl Reading {
             is_gone: true,
             ..Reading::default()
         }
+    }
+
+    pub fn files_digest(&self) -> String {
+        let digest = Sha256::digest(format!("{:?}", self.files));
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     pub fn is_uncommitted(&self, change: &Change) -> bool {

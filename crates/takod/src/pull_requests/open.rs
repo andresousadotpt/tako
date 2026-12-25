@@ -60,7 +60,7 @@ pub async fn open(
     Ok(state)
 }
 
-fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
+pub fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
     RpcError::cant_open(CantOpenData {
         repo,
         ..CantOpenData::because(reason)
@@ -119,7 +119,7 @@ fn refuse_an_unfinished_draft(
     }
 }
 
-fn refuse_an_arm_in_a_turn(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
+pub fn refuse_an_arm_in_a_turn(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
     let working = daemon.arms().working();
     let of_the_session = daemon.arms().of_session(session);
     if of_the_session.iter().any(|arm| working.contains(arm)) {

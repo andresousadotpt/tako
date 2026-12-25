@@ -159,17 +159,23 @@ struct Runner {
 
 struct Spawned {
     worktree: PathBuf,
-    gate: ArmGate,
-    process: AgentProcess,
-    streams: AgentStreams,
+    launched: Launched,
+}
+
+pub struct Launched {
+    pub gate: ArmGate,
+    pub process: AgentProcess,
+    pub streams: AgentStreams,
 }
 
 pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     let Spawned {
         worktree,
-        gate,
-        process,
-        streams,
+        launched: Launched {
+            gate,
+            process,
+            streams,
+        },
     } = match spawn(&daemon, &mut spec).await {
         Ok(spawned) => spawned,
         Err(failure) => return fail_start(&daemon, &spec, failure, None),
@@ -227,13 +233,22 @@ async fn spawn(daemon: &Arc<Daemon>, spec: &mut ArmSpec) -> Result<Spawned, Fail
         .await
         .map_err(internal_failure)?;
     let plan = trust_methods::arm::fit_plan(daemon, spec, &worktree).await?;
-    let gate = ArmGate::new(spec, &worktree);
+    let launched = launch(daemon, spec, &plan, &worktree)?;
+    Ok(Spawned { worktree, launched })
+}
+
+pub fn launch(
+    daemon: &Arc<Daemon>,
+    spec: &mut ArmSpec,
+    plan: &StartPlan,
+    worktree: &Path,
+) -> Result<Launched, Failure> {
+    let gate = ArmGate::new(spec, worktree);
     let delivery = gate.deny_delivery(daemon, &spec.temp);
-    spec.plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
-    let process::Spawned { process, streams } = process::spawn(&spec.plan, &worktree)
+    spec.plan = with_push_guard(with_deny(plan, delivery).map_err(internal_failure)?);
+    let process::Spawned { process, streams } = process::spawn(&spec.plan, worktree)
         .map_err(|error| internal_failure(format!("Can't start {}: {error}.", spec.shown_name)))?;
-    Ok(Spawned {
-        worktree,
+    Ok(Launched {
         gate,
         process,
         streams,
@@ -374,7 +389,7 @@ fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities)
     mcp::entry::tako_setup(daemon, &setup_for, capabilities)
 }
 
-fn session_setup(
+pub fn session_setup(
     spec: &ArmSpec,
     worktree: &Path,
     capabilities: &AgentCapabilities,
@@ -454,7 +469,7 @@ fn cant_restore(spec: &ArmSpec) -> Failure {
     ))
 }
 
-async fn set_mode(
+pub async fn set_mode(
     client: &AcpClient,
     session: &SessionId,
     choice: &ModeChoice,

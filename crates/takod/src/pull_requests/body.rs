@@ -41,7 +41,7 @@ fn lines_of_entry(entry: &StoryEntry) -> Vec<String> {
     }
 }
 
-fn without_html(text: &str) -> String {
+pub fn without_html(text: &str) -> String {
     let one_line = text.split_whitespace().collect::<Vec<&str>>().join(" ");
     one_line.replace('<', "&lt;")
 }
