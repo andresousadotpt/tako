@@ -247,7 +247,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 4. It deletes the worktrees, the copies, and the session file. When one of them fails, the scratch folder gets its name back, with every file.
 5. Only then does it delete the files.
 
-When `takod` stops halfway, the next start settles it. If the session file is still there, the folder gets its name back. If not, the files go. When a link took the folder's place, only the link goes.
+When `takod` stops halfway, the next start settles it. If the session file is still there, the folder gets its name back. If it's gone, the files go. If `takod` can't tell, the files stay until a start that can. When a link took the folder's place, only the link goes.
 
 ### Interfaces
 

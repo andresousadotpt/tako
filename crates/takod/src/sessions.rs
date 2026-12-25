@@ -343,10 +343,12 @@ impl Sessions {
     }
 }
 
-pub fn has_a_file(home: &Path, session: &SessionId) -> bool {
-    file::path(&home.join(SESSIONS), session)
-        .symlink_metadata()
-        .is_ok()
+pub fn has_a_file(home: &Path, session: &SessionId) -> io::Result<bool> {
+    match file::path(&home.join(SESSIONS), session).symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 pub fn ok_if_missing(deleted: io::Result<()>) -> io::Result<()> {

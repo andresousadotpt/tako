@@ -21,11 +21,13 @@ pub struct SetAside {
 impl SetAside {
     pub fn take(home: &Path, session: &SessionId) -> io::Result<Option<SetAside>> {
         let set_aside = SetAside::of(home, session);
-        let has_one = is_a_real_folder(&home.join(SCRATCH))
-            && fs::symlink_metadata(&set_aside.folder)
-                .is_ok_and(|found| found.is_dir() || found.is_symlink());
-        if !has_one {
+        if !is_a_real_folder(&home.join(SCRATCH)) {
             return Ok(None);
+        }
+        match fs::symlink_metadata(&set_aside.folder) {
+            Ok(found) if found.is_dir() || found.is_symlink() => {}
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => return Ok(None),
         }
         if !is_gone(&set_aside.aside) {
             let in_the_way = format!("{} is in the way.", set_aside.aside.display());
@@ -83,10 +85,12 @@ pub fn left_by_a_stopped_takod(home: &Path) -> Vec<SetAside> {
     let mut to_delete = Vec::new();
     for session in sessions_set_aside(home) {
         let set_aside = SetAside::of(home, &session);
-        if sessions::has_a_file(home, &session) {
-            set_aside.put_back();
-        } else {
-            to_delete.push(set_aside);
+        match sessions::has_a_file(home, &session) {
+            Ok(true) => set_aside.put_back(),
+            Ok(false) => to_delete.push(set_aside),
+            Err(error) => {
+                tracing::warn!(%error, folder = %set_aside.aside.display(), "can't tell if a session is gone, so its scratch folder stays");
+            }
         }
     }
     to_delete
@@ -254,6 +258,32 @@ mod tests {
         assert_eq!(left.len(), 1);
         left.into_iter().for_each(SetAside::delete);
         assert!(is_gone(&setup.aside()) && is_gone(&setup.folder));
+    }
+
+    #[test]
+    fn a_stopped_delete_waits_when_takod_cant_tell_if_the_session_is_gone() {
+        let setup = Setup::new();
+        setup.write_the_session_file();
+        setup.take();
+        let sessions = setup.home.path().join(SESSIONS);
+        fs::set_permissions(&sessions, Permissions::from_mode(0o000)).unwrap();
+        let left = left_by_a_stopped_takod(setup.home.path());
+        fs::set_permissions(&sessions, Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(left, []);
+        assert!(setup.aside().join("notes.txt").exists());
+        assert_eq!(left_by_a_stopped_takod(setup.home.path()), []);
+        assert!(setup.folder.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn a_folder_that_takod_cant_reach_stops_the_delete() {
+        let setup = Setup::new();
+        let every_scratch_folder = setup.home.path().join(SCRATCH);
+        fs::set_permissions(&every_scratch_folder, Permissions::from_mode(0o000)).unwrap();
+        let taken = SetAside::take(setup.home.path(), &session());
+        fs::set_permissions(&every_scratch_folder, Permissions::from_mode(0o700)).unwrap();
+        assert!(taken.is_err());
+        assert!(setup.folder.join("notes.txt").exists());
     }
 
     #[test]
