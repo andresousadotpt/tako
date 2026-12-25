@@ -284,6 +284,7 @@ impl Connection {
             },
             move |connection, (info, prompts), cx| {
                 connection.follow_arm_trust(&info, cx);
+                repo_badge::use_repos_of_a_session(&info.repos, cx);
                 connection.live.apply_session(info);
                 if let Ok(listed) = prompts {
                     connection.live.apply_prompts(&session, listed.permissions);
@@ -989,6 +990,7 @@ impl Connection {
             .map(LiveSession::info)
             .is_some_and(|known| known.folders == info.folders && known.repos == info.repos);
         if !known {
+            repo_badge::use_repos_of_a_session(&info.repos, cx);
             self.list_repos(cx);
         }
         self.update_summary(&info);

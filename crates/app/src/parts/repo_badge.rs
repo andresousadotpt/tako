@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use gpui::{App, Div, Global, ParentElement, SharedString, Styled, div, px};
+use tako_protocol::session::SessionRepo;
 use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_terminal::visible;
 
@@ -40,9 +41,11 @@ impl BadgeSize {
     }
 }
 
+#[derive(Default)]
 struct KnownRepos {
     of_folder: HashMap<String, RepoId>,
     newest_folder: HashMap<RepoId, String>,
+    folder_in_a_session: HashMap<RepoId, String>,
 }
 
 impl Global for KnownRepos {}
@@ -58,10 +61,37 @@ pub fn use_repos(repos: &[ListedRepo], cx: &mut App) {
         let folder = listed.folders.first()?;
         Some((listed.repo.clone(), shown(folder)))
     });
-    cx.set_global(KnownRepos {
-        of_folder: of_folder.collect(),
-        newest_folder: newest_folder.collect(),
-    });
+    let known = cx.default_global::<KnownRepos>();
+    known.of_folder = of_folder.collect();
+    known.newest_folder = newest_folder.collect();
+}
+
+pub fn use_repos_of_a_session(repos: &[SessionRepo], cx: &mut App) {
+    let folders = repos
+        .iter()
+        .map(|entry| (entry.repo.clone(), shown(&entry.folder)));
+    let known = cx.default_global::<KnownRepos>();
+    known.folder_in_a_session.extend(folders);
+}
+
+impl KnownRepos {
+    fn folder_of(&self, repo: &RepoId) -> Option<&str> {
+        let folder = self.newest_folder.get(repo);
+        folder
+            .or_else(|| self.folder_in_a_session.get(repo))
+            .map(String::as_str)
+    }
+
+    fn repo_now(&self, repo_or_folder: &str) -> Option<&RepoId> {
+        let repo = RepoId(repo_or_folder.to_string());
+        let folder = if self.newest_folder.contains_key(&repo) {
+            None
+        } else {
+            self.folder_in_a_session.get(&repo)
+        };
+        self.of_folder
+            .get(folder.map_or(repo_or_folder, String::as_str))
+    }
 }
 
 fn shown(folder: &Path) -> String {
@@ -97,8 +127,7 @@ pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
 fn folder_with_no_name<'a>(repo: &RepoId, cx: &'a App) -> Option<&'a str> {
     cx.try_global::<KnownRepos>()
         .filter(|_| repo.has_no_name())
-        .and_then(|known| known.newest_folder.get(repo))
-        .map(String::as_str)
+        .and_then(|known| known.folder_of(repo))
 }
 
 pub fn hue(repo_id: &str) -> usize {
@@ -108,7 +137,7 @@ pub fn hue(repo_id: &str) -> usize {
 pub fn badge_hue(repo_or_folder: &str, cx: &App) -> usize {
     let repo = cx
         .try_global::<KnownRepos>()
-        .and_then(|known| known.of_folder.get(repo_or_folder));
+        .and_then(|known| known.repo_now(repo_or_folder));
     hue(repo.map_or(repo_or_folder, |repo| &repo.0))
 }
 
@@ -216,6 +245,22 @@ mod tests {
             use_repos(&[listed(PLAIN_FOLDER, &["/work/course"])], cx);
             assert_eq!(badge_code(PLAIN_FOLDER, cx), "CO");
             assert_eq!(badge_hue("/work/course", cx), hue(PLAIN_FOLDER));
+        });
+    }
+
+    #[gpui::test]
+    fn a_plain_folder_that_became_a_repo_keeps_its_letters(cx: &mut TestAppContext) {
+        let entry = |repo: &str| SessionRepo {
+            repo: RepoId(repo.to_string()),
+            folder: PathBuf::from("/work/course"),
+        };
+        cx.update(|cx| {
+            use_repos_of_a_session(&[entry(PLAIN_FOLDER), entry(NO_REMOTE)], cx);
+            use_repos(&[listed(NO_REMOTE, &["/work/course"])], cx);
+            for id in [PLAIN_FOLDER, NO_REMOTE] {
+                assert_eq!(badge_code(id, cx), "CO");
+                assert_eq!(badge_hue(id, cx), hue(NO_REMOTE));
+            }
         });
     }
 
