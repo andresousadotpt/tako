@@ -431,6 +431,7 @@ mod tests {
                 worktree: PathBuf::from("/worktrees/fake-1"),
                 branch: format!("tako/api/{arm}"),
                 base: "9f2c1e0".to_string(),
+                base_branch: None,
             }),
             merged_at: None,
             context: None,

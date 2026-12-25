@@ -67,7 +67,7 @@ use tako_protocol::permission::{
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DeleteWorktreeParams, Draft, DraftChange,
     DraftRepo, EndedPullRequest, FailedCheck, FailedStep, FailedStepReason, Finding, FindingKind,
-    HostChecks, KeepWorktreeParams, LfsServer, OpenedPullRequest, PossibleSecret,
+    HostChecks, KeepWorktreeParams, LfsServer, MergedWithNoPr, OpenedPullRequest, PossibleSecret,
     PullRequestCheckEndedParams, PullRequestEditParams, PullRequestEnd, PullRequestGetParams,
     PullRequestOpenParams, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
     SummaryCheck, SummaryCheckParams,
@@ -1388,6 +1388,7 @@ fn pull_requests() -> PullRequests {
             }],
         }],
         left_worktrees: Vec::new(),
+        merged_with_no_pr: Vec::new(),
     }
 }
 
@@ -1470,6 +1471,13 @@ fn after_a_merge() -> PullRequests {
         at: Some("2026-12-21T10:00:00Z".to_string()),
     }];
     state.left_worktrees = vec![uncommitted_worktree()];
+    state.merged_with_no_pr = vec![MergedWithNoPr {
+        worktree: PathBuf::from(
+            "/Users/example/.tako/worktrees/git.example.com/acme/web/api/writer-1",
+        ),
+        repo: RepoId("git.example.com/acme/web".to_string()),
+        base: "main".to_string(),
+    }];
     state
 }
 
@@ -2344,6 +2352,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                         repo: RepoId("github.com/acme/sync-service".to_string()),
                         base: "main".to_string(),
                         is_newest: true,
+                        had_a_pull_request: true,
                     }
                     .to_update(),
                 },

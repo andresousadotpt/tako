@@ -1,4 +1,5 @@
 pub mod attributes;
+pub mod base_branch;
 pub mod changes;
 pub mod commit;
 mod fields;
@@ -7,6 +8,7 @@ pub mod ignored;
 pub mod lfs;
 pub mod lfs_server;
 pub mod objects;
+pub mod own_commits;
 pub mod patch;
 pub mod process;
 pub mod push;

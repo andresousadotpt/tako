@@ -120,6 +120,7 @@ mod tests {
                 worktree: worktree.to_path_buf(),
                 branch: "tako/1/writer-1".to_string(),
                 base: "HEAD".to_string(),
+                base_branch: None,
             }),
             merged_at: None,
             context: None,

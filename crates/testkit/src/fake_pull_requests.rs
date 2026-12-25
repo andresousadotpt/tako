@@ -110,6 +110,7 @@ impl FakePullRequests {
                 ended: Vec::new(),
                 host_checks: Vec::new(),
                 left_worktrees: Vec::new(),
+                merged_with_no_pr: Vec::new(),
             })
     }
 }

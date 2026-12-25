@@ -9,6 +9,7 @@ use tako_protocol::session::{ConfirmedWorktree, UncommittedWorktree};
 use tako_protocol::types::SessionId;
 
 use super::file::{Saved, SavedRepo};
+use super::merged_with_no_pr::Merge;
 use super::send::tell_apps;
 use crate::attach_methods::stop_runner;
 use crate::daemon::Daemon;
@@ -38,6 +39,12 @@ pub struct CleanUps {
 }
 
 impl CleanUps {
+    pub fn look_again_at(&mut self, newly_merged: &[PathBuf]) {
+        for worktree in newly_merged {
+            self.last.remove(worktree);
+        }
+    }
+
     pub async fn run(&mut self, daemon: &Arc<Daemon>) {
         let merged = daemon.pull_requests().merged_worktrees();
         self.last
@@ -100,7 +107,7 @@ pub async fn remove_and_lose(
             "An arm or a shell still uses the worktree.",
         )),
         Outcome::HasNewCommits => Err(RpcError::invalid_request(
-            "The worktree has commits its pull request doesn't have.",
+            "The worktree has commits that aren't merged.",
         )),
         Outcome::Unchecked => Err(RpcError::invalid_request(
             "tako can't check the worktree, because the repo's folder is gone.",
@@ -127,7 +134,7 @@ async fn remove_if_safe(
 ) -> Result<Outcome, RpcError> {
     let file = daemon.session_file(session)?;
     let saved = daemon.pull_requests().saved(session);
-    let Some((target, repo)) = merged_target(&file, &saved, worktree) else {
+    let Some((target, merged)) = merged_target(&file, &saved, worktree) else {
         return Ok(Outcome::Removed);
     };
     if is_in_use(daemon, &file, &target) {
@@ -136,11 +143,7 @@ async fn remove_if_safe(
     let removal = removal_of(daemon, &file, &target);
     let check = Check {
         removal: removal.clone(),
-        merged: [Some(&repo.last_commit), repo.pushed.as_ref()]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect(),
+        merged,
         may_lose,
     };
     let commit = match check.run(daemon).await? {
@@ -167,29 +170,49 @@ async fn remove_if_safe(
     removed
 }
 
-struct MergedRepo {
-    last_commit: String,
-    pushed: Option<String>,
+#[derive(Clone)]
+enum Merged {
+    PullRequestWith(Vec<String>),
+    WithNoPr(Merge),
 }
 
-fn merged_target(
-    file: &SessionFile,
-    saved: &Saved,
-    worktree: &Path,
-) -> Option<(Target, MergedRepo)> {
-    let repo = saved.repo(worktree).filter(|repo| is_merged(repo))?;
+impl Merged {
+    fn of(repo: &SavedRepo) -> Option<Merged> {
+        if let Some(merge) = repo.merge() {
+            return Some(Merged::WithNoPr(merge.clone()));
+        }
+        let ended = repo
+            .ended
+            .as_ref()
+            .filter(|ended| ended.how == PullRequestEnd::Merged)?;
+        let commits = [Some(&ended.last_commit), repo.pushed.as_ref()];
+        Some(Merged::PullRequestWith(
+            commits.into_iter().flatten().cloned().collect(),
+        ))
+    }
+
+    fn has(&self, git: &Git, worktree: &Path, head: &String) -> Result<bool, GitError> {
+        match self {
+            Merged::PullRequestWith(commits) => Ok(commits.contains(head)),
+            Merged::WithNoPr(merge) if merge.last_commit != *head => Ok(false),
+            Merged::WithNoPr(merge) => {
+                let base = merge.base.commit_with(git, worktree, head)?;
+                Ok(base.is_some())
+            }
+        }
+    }
+}
+
+fn merged_target(file: &SessionFile, saved: &Saved, worktree: &Path) -> Option<(Target, Merged)> {
+    let merged = Merged::of(saved.repo(worktree)?)?;
     let target = live::targets(file)
         .into_iter()
         .find(|target| target.worktree == worktree && target.merged.is_none())?;
-    let merged = MergedRepo {
-        last_commit: repo.ended.as_ref()?.last_commit.clone(),
-        pushed: repo.pushed.clone(),
-    };
     Some((target, merged))
 }
 
 pub fn is_merged(repo: &SavedRepo) -> bool {
-    repo.how_it_ended() == Some(PullRequestEnd::Merged)
+    Merged::of(repo).is_some()
 }
 
 fn is_in_use(daemon: &Daemon, file: &SessionFile, target: &Target) -> bool {
@@ -209,7 +232,7 @@ fn is_in_use(daemon: &Daemon, file: &SessionFile, target: &Target) -> bool {
 #[derive(Clone)]
 struct Check {
     removal: Removal,
-    merged: Vec<String>,
+    merged: Merged,
     may_lose: Option<u64>,
 }
 
@@ -232,7 +255,7 @@ impl Check {
         let head = commit::head(git, worktree)?;
         let is_on_its_branch =
             commit::branch(git, worktree)?.as_ref() == Some(&self.removal.branch);
-        if is_on_its_branch && self.merged.contains(&head) {
+        if is_on_its_branch && self.merged.has(git, worktree, &head)? {
             Ok(Ok(head))
         } else {
             Ok(Err(Outcome::HasNewCommits))

@@ -1,9 +1,12 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use tako_protocol::pull_request::{PullRequestEnd, PullRequests};
+use tako_protocol::pull_request::{DraftRepo, MergedWithNoPr, PullRequestEnd, PullRequests};
 use tako_protocol::session::{
     ConfirmedWorktree, SessionInfo, UncommittedChangesData, UncommittedWorktree,
 };
+use tako_protocol::storage::RepoId;
+use tako_terminal::visible;
 
 use crate::delete_session::question::{IGNORED_TOO, Part, Question, RepoFolders, Row, questions};
 use crate::labels::home_path;
@@ -56,7 +59,7 @@ impl AfterMerge {
             left: latest
                 .left_worktrees
                 .iter()
-                .filter_map(|work| left(work, &folders, home))
+                .filter_map(|work| left(work, &its_merge(work, latest), &folders, home))
                 .collect(),
         }
     }
@@ -67,15 +70,30 @@ impl AfterMerge {
 }
 
 fn merged_line(latest: &PullRequests) -> Option<String> {
+    let every_pr_is_merged = every_pr_is_merged(latest);
+    match latest.merged_with_no_pr.as_slice() {
+        _ if !every_pr_is_merged => None,
+        [] => all_prs(latest.pull_requests.len()),
+        _ if latest.draft.repos.iter().any(has_work_to_merge) => None,
+        with_no_pr => Some(all_changes(latest, with_no_pr)),
+    }
+}
+
+fn has_work_to_merge(repo: &DraftRepo) -> bool {
+    repo.ended != Some(PullRequestEnd::Merged) || repo.new_commits > 0
+}
+
+fn every_pr_is_merged(latest: &PullRequests) -> bool {
     let is_merged = |url: &str| {
         let mut ended = latest.ended.iter();
         ended.any(|ended| ended.url == url && ended.how == PullRequestEnd::Merged)
     };
-    let opened = &latest.pull_requests;
-    if !opened.iter().all(|opened| is_merged(&opened.url)) {
-        return None;
-    }
-    match opened.len() {
+    let mut opened = latest.pull_requests.iter();
+    opened.all(|opened| is_merged(&opened.url))
+}
+
+fn all_prs(count: usize) -> Option<String> {
+    match count {
         0 => None,
         1 => Some("The PR is merged.".to_string()),
         2 => Some("Both PRs are merged.".to_string()),
@@ -83,8 +101,31 @@ fn merged_line(latest: &PullRequests) -> Option<String> {
     }
 }
 
+fn all_changes(latest: &PullRequests, with_no_pr: &[MergedWithNoPr]) -> String {
+    let with_a_pr = latest.pull_requests.iter().map(|opened| &opened.repo);
+    let repos: BTreeSet<&RepoId> = with_no_pr
+        .iter()
+        .map(|merged| &merged.repo)
+        .chain(with_a_pr)
+        .collect();
+    match (repos.len(), with_no_pr) {
+        (1, [only, ..]) => format!("Your changes are in {}.", visible(&only.base)),
+        (2, _) => "Your changes in both repos are merged.".to_string(),
+        (count, _) => format!("Your changes in all {count} repos are merged."),
+    }
+}
+
+fn its_merge(work: &UncommittedWorktree, latest: &PullRequests) -> String {
+    let mut with_no_pr = latest.merged_with_no_pr.iter();
+    match with_no_pr.find(|merged| merged.worktree == work.worktree) {
+        Some(merged) => format!("Its changes are in {}", visible(&merged.base)),
+        None => "Its PR is merged".to_string(),
+    }
+}
+
 fn left(
     work: &UncommittedWorktree,
+    its_merge: &str,
     folders: &RepoFolders,
     home: Option<&Path>,
 ) -> Option<LeftWorktree> {
@@ -105,27 +146,26 @@ fn left(
     Some(LeftWorktree::Asks(AskedWorktree {
         title: format!("Delete {name}'s worktree?"),
         confirm: question.confirm,
-        parts: asked_parts(question),
+        parts: asked_parts(question, its_merge),
         discard,
     }))
 }
 
-fn asked_parts(question: Question) -> Vec<AskedPart> {
+fn asked_parts(question: Question, its_merge: &str) -> Vec<AskedPart> {
     let last = question.parts.len().saturating_sub(1);
     let parts = question.parts.into_iter().enumerate();
     parts
         .map(|(place, part)| AskedPart {
-            why: sentences(place == 0, place == last, &part),
+            why: sentences((place == 0).then_some(its_merge), place == last, &part),
             rows: part.rows,
         })
         .collect()
 }
 
-fn sentences(is_first: bool, is_last: bool, part: &Part) -> String {
-    let why = if is_first {
-        format!("Its PR is merged, but {}", here(&part.why))
-    } else {
-        part.why.clone()
+fn sentences(its_merge: Option<&str>, is_last: bool, part: &Part) -> String {
+    let why = match its_merge {
+        Some(its_merge) => format!("{its_merge}, but {}", here(&part.why)),
+        None => part.why.clone(),
     };
     let also = part.also.iter().filter(|also| **also != IGNORED_TOO);
     let ignored_too = is_last.then_some(&IGNORED_TOO);
@@ -158,7 +198,6 @@ fn ignored_files(work: &UncommittedWorktree) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use tako_protocol::session::SubmoduleCommits;
-    use tako_protocol::storage::RepoId;
 
     use super::*;
 
@@ -179,7 +218,7 @@ mod tests {
 
     fn shown(work: &UncommittedWorktree) -> LeftWorktree {
         let home = Some(Path::new("/Users/example"));
-        left(work, &RepoFolders::default(), home).unwrap()
+        left(work, "Its PR is merged", &RepoFolders::default(), home).unwrap()
     }
 
     fn asks(work: &UncommittedWorktree) -> AskedWorktree {

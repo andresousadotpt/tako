@@ -22,6 +22,7 @@ pub struct NewWorktreeUpdate {
     pub repo: RepoId,
     pub base: String,
     pub is_newest: bool,
+    pub had_a_pull_request: bool,
 }
 
 impl NewWorktreeUpdate {
@@ -31,6 +32,7 @@ impl NewWorktreeUpdate {
             "repo": self.repo,
             "base": self.base,
             "is_newest": self.is_newest,
+            "had_a_pull_request": self.had_a_pull_request,
         })
     }
 

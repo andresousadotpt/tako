@@ -2,6 +2,7 @@
 
 mod check;
 mod merged;
+mod merged_with_no_pr;
 mod watching;
 
 use std::fs::{self, Permissions};

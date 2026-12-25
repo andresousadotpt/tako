@@ -121,8 +121,8 @@ fn preview(shots: &[Shot]) {
     }
 }
 
-fn go_on(stage: &Stage, is_newest: bool, cx: &mut HeadlessAppContext) {
-    for update in go_on_after_a_merge(is_newest) {
+fn go_on(stage: &Stage, updates: [Value; 2], cx: &mut HeadlessAppContext) {
+    for update in updates {
         let update = json!({"arm": "writer", "update": update});
         stage.takod.notify_app(method::ARM_UPDATE, Some(update));
     }
@@ -134,11 +134,26 @@ fn go_on(stage: &Stage, is_newest: bool, cx: &mut HeadlessAppContext) {
 }
 
 fn go_on_from_the_newest(stage: &Stage, cx: &mut HeadlessAppContext) {
-    go_on(stage, true, cx);
+    go_on(stage, go_on_after_a_merge(true, true), cx);
 }
 
 fn go_on_from_the_one_on_your_mac(stage: &Stage, cx: &mut HeadlessAppContext) {
-    go_on(stage, false, cx);
+    go_on(stage, go_on_after_a_merge(false, true), cx);
+}
+
+fn go_on_with_no_pr(stage: &Stage, cx: &mut HeadlessAppContext) {
+    go_on(stage, go_on_after_a_merge(true, false), cx);
+}
+
+fn done_in_the_sidebar(stage: &Stage, cx: &mut HeadlessAppContext) {
+    let changed = json!({
+        "session": session(),
+        "state": "done",
+        "waits_for": null,
+        "pull_requests_ended": {"how": "merged", "at": jiff::Timestamp::now().to_string()},
+    });
+    stage.takod.notify_app(method::SESSION_STATE, Some(changed));
+    cx.run_until_parked();
 }
 
 fn review(stage: &Stage, cx: &mut HeadlessAppContext) {
@@ -507,6 +522,40 @@ fn go_on_after_a_merge_screens() {
             all_merged,
             go_on_from_the_one_on_your_mac,
         ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn merged_with_no_pr_screens() {
+    const NO_PR: &str = "208-merged-with-no-pr";
+    preview(&[
+        shot(
+            "208-one-repo",
+            NO_PR,
+            one_merged_with_no_pr,
+            done_in_the_sidebar,
+        ),
+        shot(
+            "208-three-repos",
+            NO_PR,
+            some_merged_with_no_pr,
+            done_in_the_sidebar,
+        ),
+        shot("208-changes", NO_PR, no_pr_and_changes, done_in_the_sidebar),
+        shot(
+            "208-submodule-commits",
+            NO_PR,
+            no_pr_and_submodule_commits,
+            done_in_the_sidebar,
+        ),
+        shot(
+            "208-env-file",
+            NO_PR,
+            no_pr_and_an_env_file,
+            done_in_the_sidebar,
+        ),
+        shot("208-go-on", NO_PR, one_merged_with_no_pr, go_on_with_no_pr),
     ]);
 }
 

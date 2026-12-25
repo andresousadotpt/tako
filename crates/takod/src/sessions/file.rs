@@ -226,6 +226,7 @@ mod tests {
                 worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),
                 branch: "tako/api-2/writer-1".to_string(),
                 base: "9f2c1e0".to_string(),
+                base_branch: Some("main".to_string()),
             }),
             merged_at: None,
             context: Some("Call tako's search tool first.".to_string()),
@@ -318,6 +319,7 @@ mod tests {
             worktree: PathBuf::from("/w"),
             branch: "tako/api/fake-1".to_string(),
             base: "abc".to_string(),
+            base_branch: None,
         };
         assert_eq!(file.arms[0].worktree, Some(worktree));
     }

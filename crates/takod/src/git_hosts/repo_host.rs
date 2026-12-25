@@ -25,6 +25,13 @@ pub struct Remotes {
     pub repo: Option<HostRepo>,
 }
 
+impl Remotes {
+    pub fn host_type(&self, type_you_set: Option<HostType>) -> Option<HostType> {
+        let repo = self.repo.as_ref()?;
+        known_type(&repo.host).or(type_you_set)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushTarget {
     pub remote: String,

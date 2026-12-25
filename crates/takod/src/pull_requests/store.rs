@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::pull_request::{
-    CheckedSummary, Draft, EndedPullRequest, OpenedPullRequest, PullRequests, SummaryCheck,
+    CheckedSummary, Draft, EndedPullRequest, MergedWithNoPr, OpenedPullRequest, PullRequests,
+    SummaryCheck,
 };
 use tako_protocol::session::UncommittedWorktree;
 use tako_protocol::types::{PullRequestsEnded, SessionId};
@@ -252,6 +253,7 @@ fn told(session: &SessionId, known: &Known) -> PullRequests {
             .cloned()
             .collect(),
         left_worktrees: known.left_worktrees.clone(),
+        merged_with_no_pr: known.saved.repos.iter().filter_map(merged_one).collect(),
     }
 }
 
@@ -275,6 +277,15 @@ fn ended_one(repo: &SavedRepo) -> Option<EndedPullRequest> {
         url: repo.pull_request.as_ref()?.url.clone(),
         how: ended.how,
         at: ended.at.clone(),
+    })
+}
+
+fn merged_one(repo: &SavedRepo) -> Option<MergedWithNoPr> {
+    let merge = repo.merge()?;
+    Some(MergedWithNoPr {
+        worktree: repo.worktree.clone(),
+        repo: merge.repo.clone(),
+        base: merge.base.branch.clone(),
     })
 }
 

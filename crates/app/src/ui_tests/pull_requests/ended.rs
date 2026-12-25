@@ -416,6 +416,17 @@ fn the_sidebar_says_when_every_pr_is_merged(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_sidebar_says_merged_after_the_worktrees_are_gone(cx: &mut TestAppContext) {
+    let harness = open(all_merged(), cx);
+    all_ended(&harness, "merged", cx);
+    assert_in_the_sidebar(Tone::Past, "Merged · today", cx);
+    for state in [one_merged_with_no_pr(), some_merged_with_no_pr()] {
+        hear(&harness, &state, cx);
+        assert_in_the_sidebar(Tone::Past, "Merged · today", cx);
+    }
+}
+
+#[gpui::test]
 fn the_sidebar_says_when_every_pr_is_closed(cx: &mut TestAppContext) {
     let harness = open(all_open_until(PullRequestEnd::Closed), cx);
     all_ended(&harness, "closed", cx);

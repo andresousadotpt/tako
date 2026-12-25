@@ -78,6 +78,14 @@ pub struct PullRequests {
     pub ended: Vec<EndedPullRequest>,
     pub host_checks: Vec<HostChecks>,
     pub left_worktrees: Vec<UncommittedWorktree>,
+    pub merged_with_no_pr: Vec<MergedWithNoPr>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergedWithNoPr {
+    pub worktree: PathBuf,
+    pub repo: RepoId,
+    pub base: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

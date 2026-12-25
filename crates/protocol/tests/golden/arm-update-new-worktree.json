@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"base":"main","is_newest":true,"repo":"github.com/acme/sync-service","sessionUpdate":"_tako/new_worktree"}}}
+{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"base":"main","had_a_pull_request":true,"is_newest":true,"repo":"github.com/acme/sync-service","sessionUpdate":"_tako/new_worktree"}}}

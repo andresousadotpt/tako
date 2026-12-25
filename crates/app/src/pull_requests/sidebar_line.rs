@@ -104,7 +104,9 @@ fn lines_in_the_prs<'a>(
 fn has_an_open_pr(latest: &PullRequests) -> bool {
     let has_ended = |opened: &OpenedPullRequest| {
         let mut repos = latest.draft.repos.iter();
-        repos.any(|repo| repo.worktree == opened.worktree && repo.ended.is_some())
+        let mut ended = latest.ended.iter();
+        ended.any(|ended| ended.url == opened.url)
+            || repos.any(|repo| repo.worktree == opened.worktree && repo.ended.is_some())
     };
     latest.pull_requests.iter().any(|opened| !has_ended(opened))
 }

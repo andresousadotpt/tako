@@ -81,13 +81,17 @@ const SHORT_COMMIT: usize = 7;
 
 pub fn goes_on_in(new: &NewWorktreeUpdate, repo: &str, arm: &ArmId) -> String {
     let base = visible(&new.base);
-    if new.is_newest {
-        format!("{repo}'s PR is merged, so {arm} works in a new worktree, from the newest {base}.")
-    } else {
-        format!(
+    if !new.is_newest {
+        return format!(
             "tako couldn't get the newest {base} of {repo}. {arm} starts from the one on your Mac."
-        )
+        );
     }
+    let merged = if new.had_a_pull_request {
+        format!("{repo}'s PR is merged")
+    } else {
+        format!("{repo}'s changes are in {base}")
+    };
+    format!("{merged}, so {arm} works in a new worktree, from the newest {base}.")
 }
 
 pub fn cant_check_with(agent: &str) -> String {

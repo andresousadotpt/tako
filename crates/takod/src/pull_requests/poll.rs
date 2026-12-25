@@ -6,12 +6,13 @@ use futures::StreamExt;
 use futures::stream;
 use tako_protocol::pull_request::{HostChecks, OpenedPullRequest};
 use tako_protocol::types::SessionId;
-use tokio::time::{Instant, sleep};
+use tokio::time::{Instant, timeout_at};
 
 use super::clean_up::CleanUps;
 use super::ended;
 use super::file::{Ended, SavedRepo};
 use super::host_checks;
+use super::merged_with_no_pr;
 use super::send::tell_apps;
 use crate::daemon::Daemon;
 use crate::git_hosts::{HostError, Polled};
@@ -97,9 +98,18 @@ async fn keep_polling(daemon: Arc<Daemon>) {
                 take(&daemon, answer, watch, every).await;
             }
         }
-        clean_ups.run(&daemon).await;
-        sleep(every).await;
+        clean_up(&daemon, &mut clean_ups).await;
+        let next = Instant::now() + every;
+        while let Ok(()) = timeout_at(next, daemon.worktrees().next_opened()).await {
+            clean_up(&daemon, &mut clean_ups).await;
+        }
     }
+}
+
+async fn clean_up(daemon: &Arc<Daemon>, clean_ups: &mut CleanUps) {
+    let newly_merged = merged_with_no_pr::look_in_open_sessions(daemon).await;
+    clean_ups.look_again_at(&newly_merged);
+    clean_ups.run(daemon).await;
 }
 
 async fn read(

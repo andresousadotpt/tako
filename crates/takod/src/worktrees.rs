@@ -27,7 +27,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use self::place::is_missing;
-use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT};
+use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT, commit};
 use crate::layout::FOLDER_MODE;
 
 pub const WORKTREES: &str = "worktrees";
@@ -38,6 +38,8 @@ pub struct Worktree {
     pub worktree: PathBuf,
     pub branch: String,
     pub base: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub struct NewWorktree {
     pub worktree: PathBuf,
     pub branch: String,
     pub base: Option<String>,
+    pub base_branch: Option<String>,
 }
 
 impl NewWorktree {
@@ -65,6 +68,7 @@ impl NewWorktree {
                 .join(&arm.0),
             branch: format!("{BRANCH_PREFIX}/{session}/{arm}"),
             base: None,
+            base_branch: None,
         }
     }
 }
@@ -73,6 +77,10 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let base = match &new.base {
         Some(base) => base.clone(),
         None => git.read_line(&new.folder, &["rev-parse", "HEAD"])?,
+    };
+    let base_branch = match &new.base_branch {
+        Some(branch) => Some(branch.clone()),
+        None => commit::branch(git, &new.folder)?,
     };
     make_parent(&new.worktree)?;
     let leftovers = Leftovers::of(git, new, &base)?;
@@ -85,6 +93,7 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
         worktree: new.worktree.clone(),
         branch: new.branch.clone(),
         base,
+        base_branch,
     })
 }
 
@@ -203,6 +212,7 @@ mod tests {
         let new = new_worktree(home.path(), repo.path());
         let worktree = create(&test_repo::git(), &new).unwrap();
         assert_eq!(worktree.base, repo.git(&["rev-parse", "HEAD"]));
+        assert_eq!(worktree.base_branch.as_deref(), Some("main"));
         assert!(worktree.worktree.join("README.md").is_file());
         assert_eq!(
             git_in(&worktree.worktree, &["branch", "--show-current"]),

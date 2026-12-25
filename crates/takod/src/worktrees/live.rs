@@ -35,6 +35,7 @@ pub struct Target {
     pub arms: Vec<ArmId>,
     pub branch: String,
     pub base: String,
+    pub base_branch: Option<String>,
     pub merged: Option<MergedWork>,
 }
 
@@ -165,12 +166,16 @@ struct State {
 pub struct LiveWorktrees {
     state: Mutex<State>,
     plan_changed: Notify,
+    opened: Notify,
     stories: Stories,
 }
 
 impl LiveWorktrees {
     pub fn view(&self, connection: ConnectionId, session: &SessionId) {
-        self.state().viewers.insert(connection, session.clone());
+        let before = self.state().viewers.insert(connection, session.clone());
+        if before.as_ref() != Some(session) {
+            self.opened.notify_one();
+        }
         self.plan_again();
     }
 
@@ -225,6 +230,10 @@ impl LiveWorktrees {
         self.plan_changed.notified().await;
     }
 
+    pub async fn next_opened(&self) {
+        self.opened.notified().await;
+    }
+
     pub fn set_watching(&self, worktree: &Path, watching: Watching) {
         self.state()
             .watching
@@ -273,6 +282,7 @@ pub fn targets(file: &SessionFile) -> Vec<Target> {
                 arms: vec![record.arm.clone()],
                 branch: worktree.branch.clone(),
                 base: worktree.base.clone(),
+                base_branch: worktree.base_branch.clone(),
                 merged: merged_work(file, record),
             }),
         }

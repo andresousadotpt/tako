@@ -10,6 +10,7 @@ use tako_protocol::pull_request::{
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 
 use super::check::SavedCheck;
+use super::merged_with_no_pr::Merge;
 use crate::atomic;
 use crate::git_hosts::PullRequest;
 use crate::layout::FOLDER_MODE;
@@ -30,6 +31,8 @@ pub struct Saved {
     pub progress: Vec<RepoProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<SavedCheck>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_other_work: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +59,8 @@ pub struct SavedRepo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_with_no_pr: Option<Merge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_checks: Option<HostChecks>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked: Vec<String>,
@@ -79,9 +84,22 @@ impl Ended {
             at: Some(pull_request.ended_at.clone().unwrap_or_else(timestamp::now)),
         })
     }
+
+    fn shown(&self) -> PullRequestsEnded {
+        PullRequestsEnded {
+            how: self.how,
+            at: self.at.clone(),
+        }
+    }
 }
 
 impl SavedRepo {
+    pub fn merge(&self) -> Option<&Merge> {
+        self.merged_with_no_pr
+            .as_ref()
+            .filter(|_| self.pull_request.is_none())
+    }
+
     pub fn how_it_ended(&self) -> Option<PullRequestEnd> {
         self.ended.as_ref().map(|ended| ended.how)
     }
@@ -118,23 +136,27 @@ impl SavedRepo {
 
 impl Saved {
     pub fn how_all_ended(&self) -> Option<PullRequestsEnded> {
+        if self.has_other_work {
+            return None;
+        }
         let with_one = |repo: &&SavedRepo| repo.pull_request.is_some();
-        let all: Option<Vec<&Ended>> = self
-            .repos
-            .iter()
-            .filter(with_one)
-            .map(|repo| repo.ended.as_ref())
-            .collect();
-        let all = all?;
+        let pull_requests = self.repos.iter().filter(with_one);
+        let with_no_pr = self.repos.iter().filter_map(SavedRepo::merge);
+        let all: Vec<PullRequestsEnded> = pull_requests
+            .map(|repo| Some(repo.ended.as_ref()?.shown()))
+            .chain(with_no_pr.map(|merge| Some(merge.shown())))
+            .collect::<Option<_>>()?;
         let last = |how: PullRequestEnd| {
             let ended = all.iter().filter(|ended| ended.how == how);
             ended.max_by_key(|ended| ended.at.as_deref().and_then(timestamp::parse))
         };
-        let shown = last(PullRequestEnd::Merged).or_else(|| last(PullRequestEnd::Closed))?;
-        Some(PullRequestsEnded {
-            how: shown.how,
-            at: shown.at.clone(),
-        })
+        last(PullRequestEnd::Merged)
+            .or_else(|| last(PullRequestEnd::Closed))
+            .cloned()
+    }
+
+    pub fn has_a_merge_with_no_pr(&self) -> bool {
+        self.repos.iter().any(|repo| repo.merge().is_some())
     }
 
     pub fn start_progress<'a>(&mut self, worktrees: impl Iterator<Item = &'a Path>) {
@@ -242,6 +264,7 @@ mod tests {
     use tako_protocol::storage::RepoId;
 
     use super::*;
+    use crate::git::base_branch::BaseBranch;
     use crate::pull_requests::check::CheckedFiles;
 
     fn retry() -> SessionId {
@@ -300,6 +323,7 @@ mod tests {
                 order: vec!["/w/web".into(), "/w/api".into()],
                 order_reason: Some("web first".to_string()),
             }),
+            has_other_work: true,
         };
         let repo = saved.repo_mut(Path::new("/w/api"));
         repo.title = Some("true".to_string());
@@ -313,8 +337,21 @@ mod tests {
             more_secrets: 0,
             push_change: None,
         });
+        repo.merged_with_no_pr = Some(merge("2026-12-25T10:00:00Z"));
         write(sessions.path(), &retry(), &saved).unwrap();
         assert_eq!(read(sessions.path(), &retry()), saved);
+    }
+
+    fn merge(at: &str) -> Merge {
+        Merge {
+            repo: RepoId("local/abc".to_string()),
+            base: BaseBranch {
+                branch: "main".to_string(),
+                remote: None,
+            },
+            last_commit: "c0".to_string(),
+            at: at.to_string(),
+        }
     }
 
     #[test]
@@ -423,6 +460,38 @@ mod tests {
             how_all_ended(vec![repo_that(1, closed, early), SavedRepo::default()]),
             Some((PullRequestEnd::Closed, early.to_string()))
         );
+    }
+
+    #[test]
+    fn a_branch_merged_with_no_pr_ends_a_session_like_a_pull_request() {
+        let early = "2026-12-21T10:00:00Z";
+        let late = "2026-12-25T10:00:00Z";
+        let with_no_pr = || SavedRepo {
+            merged_with_no_pr: Some(merge(late)),
+            ..SavedRepo::default()
+        };
+        let merged = Some((PullRequestEnd::Merged, late.to_string()));
+        assert_eq!(how_all_ended(vec![with_no_pr()]), merged);
+        let after_a_merge = repo_that(1, Some(PullRequestEnd::Merged), early);
+        assert_eq!(how_all_ended(vec![after_a_merge, with_no_pr()]), merged);
+        let one_is_open = vec![repo_that(1, None, early), with_no_pr()];
+        assert_eq!(how_all_ended(one_is_open), None);
+        let with_other_work = Saved {
+            repos: vec![with_no_pr()],
+            has_other_work: true,
+            ..Saved::default()
+        };
+        assert_eq!(with_other_work.how_all_ended(), None);
+    }
+
+    #[test]
+    fn a_pull_request_counts_before_a_merge_with_no_pr() {
+        let repo = SavedRepo {
+            pull_request: Some(opened(12)),
+            merged_with_no_pr: Some(merge("2026-12-25T10:00:00Z")),
+            ..SavedRepo::default()
+        };
+        assert_eq!(repo.merge(), None);
     }
 
     #[test]

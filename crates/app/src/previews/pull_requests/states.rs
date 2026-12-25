@@ -3,8 +3,9 @@ use tako_protocol::arm::NewWorktreeUpdate;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedCheck,
-    FailedStep, FailedStepReason, Finding, FindingKind, HostChecks, LfsServer, PossibleSecret,
-    PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck,
+    FailedStep, FailedStepReason, Finding, FindingKind, HostChecks, LfsServer, MergedWithNoPr,
+    OpenedPullRequest, PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace,
+    RepoProgress, SendStep, SummaryCheck,
 };
 use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
 use tako_protocol::storage::RepoId;
@@ -691,6 +692,55 @@ pub fn all_merged() -> PullRequests {
     state
 }
 
+fn with_no_pr_in(repo: usize, mut state: PullRequests) -> PullRequests {
+    let row = &all_open().draft.repos[repo];
+    let had = |opened: &OpenedPullRequest| opened.worktree == row.worktree;
+    let url = state.pull_requests.iter().find(|opened| had(opened));
+    let url = url.expect("the repo had a PR").url.clone();
+    state.ended.retain(|ended| ended.url != url);
+    state.pull_requests.retain(|opened| !had(opened));
+    state.merged_with_no_pr.push(MergedWithNoPr {
+        worktree: row.worktree.clone(),
+        repo: row.repo.clone(),
+        base: "main".to_string(),
+    });
+    state
+}
+
+pub fn some_merged_with_no_pr() -> PullRequests {
+    with_no_pr_in(SYNC_SERVICE, all_merged())
+}
+
+fn only_sync_merged_with_no_pr(mut state: PullRequests) -> PullRequests {
+    let sync = all_open().draft.repos.swap_remove(SYNC_SERVICE);
+    state
+        .pull_requests
+        .retain(|opened| opened.worktree == sync.worktree);
+    with_no_pr_in(
+        SYNC_SERVICE,
+        PullRequests {
+            ended: Vec::new(),
+            ..state
+        },
+    )
+}
+
+pub fn one_merged_with_no_pr() -> PullRequests {
+    only_sync_merged_with_no_pr(all_merged())
+}
+
+pub fn no_pr_and_an_env_file() -> PullRequests {
+    only_sync_merged_with_no_pr(merged_with_an_env_file())
+}
+
+pub fn no_pr_and_changes() -> PullRequests {
+    only_sync_merged_with_no_pr(merged_with_changes())
+}
+
+pub fn no_pr_and_submodule_commits() -> PullRequests {
+    only_sync_merged_with_no_pr(merged_with_submodule_commits())
+}
+
 fn all_merged_but_left(change: impl FnOnce(&mut UncommittedWorktree)) -> PullRequests {
     let mut state = all_merged();
     let sync = &all_open().draft.repos[SYNC_SERVICE];
@@ -802,11 +852,12 @@ pub fn two_merged_and_one_closed() -> PullRequests {
     state
 }
 
-pub fn go_on_after_a_merge(is_newest: bool) -> [Value; 2] {
+pub fn go_on_after_a_merge(is_newest: bool, had_a_pull_request: bool) -> [Value; 2] {
     let new = NewWorktreeUpdate {
         repo: RepoId(SYNC.to_string()),
         base: "main".to_string(),
         is_newest,
+        had_a_pull_request,
     };
     let yours = json!({
         "sessionUpdate": "user_message_chunk",

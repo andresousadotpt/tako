@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use tako_protocol::RpcError;
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMMIT, PullRequests};
+use tako_protocol::pull_request::{
+    Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMMIT, PullRequestEnd, PullRequests,
+};
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{Watching, Worktree};
 
@@ -15,7 +17,7 @@ use crate::git::hooks::{self, Hooks};
 use crate::git::{GitError, commit, remote_head, status, unpushed};
 use crate::git_host_methods::in_background;
 use crate::git_hosts::HostRepo;
-use crate::git_hosts::repo_host::{self, PushTo, PushUrls, SSH};
+use crate::git_hosts::repo_host::{PushTo, PushUrls, SSH};
 use crate::repo_folder::RepoFolder;
 use crate::worktree_methods::git_failed_in;
 use crate::worktrees::live::{self, Target};
@@ -93,6 +95,9 @@ pub async fn read(daemon: &Arc<Daemon>, session: &SessionId) -> Result<Read, Rpc
         .collect();
     let facts = check::facts(daemon, &file, saved.check.as_ref(), &repos).await;
     let rows: Vec<DraftRepo> = repos.iter().map(|repo| repo.row.clone()).collect();
+    store.change(session, |saved| {
+        saved.has_other_work = saved.has_a_merge_with_no_pr() && has_work_to_merge(&rows);
+    });
     let draft = Draft {
         revision: 0,
         summary: saved.summary,
@@ -121,7 +126,11 @@ async fn read_repo(
         });
     let has_nothing_to_show = worktree.files.is_empty() && !known.has_a_pull_request;
     let has_no_folder = matches!(worktree.watching, Watching::Gone | Watching::Merged);
-    if has_nothing_to_show || has_no_folder {
+    let is_merged = saved
+        .repo(&target.worktree)
+        .and_then(SavedRepo::merge)
+        .is_some_and(|merge| merge.last_commit == worktree.head);
+    if has_nothing_to_show || has_no_folder || is_merged {
         return Ok(None);
     }
     let folder = RepoFolder::of_worktree(
@@ -133,6 +142,12 @@ async fn read_repo(
     let started_from = target.base.clone();
     let facts = in_background(move || read_facts(&folder, known, &started_from)).await?;
     Ok(Some((worktree, facts)))
+}
+
+fn has_work_to_merge(rows: &[DraftRepo]) -> bool {
+    let is_merged = |row: &DraftRepo| row.ended == Some(PullRequestEnd::Merged);
+    rows.iter()
+        .any(|row| !is_merged(row) || row.new_commits > 0)
 }
 
 pub async fn read_worktree(daemon: &Daemon, target: &Target) -> Result<Worktree, RpcError> {
@@ -215,10 +230,7 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         hooks,
         has_hooks: hooks::has_any(git, worktree).map_err(failed)?,
         to_commit,
-        host_type: remotes
-            .repo
-            .as_ref()
-            .and_then(|repo| repo_host::known_type(&repo.host).or(settings.host)),
+        host_type: remotes.host_type(settings.host),
         base_repo: remotes.repo,
         base,
         own_commits,
