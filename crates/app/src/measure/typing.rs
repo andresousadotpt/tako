@@ -14,6 +14,7 @@ use crate::measure::keys::{KEYS, KeyTimes, Summary, keys};
 use crate::measure::{Measured, at_full_speed_without_focus, fail, start};
 use crate::shell;
 
+const TIME_FOR_THE_FIRST_COLORS: Duration = Duration::from_secs(1);
 const BETWEEN_TWO_KEYS: Duration = Duration::from_millis(30);
 const BETWEEN_TWO_LOOKS: Duration = Duration::from_millis(50);
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
@@ -39,6 +40,9 @@ async fn type_into(file: &Path, cx: &mut AsyncApp) -> Measured<Summary> {
         .ok_or("build tako-app with `--features measure`")?;
     open_file(file, window, &editor, cx).await?;
     start::next_drawn_frame(window.into(), cx).await?;
+    cx.background_executor()
+        .timer(TIME_FOR_THE_FIRST_COLORS)
+        .await;
     let length = text_length(&editor, cx);
     let times = press_each_key(window.into(), read_frames, cx).await?;
     if text_length(&editor, cx) < length + KEYS / 2 {

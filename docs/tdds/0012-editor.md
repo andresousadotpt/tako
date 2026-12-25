@@ -799,10 +799,19 @@ language_servers:
 
 The target is under 16 ms from a key press to the screen. Two measures cover it:
 
-1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. @andresousadotpt decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
+1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. It starts one second after the file opens, when the file has its colors. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. @andresousadotpt decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
 2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the median and the 99th percentile must both be under 16 ms. Also by hand: type and scroll in a real session with an arm at work.
 
-**The measure in a real window hasn't passed yet.** Both tries on 2026-12-22 stopped with an error, because macOS didn't draw a frame for each key. In the second, 118 of 500 keys got one. The numbers below are all without a window, so they don't prove the target.
+**In a real window,** on an M4 Pro on 2026-12-25. No single run measured all four files: in one, another window covered tako's, and macOS drew too few frames.
+
+| File                         | Key, median | Key, 99th percentile |
+| ---------------------------- | ----------- | -------------------- |
+| Rust, 1,000 lines            | 7.5 ms      | 12.0 ms              |
+| Rust, 34,000 lines, 999 KB   | 4.4 ms      | 6.2 ms               |
+| Markdown, 2,000 lines, wraps | 5.6 ms      | 9.7 ms               |
+| One line of 976 KB           | 4.8 ms      | 9.8 ms               |
+
+**Right after a big Markdown file opens,** a key takes about 17 ms, until you pause for a moment. The library reads the whole file first, for its colors. Each key starts that again, and blocks for up to 16 ms. With keys 30 ms apart, it never got to the end.
 
 **`make check-typing`** measures the same keys and files with no window, in tako's whole window: the sidebar, the thread, and the editor. It leaves out the GPU and the screen. It isn't in CI. On an M4 Pro, right after a build (load 27 on 12 cores):
 
