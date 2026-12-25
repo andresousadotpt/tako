@@ -263,7 +263,7 @@ macOS uses ⌃Space to switch the keyboard language when you have several ([Zed'
 - **Symbols in the repo** is a group in the palette, from the servers that run now. ⌘T opens the palette with only this group. See [Symbols in the repo](#symbols-in-the-repo).
 - **Calls** shows who calls a function, or what it calls, with a switch between callers and callees. Each level loads when you open it. See [Calls](#calls).
 - **Inlay hints** show types and parameter names, in gray text. A switch in the editor's menu turns them on. See [Inlay hints](#inlay-hints).
-- **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. You try them in step 14 of the [Plan](#plan), and decide then if they ship. See [Semantic colors](#semantic-colors).
+- **Semantic colors** let the server say that a name is a type, a constant, or a function. They use the same six colors as the syntax theme. tree-sitter's colors come first, so code never waits for them. @andresousadotpt decided on 2026-12-25 that they ship, off at first. See [Semantic colors](#semantic-colors).
 
 ### Symbols in the file
 
@@ -846,7 +846,7 @@ It starts after step 8 of [TDD 0012](0012-editor.md#plan). Each step ships on it
 | 11   | **Refactorings** in Rust, in the same menu                                                                                                                                                                                                                                                                    |
 | 12   | **Calls**                                                                                                                                                                                                                                                                                                     |
 | 13   | **Inlay hints,** off at first                                                                                                                                                                                                                                                                                 |
-| 14   | **Semantic colors,** off at first. If the shifting colors bother the user when they try it, it doesn't ship                                                                                                                                                                                                   |
+| 14   | **Semantic colors,** off at first                                                                                                                                                                                                                                                                             |
 | 15   | **Side-by-side check.** `make previews` gets each new view. Compare them with their mockups in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays                                                                                      |
 
 **New shared parts:** the list of places (step 2), the tree (step 3), the row and the card of a problem (step 4), the completion list and the reason card (step 7), the signature card (step 8), and the row of a call (step 12). They go on the parts sheet and in TDD 0009's table.
