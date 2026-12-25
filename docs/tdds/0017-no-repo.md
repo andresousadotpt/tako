@@ -76,7 +76,8 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - **All its locks, or none.** An arm has one place in line for all its folders, and starts when each one is free. So two arms never both wait for the other.
 - **A Read only arm takes no lock** of a plain folder. Its mode counts at the start of its turn. If you or the agent pick a more open mode during the turn, it starts with the next turn. In a worktree, every turn takes the worktree's lock, as today.
 - **The first arm to ask is the first to write.**
-- **The waiting arm's chip** says "Waits for writer-1". A line under the chips says why. When several arms wait, it names the first pair, and each chip says who it waits for.
+- **The waiting arm's chip** says "Waits for writer-1". A line under the chips says why. When several arms wait, it names the first pair, and each chip says who it waits for. An arm that works shows only the blue dot, as on [screens 1 and 105](../../design/previews/README.md), without "Working…".
+- **An arm open in its own CLI** holds the lock until the CLI closes, so other arms that write there wait. `takod` saves the folder when the CLI opens and when it closes.
 - **You can always edit.** The lock is only for arms and for **Undo**.
 
 ### The copies
@@ -252,7 +253,7 @@ Each step leaves tako working.
 | 2    | **An arm in a plain folder.** `Place`, the write lock, the modes, Read only in the biggest folders, the first line in the thread |
 | 3    | **The Diff tab** there, with "Since writer-1 started" and the files tako doesn't copy                                            |
 | 4    | **Undo, Undo all, and Redo**                                                                                                     |
-| 5    | **Make it a repo** and **Skip git.** This closes #205                                                                            |
+| 5    | **The lock and the copies for an arm in its own CLI.** Then **Make it a repo** and **Skip git.** This closes #205                |
 | 6    | **The scratch folder** in `takod`: open, delete, and the language server choice                                                  |
 | 7    | **No folder in the app:** the composer, the folder menu, the palette, the tabs, `tako --no-folder`, and global errors            |
 | 8    | **Save as a folder.** This closes #206                                                                                           |
@@ -269,6 +270,11 @@ Nothing. What @andresousadotpt decided on 2026-12-25:
 - **This TDD.**
 - **RFC 0002** with its five suggestions.
 - **Screens 209, 210, and 211.** On 210, the card for the first commit has **Skip git**, not Cancel.
+- **What no screen shows in step 2:** gray modes with no reason. Read only in tako's own folder, with no line in the thread. The red error box with **Try again** and **Ask an agent** when a save fails. The line and the chips when several arms wait. The first line in the thread for another folder, after the turn.
+- **What no screen shows in step 3:** the bar with the folder's name, with the day, and for copies that broke. The note with 5 files at most, and its reasons "a repo of its own" and "tako can't read it". The red bars "The folder is gone." and "The folder holds too much to compare."
+- **What no screen shows in step 4:** **Redo** next to **Undo all**. The card "Undo all?" with its list, where **Keep them** undoes only the other files. The red box with **Close** for files that didn't come back, and for an undo that tako refuses. Gray undo buttons while an arm works. The bar with **Redo** above "No changes" when the session has several folders.
+- **A chip shows no "Working…",** only the dot.
+- **An arm open in its own CLI** gets a save when it opens and closes, and holds the lock in between.
 
 ## Sources
 
