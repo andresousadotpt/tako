@@ -190,7 +190,7 @@ For an arm that works in a plain folder, its CLI counts as one long turn. That h
 1. **The card lists the files** of the first commit, by top folder. Files that often hold secrets, and files over 10 MB, aren't checked, but you can check them. These rows stay unchecked: a repo inside the folder, a file or folder tako can't read, and what tools make, like `node_modules/`.
 2. **Skip git** closes the card, and so does Esc. Nothing changes, arms go on in your folder, and the button stays in the Diff tab. ⏎ picks no button until you move to one with Tab.
 3. **Make it a repo** runs `git init`, adds what you left out to `.gitignore`, and commits the rest with your git name and email. In a repo with no commit, it skips `git init`.
-4. **If something changed since the card opened,** `takod` makes nothing. The app reads the list again, keeps your answers for the same rows, and asks again.
+4. **If something changed since the card opened,** `takod` makes nothing. The app reads the list again, and asks again. It keeps your answer for a row, unless the reason next to it changed.
 5. **If git fails,** the card shows its output, with **Try again** and **Ask an agent**. `takod` removes the `.git` it made, and puts `.gitignore` back.
 6. **After it,** your trust and your language server choice move to the new repo ID, in each session with this folder. A new arm gets a worktree. An arm that started in the folder goes on there, because its agent can't move. Its bar, **Undo**, **Undo all**, and **Redo** stay, and they never change git.
 

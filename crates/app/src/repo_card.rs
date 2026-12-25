@@ -88,10 +88,12 @@ impl Card {
     }
 
     fn lists_again(&mut self, list: FirstCommit) {
-        let is_new = |row: &&FirstCommitRow| !self.list.rows.iter().any(|old| old.path == row.path);
+        let is_as_before = |row: &FirstCommitRow| {
+            let mut old_rows = self.list.rows.iter();
+            old_rows.any(|old| old.path == row.path && old.why_not == row.why_not)
+        };
         let unchecked = list.rows.iter().filter(|row| {
-            let yours_counts = !is_new(row) && row.is_up_to_you();
-            if yours_counts {
+            if is_as_before(row) && row.is_up_to_you() {
                 self.left_out.contains(&row.path)
             } else {
                 row.why_not.is_some()

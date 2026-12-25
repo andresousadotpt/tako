@@ -164,6 +164,20 @@ fn a_list_that_changed_asks_again_and_keeps_your_checks(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn a_file_that_grew_too_large_isnt_checked_any_more(cx: &mut TestAppContext) {
+    let harness = harness_with(&[row("words.txt", 1, None)], cx);
+    harness.click(BUTTON, cx);
+    let changed = RpcError::first_commit_changed("course");
+    harness.takod.fail_with(method::REPO_MAKE, changed);
+    let grown = list(&[row("words.txt", 1, Some("too_large"))], "two");
+    harness.takod.set_reply(method::REPO_FIRST_COMMIT, grown);
+    harness.click("make-the-repo", cx);
+    harness.click("make-the-repo", cx);
+    assert_eq!(made(&harness)[0], asked_for(&[], "one"));
+    assert_eq!(made(&harness)[1], asked_for(&["words.txt"], "two"));
+}
+
+#[gpui::test]
 fn a_failed_git_shows_its_output_and_tries_again(cx: &mut TestAppContext) {
     let harness = open_card(cx);
     harness.click("first-commit-Cargo.toml", cx);
