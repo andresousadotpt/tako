@@ -11,6 +11,8 @@ use super::{how_long_ago, push};
 pub const FROM_ITS_TITLE: &str = "From its title";
 pub const ASK_ABOUT_IT: &str = "Ask about this pull request…";
 pub const SHOW_THEM: &str = "Show them";
+pub const SHOW_THE_NEW_VERSION: &str = "Show the new version";
+pub const ITS_COMMITS_CHANGED: &str = "Its commits changed since you opened it.";
 pub const RUN_IT_THEN_TRY_AGAIN: &str = "Run this in a terminal, then try again.";
 pub const NEEDS_A_FOLDER: &str = "tako needs a folder of this repo to read the pull request.";
 pub const CHOOSE_ITS_FOLDER: &str = "Choose its folder…";
@@ -49,6 +51,15 @@ pub fn has_new_commits(count: u32) -> String {
     format!("It has {}.", push::new_commits(count))
 }
 
+pub fn cant_get_the_news(read: &ReadPullRequest) -> String {
+    let news = match read.new_commits {
+        0 => "new version".to_string(),
+        1 => "new commit".to_string(),
+        count => push::new_commits(count),
+    };
+    format!("tako can't get the {news}")
+}
+
 pub fn place(link: &PullRequestLink, read: &ReadPullRequest) -> String {
     let number = format!("{} #{}", link.project, link.number);
     let branches = format!("{} → {}", read.branch, read.base);
@@ -83,6 +94,7 @@ mod tests {
             branch: "fix/re\u{202e}try".to_string(),
             ended: None,
             new_commits: 0,
+            commits_replaced: false,
         }
     }
 
@@ -102,6 +114,20 @@ mod tests {
     fn one_new_commit_is_one() {
         assert_eq!(has_new_commits(1), "It has 1 new commit.");
         assert_eq!(has_new_commits(2), "It has 2 new commits.");
+    }
+
+    #[test]
+    fn a_failure_says_what_tako_cant_get() {
+        let cant_get = |new_commits| {
+            cant_get_the_news(&ReadPullRequest {
+                new_commits,
+                ..by(None)
+            })
+        };
+        assert_eq!(cant_get(0), "tako can't get the new version");
+        assert_eq!(cant_get(1), "tako can't get the new commit");
+        assert_eq!(cant_get(2), "tako can't get the 2 new commits");
+        assert_eq!(cant_get(21), "tako can't get the 21 new commits");
     }
 
     #[test]

@@ -28,6 +28,7 @@ use crate::sessions::pull_request::{KnownCommits, PullRequestRecord};
 use crate::sessions::title::MAX_TITLE;
 use crate::sessions::{SESSIONS, check_folders};
 use crate::story::plain_text;
+use crate::worktree_methods::git_failed_in;
 use crate::worktrees::live;
 use crate::worktrees::place::is_missing;
 
@@ -123,15 +124,25 @@ pub async fn show_new_commits(
     params: Option<Value>,
 ) -> Result<Empty, RpcError> {
     let session: SessionId = field(params.as_ref(), "session")?;
-    record_of(&daemon.session_file(&session)?)?;
+    let mut newest = daemon.session_file(&session)?;
+    let mut record = record_of(&newest)?;
+    record.show_newest();
+    let shown = record.commits.clone().map(|commits| commits.shown);
+    newest.pull_request = Some(record);
+    let Some(target) = live::pull_request(&newest) else {
+        return Ok(Empty {});
+    };
+    let read = live::read_first(&daemon, &target)
+        .await
+        .map_err(|error| git_failed_in(&daemon, &target.repo, &error))?;
     let file = daemon.change_session(&session, |file| {
-        if let Some(theirs) = &mut file.pull_request {
-            theirs.show_newest();
+        if let (Some(theirs), Some(shown)) = (&mut file.pull_request, shown) {
+            theirs.show(shown);
         }
     });
     if let Some(file) = file {
         keep_what_is_shown(&daemon, &file).await;
-        show_again(&daemon, &file).await;
+        live::show_first(&daemon, &target, read).await;
     }
     Ok(Empty {})
 }
@@ -211,6 +222,7 @@ fn read_from(
             at: ended.at,
         }),
         new_commits: 0,
+        commits_replaced: false,
     }
 }
 

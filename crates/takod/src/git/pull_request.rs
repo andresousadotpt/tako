@@ -102,15 +102,25 @@ impl KeptPullRequest<'_> {
     }
 
     pub fn count_new(&self, shown: &Commits, newest: &Commits) -> Result<u32, GitError> {
-        let seen = [&shown.head, &newest.base].map(|commit| format!("^{commit}"));
-        let args = [
-            "rev-list",
-            "--count",
-            &newest.head,
-            &seen[0],
-            &seen[1],
-            "--",
-        ];
+        if self.is_only_added_to(shown, newest)? {
+            return self.count(&newest.head, &[&shown.head, &newest.base]);
+        }
+        let before = self.count(&shown.head, &[&shown.base])?;
+        let now = self.count(&newest.head, &[&newest.base])?;
+        Ok(now.saturating_sub(before))
+    }
+
+    fn is_only_added_to(&self, shown: &Commits, newest: &Commits) -> Result<bool, GitError> {
+        let args = ["merge-base", &shown.head, &newest.head];
+        let shared = self.git.read_lines(self.folder, &args)?;
+        Ok(shared.is_some_and(|commits| commits.contains(&shown.head)))
+    }
+
+    fn count(&self, head: &str, seen: &[&str]) -> Result<u32, GitError> {
+        let seen: Vec<String> = seen.iter().map(|commit| format!("^{commit}")).collect();
+        let mut args = vec!["rev-list", "--count", head];
+        args.extend(seen.iter().map(String::as_str));
+        args.push("--");
         let count = self.git.read_line(self.folder, &args)?;
         count.parse().map_err(|_| fields::unreadable(&args))
     }
@@ -265,6 +275,24 @@ mod tests {
         let kept = setup.kept(&kept_by);
         assert_eq!(kept.count_new(&shown, &newest).unwrap(), 2);
         assert_eq!(kept.count_new(&newest, &shown).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_commit_that_took_the_place_of_another_isnt_new() {
+        let setup = Setup::new();
+        setup.push("one.rs");
+        let shown = setup.fetch(&setup.started_at);
+        let kept_by = session("api");
+        let kept = setup.kept(&kept_by);
+        kept.show(&shown.head).unwrap();
+        setup.theirs.git(&["reset", "-q", "--hard", "HEAD~1"]);
+        setup.push("instead.rs");
+        let replaced = setup.fetch(&setup.started_at);
+        assert_ne!(replaced.head, shown.head);
+        assert_eq!(kept.count_new(&shown, &replaced).unwrap(), 0);
+        setup.push("two.rs");
+        let one_more = setup.fetch(&setup.started_at);
+        assert_eq!(kept.count_new(&shown, &one_more).unwrap(), 1);
     }
 
     #[test]

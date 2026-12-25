@@ -369,6 +369,21 @@ pub async fn read(
     read_in(daemon, target, Scope::Everything, asking).await
 }
 
+pub struct FirstRead(GoodRead);
+
+pub async fn read_first(daemon: &Daemon, target: &Target) -> Result<FirstRead, GitError> {
+    let read = read_again(daemon, target, Scope::Everything, None).await;
+    read.map(FirstRead)
+}
+
+pub async fn show_first(daemon: &Daemon, target: &Target, read: FirstRead) {
+    let live = daemon.worktrees();
+    live.forget(&target.shown());
+    let known = live.known(target.shown());
+    let mut known = known.lock().await;
+    tell_viewers(daemon, target, &mut known, Arc::new(read.0), None);
+}
+
 pub async fn read_in(
     daemon: &Daemon,
     target: &Target,
@@ -405,6 +420,24 @@ pub async fn read_in(
     if !good.can_redo && !good.snapshot.reading.is_gone {
         first_write::cant_redo(daemon, target);
     }
+    let worktree = tell_viewers(daemon, target, &mut known, good, asking);
+    Ok(LatestRead {
+        worktree,
+        failure: known
+            .failing
+            .as_ref()
+            .map(|failing| failing.read.error.clone()),
+    })
+}
+
+fn tell_viewers(
+    daemon: &Daemon,
+    target: &Target,
+    known: &mut Known,
+    good: Arc<GoodRead>,
+    asking: Option<ConnectionId>,
+) -> Worktree {
+    let live = daemon.worktrees();
     let watching = live.watching(&target.shown());
     let worktree = worktree_of(target, &good, known.shown_failure(), watching);
     let is_story_news = live
@@ -420,13 +453,7 @@ pub async fn read_in(
     if is_story_news {
         stories::tell_viewers(daemon, &target.session);
     }
-    Ok(LatestRead {
-        worktree,
-        failure: known
-            .failing
-            .as_ref()
-            .map(|failing| failing.read.error.clone()),
-    })
+    worktree
 }
 
 async fn read_again(

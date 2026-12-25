@@ -1129,7 +1129,7 @@ fn source_of(entry: &Entry, session: &SessionId) -> ErrorSource {
     }
 }
 
-fn why_it_failed(error: &CallError) -> String {
+pub fn why_it_failed(error: &CallError) -> String {
     let git = match error {
         CallError::Rpc(error) if error.code == code::GIT_FAILED => {
             error.data_as::<GitFailedData>().map(|git| git.output)

@@ -1,4 +1,5 @@
 use tako_protocol::types::{GivenTitle, TitleFrom};
+use tako_protocol::worktree::GitFailedData;
 
 use super::diff_story::{at_rest, entry, sync_files, tell, web_files};
 use super::right_pane::*;
@@ -60,6 +61,10 @@ fn stopped(kind: Value) -> Arc<FakeTakod> {
 }
 
 fn done(ended: Value, new_commits: u32) -> Arc<FakeTakod> {
+    done_with(ended, new_commits, false)
+}
+
+fn done_with(ended: Value, new_commits: u32, commits_replaced: bool) -> Arc<FakeTakod> {
     let takod = reading(json!({
         "kind": "done",
         "pull_request": {
@@ -70,6 +75,7 @@ fn done(ended: Value, new_commits: u32) -> Arc<FakeTakod> {
             "branch": "fix/retry",
             "ended": ended,
             "new_commits": new_commits,
+            "commits_replaced": commits_replaced,
         },
     }));
     let mut worktree = sample_worktree(SYNC, "reader", &sync_files());
@@ -94,6 +100,23 @@ fn open() -> Arc<FakeTakod> {
 
 fn new_commits() -> Arc<FakeTakod> {
     done(Value::Null, 2)
+}
+
+fn cant_get_new_commits() -> Arc<FakeTakod> {
+    let takod = new_commits();
+    let failed = GitFailedData {
+        command: None,
+        repo: None,
+        exit: Some(128),
+        output: "fatal: unable to read tree 8f3c1a2e".to_string(),
+    };
+    let failed = RpcError::git_failed(failed);
+    takod.fail_with(method::PULL_REQUEST_SHOW_NEW_COMMITS, failed);
+    takod
+}
+
+fn commits_replaced() -> Arc<FakeTakod> {
+    done_with(Value::Null, 0, true)
 }
 
 fn merged() -> Arc<FakeTakod> {
@@ -132,6 +155,17 @@ fn failed() -> Arc<FakeTakod> {
 fn pull_request_story_screens() {
     preview_pane("213-open", MOCKUP, open, DIFF);
     preview_pane("213-new-commits", MOCKUP, new_commits, DIFF);
+    preview_pane("213-commits-replaced", MOCKUP, commits_replaced, DIFF);
+    let asked = Look {
+        shows_new_commits: true,
+        ..DIFF
+    };
+    preview_pane(
+        "213-cant-get-new-commits",
+        MOCKUP,
+        cant_get_new_commits,
+        asked,
+    );
     preview_pane("213-merged", MOCKUP, merged, DIFF);
     preview_pane("213-closed", MOCKUP, closed, DIFF);
     preview_pane("213-loading", MOCKUP, loading, DIFF);

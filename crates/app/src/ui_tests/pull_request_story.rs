@@ -42,6 +42,10 @@ fn session_with(reading: &Value) -> Value {
 }
 
 fn done(new_commits: u32) -> Value {
+    done_with(new_commits, false)
+}
+
+fn done_with(new_commits: u32, commits_replaced: bool) -> Value {
     json!({
         "kind": "done",
         "pull_request": {
@@ -52,6 +56,7 @@ fn done(new_commits: u32) -> Value {
             "branch": "fix/retry",
             "ended": null,
             "new_commits": new_commits,
+            "commits_replaced": commits_replaced,
         },
     })
 }
@@ -176,6 +181,54 @@ fn new_commits_show_only_when_you_ask(cx: &mut TestAppContext) {
     assert_eq!(sent, [json!({"session": "api"})]);
     change(&harness, &done(0), cx);
     assert!(!harness.is_on_screen(BAND, cx));
+}
+
+#[gpui::test]
+fn replaced_commits_show_only_when_you_ask(cx: &mut TestAppContext) {
+    let harness = open(&done_with(0, true), &[worktree()], cx);
+    assert!(harness.is_on_screen(BAND, cx));
+    harness.click("show-new-commits", cx);
+    assert_eq!(harness.calls_to(method::PULL_REQUEST_SHOW_NEW_COMMITS), 1);
+    change(&harness, &done(0), cx);
+    assert!(!harness.is_on_screen(BAND, cx));
+}
+
+#[gpui::test]
+fn new_commits_tako_cant_get_keep_the_old_story(cx: &mut TestAppContext) {
+    let harness = open(&done(2), &[worktree()], cx);
+    let git_failed = |output: &str| {
+        RpcError::git_failed(GitFailedData {
+            command: None,
+            repo: None,
+            exit: None,
+            output: output.to_string(),
+        })
+    };
+    let failed = git_failed("fatal: bad object");
+    harness
+        .takod
+        .fail_with(method::PULL_REQUEST_SHOW_NEW_COMMITS, failed);
+    harness.click("show-new-commits", cx);
+    assert!(harness.is_on_screen("no-news", cx));
+    assert!(!harness.is_on_screen(BAND, cx));
+    assert!(harness.is_on_screen("file-/tako/sessions/api/pull-request/a.ts", cx));
+
+    let no_agent = git_failed("no agent");
+    harness.takod.fail_with(method::ERROR_ASK, no_agent);
+    harness.click("ask-about-the-news", cx);
+    let shown = &harness.takod.sent(method::ERROR_ASK)[0]["shown"];
+    assert_eq!(shown["message"], "tako can't get the 2 new commits");
+    assert_eq!(shown["output"], "fatal: bad object");
+    assert!(harness.is_on_screen("news-ask-error", cx));
+
+    change(&harness, &done(3), cx);
+    assert!(harness.is_on_screen(BAND, cx));
+    change(&harness, &done(2), cx);
+
+    harness.click("try-the-news-again", cx);
+    assert_eq!(harness.calls_to(method::PULL_REQUEST_SHOW_NEW_COMMITS), 2);
+    change(&harness, &done(0), cx);
+    assert!(!harness.is_on_screen("no-news", cx));
 }
 
 #[gpui::test]

@@ -1522,6 +1522,7 @@ fn their_pull_request_messages() -> Vec<(&'static str, String)> {
             at: Some("2026-12-21T10:00:00Z".to_string()),
         }),
         new_commits: 2,
+        commits_replaced: false,
     };
     let done = PullRequestReading::Done {
         pull_request: Box::new(read),

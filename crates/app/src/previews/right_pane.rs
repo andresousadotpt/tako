@@ -316,6 +316,7 @@ pub(super) struct Look {
     pub(super) tab: Option<Tab>,
     pub(super) pointer: Option<Point<f32>>,
     pub(super) tries_again: bool,
+    pub(super) shows_new_commits: bool,
     pub(super) opens: Option<(&'static str, &'static str)>,
 }
 
@@ -324,6 +325,7 @@ pub(super) const DIFF: Look = Look {
     tab: Some(Tab::Story),
     pointer: None,
     tries_again: false,
+    shows_new_commits: false,
     opens: None,
 };
 const FILES: Look = Look {
@@ -404,6 +406,18 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
             })
         })
         .expect("can't try again");
+        cx.run_until_parked();
+        image = picture(&mut cx);
+    }
+    if look.shows_new_commits {
+        cx.update(|cx| {
+            window.update(cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                let theirs = pane.read(cx).pull_request_story().clone();
+                theirs.update(cx, |theirs, cx| theirs.show_new_commits(cx));
+            })
+        })
+        .expect("can't show the new commits");
         cx.run_until_parked();
         image = picture(&mut cx);
     }

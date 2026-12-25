@@ -13,21 +13,28 @@ use tako_protocol::CallError;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::error::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
-use tako_protocol::pull_request::story::{PullRequestReading, PullRequestToRead};
+use tako_protocol::pull_request::story::{PullRequestReading, PullRequestToRead, ReadPullRequest};
 use tako_protocol::types::{Empty, SessionId};
 use tako_terminal::visible;
 
 use self::stopped::Stopped;
 use crate::connection::Connection;
 use crate::labels;
-use crate::labels::pull_request_story::{CHOOSE, cant_find_it, cant_open};
+use crate::labels::pull_request_story::{CHOOSE, cant_find_it, cant_get_the_news, cant_open};
 use crate::session_view::AskAnAgent;
+use crate::story_view::why_it_failed;
+
+struct NoNews {
+    of: ReadPullRequest,
+    why: String,
+}
 
 pub struct PullRequestStory {
     connection: Entity<Connection>,
     session: Option<SessionId>,
     calling: Option<Task<()>>,
     error: Option<String>,
+    no_news: Option<NoNews>,
     output_scroll: ScrollHandle,
     _subscription: Subscription,
 }
@@ -45,6 +52,7 @@ impl PullRequestStory {
             session: None,
             calling: None,
             error: None,
+            no_news: None,
             output_scroll: ScrollHandle::new(),
         }
     }
@@ -53,6 +61,7 @@ impl PullRequestStory {
         self.session = session;
         self.calling = None;
         self.error = None;
+        self.no_news = None;
         self.output_scroll = ScrollHandle::new();
         cx.notify();
     }
@@ -66,7 +75,7 @@ impl PullRequestStory {
     pub fn head(&self, cx: &Context<PullRequestStory>) -> Option<AnyElement> {
         let theirs = self.theirs(cx)?;
         let read = theirs.done()?;
-        Some(head::head(&theirs.link, read, cx))
+        Some(self.render_head(&theirs.link, read, cx))
     }
 
     pub fn instead_of_the_story(&self, cx: &Context<PullRequestStory>) -> Option<AnyElement> {
@@ -146,7 +155,20 @@ impl PullRequestStory {
         let showing = self.connection.update(cx, |connection, cx| {
             connection.show_new_commits(session, cx)
         });
-        self.wait_for(showing, cx);
+        self.error = None;
+        self.calling = Some(cx.spawn(async move |view, cx| {
+            let answer = showing.await;
+            view.update(cx, |view, cx| {
+                view.calling = None;
+                let read = view.theirs(cx).and_then(PullRequestToRead::done).cloned();
+                view.no_news = answer.err().zip(read).map(|(error, of)| NoNews {
+                    of,
+                    why: why_it_failed(&error),
+                });
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     fn wait_for(
@@ -170,10 +192,13 @@ impl PullRequestStory {
         let (Some(session), Some(theirs)) = (self.session.clone(), self.theirs(cx)) else {
             return;
         };
+        let message = theirs
+            .done()
+            .map_or_else(|| cant_open(&theirs.link), cant_get_the_news);
         let ask = AskAnAgent {
             source: ErrorSource::PullRequest { session },
             shown: ShownError {
-                message: cant_open(&theirs.link),
+                message,
                 output,
                 at: labels::in_your_time(&Timestamp::now().to_string(), &TimeZone::system()),
             },

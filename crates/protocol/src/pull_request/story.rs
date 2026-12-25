@@ -55,6 +55,14 @@ pub struct ReadPullRequest {
     pub branch: String,
     pub ended: Option<PullRequestsEnded>,
     pub new_commits: u32,
+    #[serde(default)]
+    pub commits_replaced: bool,
+}
+
+impl ReadPullRequest {
+    pub fn has_news(&self) -> bool {
+        self.new_commits > 0 || self.commits_replaced
+    }
 }
 
 impl PullRequestToRead {

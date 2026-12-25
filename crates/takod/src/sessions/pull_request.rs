@@ -47,11 +47,21 @@ impl PullRequestRecord {
     }
 
     pub fn show_newest(&mut self) {
-        if let Some(commits) = &mut self.commits {
-            commits.shown = commits.newest.clone();
+        if let Some(commits) = &self.commits {
+            self.show(commits.newest.clone());
         }
-        if let PullRequestReading::Done { pull_request } = &mut self.reading {
+    }
+
+    pub fn show(&mut self, commits: Commits) {
+        let Some(known) = &mut self.commits else {
+            return;
+        };
+        known.shown = commits;
+        if known.shown == known.newest
+            && let PullRequestReading::Done { pull_request } = &mut self.reading
+        {
             pull_request.new_commits = 0;
+            pull_request.commits_replaced = false;
         }
     }
 

@@ -321,6 +321,58 @@ fn new_commits_wait_until_you_show_them() {
 }
 
 #[test]
+fn replaced_commits_wait_until_you_show_them() {
+    let reader = Reader::of_github();
+    let (session, _) = reader.open(API_URL);
+    let first = reader.change(&session);
+    reader.theirs.write("again.rs", "fn again() {}\n");
+    reader.theirs.git(&["add", "--all"]);
+    reader
+        .theirs
+        .git(&["commit", "-q", "--amend", "-m", "Again"]);
+    reader.theirs.push(reader.theirs.reference);
+    let base = &reader.theirs.base;
+    reader.theirs.show_on(&reader.gh, "gh", "read", base);
+    wait_until("tako sees the other commits", || {
+        reader.done(&session).commits_replaced
+    });
+    assert_eq!(reader.done(&session).new_commits, 0);
+    assert_eq!(paths(&reader.change(&session)), paths(&first));
+
+    reader.app.show_new_commits(&session).unwrap();
+    assert!(!reader.done(&session).commits_replaced);
+    let expected = ["again.rs", "client.rs", "index.rs"];
+    assert_eq!(paths(&reader.change(&session)), expected);
+}
+
+#[test]
+fn new_commits_that_git_cant_read_keep_the_old_story() {
+    let reader = Reader::of_github();
+    let (session, _) = reader.open(API_URL);
+    let first = reader.change(&session);
+    reader.theirs.write("two.rs", "fn two() {}\n");
+    reader.theirs.commit_and_push("Two");
+    let base = &reader.theirs.base;
+    reader.theirs.show_on(&reader.gh, "gh", "read", base);
+    wait_until("tako sees the new commit", || {
+        reader.done(&session).new_commits == 1
+    });
+    let git_folder = reader.repo.path().join(".git");
+    let hidden = reader.repo.path().join("no-git");
+    fs::rename(&git_folder, &hidden).unwrap();
+    let error = rpc_error(reader.app.show_new_commits(&session));
+    fs::rename(&hidden, &git_folder).unwrap();
+    assert_eq!(error.code, code::GIT_FAILED);
+    assert_eq!(reader.done(&session).new_commits, 1);
+    assert_eq!(paths(&reader.change(&session)), paths(&first));
+
+    reader.app.show_new_commits(&session).unwrap();
+    assert_eq!(reader.done(&session).new_commits, 0);
+    let expected = ["client.rs", "index.rs", "two.rs"];
+    assert_eq!(paths(&reader.change(&session)), expected);
+}
+
+#[test]
 fn a_merge_on_the_host_shows_and_the_story_stays() {
     let reader = Reader::of_github();
     let (session, _) = reader.open(API_URL);

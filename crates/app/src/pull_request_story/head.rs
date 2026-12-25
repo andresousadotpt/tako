@@ -6,31 +6,75 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::ReadPullRequest;
-use tako_terminal::visible;
+use tako_terminal::{visible, visible_lines};
 
 use super::PullRequestStory;
-use crate::labels::pull_request_story::{SHOW_THEM, has_new_commits, how_it_ended, place};
+use crate::labels::TRY_AGAIN;
+use crate::labels::pull_request_story::{
+    ITS_COMMITS_CHANGED, SHOW_THE_NEW_VERSION, SHOW_THEM, cant_get_the_news, has_new_commits,
+    how_it_ended, place,
+};
 use crate::labels::push;
 use crate::parts::button::text_button;
+use crate::parts::error_line::{ASK_AN_AGENT, error_box};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
-use crate::pull_requests::draw::blue_text;
+use crate::pull_requests::draw::{blue_text, main_button, other_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const SPACE_BETWEEN_THE_LINES: f32 = 6.;
 const BAND_HEIGHT: f32 = 40.;
+const ERROR_LINE_HEIGHT: f32 = 19.;
+const HIGHEST_ERROR: f32 = 130.;
 
-pub fn head(
-    link: &PullRequestLink,
-    read: &ReadPullRequest,
-    cx: &Context<PullRequestStory>,
-) -> AnyElement {
-    let band = (read.new_commits > 0).then(|| new_commits(read.new_commits, cx));
-    div()
-        .flex_none()
-        .child(title_and_place(link, read, cx))
-        .children(band)
-        .into_any_element()
+impl PullRequestStory {
+    pub(super) fn render_head(
+        &self,
+        link: &PullRequestLink,
+        read: &ReadPullRequest,
+        cx: &Context<PullRequestStory>,
+    ) -> AnyElement {
+        let no_news = self.no_news.as_ref().filter(|no_news| no_news.of == *read);
+        let news = read.has_news().then(|| match no_news {
+            Some(no_news) => self.no_news(read, &no_news.why, cx),
+            None => news(read, cx),
+        });
+        div()
+            .flex_none()
+            .child(title_and_place(link, read, cx))
+            .children(news)
+            .into_any_element()
+    }
+
+    fn no_news(&self, read: &ReadPullRequest, why: &str, cx: &Context<PullRequestStory>) -> Div {
+        let output = why.to_string();
+        let again = main_button("try-the-news-again", TRY_AGAIN, cx)
+            .on_click(cx.listener(|view, _, _, cx| view.show_new_commits(cx)));
+        let ask = other_button("ask-about-the-news", ASK_AN_AGENT, cx)
+            .on_click(cx.listener(move |view, _, _, cx| view.ask_an_agent(output.clone(), cx)));
+        let ask_error = self.error.clone().map(|error| {
+            div()
+                .debug_selector(|| "news-ask-error".to_string())
+                .child(error)
+        });
+        let text = div()
+            .id("why-no-news")
+            .max_h(px(HIGHEST_ERROR))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .line_height(px(ERROR_LINE_HEIGHT))
+            .child(cant_get_the_news(read))
+            .child(visible_lines(why.trim()))
+            .children(ask_error);
+        div()
+            .debug_selector(|| "no-news".to_string())
+            .px_4()
+            .py(px(10.))
+            .border_b_1()
+            .border_color(hsla(cx.palette().border))
+            .child(error_box(div().child(text), vec![again, ask], cx))
+    }
 }
 
 fn title_and_place(link: &PullRequestLink, read: &ReadPullRequest, cx: &App) -> Div {
@@ -102,9 +146,13 @@ fn open_on_its_host(link: &PullRequestLink, cx: &App) -> impl IntoElement {
         .on_click(move |_, _, cx| cx.open_url(&address))
 }
 
-fn new_commits(count: u32, cx: &Context<PullRequestStory>) -> Div {
+fn news(read: &ReadPullRequest, cx: &Context<PullRequestStory>) -> Div {
     let palette = cx.palette();
-    let show_them = blue_text("show-new-commits", SHOW_THEM, cx)
+    let (text, show) = match read.new_commits {
+        0 => (ITS_COMMITS_CHANGED.to_string(), SHOW_THE_NEW_VERSION),
+        count => (has_new_commits(count), SHOW_THEM),
+    };
+    let show = blue_text("show-new-commits", show, cx)
         .on_click(cx.listener(|view, _, _, cx| view.show_new_commits(cx)));
     div()
         .debug_selector(|| "their-new-commits".to_string())
@@ -123,7 +171,7 @@ fn new_commits(count: u32, cx: &Context<PullRequestStory>) -> Div {
                 .truncate()
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(palette.text))
-                .child(has_new_commits(count)),
+                .child(text),
         )
-        .child(show_them)
+        .child(show)
 }

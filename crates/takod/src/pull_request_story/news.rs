@@ -122,7 +122,10 @@ fn has_moved(now: &PullRequest, before: &ReadPullRequest, newest: &Commits) -> b
 async fn tell(daemon: &Arc<Daemon>, session: &SessionId, before: &PullRequestRecord, news: News) {
     let mut record = before.clone();
     let mut theirs = read_from(daemon, session, &record.link, &news.pull_request);
+    let shown = before.commits.as_ref().map(|known| &known.shown.head);
+    let has_other_commits = shown.is_some_and(|shown| *shown != news.newest.head);
     theirs.new_commits = news.new_commits;
+    theirs.commits_replaced = has_other_commits && news.new_commits == 0;
     record.reading = PullRequestReading::Done {
         pull_request: Box::new(theirs),
     };
@@ -130,7 +133,7 @@ async fn tell(daemon: &Arc<Daemon>, session: &SessionId, before: &PullRequestRec
         newest: news.newest,
         ..known
     });
-    if news.new_commits == 0 {
+    if !has_other_commits {
         record.show_newest();
     }
     let is_still_true = daemon
