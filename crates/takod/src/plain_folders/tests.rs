@@ -107,6 +107,18 @@ fn a_repo_with_a_commit_isnt_a_plain_folder() {
 }
 
 #[test]
+fn a_repo_with_a_remote_and_no_commit_starts_in_ask() {
+    let (setup, clone) = (Setup::new(), TestRepo::new());
+    clone.git(&["remote", "add", "origin", "https://example.com/acme/api"]);
+    let fitted = setup.fitted(PermissionMode::AcceptEdits, clone.path());
+    assert_eq!(fitted.mode, PermissionMode::Ask);
+    clone.write("a.rs", "");
+    clone.commit("First");
+    let fitted = setup.fitted(PermissionMode::AcceptEdits, clone.path());
+    assert_eq!(fitted.mode, PermissionMode::AcceptEdits);
+}
+
+#[test]
 fn a_plain_folder_starts_in_ask_and_keeps_the_mode_you_picked() {
     let setup = Setup::new();
     let course = setup.course();

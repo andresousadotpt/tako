@@ -7,12 +7,13 @@ use std::time::UNIX_EPOCH;
 
 use tako_protocol::storage::{FOLDER_HOST, RepoId};
 
-use crate::git::GitError;
+use crate::git::{Git, GitError};
 use crate::index::{Move, move_repo_data};
 use crate::repo_id;
 
 const HASH_CONTEXT: &str = "tako folder ID: inode, birth time, and real path";
 const GIT_FOLDER: &str = ".git";
+const HEAD_COMMIT: [&str; 4] = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
 
 pub fn of(folder: &Path) -> io::Result<RepoId> {
     let hash = hash_of(folder)?;
@@ -43,6 +44,31 @@ pub fn identify_repo(git: &Path, home: &Path, folder: &Path) -> Result<Option<Re
         move_after_the_first_commit(home, folder, repo);
     }
     Ok(repo)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub repo: RepoId,
+    pub is_plain: bool,
+}
+
+pub fn identify(git: &Path, home: &Path, folder: &Path) -> Option<Identity> {
+    let repo = repo_or_folder(git, home, folder)?;
+    let has_commit = if repo.has_no_name() {
+        repo.has_no_remote()
+    } else {
+        has_a_commit(&Git::new(git), folder)
+            .inspect_err(|error| tracing::warn!(%error, "can't ask git if a repo has a commit"))
+            .ok()?
+    };
+    Some(Identity {
+        repo,
+        is_plain: !has_commit,
+    })
+}
+
+fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
+    Ok(git.read_lines(folder, &HEAD_COMMIT)?.is_some())
 }
 
 pub fn repo_or_folder(git: &Path, home: &Path, folder: &Path) -> Option<RepoId> {
@@ -148,6 +174,31 @@ mod tests {
         assert_eq!(kept.id_of(plain.path()), of(plain.path()).unwrap());
         let repo = TestRepo::new();
         assert_eq!(kept.id_of(repo.path()), of(repo.path()).unwrap());
+    }
+
+    #[test]
+    fn a_repo_with_a_remote_is_plain_until_its_first_commit() {
+        let (kept, repo) = (Kept::new(), TestRepo::new());
+        repo.git(&["remote", "add", "origin", "https://example.com/acme/api"]);
+        let look = || identify(&git_with_no_settings(), kept.home.path(), repo.path()).unwrap();
+        assert_eq!(look().repo.0, "example.com/acme/api");
+        assert!(look().is_plain);
+        repo.write("a.rs", "");
+        repo.commit("First");
+        assert_eq!(look().repo.0, "example.com/acme/api");
+        assert!(!look().is_plain);
+    }
+
+    #[test]
+    fn a_folder_with_no_repo_is_plain_and_a_repo_with_a_commit_isnt() {
+        let (kept, plain) = (Kept::new(), tempfile::tempdir().unwrap());
+        let is_plain = |folder: &Path| {
+            let identity = identify(&git_with_no_settings(), kept.home.path(), folder);
+            identity.unwrap().is_plain
+        };
+        assert!(is_plain(plain.path()));
+        assert!(is_plain(TestRepo::new().path()));
+        assert!(!is_plain(TestRepo::with_a_commit().path()));
     }
 
     #[test]

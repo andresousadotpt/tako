@@ -56,19 +56,21 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 | A plain folder that's too big to copy                             | The folder                   | **Read only**, and you can't change it |
 | None                                                              | The session's scratch folder | Your default, **Accept edits**         |
 
+- **A repo with no commit is a plain folder, also with a remote,** like a fresh clone of an empty GitHub repo. With a remote, it has its repo ID and that repo's settings. After the first commit, a new arm gets a worktree. An arm that started in the folder goes on there.
 - **You pick another mode as always.** tako never changes a mode you picked. When you add a plain folder to a session with your default mode, the session goes to **Ask**, and the mode picker shows it.
 - **tako's own folder is Read only too:** `~/.tako`, a folder that holds it, and a folder inside it. So the copies never copy themselves. The scratch folder is the exception.
 - **A session is Read only while one of its folders is.** A link to a big folder counts as that folder.
 - **An agent with no Read only mode doesn't start a turn there.** Nor when that folder is one of its [other folders](#one-arm-writes-at-a-time). The error names the agent and the mode, as for any mode it doesn't offer.
 - **A subfolder of a repo is in the repo,** as today.
 - **Scratch folders never count as part of a repo.** If you keep `~/.tako` in git, git finds that repo from inside a scratch folder. So `takod` doesn't look for a repo there, and sets `GIT_CEILING_DIRECTORIES` for the agent and the shells.
-- **The folder ID** ([TDD 0012](0012-editor.md#with-no-repo)) fills each `repo` field of an arm, so no message changes for it.
+- **The folder ID** ([TDD 0012](0012-editor.md#with-no-repo)), or the repo ID with a remote, fills each `repo` field of an arm. So no message changes for it.
 
 ### One arm writes at a time
 
 - **The lock covers folders inside folders.** An arm in `~/course` and one in `~/course/week-1` wait for each other, also from two sessions.
 - **An arm takes the lock for one turn,** before the save. It gives it back after the save at the end of the turn.
 - **An arm can write in more than one folder.** Many agents also get the session's [other folders](0005-agents.md#sessions), and their sandbox lets them write there. So a turn takes the lock of its own folder and of each plain folder its agent got. That holds for an arm in a worktree too.
+- **An agent gets only folders that `takod` can identify.** When git can't run, or a folder is gone, `takod` can't tell if it needs the lock and the copies. So the agent doesn't get it, until the arm starts again and `takod` can.
 - **A folder counts from when the agent gets it.** An agent that takes no other folders never waits for them. One you add later counts when the agent session loads again.
 - **All its locks, or none.** An arm has one place in line for all its folders, and starts when each one is free. So two arms never both wait for the other.
 - **A Read only arm takes no lock** of a plain folder. Its mode counts at the start of its turn. If you or the agent pick a more open mode during the turn, it starts with the next turn. In a worktree, every turn takes the worktree's lock, as today.

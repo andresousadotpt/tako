@@ -34,8 +34,7 @@ pub fn among(config: &Config, folders: &[PathBuf]) -> Vec<PlainFolder> {
 }
 
 fn is_plain(config: &Config, folder: &Path) -> bool {
-    folder_id::repo_or_folder(&config.git, &config.home, folder)
-        .is_some_and(|repo| repo.is_a_folder())
+    folder_id::identify(&config.git, &config.home, folder).is_some_and(|identity| identity.is_plain)
 }
 
 fn why_only_reads(folder: &Path, user_home: Option<&Path>, home: &Path) -> Option<WhyOnlyReads> {

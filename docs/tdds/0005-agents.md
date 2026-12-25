@@ -263,7 +263,7 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 **Start an agent session:**
 
 1. `initialize` with protocol version 1. tako offers no `fs` and no `terminal`. It offers `session.notices`, so the agent sends a notice as a `notice` update, not as text (see A turn). It offers URL elicitation, as [ADR 0012](../adrs/0012-mcp-servers.md#sign-in-to-a-server) says, from when `session/new` sends your MCP servers (#30). `takod` keeps the agent's capabilities: `loadSession`, `sessionCapabilities` (`resume`, `close`, `additionalDirectories`, `systemPrompt`), `mcpCapabilities`, and `authMethods`.
-2. `session/new` with the worktree as `cwd`, the session's other folders as `additionalDirectories` when the agent takes them, the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
+2. `session/new` with the worktree as `cwd`, the session's other folders as `additionalDirectories` when the agent takes them and [`takod` can identify them](0017-no-repo.md#one-arm-writes-at-a-time), the MCP servers, the `systemPrompt` append when the agent takes it, and the start plan's `_meta`.
 3. Read `configOptions` from the result. Set the mode (see [Modes](#modes)), then the model and effort from [ADR 0016](../adrs/0016-model-settings.md), each with `session/set_config_option`. An agent with no config options but `modes` gets `session/set_mode`.
 4. Only then send the first `session/prompt`.
 
@@ -485,7 +485,7 @@ Each arm gets its own worktree and branch in the repo it edits, so parallel arms
 2. **Base:** the folder's current `HEAD`. Your changes that aren't committed stay in your folder. An arm that goes on after a merge starts from the newest base branch instead ([TDD 0011](0011-git.md#after-a-pull-request-merges)).
 3. **Create:** `git worktree add --lock -b tako/<session>/<arm> <path> <base>`, with the `git` CLI ([ADR 0004](../adrs/0004-code-views.md)). The lock keeps `git worktree prune` from removing it. If this fails, `takod` removes the folder and the branch that the call made, and nothing that was there before.
 4. **Share:** an arm can start in another arm's worktree, like a Tester after a Writer. Only one turn writes a worktree at a time: the second arm's prompt waits until the first arm's turn ends.
-    - **In a folder with no repo,** an arm gets no worktree. It works right in your folder. See [TDD 0017](0017-no-repo.md#where-an-arm-works).
+    - **In a folder with no repo or no commit,** an arm gets no worktree. It works right in your folder. See [TDD 0017](0017-no-repo.md#where-an-arm-works).
 5. **Remove:** when the branch merges, or you delete the session with `session.delete` ([TDD 0011](0011-git.md#removing-worktrees)). If it has changes that aren't committed, tako asks first ([ADR 0004](../adrs/0004-code-views.md#worktrees)).
 
 The folder holds your work, so it's hard to move later. It sits outside your repo, so your editor, `ripgrep`, and test runners don't pick up the copies, and the repo needs no `.git/info/exclude` entry. The watcher on `~/.tako` skips it. If you keep `~/.tako` in git or a sync tool, leave `worktrees/` and `adapters/` out: they get large.

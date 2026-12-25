@@ -19,6 +19,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{Outcome, code, method};
 
+mod empty_clone;
 mod extra;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");

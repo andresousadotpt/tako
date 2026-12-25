@@ -197,3 +197,17 @@ fn a_turn_waits_when_your_other_folder_has_no_copy() {
     turn_ends(&arms, &arm);
     assert_eq!(course.agent.prompts_sent(), ["Explain trees"]);
 }
+
+#[test]
+fn an_agent_never_gets_a_folder_that_tako_cant_identify() {
+    let course = course(TURN);
+    let arms = open_with_the_repo(&course);
+    course.wait_for_the_first_copy(&arms);
+    fs::remove_dir_all(course.folder.path()).unwrap();
+    let arm = start_in(&arms, course.agent.repo.path(), "Explain trees");
+    turn_ends(&arms, &arm);
+    let requests = course.agent.requests();
+    let new = requests.iter().find(|sent| sent["method"] == "session/new");
+    let others = &new.unwrap()["params"]["additionalDirectories"];
+    assert!(others.as_array().is_none_or(Vec::is_empty), "{others}");
+}

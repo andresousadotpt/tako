@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -25,7 +26,32 @@ use crate::sessions::pull_request::PullRequestRecord;
 use crate::sessions::title;
 use crate::trust_methods;
 
-pub type Identified = Vec<(PathBuf, Option<RepoId>)>;
+pub type FolderRepos = Vec<(PathBuf, Option<RepoId>)>;
+
+#[derive(Debug, Clone, Default)]
+pub struct Identified {
+    pub repos: FolderRepos,
+    plain: BTreeSet<PathBuf>,
+}
+
+impl Identified {
+    pub fn is_plain(&self, folder: &Path) -> bool {
+        self.plain.contains(folder)
+    }
+
+    pub fn of(git: &Path, home: &Path, folders: Vec<PathBuf>) -> Identified {
+        let mut identified = Identified::default();
+        for folder in folders {
+            let identity = folder_id::identify(git, home, &folder);
+            if identity.as_ref().is_some_and(|identity| identity.is_plain) {
+                identified.plain.insert(folder.clone());
+            }
+            let repo = identity.map(|identity| identity.repo);
+            identified.repos.push((folder, repo));
+        }
+        identified
+    }
+}
 
 pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
     SessionInfo {
@@ -120,13 +146,13 @@ pub async fn add_folder(
     check_folders(std::slice::from_ref(&params.folder))?;
     daemon.session_file(&params.session)?;
     let identified = identify_folders(&daemon, vec![params.folder.clone()]).await;
-    let repo = identified.first().and_then(|(_, repo)| repo.clone());
-    trust_methods::check_folders(&daemon, &identified);
+    let repo = identified.repos.first().and_then(|(_, repo)| repo.clone());
+    trust_methods::check_folders(&daemon, &identified.repos);
     daemon.change_session(&params.session, |file| {
         if !file.folders.contains(&params.folder) {
             file.folders.push(params.folder.clone());
         }
-        file.add_repos(&identified);
+        file.add_repos(&identified.repos);
     });
     fit_the_mode(&daemon, &params.session).await;
     let session = params.session;
@@ -180,10 +206,10 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
             return;
         };
         let identified = identify_folders(&daemon, file.folders.clone()).await;
-        daemon.add_repos(&session, &identified);
+        daemon.add_repos(&session, &identified.repos);
         let (saving, saved) = (Arc::clone(&daemon), session.clone());
         tokio::spawn(async move { plain_folders::save_copies(&saving, &saved).await });
-        trust_methods::check_all(Arc::clone(&daemon), identified.clone()).await;
+        trust_methods::check_all(Arc::clone(&daemon), identified.repos.clone()).await;
         comeback_methods::restore_queued_arms(&daemon, &file, &identified).await;
     });
 }
@@ -191,23 +217,15 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
 pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identified {
     let config = daemon.config();
     let (git, home) = (config.git.clone(), config.home.clone());
-    let identified: Identified = tokio::task::spawn_blocking(move || {
-        folders
-            .into_iter()
-            .map(|folder| {
-                let repo = folder_id::repo_or_folder(&git, &home, &folder);
-                (folder, repo)
-            })
-            .collect()
-    })
-    .await
-    .unwrap_or_default();
-    save_repo_ids(daemon, &identified);
+    let identified = tokio::task::spawn_blocking(move || Identified::of(&git, &home, folders))
+        .await
+        .unwrap_or_default();
+    save_repo_ids(daemon, &identified.repos);
     identified
 }
 
-fn save_repo_ids(daemon: &Daemon, identified: &Identified) {
-    for (folder, repo) in identified {
+fn save_repo_ids(daemon: &Daemon, repos: &FolderRepos) {
+    for (folder, repo) in repos {
         if let Some(repo) = repo.as_ref().filter(|repo| !repo.is_a_folder()) {
             daemon.storage().index().send(Job::Folder {
                 path: folder.clone(),

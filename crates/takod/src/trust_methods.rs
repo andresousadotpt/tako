@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::params::field;
-use crate::session_methods::{Identified, identify_folders};
+use crate::session_methods::{FolderRepos, identify_folders};
 use crate::trust::change::{self, Compared};
 use crate::trust::check::{self, Look, Snapshot};
 use crate::trust::files::{AgentConfig, ConfigFile};
@@ -29,12 +29,12 @@ pub enum Reason {
     FilesChanged,
 }
 
-pub fn check_folders(daemon: &Arc<Daemon>, identified: &Identified) {
-    tokio::spawn(check_all(Arc::clone(daemon), identified.clone()));
+pub fn check_folders(daemon: &Arc<Daemon>, repos: &FolderRepos) {
+    tokio::spawn(check_all(Arc::clone(daemon), repos.clone()));
 }
 
-pub async fn check_all(daemon: Arc<Daemon>, identified: Identified) {
-    check_each(daemon, identified, Reason::Opened).await;
+pub async fn check_all(daemon: Arc<Daemon>, repos: FolderRepos) {
+    check_each(daemon, repos, Reason::Opened).await;
 }
 
 pub fn check_known(daemon: &Arc<Daemon>) {
@@ -42,15 +42,15 @@ pub fn check_known(daemon: &Arc<Daemon>) {
     tokio::spawn(check_each(Arc::clone(daemon), known, Reason::FilesChanged));
 }
 
-async fn check_each(daemon: Arc<Daemon>, identified: Identified, reason: Reason) {
-    let checks = identified
+async fn check_each(daemon: Arc<Daemon>, repos: FolderRepos, reason: Reason) {
+    let checks = repos
         .into_iter()
         .map(|(folder, repo)| check_folder(Arc::clone(&daemon), folder, repo, reason));
     futures::future::join_all(checks).await;
 }
 
-pub async fn check_unchecked(daemon: &Arc<Daemon>, identified: &Identified) {
-    let unchecked = identified
+pub async fn check_unchecked(daemon: &Arc<Daemon>, repos: &FolderRepos) {
+    let unchecked = repos
         .iter()
         .filter(|(folder, _)| daemon.trust().known(folder).is_none())
         .cloned()
@@ -68,7 +68,7 @@ async fn check_folders_never_checked(daemon: &Arc<Daemon>, folders: &[PathBuf]) 
         return;
     }
     let identified = identify_folders(daemon, never_checked).await;
-    check_all(Arc::clone(daemon), identified).await;
+    check_all(Arc::clone(daemon), identified.repos).await;
 }
 
 pub async fn check_folder(

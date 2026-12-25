@@ -150,7 +150,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let record = coming_back.record;
     let may_be_new = coming_back.restarts || record.failure.is_some();
     let agent_session = old_agent_session(record, may_be_new)?;
-    let way_in = way_in(daemon, coming_back.file, record)?;
+    let way_in = way_in(daemon, coming_back)?;
     let plan = arm_methods::plan(daemon, &record.agent).await?;
     let wanted = Wanted {
         record,
@@ -217,9 +217,10 @@ enum WayIn {
     New(NewWorktree),
 }
 
-fn way_in(daemon: &Daemon, file: &SessionFile, record: &ArmRecord) -> Result<WayIn, RpcError> {
+fn way_in(daemon: &Daemon, coming_back: &ComingBack<'_>) -> Result<WayIn, RpcError> {
+    let record = coming_back.record;
     if record.place.is_none() {
-        return first_way_in(daemon, file, record);
+        return first_way_in(daemon, coming_back);
     }
     if record.merged_at.is_some() {
         make_empty_folder(&worktree_of(record)?.worktree)?;
@@ -237,15 +238,17 @@ fn make_empty_folder(worktree: &Path) -> Result<(), RpcError> {
         .map_err(|error| RpcError::internal(format!("Can't open the arm again: {error}")))
 }
 
-fn first_way_in(
-    daemon: &Daemon,
-    file: &SessionFile,
-    record: &ArmRecord,
-) -> Result<WayIn, RpcError> {
+fn first_way_in(daemon: &Daemon, coming_back: &ComingBack<'_>) -> Result<WayIn, RpcError> {
+    let ComingBack {
+        file,
+        record,
+        identified,
+        ..
+    } = coming_back;
     let folder = file
         .folder_of(&record.repo)
         .ok_or_else(|| RpcError::not_found("repo", &record.repo.0))?;
-    if let Some(place) = arm_methods::your_folder(&record.repo, folder) {
+    if let Some(place) = arm_methods::your_folder(identified, &record.repo, folder) {
         return Ok(WayIn::First(place));
     }
     Ok(WayIn::New(NewWorktree::for_arm(

@@ -284,8 +284,9 @@ async fn checked_folders_of(
     repo: &RepoId,
 ) -> Vec<PathBuf> {
     let identified = identify_folders(daemon, file.folders.clone()).await;
-    trust_methods::check_unchecked(daemon, &identified).await;
+    trust_methods::check_unchecked(daemon, &identified.repos).await;
     identified
+        .repos
         .into_iter()
         .filter(|(_, folder_repo)| folder_repo.as_ref() == Some(repo))
         .map(|(folder, _)| folder)

@@ -103,11 +103,11 @@ async fn remember_the_folder(
     folder: &Path,
 ) -> Result<(), PullRequestReading> {
     let identified = identify_folders(daemon, vec![folder.to_path_buf()]).await;
-    let repo = identified.first().and_then(|(_, repo)| repo.clone());
+    let repo = identified.repos.first().and_then(|(_, repo)| repo.clone());
     let repo = repo
         .filter(|repo| !repo.is_a_folder())
         .ok_or(PullRequestReading::NeedsAFolder)?;
-    trust_methods::check_folders(daemon, &identified);
+    trust_methods::check_folders(daemon, &identified.repos);
     let place = Place {
         folder: folder.to_path_buf(),
         repo,
@@ -116,7 +116,7 @@ async fn remember_the_folder(
         if !file.folders.contains(&place.folder) {
             file.folders.insert(0, place.folder.clone());
         }
-        file.add_repos(&identified);
+        file.add_repos(&identified.repos);
         if let Some(theirs) = &mut file.pull_request {
             theirs.place = Some(place);
         }

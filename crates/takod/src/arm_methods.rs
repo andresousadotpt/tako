@@ -65,7 +65,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     }
     let folders = daemon.session_folders(&params.session)?;
     let identified = identify_folders(&daemon, folders).await;
-    daemon.add_repos(&params.session, &identified);
+    daemon.add_repos(&params.session, &identified.repos);
     let file = daemon.session_file(&params.session)?;
     let target = target(&file, &params, &identified)?;
     let model = model_settings::for_arm(
@@ -121,7 +121,7 @@ fn target(
         .folder_of(&repo)
         .map(PathBuf::from)
         .ok_or_else(|| RpcError::invalid_params("repo"))?;
-    let joins = joins.or_else(|| your_folder(&repo, &folder));
+    let joins = joins.or_else(|| your_folder(identified, &repo, &folder));
     Ok(Target {
         other_folders: other_folders(identified, &repo),
         repo,
@@ -130,8 +130,9 @@ fn target(
     })
 }
 
-pub fn your_folder(repo: &RepoId, folder: &Path) -> Option<Place> {
-    repo.is_a_folder().then(|| Place::YourFolder {
+pub fn your_folder(identified: &Identified, repo: &RepoId, folder: &Path) -> Option<Place> {
+    let started_with_no_commit = repo.is_a_folder();
+    (started_with_no_commit || identified.is_plain(folder)).then(|| Place::YourFolder {
         your_folder: folder.to_path_buf(),
     })
 }
@@ -139,9 +140,10 @@ pub fn your_folder(repo: &RepoId, folder: &Path) -> Option<Place> {
 fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId, RpcError> {
     let found = match asked {
         Some(asked) => identified
+            .repos
             .iter()
             .find_map(|(_, repo)| repo.as_ref().filter(|repo| *repo == asked)),
-        None => identified.first().and_then(|(_, repo)| repo.as_ref()),
+        None => identified.repos.first().and_then(|(_, repo)| repo.as_ref()),
     };
     found
         .cloned()
@@ -149,11 +151,20 @@ fn chosen_repo(asked: Option<&RepoId>, identified: &Identified) -> Result<RepoId
 }
 
 pub fn other_folders(identified: &Identified, repo: &RepoId) -> Vec<OtherFolder> {
-    identified
-        .iter()
-        .filter(|(_, folder_repo)| folder_repo.as_ref() != Some(repo))
-        .map(|(folder, folder_repo)| OtherFolder::new(folder.clone(), folder_repo.as_ref()))
-        .collect()
+    let mut others = Vec::new();
+    for (folder, its_repo) in &identified.repos {
+        match its_repo {
+            None => {
+                tracing::warn!(folder = %folder.display(), "tako can't identify a folder, so no agent gets it");
+            }
+            Some(its_repo) if its_repo == repo => {}
+            Some(_) if identified.is_plain(folder) => {
+                others.push(OtherFolder::Plain(folder.clone()))
+            }
+            Some(_) => others.push(OtherFolder::Repo(folder.clone())),
+        }
+    }
+    others
 }
 
 pub fn arm_spec(
@@ -353,4 +364,29 @@ pub fn list_permissions(
     Ok(PermissionListResult {
         permissions: daemon.arms().list_permissions(params.session.as_ref()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::test_repo::TestRepo;
+
+    #[test]
+    fn an_agent_gets_only_folders_that_tako_can_identify() {
+        let home = tempfile::tempdir().unwrap();
+        let (repo, plain) = (TestRepo::with_a_commit(), tempfile::tempdir().unwrap());
+        let folders = vec![repo.path().to_path_buf(), plain.path().to_path_buf()];
+        let others = |git: &Path| {
+            let identified = Identified::of(git, home.path(), folders.clone());
+            other_folders(&identified, &RepoId("example.com/acme/api".to_string()))
+        };
+        assert_eq!(
+            others(&tako_testkit::git_with_no_settings()),
+            [
+                OtherFolder::Repo(folders[0].clone()),
+                OtherFolder::Plain(folders[1].clone()),
+            ]
+        );
+        assert!(others(Path::new("/no/such/git")).is_empty());
+    }
 }

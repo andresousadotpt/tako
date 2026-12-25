@@ -208,7 +208,7 @@ tako knows a repo by its remote, not its folder. The repo ID is the remote URL, 
 
 ### Folder ID
 
-A folder with no repo ID gets a folder ID: a folder with no git, or a repo with no commit. It's `folder/` and a `blake3` hash of three things:
+A folder with no repo ID gets a folder ID: a folder with no git, or a repo with no commit and no remote. It's `folder/` and a `blake3` hash of three things:
 
 - **The folder's real path.**
 - **Its inode.**
