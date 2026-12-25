@@ -1,6 +1,7 @@
 use tako_protocol::folder::YourChangesData;
 
 use super::*;
+use crate::ui_tests::buttons;
 
 const UNDO_FILE: &str = "undo-/w/course/a.ts";
 const QUESTION: &str = "undo-question";
@@ -219,4 +220,33 @@ fn the_card_waits_too_when_an_arm_starts(cx: &mut TestAppContext) {
     assert_eq!(sent(&harness).len(), 1);
     harness.click("keep-yours", cx);
     assert!(!harness.is_on_screen(QUESTION, cx));
+}
+
+#[gpui::test]
+fn escape_closes_each_card_and_enter_never_picks_an_answer(cx: &mut TestAppContext) {
+    let harness = open_with(&[course(&[change("a.ts", 2)])], cx);
+    let yours = you_changed(&["a.ts", "b.ts"]);
+    harness.takod.fail_with(method::FOLDER_UNDO, yours);
+    for (asked, opens_the_card) in [UNDO_FILE, "undo-all"].into_iter().enumerate() {
+        harness.click(opens_the_card, cx);
+        for keys in ["enter", "space", "cmd-enter"] {
+            buttons::press(&harness, keys, cx);
+            assert!(harness.is_on_screen(QUESTION, cx), "{keys}");
+        }
+        buttons::press(&harness, "escape", cx);
+        assert!(!harness.is_on_screen(QUESTION, cx));
+        buttons::press(&harness, "enter", cx);
+        assert_eq!(sent(&harness).len(), asked + 1);
+    }
+}
+
+#[gpui::test]
+fn tab_goes_to_the_dark_button_first(cx: &mut TestAppContext) {
+    let harness = open_with(&[course(&[change("a.ts", 2)])], cx);
+    let yours = you_changed(&["a.ts"]);
+    harness.takod.fail_with(method::FOLDER_UNDO, yours);
+    harness.click(UNDO_FILE, cx);
+    buttons::press(&harness, "tab enter", cx);
+    assert!(!harness.is_on_screen(QUESTION, cx));
+    assert_eq!(sent(&harness).len(), 1);
 }
