@@ -18,6 +18,7 @@ use tako_protocol::{code, method};
 
 mod delete;
 mod in_a_repo;
+mod language_servers;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod your_programs;
 

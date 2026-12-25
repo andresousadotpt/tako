@@ -4,7 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use tako_protocol::storage::RepoId;
 
 use super::choices::FolderKind;
+use crate::scratch::{self, SCRATCH};
 use crate::sessions::file::SessionFile;
+use crate::worktrees::WORKTREES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -17,15 +19,22 @@ pub struct Place {
 }
 
 impl Place {
-    pub fn of(file: &SessionFile, worktrees: &Path, path: &Path) -> Option<(Place, PathBuf)> {
+    pub fn of(file: &SessionFile, home: &Path, path: &Path) -> Option<(Place, PathBuf)> {
         let path = real_file(path)?;
-        let place = places(file)
+        let place = places(file, home)
             .into_iter()
             .filter(|place| path.starts_with(&place.real_folder))
             .max_by_key(|place| place.real_folder.components().count())?;
-        let is_another_arms_worktree =
-            place.kind == FolderKind::YourFolder && path.starts_with(real_or_same(worktrees));
+        let is_another_arms_worktree = place.kind == FolderKind::YourFolder
+            && path.starts_with(real_or_same(&home.join(WORKTREES)));
         (!is_another_arms_worktree).then_some((place, path))
+    }
+
+    pub fn choice_is_kept_for(&self, repo: &RepoId) -> RepoId {
+        match self.kind {
+            FolderKind::ScratchFolder => RepoId(SCRATCH.to_string()),
+            FolderKind::YourFolder | FolderKind::ArmsWorktree => repo.clone(),
+        }
     }
 
     pub fn shown_path(&self, real: &Path) -> PathBuf {
@@ -36,13 +45,21 @@ impl Place {
     }
 }
 
-pub fn places(file: &SessionFile) -> Vec<Place> {
-    let your_folders = file.folders.iter().map(|folder| {
+pub fn places(file: &SessionFile, home: &Path) -> Vec<Place> {
+    let scratch = scratch::own_folder(home, file);
+    let is_scratch = |folder: &PathBuf| scratch.as_ref() == Some(folder);
+    let can_run_in = |folder: &&PathBuf| !is_scratch(folder) || scratch::is_in_place(home, folder);
+    let your_folders = file.folders.iter().filter(can_run_in).map(|folder| {
         let repo = file
             .newest_repo_of(folder)
             .filter(|repo| !repo.is_a_folder())
             .cloned();
-        (folder, FolderKind::YourFolder, repo, folder.as_path())
+        let kind = if is_scratch(folder) {
+            FolderKind::ScratchFolder
+        } else {
+            FolderKind::YourFolder
+        };
+        (folder, kind, repo, folder.as_path())
     });
     let arms_worktrees = file.arms.iter().filter_map(|arm| {
         let worktree = &arm.worktree()?.worktree;
@@ -161,8 +178,7 @@ mod tests {
 
     impl Setup {
         fn place(&self, path: &str) -> Option<Place> {
-            let worktrees = self.root.join("worktrees");
-            Place::of(&self.file, &worktrees, &self.root.join(path)).map(|(place, _)| place)
+            Place::of(&self.file, &self.root, &self.root.join(path)).map(|(place, _)| place)
         }
     }
 
@@ -173,6 +189,34 @@ mod tests {
         assert_eq!(place.folder, setup.root.join("api"));
         assert_eq!(place.kind, FolderKind::YourFolder);
         assert_eq!(place.repo, Some(repo()));
+    }
+
+    #[test]
+    fn every_scratch_folder_shares_one_choice() {
+        let mut setup = setup();
+        let session = setup.file.session.clone();
+        let folder = scratch::make(&setup.root, &session).unwrap();
+        fs::write(folder.join("a.rs"), "").unwrap();
+        setup.file.folders.push(folder.clone());
+        let id = RepoId("folder/9f2c".to_string());
+        let place = setup.place("scratch/1/a.rs").unwrap();
+        assert_eq!(place.kind, FolderKind::YourFolder);
+        assert_eq!(place.choice_is_kept_for(&id), id);
+        setup.file.has_scratch_folder = true;
+        let place = setup.place("scratch/1/a.rs").unwrap();
+        assert_eq!(place.kind, FolderKind::ScratchFolder);
+        assert_eq!(place.choice_is_kept_for(&id).0, "scratch");
+    }
+
+    #[test]
+    fn a_link_in_place_of_the_scratch_folder_has_no_place() {
+        let mut setup = setup();
+        let folder = scratch::folder_of(&setup.root, &setup.file.session);
+        fs::create_dir(folder.parent().unwrap()).unwrap();
+        symlink(setup.root.join("other"), &folder).unwrap();
+        setup.file.folders.push(folder);
+        setup.file.has_scratch_folder = true;
+        assert_eq!(setup.place("scratch/1/a.rs"), None);
     }
 
     #[test]
@@ -194,9 +238,8 @@ mod tests {
         ] {
             assert_eq!(setup.place(path), None, "{path}");
         }
-        let worktrees = setup.root.join("worktrees");
         assert_eq!(
-            Place::of(&setup.file, &worktrees, Path::new("api/a.rs")),
+            Place::of(&setup.file, &setup.root, Path::new("api/a.rs")),
             None
         );
     }

@@ -232,7 +232,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **A pull request session with no folder** gets no scratch folder. It waits until you pick the folder of its repo ([TDD 0011](0011-git.md)).
 - **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both.
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
-- **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run.
+- **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run: `takod` refuses that choice, and ignores it in the file. The versions of program files that you accept count for all of them too.
 - **Save as a folder** asks for a place, and moves the files there. On another disk, it copies them, checks the copy, and then deletes the scratch folder. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. It's gray while an arm works or a shell runs there.
 - **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask. See [Delete a scratch folder](#delete-a-scratch-folder).
 - **Global errors** ([TDD 0010](0010-ask-an-agent.md#open)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.

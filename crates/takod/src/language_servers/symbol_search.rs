@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,12 +52,13 @@ impl LanguageServers {
         &self,
         newest: &mut NewestSymbolSearch,
         session: &SessionFile,
+        home: &Path,
         query: String,
     ) -> SymbolSearch {
         let shown = |key: &ServerKey| Some(self.state().servers.get(key)?.shown.clone());
         SymbolSearch {
             query,
-            servers: one_for_each_repo(places(session), shown),
+            servers: one_for_each_repo(places(session, home), shown),
             replaced: newest.replace(),
         }
     }

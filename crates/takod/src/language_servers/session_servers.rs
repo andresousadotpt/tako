@@ -60,7 +60,7 @@ pub fn one_for_each_repo(
 fn your_folders_then_the_newest_worktrees(places: Vec<Place>) -> impl Iterator<Item = Place> {
     let (yours, worktrees): (Vec<Place>, Vec<Place>) = places
         .into_iter()
-        .partition(|place| place.kind == FolderKind::YourFolder);
+        .partition(|place| place.kind != FolderKind::ArmsWorktree);
     yours.into_iter().chain(worktrees.into_iter().rev())
 }
 

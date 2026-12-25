@@ -23,7 +23,18 @@ pub struct Choice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FolderKind {
     YourFolder,
+    ScratchFolder,
     ArmsWorktree,
+}
+
+impl Choice {
+    pub fn allowed_in(self, folder: FolderKind) -> Choice {
+        let repo_code = match folder {
+            FolderKind::ScratchFolder => RunIn::Off,
+            FolderKind::YourFolder | FolderKind::ArmsWorktree => self.repo_code,
+        };
+        Choice { repo_code, ..self }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +68,7 @@ pub fn verdict(facts: &Facts) -> Verdict {
     let Some(choice) = facts.choice else {
         return Verdict::Ask;
     };
+    let choice = choice.allowed_in(facts.folder);
     if choice.run_in == RunIn::Off {
         return Verdict::Off(OffReason::YourChoice);
     }
@@ -77,7 +89,7 @@ pub fn verdict(facts: &Facts) -> Verdict {
 
 fn covers(chosen: RunIn, folder: FolderKind) -> bool {
     match folder {
-        FolderKind::YourFolder => chosen >= RunIn::YourFolder,
+        FolderKind::YourFolder | FolderKind::ScratchFolder => chosen >= RunIn::YourFolder,
         FolderKind::ArmsWorktree => chosen == RunIn::Everywhere,
     }
 }

@@ -138,7 +138,7 @@ impl Check {
         reach: &Reach,
     ) -> notify::Result<Verdict> {
         let home = &self.daemon.config().home;
-        let accepted = Accepted::of(home, repo);
+        let accepted = Accepted::of(home, &self.place.choice_is_kept_for(repo));
         let watching = match self
             .watching
             .take()
@@ -162,7 +162,8 @@ impl Check {
     }
 
     fn facts(&self, repo: &RepoId) -> Facts {
-        let choice = choices::read(&self.daemon.config().home, repo, self.language)
+        let kept_for = self.place.choice_is_kept_for(repo);
+        let choice = choices::read(&self.daemon.config().home, &kept_for, self.language)
             .inspect_err(|error| tracing::warn!(?error, "can't read a repo's settings"))
             .ok()
             .flatten();

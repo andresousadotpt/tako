@@ -408,7 +408,7 @@ A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002
 - **The top folder** is the folder itself. Of the folders above it, only [the files Cargo reads there](#program-files) count.
 - **In your home folder, Documents, Desktop, and Downloads,** only the files you open go to the server: it would read everything in them. `takod` checks and watches only the folders on the way to those files. The server starts in its own temp folder. TypeScript can't read a `tsconfig.json` or `jsconfig.json` there, since one could name every file.
 - **A single file works too.** With no `Cargo.toml` above it, `takod` names the file in rust-analyzer's `linkedProjects`, next to the projects it found. When you open such a file later, `takod` sends the new list, and rust-analyzer reads it with no new start. With no `tsconfig.json`, TypeScript makes its own project. TypeScript downloads no types.
-- **Scratch folders** share one choice per language, asked once, with the code's own build scripts off. It comes with the scratch folder ([#206](https://github.com/andresousadotpt/tako/issues/206)).
+- **Scratch folders** share one choice per language, asked once, with the code's own build scripts off. `takod` keeps it in `~/.tako/repos/scratch/settings.yaml`.
 
 @andresousadotpt approved the look on 2026-12-25, and the texts that the screen doesn't show.
 

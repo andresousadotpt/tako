@@ -53,6 +53,18 @@ fn every_choice_covers_only_the_folders_it_names() {
 }
 
 #[test]
+fn the_codes_own_scripts_never_run_in_a_scratch_folder() {
+    for run_in in [RunIn::YourFolder, RunIn::Everywhere] {
+        for repo_code in SCOPES {
+            let scratch = chosen(run_in, repo_code, FolderKind::ScratchFolder);
+            assert_eq!(verdict(&scratch), Verdict::MayRun { repo_code: false });
+        }
+    }
+    let off = chosen(RunIn::Off, RunIn::Off, FolderKind::ScratchFolder);
+    assert_eq!(verdict(&off), Verdict::Off(OffReason::YourChoice));
+}
+
+#[test]
 fn nothing_runs_with_no_trust_or_no_choice() {
     let not_trusted = Facts {
         is_trusted: false,

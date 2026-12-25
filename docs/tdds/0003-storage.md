@@ -101,6 +101,7 @@ It follows these docs:
 ├── practice/reviews.jsonl       the review log for practice items with no repo
 ├── learner/                     the learner model, not tied to one repo
 ├── repos/<repo ID>/             everything tako keeps about one repo, or a folder with a folder ID
+├── repos/scratch/settings.yaml  your language server choices for all scratch folders
 ├── usage/YYYY-MM.jsonl          the usage log
 ├── sessions/<session>.yaml      session files
 ├── sessions/<session>/task-<n>.yaml  a session's tasks: the plan and its compares

@@ -19,7 +19,7 @@ use tako_protocol::types::{Empty, SessionId};
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
 use crate::error::without_code;
-use crate::language_servers::choices::{self, Choice};
+use crate::language_servers::choices::{self, Choice, FolderKind};
 use crate::language_servers::place::Place;
 use crate::language_servers::program_files::accepted::{Accepted, NewVersions};
 use crate::language_servers::program_files::{Content, Found};
@@ -31,7 +31,6 @@ use crate::params::field;
 use crate::settings::SetError;
 use crate::storage;
 use crate::trust_methods;
-use crate::worktrees::WORKTREES;
 
 pub fn open(
     daemon: &Arc<Daemon>,
@@ -327,7 +326,7 @@ pub fn search_symbols(
     let query: String = field(params, "query")?;
     let session = daemon.session_file(&session)?;
     let servers = daemon.language_servers();
-    Ok(servers.search_symbols(newest, &session, query))
+    Ok(servers.search_symbols(newest, &session, &daemon.config().home, query))
 }
 
 pub async fn found_symbols(
@@ -368,9 +367,12 @@ pub async fn choices(
     let (repo, place, language) = locate_with_its_id(&daemon, &session, &path).await?;
     blocking(move || {
         let home = &daemon.config().home;
-        let choice = choices::read(home, &repo, language).map_err(RpcError::settings_broken)?;
+        let kept_for = place.choice_is_kept_for(&repo);
+        let choice = choices::read(home, &kept_for, language)
+            .map_err(RpcError::settings_broken)?
+            .map(|choice| choice.allowed_in(place.kind));
         let (found, reach) = find_program_files(&daemon, &place, language)?;
-        let accepted = Accepted::of(home, &repo);
+        let accepted = Accepted::of(home, &kept_for);
         let own = RepoOrFolder::of(Some(&repo));
         let repo_folders = reach.map_or_else(Vec::new, |reach| reach.repo_folders(home));
         Ok(LanguageServerChoices {
@@ -426,11 +428,15 @@ pub async fn choose(
     }
     let (repo, place, language) =
         locate_with_its_id(&daemon, &params.session, &params.path).await?;
+    if place.kind == FolderKind::ScratchFolder && params.repo_code != RunIn::Off {
+        return Err(RpcError::invalid_params("repo_code"));
+    }
     if repo.is_a_folder() && params.run_in == RunIn::Everywhere {
         return Err(RpcError::invalid_params("run_in"));
     }
     let (writer, chosen_in) = (Arc::clone(&daemon), place.clone());
-    blocking(move || write_choice(&writer, &repo, &chosen_in, language, &params)).await?;
+    let kept_for = place.choice_is_kept_for(&repo);
+    blocking(move || write_choice(&writer, &kept_for, &chosen_in, language, &params)).await?;
     let shown = daemon.language_servers().check(&daemon, &place, language);
     state(Ok(shown)).await
 }
@@ -505,8 +511,7 @@ fn locate(
     path: &Path,
 ) -> Result<(Place, PathBuf, Language), RpcError> {
     let file = daemon.session_file(session)?;
-    let worktrees = daemon.config().home.join(WORKTREES);
-    let (place, real) = Place::of(&file, &worktrees, path)
+    let (place, real) = Place::of(&file, &daemon.config().home, path)
         .ok_or_else(|| RpcError::not_found("file", &path.display().to_string()))?;
     let language = Language::of(path).ok_or_else(|| RpcError::invalid_params("path"))?;
     Ok((place, real, language))
