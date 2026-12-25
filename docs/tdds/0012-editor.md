@@ -426,7 +426,7 @@ A folder with no repo, or a repo with no commit, gets the same choice ([RFC 0002
 
 Some files decide which program a language server starts. For Rust: `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, `rust-toolchain`, `rust-project.json`, `.rust-project.json`, and `rust-analyzer.toml`, in any folder of the repo. A file that a Cargo config includes is a program file too, and so is one that it includes in turn. TypeScript has none.
 
-- **Folders above the repo count too,** up to your home folder. Cargo and `rustup` read `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, and `rust-toolchain` there, and one of them can name a program in the repo. The files in your home folder itself are yours, so they don't count. @andresousadotpt decided this on 2026-12-25.
+- **Folders above the repo count too,** up to your home folder. Cargo and `rustup` read `.cargo/config.toml`, `.cargo/config`, `rust-toolchain.toml`, and `rust-toolchain` there, and one of them can name a program in the repo. @andresousadotpt decided on 2026-12-25 that tako checks them and asks you first. The files in your home folder itself are yours, so they don't count.
 - **A file that isn't above the repo when the server starts stays hidden from it.** tako checks it at the next start.
 - **The choice lists them,** and shows each one's text. Your answer accepts them as they are.
 - **A version you haven't accepted stops the server,** in your folder or in a worktree. The status line says "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**. You see the diff, with **Accept and start** and **Not now**, the dark button ([screen 90](../../design/previews/editor/90-changed-program-file.png)).
