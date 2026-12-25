@@ -25,6 +25,7 @@ struct News {
     pull_request: PullRequest,
     newest: Commits,
     new_commits: u32,
+    fetch_failed: Option<String>,
 }
 
 pub fn look_in_open_sessions(daemon: &Arc<Daemon>, look_at: LookAt) {
@@ -37,19 +38,25 @@ pub fn look_in_open_sessions(daemon: &Arc<Daemon>, look_at: LookAt) {
         if look_at == LookAt::NotSeenLately && was_seen {
             continue;
         }
-        if let Some(record) = still_changes(daemon, &session)
-            && let Some(busy) = Busy::start(daemon, &session)
-        {
-            tokio::spawn(look(Arc::clone(daemon), session, record, busy));
+        if let Some(record) = still_changes(daemon, &session) {
+            look_now(daemon, session, record);
         }
+    }
+}
+
+pub fn look_now(daemon: &Arc<Daemon>, session: SessionId, record: PullRequestRecord) {
+    if let Some(busy) = Busy::start(daemon, &session) {
+        tokio::spawn(look(Arc::clone(daemon), session, record, busy));
     }
 }
 
 fn still_changes(daemon: &Daemon, session: &SessionId) -> Option<PullRequestRecord> {
     let record = daemon.session_file(session).ok()?.pull_request?;
-    let ended = record.done()?.ended.as_ref();
+    let read = record.done()?;
+    let ended = read.ended.as_ref();
     let is_merged = ended.is_some_and(|ended| ended.how == PullRequestEnd::Merged);
-    (!is_merged).then_some(record)
+    let lacks_commits = read.fetch_failed.is_some();
+    (!is_merged || lacks_commits).then_some(record)
 }
 
 async fn look(daemon: Arc<Daemon>, session: SessionId, record: PullRequestRecord, _busy: Busy) {
@@ -92,10 +99,10 @@ impl Theirs {
         let Polled::Read { pull_request, .. } = polled.ok()? else {
             return None;
         };
-        let newest = if has_moved(&pull_request, record.done()?, &known.newest) {
-            self.fetch_news(host_type, &pull_request)?
+        let (newest, fetch_failed) = if has_moved(&pull_request, record.done()?, &known.newest) {
+            self.fetch_news(host_type, &pull_request, &known.newest)?
         } else {
-            known.newest.clone()
+            (known.newest.clone(), None)
         };
         let new_commits = self
             .kept()
@@ -105,13 +112,29 @@ impl Theirs {
             new_commits: new_commits.ok()?,
             pull_request: *pull_request,
             newest,
+            fetch_failed,
         })
     }
 
-    fn fetch_news(&self, host_type: HostType, pull_request: &PullRequest) -> Option<Commits> {
-        self.fetch(host_type, pull_request)
-            .inspect_err(|_| tracing::warn!("can't fetch new commits of a pull request"))
-            .ok()
+    fn fetch_news(
+        &self,
+        host_type: HostType,
+        pull_request: &PullRequest,
+        known: &Commits,
+    ) -> Option<(Commits, Option<String>)> {
+        let is_compared = pull_request.base_commit.is_some();
+        match self.fetch(host_type, pull_request) {
+            Ok(newest) => Some((newest, None)),
+            Err(PullRequestReading::Failed { output })
+                if is_compared && pull_request.commit != known.head =>
+            {
+                Some((known.clone(), Some(output)))
+            }
+            Err(_) => {
+                tracing::warn!("can't fetch the newest base of a pull request");
+                None
+            }
+        }
     }
 }
 
@@ -124,6 +147,12 @@ async fn tell(daemon: &Arc<Daemon>, session: &SessionId, before: &PullRequestRec
     let mut theirs = read_from(daemon, session, &record.link, &news.pull_request);
     let shown = before.commits.as_ref().map(|known| &known.shown.head);
     let has_other_commits = shown.is_some_and(|shown| *shown != news.newest.head);
+    if let Some(output) = &news.fetch_failed
+        && let Some(before) = before.done()
+    {
+        theirs.fetch_failed = Some(tako_redact::redact(output, &daemon.secret_values()));
+        theirs.base.clone_from(&before.base);
+    }
     theirs.new_commits = news.new_commits;
     theirs.commits_replaced = has_other_commits && news.new_commits == 0;
     record.reading = PullRequestReading::Done {

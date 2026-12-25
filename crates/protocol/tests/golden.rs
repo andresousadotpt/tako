@@ -1524,6 +1524,7 @@ fn their_pull_request_messages() -> Vec<(&'static str, String)> {
         }),
         new_commits: 2,
         commits_replaced: false,
+        fetch_failed: None,
     };
     let done = PullRequestReading::Done {
         pull_request: Box::new(read),

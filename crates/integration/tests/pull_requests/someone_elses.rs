@@ -11,6 +11,7 @@ use super::watching::wait_until;
 use super::*;
 
 const OFTEN: Duration = Duration::from_millis(100);
+const NEVER: Duration = Duration::from_secs(3600);
 const HEAD_IN_THE_SAMPLE: &str = "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e";
 const BASE_IN_THE_SAMPLE: &str = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d";
 const GITHUB_REFERENCE: &str = "refs/pull/12/head";
@@ -111,6 +112,10 @@ impl Reader {
     }
 
     fn with(url: &str, reference: &'static str) -> Reader {
+        Reader::that_looks_every(OFTEN, url, reference)
+    }
+
+    fn that_looks_every(time: Duration, url: &str, reference: &'static str) -> Reader {
         let repo = Repo::new("api", url);
         let as_on_a_host = ["config", "uploadpack.allowAnySHA1InWant", "true"];
         git(repo.remote.path(), &as_on_a_host);
@@ -131,7 +136,7 @@ impl Reader {
             config.git = test_git.program();
             config.gh = gh.program();
             config.glab = glab.program();
-            config.poll_pull_requests_every = OFTEN;
+            config.poll_pull_requests_every = time;
         });
         let app = takod.connect_as(ClientKind::Test);
         Reader {
@@ -343,6 +348,53 @@ fn replaced_commits_wait_until_you_show_them() {
     assert!(!reader.done(&session).commits_replaced);
     let expected = ["again.rs", "client.rs", "index.rs"];
     assert_eq!(paths(&reader.change(&session)), expected);
+}
+
+#[test]
+fn a_fetch_that_fails_says_so_until_it_works() {
+    let reader = Reader::of_github();
+    let (session, _) = reader.open(API_URL);
+    let first = reader.change(&session);
+    reader.theirs.write("two.rs", "fn two() {}\n");
+    reader.theirs.commit_and_push("Two");
+    let remote = reader.repo.remote.path();
+    let hidden = remote.with_extension("hidden");
+    fs::rename(remote, &hidden).unwrap();
+    let base = &reader.theirs.base;
+    reader.theirs.show_on(&reader.gh, "gh", "read", base);
+    wait_until("tako says that it can't fetch", || {
+        reader.done(&session).fetch_failed.is_some()
+    });
+    let read = reader.done(&session);
+    assert_eq!((read.new_commits, read.commits_replaced), (0, false));
+    let why = read.fetch_failed.unwrap();
+    assert!(
+        why.contains("does not appear to be a git repository"),
+        "{why}"
+    );
+    assert_eq!(paths(&reader.change(&session)), paths(&first));
+
+    fs::rename(&hidden, remote).unwrap();
+    wait_until("tako gets the new commit", || {
+        reader.done(&session).new_commits == 1
+    });
+    assert_eq!(reader.done(&session).fetch_failed, None);
+    assert_eq!(paths(&reader.change(&session)), paths(&first));
+}
+
+#[test]
+fn reading_it_again_looks_for_new_commits_at_once() {
+    let reader = Reader::that_looks_every(NEVER, "git@github.com:acme/api.git", GITHUB_REFERENCE);
+    let base = &reader.theirs.base;
+    reader.theirs.show_on(&reader.gh, "gh", "read", base);
+    let (session, _) = reader.open(API_URL);
+    reader.theirs.write("two.rs", "fn two() {}\n");
+    reader.theirs.commit_and_push("Two");
+    reader.theirs.show_on(&reader.gh, "gh", "read", base);
+    reader.app.read_pull_request_again(&session, None).unwrap();
+    wait_until("tako sees the new commit", || {
+        reader.done(&session).new_commits == 1
+    });
 }
 
 #[test]

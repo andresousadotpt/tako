@@ -232,6 +232,35 @@ fn new_commits_tako_cant_get_keep_the_old_story(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_fetch_that_fails_says_so_and_keeps_the_old_story(cx: &mut TestAppContext) {
+    let why = "git@github.com: Permission denied (publickey).";
+    let failed_with = |new_commits: u32| {
+        let mut reading = done(new_commits);
+        reading["pull_request"]["fetch_failed"] = json!(why);
+        reading
+    };
+    let harness = open(&failed_with(0), &[worktree()], cx);
+    assert!(harness.is_on_screen("no-news", cx));
+    assert!(harness.is_on_screen("file-/tako/sessions/api/pull-request/a.ts", cx));
+
+    harness.click("ask-about-the-news", cx);
+    let shown = &harness.takod.sent(method::ERROR_ASK)[0]["shown"];
+    assert_eq!(shown["message"], "tako can't get its new commits");
+    assert_eq!(shown["output"], why);
+
+    harness.click("try-the-news-again", cx);
+    let sent = harness.takod.sent(method::PULL_REQUEST_READ_AGAIN);
+    assert_eq!(sent, [json!({"session": "api", "folder": null})]);
+    assert_eq!(harness.calls_to(method::PULL_REQUEST_SHOW_NEW_COMMITS), 0);
+
+    change(&harness, &failed_with(1), cx);
+    assert!(harness.is_on_screen(BAND, cx));
+    assert!(!harness.is_on_screen("no-news", cx));
+    change(&harness, &done(0), cx);
+    assert!(!harness.is_on_screen("no-news", cx));
+}
+
+#[gpui::test]
 fn you_choose_the_folder_of_a_repo_tako_cant_find(cx: &mut TestAppContext) {
     let harness = stopped(&json!({"kind": "needs_a_folder"}), cx);
     assert_shows(&harness, "needs-its-folder", cx);

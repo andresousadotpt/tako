@@ -108,13 +108,13 @@ pub fn read_again(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty,
         check_folders(std::slice::from_ref(folder))?;
     }
     let theirs = record_of(&daemon.session_file(&session)?)?;
-    let has_stopped = !matches!(
-        theirs.reading,
-        PullRequestReading::Loading | PullRequestReading::Done { .. }
-    );
-    if has_stopped {
-        set_reading(daemon, &session, PullRequestReading::Loading);
-        start_loading(daemon, session, folder);
+    match theirs.reading {
+        PullRequestReading::Loading => {}
+        PullRequestReading::Done { .. } => news::look_now(daemon, session, theirs),
+        _ => {
+            set_reading(daemon, &session, PullRequestReading::Loading);
+            start_loading(daemon, session, folder);
+        }
     }
     Ok(Empty {})
 }
@@ -223,6 +223,7 @@ fn read_from(
         }),
         new_commits: 0,
         commits_replaced: false,
+        fetch_failed: None,
     }
 }
 

@@ -61,23 +61,21 @@ fn stopped(kind: Value) -> Arc<FakeTakod> {
 }
 
 fn done(ended: Value, new_commits: u32) -> Arc<FakeTakod> {
-    done_with(ended, new_commits, false)
+    done_with(ended, "new_commits", json!(new_commits))
 }
 
-fn done_with(ended: Value, new_commits: u32, commits_replaced: bool) -> Arc<FakeTakod> {
-    let takod = reading(json!({
-        "kind": "done",
-        "pull_request": {
-            "worktree": sample_worktree_folder(SYNC),
-            "title": TITLE,
-            "author": "maya",
-            "base": "main",
-            "branch": "fix/retry",
-            "ended": ended,
-            "new_commits": new_commits,
-            "commits_replaced": commits_replaced,
-        },
-    }));
+fn done_with(ended: Value, news: &str, value: Value) -> Arc<FakeTakod> {
+    let mut pull_request = json!({
+        "worktree": sample_worktree_folder(SYNC),
+        "title": TITLE,
+        "author": "maya",
+        "base": "main",
+        "branch": "fix/retry",
+        "ended": ended,
+        "new_commits": 0,
+    });
+    pull_request[news] = value;
+    let takod = reading(json!({"kind": "done", "pull_request": pull_request}));
     let mut worktree = sample_worktree(SYNC, "reader", &sync_files());
     worktree["watching"] = json!("pull_request");
     worktree["arms"] = json!([]);
@@ -103,7 +101,19 @@ fn new_commits() -> Arc<FakeTakod> {
 }
 
 fn cant_get_new_commits() -> Arc<FakeTakod> {
-    let takod = new_commits();
+    that_cant_show_them(new_commits())
+}
+
+fn cant_get_the_new_version() -> Arc<FakeTakod> {
+    that_cant_show_them(commits_replaced())
+}
+
+fn cant_fetch_new_commits() -> Arc<FakeTakod> {
+    let why = json!("git@github.com: Permission denied (publickey).");
+    done_with(Value::Null, "fetch_failed", why)
+}
+
+fn that_cant_show_them(takod: Arc<FakeTakod>) -> Arc<FakeTakod> {
     let failed = GitFailedData {
         command: None,
         repo: None,
@@ -116,7 +126,7 @@ fn cant_get_new_commits() -> Arc<FakeTakod> {
 }
 
 fn commits_replaced() -> Arc<FakeTakod> {
-    done_with(Value::Null, 0, true)
+    done_with(Value::Null, "commits_replaced", json!(true))
 }
 
 fn merged() -> Arc<FakeTakod> {
@@ -165,6 +175,18 @@ fn pull_request_story_screens() {
         MOCKUP,
         cant_get_new_commits,
         asked,
+    );
+    preview_pane(
+        "213-cant-get-the-new-version",
+        MOCKUP,
+        cant_get_the_new_version,
+        asked,
+    );
+    preview_pane(
+        "213-cant-fetch-new-commits",
+        MOCKUP,
+        cant_fetch_new_commits,
+        DIFF,
     );
     preview_pane("213-merged", MOCKUP, merged, DIFF);
     preview_pane("213-closed", MOCKUP, closed, DIFF);

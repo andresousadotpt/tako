@@ -17,6 +17,7 @@ pub const RUN_IT_THEN_TRY_AGAIN: &str = "Run this in a terminal, then try again.
 pub const NEEDS_A_FOLDER: &str = "tako needs a folder of this repo to read the pull request.";
 pub const CHOOSE_ITS_FOLDER: &str = "Choose its folder…";
 pub const CHOOSE: &str = "Choose";
+const CANT_GET_ITS_NEW_COMMITS: &str = "tako can't get its new commits";
 
 pub fn read(link: &PullRequestLink) -> String {
     format!("Read pull request #{}", link.number)
@@ -53,6 +54,7 @@ pub fn has_new_commits(count: u32) -> String {
 
 pub fn cant_get_the_news(read: &ReadPullRequest) -> String {
     let news = match read.new_commits {
+        0 if !read.has_news() => return CANT_GET_ITS_NEW_COMMITS.to_string(),
         0 => "new version".to_string(),
         1 => "new commit".to_string(),
         count => push::new_commits(count),
@@ -95,6 +97,7 @@ mod tests {
             ended: None,
             new_commits: 0,
             commits_replaced: false,
+            fetch_failed: None,
         }
     }
 
@@ -121,6 +124,7 @@ mod tests {
         let cant_get = |new_commits| {
             cant_get_the_news(&ReadPullRequest {
                 new_commits,
+                commits_replaced: new_commits == 0,
                 ..by(None)
             })
         };
@@ -128,6 +132,14 @@ mod tests {
         assert_eq!(cant_get(1), "tako can't get the new commit");
         assert_eq!(cant_get(2), "tako can't get the 2 new commits");
         assert_eq!(cant_get(21), "tako can't get the 21 new commits");
+        let not_fetched = ReadPullRequest {
+            fetch_failed: Some("Permission denied (publickey).".to_string()),
+            ..by(None)
+        };
+        assert_eq!(
+            cant_get_the_news(&not_fetched),
+            "tako can't get its new commits"
+        );
     }
 
     #[test]

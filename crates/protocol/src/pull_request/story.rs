@@ -57,6 +57,8 @@ pub struct ReadPullRequest {
     pub new_commits: u32,
     #[serde(default)]
     pub commits_replaced: bool,
+    #[serde(default)]
+    pub fetch_failed: Option<String>,
 }
 
 impl ReadPullRequest {

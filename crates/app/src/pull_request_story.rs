@@ -101,6 +101,15 @@ impl PullRequestStory {
         self.read_again(None, cx);
     }
 
+    fn try_the_news_again(&mut self, cx: &mut Context<PullRequestStory>) {
+        let read = self.theirs(cx).and_then(PullRequestToRead::done);
+        if read.is_some_and(ReadPullRequest::has_news) {
+            self.show_new_commits(cx);
+        } else {
+            self.try_again(cx);
+        }
+    }
+
     pub fn choose_its_folder(&mut self, cx: &mut Context<PullRequestStory>) {
         if self.calling.is_some() {
             return;

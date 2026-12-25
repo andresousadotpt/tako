@@ -34,11 +34,16 @@ impl PullRequestStory {
         read: &ReadPullRequest,
         cx: &Context<PullRequestStory>,
     ) -> AnyElement {
-        let no_news = self.no_news.as_ref().filter(|no_news| no_news.of == *read);
-        let news = read.has_news().then(|| match no_news {
-            Some(no_news) => self.no_news(read, &no_news.why, cx),
-            None => news(read, cx),
-        });
+        let not_shown = self.no_news.as_ref().filter(|no_news| no_news.of == *read);
+        let news = if read.has_news() {
+            Some(match not_shown {
+                Some(no_news) => self.no_news(read, &no_news.why, cx),
+                None => news(read, cx),
+            })
+        } else {
+            let why = read.fetch_failed.as_ref();
+            why.map(|why| self.no_news(read, why, cx))
+        };
         div()
             .flex_none()
             .child(title_and_place(link, read, cx))
@@ -49,7 +54,7 @@ impl PullRequestStory {
     fn no_news(&self, read: &ReadPullRequest, why: &str, cx: &Context<PullRequestStory>) -> Div {
         let output = why.to_string();
         let again = main_button("try-the-news-again", TRY_AGAIN, cx)
-            .on_click(cx.listener(|view, _, _, cx| view.show_new_commits(cx)));
+            .on_click(cx.listener(|view, _, _, cx| view.try_the_news_again(cx)));
         let ask = other_button("ask-about-the-news", ASK_AN_AGENT, cx)
             .on_click(cx.listener(move |view, _, _, cx| view.ask_an_agent(output.clone(), cx)));
         let ask_error = self.error.clone().map(|error| {
