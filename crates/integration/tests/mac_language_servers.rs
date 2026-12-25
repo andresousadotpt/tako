@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tako_integration::git::repo_with_readme;
+use tako_integration::git::{new_repo, repo_with_readme};
 use tako_integration::language_servers::{Editor, Fakes, place, write, written_by_the_repos_code};
 use tako_protocol::language_server::{
     CompletionAsked, FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems,
@@ -56,16 +56,33 @@ struct Project {
 }
 
 fn project(files: &[(&str, &str)]) -> Project {
-    let repo = repo_with_readme("# example\n");
+    project_in(repo_with_readme("# example\n"), files)
+}
+
+fn project_in(repo: tempfile::TempDir, files: &[(&str, &str)]) -> Project {
+    write_all(repo.path(), files);
+    let editor = Editor::open_with_your_programs(&fakes(), repo.path());
+    Project { editor, repo }
+}
+
+fn your_home_with(files: &[(&str, &str)]) -> Project {
+    let repo = tempfile::tempdir().unwrap();
+    write_all(repo.path(), files);
+    let editor = Editor::open_your_home_with_your_programs(&fakes(), repo.path());
+    Project { editor, repo }
+}
+
+fn write_all(folder: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
-        write(repo.path(), path, text);
+        write(folder, path, text);
     }
-    let fakes = Fakes {
+}
+
+fn fakes() -> Fakes<'static> {
+    Fakes {
         server: Path::new(env!("CARGO_BIN_EXE_fake-language-server")),
         agent: Path::new(env!("CARGO_BIN_EXE_fake-agent")),
-    };
-    let editor = Editor::open_with_your_programs(&fakes, repo.path());
-    Project { editor, repo }
+    }
 }
 
 impl Project {
@@ -195,6 +212,137 @@ fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
 
     std::fs::write(&tools, "export function delay(_: string) {}\n").unwrap();
     assert_eq!(project.problems_of(2).problems, []);
+}
+
+const RUST_WITH_AN_ERROR: &str = "fn delay() {}\nfn main() { delay(); let wait: u32 = \"no\"; }\n";
+const MAIN_WITH_AN_ERROR: &str =
+    "mod tools;\nfn main() { tools::delay(); let wait: u32 = \"no\"; }\n";
+const RUST_PROJECT: [(&str, &str); 3] = [
+    ("Cargo.toml", CARGO),
+    ("src/tools.rs", "pub fn delay() {}\n"),
+    ("src/main.rs", MAIN_WITH_AN_ERROR),
+];
+const TYPESCRIPT_PROJECT: [(&str, &str); 3] = [
+    ("tsconfig.json", "{ \"include\": [\"src\"] }"),
+    ("src/tools.ts", "export function delay() {}\n"),
+    (
+        "src/app.ts",
+        "import { delay } from \"./tools\";\ndelay();\nlet wait: number = \"no\";\n",
+    ),
+];
+const TYPESCRIPT_WITH_AN_ERROR: &str =
+    "function delay() {}\ndelay();\nlet wait: number = \"no\";\n";
+
+struct Shown<'a> {
+    file: &'a str,
+    name: TextPlace,
+    defined_in: &'a str,
+    defined_at: TextPlace,
+    repo_code: RunIn,
+    problem: &'a str,
+}
+
+impl Project {
+    fn shows(&self, shown: &Shown<'_>) {
+        let file = self.path(shown.file);
+        let choices = self.editor.choices(&file);
+        assert!(!choices.has_repo);
+        self.editor.open_text(&file);
+        self.editor
+            .choose(&file, RunIn::YourFolder, shown.repo_code);
+        let found = self.definition(&file, shown.name);
+        assert_eq!(found[0].path, self.path(shown.defined_in));
+        assert_eq!(found[0].at, shown.defined_at);
+        let has_the_problem = |found: LanguageServerProblems| {
+            let mut problems = found.problems.into_iter();
+            problems.any(|problem| problem.code.as_deref() == Some(shown.problem))
+        };
+        while !has_the_problem(self.problems_of(1)) {}
+    }
+}
+
+fn with_no_git_and_with_no_commit(files: &[(&str, &str)], shown: &Shown<'_>) {
+    for folder in [tempfile::tempdir().unwrap(), new_repo()] {
+        project_in(folder, files).shows(shown);
+    }
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_works_in_a_folder_with_no_repo() {
+    let main = Shown {
+        file: "src/main.rs",
+        name: place(1, 20),
+        defined_in: "src/tools.rs",
+        defined_at: place(0, 7),
+        repo_code: RunIn::YourFolder,
+        problem: "E0308",
+    };
+    with_no_git_and_with_no_commit(&RUST_PROJECT, &main);
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_works_for_a_single_file() {
+    let single = Shown {
+        file: "a.rs",
+        name: place(1, 13),
+        defined_in: "a.rs",
+        defined_at: place(0, 3),
+        repo_code: RunIn::Off,
+        problem: "E0308",
+    };
+    let files = [("a.rs", RUST_WITH_AN_ERROR)];
+    with_no_git_and_with_no_commit(&files, &single);
+    your_home_with(&files).shows(&single);
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_works_in_a_folder_with_no_repo() {
+    let app = Shown {
+        file: "src/app.ts",
+        name: place(1, 1),
+        defined_in: "src/tools.ts",
+        defined_at: place(0, 16),
+        repo_code: RunIn::Off,
+        problem: "2322",
+    };
+    with_no_git_and_with_no_commit(&TYPESCRIPT_PROJECT, &app);
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_works_for_a_single_file() {
+    let single = Shown {
+        file: "a.ts",
+        name: place(1, 1),
+        defined_in: "a.ts",
+        defined_at: place(0, 9),
+        repo_code: RunIn::Off,
+        problem: "2322",
+    };
+    let files = [("a.ts", TYPESCRIPT_WITH_AN_ERROR)];
+    with_no_git_and_with_no_commit(&files, &single);
+    your_home_with(&files).shows(&single);
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_reads_only_the_files_you_open_in_your_home() {
+    let project = your_home_with(&[
+        ("tsconfig.json", "{ \"include\": [\"**/*\"] }"),
+        ("a.ts", "export function delay() {}\n"),
+        (
+            "private/b.ts",
+            "import { delay } from \"../a\";\ndelay();\n",
+        ),
+    ]);
+    let file = project.run("a.ts");
+    let name = place(0, 16);
+    project.definition(&file, name);
+    let uses = project.places(PlaceKind::Uses, &file, name);
+    assert_eq!((uses.total, uses.places), (0, Vec::new()));
 }
 
 impl Project {
