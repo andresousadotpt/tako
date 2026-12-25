@@ -1,4 +1,5 @@
 use tako_protocol::RpcError;
+use tako_protocol::arm::NewWorktreeUpdate;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedCheck,
@@ -6,6 +7,7 @@ use tako_protocol::pull_request::{
     PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck,
 };
 use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
+use tako_protocol::storage::RepoId;
 use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
 
 use crate::previews::diff_story::{
@@ -798,4 +800,17 @@ pub fn two_merged_and_one_closed() -> PullRequests {
         })
         .collect();
     state
+}
+
+pub fn go_on_after_a_merge(is_newest: bool) -> [Value; 2] {
+    let new = NewWorktreeUpdate {
+        repo: RepoId(SYNC.to_string()),
+        base: "main".to_string(),
+        is_newest,
+    };
+    let yours = json!({
+        "sessionUpdate": "user_message_chunk",
+        "content": {"type": "text", "text": "Also retry when you delete a file."},
+    });
+    [yours, new.to_update()]
 }

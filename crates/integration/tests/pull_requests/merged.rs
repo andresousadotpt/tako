@@ -1,3 +1,4 @@
+use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
 use tako_protocol::pull_request::{DeleteWorktreeParams, KeepWorktreeParams};
 use tako_protocol::session::{ConfirmedWorktree, SessionDeleteParams, UncommittedWorktree};
 use tako_protocol::terminal::{GridSize, TerminalOpenParams, TerminalStart};
@@ -196,6 +197,35 @@ fn a_new_prompt_after_a_merge_starts_from_the_newest_base_branch() {
     assert_eq!(changed, ["later.rs"]);
     assert!(setup.api.worktree.join("theirs.txt").exists());
     assert_eq!(hidden_references(&setup.api), 2);
+    assert_eq!(new_worktree_below_your_prompt(&setup, &arm), Some(true));
+}
+
+fn new_worktree_below_your_prompt(setup: &Setup, arm: &ArmId) -> Option<bool> {
+    let updates = setup.viewer.arm_history(arm).unwrap().updates;
+    let yours = |update: &serde_json::Value| update["content"]["text"] == "Also retry deletes";
+    let below = updates.iter().rposition(yours)? + 1;
+    let line = NewWorktreeUpdate::of(updates.get(below)?)?;
+    assert_eq!(line.repo.0, "github.com/acme/api");
+    assert_eq!(line.base, "main");
+    Some(line.is_newest)
+}
+
+#[test]
+fn with_no_remote_to_ask_the_arm_starts_from_the_base_on_your_mac() {
+    let setup = both_are_watched();
+    let arm = worktree_of(&setup, &setup.api).arms[0].clone();
+    api_is_merged(&setup);
+    wait_until_removed(&setup.api);
+    let unreachable = "/no/such/ssh";
+    git(
+        &setup.api.path(),
+        &["config", "core.sshCommand", unreachable],
+    );
+    let script = tako_integration::arms::script_path(setup.arms.takod.home(), "writer");
+    fs::write(script, NEXT_TURN).unwrap();
+    setup.viewer.prompt_arm(&arm, "Also retry deletes").unwrap();
+    let _: ArmTurnEnded = setup.arms.next_of(method::ARM_TURN_ENDED, &arm);
+    assert_eq!(new_worktree_below_your_prompt(&setup, &arm), Some(false));
 }
 
 const OPENS_ONLY: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n    - expect: session/load\n";

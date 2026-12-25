@@ -217,18 +217,24 @@ pub async fn prompt(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         arm: field(params.as_ref(), "arm")?,
         prompt: field(params.as_ref(), "prompt")?,
     };
-    go_on::after_a_merge(&daemon, &params.arm).await?;
+    let new_worktree = go_on::after_a_merge(&daemon, &params.arm).await?;
     let update = match comeback_methods::prompt_an_ended_arm(&daemon, &params).await? {
         Revived::Now(Some(shown)) => shown,
         Revived::Now(None) | Revived::Taken => {
             arms::submit_yours(&daemon, &params.arm, params.prompt)?
         }
     };
-    let update = ArmUpdate {
-        arm: params.arm,
-        update,
-    };
-    daemon.notify_apps(method::ARM_UPDATE, update);
+    let new_worktree = new_worktree.map(|new| new.to_update());
+    if let Some(line) = &new_worktree {
+        daemon.arms().record(&params.arm, line);
+    }
+    for update in [update].into_iter().chain(new_worktree) {
+        let update = ArmUpdate {
+            arm: params.arm.clone(),
+            update,
+        };
+        daemon.notify_apps(method::ARM_UPDATE, update);
+    }
     Ok(Empty {})
 }
 

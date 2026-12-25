@@ -121,6 +121,26 @@ fn preview(shots: &[Shot]) {
     }
 }
 
+fn go_on(stage: &Stage, is_newest: bool, cx: &mut HeadlessAppContext) {
+    for update in go_on_after_a_merge(is_newest) {
+        let update = json!({"arm": "writer", "update": update});
+        stage.takod.notify_app(method::ARM_UPDATE, Some(update));
+    }
+    let started = json!({"arm": "writer"});
+    stage
+        .takod
+        .notify_app(method::ARM_TURN_STARTED, Some(started));
+    cx.run_until_parked();
+}
+
+fn go_on_from_the_newest(stage: &Stage, cx: &mut HeadlessAppContext) {
+    go_on(stage, true, cx);
+}
+
+fn go_on_from_the_one_on_your_mac(stage: &Stage, cx: &mut HeadlessAppContext) {
+    go_on(stage, false, cx);
+}
+
 fn review(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.review(cx);
 }
@@ -471,6 +491,21 @@ fn after_a_merge_screens() {
             MERGED,
             one_merged_and_one_open,
             review,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn go_on_after_a_merge_screens() {
+    const GO_ON: &str = "206-go-on-after-a-merge";
+    preview(&[
+        shot("206-newest", GO_ON, all_merged, go_on_from_the_newest),
+        shot(
+            "206-on-your-mac",
+            GO_ON,
+            all_merged,
+            go_on_from_the_one_on_your_mac,
         ),
     ]);
 }

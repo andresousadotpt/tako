@@ -10,7 +10,7 @@ use tako_protocol::agent::{
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
     ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, NEW_AGENT_SESSION,
-    SessionStopParams, SessionStopResult,
+    NewWorktreeUpdate, SessionStopParams, SessionStopResult,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
@@ -2287,6 +2287,21 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                 ArmUpdate {
                     arm: arm(),
                     update: json!({"sessionUpdate": NEW_AGENT_SESSION}),
+                },
+            ),
+        ),
+        (
+            "arm-update-new-worktree",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: NewWorktreeUpdate {
+                        repo: RepoId("github.com/acme/sync-service".to_string()),
+                        base: "main".to_string(),
+                        is_newest: true,
+                    }
+                    .to_update(),
                 },
             ),
         ),

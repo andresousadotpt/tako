@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use tako_protocol::arm::NEW_AGENT_SESSION;
+use tako_protocol::arm::{NEW_AGENT_SESSION, NEW_WORKTREE};
 
 use super::YOUR_MESSAGE;
 use super::queued::QueuedPrompt;
@@ -71,8 +71,10 @@ impl Comeback {
 }
 
 fn has_agent_work(kept: &[Value]) -> bool {
-    kept.iter()
-        .any(|update| update["sessionUpdate"] != YOUR_MESSAGE)
+    kept.iter().any(|update| {
+        let kind = &update["sessionUpdate"];
+        kind != YOUR_MESSAGE && kind != NEW_WORKTREE
+    })
 }
 
 fn joined(mut first: Vec<Value>, then: Vec<Value>) -> Vec<Value> {
@@ -219,6 +221,14 @@ mod tests {
     #[test]
     fn a_new_agent_session_before_any_work_shows_your_prompt_once() {
         let kept = vec![you("Fix the bug")];
+        let queue = vec![queued(fix().sent_again())];
+        let history = opened(queue, Some(kept.clone()), Opened::New, Vec::new());
+        assert_eq!(history, kept);
+    }
+
+    #[test]
+    fn a_new_worktree_isnt_work_of_the_agent() {
+        let kept = vec![you("Fix the bug"), json!({"sessionUpdate": NEW_WORKTREE})];
         let queue = vec![queued(fix().sent_again())];
         let history = opened(queue, Some(kept.clone()), Opened::New, Vec::new());
         assert_eq!(history, kept);

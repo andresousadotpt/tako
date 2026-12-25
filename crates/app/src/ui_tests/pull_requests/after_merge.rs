@@ -1,4 +1,7 @@
+use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
+
 use super::*;
+use crate::labels::push;
 use crate::pull_requests::after_merge::{AfterMerge, LeftWorktree};
 
 fn shown(harness: &Harness, cx: &mut TestAppContext) -> AfterMerge {
@@ -66,4 +69,33 @@ fn a_worktree_with_an_env_file_has_no_buttons(cx: &mut TestAppContext) {
     let harness = open(merged_with_an_env_file(), cx);
     let left = shown(&harness, cx).left;
     assert!(matches!(left.as_slice(), [LeftWorktree::Kept(_)]));
+}
+
+fn line_in_the_thread(is_newest: bool, cx: &mut TestAppContext) -> String {
+    let harness = open(all_merged(), cx);
+    for update in go_on_after_a_merge(is_newest) {
+        let update = json!({"arm": "writer", "update": update});
+        harness.takod.notify_app(method::ARM_UPDATE, Some(update));
+    }
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("new-worktree", cx));
+    let update = go_on_after_a_merge(is_newest)[1].clone();
+    let new = NewWorktreeUpdate::of(&update).unwrap();
+    push::goes_on_in(&new, "sync-service", &ArmId("writer-1".to_string()))
+}
+
+#[gpui::test]
+fn the_thread_says_that_the_arm_works_in_a_new_worktree(cx: &mut TestAppContext) {
+    assert_eq!(
+        line_in_the_thread(true, cx),
+        "sync-service's PR is merged, so writer-1 works in a new worktree, from the newest main."
+    );
+}
+
+#[gpui::test]
+fn the_thread_says_when_the_base_isnt_the_newest(cx: &mut TestAppContext) {
+    assert_eq!(
+        line_in_the_thread(false, cx),
+        "tako couldn't get the newest main of sync-service. writer-1 starts from the one on your Mac."
+    );
 }

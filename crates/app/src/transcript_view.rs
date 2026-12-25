@@ -8,14 +8,15 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use tako_app::live_sessions::{Ending, LiveSession};
 use tako_app::transcript::{Entry, ToolContent, ToolEntry};
-use tako_protocol::arm::ArmId;
+use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
 use tako_protocol::types::SessionId;
 
 use crate::arm_ending;
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
-use crate::labels;
+use crate::labels::{self, push};
 use crate::markdown::markdown;
+use crate::parts::repo_badge::name_of_repo;
 use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -74,6 +75,7 @@ impl Rows {
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Ending(ending) => arm_ending::render(self, &ending, cx),
+            Row::Entry(Entry::NewWorktree(new)) => self.new_worktree(&new, cx),
             Row::Entry(Entry::NewAgentSession) => arm_ending::new_agent_session(&self.arm, cx),
             Row::Arms => {
                 let gap = self.gap_above(index, cx);
@@ -87,6 +89,23 @@ impl Rows {
                     .debug_selector(move || format!("entry-{index}"))
                     .child(element),
             )
+            .into_any_element()
+    }
+
+    fn new_worktree(&self, new: &NewWorktreeUpdate, cx: &App) -> AnyElement {
+        let palette = cx.palette();
+        let color = if new.is_newest {
+            palette.muted
+        } else {
+            palette.soon
+        };
+        let repo = name_of_repo(&new.repo, cx);
+        let text = push::goes_on_in(new, &repo, &self.arm);
+        div()
+            .debug_selector(|| "new-worktree".to_string())
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(color))
+            .child(text)
             .into_any_element()
     }
 

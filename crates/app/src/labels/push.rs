@@ -1,3 +1,4 @@
+use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{
     LfsServer, OpenedPullRequest, PullRequestEnd, PushPlace, SendStep,
@@ -77,6 +78,17 @@ pub const EACH_PR_GETS_THE_WORK: &str = "Each PR gets the new work when its bran
 pub const SOMETHING_ELSE: &str = "Something else";
 
 const SHORT_COMMIT: usize = 7;
+
+pub fn goes_on_in(new: &NewWorktreeUpdate, repo: &str, arm: &ArmId) -> String {
+    let base = visible(&new.base);
+    if new.is_newest {
+        format!("{repo}'s PR is merged, so {arm} works in a new worktree, from the newest {base}.")
+    } else {
+        format!(
+            "tako couldn't get the newest {base} of {repo}. {arm} starts from the one on your Mac."
+        )
+    }
+}
 
 pub fn cant_check_with(agent: &str) -> String {
     format!("{agent} has no Read only mode, so tako can't check with it.")

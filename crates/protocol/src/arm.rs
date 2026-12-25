@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::agent::AgentState;
 use crate::client::{CallError, Client};
@@ -15,6 +15,31 @@ use crate::{code, method};
 pub const QUEUED: &str = "queued";
 pub const WORKTREE: &str = "worktree";
 pub const NEW_AGENT_SESSION: &str = "_tako/new_agent_session";
+pub const NEW_WORKTREE: &str = "_tako/new_worktree";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewWorktreeUpdate {
+    pub repo: RepoId,
+    pub base: String,
+    pub is_newest: bool,
+}
+
+impl NewWorktreeUpdate {
+    pub fn to_update(&self) -> Value {
+        json!({
+            "sessionUpdate": NEW_WORKTREE,
+            "repo": self.repo,
+            "base": self.base,
+            "is_newest": self.is_newest,
+        })
+    }
+
+    pub fn of(update: &Value) -> Option<NewWorktreeUpdate> {
+        (update["sessionUpdate"] == NEW_WORKTREE)
+            .then(|| NewWorktreeUpdate::deserialize(update).ok())
+            .flatten()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
