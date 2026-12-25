@@ -5,6 +5,7 @@ pub mod draft;
 pub mod ended;
 pub mod file;
 pub mod go_on;
+mod host_checks;
 mod lfs;
 mod links;
 pub mod open;

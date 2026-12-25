@@ -1,5 +1,7 @@
 use tako_protocol::git_host::HostType;
-use tako_protocol::pull_request::{LfsServer, PullRequestEnd, PushPlace, SendStep};
+use tako_protocol::pull_request::{
+    LfsServer, OpenedPullRequest, PullRequestEnd, PushPlace, SendStep,
+};
 use tako_terminal::visible;
 
 use super::listed;
@@ -51,6 +53,9 @@ pub const PUSHED: &str = "Pushed";
 pub const CHANGED: &str = "Changed";
 pub const CHANGED_SINCE_YOU_LOOKED: &str = "Changed since you looked";
 const MERGED: &str = "Merged";
+const CLOSED: &str = "Closed";
+pub const OPEN: &str = "Open";
+pub const NO_CHECKS: &str = "No checks";
 pub const PR_MERGED: &str = "PR merged";
 pub const PR_CLOSED: &str = "PR closed";
 pub const PUSH_REJECTED: &str = "Push rejected";
@@ -201,7 +206,59 @@ pub fn pr_ready(lines: &str) -> String {
 }
 
 pub fn merged(when: Option<&str>) -> String {
-    when.map_or_else(|| MERGED.to_string(), |when| format!("{MERGED} · {when}"))
+    ended(PullRequestEnd::Merged, when)
+}
+
+pub fn ended(how: PullRequestEnd, when: Option<&str>) -> String {
+    let how = match how {
+        PullRequestEnd::Merged => MERGED,
+        PullRequestEnd::Closed => CLOSED,
+    };
+    when.map_or_else(|| how.to_string(), |when| format!("{how} · {when}"))
+}
+
+pub fn number_and_branches(opened: &OpenedPullRequest) -> String {
+    let OpenedPullRequest {
+        project,
+        number,
+        branch,
+        base,
+        ..
+    } = opened;
+    format!("{project} #{number} · {branch} → {base}")
+}
+
+pub fn open_on(host: HostType) -> String {
+    let host = match host {
+        HostType::Github => "GitHub",
+        HostType::Gitlab => "GitLab",
+        HostType::Other => return with_an_arrow(OPEN),
+    };
+    with_an_arrow(&format!("Open on {host}"))
+}
+
+pub fn with_an_arrow(text: &str) -> String {
+    format!("{text} ↗")
+}
+
+pub fn checks_passed(count: u32) -> String {
+    format!("{count} {} passed", checks(count))
+}
+
+pub fn checks_done(done: u32, total: u32) -> String {
+    format!("{done} of {total} {} done", checks(total))
+}
+
+pub fn checks_failed(failed: u32, total: u32) -> String {
+    format!("{failed} of {total} {} failed", checks(total))
+}
+
+pub fn more_failed(count: u32) -> String {
+    format!("{count} more failed")
+}
+
+fn checks(count: u32) -> &'static str {
+    if count == 1 { "check" } else { "checks" }
 }
 
 pub fn to_approve(count: usize) -> String {

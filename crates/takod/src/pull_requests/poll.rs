@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use futures::stream;
-use tako_protocol::pull_request::OpenedPullRequest;
+use tako_protocol::pull_request::{HostChecks, OpenedPullRequest};
 use tako_protocol::types::SessionId;
 use tokio::time::{Instant, sleep};
 
 use super::clean_up::CleanUps;
 use super::ended;
-use super::file::Ended;
+use super::file::{Ended, SavedRepo};
+use super::host_checks;
 use super::send::tell_apps;
 use crate::daemon::Daemon;
 use crate::git_hosts::{HostError, Polled};
@@ -23,6 +24,7 @@ struct Watch {
     etag: Option<String>,
     failures: u32,
     waits_until: Option<Instant>,
+    checks_failed: bool,
 }
 
 impl Watch {
@@ -39,6 +41,20 @@ impl Watch {
         self.failures = self.failures.saturating_add(1);
         self.waits_until = Some(now + wait_after(self.failures, every));
     }
+
+    fn known(&mut self, checks: Option<Result<HostChecks, HostError>>) -> Option<HostChecks> {
+        let failed_before = std::mem::take(&mut self.checks_failed);
+        match checks? {
+            Ok(checks) => Some(checks),
+            Err(error) => {
+                if !failed_before {
+                    tracing::warn!(%error, "can't read the checks of a pull request");
+                }
+                self.checks_failed = true;
+                None
+            }
+        }
+    }
 }
 
 fn wait_after(failures: u32, every: Duration) -> Duration {
@@ -50,6 +66,7 @@ struct Answer {
     session: SessionId,
     opened: OpenedPullRequest,
     polled: Result<Polled, HostError>,
+    checks: Option<Result<HostChecks, HostError>>,
 }
 
 pub fn start(daemon: &Arc<Daemon>) {
@@ -92,27 +109,35 @@ async fn read(
     etag: Option<String>,
 ) -> Option<Answer> {
     let polled = ended::poll(daemon, &opened, etag).await?;
+    let checks = match &polled {
+        Ok(_) => host_checks::read(daemon, &opened).await,
+        Err(_) => None,
+    };
     Some(Answer {
         session,
         opened,
         polled,
+        checks,
     })
 }
 
 async fn take(daemon: &Arc<Daemon>, answer: Answer, watch: &mut Watch, every: Duration) {
-    match answer.polled {
-        Ok(Polled::NotModified) => watch.answered(),
-        Ok(Polled::Read { pull_request, etag }) => {
-            watch.answered();
-            let ended = Ended::of(&pull_request);
-            if ended.is_none() || remember(daemon, &answer.session, &answer.opened, ended).await {
-                watch.etag = etag;
-            }
-        }
+    let polled = match answer.polled {
+        Ok(polled) => polled,
         Err(error) => {
             tracing::warn!(%error, "can't read a pull request");
             watch.failed(Instant::now(), every);
+            return;
         }
+    };
+    watch.answered();
+    let checks = watch.known(answer.checks);
+    let (ended, etag) = match polled {
+        Polled::NotModified => (None, watch.etag.clone()),
+        Polled::Read { pull_request, etag } => (Ended::of(&pull_request), etag),
+    };
+    if remember(daemon, &answer.session, &answer.opened, ended, checks).await {
+        watch.etag = etag;
     }
 }
 
@@ -121,12 +146,21 @@ async fn remember(
     session: &SessionId,
     opened: &OpenedPullRequest,
     ended: Option<Ended>,
+    checks: Option<HostChecks>,
 ) -> bool {
     let is_deleted = || daemon.session_file(session).is_err();
     if is_deleted() {
         return true;
     }
     let store = daemon.pull_requests();
+    let new_checks = checks.filter(|checks| {
+        let saved = store.saved(session);
+        let known = saved.repo(&opened.worktree);
+        known.and_then(SavedRepo::host_checks) != Some(checks)
+    });
+    if ended.is_none() && new_checks.is_none() {
+        return true;
+    }
     let turn = store.turn(session);
     {
         let Ok(_no_push) = turn.try_lock() else {
@@ -137,7 +171,12 @@ async fn remember(
         }
         store.change(session, |saved| {
             let repo = saved.repo_mut(&opened.worktree);
-            repo.remember_the_answer(&opened.url, ended);
+            if ended.is_some() {
+                repo.remember_the_answer(&opened.url, ended);
+            }
+            if new_checks.is_some() {
+                repo.host_checks = new_checks;
+            }
         });
     }
     tell_apps(daemon, session).await;
@@ -191,10 +230,10 @@ mod tests {
         });
         let turn = store.turn(&session);
         let push = turn.lock().await;
-        assert!(!remember(&daemon, &session, &opened(), merged()).await);
+        assert!(!remember(&daemon, &session, &opened(), merged(), None).await);
         assert_eq!(store.open_ones().len(), 1);
         drop(push);
-        assert!(remember(&daemon, &session, &opened(), merged()).await);
+        assert!(remember(&daemon, &session, &opened(), merged(), None).await);
         assert_eq!(store.open_ones(), []);
     }
 
@@ -203,7 +242,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let daemon = Arc::new(Daemon::new(Config::new(home.path().to_path_buf())));
         let deleted = SessionId("retry".to_string());
-        assert!(remember(&daemon, &deleted, &opened(), merged()).await);
+        assert!(remember(&daemon, &deleted, &opened(), merged(), None).await);
         assert!(!home.path().join("sessions").exists());
     }
 

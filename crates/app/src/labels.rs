@@ -70,6 +70,7 @@ pub const RESTART: &str = "Restart";
 pub const PASTE: &str = "Paste";
 pub const PASTE_RUNS_LINES: &str = "This program can run each line as soon as you paste it.";
 pub const FILES: &str = "Files";
+pub const PULL_REQUESTS: &str = "Pull requests";
 pub const NO_CHANGES: &str = "No changes yet";
 pub const NO_CHANGES_MEANS: &str = "When an arm changes a file, its diff shows here.";
 pub const NO_ARMS_MEANS: &str = "Send a message to start an arm. Its changes show here.";

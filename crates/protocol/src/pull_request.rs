@@ -76,6 +76,7 @@ pub struct PullRequests {
     pub progress: Vec<RepoProgress>,
     pub pull_requests: Vec<OpenedPullRequest>,
     pub ended: Vec<EndedPullRequest>,
+    pub host_checks: Vec<HostChecks>,
     pub left_worktrees: Vec<UncommittedWorktree>,
 }
 
@@ -84,6 +85,21 @@ pub struct EndedPullRequest {
     pub url: String,
     pub how: PullRequestEnd,
     pub at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostChecks {
+    pub url: String,
+    pub total: u32,
+    pub done: u32,
+    pub failed: u32,
+    pub first_failed: Vec<FailedCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedCheck {
+    pub name: String,
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

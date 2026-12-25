@@ -111,3 +111,39 @@ fn a_host_that_fails_is_asked_less_often_and_nothing_ends() {
     assert!((1..=8).contains(&asked), "asked {asked} times");
     assert_eq!(row_of(&setup.get(), &setup.api).ended, None);
 }
+
+#[test]
+fn the_checks_of_each_open_pull_request_are_read_with_its_state() {
+    let setup = both_are_watched();
+    setup.gh.add("gh", "checks", &[]);
+    let checks_of = |state: &PullRequests, url: &str| {
+        let mut all = state.host_checks.iter();
+        all.find(|checks| checks.url == url).cloned()
+    };
+    let next_checks = |url: &'static str| {
+        let has_some = move |found: &Notification| {
+            found.method == method::PULL_REQUEST_CHANGED && checks_of(&params(found), url).is_some()
+        };
+        checks_of(&params(&setup.arms.next_where(has_some)), url).unwrap()
+    };
+    let read = next_checks(API_URL);
+    assert_eq!((read.total, read.done, read.failed), (4, 3, 2));
+    let failed: Vec<&str> = read
+        .first_failed
+        .iter()
+        .map(|one| one.name.as_str())
+        .collect();
+    assert_eq!(failed, ["lint", "docs"]);
+    assert_eq!(checks_of(&setup.get(), WEB_URL), None);
+
+    setup.glab.add("glab", "no-checks", &[]);
+    assert_eq!(next_checks(WEB_URL).total, 0);
+
+    is_merged_on_the_host(&setup.gh, "gh", GH_ETAG);
+    let merged = |found: &Notification| {
+        found.method == method::PULL_REQUEST_CHANGED
+            && row_of(&params(found), &setup.api).ended == MERGED
+    };
+    let after = setup.arms.next_where(merged);
+    assert_eq!(checks_of(&params(&after), API_URL), Some(read));
+}

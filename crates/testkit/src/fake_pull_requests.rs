@@ -108,6 +108,7 @@ impl FakePullRequests {
                 progress: Vec::new(),
                 pull_requests: Vec::new(),
                 ended: Vec::new(),
+                host_checks: Vec::new(),
                 left_worktrees: Vec::new(),
             })
     }

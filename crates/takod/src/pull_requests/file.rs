@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::pull_request::{
-    FailedStep, OpenedPullRequest, PullRequestEnd, RepoProgress, SendStep,
+    FailedStep, HostChecks, OpenedPullRequest, PullRequestEnd, RepoProgress, SendStep,
 };
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 
@@ -55,6 +55,8 @@ pub struct SavedRepo {
     pub pull_request: Option<OpenedPullRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_checks: Option<HostChecks>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub linked: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -95,6 +97,13 @@ impl SavedRepo {
     pub fn pull_request_that_can_change(&self) -> Option<&OpenedPullRequest> {
         let is_merged = self.how_it_ended() == Some(PullRequestEnd::Merged);
         self.pull_request.as_ref().filter(|_| !is_merged)
+    }
+
+    pub fn host_checks(&self) -> Option<&HostChecks> {
+        let url = &self.pull_request.as_ref()?.url;
+        self.host_checks
+            .as_ref()
+            .filter(|checks| checks.url == *url)
     }
 
     pub fn remember_the_answer(&mut self, url: &str, ended: Option<Ended>) {

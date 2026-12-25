@@ -244,6 +244,13 @@ fn told(session: &SessionId, known: &Known) -> PullRequests {
         progress: known.saved.progress.clone(),
         pull_requests: in_draft_order(known),
         ended: known.saved.repos.iter().filter_map(ended_one).collect(),
+        host_checks: known
+            .saved
+            .repos
+            .iter()
+            .filter_map(SavedRepo::host_checks)
+            .cloned()
+            .collect(),
         left_worktrees: known.left_worktrees.clone(),
     }
 }

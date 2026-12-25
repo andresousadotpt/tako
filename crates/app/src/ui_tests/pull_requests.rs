@@ -23,6 +23,7 @@ mod left_out;
 #[cfg(debug_assertions)]
 mod real_push;
 mod summary;
+mod tab;
 
 fn open(state: PullRequests, cx: &mut TestAppContext) -> Harness {
     let takod = three_repos();

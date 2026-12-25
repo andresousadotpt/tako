@@ -1,9 +1,9 @@
 use tako_protocol::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedStep,
-    FailedStepReason, Finding, FindingKind, LfsServer, PossibleSecret, PullRequestEnd,
-    PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck,
+    CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedCheck,
+    FailedStep, FailedStepReason, Finding, FindingKind, HostChecks, LfsServer, PossibleSecret,
+    PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck,
 };
 use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
 use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
@@ -17,6 +17,7 @@ use crate::previews::*;
 pub const API: usize = 0;
 pub const SYNC_SERVICE: usize = 1;
 pub const WEB_APP: usize = 2;
+pub const FAILED_RUN: &str = "https://github.com/acme/api/actions/runs/2";
 
 pub fn session() -> SessionId {
     SessionId(SAMPLE_SESSION.to_string())
@@ -726,4 +727,75 @@ pub fn merged_with_submodule_commits() -> PullRequests {
             commits: 2,
         }];
     })
+}
+
+fn host_checks(total: u32, done: u32, failed: &[&str], more: usize) -> HostChecks {
+    let first_failed = failed.iter().map(|name| FailedCheck {
+        name: name.to_string(),
+        url: Some(FAILED_RUN.to_string()),
+    });
+    HostChecks {
+        url: String::new(),
+        total,
+        done,
+        failed: u32::try_from(failed.len() + more).expect("a few checks"),
+        first_failed: first_failed.collect(),
+    }
+}
+
+fn all_open_with(checks: [HostChecks; 3]) -> PullRequests {
+    let mut state = all_open();
+    let of_each = state.pull_requests.iter().zip(checks);
+    state.host_checks = of_each
+        .map(|(opened, checks)| HostChecks {
+            url: opened.url.clone(),
+            ..checks
+        })
+        .collect();
+    state
+}
+
+pub fn checks_pass_and_run() -> PullRequests {
+    all_open_with([
+        host_checks(4, 4, &[], 0),
+        host_checks(5, 2, &[], 0),
+        host_checks(0, 0, &[], 0),
+    ])
+}
+
+pub fn checks_fail() -> PullRequests {
+    const FIVE: [&str; 5] = [
+        "Unit tests",
+        "Types",
+        "Build on Linux",
+        "Build on macOS",
+        "End to end",
+    ];
+    all_open_with([
+        host_checks(4, 4, &["Lint"], 0),
+        host_checks(9, 9, &FIVE, 2),
+        host_checks(0, 0, &[], 0),
+    ])
+}
+
+pub fn two_merged_and_one_closed() -> PullRequests {
+    let mut state = all_open_with([
+        host_checks(4, 4, &[], 0),
+        host_checks(5, 5, &[], 0),
+        host_checks(2, 2, &["Build"], 0),
+    ]);
+    let hows = [
+        PullRequestEnd::Merged,
+        PullRequestEnd::Merged,
+        PullRequestEnd::Closed,
+    ];
+    let ended = state.pull_requests.iter().zip(hows);
+    state.ended = ended
+        .map(|(opened, how)| EndedPullRequest {
+            url: opened.url.clone(),
+            how,
+            at: Some(jiff::Timestamp::now().to_string()),
+        })
+        .collect();
+    state
 }

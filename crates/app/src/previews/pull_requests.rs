@@ -243,6 +243,47 @@ fn pull_request_summary_and_order() {
     ]);
 }
 
+fn open_the_tab(stage: &Stage, cx: &mut HeadlessAppContext) {
+    cx.update(|cx| {
+        stage.window.update(cx, |workspace, _, cx| {
+            let pane = workspace.session_view().read(cx).side_pane().clone();
+            pane.update(cx, |pane, cx| pane.pick(Tab::PullRequests, cx));
+        })
+    })
+    .expect("can't pick the tab");
+    cx.run_until_parked();
+}
+
+fn point_at_a_row(stage: &Stage, cx: &mut HeadlessAppContext) {
+    open_the_tab(stage, cx);
+    cx.capture_screenshot(stage.window.into())
+        .expect("can't render the window");
+    let on_the_row = PlatformInput::MouseMove(MouseMoveEvent {
+        position: point(px(1_100.), px(120.)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    cx.update(|cx| {
+        stage.window.update(cx, |_, window, cx| {
+            window.dispatch_event(on_the_row, cx);
+        })
+    })
+    .expect("can't move the pointer");
+    cx.run_until_parked();
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pull_requests_tab_screens() {
+    const STATES: &str = "205-pull-requests-tab";
+    preview(&[
+        shot("205-checks-pass", STATES, checks_pass_and_run, open_the_tab),
+        shot("205-checks-fail", STATES, checks_fail, open_the_tab),
+        shot("205-ended", STATES, two_merged_and_one_closed, open_the_tab),
+        shot("205-point", STATES, checks_pass_and_run, point_at_a_row),
+    ]);
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn summary_check_screens() {

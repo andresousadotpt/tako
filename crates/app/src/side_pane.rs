@@ -8,10 +8,13 @@ use gpui::{
     div, px, size,
 };
 use gpui_component::v_virtual_list;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use tako_app::terminal::TerminalKey;
 use tako_protocol::agent::Agent;
 use tako_protocol::arm::ArmId;
+use tako_protocol::pull_request::PullRequests;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::task::{Pin, Plan, PlanState};
 use tako_protocol::types::SessionId;
@@ -23,6 +26,8 @@ use crate::parts::button::{ButtonKind, button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
 use crate::parts::tabs::{tab, tab_bar};
+use crate::pull_requests::tab as pull_request_rows;
+use crate::pull_requests::tab_view::pull_requests_tab;
 use crate::sessions::folder_name;
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
@@ -39,6 +44,7 @@ pub enum Tab {
     Loop,
     Terminal,
     Files,
+    PullRequests,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -280,9 +286,24 @@ impl SidePane {
             open_tab == Some(Tab::Files),
             cx,
         );
+        let count = self
+            .pull_requests(cx)
+            .map(|known| known.pull_requests.len());
+        let pull_requests = count.filter(|count| *count > 0).map(|count| {
+            tab(
+                "pull-requests-tab",
+                labels::PULL_REQUESTS,
+                Some(count.to_string().into()),
+                open_tab == Some(Tab::PullRequests),
+                cx,
+            )
+        });
         bar.child(story.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Story, cx))))
             .child(terminal.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Terminal, cx))))
             .child(files.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::Files, cx))))
+            .children(pull_requests.map(|tab| {
+                tab.on_click(cx.listener(|pane, _, _, cx| pane.pick(Tab::PullRequests, cx)))
+            }))
     }
 
     fn info<'a>(&self, cx: &'a App) -> Option<&'a SessionInfo> {
@@ -291,11 +312,25 @@ impl SidePane {
         Some(live.info())
     }
 
+    fn pull_requests<'a>(&self, cx: &'a App) -> Option<&'a PullRequests> {
+        let session = self.story.read(cx).session()?;
+        self.connection.read(cx).push_flow(session)?.latest()
+    }
+
     fn body(&self, window: &mut Window, cx: &mut Context<SidePane>) -> AnyElement {
         match self.tab {
             Tab::Loop => self.loop_panel(window, cx),
             Tab::Terminal => filling(self.terminal.clone()),
             Tab::Story | Tab::Files => self.changed_files(cx),
+            Tab::PullRequests => {
+                let known = self.pull_requests(cx);
+                let rows = known
+                    .map(|known| {
+                        pull_request_rows::rows(known, Timestamp::now(), &TimeZone::system())
+                    })
+                    .unwrap_or_default();
+                pull_requests_tab(rows, cx)
+            }
         }
     }
 

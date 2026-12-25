@@ -65,10 +65,11 @@ use tako_protocol::permission::{
 };
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DeleteWorktreeParams, Draft, DraftChange,
-    DraftRepo, EndedPullRequest, FailedStep, FailedStepReason, Finding, FindingKind,
-    KeepWorktreeParams, LfsServer, OpenedPullRequest, PossibleSecret, PullRequestCheckEndedParams,
-    PullRequestEditParams, PullRequestEnd, PullRequestGetParams, PullRequestOpenParams,
-    PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck, SummaryCheckParams,
+    DraftRepo, EndedPullRequest, FailedCheck, FailedStep, FailedStepReason, Finding, FindingKind,
+    HostChecks, KeepWorktreeParams, LfsServer, OpenedPullRequest, PossibleSecret,
+    PullRequestCheckEndedParams, PullRequestEditParams, PullRequestEnd, PullRequestGetParams,
+    PullRequestOpenParams, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
+    SummaryCheck, SummaryCheckParams,
 };
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -1332,6 +1333,16 @@ fn pull_requests() -> PullRequests {
             commit: "4e1c9a7".to_string(),
         }],
         ended: Vec::new(),
+        host_checks: vec![HostChecks {
+            url: "https://github.com/acme/api/pull/212".to_string(),
+            total: 4,
+            done: 3,
+            failed: 1,
+            first_failed: vec![FailedCheck {
+                name: "Lint".to_string(),
+                url: Some("https://github.com/acme/api/actions/runs/2".to_string()),
+            }],
+        }],
         left_worktrees: Vec::new(),
     }
 }

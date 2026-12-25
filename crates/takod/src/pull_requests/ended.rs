@@ -72,15 +72,26 @@ pub async fn poll(
     opened: &OpenedPullRequest,
     etag: Option<String>,
 ) -> Option<Result<Polled, HostError>> {
+    ask(daemon, opened, move |driver, id| {
+        driver.read(id, etag.as_deref())
+    })
+    .await
+}
+
+pub async fn ask<T: Send + 'static>(
+    daemon: &Arc<Daemon>,
+    opened: &OpenedPullRequest,
+    question: impl FnOnce(&dyn GitHost, &PullRequestId) -> Result<T, HostError> + Send + 'static,
+) -> Option<Result<T, HostError>> {
     let (repo, worktree) = (opened.repo.clone(), opened.worktree.clone());
     let folder = RepoFolder::of_worktree(Arc::clone(daemon), repo, worktree).await;
     let id = PullRequestId::from_url(&opened.url)?;
     let host_type = opened.host_type;
-    let read = in_background(move || {
+    let asked = in_background(move || {
         let driver = folder.driver(host_type);
-        Ok(driver.map(|driver| driver.read(&id, etag.as_deref())))
+        Ok(driver.map(|driver| question(driver.as_ref(), &id)))
     });
-    read.await.ok()?
+    asked.await.ok()?
 }
 
 pub fn read(driver: &dyn GitHost, id: &PullRequestId) -> Result<Option<PullRequest>, HostError> {

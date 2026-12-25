@@ -20,6 +20,8 @@ mod stopped;
 pub mod summary;
 mod summary_check;
 mod summary_check_view;
+pub mod tab;
+pub mod tab_view;
 
 pub const HOW_TO_INSTALL_GH: &str = "https://github.com/cli/cli#installation";
 pub const HOW_TO_INSTALL_GLAB: &str = "https://docs.gitlab.com/cli/";
