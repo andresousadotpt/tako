@@ -72,6 +72,25 @@ fn status_counts_only_running_shells() {
 }
 
 #[test]
+fn status_names_only_your_folders_and_not_the_scratch_folder() {
+    let setup = TerminalSetup::with_shell("sleep 60");
+    let session = setup.app.open_session(Vec::new()).unwrap().session;
+    let scratch = setup.app.get_session(&session).unwrap().scratch.unwrap();
+    setup.try_to_open(&session, &scratch).unwrap();
+    let title = || {
+        setup.app.status().unwrap().terminals[0]
+            .session_title
+            .clone()
+    };
+    assert_eq!(title(), None);
+    setup
+        .app
+        .add_folder(&session, setup.folder.clone())
+        .unwrap();
+    assert_eq!(title().as_deref(), Some("api"));
+}
+
+#[test]
 fn a_shell_that_exits_stays_on_the_list_with_its_code() {
     let setup = TerminalSetup::with_shell("exit 3");
     let terminal = setup.open();

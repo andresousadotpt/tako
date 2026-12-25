@@ -440,7 +440,7 @@ fn usual_item(
         .gap_1()
         .py(px(7.))
         .child(session_title(summary, title_role, window, cx))
-        .child(folder_chips(summary, cx))
+        .children(folder_chips(summary, cx))
         .children(line.map(|line| status_line(summary, line, cx)))
         .into_any_element()
 }
@@ -493,12 +493,20 @@ fn status_line(summary: &SessionSummary, line: &StatusLine, cx: &App) -> impl In
         .child(div().truncate().child(line.text.clone()))
 }
 
-pub fn folder_chips(summary: &SessionSummary, cx: &App) -> impl IntoElement {
-    div()
-        .flex()
-        .gap_1()
-        .overflow_hidden()
-        .children(summary.folders.iter().map(|folder| folder_chip(folder, cx)))
+pub fn folder_chips(summary: &SessionSummary, cx: &App) -> Option<Div> {
+    let chips: Vec<_> = summary
+        .your_folders()
+        .map(|folder| folder_chip(folder, cx))
+        .collect();
+    let selector = format!("session-folders-{}", summary.session);
+    (!chips.is_empty()).then(|| {
+        div()
+            .debug_selector(move || selector)
+            .flex()
+            .gap_1()
+            .overflow_hidden()
+            .children(chips)
+    })
 }
 
 fn folder_chip(folder: &Path, cx: &App) -> impl IntoElement {
@@ -607,6 +615,7 @@ mod tests {
             session: SessionId("s".to_string()),
             title: SessionTitle::default(),
             folders: folders.iter().map(PathBuf::from).collect(),
+            scratch: None,
             state: SessionState::Done,
             waits_for: None,
             pull_requests_ended: None,
@@ -618,6 +627,7 @@ mod tests {
             session: SessionId(id.to_string()),
             title: SessionTitle::default(),
             folders: Vec::new(),
+            scratch: None,
             state,
             waits_for: None,
             pull_requests_ended: None,

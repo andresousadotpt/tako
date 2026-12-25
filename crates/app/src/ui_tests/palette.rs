@@ -694,7 +694,7 @@ fn a_canceled_folder_picker_keeps_the_text(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, TASK, cx);
-    press(&harness, "enter", cx);
+    press(&harness, "tab", cx);
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
     assert!(is_open(&harness, cx));
@@ -702,7 +702,7 @@ fn a_canceled_folder_picker_keeps_the_text(cx: &mut TestAppContext) {
         read_palette(&harness, cx, |palette, cx| palette.query(cx)),
         TASK
     );
-    press(&harness, "enter", cx);
+    press(&harness, "tab", cx);
     assert!(cx.did_prompt_for_paths());
 }
 

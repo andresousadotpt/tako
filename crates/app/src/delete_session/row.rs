@@ -1,3 +1,4 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{App, Div, InteractiveElement, ParentElement, Styled, div, px};
 use tako_protocol::types::SessionSummary;
 
@@ -36,7 +37,8 @@ pub fn state_line(summary: &SessionSummary, state: DeleteState, cx: &App) -> Div
         DeleteState::Failed => ("delete-failed", DELETE_FAILED, palette.error, 1.),
     };
     let selector = format!("{name}-{}", summary.session);
-    let badges = summary.folders.iter().map(|folder| {
+    let has_badges = summary.your_folders().next().is_some();
+    let badges = summary.your_folders().map(|folder| {
         let folder = folder.display().to_string();
         div()
             .flex_none()
@@ -53,7 +55,7 @@ pub fn state_line(summary: &SessionSummary, state: DeleteState, cx: &App) -> Div
         .child(
             div()
                 .flex_none()
-                .ml(px(6.))
+                .when(has_badges, |text| text.ml(px(6.)))
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(color))
                 .child(text),
@@ -71,6 +73,7 @@ mod tests {
             session: SessionId(id.to_string()),
             title: SessionTitle::default(),
             folders: Vec::new(),
+            scratch: None,
             state: SessionState::Done,
             waits_for: None,
             pull_requests_ended: None,

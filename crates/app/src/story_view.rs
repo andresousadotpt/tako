@@ -474,8 +474,11 @@ impl StoryView {
             let live = live.session(session).into_iter();
             live.flat_map(|live| &live.info().arms)
         };
+        let scratch = live
+            .session(session)
+            .and_then(|live| live.info().scratch.as_deref());
         let seen = Seen {
-            plain_folders: PlainFolders::among(worktrees.iter().copied()),
+            plain_folders: PlainFolders::among(worktrees.iter().copied(), scratch),
             worktrees: worktrees
                 .iter()
                 .map(|worktree| {

@@ -113,6 +113,12 @@ struct State {
 }
 
 impl State {
+    fn scratch_of(&self, session: &SessionId) -> Option<PathBuf> {
+        let mut sessions = self.sessions.iter();
+        let opened = sessions.find(|summary| summary.session == *session);
+        opened.and_then(|summary| summary.scratch.clone())
+    }
+
     fn session_with(&mut self, folders: &[PathBuf]) -> SessionId {
         let open = self
             .sessions
@@ -126,10 +132,13 @@ impl State {
 
     fn new_session_with(&mut self, folders: &[PathBuf]) -> SessionId {
         let session = SessionId(format!("opened-{}", self.sessions.len() + 1));
+        let scratch = folders.is_empty().then(|| scratch_folder(&session));
+        let folders = folders.iter().chain(&scratch).cloned().collect();
         let opened = SessionSummary {
             session: session.clone(),
             title: SessionTitle::default(),
-            folders: folders.to_vec(),
+            folders,
+            scratch,
             state: SessionState::Done,
             waits_for: None,
             pull_requests_ended: None,
@@ -137,6 +146,10 @@ impl State {
         self.sessions.insert(0, opened);
         session
     }
+}
+
+fn scratch_folder(session: &SessionId) -> PathBuf {
+    PathBuf::from("/Users/example/.tako/scratch").join(&session.0)
 }
 
 type Meanwhile = Box<dyn FnOnce(&FakeTakod) + Send>;
@@ -488,10 +501,12 @@ impl Takod for FakeTakod {
 
     fn open_session(&self, folders: &[PathBuf]) -> Result<SessionOpenResult, CallError> {
         self.answer(method::SESSION_OPEN, json!({"folders": folders}), || {
+            let mut state = self.state();
+            let session = state.session_with(folders);
             Ok(SessionOpenResult {
-                session: self.state().session_with(folders),
+                scratch: state.scratch_of(&session),
+                session,
                 shown: true,
-                scratch: None,
             })
         })
     }
@@ -503,10 +518,12 @@ impl Takod for FakeTakod {
     ) -> Result<SessionOpenResult, CallError> {
         let params = json!({"folders": folders, "model": model, "new": true});
         self.answer(method::SESSION_OPEN, params, || {
+            let mut state = self.state();
+            let session = state.new_session_with(folders);
             Ok(SessionOpenResult {
-                session: self.state().new_session_with(folders),
+                scratch: state.scratch_of(&session),
+                session,
                 shown: true,
-                scratch: None,
             })
         })
     }
@@ -1305,9 +1322,8 @@ mod tests {
             folder: None,
         };
         assert_eq!(takod.ask_about_error(&params).unwrap().removed, 0);
-        takod.fail_with(method::ERROR_ASK, RpcError::no_folder(&params.source));
         params.folder = Some(PathBuf::from("/Users/example/repos/api"));
-        assert!(takod.ask_about_error(&params).is_err());
+        takod.ask_about_error(&params).unwrap();
         let sent = takod.sent(method::ERROR_ASK);
         assert_eq!(sent[0]["source"], json!({"kind": "arm", "arm": "codex-1"}));
         assert_eq!(sent[0]["folder"], Value::Null);
@@ -1384,6 +1400,17 @@ mod tests {
         let new = takod.open_new_session(&folders, None).unwrap();
         assert_ne!(new.session, opened.session);
         assert_eq!(takod.list_sessions().unwrap().sessions.len(), 2);
+    }
+
+    #[test]
+    fn a_session_with_no_folder_gets_a_scratch_folder() {
+        let takod = FakeTakod::new();
+        let opened = takod.open_new_session(&[], None).unwrap();
+        let listed = takod.list_sessions().unwrap().sessions;
+        assert!(opened.scratch.is_some());
+        assert_eq!(listed[0].scratch, opened.scratch);
+        assert_eq!(listed[0].your_folders().count(), 0);
+        assert_eq!(listed[0].folders.len(), 1);
     }
 
     #[test]

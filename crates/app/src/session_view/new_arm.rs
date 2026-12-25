@@ -32,10 +32,10 @@ impl Page {
         }
     }
 
-    fn new_arm(folders: &[String]) -> Page {
+    fn new_arm(subtitle: String) -> Page {
         Page {
             title: labels::WHAT_ARE_WE_WORKING_ON,
-            subtitle: labels::session_folders(folders),
+            subtitle,
             width: px(layout::WIDTH),
             gap: px(24.),
         }
@@ -50,15 +50,14 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
-        let folders = folder_names(info);
         let asks = self.first_message(target, cx).is_some();
         let composer = self.composer(target, window, cx).into_any_element();
         let state = if asks {
             self.ask_page(target, composer, cx)
         } else if info.arms.is_empty() {
-            layout::title_and_composer(labels::new_session_folders(&folders), composer, cx)
+            layout::title_and_composer(first_arm_subtitle(info), composer, cx)
         } else {
-            self.page_with_arms(&folders, composer, cx)
+            self.page_with_arms(next_arm_subtitle(info), composer, cx)
         };
         state
             .debug_selector(|| "new-arm-state".to_string())
@@ -67,12 +66,12 @@ impl SessionView {
 
     fn page_with_arms(
         &self,
-        folders: &[String],
+        subtitle: String,
         composer: AnyElement,
         cx: &mut Context<SessionView>,
     ) -> Div {
         full_page().justify_center().p_8().child(
-            self.page_content(Page::new_arm(folders), cx)
+            self.page_content(Page::new_arm(subtitle), cx)
                 .child(composer),
         )
     }
@@ -125,9 +124,24 @@ fn full_page() -> Div {
     div().flex().flex_col().flex_1().min_h_0().items_center()
 }
 
+fn first_arm_subtitle(info: &SessionInfo) -> String {
+    if info.folders.is_empty() {
+        labels::NO_FOLDER_YET.to_string()
+    } else {
+        labels::new_session_folders(&folder_names(info))
+    }
+}
+
+fn next_arm_subtitle(info: &SessionInfo) -> String {
+    if info.folders.is_empty() {
+        labels::NO_FOLDERS_YET.to_string()
+    } else {
+        labels::session_folders(&folder_names(info))
+    }
+}
+
 fn folder_names(info: &SessionInfo) -> Vec<String> {
-    info.folders
-        .iter()
+    info.your_folders()
         .filter_map(|folder| folder.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .collect()

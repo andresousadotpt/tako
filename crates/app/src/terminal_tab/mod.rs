@@ -36,6 +36,7 @@ use self::who_copied::NamingWhoCopied;
 use crate::actions::ClearTerminal;
 use crate::connection::Connection;
 use crate::labels;
+use crate::labels::scratch::name_in_a_sentence;
 use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dropdown::CHEVRON;
@@ -510,7 +511,7 @@ impl TerminalTab {
     }
 
     fn first_button(&self, folder: PathBuf, cx: &Context<TerminalTab>) -> impl IntoElement {
-        let label = labels::new_terminal_in(&folder_name(&folder));
+        let label = labels::new_terminal_in(&name_in_a_sentence(&folder, self.info(cx)));
         let kind = if self.is_opening {
             ButtonKind::Disabled
         } else {

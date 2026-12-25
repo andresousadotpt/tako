@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use tako_protocol::arm::{NEW_AGENT_SESSION, NEW_WORKTREE};
+use tako_protocol::arm::{FOLDER_ADDED, NEW_AGENT_SESSION, NEW_WORKTREE};
 
 use super::YOUR_MESSAGE;
 use super::queued::QueuedPrompt;
@@ -73,7 +73,7 @@ impl Comeback {
 fn has_agent_work(kept: &[Value]) -> bool {
     kept.iter().any(|update| {
         let kind = &update["sessionUpdate"];
-        kind != YOUR_MESSAGE && kind != NEW_WORKTREE
+        kind != YOUR_MESSAGE && kind != NEW_WORKTREE && kind != FOLDER_ADDED
     })
 }
 

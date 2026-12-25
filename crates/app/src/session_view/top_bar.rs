@@ -203,8 +203,7 @@ impl SessionView {
     }
 
     fn bar_folders(&self, info: &SessionInfo) -> Vec<BarFolder> {
-        info.folders
-            .iter()
+        info.your_folders()
             .map(|folder| BarFolder {
                 path: folder.clone(),
                 branch: self.branches.get(folder).cloned(),
@@ -218,9 +217,9 @@ impl SessionView {
             return;
         }
         let generation = connection.generation();
-        let folders = self
+        let folders: Vec<PathBuf> = self
             .live(cx)
-            .map(|live| live.info().folders.clone())
+            .map(|live| live.info().your_folders().cloned().collect())
             .unwrap_or_default();
         let wanted = Some((generation, folders.clone()));
         if self.branches_read_for == wanted {

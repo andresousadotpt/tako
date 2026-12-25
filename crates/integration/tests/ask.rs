@@ -10,9 +10,7 @@ use tako_integration::git::repo_with_readme;
 use tako_integration::{TestTakod, next_request};
 use tako_platform::secrets::SecretStore;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmTurnEnded};
-use tako_protocol::ask::{
-    ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, NoFolderData, ShownError,
-};
+use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::types::{BadFolderData, ClientKind, NotFoundData, SessionId, ShowSessionParams};
 use tako_protocol::{CallError, Outcome, code, method};
 use tako_redact::REDACTED;
@@ -221,7 +219,7 @@ fn an_arm_nobody_knows_is_not_found() {
 }
 
 #[test]
-fn a_file_in_the_tako_home_needs_a_folder_you_pick() {
+fn a_file_in_the_tako_home_opens_a_session_with_no_folder() {
     let asking = open("exit 9", "unused");
     let settings = asking.home.path().join("settings.yaml");
     fs::write(&settings, "notify: [\n").unwrap();
@@ -230,9 +228,13 @@ fn a_file_in_the_tako_home_needs_a_folder_you_pick() {
         shown: shown("did not find expected ']'", ""),
         folder: None,
     };
-    let error = asking.refused(&params);
-    assert_eq!(error.code, code::NO_FOLDER);
-    assert_eq!(error.data_as::<NoFolderData>().unwrap().kind, "file");
+    let (asked, _) = asking.ask(params.clone());
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    let scratch = asking.home.path().join("scratch").join(&asked.session.0);
+    assert_eq!(info.scratch, Some(scratch.clone()));
+    assert_eq!(info.folders, [scratch]);
+    let text = info.first_message.unwrap().text;
+    assert!(text.contains("settings.yaml” has an error."), "{text}");
 
     let missing = asking.repo.path().join("gone");
     params.folder = Some(missing.clone());
@@ -240,13 +242,26 @@ fn a_file_in_the_tako_home_needs_a_folder_you_pick() {
     assert_eq!(error.code, code::BAD_FOLDER);
     assert_eq!(error.data_as::<BadFolderData>().unwrap().path, missing);
 
-    let picked = repo_with_readme("# web\n");
-    params.folder = Some(picked.path().to_path_buf());
+    let yours = repo_with_readme("# web\n");
+    params.folder = Some(yours.path().to_path_buf());
     let (asked, _) = asking.ask(params);
     let info = asking.arms.app.get_session(&asked.session).unwrap();
-    assert_eq!(info.folders, [picked.path()]);
-    let text = info.first_message.unwrap().text;
-    assert!(text.contains("settings.yaml” has an error."), "{text}");
+    assert_eq!(info.folders, [yours.path()]);
+    assert_eq!(info.scratch, None);
+}
+
+#[test]
+fn a_failed_arm_in_a_scratch_folder_opens_a_scratch_folder_of_its_own() {
+    let mut asking = open("exit 9", "unused");
+    let failed_in = asking.arms.app.open_new_session(Vec::new(), None).unwrap();
+    asking.arms.session = failed_in.session.clone();
+    let (arm, failed) = asking.crash();
+    let (asked, _) = asking.ask(about(&arm, &failed));
+    let info = asking.arms.app.get_session(&asked.session).unwrap();
+    assert_ne!(asked.session, failed_in.session);
+    assert_ne!(info.scratch, failed_in.scratch);
+    assert_eq!(info.folders, [info.scratch.unwrap()]);
+    assert_eq!(info.only_reads, None);
 }
 
 #[test]

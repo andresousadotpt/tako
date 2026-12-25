@@ -12,7 +12,7 @@ use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::dialog_rows;
 use crate::parts::question::{QuestionDialog, question_dialog};
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::sessions;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -184,7 +184,7 @@ fn badge(terminal: &RunningTerminal, summary: Option<&SessionSummary>) -> String
 fn terminal_row(terminal: EndingTerminal, cx: &Context<RestartQuestion>) -> Div {
     let palette = cx.palette();
     div()
-        .child(repo_badge(&terminal.badge, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(&terminal.badge, BadgeSize::Medium, cx))
         .child(
             div()
                 .flex_1()
@@ -248,6 +248,7 @@ mod tests {
                 PathBuf::from("/Users/example/repos/api"),
                 PathBuf::from("/Users/example/repos/web"),
             ],
+            scratch: None,
             state: SessionState::Done,
             waits_for: None,
             pull_requests_ended: None,

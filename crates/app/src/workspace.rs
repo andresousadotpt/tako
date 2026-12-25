@@ -1,11 +1,9 @@
 use crate::focus;
 use gpui::prelude::FluentBuilder;
-use std::path::PathBuf;
 
 use gpui::{
     Action, AppContext, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, PathPromptOptions, Pixels, Point, Render, Styled, Subscription,
-    Window, div,
+    IntoElement, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, div,
 };
 use gpui_base::{TextSelection, TextSelectionLayer};
 use gpui_component::ActiveTheme;
@@ -631,10 +629,6 @@ impl Workspace {
             shown: ask.shown,
             folder: ask.folder,
         };
-        self.send_ask(params, window, cx);
-    }
-
-    fn send_ask(&mut self, params: ErrorAskParams, window: &Window, cx: &mut Context<Workspace>) {
         let asking = self.connection.update(cx, |connection, cx| {
             connection.ask_about_error(params.clone(), cx)
         });
@@ -642,7 +636,7 @@ impl Workspace {
             let asked = asking.await;
             workspace
                 .update_in(cx, |workspace, window, cx| {
-                    workspace.asked(params, asked, window, cx)
+                    workspace.asked(&params.source, asked, window, cx)
                 })
                 .ok();
         })
@@ -651,78 +645,24 @@ impl Workspace {
 
     fn asked(
         &mut self,
-        params: ErrorAskParams,
+        source: &ErrorSource,
         asked: Result<ErrorAskResult, CallError>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         let error = match asked {
-            Err(CallError::Rpc(error)) if error.code == code::NO_FOLDER => {
-                return self.pick_ask_folder(params, window, cx);
-            }
             Err(CallError::Rpc(error)) if error.code == code::NOT_FOUND => {
                 Some(labels::ERROR_GONE.to_string())
             }
             Err(error) => Some(error.to_string()),
             Ok(_) => {
                 self.delete_session
-                    .update(cx, |delete, cx| delete.asked(&params.source, window, cx));
+                    .update(cx, |delete, cx| delete.asked(source, window, cx));
                 None
             }
         };
         self.asking = false;
-        self.show_ask_error(error.map(|error| (params.source, error)), cx);
-    }
-
-    fn pick_ask_folder(
-        &mut self,
-        params: ErrorAskParams,
-        window: &Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        let picking = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(labels::FOLDER_FOR_THE_ERROR.into()),
-        });
-        cx.spawn_in(window, async move |workspace, cx| {
-            let picked = match picking.await {
-                Ok(Ok(paths)) => Ok(paths.and_then(|paths| paths.into_iter().next())),
-                Ok(Err(error)) => Err(error.to_string()),
-                Err(_) => Ok(None),
-            };
-            workspace
-                .update_in(cx, |workspace, window, cx| {
-                    workspace.ask_folder_picked(params, picked, window, cx)
-                })
-                .ok();
-        })
-        .detach();
-    }
-
-    fn ask_folder_picked(
-        &mut self,
-        params: ErrorAskParams,
-        picked: Result<Option<PathBuf>, String>,
-        window: &Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        match picked {
-            Ok(Some(folder)) => self.send_ask(
-                ErrorAskParams {
-                    folder: Some(folder),
-                    ..params
-                },
-                window,
-                cx,
-            ),
-            Ok(None) => self.asking = false,
-            Err(error) => {
-                self.asking = false;
-                self.show_ask_error(Some((params.source, error)), cx);
-            }
-        }
+        self.show_ask_error(error.map(|error| (source.clone(), error)), cx);
     }
 
     fn show_ask_error(

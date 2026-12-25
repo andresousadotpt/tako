@@ -4,10 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
-use crate::error::RpcError;
+use crate::method;
 use crate::storage::RepoId;
 use crate::types::SessionId;
-use crate::{code, method};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -84,23 +83,6 @@ pub struct ErrorAskResult {
 pub struct FirstMessage {
     pub text: String,
     pub removed: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NoFolderData {
-    pub kind: String,
-}
-
-impl RpcError {
-    pub fn no_folder(source: &ErrorSource) -> RpcError {
-        RpcError::new(
-            code::NO_FOLDER,
-            "This error has no folder with a repo. Pick a folder.",
-        )
-        .with_data(NoFolderData {
-            kind: source.kind().to_string(),
-        })
-    }
 }
 
 impl Client {

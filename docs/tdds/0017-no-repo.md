@@ -222,7 +222,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 
 ### A session with no folder
 
-- **`session.open` with no folders** always makes a new session, and `~/.tako/scratch/<session>/` for it, mode `0700`. It's the session's only folder until you add one. `session.get` says that it's a scratch folder.
+- **`session.open` with no folders** always makes a new session, and `~/.tako/scratch/<session>/` for it, mode `0700`. It's the session's only folder until you add one. `session.get` and `session.list` say that it's a scratch folder.
 - **It works like a plain folder:** one arm writes at a time, and the Diff tab and undo use tako's copies. The mode is different, and the thread doesn't say that arms write in your folder.
 - **Only the session's own scratch folder isn't Read only.** When you open `~/.tako/scratch/`, another session's scratch folder, or a folder inside one, arms only read there.
 - **When it's gone,** `takod` makes it again, empty, before an arm or a shell uses it.
@@ -230,14 +230,18 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **tako never looks for a repo there,** also after an arm runs `git init`. The folder has no branch and no **Make it a repo** until you save it as a folder.
 - **File search** doesn't follow the `.gitignore` of a repo above it. Your last folder and `repo.list` leave scratch folders out.
 - **A pull request session with no folder** gets no scratch folder. It waits until you pick the folder of its repo ([TDD 0011](0011-git.md)).
-- **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both.
+- **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both. After your first folder, the thread of each arm says so in two gray lines.
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
 - **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run: `takod` refuses that choice, and ignores it in the file. The versions of program files that you accept count for all of them too.
 - **Save as a folder** asks for a place, and moves the files there. On another disk, it copies them, checks the copy, and then deletes the scratch folder. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. It's gray while an arm works or a shell runs there.
 - **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask. See [Delete a scratch folder](#delete-a-scratch-folder).
-- **Global errors** ([TDD 0010](0010-ask-an-agent.md#open)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.
+- **Global errors** ([TDD 0010](0010-ask-an-agent.md#folder)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.
+- **An error in a scratch folder** also opens in a session with no folder, with a scratch folder of its own. The old one is Read only for it, and goes with its session. The message still names the old folder.
 - **In a terminal,** `tako --no-folder` opens one. `tako` alone still opens the folder you're in.
 - **New session starts with your last folder,** as today. With none, it starts with **in: No folder**, and **Send** works.
+- **In the app,** a scratch folder has no badge and no branch. Where a name must be, tako says "the scratch folder", never the session's ID.
+- **The Diff tab** with no folder of yours says "+42" alone when no line was removed. After **Undo all**, it says "The scratch folder is as it was at 14:02.", with **Redo**.
+- **The Files tab** says "In this session's scratch folder", with one row per file, until you add a folder of yours. **Save as a folder…** comes there and on the question before a delete in step 8.
 
 #### Delete a scratch folder
 
@@ -255,6 +259,7 @@ When `takod` stops halfway, the next start settles it. If the session file is st
 | ------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `session.open`      | `folders` may be empty                                                     | As today, with `scratch`: the folder, or `null`                                                                       |
 | `session.get`       | `session`                                                                  | As today, with `scratch`, and `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
+| `session.list`      | As today                                                                   | Each session also has `scratch`: the folder, or `null`                                                                |
 | `arm.waits`         | Notification: `arm`, `waits_for`                                           |                                                                                                                       |
 | `folder.undo`       | `session`, `folder`, `paths` or `null` for all, `lose_yours`, `keep_yours` | `files` and `not_put_back`, or error `-32035`                                                                         |
 | `folder.redo`       | `session`, `folder`                                                        | The same                                                                                                              |
@@ -271,7 +276,7 @@ When `takod` stops halfway, the next start settles it. If the session file is st
 - **`leave_out`** has the `path` of each row that isn't checked. Rows you can't check stay out in any case.
 - **Error `-32036`** means that something changed after `repo.first_commit`. Read the list again.
 
-The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
+The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. `_tako/folder_added`, with the `folder`, says that your first folder is in a session that had only a scratch folder. It goes into the thread of each arm. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
 `worktree.watch`, `worktree.changed`, `diff.get`, and `story.get` work for a plain folder too. Its `Worktree` differs in these fields:
 
@@ -350,6 +355,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **An arm in its own CLI:** another arm waits, then goes on. The CLI never waits. A restart of `takod` with the CLI open, and with the CLI gone. A CLI that doesn't open. **Undo** after it, with an edit of yours from before.
     - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
     - **A scratch folder:** an arm writes there, also after a restart of `takod`, and when the folder is gone. With a link in its place, nothing goes through the link.
+    - **No folder in the app:** send with no folder, pick it in the menu, the palette, and a terminal, and add a folder later. An error in `~/.tako`, or in a scratch folder, opens a scratch folder of its own.
     - **Delete a scratch folder** with files, with none, and with a file that changes after the question. A delete that fails or stops halfway loses no file.
     - **Make it a repo** commits exactly what's checked: with a secret file, a repo inside, odd names, and a file that appears or changes before or after the click. With no git name set, and with a git that fails at each step, the folder stays as it was. Hooks, filters, templates, and signing never run. The arm goes on there, and a new one gets a worktree.
 
@@ -357,17 +363,17 @@ Two sessions can show the same plain folder, each since its own first write. So 
 
 Each step leaves tako working.
 
-| Step | What ships                                                                                                                       |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | **The copies.** The store, the save, what it leaves out, the limits, and their tests. Nothing calls it yet                       |
-| 2    | **An arm in a plain folder.** `Place`, the write lock, the modes, Read only in the biggest folders, the first line in the thread |
-| 3    | **The Diff tab** there, with "Since writer-1 started" and the files tako doesn't copy                                            |
-| 4    | **Undo, Undo all, and Redo**                                                                                                     |
-| 5    | **The lock and the copies for an arm in its own CLI.** Then **Make it a repo** and **Skip git.** This closes #205                |
-| 6    | **The scratch folder** in `takod`: open, delete, and the language server choice                                                  |
-| 7    | **No folder in the app:** the composer, the folder menu, the palette, the tabs, `tako --no-folder`, and global errors            |
-| 8    | **Save as a folder.** This closes #206                                                                                           |
-| 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                     |
+| Step | What ships                                                                                                                                          |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **The copies.** The store, the save, what it leaves out, the limits, and their tests. Nothing calls it yet                                          |
+| 2    | **An arm in a plain folder.** `Place`, the write lock, the modes, Read only in the biggest folders, the first line in the thread                    |
+| 3    | **The Diff tab** there, with "Since writer-1 started" and the files tako doesn't copy                                                               |
+| 4    | **Undo, Undo all, and Redo**                                                                                                                        |
+| 5    | **The lock and the copies for an arm in its own CLI.** Then **Make it a repo** and **Skip git.** This closes #205                                   |
+| 6    | **The scratch folder** in `takod`: open, delete, and the language server choice                                                                     |
+| 7    | **No folder in the app:** the composer, the folder menu, the palette, the tabs, the question before a delete, `tako --no-folder`, and global errors |
+| 8    | **Save as a folder.** This closes #206                                                                                                              |
+| 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                                        |
 
 **A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead. tako writes only the `.gitignore` of that folder today, and never in a plain folder. Nothing asks an arm for a story file yet. The build that does must read it from the temp folder before `takod` deletes that folder, when the arm stops.
 
@@ -375,7 +381,17 @@ Each step leaves tako working.
 
 ## Open
 
-Nothing. What @andresousadotpt decided on 2026-12-25:
+**What no screen shows in step 7** waits for approval:
+
+- **The folder list of the palette** has **No folder** as its first row, with "Just ask or learn".
+- **The Files tab before the first change:** the bar, and under it "No changed files yet" with "When an arm writes an example, it shows here."
+- **A changed file in the Files tab** shows its lines as usual, like "+3 -1". So does the tab of the diff.
+- **The Diff tab after Undo all,** and "Since writer-1 started" with **Undo all** above the diff, as in a plain folder.
+- **The Terminal tab:** **New terminal in the scratch folder**, and "Scratch folder" in its menus.
+- **Always allow** says "Scratch folder" where it says "Repo: api" in a repo.
+- **The question before a delete** says "Its 1 file is only in tako's scratch folder. You lose it." for one file, and "and 3 more" after a long list. With changes in a repo too, the scratch files come first, as a question of their own.
+
+What @andresousadotpt decided on 2026-12-25:
 
 - **This TDD.**
 - **RFC 0002** with its five suggestions.

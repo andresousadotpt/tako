@@ -24,6 +24,7 @@ mod first_load;
 pub mod narrow;
 mod older;
 mod plain_folder;
+mod scratch;
 mod states;
 mod story;
 mod unlisted;

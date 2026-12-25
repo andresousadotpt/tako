@@ -31,6 +31,7 @@ pub mod first_commit;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;
+pub mod scratch;
 pub mod symbol_search;
 pub mod task;
 pub mod text_search;
@@ -143,7 +144,6 @@ pub const TRY_AGAIN_HINT: &str = "↵ try again";
 pub const ESC_CANCEL_HINT: &str = "esc cancel";
 pub const RENAME: &str = "Rename";
 pub const PICK_HINT: &str = "↵ pick";
-pub const PICK_A_FOLDER_HINT: &str = "↵ pick a folder";
 pub const BACK_HINT: &str = "Esc back";
 pub const TAB_TO_CHANGE: &str = "Tab to change";
 pub const CHANGE_SHORTCUT: &str = "Change shortcut";
@@ -175,6 +175,7 @@ pub const FOLDERS_PLACEHOLDER: &str = "Search your folders…";
 pub const WHAT_ARE_WE_WORKING_ON: &str = "What are we working on?";
 pub const NO_FOLDER_YET: &str =
     "This session has no folder yet. Pick one here or in the top bar. Your text stays.";
+pub const NO_FOLDERS_YET: &str = "This session has no folders yet.";
 pub const FIND_A_FOLDER: &str = "Find a folder…";
 pub const CHOOSE_ANOTHER_FOLDER: &str = "Choose another folder…";
 pub const CHOOSE_ANOTHER_FOLDER_KEYS: &str = "⌘O";
@@ -211,7 +212,6 @@ pub const EMPTY_TRANSCRIPT: &str =
     "takod restarted, so this transcript is empty. Start again loads it from the agent.";
 pub const TURN_FAILED: &str = "The turn failed.";
 pub const ADD_FOLDER: &str = "+ Folder";
-pub const FOLDER_FOR_THE_ERROR: &str = "Open here";
 pub const ERROR_GONE: &str = "This error is gone. tako can't write the message for it.";
 pub const ASK_SUBTITLE: &str = "tako wrote the first message from the error. Read it, add what you know, then send. Nothing is sent yet.";
 pub const NOTES_PLACEHOLDER: &str = "Add what you know here…";
@@ -637,7 +637,7 @@ pub fn agent_not_ready(agent: &str) -> String {
 
 pub fn session_folders(names: &[String]) -> String {
     if names.is_empty() {
-        "This session has no folders yet.".to_string()
+        scratch::HAS_NO_FOLDER.to_string()
     } else {
         format!("This session works in {}.", names.join(", "))
     }
@@ -645,7 +645,7 @@ pub fn session_folders(names: &[String]) -> String {
 
 pub fn new_session_folders(names: &[String]) -> String {
     if names.is_empty() {
-        return NO_FOLDER_YET.to_string();
+        return scratch::HAS_NO_FOLDER.to_string();
     }
     format!(
         "This session opens in {}. Add more folders in the top bar.",
@@ -654,6 +654,9 @@ pub fn new_session_folders(names: &[String]) -> String {
 }
 
 pub fn in_folders(names: &[String]) -> String {
+    if names.is_empty() {
+        return format!("in: {}", scratch::NO_FOLDER);
+    }
     format!("in: {}", names.join(", "))
 }
 

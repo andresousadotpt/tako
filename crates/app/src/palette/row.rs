@@ -16,7 +16,7 @@ use crate::palette::text_rows::TextLine;
 use crate::palette::text_search::FileLines;
 use crate::parts::button::shortcut_hint;
 use crate::parts::place_list::{PlaceLine, fill_with_code, numbered_row};
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch, repo_badge};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -43,6 +43,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::Page(page) => format!("palette-{}", page.id()),
         Pick::Session(session) => format!("palette-session-{session}"),
         Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
+        Pick::NoFolder => "palette-no-folder".to_string(),
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
         Pick::File(file) => format!("palette-file-{}", file.path.display()),
         Pick::PullRequest(_) => "palette-pull-request".to_string(),
@@ -178,7 +179,7 @@ pub fn file(file: &FileLines, cx: &App) -> AnyElement {
         .gap(px(10.))
         .h(FILE_HEIGHT)
         .px(px(10.))
-        .child(repo_badge(&badge, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(&badge, BadgeSize::Medium, cx))
         .child(
             div()
                 .min_w_0()
@@ -436,18 +437,19 @@ fn folder_pill(row: &Row, cx: &App) -> Div {
         .text_color(hsla(palette.text))
         .children(badges(row, cx))
         .children(row.detail.clone());
-    if row.badges.is_empty() {
+    if row.waits {
         pill.border_dashed()
             .border_color(hsla(palette.border_strong))
     } else {
-        pill.pl_1().border_color(hsla(palette.border))
+        pill.when(!row.badges.is_empty(), |pill| pill.pl_1())
+            .border_color(hsla(palette.border))
     }
 }
 
 fn badges(row: &Row, cx: &App) -> Vec<Div> {
     row.badges
         .iter()
-        .map(|repo| repo_badge(repo, BadgeSize::Small, cx))
+        .filter_map(|repo| badge_unless_scratch(repo, BadgeSize::Small, cx))
         .collect()
 }
 
@@ -459,6 +461,7 @@ fn mark(mark: &Mark, waits: bool, cx: &App) -> Div {
         .justify_center()
         .w(MARK_WIDTH);
     match mark {
+        Mark::Nothing => slot,
         Mark::Icon(name) if waits => {
             slot.child(icon(*name, cx).text_color(hsla(cx.palette().faint)))
         }

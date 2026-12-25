@@ -3,6 +3,7 @@ use tako_protocol::terminal::{Terminal, TerminalsRunningData};
 use super::question::{
     Confirms, Note, Part, Question, QuestionKind, RepoFolders, Row, YOUR_FOLDERS_STAY,
 };
+use crate::labels::scratch::SCRATCH_FOLDER;
 use crate::parts::repo_badge::repo_name;
 
 const EVERY_CHANGE_IS_COMMITTED: &str = "Every change is committed.";
@@ -39,10 +40,15 @@ pub fn about_terminals(running: &TerminalsRunningData, folders: &RepoFolders) ->
 
 fn row(terminal: &Terminal, folders: &RepoFolders) -> Row {
     let badge = folders.badge_of_folder(&terminal.folder);
+    let name = if folders.is_scratch(&terminal.folder) {
+        SCRATCH_FOLDER
+    } else {
+        repo_name(&badge)
+    };
     Row {
         path: terminal.title.clone(),
         more: None,
-        note: Some(Note::Folder(repo_name(&badge).to_string())),
+        note: Some(Note::Folder(name.to_string())),
         badge,
     }
 }

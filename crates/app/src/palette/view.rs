@@ -157,6 +157,8 @@ struct FolderList {
     _changes: Subscription,
 }
 
+struct PickedFolder(Option<PathBuf>);
+
 pub struct PaletteView {
     connection: Entity<Connection>,
     place: Place,
@@ -165,7 +167,7 @@ pub struct PaletteView {
     on_new_session_page: bool,
     field: Entity<InputState>,
     folder_list: Option<FolderList>,
-    picked_folder: Option<PathBuf>,
+    picked: Option<PickedFolder>,
     groups: Vec<Group>,
     names_only_a_blocked_action: bool,
     selected: Option<usize>,
@@ -236,7 +238,7 @@ impl PaletteView {
             on_new_session_page,
             field,
             folder_list: None,
-            picked_folder: None,
+            picked: None,
             groups: Vec::new(),
             names_only_a_blocked_action: false,
             selected: None,
@@ -423,13 +425,12 @@ impl PaletteView {
     }
 
     fn task_folder(&self, cx: &App) -> Option<PathBuf> {
-        let known = self
-            .connection
-            .read(cx)
-            .folder_for_a_task(self.session.as_ref());
-        self.picked_folder
-            .clone()
-            .or_else(|| known.map(Path::to_path_buf))
+        if let Some(PickedFolder(folder)) = &self.picked {
+            return folder.clone();
+        }
+        let connection = self.connection.read(cx);
+        let known = connection.folder_for_a_task(self.session.as_ref());
+        known.map(Path::to_path_buf)
     }
 
     fn repo_or_folder(&self, cx: &App) -> RepoOrFolder {
@@ -593,22 +594,21 @@ impl PaletteView {
         self.scroll.reveal(self.items_of_selected());
     }
 
-    fn task_with_folders(&self, cx: &App) -> Option<&NewTask> {
-        let Pick::NewSession(task) = &self.selected_row()?.pick else {
-            return None;
-        };
-        let has_folders = !self.connection.read(cx).repos().is_empty();
-        (has_folders && task.folder.is_some()).then_some(task)
+    fn selected_task(&self) -> Option<&NewTask> {
+        match &self.selected_row()?.pick {
+            Pick::NewSession(task) => Some(task),
+            _ => None,
+        }
     }
 
     fn change_folder(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
-        let on_a_task = self
-            .selected_row()
-            .is_some_and(|row| matches!(row.pick, Pick::NewSession(_)));
-        if self.task_with_folders(cx).is_some() {
-            self.open_folder_list(window, cx);
-        } else if on_a_task {
+        if self.selected_task().is_none() {
+            return;
+        }
+        if self.connection.read(cx).repos().is_empty() {
             self.pick_task_folder(cx);
+        } else {
+            self.open_folder_list(window, cx);
         }
     }
 
@@ -616,11 +616,7 @@ impl PaletteView {
         if self.opening.is_some() {
             return;
         }
-        let Some(NewTask {
-            prompt,
-            folder: Some(folder),
-        }) = self.task_with_folders(cx).cloned()
-        else {
+        let Some(NewTask { prompt, folder }) = self.selected_task().cloned() else {
             return;
         };
         let field =
@@ -636,7 +632,8 @@ impl PaletteView {
             field,
             _changes: changes,
         });
-        self.show_list_at(&Pick::Folder(folder), window, cx);
+        let in_use = folder.map_or(Pick::NoFolder, Pick::Folder);
+        self.show_list_at(&in_use, window, cx);
     }
 
     fn close_folder_list(&mut self, list: FolderList, window: &mut Window, cx: &mut Context<Self>) {
@@ -648,8 +645,13 @@ impl PaletteView {
         self.show_list_at(&task, window, cx);
     }
 
-    fn use_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<PaletteView>) {
-        self.picked_folder = Some(folder);
+    fn use_folder(
+        &mut self,
+        folder: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<PaletteView>,
+    ) {
+        self.picked = Some(PickedFolder(folder));
         if let Some(list) = self.folder_list.take() {
             self.close_folder_list(list, window, cx);
         }
@@ -736,8 +738,9 @@ impl PaletteView {
             Pick::Action(action) => self.run(action, window, cx),
             Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
-            Pick::Repo(folder) => self.open_folder(folder, None, cx),
-            Pick::Folder(folder) => self.use_folder(folder, window, cx),
+            Pick::Repo(folder) => self.open_folder(folder, cx),
+            Pick::NoFolder => self.use_folder(None, window, cx),
+            Pick::Folder(folder) => self.use_folder(Some(folder), window, cx),
             Pick::File(file) => self.open_file(file, cx),
             Pick::Symbol(symbol) => self.open_file(symbol.file, cx),
             Pick::Text(line) => self.open_file(line.to_open(), cx),
@@ -758,10 +761,16 @@ impl PaletteView {
     }
 
     fn start_task(&mut self, task: NewTask, cx: &mut Context<PaletteView>) {
-        match task.folder {
-            Some(folder) => self.open_folder(folder, Some(task.prompt), cx),
-            None => self.pick_task_folder(cx),
+        let NewTask { prompt, folder } = task;
+        let knows_your_folders = self.connection.read(cx).sessions_loaded();
+        if folder.is_none() && self.picked.is_none() && !knows_your_folders {
+            return;
         }
+        let folders = folder.clone().into_iter().collect();
+        let open = |connection: &mut Connection, cx: &mut Context<Connection>| {
+            connection.open_new_session(folders, None, cx)
+        };
+        self.open(folder, Some(prompt), open, cx);
     }
 
     fn open_file(&mut self, file: PickedFile, cx: &mut Context<PaletteView>) {
@@ -822,7 +831,7 @@ impl PaletteView {
         self.opening = None;
         match picked {
             Ok(Some(folder)) => {
-                self.picked_folder = Some(folder);
+                self.picked = Some(PickedFolder(Some(folder)));
                 self.error = None;
                 self.refresh(cx);
             }
@@ -834,28 +843,34 @@ impl PaletteView {
         }
     }
 
-    fn open_folder(
+    fn open_folder(&mut self, folder: PathBuf, cx: &mut Context<PaletteView>) {
+        let opened = folder.clone();
+        let open = |connection: &mut Connection, cx: &mut Context<Connection>| {
+            connection.open_session(opened, cx)
+        };
+        self.open(Some(folder), None, open, cx);
+    }
+
+    fn open(
         &mut self,
-        folder: PathBuf,
+        folder: Option<PathBuf>,
         prompt: Option<String>,
+        open: impl FnOnce(
+            &mut Connection,
+            &mut Context<Connection>,
+        ) -> Task<Result<SessionId, CallError>>,
         cx: &mut Context<PaletteView>,
     ) {
         if self.opening.is_some() {
             return;
         }
         self.error = None;
-        let opening = self.connection.update(cx, |connection, cx| {
-            if prompt.is_some() {
-                connection.open_new_session(vec![folder.clone()], None, cx)
-            } else {
-                connection.open_session(folder.clone(), cx)
-            }
-        });
+        let opening = self.connection.update(cx, open);
         self.opening = Some(cx.spawn(async move |palette, cx| {
             let opened = opening.await;
             palette
                 .update(cx, |palette, cx| {
-                    palette.opened(&folder, prompt, opened, cx)
+                    palette.opened(folder.as_deref(), prompt, opened, cx)
                 })
                 .ok();
         }));
@@ -889,7 +904,7 @@ impl PaletteView {
 
     fn opened(
         &mut self,
-        folder: &Path,
+        folder: Option<&Path>,
         prompt: Option<String>,
         opened: Result<SessionId, CallError>,
         cx: &mut Context<PaletteView>,
@@ -901,8 +916,13 @@ impl PaletteView {
                 None => PaletteEvent::OpenSession(session),
             }),
             Err(error) => {
-                let folder = labels::home_path(folder, self.home.as_deref());
-                self.error = Some(labels::cant_open(&folder, &error));
+                self.error = Some(match folder {
+                    Some(folder) => {
+                        let folder = labels::home_path(folder, self.home.as_deref());
+                        labels::cant_open(&folder, &error)
+                    }
+                    None => error.to_string(),
+                });
                 cx.notify();
             }
         }
@@ -1046,7 +1066,7 @@ impl PaletteView {
             return div().into_any_element();
         };
         let selected = Some(index) == self.selected;
-        let changes_folder = selected && row.card && self.task_with_folders(cx).is_some();
+        let changes_folder = selected && row.card && matches!(row.pick, Pick::NewSession(_));
         let keys = if row.waits {
             None
         } else if changes_folder {
@@ -1189,9 +1209,8 @@ fn render_shortcut_note(note: String, cx: &Context<PaletteView>) -> impl IntoEle
 
 fn enter_hint(pick: &Pick) -> &'static str {
     match pick {
-        Pick::NewSession(task) if task.folder.is_none() => labels::PICK_A_FOLDER_HINT,
         Pick::NewSession(_) => labels::START_HINT,
-        Pick::Folder(_) => labels::PICK_HINT,
+        Pick::NoFolder | Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
         Pick::Page(_)
         | Pick::Session(_)

@@ -287,7 +287,7 @@ New messages:
 | `-32602` | Invalid params | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step to run                                                                                                                       | `field`: `text`, `repo`, `after`, or `steps`     |
 | `-32023` | Plan changed   | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, `use_steps` needs `stopped`, `add` needs any state but `writing`, and the other changes need `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state` |
 
-`-32022` belongs to [TDD 0010](0010-ask-an-agent.md#interfaces). If another TDD takes `-32023` first, this one takes the next free code.
+`-32022` isn't used anymore. If another TDD takes `-32023` first, this one takes the next free code.
 
 `PROTOCOL` goes up once. All three programs ship together, so #43, #47, and #53 can still change these fields. Only the file on disk lasts: `takod` skips a task file it can't read and logs it, like a session file.
 

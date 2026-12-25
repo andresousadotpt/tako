@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{App, Div, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div, px};
 
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::parts::tabs::tab;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -81,7 +81,7 @@ pub fn call_row(row: CallRow, chevron: Option<Stateful<Div>>, cx: &App) -> Div {
                 .min_w_0()
                 .children(
                     row.badge
-                        .map(|badge| repo_badge(&badge, BadgeSize::Medium, cx)),
+                        .and_then(|badge| badge_unless_scratch(&badge, BadgeSize::Medium, cx)),
                 )
                 .child(
                     div()

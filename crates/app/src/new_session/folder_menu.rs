@@ -33,11 +33,13 @@ const DETAIL_WIDTH: Pixels = px(200.);
 const ROW_RADIUS: Pixels = px(6.);
 const YOUR_ROW_BORDER: Pixels = px(1.5);
 const CHECK: &str = "✓";
+pub const NO_FOLDER_LINE: &str = "use-no-folder";
 const KEY_CONTEXT: &str = "FolderMenu";
 pub const FIELD_CONTEXT: Option<&str> = Some("FolderMenu > Input");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FolderMenuEvent {
+    NoFolder,
     Toggled(PathBuf),
     ChooseAnother,
     Closed,
@@ -69,9 +71,11 @@ impl FolderMenu {
             }
         });
         let known = newest_first(known, in_use);
+        let first_in_use = in_use.first().map(PathBuf::as_path);
+        let is_your_row = |row: &Row| first_in_use.is_none() || folder_of(row) == first_in_use;
         let selected = rows::folder_rows("", &known.repos, None)
             .iter()
-            .position(|row| in_use.first().map(PathBuf::as_path) == folder_of(row))
+            .position(is_your_row)
             .unwrap_or_default();
         FolderMenu {
             field,
@@ -137,9 +141,11 @@ impl FolderMenu {
     }
 
     fn pick_selected(&self, cx: &mut Context<FolderMenu>) {
-        cx.emit(match self.rows(cx).get(self.selected).and_then(folder_of) {
-            Some(folder) => FolderMenuEvent::Toggled(folder.to_path_buf()),
-            None => FolderMenuEvent::ChooseAnother,
+        let rows = self.rows(cx);
+        cx.emit(match rows.get(self.selected).map(|row| &row.pick) {
+            Some(Pick::Folder(folder)) => FolderMenuEvent::Toggled(folder.clone()),
+            Some(Pick::NoFolder) => FolderMenuEvent::NoFolder,
+            _ => FolderMenuEvent::ChooseAnother,
         });
     }
 
@@ -172,57 +178,38 @@ impl FolderMenu {
 
     fn folder_line(&self, index: usize, row: &Row, cx: &Context<FolderMenu>) -> Option<AnyElement> {
         let folder = folder_of(row)?;
-        let palette = cx.palette();
-        let checked = self.is_checked(folder);
-        let name_role = if checked {
-            TextRole::Label
-        } else {
-            TextRole::Body
-        };
         let path = folder.display().to_string();
+        let checked = self.is_checked(folder);
         let line = self
             .line(index, folder_line_id(folder).into(), cx)
             .aria_label(row.title.clone())
-            .when(checked, |line| line.bg(hsla(palette.fill)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(CHECK_WIDTH)
-                    .text_role(TextRole::Button, cx)
-                    .text_color(hsla(palette.tako_blue_text))
-                    .when(checked, |mark| {
-                        mark.debug_selector(|| format!("checked-{path}"))
-                            .child(CHECK)
-                    }),
-            )
+            .when(checked, |line| line.bg(hsla(cx.palette().fill)))
+            .child(check(checked, &path, cx))
             .child(repo_badge(&path, BadgeSize::Large, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_role(name_role, cx)
-                    .text_color(hsla(palette.text))
-                    .child(row.title.clone()),
-            )
-            .children(self.detail(folder).map(|detail| {
-                div()
-                    .debug_selector(|| format!("folder-detail-{detail}"))
-                    .flex_none()
-                    .max_w(DETAIL_WIDTH)
-                    .truncate()
-                    .text_role(TextRole::Small, cx)
-                    .text_color(hsla(palette.muted))
-                    .child(detail.clone())
-            }));
+            .child(name(row.title.clone(), checked, cx))
+            .children(self.detail(folder).map(|text| detail(text, cx)));
         Some(line.into_any_element())
+    }
+
+    fn no_folder_line(&self, index: usize, row: &Row, cx: &Context<FolderMenu>) -> AnyElement {
+        let checked = self.in_use.is_empty();
+        self.line(index, NO_FOLDER_LINE.into(), cx)
+            .aria_label(row.title.clone())
+            .when(checked, |line| line.bg(hsla(cx.palette().fill)))
+            .child(check(checked, NO_FOLDER_LINE, cx))
+            .child(name(row.title.clone(), checked, cx))
+            .children(row.detail.clone().map(|text| detail(text, cx)))
+            .into_any_element()
     }
 
     fn list(&self, rows: &[Row], cx: &Context<FolderMenu>) -> impl IntoElement {
         let lines = rows
             .iter()
             .enumerate()
-            .filter_map(|(index, row)| self.folder_line(index, row, cx));
+            .filter_map(|(index, row)| match row.pick {
+                Pick::NoFolder => Some(self.no_folder_line(index, row, cx)),
+                _ => self.folder_line(index, row, cx),
+            });
         div()
             .id("folder-list")
             .role(Role::ListBox)
@@ -319,6 +306,45 @@ fn your_row_border(row: &str, cx: &App) -> Div {
 
 pub fn folder_line_id(folder: &Path) -> String {
     format!("use-folder-{}", folder.display())
+}
+
+fn check(is_checked: bool, what: &str, cx: &App) -> Div {
+    let selector = format!("checked-{what}");
+    div()
+        .flex_none()
+        .w(CHECK_WIDTH)
+        .text_role(TextRole::Button, cx)
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .when(is_checked, |mark| {
+            mark.debug_selector(|| selector).child(CHECK)
+        })
+}
+
+fn name(title: String, is_checked: bool, cx: &App) -> Div {
+    let role = if is_checked {
+        TextRole::Label
+    } else {
+        TextRole::Body
+    };
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_role(role, cx)
+        .text_color(hsla(cx.palette().text))
+        .child(title)
+}
+
+fn detail(text: String, cx: &App) -> Div {
+    let selector = format!("folder-detail-{text}");
+    div()
+        .debug_selector(|| selector)
+        .flex_none()
+        .max_w(DETAIL_WIDTH)
+        .truncate()
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(cx.palette().muted))
+        .child(text)
 }
 
 fn folder_of(row: &Row) -> Option<&Path> {

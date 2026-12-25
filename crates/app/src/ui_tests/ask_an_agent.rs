@@ -1,10 +1,8 @@
-use std::path::PathBuf;
-
 use gpui::TestAppContext;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
-use tako_protocol::ask::{ErrorAskResult, ErrorSource};
+use tako_protocol::ask::ErrorAskResult;
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, code, method};
 use tako_testkit::FakeTakod;
@@ -104,12 +102,6 @@ fn sent_prompts(harness: &Harness) -> Vec<(Value, Value)> {
         .collect()
 }
 
-fn needs_a_folder() -> RpcError {
-    RpcError::no_folder(&ErrorSource::File {
-        path: PathBuf::from("/Users/example/.tako/settings.yaml"),
-    })
-}
-
 #[gpui::test]
 fn ask_an_agent_sends_the_arm_and_the_error_it_showed(cx: &mut TestAppContext) {
     let harness = with_a_failed_arm(cx);
@@ -124,6 +116,7 @@ fn ask_an_agent_sends_the_arm_and_the_error_it_showed(cx: &mut TestAppContext) {
     harness.click("ask-an-agent", cx);
     let sent = harness.takod.sent(method::ERROR_ASK);
     assert_eq!(sent.len(), 1);
+    assert!(!cx.did_prompt_for_paths());
     assert_eq!(sent[0]["source"], json!({"kind": "arm", "arm": "codex-1"}));
     assert_eq!(sent[0]["shown"]["message"], "The agent quit.");
     assert_eq!(sent[0]["shown"]["output"], STDERR);
@@ -220,41 +213,6 @@ fn a_session_with_no_first_message_shows_no_card(cx: &mut TestAppContext) {
     harness.click("composer-input", cx);
     press_enter(&harness, cx);
     assert_eq!(sent_prompts(&harness), []);
-}
-
-#[gpui::test]
-fn an_error_with_no_folder_opens_the_folder_picker(cx: &mut TestAppContext) {
-    let harness = with_a_failed_arm(cx);
-    harness.takod.fail_with(method::ERROR_ASK, needs_a_folder());
-    harness.click("ask-an-agent", cx);
-    harness.takod.set_reply(
-        method::ERROR_ASK,
-        json!({"session": "web", "shown": true, "removed": 0}),
-    );
-    cx.simulate_path_prompt_response(|options| {
-        assert!(options.directories && !options.files && !options.multiple);
-        Some(vec![PathBuf::from(WEB_FOLDER)])
-    });
-    cx.run_until_parked();
-    let sent = harness.takod.sent(method::ERROR_ASK);
-    assert_eq!(sent.len(), 2);
-    assert_eq!(sent[1]["folder"], WEB_FOLDER);
-    assert_eq!(sent[1]["source"], sent[0]["source"]);
-    assert_eq!(sent[1]["shown"], sent[0]["shown"]);
-    assert_eq!(ask_error(&harness, cx), None);
-}
-
-#[gpui::test]
-fn a_canceled_folder_pick_asks_nothing_and_the_button_still_works(cx: &mut TestAppContext) {
-    let harness = with_a_failed_arm(cx);
-    harness.takod.fail_with(method::ERROR_ASK, needs_a_folder());
-    harness.click("ask-an-agent", cx);
-    cx.simulate_path_prompt_response(|_| None);
-    cx.run_until_parked();
-    assert_eq!(harness.calls_to(method::ERROR_ASK), 1);
-    assert_eq!(ask_error(&harness, cx), None);
-    harness.click("ask-an-agent", cx);
-    assert_eq!(harness.calls_to(method::ERROR_ASK), 2);
 }
 
 #[gpui::test]

@@ -197,6 +197,7 @@ mod tests {
             session: api(),
             title: SessionTitle::default(),
             folders: Vec::new(),
+            scratch: None,
             state: SessionState::NeedsYou,
             waits_for: Some(waits_for),
             pull_requests_ended: None,

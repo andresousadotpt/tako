@@ -13,6 +13,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{Empty, SessionId, SessionOpenParams, SessionOpenResult};
 
+use crate::arms;
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::folder_id;
@@ -155,12 +156,18 @@ pub async fn add_folder(
     let identified = identify_folders(&daemon, vec![params.folder.clone()]).await;
     let repo = identified.repos.first().and_then(|(_, repo)| repo.clone());
     trust_methods::check_folders(&daemon, &identified.repos);
-    daemon.change_session(&params.session, |file| {
+    let mut had_only_scratch = false;
+    let changed = daemon.change_session(&params.session, |file| {
+        let scratch = scratch::own_folder(&daemon.config().home, file);
+        had_only_scratch = scratch.is_some_and(|scratch| file.folders == [scratch]);
         if !file.folders.contains(&params.folder) {
             file.folders.push(params.folder.clone());
         }
         file.add_repos(&identified.repos);
     });
+    if let Some(file) = changed.filter(|file| had_only_scratch && file.folders.len() > 1) {
+        arms::say_a_folder_was_added(&daemon, &file, &params.folder);
+    }
     fit_the_mode(&daemon, &params.session).await;
     let session = params.session;
     tokio::spawn(async move { plain_folders::save_copies(&daemon, &session).await });

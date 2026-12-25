@@ -15,6 +15,7 @@ use crate::attach_methods::arm_record;
 use crate::comeback_methods::worktree_of;
 use crate::daemon::Daemon;
 use crate::file_methods;
+use crate::scratch;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::worktrees::live;
 
@@ -263,7 +264,7 @@ fn session_report(
     let file = daemon.session_file(session)?;
     let folder = match repo {
         Some(repo) => folder_on_disk(&file, repo),
-        None => file.folders.iter().find(|folder| folder.is_dir()).cloned(),
+        None => first_folder_on_disk(daemon, &file),
     };
     Ok(ErrorReport {
         folder,
@@ -271,6 +272,12 @@ fn session_report(
         versions: versions(None),
         ..empty
     })
+}
+
+fn first_folder_on_disk(daemon: &Daemon, file: &SessionFile) -> Option<PathBuf> {
+    let on_disk = || file.folders.iter().filter(|folder| folder.is_dir());
+    let is_yours = |folder: &&PathBuf| !scratch::holds(&daemon.config().home, folder);
+    on_disk().find(is_yours).or(on_disk().next()).cloned()
 }
 
 fn terminal_report(

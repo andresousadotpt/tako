@@ -1,3 +1,5 @@
+mod scratch_files;
+
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,6 +24,7 @@ use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::labels::scratch::{EXAMPLES_SHOW_HERE, name_in_a_sentence};
 use crate::loop_panel;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::empty_tab::empty_tab;
@@ -30,7 +33,6 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::pull_request_story::PullRequestStory;
 use crate::pull_requests::tab as pull_request_rows;
 use crate::pull_requests::tab_view::pull_requests_tab;
-use crate::sessions::folder_name;
 use crate::story_list::{FilesRow, StoryList, TooManyFiles};
 use crate::story_view::StoryView;
 use crate::task_controls::TaskControls;
@@ -173,6 +175,9 @@ impl SidePane {
 
     pub fn shown_counts(&self, cx: &App) -> Option<SharedString> {
         let counts = self.story.read(cx).list().line_counts()?;
+        if counts.removed == 0 && self.has_only_a_scratch_folder(cx) {
+            return Some(labels::added_lines(counts.added).into());
+        }
         let shown = format!(
             "{} {}",
             labels::added_lines(counts.added),
@@ -324,6 +329,11 @@ impl SidePane {
         Some(live.info())
     }
 
+    fn has_only_a_scratch_folder(&self, cx: &App) -> bool {
+        self.info(cx)
+            .is_some_and(SessionInfo::has_only_a_scratch_folder)
+    }
+
     fn pull_requests<'a>(&self, cx: &'a App) -> Option<&'a PullRequests> {
         let session = self.story.read(cx).session()?;
         self.connection.read(cx).push_flow(session)?.latest()
@@ -378,12 +388,19 @@ impl SidePane {
         let shows_files = self.tab == Tab::Files;
         match (shows_files, has_no_changes) {
             (false, true) => self.no_changes(cx),
+            (true, true) if self.has_only_a_scratch_folder(cx) => scratch_files::none(cx),
             (true, true) => {
                 let own = self.info(cx).map(SessionInfo::repo_or_folder);
                 no_changed_files(own.unwrap_or_default(), cx)
             }
             (false, false) => self.diff(cx),
-            (true, false) => self.files(cx).into_any_element(),
+            (true, false) if self.has_only_a_scratch_folder(cx) => {
+                let files = self.files(scratch_files::row_height, SidePane::scratch_files_row, cx);
+                scratch_files::under_the_bar(files, cx)
+            }
+            (true, false) => self
+                .files(row_height, SidePane::files_row, cx)
+                .into_any_element(),
         }
     }
 
@@ -416,17 +433,23 @@ impl SidePane {
         if let Some(as_it_was) = story.plain_folders().no_changes(&controls, cx) {
             return as_it_was;
         }
-        let bars = story.plain_folders().have_buttons();
-        let bars = bars.then(|| story.plain_folders().bars(&controls, cx));
+        let has_only_scratch = self.has_only_a_scratch_folder(cx);
+        let bars = if story.plain_folders().have_buttons() {
+            Some(story.plain_folders().bars(&controls, cx))
+        } else {
+            has_only_scratch.then(|| story.plain_folders().notes(cx))
+        };
         let info = self.info(cx);
         let has_arms = info.is_some_and(|info| !info.arms.is_empty());
-        let text = if has_arms {
+        let text = if has_only_scratch {
+            EXAMPLES_SHOW_HERE
+        } else if has_arms {
             labels::NO_CHANGES_MEANS
         } else {
             labels::NO_ARMS_MEANS
         };
         let first_folder = info.and_then(|info| info.folders.first());
-        let new_terminal = first_folder.map(|folder| new_terminal(folder.clone(), cx));
+        let new_terminal = first_folder.map(|folder| new_terminal(folder.clone(), info, cx));
         let buttons = new_terminal.into_iter().collect();
         let tab = empty_tab(labels::NO_CHANGES, text, buttons, cx)
             .debug_selector(|| "no-changes".to_string());
@@ -451,16 +474,21 @@ impl SidePane {
             .update(cx, |terminal, cx| terminal.show(key, cx));
     }
 
-    fn files(&self, cx: &Context<SidePane>) -> impl IntoElement {
+    fn files(
+        &self,
+        height: fn(&StoryList, usize) -> f32,
+        row_at: fn(&SidePane, usize, &Context<SidePane>) -> AnyElement,
+        cx: &Context<SidePane>,
+    ) -> impl IntoElement + use<> {
         let list = self.story.read(cx).list();
         let sizes = (0..list.rows().len())
-            .map(|row| size(px(0.), px(row_height(list, row))))
+            .map(|row| size(px(0.), px(height(list, row))))
             .collect();
         v_virtual_list(
             cx.entity(),
             "files",
             Rc::new(sizes),
-            |pane, rows: Range<usize>, _, cx| rows.map(|row| pane.files_row(row, cx)).collect(),
+            move |pane, rows: Range<usize>, _, cx| rows.map(|row| row_at(pane, row, cx)).collect(),
         )
         .flex_1()
         .min_h_0()
@@ -499,8 +527,8 @@ fn filling(view: impl IntoElement) -> AnyElement {
     div().flex_1().min_h_0().child(view).into_any_element()
 }
 
-fn new_terminal(folder: PathBuf, cx: &Context<SidePane>) -> AnyElement {
-    let label = labels::new_terminal_in(&folder_name(&folder));
+fn new_terminal(folder: PathBuf, info: Option<&SessionInfo>, cx: &Context<SidePane>) -> AnyElement {
+    let label = labels::new_terminal_in(&name_in_a_sentence(&folder, info));
     button("new-terminal-from-diff", label, ButtonKind::Secondary, cx)
         .debug_selector(|| "new-terminal-from-diff".to_string())
         .on_click(cx.listener(move |pane, _, _, cx| pane.open_terminal(folder.clone(), cx)))

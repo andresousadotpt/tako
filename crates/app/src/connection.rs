@@ -231,7 +231,7 @@ impl Connection {
             .and_then(|session| self.session(session))
             .into_iter()
             .chain(&self.sessions)
-            .find_map(|summary| summary.folders.first())
+            .find_map(|summary| summary.your_folders().next())
             .map(PathBuf::as_path)
     }
 
@@ -284,7 +284,7 @@ impl Connection {
             },
             move |connection, (info, prompts), cx| {
                 connection.follow_arm_trust(&info, cx);
-                repo_badge::use_repos_of_a_session(&info.repos, cx);
+                repo_badge::use_repos_of_a_session(&info, cx);
                 connection.live.apply_session(info);
                 if let Ok(listed) = prompts {
                     connection.live.apply_prompts(&session, listed.permissions);
@@ -886,6 +886,7 @@ impl Connection {
             .find(|summary| summary.session == info.session);
         if let Some(summary) = listed {
             summary.folders.clone_from(&info.folders);
+            summary.scratch.clone_from(&info.scratch);
             summary.title.clone_from(&info.title);
         }
     }
@@ -952,6 +953,7 @@ impl Connection {
             |takod| Ok((takod.list_sessions(), takod.status())),
             |connection, (sessions, status), cx| {
                 if let Ok(listed) = sessions {
+                    repo_badge::use_scratch_folders(&listed.sessions, cx);
                     connection.sessions = listed.sessions;
                     connection.sessions_loaded = true;
                     connection.list_prompts(cx);
@@ -990,7 +992,7 @@ impl Connection {
             .map(LiveSession::info)
             .is_some_and(|known| known.folders == info.folders && known.repos == info.repos);
         if !known {
-            repo_badge::use_repos_of_a_session(&info.repos, cx);
+            repo_badge::use_repos_of_a_session(&info, cx);
             self.list_repos(cx);
         }
         self.update_summary(&info);

@@ -4,7 +4,7 @@ use gpui::{
 use tako_terminal::visible;
 
 use crate::labels;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::story_list::LineCounts;
 use crate::text_width::text_width;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -83,7 +83,7 @@ pub fn file_row(repo: &str, path: SharedString, note: Option<FileNote>, cx: &App
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |row| row.bg(fill))
-        .child(repo_badge(repo, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(repo, BadgeSize::Medium, cx))
         .child(path_text(path, cx).group_hover(ROW, move |path| path.text_color(text)))
         .children(note.map(|note| file_note(note, cx)))
 }
@@ -99,7 +99,7 @@ pub fn header(repo: &str, cx: &App) -> Div {
         .bg(hsla(cx.palette().subtle))
         .border_b_1()
         .border_color(hsla(cx.palette().border))
-        .child(repo_badge(repo, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(repo, BadgeSize::Medium, cx))
 }
 
 pub fn path_text(path: SharedString, cx: &App) -> Div {

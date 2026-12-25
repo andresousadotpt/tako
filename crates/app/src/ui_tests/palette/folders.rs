@@ -61,7 +61,7 @@ fn tab_lists_your_folders_with_the_chip_s_folder_selected(cx: &mut TestAppContex
     assert!(harness.is_on_screen("palette-task-keys", cx));
     press(&harness, "tab", cx);
     assert_eq!(headings(&harness, cx), [format!("Folder for “{TASK}”")]);
-    assert_eq!(titles(&harness, cx), ["api", "web", "infra"]);
+    assert_eq!(titles(&harness, cx), ["No folder", "api", "web", "infra"]);
     assert_eq!(selected(&harness, cx).as_deref(), Some("web"));
     assert_eq!(query(&harness, cx), "");
     assert_eq!(hints(&harness, cx), ["↑↓ move", "↵ pick", "Esc back"]);
@@ -149,13 +149,36 @@ fn a_long_list_scrolls_to_the_chip_s_folder(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn with_no_session_a_task_starts_with_no_folder(cx: &mut TestAppContext) {
+    let harness = Harness::start(cx);
+    press(&harness, "cmd-k", cx);
+    type_text(&harness, TASK, cx);
+    assert_eq!(chip(&harness, cx).as_deref(), Some("No folder"));
+    assert_eq!(hints(&harness, cx), ["↑↓ move", "↵ start"]);
+    press(&harness, "enter", cx);
+    assert!(!cx.did_prompt_for_paths());
+    assert_eq!(opened_folders(&harness), [json!([])]);
+    assert!(!is_open(&harness, cx));
+}
+
+#[gpui::test]
+fn you_can_pick_no_folder_from_the_list(cx: &mut TestAppContext) {
+    let harness = type_a_task(cx);
+    press(&harness, "tab", cx);
+    harness.click("palette-no-folder", cx);
+    assert_eq!(chip(&harness, cx).as_deref(), Some("No folder"));
+    press(&harness, "tab", cx);
+    assert_eq!(selected(&harness, cx).as_deref(), Some("No folder"));
+    press(&harness, "enter enter", cx);
+    assert_eq!(opened_folders(&harness), [json!([])]);
+}
+
+#[gpui::test]
 fn with_no_session_the_folder_picker_only_fills_the_chip(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, TASK, cx);
-    assert_eq!(chip(&harness, cx).as_deref(), Some("Pick a folder"));
-    assert_eq!(hints(&harness, cx), ["↑↓ move", "↵ pick a folder"]);
-    press(&harness, "enter", cx);
+    press(&harness, "tab", cx);
     cx.simulate_path_prompt_response(|_| Some(vec![SYNC_FOLDER.into()]));
     cx.run_until_parked();
     assert!(is_open(&harness, cx));
@@ -168,13 +191,13 @@ fn with_no_session_the_folder_picker_only_fills_the_chip(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn with_no_known_folder_tab_opens_the_folder_picker_and_isnt_named(cx: &mut TestAppContext) {
+fn with_no_known_folder_tab_opens_the_folder_picker(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     press(&harness, "cmd-k", cx);
     type_text(&harness, TASK, cx);
+    assert!(harness.is_on_screen("palette-task-keys", cx));
     press(&harness, "tab", cx);
     assert!(cx.did_prompt_for_paths());
-    assert!(!harness.is_on_screen("palette-task-keys", cx));
     cx.simulate_path_prompt_response(|_| Some(vec![SYNC_FOLDER.into()]));
     cx.run_until_parked();
     assert_eq!(headings(&harness, cx), ["New session"]);

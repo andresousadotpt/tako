@@ -1,11 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use gpui::{App, Div, Global, ParentElement, SharedString, Styled, div, px};
-use tako_protocol::session::SessionRepo;
+use tako_protocol::session::{SessionInfo, SessionRepo};
 use tako_protocol::storage::{ListedRepo, RepoId};
+use tako_protocol::types::SessionSummary;
 use tako_terminal::visible;
 
+use crate::labels::scratch::THE_SCRATCH_FOLDER;
 use crate::theme::palette::BADGE_HUES;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -46,6 +48,7 @@ struct KnownRepos {
     of_folder: HashMap<String, RepoId>,
     newest_folder: HashMap<RepoId, String>,
     folder_in_a_session: HashMap<RepoId, String>,
+    scratch: HashSet<String>,
 }
 
 impl Global for KnownRepos {}
@@ -66,12 +69,32 @@ pub fn use_repos(repos: &[ListedRepo], cx: &mut App) {
     known.newest_folder = newest_folder.collect();
 }
 
-pub fn use_repos_of_a_session(repos: &[SessionRepo], cx: &mut App) {
-    let folders = repos
+pub fn use_repos_of_a_session(info: &SessionInfo, cx: &mut App) {
+    let in_scratch = |entry: &&SessionRepo| info.is_scratch(&entry.folder);
+    let scratch_repos = info.repos.iter().filter(in_scratch);
+    let scratch = scratch_repos
+        .map(|entry| entry.repo.0.clone())
+        .chain(info.scratch.as_deref().map(shown));
+    let folders = info
+        .repos
         .iter()
         .map(|entry| (entry.repo.clone(), shown(&entry.folder)));
     let known = cx.default_global::<KnownRepos>();
     known.folder_in_a_session.extend(folders);
+    known.scratch.extend(scratch);
+}
+
+pub fn use_scratch_folders(sessions: &[SessionSummary], cx: &mut App) {
+    let scratch = sessions
+        .iter()
+        .filter_map(|summary| summary.scratch.as_deref().map(shown));
+    let known = cx.default_global::<KnownRepos>();
+    known.scratch.extend(scratch);
+}
+
+pub fn is_scratch(repo_or_folder: &str, cx: &App) -> bool {
+    cx.try_global::<KnownRepos>()
+        .is_some_and(|known| known.scratch.contains(repo_or_folder))
 }
 
 impl KnownRepos {
@@ -121,6 +144,9 @@ pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
 }
 
 pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
+    if is_scratch(&repo.0, cx) {
+        return THE_SCRATCH_FOLDER.to_string();
+    }
     visible(repo_name(folder_with_no_name(repo, cx).unwrap_or(&repo.0)))
 }
 
@@ -147,6 +173,10 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(OFFSET, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(PRIME)
     })
+}
+
+pub fn badge_unless_scratch(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Option<Div> {
+    (!is_scratch(repo_or_folder, cx)).then(|| repo_badge(repo_or_folder, size, cx))
 }
 
 pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
@@ -215,12 +245,27 @@ mod tests {
     use std::path::PathBuf;
 
     use gpui::TestAppContext;
+    use serde_json::json;
 
     use super::*;
 
     const API: &str = "github.com/acme/api";
     const NO_REMOTE: &str = "local/9f2c4e1";
     const PLAIN_FOLDER: &str = "folder/9f2c4e1";
+
+    fn session_in(folder: &str, repos: &[&str]) -> SessionInfo {
+        let entry = |repo: &&str| json!({"repo": repo, "folder": folder});
+        let repos: Vec<_> = repos.iter().map(entry).collect();
+        serde_json::from_value(json!({
+            "session": "course",
+            "folders": [folder],
+            "repos": repos,
+            "mode": "ask",
+            "model": null,
+            "arms": [],
+        }))
+        .unwrap()
+    }
 
     fn listed(repo: &str, folders: &[&str]) -> ListedRepo {
         ListedRepo {
@@ -250,17 +295,35 @@ mod tests {
 
     #[gpui::test]
     fn a_plain_folder_that_became_a_repo_keeps_its_letters(cx: &mut TestAppContext) {
-        let entry = |repo: &str| SessionRepo {
-            repo: RepoId(repo.to_string()),
-            folder: PathBuf::from("/work/course"),
-        };
+        let info = session_in("/work/course", &[PLAIN_FOLDER, NO_REMOTE]);
         cx.update(|cx| {
-            use_repos_of_a_session(&[entry(PLAIN_FOLDER), entry(NO_REMOTE)], cx);
+            use_repos_of_a_session(&info, cx);
             use_repos(&[listed(NO_REMOTE, &["/work/course"])], cx);
             for id in [PLAIN_FOLDER, NO_REMOTE] {
                 assert_eq!(badge_code(id, cx), "CO");
                 assert_eq!(badge_hue(id, cx), hue(NO_REMOTE));
             }
+        });
+    }
+
+    #[gpui::test]
+    fn a_scratch_folder_has_no_badge(cx: &mut TestAppContext) {
+        const SCRATCH: &str = "/work/.tako/scratch/session";
+        let mut info = session_in(SCRATCH, &[PLAIN_FOLDER]);
+        let has_a_badge =
+            |key: &str, cx: &App| badge_unless_scratch(key, BadgeSize::Small, cx).is_some();
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+            use_repos_of_a_session(&info, cx);
+            assert!(has_a_badge(PLAIN_FOLDER, cx));
+            info.scratch = Some(PathBuf::from(SCRATCH));
+            use_repos_of_a_session(&info, cx);
+            assert!(!has_a_badge(PLAIN_FOLDER, cx));
+            assert!(!has_a_badge(SCRATCH, cx));
+            assert!(has_a_badge(NO_REMOTE, cx));
+            let repo = RepoId(PLAIN_FOLDER.to_string());
+            assert_eq!(name_of_repo(&repo, cx), "the scratch folder");
         });
     }
 

@@ -15,7 +15,7 @@ use crate::repo_or_folder::RepoOrFolder;
 use crate::storage::RepoId;
 use crate::task::Task;
 use crate::trust::ArmConfig;
-use crate::types::{Empty, SessionId, SessionTitle, TerminalId};
+use crate::types::{Empty, SessionId, SessionTitle, TerminalId, without_scratch};
 use crate::{code, method};
 
 pub const DELETE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -46,6 +46,18 @@ pub struct SessionInfo {
 }
 
 impl SessionInfo {
+    pub fn your_folders(&self) -> impl Iterator<Item = &PathBuf> {
+        without_scratch(&self.folders, self.scratch.as_ref())
+    }
+
+    pub fn is_scratch(&self, folder: &Path) -> bool {
+        self.scratch.as_deref() == Some(folder)
+    }
+
+    pub fn has_only_a_scratch_folder(&self) -> bool {
+        self.scratch.is_some() && self.your_folders().next().is_none()
+    }
+
     pub fn newest_repo_of(&self, folder: &Path) -> Option<&RepoId> {
         let mut newest_first = self.repos.iter().rev();
         newest_first

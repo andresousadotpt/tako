@@ -118,9 +118,26 @@ pub struct SessionSummary {
     pub session: SessionId,
     pub title: SessionTitle,
     pub folders: Vec<PathBuf>,
+    #[serde(default)]
+    pub scratch: Option<PathBuf>,
     pub state: SessionState,
     pub waits_for: Option<WaitsFor>,
     pub pull_requests_ended: Option<PullRequestsEnded>,
+}
+
+impl SessionSummary {
+    pub fn your_folders(&self) -> impl Iterator<Item = &PathBuf> {
+        without_scratch(&self.folders, self.scratch.as_ref())
+    }
+}
+
+pub(crate) fn without_scratch<'a>(
+    folders: &'a [PathBuf],
+    scratch: Option<&'a PathBuf>,
+) -> impl Iterator<Item = &'a PathBuf> {
+    folders
+        .iter()
+        .filter(move |folder| Some(*folder) != scratch)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,14 +172,15 @@ impl SessionTitle {
         self.yours.as_deref().or(given)
     }
 
-    pub fn or_folders(&self, folders: &[PathBuf]) -> Option<String> {
+    pub fn or_folders<'a>(&self, folders: impl IntoIterator<Item = &'a PathBuf>) -> Option<String> {
         let shown = self.shown().map(str::to_string);
         shown.or_else(|| folder_names(folders))
     }
 }
 
-pub fn folder_names(folders: &[PathBuf]) -> Option<String> {
-    let names: Vec<String> = folders.iter().map(|folder| folder_name(folder)).collect();
+pub fn folder_names<'a>(folders: impl IntoIterator<Item = &'a PathBuf>) -> Option<String> {
+    let names = folders.into_iter().map(|folder| folder_name(folder));
+    let names: Vec<String> = names.collect();
     (!names.is_empty()).then(|| names.join(", "))
 }
 

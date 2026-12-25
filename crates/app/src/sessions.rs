@@ -27,7 +27,7 @@ pub fn names_to_search(summary: &SessionSummary) -> Vec<String> {
 }
 
 fn folder_names(summary: &SessionSummary) -> String {
-    types::folder_names(&summary.folders).unwrap_or_else(|| summary.session.to_string())
+    types::folder_names(summary.your_folders()).unwrap_or_else(|| summary.session.to_string())
 }
 
 pub fn title_of(session: &SessionId, sessions: &[SessionSummary]) -> String {
@@ -50,6 +50,7 @@ mod tests {
             session: SessionId(id.to_string()),
             title: SessionTitle::default(),
             folders: folders.iter().map(PathBuf::from).collect(),
+            scratch: None,
             state: SessionState::Done,
             waits_for: None,
             pull_requests_ended: None,

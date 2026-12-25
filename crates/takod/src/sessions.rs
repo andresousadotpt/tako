@@ -82,23 +82,32 @@ impl Sessions {
     }
 
     pub fn open_with_no_folder(&mut self, mode: PermissionMode) -> io::Result<Opened> {
+        let new = self.new_file_with_no_folder(mode)?;
+        self.add(new)
+    }
+
+    fn new_file_with_no_folder(&self, mode: PermissionMode) -> io::Result<SessionFile> {
         let session = self.free_id(&[]);
         let folder = scratch::make(&self.home, &session)?;
-        let mut new = SessionFile::new(session, mode, vec![folder.clone()]);
+        let mut new = SessionFile::new(session, mode, vec![folder]);
         new.has_scratch_folder = true;
-        self.add(new).inspect_err(|_| {
-            let _ = fs::remove_dir(&folder);
-        })
+        Ok(new)
     }
 
     pub fn open_with_first_message(
         &mut self,
-        folders: Vec<PathBuf>,
+        folder: Option<PathBuf>,
         mode: PermissionMode,
         first_message: FirstMessage,
         title: Option<String>,
     ) -> io::Result<Opened> {
-        let mut new = SessionFile::new(self.free_id(&folders), mode, folders);
+        let mut new = match folder {
+            Some(folder) => {
+                let folders = vec![folder];
+                SessionFile::new(self.free_id(&folders), mode, folders)
+            }
+            None => self.new_file_with_no_folder(mode)?,
+        };
         new.first_message = Some(first_message);
         new.error_title = title;
         self.add(new)
@@ -155,6 +164,12 @@ impl Sessions {
             .find(|file| file.session == *session)
     }
 
+    pub fn your_folders_of<'a>(&self, file: &'a SessionFile) -> Vec<&'a PathBuf> {
+        let scratch = scratch::own_folder(&self.home, file);
+        let is_yours = |folder: &&PathBuf| Some(*folder) != scratch.as_ref();
+        file.folders.iter().filter(is_yours).collect()
+    }
+
     pub fn with_worktree(&self, worktree: &Path) -> Option<&SessionFile> {
         self.newest_first.iter().find(|file| file.shows(worktree))
     }
@@ -179,6 +194,7 @@ impl Sessions {
                     session: file.session.clone(),
                     title: title::of(file),
                     folders: file.folders.clone(),
+                    scratch: scratch::own_folder(&self.home, file),
                     state: standing.state,
                     waits_for: standing.waits_for,
                     pull_requests_ended: standing.pull_requests_ended,
@@ -317,7 +333,11 @@ impl Sessions {
     }
 
     fn add(&mut self, new: SessionFile) -> io::Result<Opened> {
-        file::write(&self.folder, &new)?;
+        file::write(&self.folder, &new).inspect_err(|_| {
+            if let Some(empty) = scratch::own_folder(&self.home, &new) {
+                let _ = fs::remove_dir(empty);
+            }
+        })?;
         let session = new.session.clone();
         self.newest_first.insert(0, new);
         Ok(Opened {
@@ -480,7 +500,12 @@ mod tests {
             removed: 0,
         };
         let asking = sessions
-            .open_with_first_message(folders(&["/repos/api"]), DEFAULT_MODE, first_message, None)
+            .open_with_first_message(
+                Some(PathBuf::from("/repos/api")),
+                DEFAULT_MODE,
+                first_message,
+                None,
+            )
             .unwrap();
         assert_eq!(asking.session.0, "api-2");
         assert!(asking.is_new);
@@ -577,6 +602,12 @@ mod tests {
         let mut sessions = Sessions::new(home.path());
         fs::write(home.path().join(SESSIONS), "not a folder").unwrap();
         assert!(sessions.open_with_no_folder(DEFAULT_MODE).is_err());
+        let message = FirstMessage {
+            text: "The arm failed.".to_string(),
+            removed: 0,
+        };
+        let asked = sessions.open_with_first_message(None, DEFAULT_MODE, message, None);
+        assert!(asked.is_err());
         assert!(!home.path().join("scratch/session").exists());
     }
 

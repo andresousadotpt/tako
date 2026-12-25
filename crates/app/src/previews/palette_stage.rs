@@ -47,6 +47,7 @@ impl Stage {
             session: SessionId(SAMPLE_SESSION.to_string()),
             title: SessionTitle::default(),
             folders: folders.clone(),
+            scratch: None,
             state: SessionState::Running,
             waits_for: None,
             pull_requests_ended: None,

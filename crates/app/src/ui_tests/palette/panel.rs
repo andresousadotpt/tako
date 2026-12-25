@@ -276,10 +276,10 @@ fn a_folder_that_is_gone_keeps_the_panel_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn with_no_known_folder_the_window_asks_for_one(cx: &mut TestAppContext) {
+fn with_no_known_folder_tab_asks_for_one_in_the_window(cx: &mut TestAppContext) {
     let app = OverAnotherApp::with_the_window_closed(FakeTakod::new(), cx);
     app.type_text(TASK, cx);
-    app.press("enter", cx);
+    app.press("tab", cx);
     assert!(!app.is_open(cx));
     assert!(is_open(&app.harness, cx));
     assert!(cx.did_prompt_for_paths());

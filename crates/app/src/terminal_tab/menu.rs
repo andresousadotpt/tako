@@ -14,7 +14,7 @@ use super::places::{Place, session_folders, worktrees};
 use super::row::{Item, note_label};
 use crate::labels;
 use crate::parts::menu::menu_box;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -344,7 +344,7 @@ fn menu_row(
         .on_hover(cx.listener(move |tab, is_over: &bool, _, cx| {
             tab.hover_row(place, *is_over, cx);
         }))
-        .child(repo_badge(&text.badge, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(&text.badge, BadgeSize::Medium, cx))
         .child(
             div()
                 .min_w_0()

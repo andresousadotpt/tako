@@ -1,17 +1,21 @@
 use std::path::{Path, PathBuf};
 
 use tako_protocol::session::{
-    ConfirmedWorktree, GoneRepo, KeptBranch, SessionDeleteParams, SessionInfo, SubmoduleCommits,
-    UncommittedChangesData, UncommittedWorktree,
+    ConfirmedWorktree, GoneRepo, KeptBranch, ScratchFiles, SessionDeleteParams, SessionInfo,
+    SubmoduleCommits, UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::TerminalId;
 
+use tako_terminal::visible;
+
+use crate::labels::scratch;
 use crate::parts::repo_badge::repo_name;
 
 pub const DELETE_SESSION: &str = "Delete session";
 pub const STOP_ITS_ARMS_FIRST: &str = "Stop its arms first";
 pub const KEEP_SESSION: &str = "Keep session";
+pub const CANCEL: &str = "Cancel";
 pub const NOT_FOUND: &str = "not found";
 const LOSE_CHANGES: &str = "Delete and lose changes";
 const LOSE_FILES: &str = "Delete and lose files";
@@ -44,6 +48,7 @@ pub struct Question {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuestionKind {
     LoseWork,
+    LoseScratchFiles,
     StopTerminals,
 }
 
@@ -88,6 +93,7 @@ impl Confirms {
 pub struct RepoFolders {
     repos: Vec<(RepoId, PathBuf)>,
     worktrees: Vec<(RepoId, PathBuf)>,
+    scratch: Option<PathBuf>,
 }
 
 impl RepoFolders {
@@ -103,6 +109,7 @@ impl RepoFolders {
         RepoFolders {
             repos: repos.collect(),
             worktrees: worktrees.collect(),
+            scratch: info.scratch.clone(),
         }
     }
 
@@ -122,15 +129,56 @@ impl RepoFolders {
     }
 
     pub fn name(&self, repo: &RepoId) -> String {
-        repo_name(&self.badge(repo)).to_string()
+        let badge = self.badge(repo);
+        if self.is_scratch(Path::new(&badge)) {
+            return scratch::THE_SCRATCH_FOLDER.to_string();
+        }
+        repo_name(&badge).to_string()
+    }
+
+    pub fn is_scratch(&self, folder: &Path) -> bool {
+        self.scratch.as_deref() == Some(folder)
     }
 }
 
 pub fn title(session: &str) -> String {
-    format!("Delete “{session}”?")
+    let question_mark = if session.ends_with('?') { "" } else { "?" };
+    format!("Delete “{session}”{question_mark}")
 }
 
 pub fn questions(
+    mut lost: UncommittedChangesData,
+    folders: &RepoFolders,
+    home: Option<&Path>,
+) -> Vec<Question> {
+    let scratch = lost.scratch.take().map(|files| about_scratch(&files));
+    let work = about_work_and_gone(lost, folders, home);
+    scratch.into_iter().chain(work).collect()
+}
+
+fn about_scratch(lost: &ScratchFiles) -> Question {
+    let names: Vec<String> = lost.files.iter().map(|file| visible(file)).collect();
+    let more = (lost.more_files > 0).then(|| format!(" and {} more", lost.more_files));
+    Question {
+        parts: vec![Part {
+            why: scratch::has_files(count(&lost.files, lost.more_files)),
+            rows: Vec::new(),
+            also: Vec::new(),
+        }],
+        detail: names.join(", ") + &more.unwrap_or_default(),
+        confirm: LOSE_FILES,
+        confirms: Confirms {
+            discard: vec![ConfirmedWorktree {
+                worktree: lost.folder.clone(),
+                revision: lost.revision,
+            }],
+            ..Confirms::default()
+        },
+        kind: QuestionKind::LoseScratchFiles,
+    }
+}
+
+fn about_work_and_gone(
     lost: UncommittedChangesData,
     folders: &RepoFolders,
     home: Option<&Path>,
@@ -426,6 +474,7 @@ mod tests {
                 (RepoId("local/3f2a".to_string()), PathBuf::from("/code/api")),
             ],
             worktrees: vec![(repo("web"), PathBuf::from("/worktrees/web/writer-1"))],
+            scratch: None,
         }
     }
 
@@ -464,6 +513,50 @@ mod tests {
             scratch: None,
         };
         questions(lost, &folders(), Some(Path::new("/Users/example")))
+    }
+
+    fn in_scratch(files: &[&str], more_files: u32) -> ScratchFiles {
+        ScratchFiles {
+            folder: PathBuf::from("/tako/scratch/learn"),
+            revision: 9,
+            files: files.iter().map(|file| file.to_string()).collect(),
+            more_files,
+        }
+    }
+
+    #[test]
+    fn scratch_files_come_first_and_are_confirmed_by_their_folder() {
+        let scratch = in_scratch(&["btree.rs", "notes.md"], 0);
+        let lost = UncommittedChangesData {
+            worktrees: vec![work(repo("web"), &["a.ts"], &[])],
+            gone: Vec::new(),
+            scratch: Some(scratch.clone()),
+        };
+        let asked = questions(lost, &folders(), None);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0].kind, QuestionKind::LoseScratchFiles);
+        assert_eq!(asked[0].detail, "btree.rs, notes.md");
+        assert_eq!(asked[0].confirm, "Delete and lose files");
+        let confirmed = &asked[0].confirms.discard[0];
+        assert_eq!(confirmed.worktree, scratch.folder);
+        assert_eq!(confirmed.revision, 9);
+        assert_eq!(asked[1].kind, QuestionKind::LoseWork);
+    }
+
+    #[test]
+    fn a_long_list_of_scratch_files_says_how_many_more() {
+        let asked = about_scratch(&in_scratch(&["btree.rs", "notes.md"], 3));
+        assert_eq!(asked.detail, "btree.rs, notes.md and 3 more");
+        assert!(asked.parts[0].why.starts_with("Its 5 files are only"));
+    }
+
+    #[test]
+    fn a_title_that_asks_gets_no_second_question_mark() {
+        assert_eq!(title("Add retry"), "Delete “Add retry”?");
+        assert_eq!(
+            title("How do B-trees work?"),
+            "Delete “How do B-trees work?”"
+        );
     }
 
     #[test]

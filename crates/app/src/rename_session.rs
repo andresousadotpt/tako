@@ -243,7 +243,7 @@ impl RenameSession {
                     .flex_col()
                     .gap(px(5.))
                     .px(px(7.))
-                    .child(folder_chips(summary, cx))
+                    .children(folder_chips(summary, cx))
                     .children(trouble)
                     .child(hints(enter, cx)),
             )

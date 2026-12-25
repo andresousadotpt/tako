@@ -44,6 +44,7 @@ mod diff_story;
 mod editor;
 mod message_links;
 mod model_names;
+mod no_folder;
 mod no_remote;
 mod palette_shortcut;
 mod palette_stage;
@@ -245,6 +246,7 @@ fn sample_summary(id: &str, folders: &[&str], state: SessionState) -> SessionSum
         session: SessionId(id.to_string()),
         title: sample_title(id),
         folders: folders.iter().map(|name| sample_folder(name)).collect(),
+        scratch: None,
         state,
         waits_for: None,
         pull_requests_ended: None,

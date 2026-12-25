@@ -5,10 +5,12 @@ use gpui::{
 
 use super::DeleteSession;
 use super::dialog::{Dialog, detail};
-use super::question::{KEEP_SESSION, NOT_FOUND, Note, Part, Question, QuestionKind, Row, title};
+use super::question::{
+    CANCEL, KEEP_SESSION, NOT_FOUND, Note, Part, Question, QuestionKind, Row, title,
+};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -24,7 +26,7 @@ struct Look {
 impl QuestionKind {
     fn look(self) -> Look {
         match self {
-            QuestionKind::LoseWork => Look {
+            QuestionKind::LoseWork | QuestionKind::LoseScratchFiles => Look {
                 width: 480.,
                 gap: 14.,
                 over_buttons: 0.,
@@ -44,10 +46,19 @@ impl QuestionKind {
     }
 }
 
+const DIALOG: &str = "delete-session-question";
 const LONGEST_LIST: f32 = 256.;
 
 pub fn dialog(session: &str, question: &Question, cx: &Context<DeleteSession>) -> Dialog {
     let look = question.kind.look();
+    if question.kind == QuestionKind::LoseScratchFiles {
+        return Dialog {
+            id: DIALOG,
+            width: look.width,
+            gap: look.gap,
+            content: scratch_files(session, question, cx),
+        };
+    }
     let parts = question.parts.iter().enumerate().flat_map(|(index, part)| {
         let line = (index > 0).then(|| divider(cx));
         line.into_iter().chain(part_lines(index, part, &look, cx))
@@ -63,11 +74,35 @@ pub fn dialog(session: &str, question: &Question, cx: &Context<DeleteSession>) -
         ])
         .collect();
     Dialog {
-        id: "delete-session-question",
+        id: DIALOG,
         width: look.width,
         gap: look.gap,
         content,
     }
+}
+
+fn scratch_files(
+    session: &str,
+    question: &Question,
+    cx: &Context<DeleteSession>,
+) -> Vec<AnyElement> {
+    let why = question.parts.iter().map(|part| part.why.clone());
+    let names = div()
+        .id("scratch-files")
+        .debug_selector(|| "scratch-files".to_string())
+        .max_h(px(LONGEST_LIST))
+        .overflow_y_scroll()
+        .text_role(TextRole::Mono, cx)
+        .text_color(hsla(cx.palette().text_soft))
+        .child(question.detail.clone());
+    [title_line(cx).child(title(session)).into_any_element()]
+        .into_iter()
+        .chain(why.map(|why| detail(why, cx).into_any_element()))
+        .chain([
+            names.into_any_element(),
+            buttons(question, cx).into_any_element(),
+        ])
+        .collect()
 }
 
 fn divider(cx: &App) -> AnyElement {
@@ -135,7 +170,7 @@ fn row(row: &Row, look: &Look, cx: &App) -> Div {
         .px_3()
         .text_role(TextRole::Mono, cx)
         .text_color(hsla(palette.text))
-        .child(repo_badge(&row.badge, look.badge, cx))
+        .children(badge_unless_scratch(&row.badge, look.badge, cx))
         .child(
             div()
                 .flex()
@@ -164,16 +199,24 @@ fn row(row: &Row, look: &Look, cx: &App) -> Div {
 }
 
 fn buttons(question: &Question, cx: &Context<DeleteSession>) -> Div {
-    let row = div().flex().items_center().justify_end().gap_2();
+    let row = div().flex().items_center().gap_2();
+    let lose = || {
+        confirm_button(question.confirm, ButtonKind::Secondary, cx)
+            .text_color(hsla(cx.palette().error))
+    };
     match question.kind {
-        QuestionKind::LoseWork => row
-            .child(
-                confirm_button(question.confirm, ButtonKind::Secondary, cx)
-                    .text_color(hsla(cx.palette().error)),
-            )
-            .child(keep_button(ButtonKind::Primary, cx)),
+        QuestionKind::LoseWork => row.justify_end().child(lose()).child(keep_button(
+            KEEP_SESSION,
+            ButtonKind::Primary,
+            cx,
+        )),
+        QuestionKind::LoseScratchFiles => {
+            row.child(lose())
+                .child(keep_button(CANCEL, ButtonKind::Secondary, cx))
+        }
         QuestionKind::StopTerminals => row
-            .child(keep_button(ButtonKind::Secondary, cx))
+            .justify_end()
+            .child(keep_button(KEEP_SESSION, ButtonKind::Secondary, cx))
             .child(confirm_button(question.confirm, ButtonKind::Danger, cx)),
     }
 }
@@ -192,8 +235,12 @@ fn confirm_button(
         }))
 }
 
-fn keep_button(kind: ButtonKind, cx: &Context<DeleteSession>) -> Stateful<Div> {
-    button("delete-session-keep", KEEP_SESSION, kind, cx)
+fn keep_button(
+    label: &'static str,
+    kind: ButtonKind,
+    cx: &Context<DeleteSession>,
+) -> Stateful<Div> {
+    button("delete-session-keep", label, kind, cx)
         .debug_selector(|| "delete-session-keep".to_string())
         .on_click(cx.listener(|delete, _, window, cx| delete.dismiss(window, cx)))
 }

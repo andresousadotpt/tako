@@ -13,6 +13,9 @@ use tako_search::rank;
 use crate::connection::ServerKey;
 use crate::labels;
 use crate::labels::pull_request_story;
+use crate::labels::scratch::{
+    JUST_ASK, NO_FOLDER, SCRATCH_FOLDER, THE_SCRATCH_FOLDER, THE_SCRATCH_FOLDER_AT_THE_START,
+};
 use crate::pages::Page;
 use crate::palette::files::ShownFiles;
 use crate::palette::registry::{self, Now, PaletteAction};
@@ -73,6 +76,7 @@ pub enum Pick {
     Page(Page),
     Session(SessionId),
     Repo(PathBuf),
+    NoFolder,
     Folder(PathBuf),
     File(PickedFile),
     Symbol(PickedSymbol),
@@ -83,6 +87,7 @@ pub enum Pick {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
+    Nothing,
     Icon(IconName),
     Session(SessionState),
     Repo(String),
@@ -224,7 +229,12 @@ pub fn folders(query: &str, task: &str, lists: &Lists) -> Group {
 }
 
 pub fn folder_rows(query: &str, repos: &[ListedRepo], home: Option<&Path>) -> Vec<Row> {
-    let candidates = each_folder(repos, |folder| folder_row(folder, home));
+    let no_folder = Candidate {
+        names: vec![NO_FOLDER.to_string()],
+        row: no_folder_row(),
+    };
+    let known = each_folder(repos, |folder| folder_row(folder, home));
+    let candidates: Vec<Candidate> = [no_folder].into_iter().chain(known).collect();
     if query.trim().is_empty() {
         candidates
             .into_iter()
@@ -363,7 +373,7 @@ fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
     let detail = match folder {
         _ if !lists.linked => labels::WAITING_FOR_TAKOD.to_string(),
         Some(folder) => labels::in_folder(&sessions::folder_name(folder)),
-        None => labels::PICK_A_FOLDER.to_string(),
+        None => NO_FOLDER.to_string(),
     };
     Row {
         pick: Pick::NewSession(NewTask {
@@ -533,6 +543,18 @@ fn repo_row(folder: &Path, lists: &Lists) -> Row {
     }
 }
 
+fn no_folder_row() -> Row {
+    Row {
+        pick: Pick::NoFolder,
+        mark: Mark::Nothing,
+        title: NO_FOLDER.to_string(),
+        detail: Some(JUST_ASK.to_string()),
+        badges: Vec::new(),
+        waits: false,
+        card: false,
+    }
+}
+
 fn folder_row(folder: &Path, home: Option<&Path>) -> Row {
     Row {
         pick: Pick::Folder(folder.to_path_buf()),
@@ -548,7 +570,7 @@ fn folder_row(folder: &Path, home: Option<&Path>) -> Row {
 fn files_group(lists: &Lists) -> Option<Group> {
     let (rows, notes) = match lists.files {
         ShownFiles::Nothing => return None,
-        ShownFiles::WaitForTakod { folders } => (vec![files_later_row(folders)], Vec::new()),
+        ShownFiles::WaitForTakod { folders } => (vec![files_later_row(folders, lists)], Vec::new()),
         ShownFiles::Finding => (
             Vec::new(),
             vec![Note::Info(labels::FINDING_FILES.to_string())],
@@ -561,9 +583,9 @@ fn files_group(lists: &Lists) -> Option<Group> {
             found
                 .files
                 .iter()
-                .map(|file| file_row(session, file))
+                .map(|file| file_row(session, file, lists))
                 .collect(),
-            folder_notes(found, lists.home),
+            folder_notes(found, lists),
         ),
     };
     let has_something = !rows.is_empty() || !notes.is_empty();
@@ -574,19 +596,34 @@ fn files_group(lists: &Lists) -> Option<Group> {
     })
 }
 
-fn folder_notes(found: &FileFindResult, home: Option<&Path>) -> Vec<Note> {
-    let unread = |folder| Note::Error(labels::cant_read(&labels::home_path(folder, home)));
+fn is_scratch(folder: &Path, lists: &Lists) -> bool {
+    let mut sessions = lists.sessions.iter();
+    sessions.any(|summary| summary.scratch.as_deref() == Some(folder))
+}
+
+fn name_in_a_sentence(folder: &Path, lists: &Lists) -> String {
+    if is_scratch(folder, lists) {
+        THE_SCRATCH_FOLDER.to_string()
+    } else {
+        sessions::folder_name(folder)
+    }
+}
+
+fn folder_notes(found: &FileFindResult, lists: &Lists) -> Vec<Note> {
+    let unread = |folder| Note::Error(labels::cant_read(&labels::home_path(folder, lists.home)));
     let cut_short = |folder| {
-        Note::Detail(labels::searches_only_some_files(&sessions::folder_name(
-            folder,
-        )))
+        Note::Detail(if is_scratch(folder, lists) {
+            labels::searches_only_some_files(THE_SCRATCH_FOLDER_AT_THE_START)
+        } else {
+            labels::searches_only_some_files(&sessions::folder_name(folder))
+        })
     };
     let failed = found.failed.iter().map(PathBuf::as_path).map(unread);
     let large = found.cut_short.iter().map(PathBuf::as_path).map(cut_short);
     failed.chain(large).collect()
 }
 
-fn file_row(session: &SessionId, file: &FoundFile) -> Row {
+fn file_row(session: &SessionId, file: &FoundFile, lists: &Lists) -> Row {
     let badge = badge_of(file.repo.as_ref(), &file.folder);
     Row {
         pick: Pick::File(PickedFile {
@@ -596,7 +633,11 @@ fn file_row(session: &SessionId, file: &FoundFile) -> Row {
         }),
         mark: Mark::Icon(IconName::Menu),
         title: on_one_line(&file.path),
-        detail: Some(sessions::folder_name(&file.folder)),
+        detail: Some(if is_scratch(&file.folder, lists) {
+            SCRATCH_FOLDER.to_string()
+        } else {
+            sessions::folder_name(&file.folder)
+        }),
         badges: vec![badge],
         waits: false,
         card: false,
@@ -617,10 +658,10 @@ pub fn on_one_line(path: &Path) -> String {
     )
 }
 
-fn files_later_row(folders: &[PathBuf]) -> Row {
+fn files_later_row(folders: &[PathBuf], lists: &Lists) -> Row {
     let names: Vec<String> = folders
         .iter()
-        .map(|folder| sessions::folder_name(folder))
+        .map(|folder| name_in_a_sentence(folder, lists))
         .collect();
     Row {
         pick: Pick::FilesLater,
@@ -706,6 +747,7 @@ mod tests {
             session: SessionId(folder.to_string()),
             title: SessionTitle::default(),
             folders: vec![PathBuf::from(format!("/Users/example/code/{folder}"))],
+            scratch: None,
             state,
             waits_for: None,
             pull_requests_ended: None,
@@ -1040,7 +1082,10 @@ mod tests {
     fn the_folder_list_shows_every_folder_under_your_text() {
         let group = folders_of("", &two_repos(), true);
         assert_eq!(group.heading.as_ref(), format!("Folder for “{TASK}”"));
-        assert_eq!(details(&group), ["~/code/api", "~/old/api", "/srv/sync"]);
+        let every = ["Just ask or learn", "~/code/api", "~/old/api", "/srv/sync"];
+        assert_eq!(details(&group), every);
+        assert_eq!(group.rows[0].title, "No folder");
+        assert_eq!(group.rows[0].pick, Pick::NoFolder);
     }
 
     #[test]
@@ -1048,7 +1093,7 @@ mod tests {
         let folders: Vec<String> = (0..8).map(|index| format!("/srv/api-{index}")).collect();
         let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
         let repos = [repo("github.com/acme/api", &folders)];
-        assert_eq!(folders_of("", &repos, true).rows.len(), 8);
+        assert_eq!(folders_of("", &repos, true).rows.len(), 9);
         assert_eq!(folders_of("api", &repos, true).rows.len(), 8);
     }
 
@@ -1057,6 +1102,7 @@ mod tests {
         let repos = two_repos();
         assert_eq!(titles(&folders_of("syn", &repos, true)), ["sync"]);
         assert_eq!(titles(&folders_of("acme/sync", &repos, true)), ["sync"]);
+        assert_eq!(titles(&folders_of("no fo", &repos, true)), ["No folder"]);
         assert!(folders_of("mobile", &repos, true).rows.is_empty());
     }
 
@@ -1134,10 +1180,10 @@ mod tests {
     }
 
     #[test]
-    fn with_no_session_you_pick_a_folder() {
+    fn with_no_session_a_task_starts_with_no_folder() {
         let groups = listed(TASK, &Now::default(), &[]);
         let row = &groups[0].rows[0];
-        assert_eq!(row.detail.as_deref(), Some("Pick a folder"));
+        assert_eq!(row.detail.as_deref(), Some("No folder"));
         assert!(row.badges.is_empty());
     }
 

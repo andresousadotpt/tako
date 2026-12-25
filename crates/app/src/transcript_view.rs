@@ -8,13 +8,13 @@ use gpui::{
 use gpui_component::ActiveTheme;
 use tako_app::live_sessions::{Ending, LiveSession};
 use tako_app::transcript::{Entry, ToolContent, ToolEntry};
-use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
+use tako_protocol::arm::{ArmId, FolderAddedUpdate, NewWorktreeUpdate};
 use tako_protocol::types::SessionId;
 
 use crate::arm_ending;
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
-use crate::labels::{self, push};
+use crate::labels::{self, push, scratch};
 use crate::markdown::markdown;
 use crate::parts::repo_badge::name_of_repo;
 use crate::path_link::PathLinks;
@@ -82,6 +82,7 @@ impl Rows {
                 labels::writes_in_your_folder(&writes),
                 cx,
             ),
+            Row::Entry(Entry::FolderAdded(added)) => folder_added(&added, cx),
             Row::Entry(Entry::NewAgentSession) => arm_ending::new_agent_session(&self.arm, cx),
             Row::Arms => {
                 let gap = self.gap_above(index, cx);
@@ -373,6 +374,16 @@ pub fn named_line(selector: &'static str, text: String, cx: &App) -> AnyElement 
     div()
         .debug_selector(move || selector.to_string())
         .child(muted(text, cx))
+        .into_any_element()
+}
+
+fn folder_added(added: &FolderAddedUpdate, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(|| "folder-added".to_string())
+        .flex()
+        .flex_col()
+        .child(muted(scratch::is_in_this_session(&added.folder), cx))
+        .child(muted(scratch::STAYS.to_string(), cx))
         .into_any_element()
 }
 

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::session::{SessionArm, SessionInfo};
 
 use crate::labels;
+use crate::labels::scratch::SCRATCH_FOLDER;
 use crate::sessions::folder_name;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +53,13 @@ fn worktree_of(arm: &SessionArm) -> Option<Place> {
 fn session_folder(folder: &Path, info: &SessionInfo) -> Place {
     let repo = info.newest_repo_of(folder);
     let alone = folder_alone(folder);
+    let name = if info.is_scratch(folder) {
+        SCRATCH_FOLDER.to_string()
+    } else {
+        alone.name
+    };
     Place {
+        name,
         badge: repo.map_or(alone.badge, |repo| repo.0.clone()),
         ..alone
     }
@@ -87,6 +94,14 @@ mod tests {
             "arms": [],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_scratch_folder_goes_by_what_it_is() {
+        let mut info = info(&[]);
+        assert_eq!(session_folders(&info)[0].name, "course");
+        info.scratch = Some(PathBuf::from("/work/course"));
+        assert_eq!(session_folders(&info)[0].name, "Scratch folder");
     }
 
     #[test]

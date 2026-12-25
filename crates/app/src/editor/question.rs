@@ -12,7 +12,7 @@ use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::focus::stays_inside;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::{dialog_box, dialog_rows, over_the_window, title_line};
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -140,7 +140,7 @@ fn files(files: &[UnsavedFile], cx: &Context<SaveQuestion>) -> impl IntoElement 
         div()
             .text_role(TextRole::Mono, cx)
             .text_color(hsla(cx.palette().text))
-            .child(repo_badge(&file.badge, BadgeSize::Medium, cx))
+            .children(badge_unless_scratch(&file.badge, BadgeSize::Medium, cx))
             .child(div().min_w_0().truncate().child(file.path.clone()))
     });
     dialog_rows("unsaved-files", rows, cx)

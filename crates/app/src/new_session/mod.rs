@@ -250,6 +250,13 @@ impl NewSessionView {
         }
     }
 
+    pub fn use_no_folder(&mut self, cx: &mut Context<NewSessionView>) {
+        self.folders.clear();
+        self.has_picks = true;
+        self.error = None;
+        cx.notify();
+    }
+
     fn add_folder(&mut self, folder: PathBuf, cx: &mut Context<NewSessionView>) {
         if self.folders.contains(&folder) {
             return;
@@ -304,9 +311,6 @@ impl NewSessionView {
     pub fn open_menu(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         let known = self.connection.read(cx).known_folders().clone();
         let folders = self.folders.clone();
-        if known.repos.is_empty() && folders.is_empty() {
-            return self.choose_folder(window, cx);
-        }
         let menu = cx.new(|cx| FolderMenu::new(known, &folders, window, cx));
         menu.focus_handle(cx).focus(window, cx);
         let events = cx.subscribe_in(&menu, window, |view, _, event, window, cx| {
@@ -333,6 +337,10 @@ impl NewSessionView {
         match event {
             FolderMenuEvent::Toggled(folder) => {
                 self.toggle_folder(folder, cx);
+                self.check_folders_in_menu(cx);
+            }
+            FolderMenuEvent::NoFolder => {
+                self.use_no_folder(cx);
                 self.check_folders_in_menu(cx);
             }
             FolderMenuEvent::ChooseAnother => {
@@ -363,13 +371,16 @@ impl NewSessionView {
         self.choose_folder(window, cx);
     }
 
+    fn can_send(&self, cx: &App) -> bool {
+        let has_your_folders = self.has_picks || !self.folders.is_empty();
+        let knows_your_folders = self.connection.read(cx).sessions_loaded();
+        !self.opening && (has_your_folders || knows_your_folders)
+    }
+
     fn send(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         let typed = self.composer.read(cx).value().to_string();
-        if typed.trim().is_empty() || self.opening {
+        if typed.trim().is_empty() || !self.can_send(cx) {
             return;
-        }
-        if self.folders.is_empty() {
-            return self.choose_folder(window, cx);
         }
         self.opening = true;
         self.error = None;
@@ -494,21 +505,12 @@ impl NewSessionView {
     fn folder_button(&self, cx: &Context<NewSessionView>) -> impl IntoElement {
         let palette = cx.palette();
         let view = cx.entity().downgrade();
+        let names = labels::in_folders(&self.folder_names());
         let menu = self.menu.as_ref().map(|menu| menu.view.clone());
-        let chip = composer::chip(FOLDER_CHIP, FOLDER_CHIP, cx);
-        let chip = if self.folders.is_empty() {
-            chip.bg(hsla(palette.raised))
-                .border_1()
-                .border_dashed()
-                .border_color(hsla(palette.border_strong))
-                .text_color(hsla(palette.text))
-                .child(labels::PICK_A_FOLDER)
-        } else {
-            let names = labels::in_folders(&self.folder_names());
-            chip.max_w(px(FOLDER_CHIP_WIDTH))
-                .child(div().min_w_0().truncate().child(names))
-                .child(CHEVRON)
-        };
+        let chip = composer::chip(FOLDER_CHIP, FOLDER_CHIP, cx)
+            .max_w(px(FOLDER_CHIP_WIDTH))
+            .child(div().min_w_0().truncate().child(names))
+            .child(CHEVRON);
         let chip = if menu.is_some() {
             chip.bg(hsla(palette.ice))
                 .border_1()
@@ -549,7 +551,7 @@ impl NewSessionView {
             NewSessionView::refresh_agents,
             NewSessionView::pick_model,
         );
-        let can_send = !self.opening && !self.folders.is_empty();
+        let can_send = self.can_send(cx);
         let view = cx.entity().downgrade();
         let on_send = move |window: &mut Window, cx: &mut App| {
             view.update(cx, |view, cx| view.send(window, cx)).ok();

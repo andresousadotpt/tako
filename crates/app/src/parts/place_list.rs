@@ -9,7 +9,7 @@ use gpui_component::Icon;
 use gpui_component::scroll::ScrollbarHandle;
 use gpui_kit_assets::IconName;
 
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::parts::scroll_bar::scroll_bar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -180,7 +180,7 @@ pub fn file_row(
         .pt(px(above))
         .pl(px(MARGIN))
         .pr(px(16.))
-        .children(badge.map(|badge| repo_badge(badge, BadgeSize::Medium, cx)))
+        .children(badge.and_then(|badge| badge_unless_scratch(badge, BadgeSize::Medium, cx)))
         .child(
             div()
                 .flex_1()

@@ -15,8 +15,10 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::RuleScope;
 
 use crate::labels;
+use crate::labels::scratch::SCRATCH_FOLDER;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::hidden_characters::hidden_characters_note;
+use crate::parts::repo_badge::is_scratch;
 use crate::parts::scroll_bar::scroll_bar;
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -488,7 +490,13 @@ fn save_in(
     let permission = &asked.permission;
     let free = !editor.saving;
     let repo_folder = asked.repo_folder.as_ref();
-    let repo = repo_folder.map(|folder| labels::repo_scope(folder, own));
+    let repo = repo_folder.map(|folder| {
+        if is_scratch(&folder.display().to_string(), cx) {
+            SCRATCH_FOLDER.to_string()
+        } else {
+            labels::repo_scope(folder, own)
+        }
+    });
     let options = std::iter::once((RuleScope::Global, labels::GLOBAL_SCOPE.to_string()))
         .chain(repo.map(|label| (RuleScope::Repo, label)));
     let segment = |(scope, label): (RuleScope, String)| {

@@ -105,7 +105,7 @@ impl Shared {
         let folder = terminal.folder.as_deref();
         RunningTerminal {
             repo: folder.and_then(|folder| file.repo_in(folder)).cloned(),
-            session_title: title::of(file).or_folders(&file.folders),
+            session_title: title::of(file).or_folders(self.sessions.your_folders_of(file)),
             ..terminal
         }
     }
@@ -653,12 +653,15 @@ impl Daemon {
 
     pub fn open_session_to_ask(
         &self,
-        folder: PathBuf,
+        folder: Option<PathBuf>,
         first_message: FirstMessage,
         title: Option<String>,
     ) -> Result<SessionId, RpcError> {
-        self.open_session_file(vec![folder], |sessions, folders, mode| {
-            sessions.open_with_first_message(folders, mode, first_message, title)
+        if let Some(folder) = &folder {
+            sessions::check_folders(std::slice::from_ref(folder))?;
+        }
+        self.write_session_file(|sessions, mode| {
+            sessions.open_with_first_message(folder, mode, first_message, title)
         })
     }
 

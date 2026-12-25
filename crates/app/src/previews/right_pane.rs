@@ -328,7 +328,7 @@ pub(super) const DIFF: Look = Look {
     shows_new_commits: false,
     opens: None,
 };
-const FILES: Look = Look {
+pub(super) const FILES: Look = Look {
     tab: Some(Tab::Files),
     ..DIFF
 };

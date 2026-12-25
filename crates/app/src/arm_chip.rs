@@ -9,7 +9,7 @@ use tako_protocol::trust::ArmConfig;
 use crate::arm_card::{self, CardBounds};
 use crate::labels;
 use crate::open_in_terminal::labels::IN_ITS_CLI;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_view::{SessionView, Target};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -95,7 +95,7 @@ fn arm_chip(
                 .text_color(hsla(cx.palette().text))
                 .child(arm.arm.to_string()),
         )
-        .child(repo_badge(&arm.repo.0, BadgeSize::Small, cx))
+        .children(badge_unless_scratch(&arm.repo.0, BadgeSize::Small, cx))
         .children((arm.state == ArmState::Attached).then(|| in_its_cli(cx)))
         .children(
             arm.waits_for

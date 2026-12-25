@@ -59,7 +59,8 @@ impl Unconfirmed {
             }
             code::UNCOMMITTED_CHANGES => {
                 let lost: UncommittedChangesData = error.data_as()?;
-                let has_work = !lost.worktrees.is_empty() || !lost.gone.is_empty();
+                let has_work =
+                    !lost.worktrees.is_empty() || !lost.gone.is_empty() || lost.scratch.is_some();
                 has_work.then_some(Unconfirmed::Work(lost))
             }
             _ => None,

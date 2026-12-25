@@ -16,7 +16,7 @@ use super::*;
 const RUNNING_SESSION: &str = "flaky";
 
 #[derive(Clone, Copy)]
-enum Shown {
+pub(super) enum Shown {
     Menu { session: &'static str, y: f32 },
     AfterDelete,
     AfterConfirm(fn(&FakeTakod)),
@@ -297,7 +297,12 @@ fn preview_deleting(name: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
     preview_beside(name, &format!("ship-a-feature/{name}.png"), takod, shown);
 }
 
-fn preview_beside(name: &str, mockup: &str, takod: fn() -> Arc<FakeTakod>, shown: Shown) {
+pub(super) fn preview_beside(
+    name: &str,
+    mockup: &str,
+    takod: fn() -> Arc<FakeTakod>,
+    shown: Shown,
+) {
     let folder = output_folder();
     let light = render_deleting(ThemeMode::Light, takod(), shown);
     let dark = render_deleting(ThemeMode::Dark, takod(), shown);

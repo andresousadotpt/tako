@@ -10,7 +10,7 @@ use tako_protocol::agent::{
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
     ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, ArmWaits,
-    NEW_AGENT_SESSION, NewWorktreeUpdate, SessionStopParams, SessionStopResult,
+    FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, SessionStopParams, SessionStopResult,
     WritesInYourFolderUpdate,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
@@ -2664,6 +2664,19 @@ fn arm_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "arm-update-folder-added",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: FolderAddedUpdate {
+                        folder: PathBuf::from("/Users/example/repos/api"),
+                    }
+                    .to_update(),
+                },
+            ),
+        ),
+        (
             "arm-update-new-worktree",
             notification(
                 method::ARM_UPDATE,
@@ -3076,10 +3089,6 @@ fn ask_messages() -> Vec<(&'static str, String)> {
                 shown: true,
                 removed: 1,
             }),
-        ),
-        (
-            "error-no-folder",
-            error(RpcError::no_folder(&settings_source())),
         ),
     ]
 }
@@ -3761,14 +3770,26 @@ fn core_messages() -> Vec<(&'static str, String)> {
         (
             "session-list-result",
             result(SessionListResult {
-                sessions: vec![SessionSummary {
-                    session: session(),
-                    title: session_title(),
-                    folders: folders(),
-                    state: SessionState::NeedsYou,
-                    waits_for: Some(WaitsFor::Plan),
-                    pull_requests_ended: None,
-                }],
+                sessions: vec![
+                    SessionSummary {
+                        session: session(),
+                        title: session_title(),
+                        folders: folders(),
+                        scratch: None,
+                        state: SessionState::NeedsYou,
+                        waits_for: Some(WaitsFor::Plan),
+                        pull_requests_ended: None,
+                    },
+                    SessionSummary {
+                        session: SessionId("session".to_string()),
+                        title: SessionTitle::default(),
+                        folders: vec![PathBuf::from(SCRATCH_FOLDER)],
+                        scratch: Some(PathBuf::from(SCRATCH_FOLDER)),
+                        state: SessionState::Done,
+                        waits_for: None,
+                        pull_requests_ended: None,
+                    },
+                ],
             }),
         ),
         (

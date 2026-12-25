@@ -45,6 +45,7 @@ mod failed_arm;
 mod long_log;
 mod messages;
 mod new_session;
+mod no_folder;
 mod open_in_terminal;
 mod palette;
 mod permission_box;
@@ -158,6 +159,7 @@ fn session(id: &str, folder: &str) -> SessionSummary {
         session: SessionId(id.to_string()),
         title: SessionTitle::default(),
         folders: vec![PathBuf::from(folder)],
+        scratch: None,
         state: SessionState::Done,
         waits_for: None,
         pull_requests_ended: None,

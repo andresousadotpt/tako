@@ -16,6 +16,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId, SessionOpenParams};
 use tako_protocol::{code, method};
 
+mod a_folder_of_yours;
 mod delete;
 mod in_a_repo;
 mod language_servers;
@@ -97,9 +98,13 @@ fn a_session_with_no_folder_gets_a_scratch_folder_of_its_own() {
     };
     let second = app.open_session_with(&no_folder).unwrap();
     assert_ne!(second.session, arms.session);
+    let listed = app.list_sessions().unwrap().sessions;
+    assert_eq!(listed[0].scratch, second.scratch);
+    assert_eq!(listed[1].scratch, Some(folder));
     assert_eq!(second.scratch, Some(folder_of(&agent, &second.session)));
     let in_yours = app.open_session(vec![agent.repo.path().to_path_buf()]);
     assert_eq!(in_yours.unwrap().scratch, None);
+    assert_eq!(app.list_sessions().unwrap().sessions[0].scratch, None);
 }
 
 #[test]

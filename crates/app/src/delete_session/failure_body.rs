@@ -9,7 +9,7 @@ use super::{DeleteSession, Failed};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::failure::{output_box, red_title};
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -68,7 +68,7 @@ fn arm_row(arm: &BusyArm, cx: &App) -> impl IntoElement {
         .gap_2()
         .h(px(32.))
         .px_3()
-        .child(repo_badge(&arm.badge, BadgeSize::Large, cx))
+        .children(badge_unless_scratch(&arm.badge, BadgeSize::Large, cx))
         .child(
             div()
                 .flex_1()

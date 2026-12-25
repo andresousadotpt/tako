@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"folder":"/Users/example/repos/api","sessionUpdate":"_tako/folder_added"}}}

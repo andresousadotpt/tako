@@ -14,7 +14,7 @@ use super::menu::MenuKind;
 use super::places::{Place, place_of};
 use super::{ItemKey, TerminalTab};
 use crate::labels;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -175,7 +175,11 @@ impl TerminalTab {
                 tab.hover(&hover, *is_over, cx);
             }))
             .on_click(cx.listener(move |tab, _, _, cx| tab.pick(pick.clone(), cx)))
-            .child(repo_badge(&item.place.badge, BadgeSize::Small, cx))
+            .children(badge_unless_scratch(
+                &item.place.badge,
+                BadgeSize::Small,
+                cx,
+            ))
             .child(
                 div()
                     .max_w(px(LONGEST_TITLE))

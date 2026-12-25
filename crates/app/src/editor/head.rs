@@ -8,7 +8,7 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::CloseWindow;
 use crate::editor::labels;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -62,7 +62,7 @@ pub fn head(head: Head, on_expand: impl Fn(&mut App) + 'static, cx: &App) -> Div
                 .gap_2()
                 .children(
                     head.badge
-                        .map(|badge| repo_badge(&badge, BadgeSize::Medium, cx)),
+                        .and_then(|badge| badge_unless_scratch(&badge, BadgeSize::Medium, cx)),
                 )
                 .child(
                     div()

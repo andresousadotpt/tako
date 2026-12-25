@@ -3,7 +3,7 @@ use gpui::{App, Div, ParentElement, SharedString, Stateful, Styled, div, px};
 use crate::labels;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::file_header::{FileNote, HEIGHT, file_note, path_before};
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::story_order::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -76,7 +76,7 @@ fn row(repo: &str, cx: &App) -> Div {
         .border_b_1()
         .border_color(hsla(palette.border))
         .cursor_pointer()
-        .child(repo_badge(repo, BadgeSize::Medium, cx))
+        .children(badge_unless_scratch(repo, BadgeSize::Medium, cx))
 }
 
 fn arrow(is_open: bool, cx: &App) -> Div {

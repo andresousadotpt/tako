@@ -24,13 +24,14 @@ pub mod write_lock;
 pub mod writes;
 
 use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmId, ArmParams, ArmPaused, ArmUpdate, ArmWaits};
+use tako_protocol::arm::{ArmId, ArmParams, ArmPaused, ArmUpdate, ArmWaits, FolderAddedUpdate};
 use tako_protocol::method;
 use tako_protocol::mode::{ArmMode, ArmModeOutcome};
 use tako_protocol::model::ArmModel;
@@ -51,6 +52,7 @@ use self::redaction::redact_shown;
 use self::write_lock::WriteLocks;
 use crate::ask::steps;
 use crate::daemon::Daemon;
+use crate::sessions::file::SessionFile;
 use crate::sessions::state::{self, States};
 
 const YOUR_MESSAGE: &str = "user_message_chunk";
@@ -285,6 +287,14 @@ impl Arms {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
             entry.history.push(update.clone());
         }
+    }
+
+    fn record_in_the_thread(&self, arm: &ArmId, update: &Value) -> bool {
+        let mut registry = self.registry();
+        let Registry { arms, kept, .. } = &mut *registry;
+        let live = arms.get_mut(arm).map(|entry| &mut entry.history);
+        let thread = live.or_else(|| kept.get_mut(arm).map(|kept| &mut kept.history));
+        thread.map(|thread| thread.push(update.clone())).is_some()
     }
 
     pub fn open_history(&self, arm: &ArmId, opened: Opened, replay: Vec<Value>) {
@@ -651,6 +661,19 @@ fn add_line(daemon: &Daemon, arm: &ArmId, update: Value) {
         update,
     };
     daemon.notify_apps(method::ARM_UPDATE, update);
+}
+
+pub fn say_a_folder_was_added(daemon: &Daemon, file: &SessionFile, folder: &Path) {
+    let line = FolderAddedUpdate {
+        folder: folder.to_path_buf(),
+    };
+    for record in &file.arms {
+        let update = line.to_update();
+        if daemon.arms().record_in_the_thread(&record.arm, &update) {
+            let arm = record.arm.clone();
+            daemon.notify_apps(method::ARM_UPDATE, ArmUpdate { arm, update });
+        }
+    }
 }
 
 fn save_queues(daemon: &Daemon, agent: &str) {

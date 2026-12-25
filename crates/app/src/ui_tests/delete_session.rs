@@ -1,4 +1,5 @@
 mod running;
+mod scratch;
 
 use std::path::PathBuf;
 use std::sync::Arc;

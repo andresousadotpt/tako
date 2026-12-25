@@ -150,23 +150,29 @@ fn after_you_send_the_composer_moves_only_to_the_side(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn with_no_folder_you_type_first_then_enter_picks_one_and_enter_sends(cx: &mut TestAppContext) {
+fn with_no_folder_enter_sends_right_away(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     assert!(harness.is_on_screen("new-session-page", cx));
     assert!(harness.is_on_screen("no-sessions-yet", cx));
     harness.click("new-session", cx);
     type_text(&harness, TASK, cx);
-    harness.click("send-button", cx);
+    press(&harness, "enter", cx);
     assert!(!cx.did_prompt_for_paths());
+    assert_eq!(
+        opened(&harness),
+        [json!({"folders": [], "model": null, "new": true})]
+    );
+    let listed = harness.takod.sent(method::SESSION_GET);
+    assert_eq!(listed.last().unwrap()["session"], "opened-1");
+}
 
+#[gpui::test]
+fn send_waits_until_tako_knows_your_last_folder(cx: &mut TestAppContext) {
+    let harness = Harness::start_with(cx, takod_with_two_sessions(), false);
+    type_in_composer(&harness, TASK, cx);
     press(&harness, "enter", cx);
-    pick_folder(INFRA_FOLDER, cx);
-    assert_eq!(folders(&harness, cx), ["infra"]);
-    assert_eq!(typed(&harness, cx).trim_end(), TASK);
     assert!(opened(&harness).is_empty());
-
-    press(&harness, "enter", cx);
-    assert_eq!(opened(&harness)[0]["folders"], json!([INFRA_FOLDER]));
+    assert_eq!(typed(&harness, cx).trim_end(), TASK);
 }
 
 #[gpui::test]
@@ -178,19 +184,60 @@ fn with_no_folder_and_no_text_enter_does_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn with_no_known_folder_the_chip_opens_the_macos_picker(cx: &mut TestAppContext) {
+fn with_no_known_folder_the_menu_still_has_no_folder_and_the_picker(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
     harness.click("folder-button", cx);
-    assert!(!harness.is_on_screen("folder-menu", cx));
-    cx.simulate_path_prompt_response(|_| None);
-    cx.run_until_parked();
-    assert!(folders(&harness, cx).is_empty());
-
-    harness.click("folder-button", cx);
+    assert!(harness.is_on_screen(NO_FOLDER_CHECK, cx));
+    harness.click("choose-another-folder", cx);
     pick_folder(INFRA_FOLDER, cx);
     assert_eq!(folders(&harness, cx), ["infra"]);
     type_text(&harness, TASK, cx);
     assert_eq!(typed(&harness, cx), TASK);
+}
+
+#[gpui::test]
+fn no_folder_is_the_first_row_and_takes_your_folders_away(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("folder-button", cx);
+    harness.click(WEB_ROW, cx);
+    assert!(!harness.is_on_screen(NO_FOLDER_CHECK, cx));
+    let first = place_of(&harness, NO_FOLDER_ROW, cx);
+    assert!(first.bottom() <= place_of(&harness, API_ROW, cx).top());
+    assert!(harness.is_on_screen("folder-detail-Just ask or learn", cx));
+
+    harness.click(NO_FOLDER_ROW, cx);
+    assert!(harness.is_on_screen(NO_FOLDER_CHECK, cx));
+    assert!(!harness.is_on_screen(API_CHECK, cx));
+    assert!(folders(&harness, cx).is_empty());
+
+    harness.click(WEB_ROW, cx);
+    assert!(!harness.is_on_screen(NO_FOLDER_CHECK, cx));
+    assert_eq!(folders(&harness, cx), ["web"]);
+}
+
+#[gpui::test]
+fn no_folder_works_with_the_keyboard_and_the_search(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    harness.click("folder-button", cx);
+    press(&harness, "up", cx);
+    assert!(is_on(&harness, ON_NO_FOLDER, cx));
+    press(&harness, "enter", cx);
+    assert!(folders(&harness, cx).is_empty());
+
+    type_text(&harness, "no fol", cx);
+    assert!(harness.is_on_screen(NO_FOLDER_ROW, cx));
+    assert!(!harness.is_on_screen(API_ROW, cx));
+}
+
+#[gpui::test]
+fn after_you_pick_no_folder_the_session_opens_with_none(cx: &mut TestAppContext) {
+    let harness = start(cx);
+    type_in_composer(&harness, TASK, cx);
+    harness.click("folder-button", cx);
+    harness.click(NO_FOLDER_ROW, cx);
+    press(&harness, "escape", cx);
+    harness.click("send-button", cx);
+    assert_eq!(opened(&harness)[0]["folders"], json!([]));
 }
 
 #[gpui::test]
@@ -318,6 +365,9 @@ fn unsent_text_and_its_folder_wait_while_you_look_at_a_session(cx: &mut TestAppC
     assert_eq!(folders(&harness, cx), ["api"]);
 }
 
+const NO_FOLDER_ROW: &str = "use-no-folder";
+const NO_FOLDER_CHECK: &str = "checked-use-no-folder";
+const ON_NO_FOLDER: &str = "your-row-use-no-folder";
 const API_ROW: &str = "use-folder-/Users/example/repos/api";
 const WEB_ROW: &str = "use-folder-/Users/example/repos/web";
 const API_CHECK: &str = "checked-/Users/example/repos/api";
@@ -369,7 +419,7 @@ const ON_WEB: &str = "your-row-use-folder-/Users/example/repos/web";
 const ON_CHOOSE_ANOTHER: &str = "your-row-choose-another-folder";
 
 fn is_on(harness: &Harness, row: &str, cx: &mut TestAppContext) -> bool {
-    let rows = [ON_API, ON_WEB, ON_CHOOSE_ANOTHER];
+    let rows = [ON_NO_FOLDER, ON_API, ON_WEB, ON_CHOOSE_ANOTHER];
     let marked: Vec<&str> = rows
         .into_iter()
         .filter(|row| harness.is_on_screen(row, cx))
@@ -432,9 +482,8 @@ fn with_every_folder_unchecked_the_page_has_no_folder_and_keeps_your_text(cx: &m
     harness.click(API_ROW, cx);
     assert!(folders(&harness, cx).is_empty());
     assert!(harness.is_on_screen(API_ROW, cx));
+    assert!(harness.is_on_screen(NO_FOLDER_CHECK, cx));
     press(&harness, "escape", cx);
-    harness.click("send-button", cx);
-    assert!(opened(&harness).is_empty());
 
     harness.click("session-web", cx);
     harness.click("new-session", cx);
@@ -568,4 +617,9 @@ fn the_line_under_the_title_names_every_folder() {
         "This session opens in api, web. Add more folders in the top bar."
     );
     assert_eq!(labels::in_folders(&names), "in: api, web");
+    assert_eq!(
+        labels::new_session_folders(&[]),
+        "This session has no folder. You can add one any time."
+    );
+    assert_eq!(labels::in_folders(&[]), "in: No folder");
 }

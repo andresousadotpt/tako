@@ -16,7 +16,7 @@ use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::hover_text::hover_text;
 use crate::parts::raised::raised;
-use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_header::fit::TerminalForm;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -213,7 +213,7 @@ impl TerminalBox {
                     .text_color(hsla(palette.tako_blue_text))
                     .when(is_picked, |mark| mark.child(CHECK)),
             )
-            .child(repo_badge(&arm.repo.0, BadgeSize::Large, cx))
+            .children(badge_unless_scratch(&arm.repo.0, BadgeSize::Large, cx))
             .child(
                 div()
                     .flex_1()

@@ -85,7 +85,7 @@ struct Asking {
 }
 
 enum Content {
-    Asking(Asking),
+    Asking(Box<Asking>),
     Failed(SessionId),
 }
 
@@ -378,7 +378,7 @@ impl DeleteSession {
         if self.dialog.is_none()
             && let Some(asking) = self.waiting.pop_front()
         {
-            self.show(Content::Asking(asking), window, cx);
+            self.show(Content::Asking(Box::new(asking)), window, cx);
         }
     }
 
