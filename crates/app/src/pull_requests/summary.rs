@@ -13,6 +13,8 @@ use crate::labels::{self, push};
 use crate::link_state::LinkState;
 use crate::parts::hidden_characters::hidden_characters_note;
 use crate::pull_requests::flow::PushFlow;
+use crate::pull_requests::summary_check::CheckShown;
+use crate::pull_requests::summary_check_view::{filled_rows, summary_check, underlines};
 use crate::pull_requests::{has_prs_to_open, what_you_can_push};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -144,6 +146,28 @@ impl SummaryView {
         }
     }
 
+    pub fn check(&self, cx: &mut Context<SummaryView>) {
+        if let Some(session) = self.session.clone() {
+            self.connection.update(cx, |connection, cx| {
+                connection.check_the_summary(session, cx).detach();
+            });
+        }
+    }
+
+    pub fn stop_the_check(&self, cx: &mut Context<SummaryView>) {
+        if let Some(session) = self.session.clone() {
+            self.connection.update(cx, |connection, cx| {
+                connection.stop_the_summary_check(session, cx);
+            });
+        }
+    }
+
+    pub fn take(&mut self, summary: String, window: &mut Window, cx: &mut Context<SummaryView>) {
+        self.text
+            .update(cx, |text, cx| text.replace_all(summary, window, cx));
+        self.typed(cx);
+    }
+
     fn version(&self, cx: &App) -> Option<Version> {
         let session = self.session.as_ref()?;
         let connection = self.connection.read(cx);
@@ -226,12 +250,19 @@ impl Render for SummaryView {
             labels::hidden_characters_in_lines(push::SUMMARY, &self.text.read(cx).value()),
             cx,
         );
+        let check = self.flow(cx).filter(|_| !is_off).and_then(PushFlow::check);
+        let marked = check.as_ref().map(CheckShown::marked).unwrap_or_default();
+        let marked = marked.to_vec();
+        self.text.update(cx, |text, cx| {
+            text.set_decorations(underlines(&marked, cx), cx);
+        });
         let palette = cx.palette();
         let (fill, border, text, radius) = if is_off {
             (palette.subtle, palette.border, palette.muted, 8.)
         } else {
             (palette.raised, palette.border_strong, palette.text, 10.)
         };
+        let rows_to_fill = (!marked.is_empty()).then(|| filled_rows(self.text.clone(), marked));
         div()
             .debug_selector(|| "pr-summary".to_string())
             .flex()
@@ -261,6 +292,8 @@ impl Render for SummaryView {
                     .border_1()
                     .border_color(hsla(border))
                     .bg(hsla(fill))
+                    .relative()
+                    .children(rows_to_fill)
                     .child(
                         Textarea::new(&self.text)
                             .appearance(false)
@@ -272,5 +305,6 @@ impl Render for SummaryView {
                     ),
             )
             .children(hidden.map(|note| note.pt(px(6.))))
+            .children(check.map(|shown| summary_check(shown, !is_busy, cx)))
     }
 }

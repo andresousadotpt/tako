@@ -1,9 +1,9 @@
 use tako_protocol::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
 use tako_protocol::pull_request::{
-    CantOpenData, CantOpenReason, DraftRepo, EndedPullRequest, FailedStep, FailedStepReason,
-    LfsServer, PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace, RepoProgress,
-    SendStep,
+    CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedStep,
+    FailedStepReason, Finding, FindingKind, LfsServer, PossibleSecret, PullRequestEnd,
+    PullRequests, PushChange, PushPlace, RepoProgress, SendStep, SummaryCheck,
 };
 use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
 use tako_testkit::{sample_failed_step, sample_opened, sample_pull_requests, sample_secret};
@@ -81,6 +81,105 @@ pub fn no_summary() -> PullRequests {
     let mut state = sample();
     state.draft.summary = String::new();
     state
+}
+
+const SUMMARY: &str = "Sync writes now retry with backoff.\nEvery failed request retries up to 3 times.\nThe banner in web shows “Retrying…” while it waits.";
+const FIXED_SUMMARY: &str = "Sync writes now retry with backoff.\nA failed push() retries up to 3 times.\nThe banner in web shows “Retrying…” while it waits.";
+
+fn findings() -> Vec<Finding> {
+    vec![
+        Finding {
+            kind: FindingKind::Wrong,
+            title: "Not every request. Only push() retries.".to_string(),
+            detail: "pull() is unchanged. See src/sync/client.ts line 42.".to_string(),
+            sentence: Some("Every failed request retries up to 3 times.".to_string()),
+            suggestion: Some("A failed push() retries up to 3 times.".to_string()),
+        },
+        Finding {
+            kind: FindingKind::Missing,
+            title: "the api change".to_string(),
+            detail: "api now reads an Idempotency-Key header. Reviewers of api need to know."
+                .to_string(),
+            sentence: None,
+            suggestion: Some("api reads an Idempotency-Key header.".to_string()),
+        },
+        Finding {
+            kind: FindingKind::Right,
+            title: "Backoff and the banner match the diff.".to_string(),
+            detail: String::new(),
+            sentence: None,
+            suggestion: None,
+        },
+    ]
+}
+
+fn with_a_check(summary: &str, check: SummaryCheck) -> PullRequests {
+    let mut state = sample();
+    state.draft.summary = summary.to_string();
+    state.check = check;
+    state
+}
+
+fn result(summary: &str, findings: Vec<Finding>) -> SummaryCheck {
+    SummaryCheck {
+        result: Some(CheckedSummary {
+            summary: summary.to_string(),
+            files_changed: false,
+            findings,
+        }),
+        ..SummaryCheck::default()
+    }
+}
+
+pub fn not_checked_yet() -> PullRequests {
+    with_a_check(SUMMARY, SummaryCheck::default())
+}
+
+pub fn check_runs() -> PullRequests {
+    let running = SummaryCheck {
+        is_running: true,
+        ..SummaryCheck::default()
+    };
+    with_a_check(SUMMARY, running)
+}
+
+pub fn check_found_something() -> PullRequests {
+    let mut state = with_a_check(SUMMARY, result(SUMMARY, findings()));
+    let reason = "api first: the server must accept the header before the client sends it.";
+    state.draft.order_reason = Some(reason.to_string());
+    state
+}
+
+pub fn fixed_after_the_check() -> PullRequests {
+    with_a_check(FIXED_SUMMARY, result(SUMMARY, findings()))
+}
+
+pub fn nothing_to_fix() -> PullRequests {
+    with_a_check(FIXED_SUMMARY, result(FIXED_SUMMARY, Vec::new()))
+}
+
+pub fn files_changed_after_the_check() -> PullRequests {
+    let mut state = nothing_to_fix();
+    if let Some(result) = &mut state.check.result {
+        result.files_changed = true;
+    }
+    state
+}
+
+pub fn check_gave_no_result() -> PullRequests {
+    let failed = SummaryCheck {
+        has_failed: true,
+        ..SummaryCheck::default()
+    };
+    with_a_check(SUMMARY, failed)
+}
+
+pub fn agent_cant_check() -> PullRequests {
+    let not_offered = SummaryCheck {
+        cant_check: Some("OpenCode".to_string()),
+        ..SummaryCheck::default()
+    };
+    with_a_check(SUMMARY, not_offered)
 }
 
 pub fn no_repo_is_checked() -> PullRequests {

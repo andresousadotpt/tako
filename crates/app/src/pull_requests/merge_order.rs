@@ -18,7 +18,24 @@ pub struct Chip {
     pub number: Option<u64>,
 }
 
-pub fn chips(flow: &PushFlow, info: &SessionInfo) -> Vec<Chip> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergeOrder {
+    pub chips: Vec<Chip>,
+    pub reason: Option<String>,
+}
+
+impl MergeOrder {
+    pub fn of(flow: &PushFlow, info: &SessionInfo) -> MergeOrder {
+        let chips = chips(flow, info);
+        let reason = flow.latest().filter(|_| !chips.is_empty());
+        MergeOrder {
+            chips,
+            reason: reason.and_then(|latest| latest.draft.order_reason.clone()),
+        }
+    }
+}
+
+fn chips(flow: &PushFlow, info: &SessionInfo) -> Vec<Chip> {
     let (Some(latest), Some(draft)) = (flow.latest(), flow.draft()) else {
         return Vec::new();
     };
@@ -44,9 +61,16 @@ pub fn chips(flow: &PushFlow, info: &SessionInfo) -> Vec<Chip> {
     if chips.len() < 2 { Vec::new() } else { chips }
 }
 
-pub fn merge_order(chips: &[Chip], cx: &App) -> Div {
+pub fn merge_order(order: &MergeOrder, cx: &App) -> Div {
     let palette = cx.palette();
-    let shown = chips.iter().enumerate().flat_map(|(place, chip)| {
+    let reason = order.reason.clone().map(|reason| {
+        div()
+            .debug_selector(|| "merge-reason".to_string())
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.muted))
+            .child(reason)
+    });
+    let shown = order.chips.iter().enumerate().flat_map(|(place, chip)| {
         let arrow = (place > 0).then(|| {
             div()
                 .text_role(TextRole::Body, cx)
@@ -100,6 +124,7 @@ pub fn merge_order(chips: &[Chip], cx: &App) -> Div {
                     .items_center()
                     .gap_2()
                     .children(shown),
-            ),
+            )
+            .children(reason),
     )
 }

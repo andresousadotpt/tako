@@ -11,7 +11,7 @@ fn chips(harness: &Harness, cx: &mut TestAppContext) -> Vec<Chip> {
         .window(cx)
         .read_with(cx, |workspace, cx| {
             let pane = workspace.session_view().read(cx).side_pane().read(cx);
-            pane.story().read(cx).chips().to_vec()
+            pane.story().read(cx).merge_order().chips.clone()
         })
         .unwrap()
 }

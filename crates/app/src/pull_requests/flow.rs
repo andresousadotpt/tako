@@ -15,6 +15,7 @@ use tako_protocol::{CallError, RpcError, code};
 use crate::pull_requests::push_kind::{
     PushKind, a_pr_can_change_on_the_host, left_out, repos_to_push,
 };
+use crate::pull_requests::summary_check::CheckShown;
 
 #[derive(Default)]
 pub struct PushFlow {
@@ -141,6 +142,11 @@ impl PushFlow {
             }
         }
         Some(draft)
+    }
+
+    pub fn check(&self) -> Option<CheckShown> {
+        let summary = self.draft()?.summary;
+        CheckShown::of(&self.latest.as_ref()?.check, &summary)
     }
 
     pub fn is_sending(&self) -> bool {

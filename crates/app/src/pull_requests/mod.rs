@@ -18,6 +18,8 @@ pub mod review_card;
 pub mod sidebar_line;
 mod stopped;
 pub mod summary;
+mod summary_check;
+mod summary_check_view;
 
 pub const HOW_TO_INSTALL_GH: &str = "https://github.com/cli/cli#installation";
 pub const HOW_TO_INSTALL_GLAB: &str = "https://docs.gitlab.com/cli/";

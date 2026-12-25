@@ -8,7 +8,21 @@ pub const SUMMARY: &str = "summary";
 pub const TITLE: &str = "title";
 pub const COMMIT_MESSAGE: &str = "commit message";
 pub const WRITE_IT_YOURSELF: &str = "Write the PR summary yourself";
-pub const SAY_WHAT_CHANGED: &str = "Say what changed and why, in your words.";
+pub const SAY_WHAT_CHANGED: &str =
+    "Say what changed and why, in your words. tako checks it against the diff.";
+pub const CHECK: &str = "Check";
+pub const CHECK_AGAIN: &str = "Check again";
+pub const TRY_AGAIN: &str = "Try again";
+pub const STOP: &str = "Stop";
+pub const FIX: &str = "Fix";
+pub const ADD: &str = "Add";
+pub const CHECKING: &str = "Checking your summary…";
+pub const CHECK_IS_OPTIONAL: &str = "Optional. You can open the PRs without it.";
+pub const CHECK_GAVE_NO_RESULT: &str = "The check gave no result.";
+pub const YOU_CAN_STILL_OPEN_THE_PRS: &str = "You can still open the PRs.";
+pub const MATCHES_THE_DIFF: &str = "Your summary matches the diff.";
+pub const SUMMARY_CHANGED_SINCE_THE_CHECK: &str = "Your summary changed since the check.";
+pub const FILES_CHANGED_SINCE_THE_CHECK: &str = "The files changed since the check.";
 pub const NEEDS_PROTECTION: &str = "You can write it when System Integrity Protection is on.";
 pub const ASK_ABOUT_THE_DIFF: &str = "Ask about the diff…";
 pub const SUMMARY_TO_WRITE: &str = "PR summary to write";
@@ -58,6 +72,14 @@ pub const EACH_PR_GETS_THE_WORK: &str = "Each PR gets the new work when its bran
 pub const SOMETHING_ELSE: &str = "Something else";
 
 const SHORT_COMMIT: usize = 7;
+
+pub fn cant_check_with(agent: &str) -> String {
+    format!("{agent} has no Read only mode, so tako can't check with it.")
+}
+
+pub fn missing(what: &str) -> String {
+    format!("Missing: {what}")
+}
 
 pub fn prs(count: usize) -> String {
     match count {

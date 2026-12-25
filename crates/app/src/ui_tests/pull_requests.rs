@@ -16,6 +16,7 @@ mod after_merge;
 mod approval;
 mod cards;
 mod changes;
+mod check;
 mod ended;
 mod hosts;
 mod left_out;

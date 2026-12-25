@@ -464,7 +464,7 @@ impl Connection {
             worktree,
         };
         let keeping = self.call(cx, move |takod| takod.keep_worktree(&params));
-        self.take_what_is_left(session, keeping, cx);
+        self.take_the_answer(session, keeping, cx);
     }
 
     pub fn delete_a_worktree(
@@ -478,10 +478,35 @@ impl Connection {
             discard,
         };
         let deleting = self.call(cx, move |takod| takod.delete_worktree(&params));
-        self.take_what_is_left(session, deleting, cx);
+        self.take_the_answer(session, deleting, cx);
     }
 
-    fn take_what_is_left(
+    pub fn check_the_summary(
+        &mut self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<()> {
+        let saving = self.send_draft_edits(session.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            if saving.await.is_err() {
+                return;
+            }
+            this.update(cx, |connection, cx| {
+                let checked = session.clone();
+                let checking = connection.call(cx, move |takod| takod.check_summary(&checked));
+                connection.take_the_answer(session, checking, cx);
+            })
+            .ok();
+        })
+    }
+
+    pub fn stop_the_summary_check(&mut self, session: SessionId, cx: &mut Context<Connection>) {
+        let stopped = session.clone();
+        let stopping = self.call(cx, move |takod| takod.stop_summary_check(&stopped));
+        self.take_the_answer(session, stopping, cx);
+    }
+
+    fn take_the_answer(
         &mut self,
         session: SessionId,
         answer: Task<Result<PullRequests, CallError>>,

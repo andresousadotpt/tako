@@ -21,7 +21,7 @@ const ANSWER: &str = r#"Answer with only this JSON, and nothing before or after 
 {
     "findings": [
         {"kind": "wrong", "title": "What's wrong, in one short sentence", "detail": "Where the code shows it", "sentence": "The sentence, copied exactly from the summary", "suggestion": "A sentence that's right, to put in its place"},
-        {"kind": "missing", "title": "What's missing", "detail": "Why a reviewer needs it", "suggestion": "A sentence to add"},
+        {"kind": "missing", "title": "What's missing, like 'the api change'", "detail": "Why a reviewer needs it", "suggestion": "A sentence to add"},
         {"kind": "right", "title": "What matches the changes"}
     ]"#;
 

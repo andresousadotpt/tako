@@ -245,6 +245,32 @@ fn pull_request_summary_and_order() {
 
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn summary_check_screens() {
+    const STATES: &str = "207-summary-check";
+    preview(&[
+        shot(
+            "11-findings",
+            "11-diff-story",
+            check_found_something,
+            nothing_more,
+        ),
+        shot("207-not-checked", STATES, not_checked_yet, nothing_more),
+        shot("207-runs", STATES, check_runs, nothing_more),
+        shot("207-fixed", STATES, fixed_after_the_check, nothing_more),
+        shot("207-nothing-to-fix", STATES, nothing_to_fix, nothing_more),
+        shot(
+            "207-files-changed",
+            STATES,
+            files_changed_after_the_check,
+            nothing_more,
+        ),
+        shot("207-no-result", STATES, check_gave_no_result, nothing_more),
+        shot("207-not-offered", STATES, agent_cant_check, nothing_more),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn review_card_screens() {
     const STATES: &str = "165-review-card-states";
     preview(&[
