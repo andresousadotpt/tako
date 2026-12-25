@@ -6,7 +6,7 @@ use serde_json::Value;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate,
-    QUEUED, WORKTREE,
+    ArmWaits, QUEUED, WORKTREE,
 };
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::mode::ArmMode;
@@ -51,7 +51,7 @@ pub struct LiveArm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Starting {
     pub goes_on: bool,
-    pub has_worktree: bool,
+    pub place: StartsIn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,25 @@ pub enum Ending {
     ArmFailed(ArmFailed, Option<Refusal>),
     TurnFailed(ArmFailed),
     StartingAgain(Starting),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartsIn {
+    ItsWorktree,
+    ANewWorktree,
+    YourFolder,
+}
+
+impl StartsIn {
+    fn of(arm: &SessionArm) -> StartsIn {
+        if arm.worktree.is_some() {
+            StartsIn::ItsWorktree
+        } else if arm.repo.is_a_folder() || arm.your_folder.is_some() {
+            StartsIn::YourFolder
+        } else {
+            StartsIn::ANewWorktree
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -271,6 +290,7 @@ impl LiveSessions {
             method::ARM_TURN_ENDED => read(params).is_some_and(|ended| self.turn_ended(ended)),
             method::ARM_FAILED => read(params).is_some_and(|failed| self.arm_failed(failed)),
             method::ARM_TURN_FAILED => read(params).is_some_and(|failed| self.turn_failed(failed)),
+            method::ARM_WAITS => read(params).is_some_and(|waits| self.arm_waits(waits)),
             method::ARM_PAUSED => read(params).is_some_and(|paused| self.arm_paused(paused)),
             method::ARM_RESUMED => read(params).is_some_and(|resumed| self.arm_resumed(resumed)),
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
@@ -338,6 +358,7 @@ impl LiveSessions {
         };
         if let Some(info) = live.arm_info_mut(&ended.arm) {
             info.in_turn = false;
+            info.waits_for = None;
         }
         if let Some(arm) = live.arms.get_mut(&ended.arm) {
             arm.take(Waiting::TurnEnded(ended.stop_reason));
@@ -355,6 +376,7 @@ impl LiveSessions {
         self.change_arm(&arm, |info| {
             info.state = ArmState::Failed;
             info.in_turn = false;
+            info.waits_for = None;
             info.paused = None;
             info.failure = Some(failed);
         })
@@ -365,7 +387,14 @@ impl LiveSessions {
         if let Some(live) = self.live_arm_mut(&arm) {
             live.turn_failure = Some(failed);
         }
-        self.change_arm(&arm, |info| info.in_turn = false)
+        self.change_arm(&arm, |info| {
+            info.in_turn = false;
+            info.waits_for = None;
+        })
+    }
+
+    fn arm_waits(&mut self, waits: ArmWaits) -> bool {
+        self.change_arm(&waits.arm, |info| info.waits_for = waits.waits_for)
     }
 
     fn arm_paused(&mut self, paused: ArmPaused) -> bool {
@@ -389,6 +418,7 @@ impl LiveSessions {
         self.change_arm(&stopped.arm, |info| {
             info.state = ArmState::Stopped;
             info.in_turn = false;
+            info.waits_for = None;
             info.paused = None;
             info.failure = None;
         })
@@ -504,7 +534,7 @@ impl LiveSession {
         let can_start = info.state == ArmState::Failed || uses_trusted_config;
         (can_start && self.starting(arm).is_none()).then_some(Starting {
             goes_on: info.goes_on,
-            has_worktree: info.worktree.is_some(),
+            place: StartsIn::of(info),
         })
     }
 
@@ -672,11 +702,13 @@ mod tests {
                 "/Users/example/.tako/worktrees/api/claude-code-1",
             )),
             branch: Some("tako/api/claude-code-1".to_string()),
+            your_folder: None,
             state: ArmState::Running,
             mode: None,
             model: None,
             paused: None,
             in_turn: false,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -692,6 +724,7 @@ mod tests {
             folders: vec![PathBuf::from("/Users/example/repos/api")],
             repos: Vec::new(),
             mode: PermissionMode::Ask,
+            only_reads: None,
             model: None,
             arms,
             first_message: None,
@@ -754,7 +787,7 @@ mod tests {
             arm: arm_id(),
             session: session_id(),
             agent: "claude-code".to_string(),
-            worktree: PathBuf::from("/Users/example/.tako/worktrees/api/claude-code-1"),
+            folder: PathBuf::from("/Users/example/.tako/worktrees/api/claude-code-1"),
         };
         note(&mut live, method::ARM_STARTED, json!(started));
         live
@@ -790,6 +823,7 @@ mod tests {
             model: Some(arm_model()),
             paused: Some(paused.clone()),
             in_turn: true,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -851,11 +885,17 @@ mod tests {
 
     #[test]
     fn a_start_knows_whether_the_arm_has_a_worktree() {
-        for (worktree, has_worktree) in [(arm_info().worktree, true), (None, false)] {
+        let folder = RepoId("folder/9f2c".to_string());
+        for (worktree, repo, place) in [
+            (arm_info().worktree, arm_info().repo, StartsIn::ItsWorktree),
+            (None, arm_info().repo, StartsIn::ANewWorktree),
+            (None, folder, StartsIn::YourFolder),
+        ] {
             let failed = SessionArm {
                 state: ArmState::Failed,
                 goes_on: true,
                 worktree,
+                repo,
                 ..arm_info()
             };
             let mut live = LiveSessions::default();
@@ -863,7 +903,7 @@ mod tests {
             assert!(live.start_again(&arm_id()));
             let starting = Starting {
                 goes_on: true,
-                has_worktree,
+                place,
             };
             let session = live.session(&session_id()).unwrap();
             assert_eq!(session.starting(&arm_id()), Some(starting));
@@ -902,7 +942,7 @@ mod tests {
             "arm": arm_id(),
             "session": session_id(),
             "agent": "claude-code",
-            "worktree": "/Users/example/.tako/worktrees/api/claude-code-1",
+            "folder": "/Users/example/.tako/worktrees/api/claude-code-1",
         });
         note(&mut live, method::ARM_STARTED, started);
         update(&mut live, your_prompt("Add retry."));
@@ -966,7 +1006,7 @@ mod tests {
             "arm": arm_id(),
             "session": session_id(),
             "agent": "claude-code",
-            "worktree": "/Users/example/.tako/worktrees/api/claude-code-1",
+            "folder": "/Users/example/.tako/worktrees/api/claude-code-1",
         });
         note(&mut live, method::ARM_STARTED, started);
         update(&mut live, your_prompt("Add retry."));

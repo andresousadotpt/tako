@@ -102,7 +102,7 @@ fn start_with(
     Attachable {
         arms,
         arm,
-        worktree: started.worktree,
+        worktree: started.folder,
         record,
         _folders: folders,
         repo,
@@ -387,7 +387,7 @@ fn the_next_prompt_in_tako_loads_the_agent_session_again() {
     let started: ArmStarted = attachable
         .arms
         .next_of(method::ARM_STARTED, &attachable.arm);
-    assert_eq!(started.worktree, attachable.worktree);
+    assert_eq!(started.folder, attachable.worktree);
     assert_eq!(turn_ended(&attachable).stop_reason, "end_turn");
 }
 

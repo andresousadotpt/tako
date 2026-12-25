@@ -12,6 +12,7 @@ use super::prompt::{self, ChangedRepo, ChangedText};
 use super::reader::{self, Read};
 use super::{CheckedFiles, SavedCheck};
 use crate::arm_methods::{self, Placement};
+use crate::arms::place::Place;
 use crate::arms::runner::ArmSpec;
 use crate::arms::workplace::Workplace;
 use crate::daemon::Daemon;
@@ -41,7 +42,7 @@ pub async fn spec(
     let first = worktrees.clone().next().ok_or_else(no_arm)?;
     let record = file.arms.iter().find(|arm| arm.works_in(first));
     let (record, worktree) = record
-        .and_then(|record| Some((record, record.worktree.clone()?)))
+        .and_then(|record| Some((record, record.worktree()?.clone())))
         .ok_or_else(no_arm)?;
     let model = model_settings::for_arm(
         agent,
@@ -53,7 +54,7 @@ pub async fn spec(
     .unwrap_or_else(|_| first_arm.model.clone());
     let placement = Placement {
         repo: record.repo.clone(),
-        workplace: Workplace::Join(worktree),
+        workplace: Workplace::Join(Place::from(worktree)),
         additional_directories: worktrees.skip(1).cloned().collect(),
     };
     let plan = arm_methods::plan(daemon, agent).await?;

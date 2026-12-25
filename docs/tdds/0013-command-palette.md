@@ -297,6 +297,8 @@ These keys mean other things in a text field, so the palette binds its own for t
 
 It reads the session files `takod` already holds, not the `folders` table. So it lists what the Repos page promises: a repo shows up when a session opens it. The Repos page can use it too. The app calls it on connect, and when a session opens or its folders change (`session.changed`). If a folder's remote changed, the folder shows only under its newest repo ID.
 
+**A [plain folder](0017-no-repo.md)** is in the list with its folder ID, so an arm there gets its name and color. The app leaves it out of the palette and the folder menu.
+
 **`last_used`** is when the newest session file with that folder last changed. It has every folder of every session, also one outside a repo. `takod` stores nothing new for it. A session file changes when you open a new session, start an arm, or change the session's folders, mode, or model. A prompt to a running arm doesn't change it, so the date can be a little old. The [New session page](0008-session-view.md#the-new-session-page) shows it.
 
 **`file.find`,** a new request:

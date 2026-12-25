@@ -17,6 +17,7 @@ const WARNS_ABOUT_DENY_RULES: [PermissionMode; 2] =
 pub struct ModeOption {
     pub mode: PermissionMode,
     pub grayed_out: Option<String>,
+    pub is_locked: bool,
     pub notes: Vec<String>,
 }
 
@@ -52,6 +53,24 @@ pub fn header_modes(arms: &[SessionArm], agent: Option<&Agent>) -> Vec<ModeOptio
         .collect()
 }
 
+impl ModeOption {
+    pub fn is_offered(&self) -> bool {
+        self.grayed_out.is_none() && !self.is_locked
+    }
+}
+
+pub fn only_read() -> Vec<ModeOption> {
+    PermissionMode::ALL
+        .into_iter()
+        .map(|mode| ModeOption {
+            mode,
+            grayed_out: None,
+            is_locked: mode != PermissionMode::ReadOnly,
+            notes: Vec::new(),
+        })
+        .collect()
+}
+
 pub fn why_not_offered(arms: &[SessionArm], agent: Option<&Agent>) -> String {
     match agent {
         Some(agent) if reporting(arms).is_empty() => labels::doesnt_offer_it(&agent.shown_name),
@@ -73,6 +92,7 @@ fn before_any_arm(mode: PermissionMode, agent: Option<&Agent>) -> ModeOption {
     ModeOption {
         mode,
         grayed_out,
+        is_locked: false,
         notes: Vec::new(),
     }
 }
@@ -89,6 +109,7 @@ fn with_arms(mode: PermissionMode, arms: &[&ArmMode]) -> ModeOption {
                 .first()
                 .and_then(|arm| reason_against(arm, mode))
                 .map(str::to_string),
+            is_locked: false,
             notes: Vec::new(),
         };
     }
@@ -104,6 +125,7 @@ fn with_arms(mode: PermissionMode, arms: &[&ArmMode]) -> ModeOption {
     ModeOption {
         mode,
         grayed_out: None,
+        is_locked: false,
         notes,
     }
 }
@@ -137,7 +159,7 @@ impl SelectItem for ModeOption {
     }
 
     fn disabled(&self) -> bool {
-        self.grayed_out.is_some()
+        !self.is_offered()
     }
 
     fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -183,11 +205,13 @@ mod tests {
             repo: RepoId("github.com/acme/api".to_string()),
             worktree: Some(PathBuf::from("/Users/example/.tako/worktrees/api").join(name)),
             branch: Some(format!("tako/api/{name}")),
+            your_folder: None,
             state: ArmState::Running,
             mode,
             model: None,
             paused: None,
             in_turn: false,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -243,6 +267,16 @@ mod tests {
             .map(|option| option.mode)
             .collect();
         assert_eq!(modes, PermissionMode::ALL);
+    }
+
+    #[test]
+    fn where_arms_only_read_you_cant_pick_another_mode() {
+        let open: Vec<PermissionMode> = only_read()
+            .into_iter()
+            .filter(ModeOption::is_offered)
+            .map(|option| option.mode)
+            .collect();
+        assert_eq!(open, [PermissionMode::ReadOnly]);
     }
 
     #[test]

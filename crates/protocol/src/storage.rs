@@ -68,6 +68,10 @@ impl RepoId {
         self.host() == LOCAL_HOST
     }
 
+    pub fn has_no_name(&self) -> bool {
+        self.has_no_remote() || self.is_a_folder()
+    }
+
     pub fn is_a_folder(&self) -> bool {
         self.host() == FOLDER_HOST
     }

@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 
 use crate::arm_methods::{self, Placement};
 use crate::arms::failure::{Failing, Failure};
+use crate::arms::place::Place;
 use crate::arms::runner;
 use crate::arms::workplace::{OldAgentSession, Workplace};
 use crate::arms::{self, Command, StopKind};
@@ -19,6 +20,7 @@ use crate::daemon::Daemon;
 use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
 use crate::session_methods::{Identified, identify_folders};
+use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::worktrees::{self, NewWorktree, Worktree};
 
@@ -31,6 +33,7 @@ pub async fn start_again(daemon: Arc<Daemon>, params: Option<Value>) -> Result<E
     let arm: ArmId = field(params.as_ref(), "arm")?;
     let is_running = daemon.arms().is_running(&arm);
     if is_running && daemon.trust().arm_config(&arm) != ArmConfig::OnAtNextStart {
+        daemon.arms().try_again(&arm);
         return Ok(Empty {});
     }
     daemon.refuse_new_work()?;
@@ -147,7 +150,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let record = coming_back.record;
     let may_be_new = coming_back.restarts || record.failure.is_some();
     let agent_session = old_agent_session(record, may_be_new)?;
-    let place = place_of(daemon, coming_back.file, record)?;
+    let way_in = way_in(daemon, coming_back.file, record)?;
     let plan = arm_methods::plan(daemon, &record.agent).await?;
     let wanted = Wanted {
         record,
@@ -157,13 +160,14 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
         Claim::Won(won) => *won,
         Claim::Taken => return Ok(Revived::Taken),
     };
-    let workplace = match place {
-        Place::Kept(worktree) => Workplace::Restore {
-            worktree,
+    let workplace = match way_in {
+        WayIn::Kept(place) => Workplace::Restore {
+            place,
             agent_session,
             context: won.record.context.clone(),
         },
-        Place::New(new) => Workplace::Create(new),
+        WayIn::First(place) => Workplace::Join(place),
+        WayIn::New(new) => Workplace::Create(new),
     };
     let placement = Placement {
         repo: won.record.repo.clone(),
@@ -210,19 +214,25 @@ fn old_agent_session(record: &ArmRecord, may_be_new: bool) -> Result<OldAgentSes
     }
 }
 
-enum Place {
-    Kept(Worktree),
+enum WayIn {
+    Kept(Place),
+    First(Place),
     New(NewWorktree),
 }
 
-fn place_of(daemon: &Daemon, file: &SessionFile, record: &ArmRecord) -> Result<Place, RpcError> {
-    if record.worktree.is_none() {
-        return first_worktree(daemon, file, record).map(Place::New);
+fn way_in(daemon: &Daemon, file: &SessionFile, record: &ArmRecord) -> Result<WayIn, RpcError> {
+    if record.place.is_none() {
+        return first_way_in(daemon, file, record);
     }
     if record.merged_at.is_some() {
         make_empty_folder(&worktree_of(record)?.worktree)?;
     }
-    Ok(Place::Kept(worktree_on_disk(record)?.clone()))
+    let place = place_of(record)?;
+    match place {
+        Place::Worktree(worktree) => refuse_a_missing_worktree(&worktree.worktree)?,
+        Place::YourFolder { your_folder } => check_folders(std::slice::from_ref(your_folder))?,
+    }
+    Ok(WayIn::Kept(place.clone()))
 }
 
 fn make_empty_folder(worktree: &Path) -> Result<(), RpcError> {
@@ -230,21 +240,24 @@ fn make_empty_folder(worktree: &Path) -> Result<(), RpcError> {
         .map_err(|error| RpcError::internal(format!("Can't open the arm again: {error}")))
 }
 
-fn first_worktree(
+fn first_way_in(
     daemon: &Daemon,
     file: &SessionFile,
     record: &ArmRecord,
-) -> Result<NewWorktree, RpcError> {
+) -> Result<WayIn, RpcError> {
     let folder = file
         .folder_of(&record.repo)
         .ok_or_else(|| RpcError::not_found("repo", &record.repo.0))?;
-    Ok(NewWorktree::for_arm(
+    if let Some(place) = arm_methods::your_folder(&record.repo, folder) {
+        return Ok(WayIn::First(place));
+    }
+    Ok(WayIn::New(NewWorktree::for_arm(
         &daemon.config().home,
         folder,
         &record.repo,
         &file.session,
         &record.arm,
-    ))
+    )))
 }
 
 pub fn worktree_on_disk(record: &ArmRecord) -> Result<&Worktree, RpcError> {
@@ -254,8 +267,12 @@ pub fn worktree_on_disk(record: &ArmRecord) -> Result<&Worktree, RpcError> {
 }
 
 pub fn worktree_of(record: &ArmRecord) -> Result<&Worktree, RpcError> {
+    record.worktree().ok_or_else(|| no_worktree(&record.arm))
+}
+
+pub fn place_of(record: &ArmRecord) -> Result<&Place, RpcError> {
     record
-        .worktree
+        .place
         .as_ref()
         .ok_or_else(|| no_worktree(&record.arm))
 }

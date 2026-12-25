@@ -57,6 +57,9 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 | None                                                              | The session's scratch folder | Your default, **Accept edits**         |
 
 - **You pick another mode as always.** tako never changes a mode you picked. When you add a plain folder to a session with your default mode, the session goes to **Ask**, and the mode picker shows it.
+- **tako's own folder is Read only too:** `~/.tako`, a folder that holds it, and a folder inside it. So the copies never copy themselves. The scratch folder is the exception.
+- **A session is Read only while one of its folders is.** A link to a big folder counts as that folder.
+- **An agent with no Read only mode doesn't start a turn there.** The error names the agent and the mode, as for any mode it doesn't offer.
 - **A subfolder of a repo is in the repo,** as today.
 - **Scratch folders never count as part of a repo.** If you keep `~/.tako` in git, git finds that repo from inside a scratch folder. So `takod` doesn't look for a repo there, and sets `GIT_CEILING_DIRECTORIES` for the agent and the shells.
 - **The folder ID** ([TDD 0012](0012-editor.md#with-no-repo)) fills each `repo` field of an arm, so no message changes for it.
@@ -65,7 +68,8 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 
 - **The lock covers folders inside folders.** An arm in `~/course` and one in `~/course/week-1` wait for each other, also from two sessions.
 - **An arm takes the lock for one turn,** before the save. It gives it back after the save at the end of the turn.
-- **A Read only arm takes no lock.** Its mode counts at the start of its turn. If you change it during the turn, the new mode starts with the next turn.
+- **A Read only arm takes no lock** in a plain folder. Its mode counts at the start of its turn. If you or the agent change it during the turn, the new mode starts with the next turn. In a worktree, every turn takes the lock, as today.
+- **The first arm to ask is the first to write.**
 - **The waiting arm's chip** says "Waits for writer-1".
 - **You can always edit.** The lock is only for arms and for **Undo**.
 
@@ -100,7 +104,7 @@ The main idea: **tako's copies are a git repo that your folder doesn't know abou
 - **What `.gitignore` lists stays unnamed,** also when its name often holds secrets.
 - **A file that was copied before keeps its last copy** when it gets too large, or when its folder becomes a repo. It stays copied when `.gitignore` lists it later.
 
-**Limits:** 50,000 files or 1 GB. Files that tako names but doesn't copy count as files, not as bytes. Over one, arms only read there, and the thread says: "Arms only read in course, because it holds too much. Open a folder in it to let them write." Counting stops at the limit, so it stays fast in a huge folder.
+**Limits:** 50,000 files or 1 GB. Files that tako names but doesn't copy count as files, not as bytes. Over one, arms only read there, and the thread says: "Arms only read in course, because it holds too much. Open a folder in it to let them write." When a later save fits, the session goes back to **Ask**. Counting stops at the limit, so it stays fast in a huge folder.
 
 ### The Diff tab
 
@@ -143,14 +147,18 @@ It's gray while an arm works.
 
 ### Interfaces
 
-| Method              | Params                                            | Returns                                                      |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
-| `session.open`      | `folders` may be empty                            | As today, with `scratch`: the folder, or `null`              |
-| `folder.undo`       | `session`, `folder`, `paths` or all, `lose_yours` | The files, or error `-32034` with the files you changed      |
-| `folder.redo`       | `session`, `folder`                               | The files                                                    |
-| `repo.first_commit` | `folder`                                          | The files, their size, why one isn't checked, and a revision |
-| `repo.make`         | `folder`, `leave_out`, `revision`                 | The repo ID                                                  |
-| `scratch.save_as`   | `session`, `to`                                   | The new folder                                               |
+| Method              | Params                                            | Returns                                                                                                |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `session.open`      | `folders` may be empty                            | As today, with `scratch`: the folder, or `null`                                                        |
+| `session.get`       | `session`                                         | As today, with `only_reads`: the folder and why, or `null`. Each arm has `your_folder` and `waits_for` |
+| `arm.waits`         | Notification: `arm`, `waits_for`                  |                                                                                                        |
+| `folder.undo`       | `session`, `folder`, `paths` or all, `lose_yours` | The files, or error `-32035` with the files you changed                                                |
+| `folder.redo`       | `session`, `folder`                               | The files                                                                                              |
+| `repo.first_commit` | `folder`                                          | The files, their size, why one isn't checked, and a revision                                           |
+| `repo.make`         | `folder`, `leave_out`, `revision`                 | The repo ID                                                                                            |
+| `scratch.save_as`   | `session`, `to`                                   | The new folder                                                                                         |
+
+The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
 `worktree.changed` and `story.get` work for a plain folder too. They get `left_out`, the files tako doesn't copy, and `since`, the arm and the time of the base. `PROTOCOL` goes up with each step that changes a message.
 
@@ -220,7 +228,7 @@ Each step leaves tako working.
 | 8    | **Save as a folder.** This closes #206                                                                                           |
 | 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                     |
 
-**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead, so step 2 changes that path.
+**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead. tako writes only the `.gitignore` of that folder today, and never in a plain folder.
 
 **Docs that change with the build:** [Sessions](../product/sessions.md), TDD 0002 (methods and the error code), TDD 0003 (`copies/` and `scratch/`), TDD 0005 (where an arm works), TDD 0008, TDD 0009 (new parts), TDD 0010 (global errors), and TDD 0011 (the Diff tab).
 

@@ -60,7 +60,7 @@ async fn start_and_ask(
     stop: oneshot::Receiver<()>,
 ) -> Result<Read, String> {
     temp::create(&spec.temp).map_err(|error| error.to_string())?;
-    let worktree = spec.workplace.worktree().to_path_buf();
+    let worktree = spec.workplace.folder().to_path_buf();
     let plan = trust_methods::arm::fit_plan_quietly(daemon, spec, &worktree)
         .await
         .map_err(|failure| failure.message)?;

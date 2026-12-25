@@ -134,7 +134,7 @@ The launcher staggers only while you predict, when the result is hidden anyway. 
 
 1. When an arm's turn ends, read its last agent message.
 2. Find the Summary, Decisions, and Files headings. With none, the whole message is the summary.
-3. Over 8,000 characters: save the whole message to `.tako/handoffs/{arm}-{n}.md`, cut the summary until it fits, and add the path under Files. Never cut Decisions.
+3. Over 8,000 characters: save the whole message to `.tako/handoffs/{arm}-{n}.md`, cut the summary until it fits, and add the path under Files. Never cut Decisions. In a [plain folder](0017-no-repo.md), the file goes in the arm's temp folder.
 4. Put the handoff in part 3 of the next arms' prompts.
 
 `takod` writes `.tako/handoffs/.gitignore` with `*` before the first arm starts in a worktree, so handoff files never reach a commit ([TDD 0011](0011-git.md#the-diff-story)).
@@ -178,13 +178,13 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 
 ### Data
 
-| What           | Where                                             | Format                                                      | Kind   |
-| -------------- | ------------------------------------------------- | ----------------------------------------------------------- | ------ |
-| Model settings | Arm, loop, and session files, and `settings.yaml` | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
-| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only        | One line per arm turn                                       | Source |
-| Usage totals   | SQLite in the cache folder                        | Built from the log: tokens per session, agent, and bot      | Cache  |
-| Handoff files  | `.tako/handoffs/` in the arm's worktree           | Markdown                                                    | Source |
-| Plans          | `~/.tako/sessions/<session>/task-<n>.yaml`        | One file per task ([TDD 0014](0014-plan-compare.md#data))   | Source |
+| What           | Where                                                                               | Format                                                      | Kind   |
+| -------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ |
+| Model settings | Arm, loop, and session files, and `settings.yaml`                                   | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
+| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only                                          | One line per arm turn                                       | Source |
+| Usage totals   | SQLite in the cache folder                                                          | Built from the log: tokens per session, agent, and bot      | Cache  |
+| Handoff files  | `.tako/handoffs/` in the arm's worktree, or the arm's temp folder in a plain folder | Markdown                                                    | Source |
+| Plans          | `~/.tako/sessions/<session>/task-<n>.yaml`                                          | One file per task ([TDD 0014](0014-plan-compare.md#data))   | Source |
 
 A usage log line holds no prompt text:
 

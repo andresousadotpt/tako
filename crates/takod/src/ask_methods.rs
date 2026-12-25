@@ -41,7 +41,10 @@ pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ErrorAskR
     let title = title::about_an_error(&report.headline, &known_values);
     let message = first_message(report, &known_values, env::home_dir().as_deref());
     let removed = message.removed;
-    let session = daemon.open_session_to_ask(folder, message, title)?;
+    let opening = Arc::clone(&daemon);
+    let session =
+        session_methods::in_background(move || opening.open_session_to_ask(folder, message, title))
+            .await??;
     session_methods::opened(&daemon, session.clone());
     let shown = daemon.show_in_app(session.clone()).await;
     Ok(ErrorAskResult {

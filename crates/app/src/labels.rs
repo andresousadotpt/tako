@@ -7,9 +7,9 @@ use agent_client_protocol_schema::v1::{ToolCallLocation, ToolCallStatus};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use tako_app::live_sessions::Starting;
+use tako_app::live_sessions::{Starting, StartsIn};
 use tako_protocol::agent::{Agent, PermissionMode, model_name, shown_name};
-use tako_protocol::arm::{ArmFailed, ArmId};
+use tako_protocol::arm::{ArmFailed, ArmId, WritesInYourFolderUpdate};
 use tako_protocol::diff::{NoLines, NoText};
 use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
@@ -204,6 +204,7 @@ pub const STOPPING: &str = "Stopping…";
 pub const START_AGAIN: &str = "Start again";
 pub const STARTING_AGAIN: &str = "Starting again…";
 pub const SAME_WORKTREE_AND_MODEL: &str = "Same worktree, same model.";
+pub const SAME_MODEL: &str = "Same model.";
 pub const NEW_WORKTREE_AND_SAME_MODEL: &str = "New worktree, same model.";
 pub const EMPTY_TRANSCRIPT: &str =
     "takod restarted, so this transcript is empty. Start again loads it from the agent.";
@@ -425,13 +426,29 @@ pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone
         ArmState::Stopped => "Stopped".to_string(),
         ArmState::Attached => format!("Open in {agent}'s CLI"),
         ArmState::Running => {
-            let doing = if arm.in_turn { "Working" } else { "Ready" };
+            let doing = match &arm.waits_for {
+                Some(writer) => waits_for(writer),
+                None if arm.in_turn => "Working".to_string(),
+                None => "Ready".to_string(),
+            };
             match arm.config {
-                ArmConfig::On => doing.to_string(),
+                ArmConfig::On => doing,
                 ArmConfig::Off | ArmConfig::OnAtNextStart => format!("{doing}, {CONFIG_OFF}"),
             }
         }
     }
+}
+
+pub fn waits_for(writer: &ArmId) -> String {
+    format!("Waits for {writer}")
+}
+
+pub fn writes_in_your_folder(writes: &WritesInYourFolderUpdate) -> String {
+    let WritesInYourFolderUpdate { arm, folder } = writes;
+    let name = visible(&folder.file_name().unwrap_or_default().to_string_lossy());
+    format!(
+        "{arm} changes the files in {name} directly. There's no git, so tako keeps copies for undo."
+    )
 }
 
 pub fn can_attach(arm: &SessionArm, agents: &[Agent]) -> bool {
@@ -816,13 +833,15 @@ pub fn arm_is_starting(arm: &ArmId) -> String {
 }
 
 pub fn how_it_starts(arm: &ArmId, starting: Starting) -> String {
-    match (starting.has_worktree, starting.goes_on) {
-        (true, true) => {
-            format!("{SAME_WORKTREE_AND_MODEL} Then {arm} goes on with the turn that failed.")
-        }
-        (true, false) => SAME_WORKTREE_AND_MODEL.to_string(),
-        (false, true) => format!("{NEW_WORKTREE_AND_SAME_MODEL} Then {arm} gets your prompt."),
-        (false, false) => NEW_WORKTREE_AND_SAME_MODEL.to_string(),
+    let (what_stays, then) = match starting.place {
+        StartsIn::ItsWorktree => (SAME_WORKTREE_AND_MODEL, "goes on with the turn that failed"),
+        StartsIn::YourFolder => (SAME_MODEL, "goes on with the turn that failed"),
+        StartsIn::ANewWorktree => (NEW_WORKTREE_AND_SAME_MODEL, "gets your prompt"),
+    };
+    if starting.goes_on {
+        format!("{what_stays} Then {arm} {then}.")
+    } else {
+        what_stays.to_string()
     }
 }
 
@@ -1074,11 +1093,13 @@ mod tests {
             repo: RepoId("github.com/acme/api".to_string()),
             worktree: Some(PathBuf::from(WORKTREE)),
             branch: Some("tako/api/claude-code-1".to_string()),
+            your_folder: None,
             state,
             mode: None,
             model: None,
             paused: None,
             in_turn,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -1753,25 +1774,26 @@ mod tests {
     #[test]
     fn a_start_says_what_goes_on() {
         let arm = ArmId("codex-1".to_string());
-        let starting = |has_worktree, goes_on| Starting {
-            goes_on,
-            has_worktree,
-        };
+        let starting = |place, goes_on| Starting { goes_on, place };
         assert_eq!(
-            how_it_starts(&arm, starting(true, true)),
+            how_it_starts(&arm, starting(StartsIn::ItsWorktree, true)),
             "Same worktree, same model. Then codex-1 goes on with the turn that failed."
         );
         assert_eq!(
-            how_it_starts(&arm, starting(true, false)),
+            how_it_starts(&arm, starting(StartsIn::ItsWorktree, false)),
             "Same worktree, same model."
         );
         assert_eq!(
-            how_it_starts(&arm, starting(false, true)),
+            how_it_starts(&arm, starting(StartsIn::ANewWorktree, true)),
             "New worktree, same model. Then codex-1 gets your prompt."
         );
         assert_eq!(
-            how_it_starts(&arm, starting(false, false)),
+            how_it_starts(&arm, starting(StartsIn::ANewWorktree, false)),
             "New worktree, same model."
+        );
+        assert_eq!(
+            how_it_starts(&arm, starting(StartsIn::YourFolder, false)),
+            "Same model."
         );
         assert_eq!(
             cant_start_again("The worktree is gone."),

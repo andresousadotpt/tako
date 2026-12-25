@@ -123,7 +123,7 @@ fn a_worktree_git_cant_add_shows_gits_message_and_leaves_no_branch() {
     let arms = agent.open();
     let first = start_and_end_the_turn(&arms);
     let before = branches(&agent);
-    let read_only = ReadOnly::make(first.worktree.parent().unwrap());
+    let read_only = ReadOnly::make(first.folder.parent().unwrap());
     let (arm, failed) = fail_to_start(&arms);
     assert!(failed.message.contains("fatal: "), "{}", failed.message);
     assert_failed_with_no_worktree(&arms, &arm, &failed);
@@ -131,7 +131,7 @@ fn a_worktree_git_cant_add_shows_gits_message_and_leaves_no_branch() {
     drop(read_only);
     arms.app.start_arm_again(&arm).unwrap();
     let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
-    assert!(started.worktree.join("README.md").is_file());
+    assert!(started.folder.join("README.md").is_file());
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn start_again_creates_the_worktree_and_sends_your_prompt() {
     let listed = listed_arm(&arms, &arm);
     assert_eq!(listed.state, ArmState::Running);
     assert_eq!(listed.failure, None);
-    assert_eq!(listed.worktree.as_ref(), Some(&started.worktree));
+    assert_eq!(listed.worktree.as_ref(), Some(&started.folder));
     assert_eq!(listed.branch, Some(format!("tako/{}/{arm}", arms.session)));
     let updates = arms.app.arm_history(&arm).unwrap().updates;
     assert_eq!(texts(&updates), ["Fix the bug", "Done"]);
@@ -195,11 +195,11 @@ fn deleting_the_session_still_removes_the_worktrees_of_the_other_arms() {
     let agent = agent();
     let arms = agent.open();
     let first = start_and_end_the_turn(&arms);
-    let read_only = ReadOnly::make(first.worktree.parent().unwrap());
+    let read_only = ReadOnly::make(first.folder.parent().unwrap());
     fail_to_start(&arms);
     drop(read_only);
     delete(&arms);
-    assert!(!first.worktree.exists());
+    assert!(!first.folder.exists());
     assert_eq!(branches(&agent), "");
 }
 
@@ -217,7 +217,7 @@ fn the_changes_leave_the_arm_out() {
     let agent = agent();
     let arms = agent.open();
     let first = start_and_end_the_turn(&arms);
-    let read_only = ReadOnly::make(first.worktree.parent().unwrap());
+    let read_only = ReadOnly::make(first.folder.parent().unwrap());
     fail_to_start(&arms);
     drop(read_only);
     let watched = arms
@@ -226,7 +226,7 @@ fn the_changes_leave_the_arm_out() {
         .unwrap()
         .worktrees;
     let listed: Vec<&PathBuf> = watched.iter().map(|worktree| &worktree.worktree).collect();
-    assert_eq!(listed, [&first.worktree]);
+    assert_eq!(listed, [&first.folder]);
 }
 
 #[test]

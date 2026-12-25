@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.update","params":{"arm":"claude-code-1","update":{"arm":"claude-code-1","folder":"/Users/example/course","sessionUpdate":"_tako/writes_in_your_folder"}}}

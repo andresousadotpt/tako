@@ -28,6 +28,9 @@ pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
             Some(place) => not_trusted(rows, failure, place, cx),
             None => arm_failed(rows, failure, refusal.as_ref(), cx),
         },
+        Ending::TurnFailed(failure) if failure.code == code::CANT_SAVE_A_COPY => {
+            not_saved(rows, failure, cx)
+        }
         Ending::TurnFailed(failure) => turn_failed(rows, failure, cx),
         Ending::StartingAgain(starting) => starting_again(&rows.arm, *starting, cx),
     }
@@ -113,6 +116,20 @@ fn refused(refusal: &Refusal, cx: &App) -> impl IntoElement {
         .children(worktree.map(|path| div().text_role(TextRole::MonoSmall, cx).child(path)))
 }
 
+fn not_saved(rows: &Rows, failure: &ArmFailed, cx: &App) -> AnyElement {
+    let connection = rows.connection.read(cx);
+    let live = connection.live_sessions().session(&rows.session);
+    let arm = live.and_then(|live| live.arm_info(&rows.arm));
+    let buttons = arm
+        .is_some_and(|arm| arm.prompt_waits)
+        .then(|| try_again_button(rows, cx))
+        .into_iter()
+        .chain([ask_about(rows, cx)])
+        .collect();
+    let text = div().child(failure.message.clone());
+    with_ask_error(rows, error_box(text, buttons, cx), cx)
+}
+
 fn turn_failed(rows: &Rows, failure: &ArmFailed, cx: &App) -> AnyElement {
     let text = div()
         .child(labels::TURN_FAILED)
@@ -164,6 +181,18 @@ fn start_again_button(rows: &Rows, cx: &App) -> Stateful<Div> {
             connection.start_arm_again(arm.clone(), cx)
         });
     })
+}
+
+fn try_again_button(rows: &Rows, cx: &App) -> Stateful<Div> {
+    let connection = rows.connection.clone();
+    let arm = rows.arm.clone();
+    button("try-again", labels::TRY_AGAIN, ButtonKind::Secondary, cx)
+        .debug_selector(|| "try-again".to_string())
+        .on_click(move |_, _, cx| {
+            connection.update(cx, |connection, cx| {
+                connection.try_the_turn_again(arm.clone(), cx)
+            });
+        })
 }
 
 fn ask_about(rows: &Rows, cx: &App) -> Stateful<Div> {

@@ -2,7 +2,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, WeakEntity, div,
 
 use crate::session_view::SessionView;
 use crate::task_rows::{TaskRow, TaskRows};
-use crate::transcript_view::{ROW_GAP, Rows, you};
+use crate::transcript_view::{ROW_GAP, Rows, named_line, you};
 
 pub struct ThreadRows {
     pub view: WeakEntity<SessionView>,
@@ -40,6 +40,7 @@ impl ThreadRows {
     fn task_row(&self, row: &TaskRow, cx: &App) -> Option<AnyElement> {
         let view = self.view.upgrade()?;
         match row {
+            TaskRow::OnlyReads(why) => Some(named_line("only-reads", why.clone(), cx)),
             TaskRow::Prompt(text) => Some(you(text.clone(), cx)),
             TaskRow::Loop => view.read(cx).loop_line(cx),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),

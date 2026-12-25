@@ -53,9 +53,7 @@ pub fn choose(
     let Some(modes) = modes else {
         return Ok(ModeChoice::SetByAgent);
     };
-    let row = modes.value(mode).ok_or_else(|| {
-        ModeNotOffered(format!("{agent} doesn't offer the mode {}.", mode.name()))
-    })?;
+    let row = modes.value(mode).ok_or_else(|| not_offered(agent, mode))?;
     let refuse_all = row.refuse_all;
     let value = row.value.clone();
     if let Some(option) = find_option(&session.config_options, &modes.option) {
@@ -108,6 +106,10 @@ fn offers_session_mode(session: &AgentSession, value: &str) -> bool {
             .iter()
             .any(|mode| mode.id.0.as_ref() == value)
     })
+}
+
+pub fn not_offered(agent: &str, mode: PermissionMode) -> ModeNotOffered {
+    ModeNotOffered(format!("{agent} doesn't offer the mode {}.", mode.name()))
 }
 
 fn not_listed(agent: &str, value: &str) -> ModeNotOffered {

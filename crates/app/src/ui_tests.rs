@@ -47,6 +47,7 @@ mod new_session;
 mod open_in_terminal;
 mod palette;
 mod permission_box;
+mod plain_folder;
 mod plan;
 mod pull_request_story;
 mod pull_requests;
@@ -612,7 +613,7 @@ fn arm_notifications_reach_the_live_sessions(cx: &mut TestAppContext) {
             "arm": "claude-code-1",
             "session": "api",
             "agent": "claude-code",
-            "worktree": worktree,
+            "folder": worktree,
         })),
     );
     harness.takod.notify_app(

@@ -69,9 +69,10 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 - **Save as a folder** copies a scratch folder to a place you pick. **Delete session** deletes the scratch folder, and asks first if it has files.
 - **Language servers work in all three.**
 - **There are no pull requests** without a repo.
-- **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't.
+- **Arms that write take turns in a plain folder,** also from two sessions. The waiting arm says "Waits for writer-1".
+- **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't. A folder that holds more than 50,000 files or 1 GB is Read only too, and so is `~/.tako`.
 
-Language servers work in a plain folder. The rest isn't built yet: #205 and #206.
+Arms and language servers work in a plain folder. The Diff tab, undo, **Make it a repo**, and sessions with no folder aren't built yet: #205 and #206.
 
 ## Where files live
 

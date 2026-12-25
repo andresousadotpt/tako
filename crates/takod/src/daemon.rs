@@ -29,6 +29,7 @@ use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
+use crate::copies::SessionCopies;
 use crate::diff::cache::DiffCache;
 use crate::error::without_code;
 use crate::files::FileLists;
@@ -36,6 +37,7 @@ use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
 use crate::mode_methods;
+use crate::plain_folders;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
@@ -115,6 +117,7 @@ pub struct Daemon {
     worktrees: LiveWorktrees,
     diffs: DiffCache,
     file_lists: FileLists,
+    copies: Arc<SessionCopies>,
     language_servers: LanguageServers,
     pull_requests: PullRequestStore,
     pull_request_stories: PullRequestStories,
@@ -139,6 +142,7 @@ impl Daemon {
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
             file_lists: FileLists::default(),
+            copies: Arc::default(),
             language_servers: LanguageServers::default(),
             pull_requests: PullRequestStore::new(&config.home),
             pull_request_stories: PullRequestStories::default(),
@@ -196,6 +200,18 @@ impl Daemon {
 
     pub fn file_lists(&self) -> &FileLists {
         &self.file_lists
+    }
+
+    pub fn copies(&self) -> &SessionCopies {
+        &self.copies
+    }
+
+    pub async fn end_copies_of(&self, session: &SessionId) {
+        let (copies, session) = (Arc::clone(&self.copies), session.clone());
+        let ended = tokio::task::spawn_blocking(move || copies.end(&session)).await;
+        if let Err(error) = ended {
+            tracing::warn!(%error, "can't end the copies of a session");
+        }
     }
 
     pub fn language_servers(&self) -> &LanguageServers {
@@ -400,12 +416,26 @@ impl Daemon {
         }
     }
 
-    pub fn session_mode(&self, session: &SessionId) -> Result<PermissionMode, RpcError> {
-        self.session_file(session).map(|file| file.mode)
+    pub fn fit_the_mode(&self, session: &SessionId) -> Option<PermissionMode> {
+        let file = self.session_file(session).ok()?;
+        let plain = plain_folders::among(&self.config, &file.folders);
+        let your_default = mode_methods::default_mode(self);
+        let mut fitted = file.clone();
+        plain_folders::fit(&mut fitted, &plain, your_default);
+        if fitted == file {
+            return None;
+        }
+        self.change_session(session, |file| {
+            plain_folders::fit(file, &plain, your_default);
+        });
+        (fitted.mode != file.mode).then_some(fitted.mode)
     }
 
     pub fn set_session_mode(&self, session: &SessionId, mode: PermissionMode) {
-        self.change_session(session, |file| file.mode = mode);
+        self.change_session(session, |file| {
+            file.mode = mode;
+            file.picked_mode = true;
+        });
     }
 
     pub fn turn_started(&self, arm: &ArmId) {
@@ -617,6 +647,8 @@ impl Daemon {
         if opened.is_new {
             shared.notify_status_changed(&self.terminals);
         }
+        drop(shared);
+        self.fit_the_mode(&opened.session);
         Ok(opened.session)
     }
 

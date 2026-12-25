@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use agent_client_protocol_schema::v1::ToolCallLocation;
 use gpui::{
@@ -76,6 +76,11 @@ impl Rows {
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
             Row::Ending(ending) => arm_ending::render(self, &ending, cx),
             Row::Entry(Entry::NewWorktree(new)) => self.new_worktree(&new, cx),
+            Row::Entry(Entry::WritesInYourFolder(writes)) => named_line(
+                "writes-in-your-folder",
+                labels::writes_in_your_folder(&writes),
+                cx,
+            ),
             Row::Entry(Entry::NewAgentSession) => arm_ending::new_agent_session(&self.arm, cx),
             Row::Arms => {
                 let gap = self.gap_above(index, cx);
@@ -138,8 +143,9 @@ impl Rows {
         let arm_of = ArmOf {
             worktree: live
                 .arm_info(&self.arm)
-                .and_then(|info| info.worktree.clone())
-                .unwrap_or_default(),
+                .and_then(|info| info.work_folder())
+                .unwrap_or(Path::new(""))
+                .to_path_buf(),
             folders: SessionFolders::of(live.info()),
         };
         let arm = live.arm(&self.arm)?;
@@ -342,6 +348,13 @@ fn notice(text: String, cx: &App) -> AnyElement {
         .border_color(cx.theme().border)
         .text_role(TextRole::Body, cx)
         .child(text)
+        .into_any_element()
+}
+
+pub fn named_line(selector: &'static str, text: String, cx: &App) -> AnyElement {
+    div()
+        .debug_selector(move || selector.to_string())
+        .child(muted(text, cx))
         .into_any_element()
 }
 

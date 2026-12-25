@@ -76,7 +76,7 @@ fn repos_of(arms: &Arms, folders: &[&Path]) -> Vec<RepoId> {
 
 fn started(arms: &Arms, arm: &ArmId) -> PathBuf {
     let started: ArmStarted = arms.next_of(method::ARM_STARTED, arm);
-    started.worktree
+    started.folder
 }
 
 fn session_file(arms: &Arms) -> String {

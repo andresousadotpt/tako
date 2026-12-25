@@ -42,13 +42,13 @@ impl OneRepo {
         let arm = arms.start("writer", "Retry failed uploads");
         let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
         let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-        let branch = git(&started.worktree, &["branch", "--show-current"]);
+        let branch = git(&started.folder, &["branch", "--show-current"]);
         OneRepo {
             _git: test_git,
             arms,
             viewer,
             repo: Repo {
-                worktree: started.worktree,
+                worktree: started.folder,
                 branch,
                 ..repo
             },

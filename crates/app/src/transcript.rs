@@ -5,7 +5,7 @@ use agent_client_protocol_schema::v1::{
     ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
 };
 use serde_json::Value;
-use tako_protocol::arm::{NEW_AGENT_SESSION, NewWorktreeUpdate};
+use tako_protocol::arm::{NEW_AGENT_SESSION, NewWorktreeUpdate, WritesInYourFolderUpdate};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
@@ -17,6 +17,7 @@ pub enum Entry {
     TurnEnded(String),
     NewAgentSession,
     NewWorktree(NewWorktreeUpdate),
+    WritesInYourFolder(WritesInYourFolderUpdate),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -87,6 +88,10 @@ impl Transcript {
         }
         if let Some(new) = NewWorktreeUpdate::of(update) {
             self.push(Entry::NewWorktree(new));
+            return true;
+        }
+        if let Some(writes) = WritesInYourFolderUpdate::of(update) {
+            self.push(Entry::WritesInYourFolder(writes));
             return true;
         }
         match serde_json::from_value::<SessionUpdate>(update.clone()) {

@@ -206,7 +206,7 @@ The session opens where the error happened. `error.ask` needs a folder with a re
 
 A folder that isn't on your disk anymore counts as none.
 
-**With no folder,** the app opens the folder picker, like **+ Folder** does, and calls `error.ask` again with `folder`. A canceled pick opens nothing. Once an arm can run in a folder with no repo, global errors could open in `~/.tako` instead. See [Open](#open).
+**With no folder,** the app opens the folder picker, like **+ Folder** does, and calls `error.ask` again with `folder`. A canceled pick opens nothing. Once a session can have [no folder](0017-no-repo.md#a-session-with-no-folder), global errors open in one.
 
 ### The first message
 
@@ -337,7 +337,7 @@ The empty state and the composer change while the session has a first message, l
 | **`takod` keeps the first message in the session file**        | **Chosen.** No race with `app.show_session`, which arrives before the reply. It survives a quit. A later notification can open it too    |
 | The app keeps it in memory, by session ID                      | No: `app.show_session` selects the session before the reply brings the text. A quit loses it                                             |
 | **The source's repo folder, then the folder picker**           | **Chosen.** An arm needs a repo, and you choose when tako can't                                                                          |
-| `~/.tako` for an error with no folder                          | No for now: it has no repo, so `arm.start` fails. Good once an arm can run with no repo                                                  |
+| `~/.tako` for an error with no folder                          | No: an arm there could change tako's own rules and trust, so arms only read it ([TDD 0017](0017-no-repo.md#where-an-arm-works))          |
 | Your last session's folder                                     | No: a guess. The agent would debug in the wrong repo                                                                                     |
 | **A read-only card on top of the composer, like screen 23**    | **Chosen** by @andresousadotpt. The message reads like the mockup, and your notes stay apart from tako's text                            |
 | The message as plain text in the composer, with `set_value`    | No: no bold headline, no log box. Simpler, and you could edit tako's text                                                                |
@@ -388,7 +388,7 @@ What @andresousadotpt decided on 2026-12-21:
 - **Session titles** come in their own issue (#169), for every session. `error.ask` sets one, like "Ask an agent: Weekly stale branches failed".
 - **The message shows as a card,** as in screen 23, with your notes in the composer under it.
 - **The marker stays `[REDACTED]`.** Screen 23 shows it too.
-- **Global errors** open in `~/.tako` once an arm can run in a folder with no repo. Until then, the folder picker.
+- **Global errors** open in a session with [no folder](0017-no-repo.md#a-session-with-no-folder), once tako has one. Until then, the folder picker.
 - **Output length:** the last 40 lines, at most 8 KB.
 - **A long log** folds to its last 6 lines. Opened, only the log scrolls.
 - **The wording follows screen 23:** "Please find the cause and fix it.", curly quotes around the name in the headline, and the repo's short name.

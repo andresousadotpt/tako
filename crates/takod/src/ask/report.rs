@@ -240,10 +240,9 @@ fn terminal_report(
     if record.is_none() && !is_the_sessions {
         return Err(RpcError::not_found("folder", &folder.display().to_string()));
     }
-    let repo = record.map(|record| record.repo.clone()).or_else(|| {
-        let listed = file.repos.iter().find(|entry| entry.folder == folder);
-        listed.map(|entry| entry.repo.clone())
-    });
+    let repo = record
+        .map(|record| record.repo.clone())
+        .or_else(|| file.newest_repo_of(folder).cloned());
     let opens_in = match record {
         Some(record) => folder_on_disk(&file, &record.repo),
         None => Some(folder.to_path_buf()).filter(|folder| folder.is_dir()),
@@ -403,6 +402,7 @@ mod tests {
 
     use super::*;
     use crate::agents::env::AgentEnv;
+    use crate::arms::place::Place;
     use crate::config::Config;
     use crate::worktrees::Worktree;
 
@@ -467,12 +467,12 @@ mod tests {
             agent: "fake".to_string(),
             agent_session: None,
             repo: repo(),
-            worktree: Some(Worktree {
+            place: Some(Place::Worktree(Worktree {
                 worktree: PathBuf::from("/worktrees/fake-1"),
                 branch: format!("tako/api/{arm}"),
                 base: "9f2c1e0".to_string(),
                 base_branch: None,
-            }),
+            })),
             merged_at: None,
             context: None,
             queue: Vec::new(),
@@ -630,7 +630,7 @@ mod tests {
         setup
             .daemon
             .change_session(&session, |file| file.arms.push(record(&arm)));
-        record(&arm).worktree.unwrap().worktree
+        record(&arm).worktree().unwrap().worktree.clone()
     }
 
     #[test]

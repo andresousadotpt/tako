@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,18 +20,19 @@ use tokio::time::timeout;
 use crate::agents::delivery;
 use crate::agents::start::StartPlan;
 use crate::arms::model::ModelPlan;
+use crate::arms::place::Place;
 use crate::arms::runner::{self, ArmSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
-use crate::comeback_methods::{self, Revived, worktree_of};
+use crate::comeback_methods::{self, Revived, place_of};
 use crate::daemon::Daemon;
 use crate::model_settings::{self, Resolved};
 use crate::params::field;
 use crate::pull_requests::go_on;
 use crate::session_methods::{Identified, identify_folders};
 use crate::sessions::file::SessionFile;
-use crate::worktrees::{NewWorktree, Worktree};
+use crate::worktrees::NewWorktree;
 
 pub const STOP_EVERY_ARM_LIMIT: Duration = Duration::from_secs(10);
 
@@ -44,7 +45,7 @@ pub struct Placement {
 struct Target {
     repo: RepoId,
     folder: PathBuf,
-    joins: Option<Worktree>,
+    joins: Option<Place>,
     additional_directories: Vec<PathBuf>,
 }
 
@@ -79,7 +80,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         .arms()
         .add(&params.session, &target.repo, &params.agent);
     let workplace = match target.joins {
-        Some(worktree) => Workplace::Join(worktree),
+        Some(place) => Workplace::Join(place),
         None => Workplace::Create(NewWorktree::for_arm(
             &daemon.config().home,
             &target.folder,
@@ -111,7 +112,7 @@ fn target(
             let record = file
                 .arm(other)
                 .ok_or_else(|| RpcError::not_found("arm", &other.0))?;
-            (record.repo.clone(), Some(worktree_of(record)?.clone()))
+            (record.repo.clone(), Some(place_of(record)?.clone()))
         }
         None => (chosen_repo(params.repo.as_ref(), identified)?, None),
     };
@@ -119,11 +120,18 @@ fn target(
         .folder_of(&repo)
         .map(PathBuf::from)
         .ok_or_else(|| RpcError::invalid_params("repo"))?;
+    let joins = joins.or_else(|| your_folder(&repo, &folder));
     Ok(Target {
         additional_directories: other_folders(identified, &repo),
         repo,
         folder,
         joins,
+    })
+}
+
+pub fn your_folder(repo: &RepoId, folder: &Path) -> Option<Place> {
+    repo.is_a_folder().then(|| Place::YourFolder {
+        your_folder: folder.to_path_buf(),
     })
 }
 
@@ -163,7 +171,6 @@ pub fn arm_spec(
         agent: agent.to_string(),
         shown_name: daemon.agents().shown_name(agent),
         repo: placement.repo,
-        turn_lock: daemon.arms().turn_lock(placement.workplace.worktree()),
         workplace: placement.workplace,
         additional_directories: placement.additional_directories,
         mode: file.mode,

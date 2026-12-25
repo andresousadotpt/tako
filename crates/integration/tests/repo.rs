@@ -194,6 +194,18 @@ fn wait_for_repos(client: &Client, expected: &[ListedRepo]) {
     }
 }
 
+fn wait_for_a_folder_id(client: &Client) -> String {
+    let started = Instant::now();
+    loop {
+        let repos = client.list_repos().unwrap().repos;
+        if let Some(listed) = repos.iter().find(|listed| listed.repo.is_a_folder()) {
+            return listed.repo.0.clone();
+        }
+        assert!(started.elapsed() < WAIT, "repo.list gives {repos:?}");
+        thread::sleep(POLL);
+    }
+}
+
 fn listed(repo: &str, folders: &[&Path]) -> ListedRepo {
     ListedRepo {
         repo: RepoId(repo.to_string()),
@@ -202,7 +214,7 @@ fn listed(repo: &str, folders: &[&Path]) -> ListedRepo {
 }
 
 #[test]
-fn lists_the_repos_of_every_session_newest_first() {
+fn lists_the_repos_and_plain_folders_of_every_session_newest_first() {
     let takod = TestTakod::start();
     let client = takod.connect_as(ClientKind::Test);
     let first = api_clone();
@@ -221,9 +233,11 @@ fn lists_the_repos_of_every_session_newest_first() {
             second.path().to_path_buf(),
         ])
         .unwrap();
+    let plain = wait_for_a_folder_id(&client);
     wait_for_repos(
         &client,
         &[
+            listed(&plain, &[notes.path()]),
             listed("github.com/acme/api", &[second.path(), first.path()]),
             listed("github.com/acme/web", &[web.path()]),
         ],

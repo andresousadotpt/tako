@@ -51,6 +51,7 @@ tako's Rust code. One cargo workspace, three programs ([ADR 0002](../docs/adrs/0
 | `repo_methods`            | Answer `repo.list` from the session files: each repo with its folders, newest first, and when you last used each folder. See [TDD 0013](../docs/tdds/0013-command-palette.md#takod). Answer `repo.branch` with the branch checked out in a folder                                                                 |
 | `repo_id`                 | Turn a folder into its repo ID from the git remote, with `gix-url`                                                                                                                                                                                                                                                |
 | `folder_id`               | Give a folder with no repo ID its folder ID, and move what's kept under it after the first commit                                                                                                                                                                                                                 |
+| `plain_folders`           | Find a session's folders with no repo, set its mode for them, say where arms only read, and save the first copies                                                                                                                                                                                                 |
 | `git`                     | Run every `git` call by the same rules: a time limit, no prompts, no lock on a read, and one write at a time per repo. See [Git](#git)                                                                                                                                                                            |
 | `git_hosts`               | The `GitHost` trait, its drivers for `gh` and `glab`, and the choice of host. See [Git hosts](#git-hosts)                                                                                                                                                                                                         |
 | `repo_folder`             | A repo's settings, remotes, and git host, with `-32026` when the host isn't ready                                                                                                                                                                                                                                 |
@@ -170,7 +171,10 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/pause.rs`         | Read a rate-limit error, and the pause queue per agent: wait, release one, then the rest 2 seconds apart                                                             |
 | `arms/queued.rs`        | A prompt in an arm's `queue`: yours, one to send again, or tako's "Go on"                                                                                            |
 | `arms/comeback.rs`      | The transcript of an arm that comes back: the agent's replay or the one `takod` kept, then the waiting prompts                                                       |
-| `arms/workplace.rs`     | Create or join the arm's worktree, and keep its entry, with or without a worktree, and its agent session ID in the session file                                      |
+| `arms/workplace.rs`     | Create or join the arm's place, and keep its entry, with or without a worktree, and its agent session ID in the session file                                         |
+| `arms/place.rs`         | `Place`: the worktree or the plain folder an arm works in. Only a worktree has a branch                                                                              |
+| `arms/write_lock.rs`    | `WriteLocks`: one arm writes in a folder and in the folders inside it. First come, first served                                                                      |
+| `arms/writes.rs`        | A turn that can write: wait for the lock, save a copy of a plain folder before and after, and add the first line to the thread                                       |
 | `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                                             |
 | `arms/temp.rs`          | The arm's temp folder, `$TMPDIR/tako/arms/<arm>/`, mode `0700`. Deleted when the arm stops                                                                           |
 | `arms/attach.rs`        | The attach lock: who holds each attached arm, and what may unlock it: a connection, a terminal, or the cleanup after a crash. A prompt to a locked arm gets `-32010` |
@@ -218,14 +222,15 @@ Every `git` call in `takod` goes through the `git` module ([TDD 0011](../docs/td
 
 ## Copies
 
-The `copies` module saves a folder with no repo, so tako can show and undo a change there ([TDD 0017](../docs/tdds/0017-no-repo.md#the-copies)). Nothing calls it yet.
+The `copies` module saves a folder with no repo, so tako can show and undo a change there ([TDD 0017](../docs/tdds/0017-no-repo.md#the-copies)). A session saves its folders when it opens, and before and after each turn that can write.
 
-| File         | Job                                                                               |
-| ------------ | --------------------------------------------------------------------------------- |
-| `copies.rs`  | `Copies::save`: one save at a time. A broken store starts again                   |
-| `listing.rs` | List the files to copy, name the ones left out and why, and stop at the limits    |
-| `store.rs`   | Make the hidden git repo with its settings, commit, and check whether it's broken |
-| `index.rs`   | Give git the exact list of files, and take out the ones that are gone             |
+| File             | Job                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| `copies.rs`      | `Copies::save`: one save at a time. A broken store starts again                               |
+| `of_sessions.rs` | `SessionCopies`: one `Copies` for each folder of a session. None after you delete the session |
+| `listing.rs`     | List the files to copy, name the ones left out and why, and stop at the limits                |
+| `store.rs`       | Make the hidden git repo with its settings, commit, and check whether it's broken             |
+| `index.rs`       | Give git the exact list of files, and take out the ones that are gone                         |
 
 ## Git hosts
 

@@ -308,7 +308,7 @@ impl LiveWorktrees {
 pub fn targets(file: &SessionFile) -> Vec<Target> {
     let mut targets: Vec<Target> = Vec::new();
     for record in &file.arms {
-        let Some(worktree) = &record.worktree else {
+        let Some(worktree) = record.worktree() else {
             continue;
         };
         let shared = targets

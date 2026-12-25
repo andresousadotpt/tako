@@ -18,6 +18,7 @@ use tako_protocol::worktree::GitFailedData;
 
 use super::*;
 use crate::agents::env::AgentEnv;
+use crate::arms::place::Place;
 use crate::config::Config;
 use crate::git::test_repo::{self, TestRepo, git_in};
 use crate::sessions::file::{self, ArmRecord};
@@ -243,7 +244,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         agent: "fake".to_string(),
         agent_session: None,
         repo: repo_id(name),
-        worktree: Some(created),
+        place: Some(Place::from(created)),
         merged_at: None,
         context: None,
         queue: Vec::new(),

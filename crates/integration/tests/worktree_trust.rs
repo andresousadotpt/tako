@@ -113,7 +113,7 @@ impl Session {
         let arm = self.arms.start_in(repo, AGENT, "Fix the bug");
         let started: ArmStarted = self.arms.next_of(method::ARM_STARTED, &arm);
         let _: ArmTurnEnded = self.arms.next_of(method::ARM_TURN_ENDED, &arm);
-        (arm, started.worktree)
+        (arm, started.folder)
     }
 
     fn join(&self, other: &ArmId) -> ArmId {

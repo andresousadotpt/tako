@@ -10,13 +10,15 @@ use tako_protocol::session::{
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::ArmConfig;
-use tako_protocol::types::{Empty, SessionId};
+use tako_protocol::types::{Empty, SessionId, SessionOpenParams, SessionOpenResult};
 
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::index::Job;
+use crate::mode_methods;
 use crate::params::field;
+use crate::plain_folders;
 use crate::sessions::check_folders;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::sessions::pull_request::PullRequestRecord;
@@ -32,6 +34,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
         folders: file.folders.clone(),
         repos: file.repos.clone(),
         mode: file.mode,
+        only_reads: file.only_reads.clone(),
         model: file.model.clone(),
         arms: file
             .arms
@@ -61,11 +64,13 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
         repo: record.repo.clone(),
         worktree: record.worktree_folder().map(Path::to_path_buf),
         branch: record.branch().map(str::to_string),
+        your_folder: record.your_folder().map(Path::to_path_buf),
         state,
         mode: live.mode,
         model: live.model,
         paused: live.paused,
         in_turn: live.in_turn,
+        waits_for: live.waits_for,
         failure: record.failure.clone(),
         goes_on: state == ArmState::Failed && !record.queue.is_empty(),
         has_agent_session: record.has_agent_session(),
@@ -123,7 +128,49 @@ pub async fn add_folder(
         }
         file.add_repos(&identified);
     });
+    fit_the_mode(&daemon, &params.session).await;
+    let session = params.session;
+    tokio::spawn(async move { plain_folders::save_copies(&daemon, &session).await });
     Ok(SessionAddFolderResult { repo })
+}
+
+pub async fn open(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<SessionOpenResult, RpcError> {
+    let params = SessionOpenParams {
+        folders: field(params.as_ref(), "folders")?,
+        model: field(params.as_ref(), "model")?,
+        new: field::<Option<bool>>(params.as_ref(), "new")?.unwrap_or_default(),
+    };
+    let opening = Arc::clone(&daemon);
+    let session = in_background(move || {
+        if params.new {
+            opening.open_new_session(params.folders, params.model)
+        } else {
+            opening.open_session(params.folders, params.model)
+        }
+    })
+    .await??;
+    opened(&daemon, session.clone());
+    let shown = daemon.show_in_app(session.clone()).await;
+    Ok(SessionOpenResult { session, shown })
+}
+
+pub async fn in_background<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, RpcError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))
+}
+
+async fn fit_the_mode(daemon: &Arc<Daemon>, session: &SessionId) {
+    let (looking, looked_at) = (Arc::clone(daemon), session.clone());
+    let fitted = in_background(move || looking.fit_the_mode(&looked_at)).await;
+    if let Ok(Some(mode)) = fitted {
+        mode_methods::tell_arms_later(daemon, session, mode);
+    }
 }
 
 pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
@@ -134,6 +181,8 @@ pub fn opened(daemon: &Arc<Daemon>, session: SessionId) {
         };
         let identified = identify_folders(&daemon, file.folders.clone()).await;
         daemon.add_repos(&session, &identified);
+        let (saving, saved) = (Arc::clone(&daemon), session.clone());
+        tokio::spawn(async move { plain_folders::save_copies(&saving, &saved).await });
         trust_methods::check_all(Arc::clone(&daemon), identified.clone()).await;
         comeback_methods::restore_queued_arms(&daemon, &file, &identified).await;
     });
@@ -146,9 +195,7 @@ pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identif
         folders
             .into_iter()
             .map(|folder| {
-                let repo = folder_id::identify_repo(&git, &home, &folder)
-                    .ok()
-                    .flatten();
+                let repo = folder_id::repo_or_folder(&git, &home, &folder);
                 (folder, repo)
             })
             .collect()
@@ -161,7 +208,7 @@ pub async fn identify_folders(daemon: &Daemon, folders: Vec<PathBuf>) -> Identif
 
 fn save_repo_ids(daemon: &Daemon, identified: &Identified) {
     for (folder, repo) in identified {
-        if let Some(repo) = repo {
+        if let Some(repo) = repo.as_ref().filter(|repo| !repo.is_a_folder()) {
             daemon.storage().index().send(Job::Folder {
                 path: folder.clone(),
                 repo: repo.clone(),

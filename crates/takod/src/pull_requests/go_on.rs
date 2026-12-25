@@ -6,6 +6,7 @@ use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
 use super::file::SavedRepo;
 use super::merged_with_no_pr::Merge;
 use super::send::tell_apps;
+use crate::arms::place::Place;
 use crate::attach_methods::{arm_record, stop_runner};
 use crate::daemon::Daemon;
 use crate::git::base_branch::BaseBranch;
@@ -48,7 +49,7 @@ pub async fn after_a_merge(
     daemon.change_session(&target.session, |file| {
         for arm in &target.arms {
             if let Some(record) = file.arm_mut(arm) {
-                record.worktree = Some(worktree.clone());
+                record.place = Some(Place::from(worktree.clone()));
                 record.merged_at = None;
             }
         }

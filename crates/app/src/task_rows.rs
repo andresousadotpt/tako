@@ -7,6 +7,7 @@ const GAP_WHILE_A_PLAN_WAITS: Pixels = px(16.);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRow {
+    OnlyReads(String),
     Prompt(String),
     Loop,
     Plan,
@@ -50,6 +51,13 @@ impl TaskRows {
         }
     }
 
+    pub fn with_only_reads(mut self, why: Option<String>) -> TaskRows {
+        if let Some(why) = why {
+            self.first.insert(0, TaskRow::OnlyReads(why));
+        }
+        self
+    }
+
     pub fn with_the_summary(mut self, is_shown: bool) -> TaskRows {
         self.last.extend(is_shown.then_some(TaskRow::Summary));
         self
@@ -82,6 +90,19 @@ mod tests {
     #[test]
     fn a_session_with_no_task_has_no_rows() {
         assert_eq!(TaskRows::of(None), TaskRows::default());
+    }
+
+    #[test]
+    fn why_arms_only_read_comes_first() {
+        let why = TaskRow::OnlyReads("Arms only read in ~ itself".to_string());
+        let task = sample_task("plan-waiting");
+        let rows = TaskRows::of(Some(&task));
+        let with_why = rows
+            .clone()
+            .with_only_reads(Some("Arms only read in ~ itself".to_string()));
+        assert_eq!(with_why.first[0], why);
+        assert_eq!(with_why.first[1..], rows.first);
+        assert_eq!(rows.clone().with_only_reads(None), rows);
     }
 
     #[test]

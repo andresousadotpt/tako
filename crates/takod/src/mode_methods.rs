@@ -7,6 +7,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::mode::{
     ArmModeOutcome, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
+use tako_protocol::types::SessionId;
 use tokio::sync::oneshot;
 
 use crate::arms::Command;
@@ -35,19 +36,48 @@ pub async fn set_session_mode(
         session: field(params.as_ref(), "session")?,
         mode: field(params.as_ref(), "mode")?,
     };
-    daemon.session_mode(&params.session)?;
-    let arms = daemon.arms().of_session(&params.session);
-    let asks = arms.iter().map(|arm| ask_arm(&daemon, arm, params.mode));
-    let outcomes: Vec<ArmModeOutcome> = futures::future::join_all(asks)
-        .await
-        .into_iter()
-        .flatten()
-        .collect();
+    refuse_where_arms_only_read(&daemon, &params)?;
+    let outcomes = tell_arms(&daemon, &params.session, params.mode).await;
     if no_arm_offers(&outcomes) {
         return Err(RpcError::mode_not_offered(params.mode));
     }
     daemon.set_session_mode(&params.session, params.mode);
     Ok(SessionSetModeResult { arms: outcomes })
+}
+
+fn refuse_where_arms_only_read(
+    daemon: &Daemon,
+    params: &SessionSetModeParams,
+) -> Result<(), RpcError> {
+    let file = daemon.session_file(&params.session)?;
+    let Some(only_reads) = file.only_reads else {
+        return Ok(());
+    };
+    if params.mode == PermissionMode::ReadOnly {
+        return Ok(());
+    }
+    let refused = RpcError::mode_not_offered(params.mode);
+    let user_home = daemon.config().agent_env.user_home.as_deref();
+    Err(match only_reads.sentence(user_home) {
+        Some(message) => RpcError { message, ..refused },
+        None => refused,
+    })
+}
+
+async fn tell_arms(
+    daemon: &Daemon,
+    session: &SessionId,
+    mode: PermissionMode,
+) -> Vec<ArmModeOutcome> {
+    let arms = daemon.arms().of_session(session);
+    let asks = arms.iter().map(|arm| ask_arm(daemon, arm, mode));
+    let outcomes = futures::future::join_all(asks).await;
+    outcomes.into_iter().flatten().collect()
+}
+
+pub fn tell_arms_later(daemon: &Arc<Daemon>, session: &SessionId, mode: PermissionMode) {
+    let (daemon, session) = (Arc::clone(daemon), session.clone());
+    tokio::spawn(async move { tell_arms(&daemon, &session, mode).await });
 }
 
 async fn ask_arm(daemon: &Daemon, arm: &ArmId, mode: PermissionMode) -> Option<ArmModeOutcome> {

@@ -144,7 +144,7 @@ impl Editor {
         let arm = self.arms.start("fake", "Write code");
         let started: ArmStarted = self.arms.next_of(method::ARM_STARTED, &arm);
         self.arms.next(method::ARM_TURN_ENDED);
-        started.worktree
+        started.folder
     }
 
     pub fn choices(&self, path: &Path) -> LanguageServerChoices {

@@ -8,13 +8,14 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::ask::FirstMessage;
 use tako_protocol::model::ModelSetting;
-use tako_protocol::session::SessionRepo;
+use tako_protocol::session::{OnlyReads, SessionRepo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use super::pull_request::PullRequestRecord;
 use crate::arms::agent_session::AgentSessionId;
 use crate::arms::holder::Holder;
+use crate::arms::place::Place;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
 use crate::model_settings::Resolved;
@@ -27,6 +28,10 @@ pub const EXTENSION: &str = "yaml";
 pub struct SessionFile {
     pub session: SessionId,
     pub mode: PermissionMode,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub picked_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_reads: Option<OnlyReads>,
     pub folders: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelSetting>,
@@ -42,8 +47,22 @@ pub struct SessionFile {
     pub first_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<PullRequestRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub first_writes: Vec<FirstWrite>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirstWrite {
+    pub folder: PathBuf,
+    pub arm: ArmId,
+    pub commit: String,
+    pub at: String,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +73,7 @@ pub struct ArmRecord {
     pub agent_session: Option<String>,
     pub repo: RepoId,
     #[serde(flatten)]
-    pub worktree: Option<Worktree>,
+    pub place: Option<Place>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,6 +103,8 @@ impl SessionFile {
         SessionFile {
             session,
             mode,
+            picked_mode: false,
+            only_reads: None,
             folders,
             model: None,
             repos: Vec::new(),
@@ -92,6 +113,7 @@ impl SessionFile {
             first_message: None,
             first_prompt: None,
             pull_request: None,
+            first_writes: Vec::new(),
             arms: Vec::new(),
         }
     }
@@ -115,6 +137,12 @@ impl SessionFile {
             .iter()
             .find(|entry| entry.repo == *repo)
             .map(|entry| entry.folder.as_path())
+    }
+
+    pub fn first_write_in(&self, folder: &Path) -> Option<&FirstWrite> {
+        self.first_writes
+            .iter()
+            .find(|first| first.folder == folder)
     }
 
     pub fn newest_repo_of(&self, folder: &Path) -> Option<&RepoId> {
@@ -159,16 +187,20 @@ impl ArmRecord {
         self.worktree_folder() == Some(folder)
     }
 
+    pub fn worktree(&self) -> Option<&Worktree> {
+        self.place.as_ref()?.worktree()
+    }
+
     pub fn worktree_folder(&self) -> Option<&Path> {
-        self.worktree
-            .as_ref()
-            .map(|worktree| worktree.worktree.as_path())
+        self.worktree().map(|worktree| worktree.worktree.as_path())
+    }
+
+    pub fn your_folder(&self) -> Option<&Path> {
+        self.place.as_ref()?.your_folder()
     }
 
     pub fn branch(&self) -> Option<&str> {
-        self.worktree
-            .as_ref()
-            .map(|worktree| worktree.branch.as_str())
+        self.worktree().map(|worktree| worktree.branch.as_str())
     }
 }
 
@@ -214,6 +246,7 @@ fn read_one(path: &Path) -> Option<(SessionFile, SystemTime)> {
 mod tests {
     use crate::arms::holder::ProcessMark;
     use tako_protocol::model::ModelSource;
+    use tako_protocol::session::WhyOnlyReads;
 
     use super::*;
 
@@ -232,12 +265,12 @@ mod tests {
             agent: "claude-code".to_string(),
             agent_session: Some("0199a2f4".to_string()),
             repo: RepoId("github.com/acme/api".to_string()),
-            worktree: Some(Worktree {
+            place: Some(Place::Worktree(Worktree {
                 worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),
                 branch: "tako/api-2/writer-1".to_string(),
                 base: "9f2c1e0".to_string(),
                 base_branch: Some("main".to_string()),
-            }),
+            })),
             merged_at: None,
             context: Some("Call tako's search tool first.".to_string()),
             queue: vec![QueuedPrompt::Yours("Fix it".to_string()).going_on()],
@@ -316,7 +349,7 @@ mod tests {
     fn an_arm_with_no_worktree_is_read_back_with_none() {
         let folder = tempfile::tempdir().unwrap();
         let mut file = sample();
-        file.arms[0].worktree = None;
+        file.arms[0].place = None;
         write(folder.path(), &file).unwrap();
         assert_eq!(read_all(folder.path())[0].0, file);
     }
@@ -331,7 +364,35 @@ mod tests {
             base: "abc".to_string(),
             base_branch: None,
         };
-        assert_eq!(file.arms[0].worktree, Some(worktree));
+        assert_eq!(file.arms[0].worktree(), Some(&worktree));
+    }
+
+    #[test]
+    fn reads_back_an_arm_in_your_folder_and_who_wrote_there_first() {
+        let home = tempfile::tempdir().unwrap();
+        let course = PathBuf::from("/code/course");
+        let mut file = sample();
+        file.arms[0].place = Some(Place::YourFolder {
+            your_folder: course.clone(),
+        });
+        file.picked_mode = true;
+        file.only_reads = Some(OnlyReads {
+            folder: course.clone(),
+            why: WhyOnlyReads::HoldsTooMuch,
+        });
+        file.first_writes.push(FirstWrite {
+            folder: course.clone(),
+            arm: ArmId("writer-1".to_string()),
+            commit: "9f2c1e0".to_string(),
+            at: "2026-12-25T14:02:00Z".to_string(),
+        });
+        write(home.path(), &file).unwrap();
+        let read = read_all(home.path()).remove(0).0;
+        assert_eq!(read, file);
+        assert_eq!(read.arms[0].your_folder(), Some(course.as_path()));
+        assert_eq!(read.arms[0].worktree(), None);
+        assert_eq!(read.arms[0].branch(), None);
+        assert!(!read.arms[0].works_in(&course));
     }
 
     #[test]

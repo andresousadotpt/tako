@@ -1,5 +1,4 @@
 use std::os::fd::AsFd;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -7,9 +6,7 @@ use serde_json::Value;
 use tako_protocol::file::FileSearchTextResult;
 use tako_protocol::frame::{Frame, FrameError, MAX_LINE_BYTES};
 use tako_protocol::terminal::AppCheckCode;
-use tako_protocol::types::{
-    ClientKind, Empty, HelloParams, HelloResult, SessionId, SessionOpenResult, StopReason,
-};
+use tako_protocol::types::{ClientKind, Empty, HelloParams, HelloResult, StopReason};
 use tako_protocol::{Message, PROTOCOL, Request, Response, RpcError, VERSION, method};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -661,22 +658,9 @@ impl Connection {
         }
     }
 
-    fn open_session(&mut self, id: u64, params: Option<&Value>) {
-        let opened = field::<Vec<PathBuf>>(params, "folders").and_then(|folders| {
-            let model = field(params, "model")?;
-            if field::<Option<bool>>(params, "new")?.unwrap_or_default() {
-                self.daemon.open_new_session(folders, model)
-            } else {
-                self.daemon.open_session(folders, model)
-            }
-        });
-        match opened {
-            Ok(session) => {
-                session_methods::opened(&self.daemon, session.clone());
-                self.show_then_reply(id, session);
-            }
-            Err(error) => self.reply::<Empty>(id, Err(error)),
-        }
+    fn open_session(&self, id: u64, params: Option<&Value>) {
+        let opening = session_methods::open(Arc::clone(&self.daemon), params.cloned());
+        self.reply_later(id, opening);
     }
 
     fn search_text(&mut self, id: u64, params: Option<&Value>) {
@@ -691,15 +675,6 @@ impl Connection {
                 search.run(&outbox);
             }
             Err(error) => send_reply::<Empty>(&outbox, id, Err(error)),
-        });
-    }
-
-    fn show_then_reply(&self, id: u64, session: SessionId) {
-        let daemon = Arc::clone(&self.daemon);
-        let outbox = self.outbox.clone();
-        tokio::spawn(async move {
-            let shown = daemon.show_in_app(session.clone()).await;
-            send_reply(&outbox, id, Ok(SessionOpenResult { session, shown }));
         });
     }
 
@@ -766,6 +741,8 @@ fn to_result<T: Serialize>(result: T) -> Result<Value, RpcError> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use std::io::{Read, Write};
     use std::net::Shutdown;
     use std::os::unix::net::UnixStream as BlockingStream;

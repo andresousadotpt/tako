@@ -32,12 +32,57 @@ pub struct SessionInfo {
     pub folders: Vec<PathBuf>,
     pub repos: Vec<SessionRepo>,
     pub mode: PermissionMode,
+    #[serde(default)]
+    pub only_reads: Option<OnlyReads>,
     pub model: Option<ModelSetting>,
     pub arms: Vec<SessionArm>,
     pub first_message: Option<FirstMessage>,
     pub task: Option<Task>,
     #[serde(default)]
     pub pull_request: Option<PullRequestToRead>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnlyReads {
+    pub folder: PathBuf,
+    pub why: WhyOnlyReads,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyOnlyReads {
+    BigFolder,
+    HoldsTooMuch,
+    HoldsTako,
+}
+
+impl OnlyReads {
+    pub fn sentence(&self, user_home: Option<&Path>) -> Option<String> {
+        let place = match self.why {
+            WhyOnlyReads::BigFolder => {
+                format!("{} itself", with_a_tilde(&self.folder, user_home))
+            }
+            WhyOnlyReads::HoldsTooMuch => name_of(&self.folder),
+            WhyOnlyReads::HoldsTako => return None,
+        };
+        Some(format!(
+            "Arms only read in {place}, because it holds too much. Open a folder in it to let them write."
+        ))
+    }
+}
+
+fn with_a_tilde(folder: &Path, user_home: Option<&Path>) -> String {
+    let in_home = user_home.and_then(|home| folder.strip_prefix(home).ok());
+    match in_home {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => folder.display().to_string(),
+    }
+}
+
+fn name_of(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or(folder.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,11 +98,15 @@ pub struct SessionArm {
     pub repo: RepoId,
     pub worktree: Option<PathBuf>,
     pub branch: Option<String>,
+    #[serde(default)]
+    pub your_folder: Option<PathBuf>,
     pub state: ArmState,
     pub mode: Option<ArmMode>,
     pub model: Option<ArmModel>,
     pub paused: Option<ArmPause>,
     pub in_turn: bool,
+    #[serde(default)]
+    pub waits_for: Option<ArmId>,
     pub failure: Option<ArmFailed>,
     #[serde(default)]
     pub goes_on: bool,
@@ -72,6 +121,10 @@ pub struct SessionArm {
 impl SessionArm {
     pub fn works_in(&self, folder: &Path) -> bool {
         self.worktree.as_deref() == Some(folder)
+    }
+
+    pub fn work_folder(&self) -> Option<&Path> {
+        self.worktree.as_deref().or(self.your_folder.as_deref())
     }
 }
 
@@ -211,5 +264,51 @@ impl Client {
             folder,
         };
         self.call_with(method::SESSION_ADD_FOLDER, &params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sentence(folder: &str, why: WhyOnlyReads) -> Option<String> {
+        let folder = PathBuf::from(folder);
+        OnlyReads { folder, why }.sentence(Some(Path::new("/Users/example")))
+    }
+
+    #[test]
+    fn a_big_folder_says_only_the_folder_itself_is_too_big() {
+        for (folder, shown) in [
+            ("/Users/example/Documents", "~/Documents"),
+            ("/Users/example", "~"),
+            ("/", "/"),
+        ] {
+            assert_eq!(
+                sentence(folder, WhyOnlyReads::BigFolder),
+                Some(format!(
+                    "Arms only read in {shown} itself, because it holds too much. \
+                     Open a folder in it to let them write."
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn a_folder_that_holds_too_much_says_its_name() {
+        assert_eq!(
+            sentence("/Users/example/course", WhyOnlyReads::HoldsTooMuch).as_deref(),
+            Some(
+                "Arms only read in course, because it holds too much. \
+                 Open a folder in it to let them write."
+            )
+        );
+    }
+
+    #[test]
+    fn takos_own_folder_has_no_sentence() {
+        assert_eq!(
+            sentence("/Users/example/.tako", WhyOnlyReads::HoldsTako),
+            None
+        );
     }
 }

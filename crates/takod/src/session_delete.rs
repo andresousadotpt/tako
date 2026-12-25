@@ -207,6 +207,7 @@ async fn delete_everything(
     if let Some(theirs) = live::pull_request(file) {
         daemon.worktrees().forget(&theirs.worktree);
     }
+    daemon.end_copies_of(&file.session).await;
     daemon
         .delete_session_files(&file.session)
         .map_err(|error| {

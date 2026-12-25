@@ -15,14 +15,18 @@ const HASH_CONTEXT: &str = "tako folder ID: inode, birth time, and real path";
 const GIT_FOLDER: &str = ".git";
 
 pub fn of(folder: &Path) -> io::Result<RepoId> {
+    let hash = hash_of(folder)?;
+    Ok(RepoId(format!("{FOLDER_HOST}/{hash}")))
+}
+
+pub fn hash_of(folder: &Path) -> io::Result<String> {
     let real = fs::canonicalize(folder)?;
     let metadata = fs::metadata(&real)?;
     let mut hasher = blake3::Hasher::new_derive_key(HASH_CONTEXT);
     hasher.update(&metadata.ino().to_le_bytes());
     hasher.update(&made_at(&metadata).to_le_bytes());
     hasher.update(real.as_os_str().as_bytes());
-    let hash = hasher.finalize().to_hex();
-    Ok(RepoId(format!("{FOLDER_HOST}/{hash}")))
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 fn made_at(metadata: &fs::Metadata) -> u128 {

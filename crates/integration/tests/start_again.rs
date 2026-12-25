@@ -336,7 +336,7 @@ fn a_stopped_arm_whose_saved_id_breaks_the_rule_keeps_its_worktree() {
     arms.app.prompt_arm(&arm, "Add a test").unwrap();
     let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
     let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-    assert_eq!(started.worktree, worktree);
+    assert_eq!(started.folder, worktree);
     assert_eq!(
         transcript(&arms, &arm),
         [NEW_AGENT_SESSION, "Add a test", "Done"]

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -358,8 +359,14 @@ impl SessionView {
 
     fn task_rows(&self, cx: &App) -> TaskRows {
         TaskRows::of(self.task(cx))
+            .with_only_reads(self.why_arms_only_read(cx))
             .with_the_summary(self.summary.read(cx).is_shown(cx))
             .with_a_merge(!self.after_merge.read(cx).shown(cx).is_empty())
+    }
+
+    fn why_arms_only_read(&self, cx: &App) -> Option<String> {
+        let only_reads = self.live(cx)?.info().only_reads.as_ref()?;
+        only_reads.sentence(env::home_dir().as_deref())
     }
 
     #[cfg(test)]
@@ -788,6 +795,9 @@ impl SessionView {
     }
 
     pub fn why_a_mode_isnt_offered(&self, cx: &App) -> String {
+        if let Some(why) = self.why_arms_only_read(cx) {
+            return why;
+        }
         self.live(cx)
             .map(|live| {
                 let info = live.info();
@@ -805,7 +815,11 @@ impl SessionView {
         let Some(info) = info else {
             return;
         };
-        let options = mode_picker::header_modes(&info.arms, self.next_agent(info, cx));
+        let options = if info.only_reads.is_some() {
+            mode_picker::only_read()
+        } else {
+            mode_picker::header_modes(&info.arms, self.next_agent(info, cx))
+        };
         let shown = self.setting_mode.unwrap_or(info.mode);
         let changed = self.mode_options != options;
         let moved = self.mode_select.read(cx).selected_value() != Some(&shown);
@@ -942,7 +956,7 @@ impl SessionView {
     pub fn offered_modes(&self) -> Vec<PermissionMode> {
         self.mode_options
             .iter()
-            .filter(|option| option.grayed_out.is_none())
+            .filter(|option| option.is_offered())
             .map(|option| option.mode)
             .collect()
     }
@@ -2156,7 +2170,7 @@ impl SessionView {
                     asked,
                     agent: info.map_or("", |info| shown_name(&self.agents, &info.agent)),
                     worktree: info
-                        .and_then(|info| info.worktree.as_deref())
+                        .and_then(|info| info.work_folder())
                         .unwrap_or(Path::new("")),
                     mode: info
                         .and_then(|info| info.mode.as_ref())

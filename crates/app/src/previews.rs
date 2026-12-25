@@ -48,6 +48,7 @@ mod no_remote;
 mod palette_shortcut;
 mod palette_stage;
 mod permission_files;
+mod plain_folder;
 mod plan;
 mod pull_request_story;
 pub mod pull_requests;

@@ -73,11 +73,14 @@ impl OneAgent {
     }
 
     pub fn open_with(&self, more_folders: &[&Path]) -> Arms {
+        self.open_in(&[&[self.repo.path()], more_folders].concat())
+    }
+
+    pub fn open_in(&self, folders: &[&Path]) -> Arms {
         let takod = TestTakod::start_shared(Arc::clone(&self.home), |config| {
             config.shipped_agents = Vec::new();
         });
-        let folders = [&[self.repo.path()], more_folders].concat();
-        Arms::open(takod, &folders)
+        Arms::open(takod, folders)
     }
 
     pub fn requests(&self) -> Vec<Value> {

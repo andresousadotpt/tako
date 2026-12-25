@@ -39,14 +39,13 @@ impl Place {
 pub fn places(file: &SessionFile) -> Vec<Place> {
     let your_folders = file.folders.iter().map(|folder| {
         let repo = file
-            .repos
-            .iter()
-            .find(|entry| entry.folder == *folder)
-            .map(|entry| entry.repo.clone());
+            .newest_repo_of(folder)
+            .filter(|repo| !repo.is_a_folder())
+            .cloned();
         (folder, FolderKind::YourFolder, repo, folder.as_path())
     });
     let arms_worktrees = file.arms.iter().filter_map(|arm| {
-        let worktree = &arm.worktree.as_ref()?.worktree;
+        let worktree = &arm.worktree()?.worktree;
         let trusted_as = file.folder_of(&arm.repo).unwrap_or(worktree);
         let repo = Some(arm.repo.clone());
         Some((worktree, FolderKind::ArmsWorktree, repo, trusted_as))
@@ -94,6 +93,7 @@ mod tests {
     use tako_protocol::types::SessionId;
 
     use super::*;
+    use crate::arms::place;
     use crate::sessions::file::ArmRecord;
     use crate::worktrees::Worktree;
 
@@ -109,12 +109,12 @@ mod tests {
             agent: "claude-code".to_string(),
             agent_session: None,
             repo: repo(),
-            worktree: Some(Worktree {
+            place: Some(place::Place::Worktree(Worktree {
                 worktree: worktree.to_path_buf(),
                 branch: "tako/1/writer-1".to_string(),
                 base: "HEAD".to_string(),
                 base_branch: None,
-            }),
+            })),
             merged_at: None,
             context: None,
             queue: Vec::new(),

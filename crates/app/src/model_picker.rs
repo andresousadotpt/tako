@@ -431,6 +431,7 @@ mod tests {
             repo: RepoId("github.com/acme/api".to_string()),
             worktree: Some(PathBuf::from("/Users/example/.tako/worktrees/api").join(name)),
             branch: Some(format!("tako/api/{name}")),
+            your_folder: None,
             state: ArmState::Running,
             mode: None,
             model: Some(ArmModel {
@@ -444,6 +445,7 @@ mod tests {
             }),
             paused: None,
             in_turn: false,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,

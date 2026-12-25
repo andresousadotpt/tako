@@ -196,7 +196,7 @@ impl Setup {
             let arm = arms.start_in(id, "writer", "Retry failed uploads");
             let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
             let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-            repo.worktree = started.worktree;
+            repo.worktree = started.folder;
             repo.branch = git(&repo.worktree, &["branch", "--show-current"]);
         }
         Setup {

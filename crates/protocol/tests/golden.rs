@@ -9,8 +9,9 @@ use tako_protocol::agent::{
 };
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
-    ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, NEW_AGENT_SESSION,
-    NewWorktreeUpdate, SessionStopParams, SessionStopResult,
+    ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, ArmWaits,
+    NEW_AGENT_SESSION, NewWorktreeUpdate, SessionStopParams, SessionStopResult,
+    WritesInYourFolderUpdate,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
@@ -2432,7 +2433,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     arm: arm(),
                     session: session(),
                     agent: "claude-code".to_string(),
-                    worktree: worktree(),
+                    folder: worktree(),
                 },
             ),
         ),
@@ -2453,6 +2454,20 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                 ArmUpdate {
                     arm: arm(),
                     update: json!({"sessionUpdate": NEW_AGENT_SESSION}),
+                },
+            ),
+        ),
+        (
+            "arm-update-writes-in-your-folder",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: WritesInYourFolderUpdate {
+                        arm: arm(),
+                        folder: PathBuf::from("/Users/example/course"),
+                    }
+                    .to_update(),
                 },
             ),
         ),
@@ -2520,6 +2535,16 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     arm: arm(),
                     agent: "claude-code".to_string(),
                     until: Some("2026-12-19T14:00:00Z".to_string()),
+                },
+            ),
+        ),
+        (
+            "arm-waits",
+            notification(
+                method::ARM_WAITS,
+                ArmWaits {
+                    arm: ArmId("writer-2".to_string()),
+                    waits_for: Some(arm()),
                 },
             ),
         ),
@@ -2699,6 +2724,7 @@ fn session_info() -> SessionInfo {
             folder: PathBuf::from("/Users/example/repos/api"),
         }],
         mode: PermissionMode::AcceptEdits,
+        only_reads: None,
         model: Some(ModelSetting {
             agent: Some("claude-code".to_string()),
             name: Some("sonnet".to_string()),
@@ -2711,6 +2737,7 @@ fn session_info() -> SessionInfo {
                 repo: api_repo(),
                 worktree: Some(worktree()),
                 branch: Some("tako/api/claude-code-1".to_string()),
+                your_folder: None,
                 state: ArmState::Running,
                 mode: Some(arm_mode()),
                 model: Some(arm_model()),
@@ -2719,6 +2746,7 @@ fn session_info() -> SessionInfo {
                     until: Some("2026-12-19T14:00:00Z".to_string()),
                 }),
                 in_turn: true,
+                waits_for: None,
                 failure: None,
                 goes_on: false,
                 has_agent_session: true,
@@ -2731,11 +2759,13 @@ fn session_info() -> SessionInfo {
                 repo: api_repo(),
                 worktree: None,
                 branch: None,
+                your_folder: None,
                 state: ArmState::Failed,
                 mode: None,
                 model: None,
                 paused: None,
                 in_turn: false,
+                waits_for: None,
                 failure: Some(ArmFailed {
                     arm: ArmId("codex-1".to_string()),
                     code: -32603,

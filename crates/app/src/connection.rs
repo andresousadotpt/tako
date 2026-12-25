@@ -576,6 +576,11 @@ impl Connection {
         .detach();
     }
 
+    pub fn try_the_turn_again(&mut self, arm: ArmId, cx: &mut Context<Connection>) {
+        self.call(cx, move |takod| takod.start_arm_again(&arm))
+            .detach();
+    }
+
     pub fn stop_session(
         &mut self,
         session: SessionId,
@@ -934,7 +939,7 @@ impl Connection {
             };
             this.update(cx, |connection, cx| {
                 repo_badge::use_repos(&listed.repos, cx);
-                connection.known_folders = listed;
+                connection.known_folders = without_plain_folders(listed);
                 cx.notify();
             })
             .ok();
@@ -1381,6 +1386,14 @@ const SETTINGS_THE_APP_USES: [&str; 9] = [
     detail_setting::INLAY_HINTS,
     detail_setting::SEMANTIC_COLORS,
 ];
+
+fn without_plain_folders(listed: RepoListResult) -> RepoListResult {
+    let is_a_repo = |listed: &ListedRepo| !listed.repo.is_a_folder();
+    RepoListResult {
+        repos: listed.repos.into_iter().filter(is_a_repo).collect(),
+        ..listed
+    }
+}
 
 fn touches_the_app(changed: &SettingsChanged) -> bool {
     changed.keys.is_empty()

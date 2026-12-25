@@ -193,11 +193,13 @@ mod tests {
             repo: repo(),
             worktree: Some(PathBuf::from("/w/api")),
             branch: Some("tako/api/writer".to_string()),
+            your_folder: None,
             state: ArmState::Running,
             mode: None,
             model: None,
             paused: None,
             in_turn: false,
+            waits_for: None,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -293,6 +295,7 @@ mod tests {
         let ready = agents(Some(true));
         let works = SessionArm {
             in_turn: true,
+            waits_for: None,
             ..arm()
         };
         let waits = SessionArm {

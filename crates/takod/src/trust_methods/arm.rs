@@ -49,6 +49,9 @@ pub async fn fit_plan_quietly(
 async fn fit(daemon: &Arc<Daemon>, spec: &ArmSpec, worktree: &Path) -> Result<Fit, Failure> {
     let file = daemon.session_file(&spec.session)?;
     super::check_folders_never_checked(daemon, &file.folders).await;
+    if let Some(your_folder) = spec.workplace.your_folder() {
+        look_again(daemon, your_folder).await?;
+    }
     let not_trusted = daemon.trust().not_trusted(&file.folders);
     let place = place(daemon, &file, &spec.agent, &spec.repo, worktree);
     if not_trusted.contains(&place.folder) {
@@ -59,7 +62,8 @@ async fn fit(daemon: &Arc<Daemon>, spec: &ArmSpec, worktree: &Path) -> Result<Fi
             needs_an_answer: None,
         });
     }
-    if !check_and_keep(daemon, &place).await? {
+    let is_your_folder = spec.workplace.your_folder().is_some();
+    if !is_your_folder && !check_and_keep(daemon, &place).await? {
         let plan = without_repo_config(daemon, spec, &with_worktree(&not_trusted, worktree))
             .ok_or_else(|| cant_skip_the_worktrees_config(spec));
         return Ok(Fit {
@@ -91,8 +95,14 @@ pub async fn refuse_a_changed_worktree(daemon: &Arc<Daemon>, arm: &ArmId) -> Res
     Err(RpcError::worktree_not_trusted(&place.folder, arm))
 }
 
+async fn look_again(daemon: &Arc<Daemon>, folder: &Path) -> Result<(), RpcError> {
+    let (looking, folder) = (Arc::clone(daemon), folder.to_path_buf());
+    in_background(move || super::check_now(&looking, &folder)).await
+}
+
 fn with_worktree(folders: &[PathBuf], worktree: &Path) -> Vec<PathBuf> {
-    [folders, &[worktree.to_path_buf()]].concat()
+    let worktree = Some(worktree.to_path_buf()).filter(|worktree| !folders.contains(worktree));
+    folders.iter().cloned().chain(worktree).collect()
 }
 
 fn ask(daemon: &Daemon, arm: &ArmId, place: &ArmPlace) {

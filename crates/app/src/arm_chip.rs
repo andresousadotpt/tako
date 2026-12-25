@@ -2,6 +2,7 @@ use gpui::{
     AnyElement, App, Div, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString,
     Stateful, StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
+use tako_protocol::arm::ArmId;
 use tako_protocol::session::{ArmState, SessionArm};
 use tako_protocol::trust::ArmConfig;
 
@@ -19,6 +20,10 @@ pub fn chip_id(arm: &SessionArm) -> String {
 
 pub fn prompt_dot_id(arm: &SessionArm) -> String {
     format!("prompt-dot-{}", arm.arm)
+}
+
+pub fn waits_for_id(arm: &SessionArm) -> String {
+    format!("waits-for-{}", arm.arm)
 }
 
 pub fn config_off_id(arm: &SessionArm) -> String {
@@ -92,6 +97,11 @@ fn arm_chip(
         )
         .child(repo_badge(&arm.repo.0, BadgeSize::Small, cx))
         .children((arm.state == ArmState::Attached).then(|| in_its_cli(cx)))
+        .children(
+            arm.waits_for
+                .as_ref()
+                .map(|writer| waits_for(arm, writer, cx)),
+        )
         .children((has_config_off(arm) && !state.asks_for_trust).then(|| config_off(arm, cx)))
         .children(state.asking.then(|| prompt_dot(arm, cx)))
 }
@@ -146,6 +156,14 @@ fn in_its_cli(cx: &App) -> impl IntoElement {
         .child(IN_ITS_CLI)
 }
 
+fn waits_for(arm: &SessionArm, writer: &ArmId, cx: &App) -> impl IntoElement {
+    let selector = waits_for_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .text_color(hsla(cx.palette().muted))
+        .child(labels::waits_for(writer))
+}
+
 fn prompt_dot(arm: &SessionArm, cx: &App) -> impl IntoElement {
     let selector = prompt_dot_id(arm);
     div()
@@ -159,6 +177,7 @@ fn dot_color(arm: &SessionArm, state: &ChipState, cx: &App) -> Hsla {
         _ if state.asks_for_trust => palette.soon,
         _ if state.starting => palette.active,
         ArmState::Running if arm.paused.is_some() => palette.soon,
+        ArmState::Running if arm.waits_for.is_some() => palette.faint,
         ArmState::Running if arm.in_turn => palette.active,
         ArmState::Running => palette.success,
         ArmState::Failed => palette.error,

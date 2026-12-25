@@ -23,7 +23,7 @@ use crate::arms::agent_session::AgentSessionId;
 use crate::arms::attach::{Owner, arm_works};
 use crate::arms::holder::{Holder, ProcessMark};
 use crate::clients::ConnectionId;
-use crate::comeback_methods::{no_worktree, worktree_of};
+use crate::comeback_methods::{no_worktree, place_of};
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::go_on;
@@ -162,7 +162,7 @@ pub async fn close_agent_session(
     refuse_waiting_prompts(daemon, arm)?;
     let session = FilledIn {
         agent_session: saved_agent_session(daemon, arm)?,
-        worktree: &worktree_of(&ready.record)?.worktree,
+        folder: place_of(&ready.record)?.folder(),
     };
     Ok(filled(ready.command, &session, &ready.env))
 }
@@ -348,11 +348,11 @@ fn no_agent_session(arm: &ArmId) -> RpcError {
 
 struct FilledIn<'a> {
     agent_session: AgentSessionId,
-    worktree: &'a Path,
+    folder: &'a Path,
 }
 
 fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAttachResult {
-    let quoted_worktree = quoted_real_path(session.worktree);
+    let quoted_worktree = quoted_real_path(session.folder);
     let args = command
         .args
         .iter()
@@ -365,7 +365,7 @@ fn filled(command: AttachCommand, session: &FilledIn, env: &AgentEnv) -> ArmAtta
     ArmAttachResult {
         command: command.program,
         args,
-        folder: session.worktree.to_path_buf(),
+        folder: session.folder.to_path_buf(),
         env: BTreeMap::from([(PATH.to_string(), env.path.to_string_lossy().into_owned())]),
         note: command.note,
     }
@@ -397,10 +397,10 @@ mod tests {
         }
     }
 
-    fn session(worktree: &Path) -> FilledIn<'_> {
+    fn session(folder: &Path) -> FilledIn<'_> {
         FilledIn {
             agent_session: AgentSessionId::parse("abc").unwrap(),
-            worktree,
+            folder,
         }
     }
 

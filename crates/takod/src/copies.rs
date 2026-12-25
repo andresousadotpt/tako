@@ -1,15 +1,17 @@
 mod index;
 mod listing;
+mod of_sessions;
 mod store;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tako_protocol::types::SessionId;
 
 use self::listing::Listing;
 pub use self::listing::{LeftOut, Limits, WhyLeftOut};
+pub use self::of_sessions::SessionCopies;
 use self::store::Store;
 use crate::git::{Git, GitError};
 use crate::sessions::SESSIONS;
@@ -21,7 +23,7 @@ pub struct Copies {
     folder: PathBuf,
     store: Store,
     limits: Limits,
-    one_save_at_a_time: Mutex<()>,
+    is_over: Mutex<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +53,7 @@ impl Copies {
             folder: folder.to_path_buf(),
             store: Store::new(git, path, folder),
             limits: Limits::default(),
-            one_save_at_a_time: Mutex::default(),
+            is_over: Mutex::default(),
         }
     }
 
@@ -65,10 +67,10 @@ impl Copies {
     }
 
     pub fn save(&self) -> Result<Save, CantSave> {
-        let _held = self
-            .one_save_at_a_time
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let is_over = self.one_at_a_time();
+        if *is_over {
+            return Err(CantSave::from(io::Error::from(io::ErrorKind::NotFound)));
+        }
         match self.try_to_save() {
             Err(CantSave::Failed(GitError::Failed { .. })) if self.store.is_broken() => {
                 tracing::warn!(folder = %self.folder.display(), "tako's copies of a folder are broken, so they start again");
@@ -77,6 +79,14 @@ impl Copies {
             }
             saved => saved,
         }
+    }
+
+    pub fn end(&self) {
+        *self.one_at_a_time() = true;
+    }
+
+    fn one_at_a_time(&self) -> MutexGuard<'_, bool> {
+        self.is_over.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn try_to_save(&self) -> Result<Save, CantSave> {

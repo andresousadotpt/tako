@@ -47,7 +47,7 @@ fn an_arm_with_no_worktree_shows_its_error_and_both_buttons(cx: &mut TestAppCont
 }
 
 fn started() -> Value {
-    json!({"arm": ARM, "session": "api", "agent": "codex", "worktree": "/worktrees/codex-1"})
+    json!({"arm": ARM, "session": "api", "agent": "codex", "folder": "/worktrees/codex-1"})
 }
 
 #[gpui::test]

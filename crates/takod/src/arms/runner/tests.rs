@@ -14,7 +14,7 @@ use crate::worktrees::Worktree;
 
 type Answer = Result<PromptResponse, Error>;
 
-fn turn_with(task: JoinHandle<Answer>, sent_update: bool, is_canceled: bool) -> Turn {
+fn turn_with(task: JoinHandle<TurnEnd>, sent_update: bool, is_canceled: bool) -> Turn {
     Turn {
         prompt: QueuedPrompt::Yours("Fix the bug".to_string()),
         task,
@@ -31,7 +31,7 @@ fn turn(sent_update: bool, is_canceled: bool) -> Turn {
 }
 
 async fn finished_turn(answer: Answer) -> Turn {
-    let task = tokio::spawn(std::future::ready(answer));
+    let task = tokio::spawn(std::future::ready(Ok(Ended::from(answer))));
     while !task.is_finished() {
         tokio::task::yield_now().await;
     }
@@ -66,7 +66,7 @@ impl GoneAgent {
         fs::create_dir(&sessions).unwrap();
         let folders = vec![PathBuf::from("/repos/api")];
         let mut session = SessionFile::new(api(), PermissionMode::Ask, folders);
-        session.arms = vec![record(home.path())];
+        session.arms = vec![record(worktree(home.path()))];
         file::write(&sessions, &session).unwrap();
         let daemon = Arc::new(Daemon::new(Config::new(home.path().to_path_buf())));
         let (arm, _) = daemon.arms().add(&api(), &api_repo(), "codex");
@@ -78,9 +78,9 @@ impl GoneAgent {
     }
 
     async fn runner(&self, turn: Turn) -> Runner {
-        let worktree = self.home.path().to_path_buf();
-        let spec = spec(&worktree);
-        let spawned = process::spawn(&spec.plan, &worktree).unwrap();
+        let place = Place::from(worktree(self.home.path()));
+        let spec = spec(self.home.path());
+        let spawned = process::spawn(&spec.plan, place.folder()).unwrap();
         let (events_sender, events) = mpsc::unbounded_channel();
         let (client, driver) = client::connect(spawned.streams, events_sender)
             .await
@@ -98,7 +98,7 @@ impl GoneAgent {
             .unwrap();
         Runner {
             daemon: Arc::clone(&self.daemon),
-            gate: ArmGate::new(&spec, &worktree),
+            gate: ArmGate::new(&spec, place.folder()),
             modes: ArmModes::start("Codex", None, session, spec.mode).unwrap(),
             spec,
             client,
@@ -106,7 +106,7 @@ impl GoneAgent {
             process: spawned.process,
             capabilities: AgentCapabilities::default(),
             session: id,
-            worktree,
+            place,
             model,
             events,
             batch: Batch::default(),
@@ -146,18 +146,22 @@ fn codex() -> ArmId {
     ArmId("codex-1".to_string())
 }
 
-fn record(worktree: &Path) -> ArmRecord {
+fn worktree(folder: &Path) -> Worktree {
+    Worktree {
+        worktree: folder.to_path_buf(),
+        branch: "tako/api/codex-1".to_string(),
+        base: "main".to_string(),
+        base_branch: None,
+    }
+}
+
+fn record(worktree: Worktree) -> ArmRecord {
     ArmRecord {
         arm: codex(),
         agent: "codex".to_string(),
         agent_session: Some("agent-session-1".to_string()),
         repo: api_repo(),
-        worktree: Some(Worktree {
-            worktree: worktree.to_path_buf(),
-            branch: "tako/api/codex-1".to_string(),
-            base: "main".to_string(),
-            base_branch: None,
-        }),
+        place: Some(Place::from(worktree)),
         merged_at: None,
         context: None,
         queue: Vec::new(),
@@ -167,19 +171,14 @@ fn record(worktree: &Path) -> ArmRecord {
     }
 }
 
-fn spec(worktree: &Path) -> ArmSpec {
+fn spec(folder: &Path) -> ArmSpec {
     ArmSpec {
         arm: codex(),
         session: api(),
         agent: "codex".to_string(),
         shown_name: "Codex".to_string(),
         repo: api_repo(),
-        workplace: Workplace::Join(Worktree {
-            worktree: worktree.to_path_buf(),
-            branch: "tako/api/codex-1".to_string(),
-            base: "main".to_string(),
-            base_branch: None,
-        }),
+        workplace: Workplace::Join(Place::from(worktree(folder))),
         additional_directories: Vec::new(),
         mode: PermissionMode::Ask,
         modes: None,
@@ -192,8 +191,7 @@ fn spec(worktree: &Path) -> ArmSpec {
             env: vec![("PATH".to_string(), OsString::from("/usr/bin:/bin"))],
             meta: serde_json::Map::new(),
         },
-        turn_lock: Arc::default(),
-        temp: worktree.join("temp"),
+        temp: folder.join("temp"),
     }
 }
 

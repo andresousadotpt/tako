@@ -87,18 +87,16 @@ pub fn code(repo_id: &str) -> String {
 
 pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
     let repo = RepoId(repo_or_folder.to_string());
-    code(folder_with_no_remote(&repo, cx).unwrap_or(repo_or_folder))
+    code(folder_with_no_name(&repo, cx).unwrap_or(repo_or_folder))
 }
 
 pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
-    visible(repo_name(
-        folder_with_no_remote(repo, cx).unwrap_or(&repo.0),
-    ))
+    visible(repo_name(folder_with_no_name(repo, cx).unwrap_or(&repo.0)))
 }
 
-fn folder_with_no_remote<'a>(repo: &RepoId, cx: &'a App) -> Option<&'a str> {
+fn folder_with_no_name<'a>(repo: &RepoId, cx: &'a App) -> Option<&'a str> {
     cx.try_global::<KnownRepos>()
-        .filter(|_| repo.has_no_remote())
+        .filter(|_| repo.has_no_name())
         .and_then(|known| known.newest_folder.get(repo))
         .map(String::as_str)
 }
@@ -193,6 +191,7 @@ mod tests {
 
     const API: &str = "github.com/acme/api";
     const NO_REMOTE: &str = "local/9f2c4e1";
+    const PLAIN_FOLDER: &str = "folder/9f2c4e1";
 
     fn listed(repo: &str, folders: &[&str]) -> ListedRepo {
         ListedRepo {
@@ -208,6 +207,15 @@ mod tests {
             assert_eq!(badge_code(NO_REMOTE, cx), "WE");
             assert_eq!(badge_code("/work/web", cx), "WE");
             assert_eq!(name_of_repo(&RepoId(NO_REMOTE.to_string()), cx), "web");
+        });
+    }
+
+    #[gpui::test]
+    fn a_plain_folder_has_the_letters_of_its_name(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            use_repos(&[listed(PLAIN_FOLDER, &["/work/course"])], cx);
+            assert_eq!(badge_code(PLAIN_FOLDER, cx), "CO");
+            assert_eq!(badge_hue("/work/course", cx), hue(PLAIN_FOLDER));
         });
     }
 

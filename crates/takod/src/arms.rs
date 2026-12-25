@@ -9,6 +9,7 @@ pub mod model;
 pub mod modes;
 pub mod pause;
 pub mod permissions;
+pub mod place;
 mod push_guard;
 pub mod queued;
 pub mod redaction;
@@ -16,16 +17,17 @@ pub mod runner;
 pub mod signed_out;
 pub mod temp;
 pub mod workplace;
+mod write_lock;
+mod writes;
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmId, ArmParams, ArmPaused};
+use tako_protocol::arm::{ArmId, ArmParams, ArmPaused, ArmUpdate, ArmWaits};
 use tako_protocol::method;
 use tako_protocol::mode::{ArmMode, ArmModeOutcome};
 use tako_protocol::model::ArmModel;
@@ -34,7 +36,7 @@ use tako_protocol::session::ArmPause;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
-use tokio::sync::{Mutex as TurnLock, Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use self::attach::Lock;
@@ -43,6 +45,7 @@ use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
 use self::queued::QueuedPrompt;
 use self::redaction::redact_shown;
+use self::write_lock::WriteLocks;
 use crate::ask::steps;
 use crate::daemon::Daemon;
 use crate::sessions::state::{self, States};
@@ -80,6 +83,8 @@ struct ArmEntry {
     mode: Option<ArmMode>,
     model: Option<ArmModel>,
     in_turn: bool,
+    waits_for: Option<ArmId>,
+    is_on_hold: bool,
     starts_again: bool,
 }
 
@@ -110,6 +115,7 @@ pub struct LiveState {
     pub model: Option<ArmModel>,
     pub paused: Option<ArmPause>,
     pub in_turn: bool,
+    pub waits_for: Option<ArmId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,7 +133,6 @@ struct Registry {
     kept: BTreeMap<ArmId, Kept>,
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
-    turn_locks: BTreeMap<PathBuf, Arc<TurnLock<()>>>,
     attached: BTreeMap<ArmId, Lock>,
     last_arm: u64,
 }
@@ -135,6 +140,7 @@ struct Registry {
 #[derive(Default)]
 pub struct Arms {
     registry: Mutex<Registry>,
+    write_locks: WriteLocks,
     attaches: Notify,
 }
 
@@ -213,13 +219,8 @@ impl Arms {
         self.registry().arms.contains_key(arm)
     }
 
-    pub fn turn_lock(&self, worktree: &Path) -> Arc<TurnLock<()>> {
-        let mut registry = self.registry();
-        let lock = registry
-            .turn_locks
-            .entry(worktree.to_path_buf())
-            .or_default();
-        Arc::clone(lock)
+    fn write_locks(&self) -> &WriteLocks {
+        &self.write_locks
     }
 
     pub fn queue_of(&self, arm: &ArmId) -> Option<Vec<QueuedPrompt>> {
@@ -227,7 +228,31 @@ impl Arms {
     }
 
     pub fn next_prompt(&self, arm: &ArmId) -> Option<QueuedPrompt> {
-        self.registry().arms.get_mut(arm)?.waiting.pop_front()
+        let mut registry = self.registry();
+        let entry = registry.arms.get_mut(arm)?;
+        if entry.is_on_hold {
+            return None;
+        }
+        entry.waiting.pop_front()
+    }
+
+    pub fn send_again(&self, arm: &ArmId, prompt: QueuedPrompt) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.waiting.push_front(prompt);
+        }
+    }
+
+    pub fn hold(&self, arm: &ArmId, prompt: QueuedPrompt) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.waiting.push_front(prompt);
+            entry.is_on_hold = true;
+        }
+    }
+
+    pub fn try_again(&self, arm: &ArmId) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.go_on();
+        }
     }
 
     pub fn has_a_prompt(&self, arm: &ArmId) -> bool {
@@ -278,6 +303,13 @@ impl Arms {
     pub fn set_in_turn(&self, arm: &ArmId, in_turn: bool) {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
             entry.in_turn = in_turn;
+            entry.waits_for = None;
+        }
+    }
+
+    fn set_waits_for(&self, arm: &ArmId, waits_for: Option<ArmId>) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.waits_for = waits_for;
         }
     }
 
@@ -313,6 +345,7 @@ impl Arms {
             model: entry.model.clone(),
             paused,
             in_turn: entry.in_turn,
+            waits_for: entry.waits_for.clone(),
         })
     }
 
@@ -480,6 +513,11 @@ impl Arms {
 }
 
 impl ArmEntry {
+    fn go_on(&mut self) {
+        self.is_on_hold = false;
+        let _ = self.commands.send(Command::PromptWaits);
+    }
+
     fn is_working(&self) -> bool {
         self.in_turn || self.starts_again
     }
@@ -508,6 +546,8 @@ impl Registry {
             mode: None,
             model: None,
             in_turn: false,
+            waits_for: None,
+            is_on_hold: false,
             starts_again: false,
         };
         self.ended.remove(arm);
@@ -551,7 +591,7 @@ impl Registry {
     fn deliver(&mut self, waiting: Waiting) {
         if let Some(entry) = self.arms.get_mut(&waiting.arm) {
             entry.waiting.push_back(waiting.prompt);
-            let _ = entry.commands.send(Command::PromptWaits);
+            entry.go_on();
         }
     }
 }
@@ -588,6 +628,24 @@ pub fn submit_yours(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<Valu
     daemon.arms().submit(arm, prompt, shown.clone())?;
     daemon.save_arm_queue(arm);
     Ok(shown)
+}
+
+fn waits_for(daemon: &Daemon, arm: &ArmId, waits_for: Option<ArmId>) {
+    daemon.arms().set_waits_for(arm, waits_for.clone());
+    let waits = ArmWaits {
+        arm: arm.clone(),
+        waits_for,
+    };
+    daemon.notify_apps(method::ARM_WAITS, waits);
+}
+
+fn add_line(daemon: &Daemon, arm: &ArmId, update: Value) {
+    daemon.arms().record(arm, &update);
+    let update = ArmUpdate {
+        arm: arm.clone(),
+        update,
+    };
+    daemon.notify_apps(method::ARM_UPDATE, update);
 }
 
 fn save_queues(daemon: &Daemon, agent: &str) {

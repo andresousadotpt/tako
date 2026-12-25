@@ -16,6 +16,7 @@ pub const QUEUED: &str = "queued";
 pub const WORKTREE: &str = "worktree";
 pub const NEW_AGENT_SESSION: &str = "_tako/new_agent_session";
 pub const NEW_WORKTREE: &str = "_tako/new_worktree";
+pub const WRITES_IN_YOUR_FOLDER: &str = "_tako/writes_in_your_folder";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewWorktreeUpdate {
@@ -39,6 +40,28 @@ impl NewWorktreeUpdate {
     pub fn of(update: &Value) -> Option<NewWorktreeUpdate> {
         (update["sessionUpdate"] == NEW_WORKTREE)
             .then(|| NewWorktreeUpdate::deserialize(update).ok())
+            .flatten()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WritesInYourFolderUpdate {
+    pub arm: ArmId,
+    pub folder: PathBuf,
+}
+
+impl WritesInYourFolderUpdate {
+    pub fn to_update(&self) -> Value {
+        json!({
+            "sessionUpdate": WRITES_IN_YOUR_FOLDER,
+            "arm": self.arm,
+            "folder": self.folder,
+        })
+    }
+
+    pub fn of(update: &Value) -> Option<WritesInYourFolderUpdate> {
+        (update["sessionUpdate"] == WRITES_IN_YOUR_FOLDER)
+            .then(|| WritesInYourFolderUpdate::deserialize(update).ok())
             .flatten()
     }
 }
@@ -101,7 +124,7 @@ pub struct ArmStarted {
     pub arm: ArmId,
     pub session: SessionId,
     pub agent: String,
-    pub worktree: PathBuf,
+    pub folder: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -123,6 +146,12 @@ pub struct ArmFailed {
     pub message: String,
     pub stderr: String,
     pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmWaits {
+    pub arm: ArmId,
+    pub waits_for: Option<ArmId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

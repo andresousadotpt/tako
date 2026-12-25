@@ -17,6 +17,8 @@ pub struct ArmModes {
     mode: Option<PermissionMode>,
     choice: ModeChoice,
     pending: Option<PermissionMode>,
+    only_reads: bool,
+    turn_has_no_lock: bool,
     answered: Arc<AtomicBool>,
 }
 
@@ -51,6 +53,8 @@ impl ArmModes {
             mode,
             choice,
             pending: None,
+            only_reads: false,
+            turn_has_no_lock: false,
             answered: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -61,6 +65,22 @@ impl ArmModes {
 
     pub fn mode(&self) -> Option<PermissionMode> {
         self.mode
+    }
+
+    pub fn set_only_reads(&mut self, only_reads: bool) {
+        self.only_reads = only_reads;
+    }
+
+    pub fn set_turn_has_no_lock(&mut self, has_no_lock: bool) {
+        self.turn_has_no_lock = has_no_lock;
+    }
+
+    pub fn only_reads(&self) -> bool {
+        self.only_reads
+    }
+
+    pub fn may_write(&self) -> bool {
+        self.mode != Some(PermissionMode::ReadOnly)
     }
 
     pub fn refuse_all(&self) -> bool {
@@ -113,7 +133,13 @@ impl ArmModes {
             return changed_if(options_changed);
         }
         match mode::most_open_with_value(&profile, &value) {
-            Some(reported) if self.may_follow(reported) => self.follow(reported),
+            Some(reported) if self.may_follow(reported) => {
+                if self.turn_has_no_lock && self.opens_with(reported) {
+                    self.defer(reported);
+                    return Reaction::SetBack;
+                }
+                self.follow(reported)
+            }
             _ => {
                 tracing::warn!(
                     agent = self.shown_name,
@@ -151,9 +177,13 @@ impl ArmModes {
         before != self.grayed_out()
     }
 
+    fn opens_with(&self, reported: PermissionMode) -> bool {
+        self.mode.is_some_and(|current| reported > current)
+    }
+
     fn may_follow(&self, reported: PermissionMode) -> bool {
-        let is_stricter = self.mode.is_some_and(|current| reported <= current);
-        is_stricter || self.answered.swap(false, Ordering::SeqCst)
+        !self.opens_with(reported)
+            || (!self.only_reads && self.answered.swap(false, Ordering::SeqCst))
     }
 
     fn follow(&mut self, reported: PermissionMode) -> Reaction {
@@ -272,6 +302,31 @@ mod tests {
         );
         assert_eq!(mode_of(&modes), Some(PermissionMode::AcceptEdits));
         assert_eq!(modes.react(&agent_set("agent")), Reaction::SetBack);
+    }
+
+    #[test]
+    fn a_turn_with_no_lock_keeps_its_mode_until_it_ends() {
+        let mut modes = arm_modes(PermissionMode::ReadOnly);
+        modes.set_turn_has_no_lock(true);
+        modes.answered_flag().store(true, Ordering::SeqCst);
+        assert_eq!(
+            modes.react(&agent_set("workspace-write")),
+            Reaction::SetBack
+        );
+        assert_eq!(mode_of(&modes), Some(PermissionMode::ReadOnly));
+        assert_eq!(modes.take_pending(), Some(PermissionMode::AcceptEdits));
+    }
+
+    #[test]
+    fn where_arms_only_read_your_answer_opens_no_mode() {
+        let mut modes = arm_modes(PermissionMode::ReadOnly);
+        modes.set_only_reads(true);
+        modes.answered_flag().store(true, Ordering::SeqCst);
+        assert_eq!(
+            modes.react(&agent_set("workspace-write")),
+            Reaction::SetBack
+        );
+        assert_eq!(modes.take_pending(), None);
     }
 
     #[test]

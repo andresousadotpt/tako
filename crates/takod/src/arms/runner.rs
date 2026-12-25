@@ -16,7 +16,7 @@ use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
 use tako_protocol::{code, method};
-use tokio::sync::{Mutex as TurnLock, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until, timeout};
 
@@ -28,15 +28,17 @@ use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::pause::{self, Waiting};
+use super::place::Place;
 use super::push_guard::with_push_guard;
 use super::queued::QueuedPrompt;
 use super::redaction::redact_shown;
 use super::workplace::{self, OldAgentSession, Workplace};
+use super::writes::{NotStarted, WritingTurn};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
 };
-use crate::acp::mode::ModeChoice;
+use crate::acp::mode::{self, ModeChoice};
 use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess, AgentStreams};
 use crate::agent_methods;
@@ -51,6 +53,7 @@ use crate::mcp::asked::{self, Asker};
 use crate::mcp::context::PullRequestContext;
 use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
+use crate::plain_folders;
 use crate::tasks;
 use crate::trust_methods;
 
@@ -75,7 +78,6 @@ pub struct ArmSpec {
     pub deny: Option<Deny>,
     pub model: ModelPlan,
     pub plan: StartPlan,
-    pub turn_lock: Arc<TurnLock<()>>,
     pub temp: PathBuf,
 }
 
@@ -90,9 +92,25 @@ impl ArmSpec {
     }
 }
 
+type TurnEnd = Result<Ended, NotStarted>;
+
+struct Ended {
+    answer: Result<PromptResponse, Error>,
+    not_saved: Option<String>,
+}
+
+impl From<Result<PromptResponse, Error>> for Ended {
+    fn from(answer: Result<PromptResponse, Error>) -> Ended {
+        Ended {
+            answer,
+            not_saved: None,
+        }
+    }
+}
+
 struct Turn {
     prompt: QueuedPrompt,
-    task: JoinHandle<Result<PromptResponse, Error>>,
+    task: JoinHandle<TurnEnd>,
     was_answered: bool,
     prompting: Arc<AtomicBool>,
     sent_update: bool,
@@ -100,12 +118,18 @@ struct Turn {
 }
 
 impl Turn {
-    async fn answer(&mut self) -> Result<PromptResponse, Error> {
-        let answer = (&mut self.task)
+    async fn end(&mut self) -> TurnEnd {
+        let ended = (&mut self.task)
             .await
-            .unwrap_or_else(|error| Err(Error::into_internal_error(error)));
+            .unwrap_or_else(|error| Ok(Ended::from(Err(Error::into_internal_error(error)))));
         self.was_answered = true;
-        answer
+        ended
+    }
+
+    fn let_go(self) {
+        if self.waits_to_write() {
+            self.task.abort();
+        }
     }
 
     fn retry(&self) -> Option<QueuedPrompt> {
@@ -119,7 +143,7 @@ impl Turn {
         }
     }
 
-    fn waits_for_the_worktree(&self) -> bool {
+    fn waits_to_write(&self) -> bool {
         !self.prompting.load(Ordering::Acquire)
     }
 }
@@ -146,7 +170,7 @@ struct Runner {
     process: AgentProcess,
     capabilities: AgentCapabilities,
     session: SessionId,
-    worktree: PathBuf,
+    place: Place,
     modes: ArmModes,
     gate: ArmGate,
     model: Applied,
@@ -159,7 +183,7 @@ struct Runner {
 }
 
 struct Spawned {
-    worktree: PathBuf,
+    place: Place,
     launched: Launched,
 }
 
@@ -171,7 +195,7 @@ pub struct Launched {
 
 pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     let Spawned {
-        worktree,
+        place,
         launched: Launched {
             gate,
             process,
@@ -189,7 +213,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             return fail_start(&daemon, &spec, agent_failure(&error), Some(&process));
         }
     };
-    match set_up(&daemon, &client, &spec, &worktree).await {
+    match set_up(&daemon, &client, &spec, place.folder()).await {
         Ok(SetUp {
             capabilities,
             session,
@@ -208,7 +232,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 process,
                 capabilities,
                 session,
-                worktree,
+                place,
                 modes,
                 gate,
                 model,
@@ -230,12 +254,12 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
 }
 
 async fn spawn(daemon: &Arc<Daemon>, spec: &mut ArmSpec) -> Result<Spawned, Failure> {
-    let worktree = workplace::prepare(daemon, spec)
+    let place = workplace::prepare(daemon, spec)
         .await
         .map_err(internal_failure)?;
-    let plan = trust_methods::arm::fit_plan(daemon, spec, &worktree).await?;
-    let launched = launch(daemon, spec, &plan, &worktree)?;
-    Ok(Spawned { worktree, launched })
+    let plan = trust_methods::arm::fit_plan(daemon, spec, place.folder()).await?;
+    let launched = launch(daemon, spec, &plan, place.folder())?;
+    Ok(Spawned { place, launched })
 }
 
 pub fn launch(
@@ -503,6 +527,13 @@ fn internal_failure(message: String) -> Failure {
     }
 }
 
+fn cant_save(message: String) -> Failure {
+    Failure {
+        code: code::CANT_SAVE_A_COPY,
+        message,
+    }
+}
+
 fn agent_failure(error: &Error) -> Failure {
     Failure {
         code: i32::from(error.code),
@@ -516,11 +547,11 @@ impl Runner {
         self.keep_replay(&early);
         self.notify_started();
         self.handle_early(early).await;
-        self.start_next_turn();
+        self.start_next_turn().await;
         self.daemon.arm_has_started_again(&self.spec.arm);
         loop {
             self.apply_pending_mode().await;
-            self.start_next_turn();
+            self.start_next_turn().await;
             let flow = tokio::select! {
                 command = commands.recv() => match command {
                     Some(Command::PromptWaits) => Flow::Go,
@@ -618,7 +649,7 @@ impl Runner {
             arm: self.spec.arm.clone(),
             session: self.spec.session.clone(),
             agent: self.spec.agent.clone(),
-            worktree: self.worktree.clone(),
+            folder: self.place.folder().to_path_buf(),
         };
         self.daemon.notify_apps(method::ARM_STARTED, started);
         self.send_history();
@@ -725,14 +756,36 @@ impl Runner {
         }
     }
 
-    fn start_next_turn(&mut self) {
-        if self.turn.is_some() {
+    async fn only_read_where_arms_must(&mut self) {
+        let session = self.daemon.session_file(&self.spec.session);
+        let only_reads = session.is_ok_and(|file| file.only_reads.is_some());
+        self.modes.set_only_reads(only_reads);
+        if only_reads && self.modes.may_write() {
+            self.switch_mode(PermissionMode::ReadOnly).await;
+        }
+    }
+
+    fn cant_only_read(&self) -> Option<Failure> {
+        let must = self.modes.only_reads() && self.place.your_folder().is_some();
+        (must && self.modes.may_write()).then(|| Failure {
+            code: code::MODE_NOT_OFFERED,
+            message: mode::not_offered(&self.spec.shown_name, PermissionMode::ReadOnly).0,
+        })
+    }
+
+    async fn start_next_turn(&mut self) {
+        if self.turn.is_some() || !self.daemon.arms().has_a_prompt(&self.spec.arm) {
             return;
         }
+        self.only_read_where_arms_must().await;
         let Some(prompt) = self.daemon.arms().next_prompt(&self.spec.arm) else {
             return;
         };
         self.daemon.save_arm_queue(&self.spec.arm);
+        if let Some(failure) = self.cant_only_read() {
+            self.show_turn_failure(&failure);
+            return;
+        }
         let prompt = if self.holds_work {
             prompt
         } else {
@@ -744,13 +797,28 @@ impl Runner {
         let client = self.client.clone();
         let session = self.session.clone();
         let text = prompt.text().to_string();
-        let lock = Arc::clone(&self.spec.turn_lock);
+        let takes_the_lock = self.place.worktree().is_some() || self.modes.may_write();
+        self.modes.set_turn_has_no_lock(!takes_the_lock);
+        let writing = takes_the_lock.then(|| WritingTurn {
+            daemon: Arc::clone(&self.daemon),
+            session: self.spec.session.clone(),
+            arm: self.spec.arm.clone(),
+            place: self.place.clone(),
+        });
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
         let task = tokio::spawn(async move {
-            let _writes_the_worktree = lock.lock_owned().await;
+            let writes = match writing {
+                Some(writing) => Some(writing.start().await?),
+                None => None,
+            };
             started.store(true, Ordering::Release);
-            client.prompt(&session, &text).await
+            let answer = client.prompt(&session, &text).await;
+            let not_saved = match writes {
+                Some(writes) => writes.end().await,
+                None => None,
+            };
+            Ok(Ended { answer, not_saved })
         });
         self.turn = Some(Turn {
             prompt,
@@ -878,8 +946,50 @@ impl Runner {
         }
     }
 
-    fn end_turn(&mut self, ended: Result<PromptResponse, Error>) -> Flow {
+    fn end_turn(&mut self, ended: TurnEnd) -> Flow {
         self.flush();
+        match ended {
+            Ok(ended) => {
+                let flow = self.end_started_turn(ended.answer);
+                if let (Flow::Go, Some(message)) = (&flow, ended.not_saved) {
+                    self.show_turn_failure(&cant_save(message));
+                }
+                flow
+            }
+            Err(not_started) => {
+                self.give_the_prompt_back(not_started);
+                Flow::Go
+            }
+        }
+    }
+
+    fn give_the_prompt_back(&mut self, not_started: NotStarted) {
+        let Some(turn) = self.take_turn() else {
+            return;
+        };
+        let (arms, arm) = (self.daemon.arms(), &self.spec.arm);
+        match not_started {
+            NotStarted::HoldsTooMuch => {
+                let folder = self.place.folder();
+                plain_folders::holds_too_much(&self.daemon, &self.spec.session, folder);
+                arms.send_again(arm, turn.prompt);
+                self.notify_stop_reason(QUEUED.to_string());
+            }
+            NotStarted::CantSave(message) => {
+                arms.hold(arm, turn.prompt);
+                self.show_turn_failure(&cant_save(message));
+            }
+        }
+        self.daemon.save_arm_queue(arm);
+    }
+
+    fn show_turn_failure(&self, failure: &Failure) {
+        self.spec
+            .failing(Some(&self.process))
+            .turn_failed(&self.daemon, failure);
+    }
+
+    fn end_started_turn(&mut self, ended: Result<PromptResponse, Error>) -> Flow {
         if ended.as_ref().is_err_and(|error| self.lost_agent(error)) {
             return Flow::Crashed;
         }
@@ -930,10 +1040,7 @@ impl Runner {
 
     fn turn_failed(&self, turn: Turn, error: &Error) {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
-            let failure = agent_failure(error);
-            self.spec
-                .failing(Some(&self.process))
-                .turn_failed(&self.daemon, &failure);
+            self.show_turn_failure(&agent_failure(error));
             self.went_on();
             return;
         };
@@ -955,7 +1062,7 @@ impl Runner {
 
     fn cancel(&mut self) {
         match &mut self.turn {
-            Some(turn) if turn.waits_for_the_worktree() => self.drop_waiting_turn(),
+            Some(turn) if turn.waits_to_write() => self.drop_waiting_turn(),
             Some(turn) => {
                 turn.is_canceled = true;
                 let _ = self.client.cancel(&self.session);
@@ -1023,13 +1130,16 @@ impl Runner {
         let Some(mut turn) = self.take_turn() else {
             return;
         };
-        match timeout(TURN_END_WAIT, turn.answer()).await {
-            Ok(Ok(response)) => {
+        match timeout(TURN_END_WAIT, turn.end()).await {
+            Ok(Ok(Ended {
+                answer: Ok(response),
+                ..
+            })) => {
                 self.flush();
                 self.notify_turn_ended(&response);
             }
             Ok(_) => {}
-            Err(_) => turn.task.abort(),
+            Err(_) => turn.let_go(),
         }
     }
 
@@ -1044,7 +1154,7 @@ impl Runner {
 
     async fn take_last_words(&mut self) {
         let answer = match self.turn.as_mut() {
-            Some(turn) if !turn.was_answered => timeout(LAST_WORDS_WAIT, turn.answer()).await.ok(),
+            Some(turn) if !turn.was_answered => timeout(LAST_WORDS_WAIT, turn.end()).await.ok(),
             _ => None,
         };
         for event in self.early_events() {
@@ -1053,7 +1163,11 @@ impl Runner {
             }
         }
         self.flush();
-        if let Some(Ok(response)) = answer {
+        if let Some(Ok(Ended {
+            answer: Ok(response),
+            ..
+        })) = answer
+        {
             self.take_turn();
             self.went_on();
             self.notify_turn_ended(&response);
@@ -1065,14 +1179,14 @@ impl Runner {
         self.end_process().await;
         let turn = self.turn.take();
         let was_in_turn = turn.is_some();
-        if let Some(turn) = &turn {
-            turn.task.abort();
-        }
         let failure = internal_failure(format!("{} stopped.", self.spec.shown_name));
         let way_back = WayBack {
             retry: turn.as_ref().and_then(Turn::retry),
             loses_agent_session: !self.holds_work,
         };
+        if let Some(turn) = turn {
+            turn.let_go();
+        }
         self.daemon.mcp().tokens().end_arm(&self.spec.arm);
         temp::remove(&self.spec.temp);
         self.spec
@@ -1110,9 +1224,9 @@ fn note_allow(
     }
 }
 
-async fn turn_end(turn: &mut Option<Turn>) -> Result<PromptResponse, Error> {
+async fn turn_end(turn: &mut Option<Turn>) -> TurnEnd {
     match turn.as_mut() {
-        Some(turn) => turn.answer().await,
+        Some(turn) => turn.end().await,
         None => std::future::pending().await,
     }
 }

@@ -1,9 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use tako_protocol::arm::ArmId;
 
 use super::agent_session::AgentSessionId;
+use super::place::Place;
 use super::runner::ArmSpec;
 use super::temp;
 use crate::daemon::Daemon;
@@ -13,9 +14,9 @@ use crate::worktrees::{self, NewWorktree, Worktree};
 
 pub enum Workplace {
     Create(NewWorktree),
-    Join(Worktree),
+    Join(Place),
     Restore {
-        worktree: Worktree,
+        place: Place,
         agent_session: OldAgentSession,
         context: Option<String>,
     },
@@ -43,25 +44,32 @@ impl OldAgentSession {
 }
 
 impl Workplace {
-    pub fn worktree(&self) -> &Path {
+    pub fn folder(&self) -> &Path {
         match self {
             Workplace::Create(new) => &new.worktree,
-            Workplace::Join(worktree) | Workplace::Restore { worktree, .. } => &worktree.worktree,
+            Workplace::Join(place) | Workplace::Restore { place, .. } => place.folder(),
+        }
+    }
+
+    pub fn your_folder(&self) -> Option<&Path> {
+        match self {
+            Workplace::Create(_) => None,
+            Workplace::Join(place) | Workplace::Restore { place, .. } => place.your_folder(),
         }
     }
 }
 
-pub async fn prepare(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<PathBuf, String> {
-    let worktree = find_worktree(daemon, spec).await;
+pub async fn prepare(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Place, String> {
+    let place = find_place(daemon, spec).await;
     match &spec.workplace {
-        Workplace::Create(_) => keep_in_session(daemon, spec, worktree.as_ref().ok()),
+        Workplace::Create(_) => keep_in_session(daemon, spec, place.as_ref().ok()),
         Workplace::Join(joined) => keep_in_session(daemon, spec, Some(joined)),
         Workplace::Restore { .. } => {}
     }
-    worktree.map(|worktree| worktree.worktree)
+    place
 }
 
-async fn find_worktree(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Worktree, String> {
+async fn find_place(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Place, String> {
     temp::create(&spec.temp)
         .map_err(|error| format!("Can't create the arm's temp folder: {error}."))?;
     match &spec.workplace {
@@ -69,9 +77,9 @@ async fn find_worktree(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Worktree,
             let worktree = create_worktree(daemon, new).await?;
             trust_methods::arm::remember_new_worktree(daemon, &spec.session, &worktree.worktree)
                 .await;
-            Ok(worktree)
+            Ok(Place::from(worktree))
         }
-        Workplace::Join(worktree) | Workplace::Restore { worktree, .. } => Ok(worktree.clone()),
+        Workplace::Join(place) | Workplace::Restore { place, .. } => Ok(place.clone()),
     }
 }
 
@@ -87,24 +95,24 @@ async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree,
     Err(format!("Can't create the worktree: {message}"))
 }
 
-fn keep_in_session(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) {
-    let record = new_record(daemon, spec, worktree);
+fn keep_in_session(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) {
+    let record = new_record(daemon, spec, place);
     daemon.change_session(&spec.session, |file| match file.arm_mut(&spec.arm) {
         Some(known) => {
-            known.worktree = record.worktree;
+            known.place = record.place;
             known.merged_at = None;
         }
         None => file.arms.push(record),
     });
 }
 
-fn new_record(daemon: &Daemon, spec: &ArmSpec, worktree: Option<&Worktree>) -> ArmRecord {
+fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmRecord {
     ArmRecord {
         arm: spec.arm.clone(),
         agent: spec.agent.clone(),
         agent_session: None,
         repo: spec.repo.clone(),
-        worktree: worktree.cloned(),
+        place: place.cloned(),
         merged_at: None,
         context: None,
         queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),

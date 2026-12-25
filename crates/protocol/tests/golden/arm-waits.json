@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"arm.waits","params":{"arm":"writer-2","waits_for":"claude-code-1"}}

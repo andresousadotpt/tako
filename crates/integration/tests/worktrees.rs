@@ -62,7 +62,7 @@ fn setup_with(script: &str) -> Setup {
         viewer: arms.takod.connect_as(ClientKind::Test),
         arms,
         arm,
-        worktree: started.worktree,
+        worktree: started.folder,
         repo,
     }
 }
@@ -562,7 +562,7 @@ fn a_repo_that_fails_leaves_the_others_up_to_date() {
         let arm = arms.start_in(Some(repo), "fake", "Write notes");
         let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
         let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-        started.worktree
+        started.folder
     });
     let viewer = arms.takod.connect_as(ClientKind::Test);
     viewer.watch_worktrees(Some(&arms.session)).unwrap();

@@ -572,7 +572,7 @@ fn a_push_that_skips_the_rules_fails_in_git() {
     let arm = arms.start("fake", "Hello");
     let started: ArmStarted = arms.next_of(method::ARM_STARTED, &arm);
     let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
-    let printed = fs::read_to_string(started.worktree.join("pushed.txt")).unwrap();
+    let printed = fs::read_to_string(started.folder.join("pushed.txt")).unwrap();
     assert!(printed.contains("only-takod-pushes"), "{printed}");
     assert!(printed.ends_with("exit 128\n"), "{printed}");
 }

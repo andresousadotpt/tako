@@ -99,7 +99,7 @@ fn place(report: &ErrorReport) -> Option<String> {
 
 fn short_name(repo: &RepoId) -> Option<&str> {
     let (_, name) = repo.0.rsplit_once('/')?;
-    (!repo.has_no_remote()).then_some(name)
+    (!repo.has_no_name()).then_some(name)
 }
 
 fn log(output: &str) -> Option<String> {
@@ -285,12 +285,14 @@ exit 9
     }
 
     #[test]
-    fn a_repo_with_no_remote_has_no_name() {
-        let report = ErrorReport {
-            repo: Some(RepoId("local/9f2c1e0".to_string())),
-            ..arm_report()
-        };
-        assert!(render(&report).contains("/sync-service · branch tako/"));
+    fn a_repo_with_no_remote_and_a_plain_folder_have_no_name() {
+        for id in ["local/9f2c1e0", "folder/9f2c1e0"] {
+            let report = ErrorReport {
+                repo: Some(RepoId(id.to_string())),
+                ..arm_report()
+            };
+            assert!(render(&report).contains("/sync-service · branch tako/"));
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ impl Setup {
         let arm = self.arms.start_in(repo, "fake", prompt);
         let started: ArmStarted = self.arms.next_of(method::ARM_STARTED, &arm);
         let _: ArmTurnEnded = self.arms.next_of(method::ARM_TURN_ENDED, &arm);
-        started.worktree
+        started.folder
     }
 
     fn repo_id(&self, repo: usize) -> RepoId {
