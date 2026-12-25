@@ -7,21 +7,20 @@ use super::dialog::{Dialog, detail};
 use super::failure::{BusyArm, Shown, title};
 use super::{DeleteSession, Failed};
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::dialog::title_line;
 use crate::parts::error_line::ASK_AN_AGENT;
+use crate::parts::failure::{output_box, red_title};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const CLOSE: &str = "Close";
 const TRY_AGAIN: &str = "Try again";
-const LONGEST_OUTPUT: f32 = 256.;
 
 pub fn dialog(failed: &Failed, cx: &Context<DeleteSession>) -> Dialog {
     let failure = &failed.failure;
     let (shown, after) = match &failure.shown {
         Shown::Output { command, output } => (
-            output_box(command.as_deref(), output, cx).into_any_element(),
+            output_box("delete-session-output", command.as_deref(), output, cx).into_any_element(),
             detail(failure.after.clone(), cx),
         ),
         Shown::Arms(arms) => (
@@ -34,7 +33,7 @@ pub fn dialog(failed: &Failed, cx: &Context<DeleteSession>) -> Dialog {
         .as_ref()
         .map(|error| ask_error_line(error, cx).into_any_element());
     let content = [
-        red_title(&failed.named.title, cx).into_any_element(),
+        red_title(title(&failed.named.title), cx).into_any_element(),
         div().child(failure.why.clone()).into_any_element(),
         shown,
         after.into_any_element(),
@@ -49,51 +48,6 @@ pub fn dialog(failed: &Failed, cx: &Context<DeleteSession>) -> Dialog {
             .chain([buttons(cx).into_any_element()])
             .collect(),
     }
-}
-
-fn red_title(session: &str, cx: &App) -> Div {
-    let error = hsla(cx.palette().error);
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(div().flex_none().size_2().rounded_full().bg(error))
-        .child(
-            title_line(cx)
-                .min_w_0()
-                .text_color(error)
-                .child(title(session)),
-        )
-}
-
-fn output_box(command: Option<&str>, output: &str, cx: &App) -> impl IntoElement {
-    let palette = cx.palette();
-    div()
-        .id("delete-session-output")
-        .flex()
-        .flex_col()
-        .gap_1()
-        .max_h(px(LONGEST_OUTPUT))
-        .overflow_y_scroll()
-        .px(px(10.))
-        .py_2()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.sidebar))
-        .children(command.map(|command| {
-            div()
-                .text_role(TextRole::MonoSmall, cx)
-                .line_height(px(15.))
-                .text_color(hsla(palette.label))
-                .child(command.to_string())
-        }))
-        .child(
-            div()
-                .text_role(TextRole::Mono, cx)
-                .text_color(hsla(palette.text))
-                .child(output.to_string()),
-        )
 }
 
 fn arm_list(arms: &[BusyArm], cx: &App) -> impl IntoElement {

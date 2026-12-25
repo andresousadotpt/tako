@@ -24,6 +24,7 @@ use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
 };
+use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems,
@@ -442,6 +443,22 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<PutBack, CallError>> {
         self.call(cx, move |takod| takod.redo_in_folder(&params))
+    }
+
+    pub fn first_commit(
+        &mut self,
+        params: FirstCommitParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<FirstCommit, CallError>> {
+        self.call(cx, move |takod| takod.first_commit(&params))
+    }
+
+    pub fn make_a_repo(
+        &mut self,
+        params: RepoMakeParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<RepoMakeResult, CallError>> {
+        self.call(cx, move |takod| takod.make_a_repo(&params))
     }
 
     pub fn repo_branch(

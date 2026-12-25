@@ -24,13 +24,22 @@ pub fn question_dialog(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let area = window.viewport_size();
     let scrim = question.id;
     let card = card(question, focus, on_escape, cx);
+    from_anywhere(scrim, card, window, cx)
+}
+
+pub fn from_anywhere(
+    scrim: &'static str,
+    dialog: impl IntoElement,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let area = window.viewport_size();
     let whole_window = div()
         .w(area.width)
         .h(area.height)
-        .child(over_the_window(scrim, card, cx));
+        .child(over_the_window(scrim, dialog, cx));
     anchored()
         .position(point(px(0.), px(0.)))
         .child(whole_window)

@@ -155,9 +155,9 @@ impl PlanCard {
             return Vec::new();
         };
         let mut repos: Vec<RepoId> = Vec::new();
-        for listed in &live.info().repos {
-            if !repos.contains(&listed.repo) {
-                repos.push(listed.repo.clone());
+        for repo in live.info().repos_now() {
+            if !repos.contains(repo) {
+                repos.push(repo.clone());
             }
         }
         repos

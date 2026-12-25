@@ -27,6 +27,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod compare;
+pub mod first_commit;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;

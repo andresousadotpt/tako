@@ -14,6 +14,7 @@ pub mod edit_preview;
 pub mod empty_tab;
 pub mod error_band;
 pub mod error_line;
+pub mod failure;
 pub mod file_header;
 pub mod fix_menu;
 pub mod grip;

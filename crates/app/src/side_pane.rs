@@ -404,13 +404,19 @@ impl SidePane {
         story.plain_folders().bars(&controls, cx)
     }
 
+    fn repo_card(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let story = self.story.read(cx);
+        let controls = story.undo_controls(self.story.downgrade(), cx);
+        controls.repo_card(window, cx)
+    }
+
     fn no_changes(&self, cx: &Context<SidePane>) -> AnyElement {
         let story = self.story.read(cx);
         let controls = story.undo_controls(self.story.downgrade(), cx);
         if let Some(as_it_was) = story.plain_folders().no_changes(&controls, cx) {
             return as_it_was;
         }
-        let bars = story.plain_folders().can_redo();
+        let bars = story.plain_folders().have_buttons();
         let bars = bars.then(|| story.plain_folders().bars(&controls, cx));
         let info = self.info(cx);
         let has_arms = info.is_some_and(|info| !info.arms.is_empty());
@@ -537,8 +543,10 @@ fn too_many_files(files: &TooManyFiles, cx: &App) -> AnyElement {
 
 impl Render for SidePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<SidePane>) -> impl IntoElement {
-        self.story
-            .update(cx, |story, cx| story.focus_the_undo_question(window, cx));
+        self.story.update(cx, |story, cx| {
+            story.focus_the_undo_question(window, cx);
+            story.focus_the_repo_card(window, cx);
+        });
         let body = (!self.shows_the_thread()).then(|| self.body(window, cx));
         let shows_changes = !self.shows_the_thread() && matches!(self.tab, Tab::Story | Tab::Files);
         let shows_a_bar = self.place == Place::InOneColumn || self.shows_the_usual_tabs(cx);
@@ -561,5 +569,6 @@ impl Render for SidePane {
             .children(their_head)
             .children(older)
             .children(body)
+            .children(self.repo_card(window, cx))
     }
 }

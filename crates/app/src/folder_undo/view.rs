@@ -27,7 +27,7 @@ pub fn width_of_undo(window: &Window, cx: &App) -> f32 {
 }
 
 impl UndoControls<'_> {
-    fn acts(
+    pub fn acts(
         &self,
         act: impl Fn(&mut StoryView, &mut Context<StoryView>) + 'static,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
@@ -43,24 +43,27 @@ impl UndoControls<'_> {
             folder: folder.to_path_buf(),
             path: None,
         };
-        self.outlined("undo-all", UNDO_ALL, cx, move |view, cx| {
+        self.outlined("undo-all", UNDO_ALL, self.can_undo, cx, move |view, cx| {
             view.undo(asked.clone(), cx);
         })
     }
 
     pub fn redo(&self, folder: &Path, cx: &App) -> AnyElement {
         let folder = folder.to_path_buf();
-        self.outlined("redo", REDO, cx, move |view, cx| view.redo(&folder, cx))
+        self.outlined("redo", REDO, self.can_undo, cx, move |view, cx| {
+            view.redo(&folder, cx);
+        })
     }
 
-    fn outlined(
+    pub fn outlined(
         &self,
         id: &'static str,
         label: &'static str,
+        is_free: bool,
         cx: &App,
         act: impl Fn(&mut StoryView, &mut Context<StoryView>) + 'static,
     ) -> AnyElement {
-        if !self.can_undo {
+        if !is_free {
             return waits(id, label, cx);
         }
         other_button(id, label, cx)
@@ -186,7 +189,7 @@ impl UndoControls<'_> {
     }
 }
 
-fn waits(id: &'static str, label: impl Into<SharedString>, cx: &App) -> AnyElement {
+pub fn waits(id: &'static str, label: impl Into<SharedString>, cx: &App) -> AnyElement {
     button(id, label, ButtonKind::Waiting, cx)
         .debug_selector(move || format!("{id}-waits"))
         .into_any_element()

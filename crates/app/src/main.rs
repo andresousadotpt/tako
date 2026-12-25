@@ -44,6 +44,7 @@ mod pull_requests;
 #[cfg(all(test, debug_assertions))]
 mod real_takod;
 mod rename_session;
+mod repo_card;
 mod restart_question;
 mod retry;
 mod session_header;

@@ -41,6 +41,7 @@ use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
 use crate::plain_folder::PlainFolders;
 use crate::pull_requests::merge_order::{MergeOrder, merge_order};
+use crate::repo_card::RepoCard;
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
 use crate::story_files::{self, ChangedRows, FileContent, LineKind, TextDiff};
@@ -76,6 +77,7 @@ pub struct StoryView {
     ask_error: Option<(SharedString, String)>,
     changes_ask_error: Option<String>,
     folder_undo: FolderUndo,
+    repo_card: RepoCard,
     _subscription: Subscription,
 }
 
@@ -167,12 +169,21 @@ impl StoryView {
             ask_error: None,
             changes_ask_error: None,
             folder_undo: FolderUndo::default(),
+            repo_card: RepoCard::default(),
             _subscription: subscription,
         }
     }
 
     pub fn connection(&self) -> &Entity<Connection> {
         &self.connection
+    }
+
+    pub fn repo_card(&self) -> &RepoCard {
+        &self.repo_card
+    }
+
+    pub fn repo_card_mut(&mut self) -> &mut RepoCard {
+        &mut self.repo_card
     }
 
     pub fn folder_undo(&self) -> &FolderUndo {
@@ -192,6 +203,7 @@ impl StoryView {
         self.listing = None;
         self.older = None;
         self.forget_the_undo();
+        self.forget_the_repo_card();
         self.forget_files(cx);
         self.sync(cx);
         cx.notify();
@@ -399,6 +411,9 @@ impl StoryView {
                 path,
             } => {
                 self.session.as_ref().filter(|shown| *shown == session)?;
+                if path.is_none() {
+                    self.show_repo_ask_error(worktree, error);
+                }
                 let key = match path {
                     Some(path) => story_list::key_of(worktree, path),
                     None => story_list::key_of_worktree(worktree),

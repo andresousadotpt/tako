@@ -50,10 +50,10 @@ fn worktree_of(arm: &SessionArm) -> Option<Place> {
 }
 
 fn session_folder(folder: &Path, info: &SessionInfo) -> Place {
-    let repo = info.repos.iter().find(|entry| entry.folder == folder);
+    let repo = info.newest_repo_of(folder);
     let alone = folder_alone(folder);
     Place {
-        badge: repo.map_or(alone.badge, |entry| entry.repo.0.clone()),
+        badge: repo.map_or(alone.badge, |repo| repo.0.clone()),
         ..alone
     }
 }
@@ -64,5 +64,36 @@ fn folder_alone(folder: &Path) -> Place {
         badge: folder.display().to_string(),
         name: folder_name(folder),
         detail: labels::home_path(folder, env::home_dir().as_deref()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn info(repos: &[&str]) -> SessionInfo {
+        let repos: Vec<_> = repos
+            .iter()
+            .map(|repo| json!({"repo": repo, "folder": "/work/course"}))
+            .collect();
+        serde_json::from_value(json!({
+            "session": "exercises",
+            "folders": ["/work/course"],
+            "repos": repos,
+            "mode": "ask",
+            "model": null,
+            "arms": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plain_folder_that_became_a_repo_has_the_repos_badge() {
+        let badge = |info: &SessionInfo| session_folders(info)[0].badge.clone();
+        assert_eq!(badge(&info(&["folder/1a2b"])), "folder/1a2b");
+        assert_eq!(badge(&info(&["folder/1a2b", "local/9f2c"])), "local/9f2c");
+        assert_eq!(badge(&info(&[])), "/work/course");
     }
 }

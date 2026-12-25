@@ -22,6 +22,7 @@ pub struct PlainFolder {
     folder: PathBuf,
     has_changes: bool,
     can_redo: bool,
+    can_be_a_repo: bool,
     name: String,
     since: Since,
     left_out: Vec<LeftOut>,
@@ -54,8 +55,10 @@ impl PlainFolders {
         self.shown.iter().any(|shown| shown.folder == folder)
     }
 
-    pub fn can_redo(&self) -> bool {
-        self.shown.iter().any(|shown| shown.can_redo)
+    pub fn have_buttons(&self) -> bool {
+        self.shown
+            .iter()
+            .any(|shown| shown.can_redo || shown.can_be_a_repo)
     }
 
     pub fn bars(&self, controls: &UndoControls, cx: &App) -> Vec<AnyElement> {
@@ -84,7 +87,8 @@ impl PlainFolders {
         let zone = TimeZone::system();
         let text = as_it_was(&folder.name, &folder.since, clock(&zone));
         let redo = folder.can_redo.then(|| controls.redo(&folder.folder, cx));
-        let tab = empty_tab(NO_CHANGES, text, redo.into_iter().collect(), cx)
+        let buttons = redo.into_iter().chain(folder.make_it_a_repo(controls, cx));
+        let tab = empty_tab(NO_CHANGES, text, buttons.collect(), cx)
             .debug_selector(|| "no-changes-in-your-folder".to_string());
         let shown = div()
             .flex()
@@ -107,11 +111,17 @@ impl PlainFolder {
             folder: worktree.worktree.clone(),
             has_changes: !worktree.files.is_empty(),
             can_redo: worktree.can_redo,
+            can_be_a_repo: worktree.can_be_a_repo,
             name: folder_name(&worktree.worktree),
             since: worktree.since.clone()?,
             left_out: worktree.left_out.clone(),
             more_left_out: worktree.more_left_out,
         })
+    }
+
+    fn make_it_a_repo(&self, controls: &UndoControls, cx: &App) -> Option<AnyElement> {
+        self.can_be_a_repo
+            .then(|| controls.make_it_a_repo(&self.folder, cx))
     }
 
     fn bar(&self, name: Option<&str>, clock: Clock, controls: &UndoControls, cx: &App) -> Div {
@@ -134,6 +144,7 @@ impl PlainFolder {
             .child(text)
             .children(redo)
             .children(undo_all)
+            .children(self.make_it_a_repo(controls, cx))
     }
 
     fn note(&self, cx: &App) -> Option<Div> {

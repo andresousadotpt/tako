@@ -1,4 +1,4 @@
-mod view;
+pub mod view;
 
 pub use view::width_of_undo;
 
@@ -13,6 +13,7 @@ use tako_protocol::{CallError, code};
 use crate::labels;
 use crate::labels::undo;
 use crate::link_state::LinkState;
+use crate::repo_card::RepoCard;
 use crate::story_view::StoryView;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,10 +54,18 @@ pub struct FolderUndo {
 pub struct UndoControls<'a> {
     pub undo: &'a FolderUndo,
     pub can_undo: bool,
+    pub repo_card: &'a RepoCard,
     pub view: WeakEntity<StoryView>,
 }
 
 impl FolderUndo {
+    pub fn cant(&mut self, folder: PathBuf, why: String) {
+        self.problem = Some(Problem {
+            folder,
+            lines: why.lines().map(str::to_string).collect(),
+        });
+    }
+
     fn starts(&mut self) -> u64 {
         self.runs = true;
         self.question = None;
@@ -95,7 +104,7 @@ fn yours_of(error: &CallError) -> Option<YourChangesData> {
     yours.flatten()
 }
 
-fn message(error: &CallError) -> String {
+pub fn message(error: &CallError) -> String {
     match error {
         CallError::Rpc(error) => error.message.clone(),
         CallError::TimedOut(_) => labels::NO_ANSWER_IN_TIME.to_string(),
@@ -117,6 +126,7 @@ impl StoryView {
         let writes = self.info(cx).is_none_or(an_arm_can_write);
         UndoControls {
             undo: self.folder_undo(),
+            repo_card: self.repo_card(),
             can_undo: is_connected && !writes && !self.folder_undo().runs,
             view,
         }

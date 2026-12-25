@@ -1,5 +1,6 @@
 use super::*;
 
+mod repo;
 mod undo;
 
 const COURSE: &str = "/w/course";

@@ -49,14 +49,14 @@ impl SessionFolders {
             })
         });
         let folders = info.folders.iter().map(|folder| {
-            let repo = info.repos.iter().find(|repo| &repo.folder == folder);
+            let repo = info.newest_repo_of(folder);
             SessionFolder {
                 path: folder.clone(),
                 badge: match repo {
-                    Some(repo) => repo.repo.0.clone(),
+                    Some(repo) => repo.0.clone(),
                     None => name_of(folder),
                 },
-                repo: repo.map(|repo| repo.repo.clone()),
+                repo: repo.cloned(),
                 is_worktree: false,
                 ask_from: folder.clone(),
             }
@@ -155,7 +155,40 @@ impl SessionFolders {
 mod tests {
     use std::os::unix::fs::symlink;
 
+    use serde_json::json;
+
     use super::*;
+
+    fn info(repos: &[&str]) -> SessionInfo {
+        let repos: Vec<_> = repos
+            .iter()
+            .map(|repo| json!({"repo": repo, "folder": "/work/course"}))
+            .collect();
+        serde_json::from_value(json!({
+            "session": "exercises",
+            "folders": ["/work/course"],
+            "repos": repos,
+            "mode": "ask",
+            "model": null,
+            "arms": [],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plain_folder_that_became_a_repo_is_the_repo() {
+        let folder_of = |repos: &[&str]| {
+            let folders = SessionFolders::of(&info(repos));
+            let place = folders.named_place(Path::new("/work/course/a.md")).unwrap();
+            (place.folder.badge, place.folder.repo.unwrap().0)
+        };
+        let both = |repo: &str| (repo.to_string(), repo.to_string());
+        assert_eq!(folder_of(&["folder/1a2b"]), both("folder/1a2b"));
+        assert_eq!(
+            folder_of(&["folder/1a2b", "local/9f2c"]),
+            both("local/9f2c")
+        );
+    }
 
     #[test]
     fn a_path_outside_the_folders_is_not_named() {
