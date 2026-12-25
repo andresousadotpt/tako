@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::index::walk::each_file;
+use crate::index::walk::{IgnoreRules, each_file};
 
 pub type Paths = Arc<[Box<str>]>;
 
@@ -13,22 +13,27 @@ pub struct FolderFiles {
     pub is_cut_short: bool,
 }
 
-pub async fn walk(folder: PathBuf, max_files: usize) -> io::Result<FolderFiles> {
+pub async fn walk(
+    folder: PathBuf,
+    rules: IgnoreRules,
+    max_files: usize,
+) -> io::Result<FolderFiles> {
     let waiting = Arc::new(());
     let walk_waits = Arc::downgrade(&waiting);
     let is_wanted = move || walk_waits.strong_count() > 0;
-    tokio::task::spawn_blocking(move || files_in(&folder, max_files, is_wanted))
+    tokio::task::spawn_blocking(move || files_in(&folder, rules, max_files, is_wanted))
         .await
         .unwrap_or_else(|error| Err(error.into()))
 }
 
 fn files_in(
     folder: &Path,
+    rules: IgnoreRules,
     max_files: usize,
     is_wanted: impl Fn() -> bool,
 ) -> io::Result<FolderFiles> {
     fs::read_dir(folder)?;
-    let mut found = each_file(folder)
+    let mut found = each_file(folder, rules)
         .take_while(|_| is_wanted())
         .filter_map(|file| {
             let path = file.strip_prefix(folder).ok()?.to_str()?;
@@ -63,7 +68,13 @@ mod tests {
     }
 
     fn paths_in(folder: &Path) -> Vec<String> {
-        let files = files_in(folder, MAX_FILES_PER_FOLDER, || true).unwrap();
+        let files = files_in(
+            folder,
+            IgnoreRules::AlsoFromAbove,
+            MAX_FILES_PER_FOLDER,
+            || true,
+        )
+        .unwrap();
         files.paths.iter().map(ToString::to_string).collect()
     }
 
@@ -99,9 +110,26 @@ mod tests {
     }
 
     #[test]
+    fn a_scratch_folder_doesnt_follow_the_rules_of_a_repo_above() {
+        let home = folder_with(&[".git/HEAD", "scratch/session/a.ts"]);
+        fs::write(home.path().join(".gitignore"), "*\n").unwrap();
+        let scratch = home.path().join("scratch/session");
+        let rules = IgnoreRules::of(home.path(), &scratch);
+        let files = files_in(&scratch, rules, MAX_FILES_PER_FOLDER, || true).unwrap();
+        assert_eq!(files.paths.len(), 1);
+        assert!(paths_in(&scratch).is_empty());
+    }
+
+    #[test]
     fn a_walk_nobody_waits_for_stops() {
         let folder = folder_with(&["a.ts", "b.ts"]);
-        let files = files_in(folder.path(), MAX_FILES_PER_FOLDER, || false).unwrap();
+        let files = files_in(
+            folder.path(),
+            IgnoreRules::AlsoFromAbove,
+            MAX_FILES_PER_FOLDER,
+            || false,
+        )
+        .unwrap();
         assert!(files.paths.is_empty());
     }
 
@@ -109,14 +137,25 @@ mod tests {
     fn a_missing_folder_is_an_error() {
         let folder = tempfile::tempdir().unwrap();
         let gone = folder.path().join("gone");
-        assert!(files_in(&gone, MAX_FILES_PER_FOLDER, || true).is_err());
+        assert!(
+            files_in(
+                &gone,
+                IgnoreRules::AlsoFromAbove,
+                MAX_FILES_PER_FOLDER,
+                || true
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn a_walk_stops_at_the_limit_and_says_so() {
         let folder = folder_with(&["a.ts", "b.ts", "src/c.ts"]);
         for (max_files, kept, is_cut_short) in [(2, 2, true), (3, 3, false), (4, 3, false)] {
-            let files = files_in(folder.path(), max_files, || true).unwrap();
+            let files = files_in(folder.path(), IgnoreRules::AlsoFromAbove, max_files, || {
+                true
+            })
+            .unwrap();
             assert_eq!(files.paths.len(), kept, "limit {max_files}");
             assert_eq!(files.is_cut_short, is_cut_short, "limit {max_files}");
         }
@@ -130,7 +169,11 @@ mod tests {
             looked_at.set(looked_at.get() + 1);
             true
         };
-        assert!(files_in(folder.path(), 2, count).unwrap().is_cut_short);
+        assert!(
+            files_in(folder.path(), IgnoreRules::AlsoFromAbove, 2, count)
+                .unwrap()
+                .is_cut_short
+        );
         assert_eq!(looked_at.get(), 3);
     }
 }

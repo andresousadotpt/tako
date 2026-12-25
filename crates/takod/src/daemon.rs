@@ -144,7 +144,7 @@ impl Daemon {
             git: Git::new(&config.git).with_ceiling(ceiling::above_scratch_folders(&config.home)),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
-            file_lists: FileLists::default(),
+            file_lists: FileLists::in_home(&config.home),
             copies: Arc::default(),
             language_servers: LanguageServers::default(),
             pull_requests: PullRequestStore::new(&config.home),

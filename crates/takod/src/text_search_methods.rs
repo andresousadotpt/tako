@@ -10,6 +10,7 @@ use tako_search::text::TextQuery;
 use crate::clients::{self, Outbox};
 use crate::daemon::Daemon;
 use crate::files::text_search::{SearchedFolder, TextSearch, Told};
+use crate::index::walk::IgnoreRules;
 use crate::params::field;
 
 #[derive(Default)]
@@ -53,6 +54,7 @@ impl TextSearches {
         let folders = session.folders.iter().map(|folder| SearchedFolder {
             folder: folder.clone(),
             repo: session.newest_repo_of(folder).cloned(),
+            rules: IgnoreRules::of(&daemon.config().home, folder),
         });
         let wanted = Arc::new(());
         self.newest += 1;

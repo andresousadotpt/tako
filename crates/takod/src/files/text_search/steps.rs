@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use ignore::{DirEntry, WalkBuilder};
 
+use super::SearchedFolder;
+
 pub enum Step {
     File(FileToSearch),
     Ended(usize),
@@ -16,9 +18,9 @@ pub struct FileToSearch {
     pub real_path: PathBuf,
 }
 
-pub fn steps(folders: &[PathBuf]) -> impl Iterator<Item = Step> + Send {
+pub fn steps(folders: &[SearchedFolder]) -> impl Iterator<Item = Step> + Send {
     (0..folders.len()).flat_map(|folder| {
-        let (real_folder, end) = match real_folder(&folders[folder]) {
+        let (real_folder, end) = match real_folder(&folders[folder].folder) {
             Ok(real_folder) => (Some(real_folder), Step::Ended(folder)),
             Err(error) => (None, Step::CantRead(folder, error)),
         };
@@ -44,14 +46,22 @@ fn is_of_git(entry: &DirEntry) -> bool {
     entry.depth() > 0 && entry.file_name() == ".git"
 }
 
-fn files_in(folders: &[PathBuf], folder: usize) -> impl Iterator<Item = PathBuf> + Send + use<> {
-    let root = folders[folder].clone();
+fn files_in(
+    folders: &[SearchedFolder],
+    folder: usize,
+) -> impl Iterator<Item = PathBuf> + Send + use<> {
+    let SearchedFolder {
+        folder: root,
+        rules,
+        ..
+    } = folders[folder].clone();
     let shown_on_their_own: Vec<PathBuf> = folders
         .iter()
-        .filter(|other| **other != root)
-        .cloned()
+        .map(|other| other.folder.clone())
+        .filter(|other| *other != root)
         .collect();
     WalkBuilder::new(&root)
+        .parents(rules.come_from_above())
         .hidden(false)
         .follow_links(false)
         .sort_by_file_name(|one, other| one.cmp(other))

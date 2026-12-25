@@ -35,6 +35,7 @@ impl Folders {
         let folders = folders.iter().map(|name| SearchedFolder {
             folder: self.path(name),
             repo: None,
+            rules: IgnoreRules::of(&self.path("home"), &self.path(name)),
         });
         TextSearch {
             pattern: plain(text).compile().unwrap(),
@@ -330,6 +331,7 @@ fn it_finds_what_rg_finds() {
             folders: vec![SearchedFolder {
                 folder: folder.clone(),
                 repo: None,
+                rules: IgnoreRules::AlsoFromAbove,
             }],
             skip: HashSet::new(),
             most: usize::MAX - 1,

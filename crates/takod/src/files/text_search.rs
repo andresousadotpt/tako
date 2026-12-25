@@ -17,6 +17,7 @@ use tako_protocol::language_server::TextPlace;
 use tako_protocol::storage::RepoId;
 use tako_search::text::{FoundLine, TextFinder, TextPattern};
 
+pub use crate::index::walk::IgnoreRules;
 use report::Report;
 pub use report::Told;
 use steps::{Step, steps};
@@ -37,6 +38,7 @@ pub struct TextSearch {
 pub struct SearchedFolder {
     pub folder: PathBuf,
     pub repo: Option<RepoId>,
+    pub rules: IgnoreRules,
 }
 
 enum Outcome {
@@ -65,7 +67,7 @@ impl TextSearch {
         let folders: Vec<PathBuf> = self.folders.iter().map(|one| one.folder.clone()).collect();
         let (in_order, answers) = sync_channel(FILES_AHEAD);
         let queue = Mutex::new(Some(Queue {
-            steps: steps(&folders),
+            steps: steps(&self.folders),
             in_order,
         }));
         thread::scope(|scope| {

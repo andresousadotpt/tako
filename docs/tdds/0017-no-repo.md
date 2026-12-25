@@ -228,7 +228,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **When it's gone,** `takod` makes it again, empty, before an arm or a shell uses it.
 - **When a link or a file took its place,** no arm or shell starts there. No copy, diff, or undo follows the link.
 - **tako never looks for a repo there,** also after an arm runs `git init`. The folder has no branch and no **Make it a repo** until you save it as a folder.
-- **Your last folder** and `repo.list` leave scratch folders out.
+- **File search** doesn't follow the `.gitignore` of a repo above it. Your last folder and `repo.list` leave scratch folders out.
 - **A pull request session with no folder** gets no scratch folder. It waits until you pick the folder of its repo ([TDD 0011](0011-git.md)).
 - **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both.
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.

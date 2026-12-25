@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use tako_protocol::file::MAX_FOUND_LINES;
 use tako_search::text::TextQuery;
-use takod::files::text_search::{SearchedFolder, TextSearch};
+use takod::files::text_search::{IgnoreRules, SearchedFolder, TextSearch};
 
 const RUNS: usize = 5;
 
@@ -28,7 +28,11 @@ fn measure(folder: PathBuf, text: &str) -> String {
     let started = Instant::now();
     let search = TextSearch {
         pattern: query.compile().expect("plain text is always a good query"),
-        folders: vec![SearchedFolder { folder, repo: None }],
+        folders: vec![SearchedFolder {
+            folder,
+            repo: None,
+            rules: IgnoreRules::AlsoFromAbove,
+        }],
         skip: HashSet::new(),
         most: MAX_FOUND_LINES,
     };

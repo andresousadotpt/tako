@@ -8,12 +8,14 @@ use tako_protocol::file::MAX_FILES_PER_FOLDER;
 use tokio::time::{Instant, sleep};
 
 use super::walk::{FolderFiles, walk};
+use crate::index::walk::IgnoreRules;
 
 const FRESH_FOR: Duration = Duration::from_secs(10);
 const KEPT_FOR: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone)]
 pub struct FileLists {
+    home: PathBuf,
     max_files: usize,
     kept: Arc<Mutex<HashMap<PathBuf, Kept>>>,
 }
@@ -33,8 +35,16 @@ struct Kept {
 impl FileLists {
     pub fn with_at_most(max_files: usize) -> FileLists {
         FileLists {
+            home: PathBuf::new(),
             max_files,
             kept: Arc::default(),
+        }
+    }
+
+    pub fn in_home(home: &Path) -> FileLists {
+        FileLists {
+            home: home.to_path_buf(),
+            ..FileLists::default()
         }
     }
 
@@ -52,7 +62,11 @@ impl FileLists {
             found.used_at = Instant::now();
             return Arc::clone(&found.list);
         }
-        let list = Arc::new(FileList::with_at_most(self.max_files));
+        let list = Arc::new(FileList {
+            rules: IgnoreRules::of(&self.home, folder),
+            max_files: self.max_files,
+            walked: tokio::sync::Mutex::default(),
+        });
         let new = Kept {
             list: Arc::clone(&list),
             used_at: Instant::now(),
@@ -85,6 +99,7 @@ impl FileLists {
 
 #[derive(Debug)]
 struct FileList {
+    rules: IgnoreRules,
     max_files: usize,
     walked: tokio::sync::Mutex<Option<Walked>>,
 }
@@ -107,13 +122,6 @@ impl Walked {
 }
 
 impl FileList {
-    fn with_at_most(max_files: usize) -> FileList {
-        FileList {
-            max_files,
-            walked: tokio::sync::Mutex::default(),
-        }
-    }
-
     async fn files(self: Arc<Self>, folder: &Path) -> io::Result<FolderFiles> {
         let mut walked = self.walked.lock().await;
         if let Some(old) = walked.as_mut() {
@@ -123,13 +131,13 @@ impl FileList {
             }
             return Ok(old.files.clone());
         }
-        let files = walk(folder.to_path_buf(), self.max_files).await?;
+        let files = walk(folder.to_path_buf(), self.rules, self.max_files).await?;
         *walked = Some(Walked::now(files.clone()));
         Ok(files)
     }
 
     async fn walk_again(self: Arc<Self>, folder: PathBuf) {
-        let files = walk(folder, self.max_files).await;
+        let files = walk(folder, self.rules, self.max_files).await;
         *self.walked.lock().await = files.ok().map(Walked::now);
     }
 }

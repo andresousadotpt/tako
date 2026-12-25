@@ -58,3 +58,19 @@ fn an_arm_outside_a_scratch_folder_gets_no_ceiling() {
     });
     assert!(told.next().is_none());
 }
+
+#[test]
+fn a_file_that_the_repo_above_ignores_is_found() {
+    let agent = agent_in_a_repo();
+    let arms = agent.open_in(&[]);
+    start_and_end_the_turn(&arms);
+    let found = arms
+        .app
+        .find_files(&tako_protocol::file::FileFindParams {
+            session: arms.session.clone(),
+            query: "notes".to_string(),
+            limit: None,
+        })
+        .unwrap();
+    assert_eq!(found.files[0].path, PathBuf::from("notes.txt"));
+}
