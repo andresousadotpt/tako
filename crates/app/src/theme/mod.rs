@@ -16,7 +16,7 @@ use crate::theme::syntax::SyntaxThemes;
 
 pub fn init(cx: &mut App) {
     fonts::load_bundled(cx);
-    syntax::register_markdown();
+    syntax::register_takos_queries();
     cx.set_global(Fonts::default());
 }
 

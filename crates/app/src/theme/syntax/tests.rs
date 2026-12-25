@@ -181,6 +181,60 @@ fn a_tag_in_tsx_has_the_color_of_a_type() {
     }
 }
 
+#[test]
+fn rust_numbers_and_self_have_the_color_of_a_number_and_a_keyword() {
+    register_takos_queries();
+    let code = "fn wait(&self) -> f64 { self.base * 2u32 * 0.5 + from_secs(17) }\n";
+    let themes = SyntaxThemes::default();
+    for (mode, _) in MODES {
+        let color = |text: &str| style_of(text, code, "rust", &themes, mode).color;
+        for number in ["2u32", "0.5", "17"] {
+            assert_eq!(color(number), shown(&themes, mode, "number"), "{number}");
+        }
+        for word in ["self)", "self.base"] {
+            assert_eq!(color(word), shown(&themes, mode, "keyword"), "{word}");
+        }
+        assert_eq!(color("from_secs"), shown(&themes, mode, "function"));
+        assert_eq!(color("base"), None);
+    }
+}
+
+#[test]
+fn a_rust_type_you_import_has_the_color_of_a_type() {
+    register_takos_queries();
+    let code = "use std::time::Duration;\nuse crate::retry::{Backoff, MAX_DELAY, wait};\n";
+    let themes = SyntaxThemes::default();
+    for (mode, _) in MODES {
+        let color = |text: &str| style_of(text, code, "rust", &themes, mode).color;
+        for name in ["Duration", "Backoff"] {
+            assert_eq!(color(name), shown(&themes, mode, "type"), "{name}");
+        }
+        for name in ["MAX_DELAY", "wait"] {
+            assert_eq!(color(name), None, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_function_with_no_body_has_the_color_of_a_function() {
+    register_takos_queries();
+    let themes = SyntaxThemes::default();
+    let lines = [
+        ("typescript", "function wait(ms: number): Promise<void>\n"),
+        ("typescript", "function wait(ms: number): Promise<void>"),
+        ("typescript", "export async function wait<T>("),
+        ("tsx", "export async function wait<T>("),
+        ("rust", "    fn wait(&self, attempt: u32) -> Duration {"),
+        ("rust", "pub async fn wait<T>("),
+    ];
+    for (mode, _) in MODES {
+        for (language, line) in lines {
+            let name = style_of("wait", line, language, &themes, mode);
+            assert_eq!(name.color, shown(&themes, mode, "function"), "{line}");
+        }
+    }
+}
+
 const MARKDOWN: &str = "\
 # Heading
 
@@ -196,7 +250,7 @@ const key = a *b* c
 ";
 
 fn markdown_style(text: &str, themes: &SyntaxThemes, mode: ThemeMode) -> HighlightStyle {
-    register_markdown();
+    register_takos_queries();
     style_of(text, MARKDOWN, "markdown", themes, mode)
 }
 
@@ -255,7 +309,7 @@ fn every_built_in_theme_shows_bold_and_italic_markdown() {
 
 #[test]
 fn no_other_language_uses_the_names_of_markdown() {
-    register_markdown();
+    register_takos_queries();
     let languages = LanguageRegistry::singleton();
     let queries = |is_markdown: bool| {
         let names = languages.languages().into_iter();

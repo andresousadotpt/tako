@@ -215,7 +215,7 @@ fn rename_screens() {
     });
     rename_screen("cant-rename", |preview| {
         preview.open_net_at_the_call();
-        let says = "You cannot rename this element.";
+        let says = "Error is part of TypeScript.";
         preview.refuses_a_rename(method::LANGUAGE_SERVER_CAN_RENAME, says);
         preview.open_the_rename_field();
     });

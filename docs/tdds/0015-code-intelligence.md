@@ -89,6 +89,12 @@ One mockup shows some of this: [screen 12, Editor](../../design/previews/ship-a-
 
 - **rust-analyzer leaves out names that say little.** Screen 158 draws `other:` in `wait.min(other: MAX_DELAY)`. rust-analyzer sends no hint there.
 
+**Colors and small parts, as built.** The renders of screens 140 to 160 and 201 were compared with the mockups on 2026-12-25, in light and dark. What differs, and why:
+
+- **A note in the status line is a bit darker** than in screens 151, 152, 154, and 156. [TDD 0009](0009-theme.md) has one gray for every note there, `label`.
+- **The row "10 unchanged lines" has three arrows.** Screens 153 to 155 draw two. The library draws this row, and the box behind a changed word too.
+- **After a failed save, the foot still says "⌘↵ apply",** because the keys do the same as **Try again**. Screen 154 draws no foot there.
+
 ### What the language servers can do
 
 Asked from the servers themselves on 2026-12-21: rust-analyzer 0.3.3154, and `tsc --lsp` from TypeScript 7.1.2.

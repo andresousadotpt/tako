@@ -647,6 +647,10 @@ tako writes [these files](../../crates/app/src/theme/syntax/README.md) itself fr
 
 **VS Code themes don't load, for now.** They name colors by TextMate scope, like `entity.name.function`, and the library has no such names. tako would have to map them, and the result is never exact. Zed's converter is GPL, so tako can't copy it. Zed's format covers the popular themes, and an agent can convert a file for you.
 
+#### Colors for Rust and TypeScript
+
+The library calls a Rust number `constant.builtin` and `self` `variable.builtin`. No theme has a color for these names, so both looked like plain text. tako adds [its own rules](../../crates/app/src/theme/syntax/README.md) before the library's, because the first rule that fits wins: a number is a `number`, `self` is a `keyword`, and a type in a `use` line is a `type`, in every theme. In both languages, the name of a function is a `function` also when the code stops before its body, like in a hover card or a text search result.
+
 #### Colors for Markdown
 
 In tako's own theme, like [screen 124](../../design/previews/editor/124-markdown-file.png):

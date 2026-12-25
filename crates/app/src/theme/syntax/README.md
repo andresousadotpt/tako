@@ -20,6 +20,9 @@ tako changes three colors in `vs-code.json`, and leaves out the names that are t
 | [markdown.scm](markdown.scm)                       | The names for headings, lists, quotes, and blocks                                        |
 | [markdown-inline.scm](markdown-inline.scm)         | The names for bold, italic, code, and links in a line                                    |
 | [markdown-injections.scm](markdown-injections.scm) | Where the other languages start: in a line, a code block, HTML, and the header of a file |
+| [more_names.rs](more_names.rs)                     | Add tako's queries for Rust and TypeScript before the library's                          |
+| [rust.scm](rust.scm)                               | The names for numbers, `self`, the types in a `use` line, and a function in half a line  |
+| [typescript.scm](typescript.scm)                   | The name of a function with no body, or in half a line                                   |
 | [tests.rs](tests.rs)                               | The contrast of each built-in color, which theme shows, and the colors of Markdown       |
 
 ## MIT License
