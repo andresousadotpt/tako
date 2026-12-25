@@ -1,0 +1,238 @@
+# 0017 Arms with no repo
+
+**Status:** Review · 2026-12-25
+
+## Context
+
+An arm works in any folder, and a session can start with no folder. [RFC 0002](../rfcs/0002-no-repo.md) says why, and @andresousadotpt accepted it on 2026-12-25. This TDD plans [#205](https://github.com/andresousadotpt/tako/issues/205) (a folder with no git) and [#206](https://github.com/andresousadotpt/tako/issues/206) (no folder). Language servers with no repo are in [TDD 0012](0012-editor.md#with-no-repo).
+
+**Screens:** [210](../../design/previews/ship-a-feature/210-arm-in-your-folder.png) and [211](../../design/previews/ship-a-feature/211-no-folder.png), and the scratch card of [209](../../design/previews/editor/209-language-server-no-repo.png). Each has a dark one next to it.
+
+**It follows:** [ADR 0004](../adrs/0004-code-views.md) (git runs as a program), [ADR 0013](../adrs/0013-permission-modes.md#modes) (the modes), and [ADR 0014](../adrs/0014-trust-sandbox.md) (trust and the sandbox).
+
+**What tako has today:** an arm always has a [worktree](0005-agents.md#worktrees). One turn at a time writes a worktree, through a lock per path. The Diff tab reads `git diff` from the worktree's base commit.
+
+## Goals
+
+- An arm edits a **plain folder** (no repo, or a repo with no commit). You see the change in the Diff tab, and take it back with **Undo**.
+- tako adds nothing to a plain folder until you say so.
+- Two arms never write to the same folder at the same time.
+- A session with no folder answers, writes examples, and runs them.
+- The save before a turn takes under 1 second in a folder with 10,000 files, except the first one. The first one runs in the background when you open the session.
+
+## Non-goals
+
+- **Parallel arms that write in a plain folder.** **Make it a repo** gives you that.
+- **Pull requests** with no repo.
+- **A history of the folder.** The copies are for the session, and go with it.
+- **Undo for what a command did outside the folder,** like an installed package.
+- **Git submodules or Git LFS** in the copies.
+
+## Design
+
+The main idea: **tako's copies are a git repo that your folder doesn't know about.** Git can keep its data in one folder and read the files from another. So the Diff tab, the story, and the watcher work as they do in a worktree. They only get another place for git's data and another base.
+
+### Parts
+
+| Part         | Where                                    | Job                                                                              |
+| ------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| Copies       | `takod/src/copies.rs`                    | Make the hidden store, save the folder, and list what it leaves out              |
+| Undo         | `takod/src/copies/undo.rs`               | Put files back, and redo                                                         |
+| Place        | `takod/src/arms/place.rs`                | Where an arm works: a worktree, a plain folder, or a scratch folder              |
+| Write lock   | `takod/src/arms/write_lock.rs`           | One arm writes in a folder, and in the folders inside it                         |
+| First commit | `takod/src/first_commit.rs`              | The files for **Make it a repo**, `git init`, `.gitignore`, and the first commit |
+| Scratch      | `takod/src/scratch.rs`                   | Make, save, and delete a scratch folder                                          |
+| The app      | `new_session/`, `side_pane.rs`, `parts/` | The screens                                                                      |
+
+**`Place` is an enum,** and only its worktree case has a branch. So no code that removes a worktree, pushes, or opens a PR can get your folder by mistake: it doesn't compile.
+
+### Where an arm works
+
+| The folder                                                        | Place                        | Mode at the start                      |
+| ----------------------------------------------------------------- | ---------------------------- | -------------------------------------- |
+| In a repo with a commit                                           | A worktree, as today         | Your default, **Accept edits**         |
+| A plain folder                                                    | The folder                   | **Ask**, for the whole session         |
+| `~`, `~/Documents`, `~/Desktop`, `~/Downloads`, or `/` themselves | The folder                   | **Read only**, and you can't change it |
+| A plain folder that's too big to copy                             | The folder                   | **Read only**, and you can't change it |
+| None                                                              | The session's scratch folder | Your default, **Accept edits**         |
+
+- **You pick another mode as always.** tako never changes a mode you picked. When you add a plain folder to a session with your default mode, the session goes to **Ask**, and the mode picker shows it.
+- **A subfolder of a repo is in the repo,** as today.
+- **Scratch folders never count as part of a repo.** If you keep `~/.tako` in git, git finds that repo from inside a scratch folder. So `takod` doesn't look for a repo there, and sets `GIT_CEILING_DIRECTORIES` for the agent and the shells.
+- **The folder ID** ([TDD 0012](0012-editor.md#with-no-repo)) fills each `repo` field of an arm, so no message changes for it.
+
+### One arm writes at a time
+
+- **The lock covers folders inside folders.** An arm in `~/course` and one in `~/course/week-1` wait for each other, also from two sessions.
+- **An arm takes the lock for one turn,** before the save. It gives it back after the save at the end of the turn.
+- **A Read only arm takes no lock.** Its mode counts at the start of its turn. If you change it during the turn, the new mode starts with the next turn.
+- **The waiting arm's chip** says "Waits for writer-1".
+- **You can always edit.** The lock is only for arms and for **Undo**.
+
+### The copies
+
+**Where:** `~/.tako/sessions/<session>/copies/<folder hash>/`, mode `0700`. It's a bare git repo with no remote. **Delete session** deletes it.
+
+**A save** is `git add -A` and a commit in the hidden store, with your folder as the work tree:
+
+1. **When you open the session,** in the background, so your first message doesn't wait for it.
+2. **Before each turn** of an arm that can write.
+3. **After each turn.** So tako can tell the arm's change from yours.
+
+**Nothing from the folder runs, and no byte changes:**
+
+- `GIT_CONFIG_NOSYSTEM` and an empty global config, so a git filter or a hook of yours never runs.
+- The store's `info/attributes` has `* -text -eol -ident -filter -working-tree-encoding`. It wins over the folder's `.gitattributes`, so a file comes back byte for byte.
+- Git leaves out the folder's own `.git`.
+
+**What it leaves out:**
+
+| Left out                                                                                                               | Shown in the Diff tab      |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Files over 10 MB                                                                                                       | Yes, with the size         |
+| Names that often hold secrets: `.env*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `.npmrc`, `.netrc`, `credentials*` | Yes: "often holds secrets" |
+| Repos inside the folder                                                                                                | Yes: "a repo of its own"   |
+| What the folder's `.gitignore` lists                                                                                   | No, as in a worktree       |
+| `node_modules/`, `target/`, `.venv/`, `__pycache__/`, and `.DS_Store`                                                  | No                         |
+
+**Limits:** 50,000 files or 1 GB. Over one, arms only read there, and the thread says: "Arms only read in course, because it holds too much. Open a folder in it to let them write." Counting stops at the limit, so it stays fast in a huge folder.
+
+### The Diff tab
+
+- **The base** is the save before the first turn that wrote in this session. The bar says "Since writer-1 started, at 14:02".
+- **It shows each change since then,** also yours, as in a worktree.
+- **Files tako doesn't copy** are named above the first file.
+- **There's no Create PR,** no merge order, and no Pull requests tab.
+
+### Undo
+
+- **Undo** on a file puts back the file from the base. A new file goes away, and a deleted one comes back. **Undo all** does it for every file.
+- **Your own change asks first.** When the file isn't what it was after the last turn, the card says "You changed it after writer-1. Undo also takes back your change." **Keep it** is the dark button. For **Undo all**, the card lists all these files, and **Keep them** leaves only those.
+- **Redo:** `takod` saves the folder before each undo. **Redo** goes back to it, until the next change.
+- **It takes the write lock.** While an arm works, both buttons are gray.
+- **It never follows a link.** When an arm turned a folder into a link, git replaces the link and leaves what's behind it alone.
+- **A file tako didn't copy is never deleted.**
+
+### Make it a repo
+
+1. **The card lists the files** of the first commit, by top folder. Files that often hold secrets, and files over 10 MB, aren't checked.
+2. **Skip git** closes the card. Nothing changes, arms go on in your folder, and the button stays in the Diff tab.
+3. **Make it a repo** runs `git init`, adds what you left out to `.gitignore`, and commits the rest with your git name and email. Git hooks are off. In a repo with no commit, it skips `git init`.
+4. **If something changed since the card opened,** `takod` reads the list again and asks again.
+5. **If git fails,** the card shows its output, with **Try again** and **Ask an agent**. `takod` removes the `.git` it made, and nothing else.
+6. **After it,** your trust and your language server choice move to the new repo ID. A new arm gets a worktree. An arm that started in the folder goes on there, because its agent can't move.
+
+It's gray while an arm works.
+
+### A session with no folder
+
+- **`session.open` with no folders** makes `~/.tako/scratch/<session>/`, mode `0700`. It's the session's only folder until you add one. `session.get` says that it's a scratch folder.
+- **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both.
+- **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
+- **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run.
+- **Save as a folder** asks for a place, and moves the files there. On another disk, it copies them, checks the copy, and then deletes the scratch folder. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. It's gray while an arm works or a shell runs there.
+- **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask.
+- **Global errors** ([TDD 0010](0010-ask-an-agent.md#open)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.
+- **In a terminal,** `tako --no-folder` opens one. `tako` alone still opens the folder you're in.
+- **New session starts with your last folder,** as today. With none, it starts with **in: No folder**, and **Send** works.
+
+### Interfaces
+
+| Method              | Params                                            | Returns                                                      |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `session.open`      | `folders` may be empty                            | As today, with `scratch`: the folder, or `null`              |
+| `folder.undo`       | `session`, `folder`, `paths` or all, `lose_yours` | The files, or error `-32034` with the files you changed      |
+| `folder.redo`       | `session`, `folder`                               | The files                                                    |
+| `repo.first_commit` | `folder`                                          | The files, their size, why one isn't checked, and a revision |
+| `repo.make`         | `folder`, `leave_out`, `revision`                 | The repo ID                                                  |
+| `scratch.save_as`   | `session`, `to`                                   | The new folder                                               |
+
+`worktree.changed` and `story.get` work for a plain folder too. They get `left_out`, the files tako doesn't copy, and `since`, the arm and the time of the base. `PROTOCOL` goes up with each step that changes a message.
+
+### Errors
+
+| When                                         | What you see                                                                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| The save before a turn fails                 | The turn doesn't start: "tako couldn't save a copy of course: No space left on device", with **Try again** and **Ask an agent** |
+| The save after a turn fails                  | The same line, and the change still shows. The next save catches up                                                             |
+| The hidden store is broken                   | `takod` makes a new one. The Diff tab starts again from now, and says so                                                        |
+| The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#changed-files))                                                           |
+| The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                 |
+
+## Options
+
+**Where the copies live:**
+
+| Option                              | Verdict                                                                                       |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| **A hidden git repo in `~/.tako`**  | **Chosen.** The Diff tab, the story, and the watcher work as they are. OpenCode does the same |
+| Copy the changed files ourselves    | No: we'd write our own diff base, renames, and links                                          |
+| APFS clones of the whole folder     | No: fast on a Mac, but `node_modules` counts too, and Linux has no APFS                       |
+| Only what the agent's edit tool did | No: it misses what a shell command changed. Claude Code has this limit                        |
+
+**When the first save runs:**
+
+| Option                     | Verdict                                                           |
+| -------------------------- | ----------------------------------------------------------------- |
+| **When the session opens** | **Chosen.** It takes 4 seconds for 10,000 files, and nobody waits |
+| Before the first turn      | No: you'd wait for it                                             |
+
+**An arm after Make it a repo:**
+
+| Option                       | Verdict                                                          |
+| ---------------------------- | ---------------------------------------------------------------- |
+| **It goes on in the folder** | **Chosen.** Its agent session belongs to that folder             |
+| It moves to a worktree       | No: the agent would lose its thread, just to have the same files |
+
+## Checks
+
+- **Speed,** measured with git 2.50.1 on an Apple M4 Pro, 10,000 files of 2 KB: the first save took 3.9 seconds. Later saves took 0.03 to 0.6 seconds. The store took 40 MB. `make check-speed` gets one check: a later save with 10,000 files stays under 1 second.
+- **Security and privacy:**
+    - The copies can hold private text, so the store is `0700`, stays on your Mac, and goes with the session.
+    - The same rules, Keychain redaction, and deny rules hold as in a worktree.
+    - A bot never works in a plain folder. It needs a worktree for its sandbox.
+- **Tests:**
+    - **A plain folder is never deleted.** Delete the session, clean up, and stop halfway: each file is still there, byte for byte.
+    - **Nothing is added.** A list of the folder before and after a turn with no change is the same, handoff files and `.git` too.
+    - **Undo** with Windows line endings, other encodings, scripts, links, a folder turned into a link, and a file you changed.
+    - **Two arms** in one folder, and in a folder inside it, never write at the same time.
+    - **A tako home in a git repo:** an arm in a scratch folder still works in the scratch folder.
+    - **Make it a repo** with a secret file, with no git name set, and with a full disk.
+
+## Plan
+
+Each step leaves tako working.
+
+| Step | What ships                                                                                                                       |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | **The copies.** The store, the save, what it leaves out, the limits, and their tests. Nothing calls it yet                       |
+| 2    | **An arm in a plain folder.** `Place`, the write lock, the modes, Read only in the biggest folders, the first line in the thread |
+| 3    | **The Diff tab** there, with "Since writer-1 started" and the files tako doesn't copy                                            |
+| 4    | **Undo, Undo all, and Redo**                                                                                                     |
+| 5    | **Make it a repo** and **Skip git.** This closes #205                                                                            |
+| 6    | **The scratch folder** in `takod`: open, delete, and the language server choice                                                  |
+| 7    | **No folder in the app:** the composer, the folder menu, the palette, the tabs, `tako --no-folder`, and global errors            |
+| 8    | **Save as a folder.** This closes #206                                                                                           |
+| 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                     |
+
+**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead, so step 2 changes that path.
+
+**Docs that change with the build:** [Sessions](../product/sessions.md), TDD 0002 (methods and the error code), TDD 0003 (`copies/` and `scratch/`), TDD 0005 (where an arm works), TDD 0008, TDD 0009 (new parts), TDD 0010 (global errors), and TDD 0011 (the Diff tab).
+
+## Open
+
+Nothing. What @andresousadotpt decided on 2026-12-25:
+
+- **RFC 0002** with its five suggestions.
+- **Screens 209, 210, and 211.** On 210, the card for the first commit has **Skip git**, not Cancel.
+
+## Sources
+
+Read or run on 2026-12-25.
+
+- tako's code at commit `3ae7d59`: `arms/workplace.rs`, `arms/runner.rs`, `worktrees.rs`, `git/changes.rs`, `session_delete.rs`, and `watcher.rs` in `takod`
+- Three tests with git 2.50.1 on sample folders: a store outside the folder, its speed, a filter in `.gitattributes`, byte-for-byte undo, a folder turned into a link, a repo with no commit, and a scratch folder inside a repo
+- Git, `--git-dir`, `--work-tree`, and `GIT_CEILING_DIRECTORIES`: https://git-scm.com/docs/git
+- Git, `info/attributes` wins over `.gitattributes`: https://git-scm.com/docs/gitattributes
+- OpenCode 2.6.7, its hidden store for undo: https://github.com/sst/opencode/blob/v2.6.7/packages/core/src/snapshot.ts
+- Claude Code, what its undo misses: https://code.claude.com/docs/en/checkpointing
