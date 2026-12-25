@@ -355,14 +355,7 @@ Each step leaves tako working.
 
 ## Open
 
-- **What no screen shows in step 5,** not approved yet:
-    - **The button:** gray while an arm works. Next to **Redo**, or alone, under "No changes". In each bar when the session has several folders.
-    - **The card:** the reasons "A repo of its own", "tako can't read it", and "Made by tools". All gray while tako makes the repo. A list that scrolls after 10 rows. The orange line "Something in course changed, so look at the files again."
-    - **The first line** "tako makes the first commit." for a repo with no commit. "course has no files yet, so the first commit is empty."
-    - **The error state** of the card, with **Skip git**, **Ask an agent**, and **Try again**, also for a missing name and email.
-    - **The red box** with **Close** when tako can't list the files.
-
-What @andresousadotpt decided on 2026-12-25:
+Nothing. What @andresousadotpt decided on 2026-12-25:
 
 - **This TDD.**
 - **RFC 0002** with its five suggestions.
@@ -370,6 +363,13 @@ What @andresousadotpt decided on 2026-12-25:
 - **What no screen shows in step 2:** gray modes with no reason. Read only in tako's own folder, with no line in the thread. The red error box with **Try again** and **Ask an agent** when a save fails. The line and the chips when several arms wait. The first line in the thread for another folder, after the turn.
 - **What no screen shows in step 3:** the bar with the folder's name, with the day, and for copies that broke. The note with 5 files at most, and its reasons "a repo of its own" and "tako can't read it". The red bars "The folder is gone." and "The folder holds too much to compare."
 - **What no screen shows in step 4:** **Redo** next to **Undo all**. The card "Undo all?" with its list, where **Keep them** undoes only the other files. The red box with **Close** for files that didn't come back, and for an undo that tako refuses. Gray undo buttons while an arm works. The bar with **Redo** above "No changes" when the session has several folders.
+- **What no screen shows in step 5:**
+    - **The button:** gray while an arm works. Next to **Redo**, or alone, under "No changes". One in each bar when the session has several folders.
+    - **The card:** the reasons "A repo of its own", "tako can't read it", and "Made by tools". All gray while tako makes the repo. A list that scrolls after 10 rows. The orange line "Something in course changed, so look at the files again."
+    - **The first line** "tako makes the first commit." for a repo with no commit. "course has no files yet, so the first commit is empty."
+    - **The error state** of the card, with **Skip git**, **Ask an agent**, and **Try again**, also for a missing name and email.
+    - **The red box** with **Close** when tako can't list the files.
+- **After Make it a repo,** an arm that started in the folder keeps **Undo**, **Undo all**, and **Redo**.
 - **A chip shows no "Working…",** only the dot.
 - **An arm open in its own CLI** gets a save when it opens and closes, and holds the lock in between.
 
