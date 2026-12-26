@@ -186,6 +186,10 @@ fn saved_as_a_folder() -> Arc<FakeTakod> {
         "arms": [arm],
     });
     takod.set_reply(method::SESSION_GET, info);
+    takod.set_reply(
+        method::REPO_LIST,
+        json!({"repos": [{"repo": FOLDER_ID, "folders": [btree]}]}),
+    );
     takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": []}));
     takod.set_reply(method::REPO_BRANCH, json!({"branch": null}));
     let lines = json!([
