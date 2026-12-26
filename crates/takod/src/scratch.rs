@@ -8,6 +8,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
+use tako_protocol::session::THE_SCRATCH_FOLDER;
 use tako_protocol::types::SessionId;
 
 use crate::layout::FOLDER_MODE;
@@ -63,6 +64,14 @@ pub fn require(home: &Path, file: &SessionFile) -> Result<(), RpcError> {
 
 pub fn holds(home: &Path, folder: &Path) -> bool {
     folder.starts_with(home.join(SCRATCH)) || is_really_inside(home, folder)
+}
+
+pub fn name_in_a_sentence(home: &Path, folder: &Path) -> String {
+    if holds(home, folder) {
+        return THE_SCRATCH_FOLDER.to_string();
+    }
+    let name = folder.file_name().unwrap_or(folder.as_os_str());
+    name.to_string_lossy().into_owned()
 }
 
 pub fn is_in_place(home: &Path, folder: &Path) -> bool {

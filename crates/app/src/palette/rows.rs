@@ -28,6 +28,8 @@ use crate::sessions;
 pub const ROWS_PER_GROUP: usize = 5;
 const SHORTEST_SHARED_WORD: usize = 4;
 
+pub type NameOf<'a> = &'a dyn Fn(&Path) -> String;
+
 pub struct Lists<'a> {
     pub now: &'a Now,
     pub sessions: &'a [SessionSummary],
@@ -601,7 +603,7 @@ fn is_scratch(folder: &Path, lists: &Lists) -> bool {
     sessions.any(|summary| summary.scratch.as_deref() == Some(folder))
 }
 
-fn name_in_a_sentence(folder: &Path, lists: &Lists) -> String {
+pub fn name_in_a_sentence(folder: &Path, lists: &Lists) -> String {
     if is_scratch(folder, lists) {
         THE_SCRATCH_FOLDER.to_string()
     } else {

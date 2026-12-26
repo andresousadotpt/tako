@@ -6,9 +6,8 @@ use gpui_kit_assets::IconName;
 use crate::labels;
 use crate::labels::text_search as text;
 use crate::palette::instead::Instead;
-use crate::palette::rows::{Again, Group, Mark, Note, Pick, PickedFile, Row};
+use crate::palette::rows::{Again, Group, Mark, NameOf, Note, Pick, PickedFile, Row};
 use crate::palette::text_search::{FileLines, FoundText, ShownText};
-use crate::sessions;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLine {
@@ -46,20 +45,25 @@ pub fn list(
     typed: &str,
     shown: &ShownText,
     folders: &[PathBuf],
+    name: NameOf<'_>,
     home: Option<&Path>,
 ) -> Result<Group, Instead> {
     let message = |title: &str, detail| Err(Instead::message(title, detail));
     match shown {
-        ShownText::Nothing => message(text::TYPE_THE_TEXT, Some(text::looks_in(&names(folders)))),
+        ShownText::Nothing => message(
+            text::TYPE_THE_TEXT,
+            Some(text::looks_in(&names(folders, name))),
+        ),
         ShownText::NoSession => message(
             labels::OPEN_A_SESSION_FIRST,
             Some(text::LOOKS_IN_A_SESSION.to_string()),
         ),
         ShownText::WaitForTakod => message(labels::WAITING_FOR_TAKOD, None),
         ShownText::WrongPattern(wrong) => Err(Instead::WrongPattern(text::wrong_pattern(wrong))),
-        ShownText::Searching(folders) => {
-            Ok(group(Some(text::found_so_far(0)), vec![searching(folders)]))
-        }
+        ShownText::Searching(folders) => Ok(group(
+            Some(text::found_so_far(0)),
+            vec![searching(folders, name)],
+        )),
         ShownText::Failed(error) => {
             let error = text::cant_search_text(error);
             Ok(group(None, vec![to_try_again(error)]))
@@ -70,7 +74,7 @@ pub fn list(
         ),
         ShownText::Found(found) => Ok(Group {
             rows: rows(found),
-            ..group(Some(count(found)), notes(typed, found, home))
+            ..group(Some(count(found)), notes(typed, found, name, home))
         }),
     }
 }
@@ -126,7 +130,7 @@ fn count(found: &FoundText) -> String {
     }
 }
 
-fn notes(typed: &str, found: &FoundText, home: Option<&Path>) -> Vec<Note> {
+fn notes(typed: &str, found: &FoundText, name: NameOf<'_>, home: Option<&Path>) -> Vec<Note> {
     let nothing = found.is_done && found.lines == 0;
     let nothing = nothing.then(|| Note::Detail(text::no_text_matches(typed)));
     let failed = found.failed.iter().map(|failed| {
@@ -136,20 +140,17 @@ fn notes(typed: &str, found: &FoundText, home: Option<&Path>) -> Vec<Note> {
     let last = if found.is_cut_short {
         Some(Note::Detail(text::TYPE_MORE.to_string()))
     } else {
-        (!found.is_done).then(|| searching(&found.searching))
+        (!found.is_done).then(|| searching(&found.searching, name))
     };
     nothing.into_iter().chain(failed).chain(last).collect()
 }
 
-fn searching(folders: &[PathBuf]) -> Note {
-    Note::Detail(text::searching_in(&names(folders)))
+fn searching(folders: &[PathBuf], name: NameOf<'_>) -> Note {
+    Note::Detail(text::searching_in(&names(folders, name)))
 }
 
-fn names(folders: &[PathBuf]) -> Vec<String> {
-    folders
-        .iter()
-        .map(|folder| sessions::folder_name(folder))
-        .collect()
+fn names(folders: &[PathBuf], name: NameOf<'_>) -> Vec<String> {
+    folders.iter().map(|folder| name(folder)).collect()
 }
 
 fn on_one_line(text: &str) -> String {
@@ -171,6 +172,7 @@ mod tests {
     use tako_protocol::types::SessionId;
 
     use super::*;
+    use crate::sessions::folder_name;
 
     fn found(lines: u32) -> FoundText {
         let file = FileLines {
@@ -196,7 +198,13 @@ mod tests {
 
     fn listed(found: FoundText) -> Result<Group, Instead> {
         let home = Path::new("/work");
-        list("retry", &ShownText::Found(found), &[], Some(home))
+        list(
+            "retry",
+            &ShownText::Found(found),
+            &[],
+            &folder_name,
+            Some(home),
+        )
     }
 
     #[test]
@@ -233,6 +241,16 @@ mod tests {
         let group = listed(searching).unwrap();
         assert_eq!(group.count.as_deref(), Some("2 so far"));
         assert_eq!(group.notes, [Note::Detail("Searching web and api…".into())]);
+    }
+
+    #[test]
+    fn a_scratch_folder_goes_by_no_name() {
+        let folders = [PathBuf::from("/home/.tako/scratch/session")];
+        let name = |_: &Path| "the scratch folder".to_string();
+        let shown = ShownText::Searching(folders.to_vec());
+        let group = list("retry", &shown, &folders, &name, None).unwrap();
+        let searching = Note::Detail("Searching the scratch folder…".into());
+        assert_eq!(group.notes, [searching]);
     }
 
     #[test]

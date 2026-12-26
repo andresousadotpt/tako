@@ -366,8 +366,9 @@ impl SessionView {
     }
 
     fn why_arms_only_read(&self, cx: &App) -> Option<String> {
-        let only_reads = self.live(cx)?.info().only_reads.as_ref()?;
-        only_reads.sentence(env::home_dir().as_deref())
+        let info = self.live(cx)?.info();
+        let only_reads = info.only_reads.as_ref()?;
+        only_reads.sentence(env::home_dir().as_deref(), info.scratch.as_deref())
     }
 
     #[cfg(test)]

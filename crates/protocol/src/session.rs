@@ -83,6 +83,8 @@ impl SessionInfo {
     }
 }
 
+pub const THE_SCRATCH_FOLDER: &str = "the scratch folder";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnlyReads {
     pub folder: PathBuf,
@@ -98,10 +100,13 @@ pub enum WhyOnlyReads {
 }
 
 impl OnlyReads {
-    pub fn sentence(&self, user_home: Option<&Path>) -> Option<String> {
+    pub fn sentence(&self, user_home: Option<&Path>, scratch: Option<&Path>) -> Option<String> {
         let place = match self.why {
             WhyOnlyReads::BigFolder => {
                 format!("{} itself", with_a_tilde(&self.folder, user_home))
+            }
+            WhyOnlyReads::HoldsTooMuch if scratch == Some(&self.folder) => {
+                THE_SCRATCH_FOLDER.to_string()
             }
             WhyOnlyReads::HoldsTooMuch => name_of(&self.folder),
             WhyOnlyReads::HoldsTako => return None,
@@ -322,9 +327,12 @@ impl Client {
 mod tests {
     use super::*;
 
+    const SCRATCH: &str = "/Users/example/.tako/scratch/session";
+
     fn sentence(folder: &str, why: WhyOnlyReads) -> Option<String> {
         let folder = PathBuf::from(folder);
-        OnlyReads { folder, why }.sentence(Some(Path::new("/Users/example")))
+        let home = Path::new("/Users/example");
+        OnlyReads { folder, why }.sentence(Some(home), Some(Path::new(SCRATCH)))
     }
 
     fn session_in(folders: &[&str], repos: &[(&str, &str)]) -> SessionInfo {
@@ -427,6 +435,17 @@ mod tests {
             sentence("/Users/example/course", WhyOnlyReads::HoldsTooMuch).as_deref(),
             Some(
                 "Arms only read in course, because it holds too much. \
+                 Open a folder in it to let them write."
+            )
+        );
+    }
+
+    #[test]
+    fn a_scratch_folder_goes_by_no_name() {
+        assert_eq!(
+            sentence(SCRATCH, WhyOnlyReads::HoldsTooMuch).as_deref(),
+            Some(
+                "Arms only read in the scratch folder, because it holds too much. \
                  Open a folder in it to let them write."
             )
         );

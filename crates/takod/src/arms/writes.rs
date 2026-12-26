@@ -93,7 +93,7 @@ impl WritingTurn {
         };
         scratch::make_again_if_gone(home, &file).map_err(|error| {
             let folder = scratch::folder_of(home, &self.session);
-            not_started(&folder, CantSave::from(error))
+            not_started(home, &folder, CantSave::from(error))
         })
     }
 
@@ -149,11 +149,15 @@ impl SavedBefore {
 }
 
 impl TurnIn<'_> {
+    fn home(&self) -> &Path {
+        &self.daemon.config().home
+    }
+
     pub async fn save_before(&self) -> Result<SavedBefore, NotStarted> {
         let (copies, save) = self
             .save()
             .await
-            .map_err(|error| not_started(self.folder, error))?;
+            .map_err(|error| not_started(self.home(), self.folder, error))?;
         Ok(SavedBefore {
             folder: self.folder.to_path_buf(),
             copies,
@@ -175,7 +179,7 @@ impl TurnIn<'_> {
 
     pub async fn save_after(&self, before: &str) -> Result<bool, String> {
         let (copies, after) = self.save().await.map_err(|error| {
-            let problem = message(self.folder, &error);
+            let problem = message(self.home(), self.folder, &error);
             tracing::warn!(problem, "can't save the copy after a turn");
             problem
         })?;
@@ -195,11 +199,10 @@ impl TurnIn<'_> {
 
     async fn save(&self) -> Result<(Arc<Copies>, Save), CantSave> {
         let git = self.daemon.git().await;
-        let home = &self.daemon.config().home;
         let copies = self
             .daemon
             .copies()
-            .of(&git, home, self.session, self.folder)?;
+            .of(&git, self.home(), self.session, self.folder)?;
         let saved = save(&copies).await?;
         first_write::start_again_after(self.daemon, self.session, self.folder, &saved);
         Ok((copies, saved))
@@ -298,24 +301,21 @@ async fn save(copies: &Arc<Copies>) -> Result<Save, CantSave> {
     saved.unwrap_or_else(|error| Err(CantSave::from(io::Error::from(error))))
 }
 
-fn not_started(folder: &Path, error: CantSave) -> NotStarted {
+fn not_started(home: &Path, folder: &Path, error: CantSave) -> NotStarted {
     match error {
         CantSave::HoldsTooMuch => NotStarted::HoldsTooMuch(folder.to_path_buf()),
-        CantSave::Failed(_) => NotStarted::CantSave(message(folder, &error)),
+        CantSave::Failed(_) => NotStarted::CantSave(message(home, folder, &error)),
     }
 }
 
-pub fn message(folder: &Path, error: &CantSave) -> String {
-    let name = folder.file_name().unwrap_or(folder.as_os_str());
+pub fn message(home: &Path, folder: &Path, error: &CantSave) -> String {
+    let name = scratch::name_in_a_sentence(home, folder);
     let reason = match error {
         CantSave::HoldsTooMuch => "it holds too much".to_string(),
         CantSave::Failed(GitError::Io(error) | GitError::Files(error)) => without_code(error),
         CantSave::Failed(error) => error.to_string().trim().to_string(),
     };
-    format!(
-        "tako couldn't save a copy of {}: {reason}",
-        name.to_string_lossy()
-    )
+    format!("tako couldn't save a copy of {name}: {reason}")
 }
 
 #[cfg(test)]
@@ -324,15 +324,18 @@ mod tests {
 
     #[test]
     fn a_save_that_fails_says_the_folder_and_the_reason() {
-        let full = CantSave::from(io::Error::from_raw_os_error(28));
+        let home = Path::new("/home/.tako");
+        for (folder, name) in [
+            ("/code/course", "course"),
+            ("/home/.tako/scratch/session", "the scratch folder"),
+        ] {
+            let full = CantSave::from(io::Error::from_raw_os_error(28));
+            let message = format!("tako couldn't save a copy of {name}: No space left on device");
+            let not_started = not_started(home, Path::new(folder), full);
+            assert_eq!(not_started, NotStarted::CantSave(message));
+        }
         assert_eq!(
-            not_started(Path::new("/code/course"), full),
-            NotStarted::CantSave(
-                "tako couldn't save a copy of course: No space left on device".to_string()
-            )
-        );
-        assert_eq!(
-            not_started(Path::new("/code/course"), CantSave::HoldsTooMuch),
+            not_started(home, Path::new("/code/course"), CantSave::HoldsTooMuch),
             NotStarted::HoldsTooMuch(PathBuf::from("/code/course"))
         );
     }

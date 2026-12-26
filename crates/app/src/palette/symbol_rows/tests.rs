@@ -4,7 +4,13 @@ use tako_protocol::language_server::{
 use tako_protocol::storage::RepoId;
 
 use super::*;
+use crate::labels::scratch::THE_SCRATCH_FOLDER;
 use crate::palette::rows::only_new_session_matches;
+use crate::sessions::folder_name;
+
+fn list(typed: &str, shown: &ShownSymbols) -> Result<Group, Instead> {
+    super::list(typed, shown, &folder_name)
+}
 
 fn server(repo: &str, language: Language, state: ServerState) -> SearchedServer {
     SearchedServer {
@@ -256,4 +262,19 @@ fn an_enter_still_waits_for_the_files_when_symbols_come_first() {
         vec![symbol("retry", "api/a.rs")],
     );
     assert!(only_new_session_matches(&[first_symbols(&shown).unwrap()]));
+}
+
+#[test]
+fn a_scratch_folder_goes_by_no_name() {
+    let name = |_: &Path| THE_SCRATCH_FOLDER.to_string();
+    let shown = found("", vec![rust(ServerState::Starting)], Vec::new());
+    let listed = super::list("", &shown, &name);
+    let looks_in = "tako looks in the scratch folder.";
+    assert_eq!(
+        listed,
+        message(
+            "Type the name of a function, a type, or a constant.",
+            looks_in
+        )
+    );
 }

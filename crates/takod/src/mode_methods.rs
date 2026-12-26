@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 use crate::arms::Command;
 use crate::daemon::Daemon;
 use crate::params::field;
+use crate::scratch;
 use crate::sessions::DEFAULT_MODE;
 
 pub const PERMISSION_MODE_KEY: &str = "permission_mode";
@@ -50,6 +51,7 @@ fn refuse_where_arms_only_read(
     params: &SessionSetModeParams,
 ) -> Result<(), RpcError> {
     let file = daemon.session_file(&params.session)?;
+    let scratch = scratch::own_folder(&daemon.config().home, &file);
     let Some(only_reads) = file.only_reads else {
         return Ok(());
     };
@@ -58,7 +60,7 @@ fn refuse_where_arms_only_read(
     }
     let refused = RpcError::mode_not_offered(params.mode);
     let user_home = daemon.config().agent_env.user_home.as_deref();
-    Err(match only_reads.sentence(user_home) {
+    Err(match only_reads.sentence(user_home, scratch.as_deref()) {
         Some(message) => RpcError { message, ..refused },
         None => refused,
     })

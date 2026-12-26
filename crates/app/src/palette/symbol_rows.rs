@@ -11,10 +11,9 @@ use crate::labels::symbol_search as text;
 use crate::labels::text_search::LOOKS_IN_A_SESSION;
 use crate::palette::instead::Instead;
 use crate::palette::rows::{
-    Again, Group, Mark, Note, Pick, PickedFile, ROWS_PER_GROUP, Row, badge_of, on_one_line,
+    Again, Group, Mark, NameOf, Note, Pick, PickedFile, ROWS_PER_GROUP, Row, badge_of, on_one_line,
 };
 use crate::palette::symbol_search::{FoundSymbols, ShownSymbols};
-use crate::sessions;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PickedSymbol {
@@ -36,7 +35,7 @@ pub fn first_symbols(shown: &ShownSymbols) -> Option<Group> {
     })
 }
 
-pub fn list(typed: &str, shown: &ShownSymbols) -> Result<Group, Instead> {
+pub fn list(typed: &str, shown: &ShownSymbols, name: NameOf<'_>) -> Result<Group, Instead> {
     let typed = typed.trim();
     match shown {
         ShownSymbols::NoSession => Err(Instead::message(
@@ -57,11 +56,11 @@ pub fn list(typed: &str, shown: &ShownSymbols) -> Result<Group, Instead> {
         ShownSymbols::Nothing | ShownSymbols::Finding => {
             Err(Instead::Finding(text::FINDING_SYMBOLS))
         }
-        ShownSymbols::Found(found) => list_found(typed, found),
+        ShownSymbols::Found(found) => list_found(typed, found, name),
     }
 }
 
-fn list_found(typed: &str, found: &FoundSymbols) -> Result<Group, Instead> {
+fn list_found(typed: &str, found: &FoundSymbols, name: NameOf<'_>) -> Result<Group, Instead> {
     let servers = &found.answer.servers;
     if !servers.iter().any(has_run) {
         return Err(Instead::message(
@@ -69,8 +68,11 @@ fn list_found(typed: &str, found: &FoundSymbols) -> Result<Group, Instead> {
             Some(text::WHERE_SYMBOLS_COME_FROM.to_string()),
         ));
     }
-    let notes: Vec<Note> = servers.iter().filter_map(note).collect();
-    let repos = repos_to_look_in(servers);
+    let notes: Vec<Note> = servers
+        .iter()
+        .filter_map(|searched| note(searched, name))
+        .collect();
+    let repos = repos_to_look_in(servers, name);
     if typed.is_empty() && !repos.is_empty() {
         let looks_in = text::looks_in(&repos);
         return Err(Instead::message(text::TYPE_THE_NAME, Some(looks_in)));
@@ -120,7 +122,7 @@ fn has_answered(server: &SearchedServer) -> bool {
     server.server.state == ServerState::Running && !server.no_answer
 }
 
-fn repos_to_look_in(servers: &[SearchedServer]) -> Vec<String> {
+fn repos_to_look_in(servers: &[SearchedServer], name: NameOf<'_>) -> Vec<String> {
     let mut folders: Vec<&PathBuf> = Vec::new();
     for server in servers {
         let runs = matches!(
@@ -131,15 +133,12 @@ fn repos_to_look_in(servers: &[SearchedServer]) -> Vec<String> {
             folders.push(&server.folder);
         }
     }
-    folders
-        .into_iter()
-        .map(|folder| sessions::folder_name(folder))
-        .collect()
+    folders.into_iter().map(|folder| name(folder)).collect()
 }
 
-fn note(searched: &SearchedServer) -> Option<Note> {
+fn note(searched: &SearchedServer, name: NameOf<'_>) -> Option<Note> {
     let SearchedServer { server, folder, .. } = searched;
-    let repo = sessions::folder_name(folder);
+    let repo = name(folder);
     match server.state {
         ServerState::Starting => Some(Note::Detail(text::is_reading(server.language, &repo))),
         ServerState::Stopped => Some(Note::StoppedServer {

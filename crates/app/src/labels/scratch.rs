@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use tako_protocol::session::SessionInfo;
+pub use tako_protocol::session::THE_SCRATCH_FOLDER;
 use tako_terminal::visible;
 
 use crate::sessions::folder_name;
@@ -9,7 +10,6 @@ pub const NO_FOLDER: &str = "No folder";
 pub const JUST_ASK: &str = "Just ask or learn";
 pub const HAS_NO_FOLDER: &str = "This session has no folder. You can add one any time.";
 pub const SCRATCH_FOLDER: &str = "Scratch folder";
-pub const THE_SCRATCH_FOLDER: &str = "the scratch folder";
 pub const THE_SCRATCH_FOLDER_AT_THE_START: &str = "The scratch folder";
 pub const IN_THE_SCRATCH_FOLDER: &str = "In this session's scratch folder";
 pub const EXAMPLES_SHOW_HERE: &str = "When an arm writes an example, it shows here.";

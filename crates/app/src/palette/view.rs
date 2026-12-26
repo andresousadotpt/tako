@@ -395,12 +395,13 @@ impl PaletteView {
             symbols: self.symbols.shown(),
             text: self.text.shown(),
         };
+        let name = |folder: &Path| rows::name_in_a_sentence(folder, &lists);
         let only_group = self.groups_shown.only().map(|group| match group {
-            OnlyGroup::Symbols => symbol_rows::list(&query, lists.symbols),
+            OnlyGroup::Symbols => symbol_rows::list(&query, lists.symbols, &name),
             OnlyGroup::Text => {
                 let session = self.session_to_search(cx);
                 let folders = session.map_or(&[][..], |session| &session.folders);
-                text_rows::list(&query, lists.text, folders, lists.home)
+                text_rows::list(&query, lists.text, folders, &name, lists.home)
             }
         });
         if let Some(listed) = only_group {

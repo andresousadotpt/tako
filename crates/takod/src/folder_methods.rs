@@ -61,7 +61,7 @@ impl Job {
         let copies = daemon
             .copies()
             .of(&git, home, &session, &folder)
-            .map_err(|error| cant_save(&folder, &CantSave::from(error)))?;
+            .map_err(|error| cant_save(home, &folder, &CantSave::from(error)))?;
         Ok(Job {
             first: first_write_in(daemon, &session, &folder)?,
             daemon: Arc::clone(daemon),
@@ -164,7 +164,9 @@ impl Job {
 
     fn refused(&self, error: CantUndo, loses: fn(YourChangesData) -> RpcError) -> RpcError {
         match error {
-            CantUndo::CantSave(error) => cant_save(&self.folder, &error),
+            CantUndo::CantSave(error) => {
+                cant_save(&self.daemon.config().home, &self.folder, &error)
+            }
             CantUndo::NothingToGoBackTo(save) => self.nothing_to_go_back_to(&save),
             CantUndo::TooSlow => RpcError::internal(
                 "Undo took too long to get ready, so tako changed nothing. Try again.",
@@ -246,7 +248,7 @@ fn cut<T>(rows: &mut Vec<T>) -> u32 {
     u32::try_from(more).unwrap_or(u32::MAX)
 }
 
-fn cant_save(folder: &Path, error: &CantSave) -> RpcError {
+fn cant_save(home: &Path, folder: &Path, error: &CantSave) -> RpcError {
     let is_gone = matches!(
         error,
         CantSave::Failed(crate::git::GitError::Files(error))
@@ -255,5 +257,5 @@ fn cant_save(folder: &Path, error: &CantSave) -> RpcError {
     if is_gone {
         return RpcError::new(code::CANT_SAVE_A_COPY, "The folder is gone.");
     }
-    RpcError::new(code::CANT_SAVE_A_COPY, writes::message(folder, error))
+    RpcError::new(code::CANT_SAVE_A_COPY, writes::message(home, folder, error))
 }
