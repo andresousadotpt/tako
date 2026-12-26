@@ -14,7 +14,7 @@ use tako_protocol::index::{
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
-use tako_testkit::TempHome;
+use tako_testkit::{TempHome, sample};
 use tempfile::TempDir;
 
 const POLL: Duration = Duration::from_millis(20);
@@ -170,6 +170,9 @@ fn search_finds_code_in_the_knowledge_library() {
     );
     assert_eq!((hits[0].start_line, hits[0].end_line), (1, 3));
     assert_eq!(hits[0].lang.as_deref(), Some("rust"));
+    assert_eq!(hits[0].line, Some(1));
+    let shown = "pub fn getUserName(id: u32) -> String {";
+    assert_eq!(hits[0].text.as_deref(), Some(shown));
     let status = client.index_status().unwrap();
     let library = status
         .roots
@@ -177,6 +180,48 @@ fn search_finds_code_in_the_knowledge_library() {
         .find(|root| root.kind == RootKind::Library)
         .unwrap();
     assert_eq!((library.files, library.total), (1, 1));
+}
+
+#[test]
+fn a_file_that_often_holds_secrets_stays_out_of_the_library() {
+    let setup = Setup::new();
+    let library = setup.library.path();
+    fs::write(library.join("server.key"), "zebra\n").unwrap();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    assert!(code_paths(&client, "zebra").is_empty());
+    for file in ["server.key", ".hidden.md"] {
+        fs::write(library.join(file), "zebra giraffe\n").unwrap();
+    }
+    fs::write(library.join("src/open.md"), "giraffe\n").unwrap();
+    wait_for("the open file", || {
+        (!code_paths(&client, "giraffe").is_empty()).then_some(())
+    });
+    assert_eq!(
+        code_paths(&client, "giraffe"),
+        [canonical(library).join("src/open.md")]
+    );
+}
+
+#[test]
+fn a_hit_shows_no_secret_and_a_folder_that_is_gone_says_so() {
+    let setup = Setup::new();
+    let library = setup.library.path().to_path_buf();
+    let token = sample::github_token();
+    let line = format!("zebra uses {token} here\n");
+    fs::write(library.join("notes.md"), line).unwrap();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    let hits = client.search_code(&code("zebra")).unwrap().hits;
+    assert_eq!(hits[0].text.as_deref(), Some("zebra uses [REDACTED] here"));
+    let gone = library.join("gone");
+    let settings = format!("knowledge_library:\n  - {}\n", gone.display());
+    write(takod.home(), takod::SETTINGS_FILE, &settings);
+    let why = wait_for("the folder that is gone", || {
+        let roots = client.index_status().unwrap().roots;
+        roots.into_iter().find(|root| root.root == gone)?.error
+    });
+    assert_eq!(why, "The folder isn't there anymore.");
 }
 
 #[test]

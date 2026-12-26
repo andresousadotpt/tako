@@ -41,6 +41,7 @@ pub enum ErrorSource {
     PullRequest {
         session: SessionId,
     },
+    Index,
 }
 
 impl ErrorSource {
@@ -54,6 +55,7 @@ impl ErrorSource {
             ErrorSource::Terminal { .. } => "terminal",
             ErrorSource::Push { .. } => "push",
             ErrorSource::PullRequest { .. } => "pull_request",
+            ErrorSource::Index => "index",
         }
     }
 }

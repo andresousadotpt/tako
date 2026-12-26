@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -327,9 +328,10 @@ impl Worker {
             return;
         };
         let roots = store.roots().unwrap_or_default();
+        let mut listed = walk::ListedPlaces::default();
         for path in paths {
             if let Some(root) = root_for(&roots, path)
-                && is_indexed_place(root, path)
+                && is_indexed_place(root, path, &mut listed)
                 && let Err(error) = index_changed(store, root, path)
             {
                 tracing::warn!(path = %path.display(), %error, "can't index the path");
@@ -483,12 +485,12 @@ fn index_changed(store: &mut Store, root: &Root, path: &Path) -> StoreResult<()>
     index_one(store, root, path)
 }
 
-fn is_indexed_place(root: &Root, path: &Path) -> bool {
+fn is_indexed_place(root: &Root, path: &Path, listed: &mut walk::ListedPlaces) -> bool {
     match root.kind {
         RootKind::Tako => path
             .strip_prefix(&root.path)
             .is_ok_and(docs::is_in_doc_folder),
-        RootKind::Library => true,
+        RootKind::Library => !path.exists() || path == root.path || listed.hold(&root.path, path),
     }
 }
 
@@ -505,7 +507,10 @@ fn readable_folder(path: &Path) -> Result<(), String> {
     }
     std::fs::read_dir(path)
         .map(|_| ())
-        .map_err(|error| format!("Can't read the folder: {error}"))
+        .map_err(|error| match error.kind() {
+            ErrorKind::NotFound => "The folder isn't there anymore.".to_string(),
+            _ => format!("Can't read the folder: {error}"),
+        })
 }
 
 fn canonical(path: &Path) -> PathBuf {

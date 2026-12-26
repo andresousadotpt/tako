@@ -3098,6 +3098,10 @@ fn ask_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "error-ask-index-request",
+            error_ask(ErrorSource::Index, None),
+        ),
+        (
             "error-ask-worktree-request",
             error_ask(
                 ErrorSource::Worktree {
@@ -3483,6 +3487,8 @@ fn index_messages() -> Vec<(&'static str, String)> {
                     symbol: None,
                     lang: Some("rust".to_string()),
                     repo: Some(api_repo()),
+                    line: Some(64),
+                    text: Some("pub fn user_name(id: u32) -> String {".to_string()),
                 }],
             }),
         ),

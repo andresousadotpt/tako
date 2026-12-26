@@ -2,8 +2,9 @@ use std::fs::{self, File};
 use std::path::Path;
 use std::sync::Mutex;
 
-use gpui::Keystroke;
+use gpui::{InputEvent, Keystroke, MouseMoveEvent};
 use tako_crash::CrashReport;
+use tako_protocol::Takod;
 use tako_protocol::storage::FileError;
 
 use super::*;
@@ -16,6 +17,7 @@ use crate::theme;
 const GENERAL: &str = "repos-and-settings/222-general-pictures.png";
 const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
+const LIBRARY: &str = "repos-and-settings/220-knowledge-library-states.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
 const MEGABYTE: u64 = 1_000_000;
@@ -52,7 +54,8 @@ struct Look {
     has_files: bool,
     crash: Option<CrashReport>,
     refusal: Option<Refusal>,
-    prepare: fn(&FakeTakod),
+    prepare: fn(&FakeTakod, &Path),
+    mouse: Option<(f32, f32)>,
     change: Change,
     keys: &'static str,
 }
@@ -70,7 +73,8 @@ impl Look {
             has_files: false,
             crash: None,
             refusal: None,
-            prepare: |_| {},
+            prepare: |_, _| {},
+            mouse: None,
             change: |_, _, _| {},
             keys: "",
         }
@@ -144,7 +148,110 @@ fn sample_crash() -> CrashReport {
     }
 }
 
-fn filevault_off_and_a_rebuild(takod: &FakeTakod) {
+fn library_folder(name: &str, home: &Path) -> String {
+    let repo = home.join("repos").join(name);
+    let folder = if name.starts_with("Documents") {
+        std::env::home_dir().expect("no home folder").join(name)
+    } else {
+        fs::create_dir_all(repo.join(".git")).expect("can't make the repo");
+        fs::canonicalize(repo).expect("can't find the repo")
+    };
+    folder.display().to_string()
+}
+
+fn library(takod: &FakeTakod, home: &Path, roots: &[(&str, &str, u64, Option<&str>)]) {
+    let folders: Vec<String> = roots
+        .iter()
+        .map(|root| library_folder(root.0, home))
+        .collect();
+    let roots: Vec<Value> = roots
+        .iter()
+        .map(|(name, state, files, error)| {
+            json!({
+                "root": library_folder(name, home), "kind": "library", "state": state,
+                "files": files, "total": 412, "error": error,
+            })
+        })
+        .collect();
+    let mut settings = takod
+        .get_settings()
+        .ok()
+        .and_then(|file| file.values.as_object().cloned())
+        .unwrap_or_default();
+    settings.insert("knowledge_library".to_string(), json!(folders));
+    takod.set_settings_file(settings);
+    takod.set_reply(
+        method::INDEX_STATUS,
+        json!({"rebuilding": false, "roots": roots}),
+    );
+}
+
+fn three_folders(takod: &FakeTakod, home: &Path) {
+    library(
+        takod,
+        home,
+        &[
+            ("team-handbook", "ready", 412, None),
+            ("Documents/specs", "ready", 38, None),
+            ("postgres-docs", "indexing", 264, None),
+        ],
+    );
+    let hit = |folder: &str, file: &str, line: u32, text: &str| {
+        json!({
+            "path": Path::new(&library_folder(folder, home)).join(file), "start_line": 1, "end_line": 60, "symbol": null,
+            "lang": null, "repo": null, "line": line, "text": text,
+        })
+    };
+    let hits = json!({"hits": [
+        hit(
+            "team-handbook",
+            "docs/api/limits.md",
+            42,
+            "…/sync allows 60 writes a minute per device. Over that, the server returns 429 with Retry-After…",
+        ),
+        hit(
+            "Documents/specs",
+            "sync/retry.md",
+            7,
+            "Wait twice as long after each 429. The rate limit resets every minute.",
+        ),
+    ]});
+    takod.set_reply(method::CODE_SEARCH, hits);
+}
+
+fn no_hits(takod: &FakeTakod, home: &Path) {
+    three_folders(takod, home);
+    takod.answer_again(method::CODE_SEARCH);
+}
+
+fn no_index(takod: &FakeTakod, home: &Path) {
+    three_folders(takod, home);
+    takod.fail_with(method::CODE_SEARCH, RpcError::internal("broken"));
+}
+
+fn stopped_folders(takod: &FakeTakod, home: &Path) {
+    library(
+        takod,
+        home,
+        &[
+            ("team-handbook", "ready", 412, None),
+            (
+                "postgres-docs",
+                "stopped",
+                0,
+                Some("No space left on the disk."),
+            ),
+            (
+                "Documents/old-specs",
+                "stopped",
+                0,
+                Some("The folder isn't there anymore."),
+            ),
+        ],
+    );
+}
+
+fn filevault_off_and_a_rebuild(takod: &FakeTakod, _: &Path) {
     takod.set_reply(
         method::FILEVAULT_CHECK,
         json!({"state": "off", "warn": false}),
@@ -180,7 +287,7 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     let mut settings = appearance_setting(mode);
     settings.extend(look.settings.as_object().cloned().unwrap_or_default());
     takod.set_settings_file(settings);
-    (look.prepare)(&takod);
+    (look.prepare)(&takod, home.path());
     let command = Command {
         is_there: look.has_the_command,
         answer: Mutex::new(Some(InstallError::Failed(
@@ -202,12 +309,26 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
             .settings_page()
             .update(cx, |page, cx| change(page, window, cx));
     });
+    cx.background_executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    cx.run_until_parked();
     for keys in look.keys.split_whitespace() {
         let keys = Keystroke::parse(keys).expect("the keystroke doesn't parse");
         cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_keystroke(keys, cx)
         })
         .expect("can't press the key");
+        cx.run_until_parked();
+    }
+    if let Some((x, y)) = look.mouse {
+        let moved = MouseMoveEvent {
+            position: gpui::point(px(x), px(y)),
+            ..MouseMoveEvent::default()
+        };
+        cx.update_window(window.into(), |_, window, cx| {
+            window.dispatch_event(moved.to_platform_input(), cx)
+        })
+        .expect("can't move the mouse");
         cx.run_until_parked();
     }
     picture_of(&mut cx, window.into())
@@ -219,11 +340,11 @@ fn preview(look: Look) {
     write_pictures(look.name, look.mockup, &light, &dark, &output_folder());
 }
 
-fn no_space(takod: &FakeTakod) {
+fn no_space(takod: &FakeTakod, _: &Path) {
     takod.fail_next_setting_with(RpcError::internal("No space left on device"));
 }
 
-fn broken_file(takod: &FakeTakod) {
+fn broken_file(takod: &FakeTakod, _: &Path) {
     takod.break_settings_file(Some(FileError {
         path: PathBuf::from("/Users/example/.tako/settings.yaml"),
         line: Some(4),
@@ -285,6 +406,54 @@ fn settings_privacy_screens() {
         mockup: PRIVACY_STATES,
         crash: Some(sample_crash()),
         ..Look::of("221-after-a-crash")
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn settings_library_screens() {
+    let library = |name| Look {
+        mockup: LIBRARY,
+        change: |page, window, cx| page.pick_section(Section::KnowledgeLibrary, window, cx),
+        ..Look::of(name)
+    };
+    let search = |name| Look {
+        change: |page, window, cx| {
+            page.pick_section(Section::KnowledgeLibrary, window, cx);
+            page.search_the_library_for("rate limit", window, cx);
+        },
+        ..library(name)
+    };
+    preview(library("220-nothing-linked"));
+    preview(Look {
+        prepare: three_folders,
+        mouse: Some((800., 203.)),
+        ..library("220-folders")
+    });
+    preview(Look {
+        prepare: stopped_folders,
+        ..library("220-stopped")
+    });
+    preview(Look {
+        prepare: three_folders,
+        mouse: Some((800., 222.)),
+        ..search("220-search")
+    });
+    preview(Look {
+        change: |page, window, cx| {
+            page.pick_section(Section::KnowledgeLibrary, window, cx);
+            page.show_a_folder_too_big_to_link(cx);
+        },
+        prepare: three_folders,
+        ..library("220-too-big")
+    });
+    preview(Look {
+        prepare: no_hits,
+        ..search("220-search-finds-nothing")
+    });
+    preview(Look {
+        prepare: no_index,
+        ..search("220-search-failed")
     });
 }
 

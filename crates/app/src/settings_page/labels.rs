@@ -2,6 +2,7 @@ use std::fmt::Display;
 
 use serde_json::Value;
 
+pub mod library;
 pub mod privacy;
 
 pub const SETTINGS: &str = "Settings";

@@ -688,6 +688,7 @@ impl EditorView {
             | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
             | ErrorSource::PullRequest { .. }
+            | ErrorSource::Index
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

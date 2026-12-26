@@ -23,8 +23,9 @@ use crate::theme::{
 };
 
 const YOUR_MODEL: &str = "model";
+pub const KNOWLEDGE_LIBRARY: &str = "knowledge_library";
 
-const SETTINGS_THE_APP_USES: [&str; 10] = [
+const SETTINGS_THE_APP_USES: [&str; 12] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
@@ -35,6 +36,8 @@ const SETTINGS_THE_APP_USES: [&str; 10] = [
     ghost_setting::SETTING,
     detail_setting::INLAY_HINTS,
     detail_setting::SEMANTIC_COLORS,
+    CrashReports::KEY,
+    KNOWLEDGE_LIBRARY,
 ];
 
 #[derive(Default)]

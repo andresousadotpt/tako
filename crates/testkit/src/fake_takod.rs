@@ -20,7 +20,7 @@ use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
-use tako_protocol::index::IndexStatusResult;
+use tako_protocol::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
     EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer,
@@ -513,6 +513,12 @@ impl Takod for FakeTakod {
 
     fn rebuild_index(&self) -> Result<Empty, CallError> {
         self.answer(method::INDEX_REBUILD, Value::Null, || Ok(Empty {}))
+    }
+
+    fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
+        self.answer(method::CODE_SEARCH, json!(params), || {
+            Ok(CodeSearchResult::default())
+        })
     }
 
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {

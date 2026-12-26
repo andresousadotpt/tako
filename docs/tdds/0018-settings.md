@@ -104,12 +104,12 @@ A choice with a few values shows each one as a picture card, and a click picks i
 
 ### Knowledge library
 
-- **Link** opens the macOS folder picker, for one or more folders. A folder that's already linked, or that's inside a linked one, isn't added again. Your home folder and a whole disk are refused: "Pick a smaller folder".
-- **Unlink** shows when the mouse is on a row. It asks nothing: tako only drops its index, never your files.
+- **Link** opens the macOS folder picker, for one or more folders. A folder that's already linked, or that's inside a linked one, isn't added again. Your home folder, a folder that holds it, and a whole disk are refused: "Pick a smaller folder".
+- **Unlink** shows when the mouse is on a row, or when you reach it with Tab. It asks nothing: tako only drops its index, never your files.
 - **Progress** comes from `index.status` when the page opens, then from `index.progress`.
 - **Stopped** folders show in red, with **Ask an agent**.
-- **Secrets.** The library's index leaves out hidden files, and files whose names often hold secrets, like `*.pem`. The names are the same as in [TDD 0017](0017-no-repo.md#the-copies).
-- **Search** runs 150 ms after your last key. It shows at most 20 files: the path, the best line, and the linked folder. A click shows the file in Finder. It doesn't open the file, because opening a script can run it.
+- **Secrets.** The library's index leaves out hidden files, and files whose names often hold secrets, like `*.pem`. The names are the same as in [TDD 0017](0017-no-repo.md#the-copies). Files you add or change later follow the same rule.
+- **Search** runs 150 ms after your last key. It shows at most 20 files, each one once: the path, the best line, and the linked folder. A click shows the file in Finder. It doesn't open the file, because opening a script can run it.
 
 `code.search` gets two fields per hit: `line`, the best line's number, and `text`, that line, redacted and at most 300 characters. The arms' search tool doesn't change.
 

@@ -43,6 +43,7 @@ mod crash_question;
 mod delete_session;
 mod editor;
 mod failed_arm;
+mod library;
 mod long_log;
 mod messages;
 mod new_session;

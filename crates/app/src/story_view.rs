@@ -428,6 +428,7 @@ impl StoryView {
             | ErrorSource::Push { .. }
             | ErrorSource::Changes { .. }
             | ErrorSource::PullRequest { .. }
+            | ErrorSource::Index
             | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {

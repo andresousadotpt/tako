@@ -14,6 +14,7 @@ use crate::install_cli::{self, InstallError};
 use crate::labels::in_your_time;
 use crate::link_state::LinkState;
 use crate::session_view::AskAnAgent;
+use crate::settings_page::library::KnowledgeLibrary;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 use crate::settings_page::sections::Section;
 use crate::settings_page::values::{Choice, FontPicker, Picker};
@@ -25,6 +26,7 @@ use crate::shortcut::{
 use crate::theme::fonts;
 
 pub mod labels;
+mod library;
 pub mod menu;
 mod parts;
 pub mod pictures;
@@ -77,6 +79,7 @@ pub struct SettingsPage {
     tako_command: TakoCommand,
     ask_error: Option<String>,
     your_mac: YourMac,
+    library: Entity<KnowledgeLibrary>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -89,7 +92,9 @@ impl SettingsPage {
         cx: &mut Context<SettingsPage>,
     ) -> SettingsPage {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SETTINGS));
+        let library = cx.new(|cx| KnowledgeLibrary::new(connection.clone(), window, cx));
         let subscriptions = vec![
+            cx.subscribe(&library, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.observe(&connection, |page, _, cx| {
                 if page.recording.is_some() {
                     shortcut::let_go_while_you_record(cx);
@@ -105,7 +110,7 @@ impl SettingsPage {
             }),
             cx.subscribe(&search, |page, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
-                    page.look_if_your_mac_shows(cx);
+                    page.look_at_what_shows(cx);
                     cx.notify();
                 }
             }),
@@ -119,6 +124,7 @@ impl SettingsPage {
             tako_command: TakoCommand::NotThere,
             ask_error: None,
             your_mac: YourMac::default(),
+            library,
             _subscriptions: subscriptions,
         }
     }
@@ -139,13 +145,14 @@ impl SettingsPage {
         if let Some(section) = section {
             self.pick_section(section, window, cx);
         }
-        self.look_if_your_mac_shows(cx);
+        self.look_at_what_shows(cx);
         cx.notify();
     }
 
     pub fn leave(&mut self, cx: &mut Context<SettingsPage>) {
         self.menu = None;
         self.forget_your_mac();
+        self.library.update(cx, |library, cx| library.close(cx));
         self.stop_recording(cx);
         cx.notify();
     }
@@ -159,11 +166,11 @@ impl SettingsPage {
         self.section = section;
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
-        self.look_if_your_mac_shows(cx);
+        self.look_at_what_shows(cx);
         cx.notify();
     }
 
-    fn look_if_your_mac_shows(&mut self, cx: &mut Context<SettingsPage>) {
+    fn look_at_what_shows(&mut self, cx: &mut Context<SettingsPage>) {
         let query = self.query(cx);
         let shows = if query.is_empty() {
             self.section == Section::PrivacyAndData
@@ -175,11 +182,31 @@ impl SettingsPage {
         if shows {
             self.look_at_your_mac(cx);
         }
+        if self.section == Section::KnowledgeLibrary {
+            self.library.update(cx, |library, cx| library.open(cx));
+        }
     }
 
     #[cfg(test)]
     pub fn focus_the_search(&mut self, window: &mut Window, cx: &mut Context<SettingsPage>) {
         self.search.focus_handle(cx).focus(window, cx);
+    }
+
+    #[cfg(test)]
+    pub fn show_a_folder_too_big_to_link(&mut self, cx: &mut Context<SettingsPage>) {
+        self.library
+            .update(cx, |library, cx| library.link_your_home(cx));
+    }
+
+    #[cfg(test)]
+    pub fn search_the_library_for(
+        &mut self,
+        text: &'static str,
+        window: &mut Window,
+        cx: &mut Context<SettingsPage>,
+    ) {
+        self.library
+            .update(cx, |library, cx| library.search_for(text, window, cx));
     }
 
     #[cfg(test)]
@@ -397,6 +424,12 @@ impl SettingsPage {
         error: Option<&(ErrorSource, String)>,
         cx: &mut Context<SettingsPage>,
     ) {
+        let about_the_library = error
+            .filter(|(source, _)| *source == ErrorSource::Index)
+            .map(|(_, reason)| reason.clone());
+        self.library.update(cx, |library, cx| {
+            library.set_ask_error(about_the_library, cx)
+        });
         let file = self.connection.read(cx).settings_file_error();
         let is_about_the_file = |source: &ErrorSource| matches!((source, file), (ErrorSource::File { path }, Some(error)) if *path == error.path);
         self.ask_error = error

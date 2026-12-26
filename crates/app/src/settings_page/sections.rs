@@ -37,7 +37,10 @@ impl Section {
     pub fn is_built(self) -> bool {
         matches!(
             self,
-            Section::General | Section::LoopsAndLearning | Section::PrivacyAndData
+            Section::General
+                | Section::LoopsAndLearning
+                | Section::KnowledgeLibrary
+                | Section::PrivacyAndData
         )
     }
 

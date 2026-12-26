@@ -127,10 +127,12 @@ Each event goes to a macOS notification, stays in tako, or is off.
 
 ## Knowledge library
 
-- Link a repo or folder. Each one shows how many files are indexed, or how far indexing got. The list is `knowledge_library` in `settings.yaml`.
-- Search the library from here.
+- Link repos and folders. Each one shows how many files are indexed, or how far indexing got. The list is `knowledge_library` in `settings.yaml`.
+- **Unlink** a folder when you don't need it. tako drops its index, never your files.
+- Search the library from here. You see each file's best line, with secrets removed. Click one to show it in Finder.
+- tako leaves out hidden files, and files whose names often hold secrets, like `*.pem`.
 - **Search by meaning**: off until you turn it on, one repo at a time. Then a small model runs on your Mac, or you use your own provider's API. The API sends your files to that provider, so tako warns you first. Arms always try keyword search first. See [ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second).
-- An index that stopped shows **Ask an agent**.
+- A folder that stopped shows why, and **Ask an agent**.
 
 ## Privacy and data
 

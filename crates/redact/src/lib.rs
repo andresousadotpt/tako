@@ -70,6 +70,13 @@ pub fn secret_lines<'t>(text: &'t str, known_values: &[impl AsRef<str>]) -> Vec<
     found
 }
 
+pub fn redact_line(text: &str, index: usize, known_values: &[impl AsRef<str>]) -> Option<String> {
+    let mut lines = text.split_inclusive('\n');
+    let start: usize = lines.by_ref().take(index).map(str::len).sum();
+    let line = start..start + lines.next()?.len();
+    Some(shown_line(text, line, &secret_ranges(text, known_values)))
+}
+
 fn shown_line(text: &str, line: Range<usize>, secrets: &[Range<usize>]) -> String {
     let in_the_line: Vec<Range<usize>> = secrets
         .iter()
@@ -104,6 +111,18 @@ mod tests {
     use super::*;
 
     const NO_VALUES: [&str; 0] = [];
+
+    #[test]
+    fn a_line_in_the_middle_of_a_secret_shows_nothing_of_it() {
+        let text = "before\nfirst half\nsecond half\nafter\n";
+        let known = ["first half\nsecond half"];
+        let shown = |index| redact_line(text, index, &known);
+        assert_eq!(shown(0).as_deref(), Some("before"));
+        assert_eq!(shown(1).as_deref(), Some(REDACTED));
+        assert_eq!(shown(2).as_deref(), Some(REDACTED));
+        assert_eq!(shown(3).as_deref(), Some("after"));
+        assert_eq!(shown(4), None);
+    }
 
     #[test]
     fn replaces_every_known_value() {

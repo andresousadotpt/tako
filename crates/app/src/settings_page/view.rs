@@ -43,7 +43,9 @@ enum Names {
 impl SettingsPage {
     fn sections(&self, found: Option<&[&'static Row]>, cx: &Context<SettingsPage>) -> Div {
         let is_listed = |section: &Section| match found {
-            Some(rows) => rows.iter().any(|row| row.section == *section),
+            Some(rows) => {
+                rows.iter().any(|row| row.section == *section) || self.is_named(*section, cx)
+            }
             None => true,
         };
         let rows = Section::ALL
@@ -66,6 +68,11 @@ impl SettingsPage {
             )
             .child(div().flex_1())
             .child(settings_file_lines(cx))
+    }
+
+    fn is_named(&self, section: Section, cx: &Context<SettingsPage>) -> bool {
+        let name = section.label().to_lowercase();
+        name.contains(&self.query(cx).to_lowercase())
     }
 
     fn section_line(&self, section: Section, cx: &Context<SettingsPage>) -> Stateful<Div> {
@@ -103,12 +110,16 @@ impl SettingsPage {
             .gap(px(24.))
             .children(self.broken_file(cx));
         match found {
+            Some([]) if Section::built().any(|section| self.is_named(section, cx)) => content,
             Some([]) => content.child(
                 quiet_text(labels::no_setting_matches(&self.query(cx)), cx)
                     .debug_selector(|| "no-setting-matches".to_string())
                     .pt(px(8.)),
             ),
             Some(rows) => content.children(self.blocks(rows::by_section(rows), Names::Full, cx)),
+            None if self.section == Section::KnowledgeLibrary => {
+                content.child(self.library.clone())
+            }
             None => content
                 .child(
                     div()

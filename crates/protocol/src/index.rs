@@ -87,6 +87,8 @@ pub struct CodeHit {
     pub symbol: Option<String>,
     pub lang: Option<String>,
     pub repo: Option<RepoId>,
+    pub line: Option<u32>,
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

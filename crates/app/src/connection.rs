@@ -1,9 +1,9 @@
 pub mod folder_saves;
+mod indexes;
 mod language_servers;
 mod pull_requests;
-mod settings;
+pub mod settings;
 mod terminals;
-mod your_mac;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ use tako_protocol::file::{
 };
 use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
+use tako_protocol::index::IndexProgress;
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems,
 };
@@ -79,6 +80,7 @@ pub enum ConnectionEvent {
     LanguageServerProblems(Box<LanguageServerProblems>),
     LineDetailsChanged(LineDetail, ServerKey),
     TextFound(Box<TextFound>),
+    IndexProgress(IndexProgress),
 }
 
 enum Attempt {
@@ -1192,6 +1194,11 @@ impl Connection {
             method::TERMINAL_CHANGED => {
                 if let Some(changed) = read_params::<TerminalChanged>(notification.params) {
                     self.terminals_changed(changed, cx);
+                }
+            }
+            method::INDEX_PROGRESS => {
+                if let Some(progress) = read_params(notification.params) {
+                    cx.emit(ConnectionEvent::IndexProgress(progress));
                 }
             }
             method::PULL_REQUEST_CHANGED => {

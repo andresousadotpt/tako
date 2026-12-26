@@ -1,6 +1,6 @@
 use gpui::{Context, Task};
 use tako_protocol::CallError;
-use tako_protocol::index::IndexStatusResult;
+use tako_protocol::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use tako_protocol::storage::FileVaultCheckResult;
 use tako_protocol::types::Empty;
 
@@ -19,6 +19,20 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<IndexStatusResult, CallError>> {
         self.call(cx, |takod| takod.index_status())
+    }
+
+    pub fn search_the_library(
+        &self,
+        query: String,
+        most: u32,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<CodeSearchResult, CallError>> {
+        let params = CodeSearchParams {
+            query,
+            limit: Some(most),
+            ..CodeSearchParams::default()
+        };
+        self.call(cx, move |takod| takod.search_code(&params))
     }
 
     pub fn rebuild_index(&self, cx: &mut Context<Connection>) -> Task<Result<Empty, CallError>> {

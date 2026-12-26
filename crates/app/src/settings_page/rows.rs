@@ -277,7 +277,8 @@ mod tests {
 
     #[test]
     fn every_built_section_has_rows() {
-        for section in Section::built() {
+        let with_rows = Section::built().filter(|section| *section != Section::KnowledgeLibrary);
+        for section in with_rows {
             assert!(!of(section).is_empty(), "{section:?}");
         }
     }

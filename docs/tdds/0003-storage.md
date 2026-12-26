@@ -527,12 +527,14 @@ The fields, as #8 built them:
 | Name             | Params                                                                                                                                           | Result or payload                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `docs.search`    | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`                         |
-| `code.search`    | `query`, and optional `repo`, `lang`, `limit`                                                                                                    | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`                                     |
+| `code.search`    | `query`, and optional `repo`, `lang`, `limit`                                                                                                    | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`, `line`, `text`                     |
 | `index.status`   | none                                                                                                                                             | `rebuilding`, and `roots`: `root`, `kind` (`tako` or `library`), `state`, `files`, `total`, `error`    |
 | `index.rebuild`  | none                                                                                                                                             | `{}`                                                                                                   |
 | `index.progress` |                                                                                                                                                  | `root`, `files`, `total`, `state` (`ready`, `indexing`, or `stopped`). Every 100 files, and at the end |
 
 - `limit` is 20 by default, and at most 200. Paths are absolute.
+- `line` and `text` are the best line of a `code.search` hit: the one with the most words of your query. `text` is redacted, and at most 300 characters. Both are `null` when `takod` can't read the file.
+- The library's index leaves out hidden files, and files whose names often hold secrets ([TDD 0018](0018-settings.md#knowledge-library)).
 - **Knowledge library roots** come from `knowledge_library` in `settings.yaml`: a list of absolute folder paths. Change the list, and `takod` indexes the new folders and drops the ones you removed. A path that isn't absolute or can't be read shows as `stopped`, with the error.
 
 `takod`'s MCP server uses the same two searches for arms, and the memory search for `recall` ([Bot memory](../product/bots/memory.md#what-a-bot-can-do)).
@@ -548,8 +550,8 @@ The fields, as #8 built them:
 | `~/.tako` can't be created or written      | `takod` doesn't start. The app shows the path and the OS error                             |
 | A repo's ID changes and both folders exist | The app asks which repo's data to keep                                                     |
 | The cache is missing or old                | "Indexing…" with progress. Nothing else changes                                            |
-| A library root can't be read               | Its row in Settings › Knowledge library shows "Stopped", the error, and **Ask an agent**   |
-| The disk is full during indexing           | Indexing stops with "Stopped: disk full". Search keeps the last commit                     |
+| A library root can't be read               | Its row in Settings › Knowledge library shows "stopped", the error, and **Ask an agent**   |
+| The disk is full during indexing           | Its row shows "stopped" and "No space left on the disk." Search keeps the last commit      |
 | FileVault is off                           | One banner on first run. Privacy and data shows it always                                  |
 
 ## Options

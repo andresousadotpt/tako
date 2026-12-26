@@ -413,6 +413,7 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         ConnectionEvent::AgentChanged(_)
         | ConnectionEvent::LanguageServerProblems(_)
         | ConnectionEvent::LineDetailsChanged(..)
+        | ConnectionEvent::IndexProgress(_)
         | ConnectionEvent::TextFound(_) => {}
     }
 }

@@ -65,6 +65,12 @@ pub fn fill(
         }
         ErrorSource::Push { session, worktree } => push_report(daemon, session, worktree, empty),
         ErrorSource::PullRequest { session } => pull_request_report(daemon, session, empty),
+        ErrorSource::Index => Ok(ErrorReport {
+            headline: "The knowledge library has a problem.".to_string(),
+            what: "the index of the knowledge library".to_string(),
+            versions: versions(None),
+            ..empty
+        }),
     }
 }
 
@@ -658,6 +664,15 @@ mod tests {
         let file = &report.files[0];
         assert!(file.starts_with(&path.display().to_string()), "{file}");
         assert!(file.contains(", line "), "{file}");
+    }
+
+    #[test]
+    fn a_library_that_stopped_gives_what_the_app_showed_and_no_folder() {
+        let setup = Setup::new();
+        let report = setup.fill(&ErrorSource::Index).unwrap();
+        assert_eq!(report.headline, "The knowledge library has a problem.");
+        assert_eq!(report.message, "fake stopped.");
+        assert_eq!((report.folder, report.files), (None, Vec::new()));
     }
 
     #[test]

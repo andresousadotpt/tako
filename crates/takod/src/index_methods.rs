@@ -9,7 +9,7 @@ use tako_protocol::index::{
 use tako_protocol::types::Empty;
 
 use crate::daemon::Daemon;
-use crate::index::{Job, KNOWLEDGE_LIBRARY_KEY, StoreError};
+use crate::index::{Job, KNOWLEDGE_LIBRARY_KEY, StoreError, best_line};
 use crate::params::field;
 
 impl Daemon {
@@ -57,7 +57,12 @@ pub async fn search_code(
         lang: field(params.as_ref(), "lang")?,
         limit: field(params.as_ref(), "limit")?,
     };
-    run_blocking(move || daemon.storage().index().search_code(&params)).await
+    run_blocking(move || {
+        let mut found = daemon.storage().index().search_code(&params)?;
+        best_line::fill(&params.query, &mut found.hits, &daemon.secret_values());
+        Ok(found)
+    })
+    .await
 }
 
 fn read_docs_search(params: Option<&Value>) -> Result<DocsSearchParams, RpcError> {

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,8 +55,26 @@ pub enum StoreError {
     Io(std::io::Error),
 }
 
+impl StoreError {
+    fn is_a_full_disk(&self) -> bool {
+        match self {
+            StoreError::Sqlite(error) => {
+                error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull)
+            }
+            StoreError::Code(tantivy::TantivyError::IoError(error)) => {
+                error.kind() == ErrorKind::StorageFull
+            }
+            StoreError::Io(error) => error.kind() == ErrorKind::StorageFull,
+            StoreError::Open(_) | StoreError::Code(_) => false,
+        }
+    }
+}
+
 impl std::fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_a_full_disk() {
+            return formatter.write_str("No space left on the disk.");
+        }
         match self {
             StoreError::Open(error) => write!(formatter, "can't open the index: {error}"),
             StoreError::Sqlite(error) => write!(formatter, "SQLite: {error}"),

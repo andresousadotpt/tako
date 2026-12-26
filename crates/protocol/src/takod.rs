@@ -11,7 +11,7 @@ use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMa
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
-use crate::index::IndexStatusResult;
+use crate::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
@@ -71,6 +71,7 @@ pub trait Takod: Send + Sync {
     fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError>;
     fn index_status(&self) -> Result<IndexStatusResult, CallError>;
     fn rebuild_index(&self) -> Result<Empty, CallError>;
+    fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
     fn search_text(&self, params: &FileSearchTextParams)
@@ -292,6 +293,10 @@ impl Takod for Client {
 
     fn rebuild_index(&self) -> Result<Empty, CallError> {
         Client::rebuild_index(self)
+    }
+
+    fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
+        Client::search_code(self, params)
     }
 
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {

@@ -52,17 +52,16 @@ Read in the code at commit `9e1ee88`:
 | The link to `takod`: "takod stopped", "tako can't run in the background"  | The banner                                                  | No: it needs `takod`  |
 | `file.failed`: a file in `~/.tako` that doesn't parse                     | Nowhere: the app doesn't handle it yet                      | No: no screen yet     |
 
-The [right pane](0011-git.md#errors) has the button on two more errors: a diff that didn't load, and a worktree that is gone. The [Terminal tab](0016-terminal.md#errors) has it on a shell that can't start, and after a `takod` crash that ended your shells. So does the error of [a delete that failed](0011-git.md#removing-worktrees).
+The [right pane](0011-git.md#errors) has the button on two more errors: a diff that didn't load, and a worktree that is gone. The [Terminal tab](0016-terminal.md#errors) has it on a shell that can't start, and after a `takod` crash that ended your shells. So does the error of [a delete that failed](0011-git.md#removing-worktrees). In Settings, the [Knowledge library](0018-settings.md#knowledge-library) has it on folders that stopped, and on a search that failed.
 
 Errors that get the button later, each with the screen that shows it:
 
-| Error                          | Issue                                                          |
-| ------------------------------ | -------------------------------------------------------------- |
-| A failed schedule, screen 22   | #67                                                            |
-| A bot that crashed or stuck    | #62, #66                                                       |
-| A failed push                  | #39                                                            |
-| A file that fails `tako check` | None yet. Settings has the button for `settings.yaml`          |
-| An index that stopped          | None yet. `index.status` has `stopped`, but no screen shows it |
+| Error                          | Issue                                                 |
+| ------------------------------ | ----------------------------------------------------- |
+| A failed schedule, screen 22   | #67                                                   |
+| A bot that crashed or stuck    | #62, #66                                              |
+| A failed push                  | #39                                                   |
+| A file that fails `tako check` | None yet. Settings has the button for `settings.yaml` |
 
 ## Goals
 
@@ -154,8 +153,9 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 | `delete`       | `session`, `repo`             | The session, and the repo and folder where the delete failed                                                                                            |
 | `push`         | `session`, `worktree`         | The session, the repo, its folder and branch, and the command and exit code of the step that failed                                                     |
 | `pull_request` | `session`                     | The session, the link of someone else's pull request, and its repo and folder when tako knows them                                                      |
+| `index`        | none                          | Nothing: what the app showed holds each stopped folder and its error                                                                                    |
 
-Later builds add `schedule`, `bot`, and `index`.
+Later builds add `schedule` and `bot`.
 
 - **The arm** can be running, stopped, or gone from memory. An arm that failed before it got a worktree isn't in the session file, so its message has no branch. After `takod` restarts, the last tool calls are gone, and their line is left out.
 - **The agent's version** is its own, not its adapter's: "Claude Code 2.1.347", not "Claude Code 0.118.1". For an npm adapter, it comes from the profile's [`agent_version`](../adrs/0003-agents.md#start). When `takod` can't find it, the line says that the version is the adapter's: "Claude Code adapter 0.118.1". It's the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
