@@ -2,7 +2,9 @@ use std::sync::atomic::Ordering;
 
 use gpui::Modifiers;
 use tako_protocol::RpcError;
-use tako_protocol::language_server::{FilePlace, LineSpan, PlaceKind, TextPlace};
+use tako_protocol::language_server::{
+    FilePlace, LACKS_YOUR_SHELLS_PATH, LOOKING_FOR_THE_PROGRAM, LineSpan, PlaceKind, TextPlace,
+};
 
 use super::*;
 
@@ -33,6 +35,7 @@ const CHOICE: &str = "editor/89-language-server-choice";
 const REVIEW: &str = "editor/90-changed-program-file";
 const REVIEW_NOT_SAVED: &str = "editor/196-changed-program-file-not-saved";
 const REPO_PROGRAM: &str = "editor/183-language-server-repo-program";
+const LAST_TEXTS: &str = "editor/217-language-server-last-texts";
 const CHOICE_STATES: &str = "editor/190-language-server-choice-states";
 const NO_REPO: &str = "editor/209-language-server-no-repo";
 const COURSE: &str = "course";
@@ -664,6 +667,48 @@ fn language_server_repo_program_screens() {
         preview.arm_edits("native/.cargo/config.toml");
         open(preview, &[toolchain("same"), changed.clone()]);
     });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn language_server_last_text_screens() {
+    let lines = vec![line("added", "[env]"), line("added", "PATH = \"tools\"")];
+    let mut env = program_file("native/.cargo/config.toml", lines, None);
+    env["repo_programs"] = json!([{"name": "PATH=tools", "is_known": false}]);
+    let files = [toolchain("added"), env];
+    let can_run_code = Shown {
+        file: Some("native/.cargo/config.toml"),
+        ..off("repo_program")
+    };
+    let open = |preview: &mut Preview| {
+        preview.open_retry(LAST_LINE, &can_run_code);
+        preview.expand();
+        asks(preview, &can_run_code, choices("rust", &files));
+    };
+    preview_editor("217-never", LAST_TEXTS, WINDOW, open);
+    preview_editor("217-your-folder", LAST_TEXTS, WINDOW, |preview| {
+        open(preview);
+        preview.click(REPO_CODE_IN_YOUR_FOLDER);
+    });
+    let with_reason = |state, reason| Shown {
+        reason: Some(reason),
+        ..rust(state)
+    };
+    for (name, shown) in [
+        (
+            "217-looking",
+            with_reason("starting", LOOKING_FOR_THE_PROGRAM),
+        ),
+        (
+            "217-no-path",
+            with_reason("not_installed", LACKS_YOUR_SHELLS_PATH),
+        ),
+    ] {
+        preview_editor(name, LAST_TEXTS, WINDOW, |preview| {
+            preview.open_retry(LAST_LINE, &shown);
+            preview.expand();
+        });
+    }
 }
 
 #[test]

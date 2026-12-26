@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use gpui::SharedString;
-use tako_protocol::language_server::{Language, LanguageServerChoices, PlaceKind, RunIn};
+use tako_protocol::language_server::{
+    Language, LanguageServer, LanguageServerChoices, PlaceKind, RunIn,
+};
 
 use crate::labels::thousands;
 use tako_protocol::repo_or_folder::RepoOrFolder;
@@ -98,6 +100,32 @@ pub fn show_when_done(kind: PlaceKind) -> String {
 
 pub fn reads_the_code(language: Language, own: RepoOrFolder) -> String {
     format!("{} is reading the {}…", name(language), own.word())
+}
+
+pub fn looking_for(language: Language) -> String {
+    format!("Looking for {}…", program_to_install(language))
+}
+
+pub fn cant_find_the_program(language: Language) -> String {
+    format!(
+        "tako can't find {}: it couldn't read your shell's PATH",
+        program_to_install(language)
+    )
+}
+
+pub fn program_to_install(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "rust-analyzer",
+        Language::Typescript => "TypeScript 7",
+    }
+}
+
+pub fn why_it_isnt_ready(server: &LanguageServer, own: RepoOrFolder) -> String {
+    if server.is_being_looked_for() {
+        looking_for(server.language)
+    } else {
+        reads_the_code(server.language, own)
+    }
 }
 
 pub fn press_again(keys: &str) -> String {
@@ -325,11 +353,33 @@ pub fn runs_a_program(program: &str, own: RepoOrFolder) -> String {
     format!("Runs {program}, a program from this {}", own.word())
 }
 
+pub fn cant_tell_what_runs(setting: &str, own: RepoOrFolder) -> String {
+    format!(
+        "tako can't tell what {setting} runs, so it counts as this {}'s code",
+        own.word()
+    )
+}
+
 pub fn stays_off_with_never(file: &Path, own: RepoOrFolder) -> String {
     format!(
         "With Never, it stays off here, because {} runs a program from this {}.",
         short_path(file),
         own.word()
+    )
+}
+
+pub fn can_run_code_with_never(file: &Path, own: RepoOrFolder) -> String {
+    format!(
+        "With Never, it stays off here, because {} can run this {}'s own code.",
+        short_path(file),
+        own.word()
+    )
+}
+
+pub fn can_run_code_in_worktrees(file: &Path) -> String {
+    format!(
+        "It starts in your folder. In worktrees it stays off, because {} can run this repo's own code.",
+        short_path(file)
     )
 }
 

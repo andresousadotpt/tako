@@ -1,5 +1,6 @@
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerFoundSymbols, SymbolKind, TextPlace,
+    LOOKING_FOR_THE_PROGRAM, Language, LanguageServer, LanguageServerFoundSymbols, SymbolKind,
+    TextPlace,
 };
 use tako_protocol::storage::RepoId;
 
@@ -160,7 +161,18 @@ fn a_note_says_why_a_repo_is_missing() {
         ..rust(ServerState::Running)
     };
     let no_symbols = "so no symbols from api show.";
+    let looked_for = SearchedServer {
+        server: LanguageServer {
+            reason: Some(LOOKING_FOR_THE_PROGRAM.to_string()),
+            ..rust(ServerState::Starting).server
+        },
+        ..rust(ServerState::Starting)
+    };
     for (missing, note) in [
+        (
+            looked_for,
+            Note::Detail("Looking for rust-analyzer…".to_string()),
+        ),
         (
             rust(ServerState::Starting),
             Note::Detail("rust-analyzer is reading api…".to_string()),

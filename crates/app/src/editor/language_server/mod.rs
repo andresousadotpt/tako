@@ -49,7 +49,7 @@ use self::problems::Problems;
 use self::reason::ShownReason;
 use self::signature::OpenSignature;
 
-pub use self::labels::name as program_name;
+pub use self::labels::{looking_for, name as program_name};
 
 #[derive(Default)]
 pub struct LanguageTools {

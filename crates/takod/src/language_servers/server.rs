@@ -2,14 +2,15 @@ use std::collections::BTreeSet;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use lsp_types::{PublishDiagnosticsParams, TextDocumentContentChangeEvent};
 use tako_protocol::language_server::{
-    Language, LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged,
-    LanguageServerProblems, OffReason, ServerState,
+    LACKS_YOUR_SHELLS_PATH, LOOKING_FOR_THE_PROGRAM, Language, LanguageServer,
+    LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems, OffReason,
+    ServerState,
 };
 use tako_protocol::{RpcError, method};
 use tokio::sync::{mpsc, oneshot};
@@ -32,6 +33,7 @@ use crate::daemon::Daemon;
 pub use super::running::{Answer, Ask, Question};
 
 const NO_LAST_WORDS: &str = "It ended without an error message.";
+const LOOKS_FOR_LONG: Duration = Duration::from_secs(1);
 
 pub type Reply = oneshot::Sender<LanguageServer>;
 
@@ -78,6 +80,7 @@ enum Step {
     Check {
         intent: Intent,
         checked: BoxFuture<'static, Checked>,
+        looks_for_long: Option<BoxFuture<'static, ()>>,
     },
     MakeRoom {
         repo_code: bool,
@@ -85,6 +88,11 @@ enum Step {
         room: BoxFuture<'static, ()>,
     },
     HearLastWords(BoxFuture<'static, Option<String>>),
+}
+
+enum Progress {
+    LooksForLong,
+    Done(StepDone),
 }
 
 enum StepDone {
@@ -100,6 +108,7 @@ enum Next {
     Command(Command),
     Change(Change),
     Event(Event),
+    LooksForLong,
     Done(StepDone),
     Unused,
 }
@@ -180,6 +189,7 @@ impl Server {
                 Next::Command(command) => self.handle(&daemon, command),
                 Next::Change(change) => self.files_changed(&daemon, change),
                 Next::Event(event) => self.heard(&daemon, event),
+                Next::LooksForLong => self.looks_for_long(&daemon),
                 Next::Done(done) => self.step_done(&daemon, done),
                 Next::Unused => self.stop_if_unused(&daemon),
             }
@@ -196,10 +206,13 @@ impl Server {
             command = self.commands.recv() => command.map(Next::Command),
             Some(change) = self.changes.recv() => Some(Next::Change(change)),
             event = next_event(&mut self.running) => Some(Next::Event(event)),
-            done = finish(&mut self.step) => {
-                self.step = None;
-                Some(Next::Done(done))
-            }
+            progress = go_on(&mut self.step) => match progress {
+                Progress::LooksForLong => Some(Next::LooksForLong),
+                Progress::Done(done) => {
+                    self.step = None;
+                    Some(Next::Done(done))
+                }
+            },
             () = wait_until(unused_at) => Some(Next::Unused),
         }
     }
@@ -363,6 +376,7 @@ impl Server {
         if daemon.language_servers().is_held(&self.key) {
             return;
         }
+        let (looks_for_the_program, looks) = oneshot::channel();
         let check = Check {
             daemon: Arc::clone(daemon),
             place: self.place.clone(),
@@ -370,12 +384,20 @@ impl Server {
             watching: self.watching.clone(),
             changed: self.changed.clone(),
             finds_the_program: intent == Intent::Start,
+            looks_for_the_program: Some(looks_for_the_program),
             libraries: LibrarySource::default(),
         };
         self.step = Some(Step::Check {
             intent,
             checked: check.run().boxed(),
+            looks_for_long: Some(for_long(looks).boxed()),
         });
+    }
+
+    fn looks_for_long(&mut self, daemon: &Arc<Daemon>) {
+        let reason = LOOKING_FOR_THE_PROGRAM.to_string();
+        self.show(daemon, ServerState::Starting, Some(reason));
+        self.answer_with_the_shown_state();
     }
 
     fn step_done(&mut self, daemon: &Arc<Daemon>, done: StepDone) {
@@ -418,9 +440,12 @@ impl Server {
                 let (state, reason, file) = shown_verdict(verdict);
                 self.show_with_file(daemon, state, reason, file);
             }
-            Outcome::NotInstalled => {
+            Outcome::NotInstalled {
+                lacks_your_shells_path,
+            } => {
                 self.take_down(daemon);
-                self.show(daemon, ServerState::NotInstalled, None);
+                let reason = lacks_your_shells_path.then(|| LACKS_YOUR_SHELLS_PATH.to_string());
+                self.show(daemon, ServerState::NotInstalled, reason);
             }
             Outcome::Failed(reason) => {
                 self.take_down(daemon);
@@ -664,9 +689,7 @@ impl Server {
 
     fn settle(&mut self, daemon: &Arc<Daemon>) {
         if !matches!(self.step, Some(Step::Check { .. } | Step::HearLastWords(_))) {
-            for reply in self.replies.drain(..) {
-                let _ = reply.send(self.shown.clone());
-            }
+            self.answer_with_the_shown_state();
         }
         if self.step.is_none() && self.running.is_none() {
             daemon.language_servers().left(&self.key);
@@ -674,6 +697,12 @@ impl Server {
             for ask in waiting.chain(std::mem::take(&mut self.wait_for_a_check)) {
                 let _ = ask.reply.send(Err(self.not_ready()));
             }
+        }
+    }
+
+    fn answer_with_the_shown_state(&mut self) {
+        for reply in self.replies.drain(..) {
+            let _ = reply.send(self.shown.clone());
         }
     }
 
@@ -696,8 +725,8 @@ impl Server {
         self.shown.state = state;
         self.shown.reason = reason;
         self.shown.file = file.map(PathBuf::from);
-        self.shown.install = (state == ServerState::NotInstalled)
-            .then(|| list::install(self.key.language).to_string());
+        let is_missing = state == ServerState::NotInstalled && self.shown.reason.is_none();
+        self.shown.install = is_missing.then(|| list::install(self.key.language).to_string());
         if daemon.language_servers().show(&self.key, &self.shown) {
             daemon.notify_apps(method::LANGUAGE_SERVER_CHANGED, &self.shown);
         }
@@ -812,9 +841,33 @@ async fn next_event(running: &mut Option<Running>) -> Event {
     }
 }
 
-async fn finish(step: &mut Option<Step>) -> StepDone {
-    match step {
-        Some(Step::Check { intent, checked }) => StepDone::Checked(*intent, checked.await),
+async fn for_long(looks: oneshot::Receiver<()>) {
+    match looks.await {
+        Ok(()) => tokio::time::sleep(LOOKS_FOR_LONG).await,
+        Err(_) => std::future::pending().await,
+    }
+}
+
+async fn when_it_looks_for_long(looks_for_long: &mut Option<BoxFuture<'static, ()>>) {
+    match looks_for_long {
+        Some(looks) => {
+            looks.await;
+            *looks_for_long = None;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+async fn go_on(step: &mut Option<Step>) -> Progress {
+    let done = match step {
+        Some(Step::Check {
+            intent,
+            checked,
+            looks_for_long,
+        }) => tokio::select! {
+            checked = checked => StepDone::Checked(*intent, checked),
+            () = when_it_looks_for_long(looks_for_long) => return Progress::LooksForLong,
+        },
         Some(Step::MakeRoom {
             repo_code,
             plan,
@@ -828,7 +881,8 @@ async fn finish(step: &mut Option<Step>) -> StepDone {
         }
         Some(Step::HearLastWords(line)) => StepDone::LastWords(line.await),
         None => std::future::pending().await,
-    }
+    };
+    Progress::Done(done)
 }
 
 async fn wait_until(at: Option<Instant>) {

@@ -17,8 +17,10 @@ use tako_protocol::{RpcError, method};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use crate::agent_methods;
 use crate::agents::delivery;
-use crate::agents::start::StartPlan;
+use crate::agents::env::AgentEnv;
+use crate::agents::start::{NotReady, StartPlan};
 use crate::arms::model::ModelPlan;
 use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
@@ -230,11 +232,13 @@ pub fn arm_spec(
 
 pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
     let env = daemon.agents().env().await;
-    let planner = Arc::clone(daemon);
-    let name = agent.to_string();
-    let planned = tokio::task::spawn_blocking(move || planner.agents().start_plan(&name, &env))
-        .await
-        .map_err(|error| RpcError::internal(error.to_string()))?;
+    let planned = match plan_with(daemon, agent, env).await? {
+        Err(not_ready) if not_ready.lacks_a_program() => {
+            let env = agent_methods::read_your_path_in_a_call(daemon).await;
+            plan_with(daemon, agent, env).await?
+        }
+        planned => planned,
+    };
     planned
         .map(|plan| with_own_sandbox(daemon, agent, plan))
         .map_err(|not_ready| {
@@ -244,6 +248,18 @@ pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcErr
                 reason: not_ready.reason,
             })
         })
+}
+
+async fn plan_with(
+    daemon: &Arc<Daemon>,
+    agent: &str,
+    env: AgentEnv,
+) -> Result<Result<StartPlan, NotReady>, RpcError> {
+    let planner = Arc::clone(daemon);
+    let name = agent.to_string();
+    tokio::task::spawn_blocking(move || planner.agents().start_plan(&name, &env))
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))
 }
 
 pub fn with_own_sandbox(daemon: &Daemon, agent: &str, plan: StartPlan) -> StartPlan {

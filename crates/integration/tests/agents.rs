@@ -220,3 +220,40 @@ fn a_fetch_of_an_unknown_agent_is_not_found() {
         other => panic!("expected not found, got {other:?}"),
     }
 }
+
+fn program(path: &Path, body: &str) {
+    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn an_agent_is_ready_once_your_shell_gives_its_path() {
+    let home = TempHome::new();
+    write_profile(
+        home.path(),
+        "acme.yaml",
+        "name: acme\nshown_name: Acme Agent\nstart:\n    command: acme-agent\n",
+    );
+    let your_folder = tempfile::tempdir().unwrap();
+    let shell = your_folder.path().join("login-shell");
+    program(&shell, "exit 1");
+    program(&your_folder.path().join("acme-agent"), "echo 1.0");
+    let login_shell = shell.clone();
+    let takod = TestTakod::start_in(home, move |config| {
+        config.shipped_agents = Vec::new();
+        config.agent_env.shell = Some(login_shell);
+    });
+    let client = takod.connect_as(ClientKind::App);
+    let missing = agent(&client, "acme");
+    assert_eq!(missing.state, AgentState::NotInstalled);
+    assert_eq!(
+        missing.reason.as_deref(),
+        Some("tako can't find Acme Agent: it couldn't read your shell's PATH")
+    );
+    program(
+        &shell,
+        &format!("printf %s '{}'", your_folder.path().display()),
+    );
+    agents(&client);
+    assert_eq!(changed_until(&client, AgentState::Ready).name, "acme");
+}

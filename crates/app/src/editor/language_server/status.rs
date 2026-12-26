@@ -97,8 +97,9 @@ pub fn server_note(
             ServerNote::plain(text).with(Act::ReviewTheFile)
         }
         ServerState::NotInstalled => not_installed_note(server),
-        ServerState::Starting => ServerNote::plain(labels::reads_the_code(server.language, own))
-            .toned(StatusTone::Working),
+        ServerState::Starting => {
+            ServerNote::plain(labels::why_it_isnt_ready(server, own)).toned(StatusTone::Working)
+        }
         ServerState::Running => running_note(server, problems),
         ServerState::Stopped => ServerNote::plain(format!(
             "{name} stopped to save memory. It starts again when you use it"
@@ -147,10 +148,14 @@ fn off_reason(name: &str) -> Option<OffReason> {
 }
 
 fn not_installed_note(server: &LanguageServer) -> ServerNote {
-    let text = match server.language {
-        Language::Rust => "rust-analyzer isn't installed",
-        Language::Typescript => "TypeScript 7 isn't installed",
-    };
+    if server.lacks_your_shells_path() {
+        let text = labels::cant_find_the_program(server.language);
+        return ServerNote::plain(text).with(Act::TryAgain);
+    }
+    let text = format!(
+        "{} isn't installed",
+        labels::program_to_install(server.language)
+    );
     ServerNote {
         command: server.install.clone(),
         act: server.install.clone().map(Act::Copy),
@@ -173,6 +178,8 @@ fn running_note(server: &LanguageServer, problems: ProblemCount) -> ServerNote {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+
+    use tako_protocol::language_server::{LACKS_YOUR_SHELLS_PATH, LOOKING_FOR_THE_PROGRAM};
 
     use super::*;
 
@@ -301,6 +308,33 @@ mod tests {
         assert_eq!(note.command.as_deref(), Some("npm install -g typescript"));
         let copy = Act::Copy("npm install -g typescript".to_string());
         assert_eq!(note.act, Some(copy));
+    }
+
+    #[test]
+    fn a_program_that_tako_looks_for_or_cant_find_says_so() {
+        let shown_with = |language, state, reason: &str| {
+            note_in_a_repo(&LanguageServer {
+                reason: Some(reason.to_string()),
+                ..server(language, state)
+            })
+        };
+        let looking = |language| {
+            let note = shown_with(language, ServerState::Starting, LOOKING_FOR_THE_PROGRAM);
+            assert_eq!(note.tone, StatusTone::Working);
+            note.text
+        };
+        assert_eq!(looking(Language::Rust), "Looking for rust-analyzer…");
+        assert_eq!(looking(Language::Typescript), "Looking for TypeScript 7…");
+        let missing = shown_with(
+            Language::Rust,
+            ServerState::NotInstalled,
+            LACKS_YOUR_SHELLS_PATH,
+        );
+        assert_eq!(
+            missing.text,
+            "tako can't find rust-analyzer: it couldn't read your shell's PATH"
+        );
+        assert_eq!((missing.command, missing.act), (None, Some(Act::TryAgain)));
     }
 
     #[test]

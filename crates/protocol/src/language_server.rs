@@ -99,6 +99,9 @@ impl OffReason {
     }
 }
 
+pub const LOOKING_FOR_THE_PROGRAM: &str = "looking_for_the_program";
+pub const LACKS_YOUR_SHELLS_PATH: &str = "lacks_your_shells_path";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServer {
     pub worktree: PathBuf,
@@ -109,6 +112,18 @@ pub struct LanguageServer {
     pub file: Option<PathBuf>,
     pub install: Option<String>,
     pub repo_code: bool,
+}
+
+impl LanguageServer {
+    pub fn is_being_looked_for(&self) -> bool {
+        self.state == ServerState::Starting
+            && self.reason.as_deref() == Some(LOOKING_FOR_THE_PROGRAM)
+    }
+
+    pub fn lacks_your_shells_path(&self) -> bool {
+        self.state == ServerState::NotInstalled
+            && self.reason.as_deref() == Some(LACKS_YOUR_SHELLS_PATH)
+    }
 }
 
 #[derive(

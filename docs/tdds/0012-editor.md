@@ -362,6 +362,8 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 `takod` looks for the program on your login shell's `PATH`, and runs it with `--version` for at most 10 seconds. Only the requests for that server wait for it. A failure, or a TypeScript older than 7, counts as not installed. It never uses a program from the session's folders or from an arm's worktree, like the one in `node_modules`. A link into one of them counts too.
 
+- **After 1 second,** the status line says "Looking for rust-analyzer…" ([screen 217](../../design/previews/editor/217-language-server-last-texts.png)). On the wire, that's `starting` with the reason `looking_for_the_program`.
+- **When the program is missing,** `takod` reads your shell's `PATH` again and looks once more ([TDD 0005](0005-agents.md#agent-env)). If your shell gives none, the status line says "tako can't find rust-analyzer: it couldn't read your shell's PATH", with **Try again**, and no install command.
 - **The rules come first.** `takod` asks for the version only after every rule below holds. It asks in the folder where the server runs, since `rustup` picks the version by folder.
 - **The `PATH` the server gets** leaves out relative entries, and folders in the session or in an arm's worktree.
 
@@ -437,6 +439,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **`takod` keeps every version you accepted,** so an arm's worktree and your folder can differ. It always reads them in the folder where the server runs.
 - **Git-ignored files count too,** and so does the file that a link points to.
 - **A program file that tako can't show you keeps the server off.** You can't accept it, and the choice says why: it's outside the repo, a broken link, over 64 KiB, not text, or not in the format its name stands for, like a Cargo config that isn't TOML. The same goes for a repo with more than 200 program files, or with too much text in them.
+    - **Over 64 KiB stays off too.** You must be able to review the file in the card. @andresousadotpt decided this on 2026-12-26.
 
 #### Programs from the repo
 
@@ -454,7 +457,7 @@ Some files decide which program a language server starts. For Rust: `.cargo/conf
 - **Paths work like in Cargo** ([config-relative paths][cargo-paths]). A path with a slash starts at the folder above the one that holds the config, for an included config too. In a `rust-project` file, it starts at the file's folder. A name without a slash comes from the `PATH` the server gets.
 - **"From the repo" means** a file in the repo's folder, the session's other folders, and the arms' worktrees. A path that goes through one of them counts, before and after `takod` follows its links. The file doesn't have to be there yet.
 - **The choice names them** under each program file, at most 20: "Runs tools/rustc.sh, a program from this repo". It also says what your answer does: with **Never**, the server stays off here. With **In your folder**, it starts there and stays off in worktrees ([screen 183](../../design/previews/editor/183-language-server-repo-program.png)).
-- **When `takod` can't tell where a value points, it counts.** Examples: a program after `sh`, or a relative path in a compiler flag or a variable.
+- **When `takod` can't tell where a value points, it counts.** Examples: a program after `sh`, or a relative path in a compiler flag or a variable. The choice says so under the file: "tako can't tell what PATH=tools runs, so it counts as this repo's code". With **Never**, it adds: "With Never, it stays off here, because .cargo/config.toml can run this repo's own code." A `rust-analyzer.toml` gets this second sentence too. @andresousadotpt approved these texts on 2026-12-26 ([screen 217](../../design/previews/editor/217-language-server-last-texts.png)).
 
 #### In tako's sandbox
 
@@ -748,8 +751,8 @@ language_servers:
 | `ask`                                      | You haven't chosen for this repo and language                                                                                                                                     |
 | `off`                                      | A rule keeps it off. `reason`: `your_choice`, `arms_worktree`, `untrusted`, `rust_analyzer_toml`, `repo_program`, or `no_repo`. For the two about a program file, `file` names it |
 | `changed`                                  | A program file has a version you didn't accept. `file` names it                                                                                                                   |
-| `not_installed`                            | The program isn't there, or it's too old                                                                                                                                          |
-| `starting`, `running`, `stopped`, `failed` | See the diagram above                                                                                                                                                             |
+| `not_installed`                            | The program isn't there, or it's too old. `reason` is `lacks_your_shells_path` when your shell gave no `PATH`                                                                     |
+| `starting`, `running`, `stopped`, `failed` | See the diagram above. `starting` with the reason `looking_for_the_program`: `takod` still looks for the program                                                                  |
 
 - **`repo_code`** in a `LanguageServer` says whether this server may run the repo's own code here. The status line needs it for "cargo check is off".
 - **`diff`** compares a program file with the version you accepted last. It's all new lines when you accepted none, and the whole text with no change when you accepted this one. `problem` says why tako can't read the file.

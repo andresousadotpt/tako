@@ -4,6 +4,7 @@ use notify_debouncer_full::notify;
 use tako_protocol::language_server::Language;
 use tako_protocol::storage::RepoId;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
 use super::choices::{self, Facts, Verdict};
 use super::installed;
@@ -13,6 +14,7 @@ use super::program_files::accepted::Accepted;
 use super::reach::Reach;
 use super::sandbox::{self, SandboxedPlan};
 use super::watch::{Change, FolderWatch};
+use crate::agent_methods;
 use crate::agents::env::AgentEnv;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
@@ -33,7 +35,9 @@ pub enum Outcome {
         repo_code: bool,
         plan: Box<SandboxedPlan>,
     },
-    NotInstalled,
+    NotInstalled {
+        lacks_your_shells_path: bool,
+    },
     Failed(String),
 }
 
@@ -44,6 +48,7 @@ pub struct Check {
     pub watching: Watching,
     pub changed: UnboundedSender<Change>,
     pub finds_the_program: bool,
+    pub looks_for_the_program: Option<oneshot::Sender<()>>,
     pub libraries: LibrarySource,
 }
 
@@ -54,19 +59,42 @@ impl Check {
         }
         let trusted_as = (self.place.trusted_as.clone(), self.place.repo.clone());
         trust_methods::check_unchecked(&self.daemon, &vec![trusted_as]).await;
-        let your_path = self.daemon.agents().env().await;
-        tokio::task::spawn_blocking(move || self.look(&your_path))
-            .await
-            .unwrap_or_else(|error| Checked {
-                watching: None,
-                outcome: Outcome::Failed(error.to_string()),
-            })
+        let daemon = Arc::clone(&self.daemon);
+        let your_path = daemon.agents().env().await;
+        let looked_in = your_path.path.clone();
+        let (check, first) = match self.look(your_path).await {
+            Ok(looked) => looked,
+            Err(failed) => return failed,
+        };
+        if !matches!(first, Outcome::NotInstalled { .. }) {
+            return check.checked(first);
+        }
+        let your_path = agent_methods::read_your_path_again(&daemon).await;
+        if your_path.path == looked_in {
+            return check.checked(Outcome::NotInstalled {
+                lacks_your_shells_path: your_path.lacks_your_shells_path,
+            });
+        }
+        match check.look(your_path).await {
+            Ok((check, second)) => check.checked(second),
+            Err(failed) => failed,
+        }
     }
 
-    fn look(mut self, your_path: &AgentEnv) -> Checked {
-        let outcome = self
-            .outcome(your_path)
-            .unwrap_or_else(|error| Outcome::Failed(error.to_string()));
+    async fn look(mut self, your_path: AgentEnv) -> Result<(Check, Outcome), Checked> {
+        let looked = tokio::task::spawn_blocking(move || {
+            let outcome = self
+                .outcome(&your_path)
+                .unwrap_or_else(|error| Outcome::Failed(error.to_string()));
+            (self, outcome)
+        });
+        looked.await.map_err(|error| Checked {
+            watching: None,
+            outcome: Outcome::Failed(error.to_string()),
+        })
+    }
+
+    fn checked(self, outcome: Outcome) -> Checked {
         Checked {
             watching: self.watching,
             outcome,
@@ -90,6 +118,9 @@ impl Check {
         if !self.finds_the_program {
             return Ok(Outcome::Verdict(verdict));
         }
+        if let Some(looks) = self.looks_for_the_program.take() {
+            let _ = looks.send(());
+        }
         let plan = installed::find(
             self.language,
             your_path,
@@ -98,7 +129,9 @@ impl Check {
             self.daemon.config().language_servers.version,
         );
         let Some(plan) = plan else {
-            return Ok(Outcome::NotInstalled);
+            return Ok(Outcome::NotInstalled {
+                lacks_your_shells_path: your_path.lacks_your_shells_path,
+            });
         };
         Ok(match self.in_the_sandbox(&repo, &reach, plan, repo_code) {
             Ok(plan) => Outcome::MayStart {

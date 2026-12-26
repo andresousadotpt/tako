@@ -88,19 +88,20 @@ impl EditorView {
         cx: &mut Context<EditorView>,
     ) {
         let server = self.shown_server(cx);
-        let reason = match (why, server.map(|server| (server.language, server.state))) {
+        let own = self.shown_repo_or_folder();
+        let reason = match (why, server) {
             (_, None) => Reason::new(labels::NO_SERVER_RUNS, asked_for),
-            (_, Some((language, ServerState::Starting))) => Reason {
+            (_, Some(server)) if server.state == ServerState::Starting => Reason {
                 detail: Some(labels::press_again(asked_for.keys()).into()),
-                ..Reason::new(
-                    labels::reads_the_code(language, self.shown_repo_or_folder()),
-                    asked_for,
-                )
+                ..Reason::new(labels::why_it_isnt_ready(server, own), asked_for)
             },
             (WhyNot::NoServerAnswers, Some(_)) => Reason::new(labels::NO_SERVER_RUNS, asked_for),
-            (WhyNot::NoAnswer, Some((language, state))) => {
-                let has_stopped = state != ServerState::Running;
-                Reason::new(labels::why_no_answer(language, has_stopped), asked_for)
+            (WhyNot::NoAnswer, Some(server)) => {
+                let has_stopped = server.state != ServerState::Running;
+                Reason::new(
+                    labels::why_no_answer(server.language, has_stopped),
+                    asked_for,
+                )
             }
         };
         self.show_the_reason(reason, starts_at, cx);

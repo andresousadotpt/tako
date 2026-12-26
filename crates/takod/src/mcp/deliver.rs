@@ -301,6 +301,7 @@ mod tests {
         fn env(&self) -> AgentEnv {
             AgentEnv {
                 path: self.bin.path().as_os_str().to_os_string(),
+                ..AgentEnv::default()
             }
         }
 

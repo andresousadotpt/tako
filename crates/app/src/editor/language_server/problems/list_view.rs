@@ -12,7 +12,7 @@ use super::labels;
 use super::list::ProblemList;
 use super::rows::Row;
 use crate::editor::language_server::labels::{
-    NO_SERVER_RUNS, WAITING_FOR_TAKOD, line_number, reads_the_code,
+    NO_SERVER_RUNS, WAITING_FOR_TAKOD, line_number, why_it_isnt_ready,
 };
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::view::EditorView;
@@ -94,7 +94,7 @@ impl EditorView {
                 WhyNone::in_checked_files(server, self.shown_repo_or_folder())
             }
             Some(server) if server.state == ServerState::Starting => WhyNone {
-                title: reads_the_code(server.language, self.shown_repo_or_folder()),
+                title: why_it_isnt_ready(server, self.shown_repo_or_folder()),
                 detail: labels::SHOW_WHEN_DONE.to_string(),
                 act: None,
             },

@@ -77,8 +77,7 @@ impl EditorView {
         match reads_the_repo {
             Some(server) => part::message(
                 Message {
-                    title: labels::reads_the_code(server.language, self.shown_repo_or_folder())
-                        .into(),
+                    title: labels::why_it_isnt_ready(server, self.shown_repo_or_folder()).into(),
                     detail: show_when_done.into(),
                     buttons: Vec::new(),
                     error: None,

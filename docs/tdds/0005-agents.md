@@ -115,7 +115,7 @@ Facts this design starts from, checked on 2026-12-19:
 | Part            | Module in `takod` | Job                                                                                                    |
 | --------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
 | Profiles        | `agents::profile` | Parse profiles, merge shipped ones with yours, report errors with line and column                      |
-| Agent env       | `agents::env`     | Read your login shell's `PATH` once, so `takod` finds `node`, `npm`, and agent commands                |
+| Agent env       | `agents::env`     | Read your login shell's `PATH`, so `takod` finds `node`, `npm`, and agent commands                     |
 | Adapters        | `agents::adapter` | Fetch an npm adapter, check its SHA-256, install it from a lockfile, and check its files at each start |
 | Start plan      | `agents::start`   | Turn a profile and an arm into a command, args, env, folder, and `_meta`                               |
 | ACP client      | `acp::client`     | One ACP connection per agent process: `initialize`, the agent session calls, updates, and requests     |
@@ -196,7 +196,15 @@ modes:
 
 ### Agent env
 
-`takod` starts from launchd, with a short `PATH` that holds no Homebrew or npm folder `[AI INFERRED]`. So at start, `takod` runs your login shell once, `$SHELL -l -c 'printf %s "$PATH"'`, with a 3-second limit, and uses that `PATH` for every agent. If it fails, `takod` uses launchd's `PATH` plus `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. **Refresh** on Settings › Agents runs it again.
+`takod` starts from launchd, with a short `PATH` that holds no Homebrew or npm folder `[AI INFERRED]`. So at start, `takod` runs your login shell once, `$SHELL -l -c 'printf %s "$PATH"'`, with a 10-second limit, and uses that `PATH` for every agent. If it fails, `takod` uses launchd's `PATH` plus `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. **Refresh** on Settings › Agents runs it again.
+
+- **A slow shell doesn't hold up the rest.** Other work waits at most 3 seconds for it. After that, it uses the `PATH` for a failed read until your shell answers.
+- **When a program is missing, `takod` reads the `PATH` again,** and looks once more. That counts for an agent, its `attach` command, and a [language server](0012-editor.md#language-servers). After a read that worked, it waits 10 seconds before the next one, since opening a file can ask for it too. The start of an arm waits at most 5 seconds for the new `PATH`.
+- **When your shell gives no `PATH`,** the reason says so: "tako can't find Gemini CLI: it couldn't read your shell's PATH" ([screen 217](../../design/previews/editor/217-language-server-last-texts.png)). For an npm adapter with no Node, it names Node.
+- **When the `PATH` changes,** `agent.changed` brings the new state of each agent.
+- **MCP servers and git don't read it again.** They use the `PATH` that `takod` has at that moment.
+
+@andresousadotpt decided on 2026-12-26 on the 10 seconds, the second read, and the text ([#181](https://github.com/andresousadotpt/tako/issues/181)).
 
 `agent.list` returns each profile with its state:
 

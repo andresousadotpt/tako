@@ -30,3 +30,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 26. [198-answers-not-saved-yet-dark.png](198-answers-not-saved-yet-dark.png): the same in dark
 27. [209-language-server-no-repo.png](209-language-server-no-repo.png): the choice in a folder with no repo, and for all scratch folders
 28. [209-language-server-no-repo-dark.png](209-language-server-no-repo-dark.png): the same in dark
+29. [217-language-server-last-texts.png](217-language-server-last-texts.png): a setting that tako can't follow, the wait for the version check, and a shell that gives no `PATH`
+30. [217-language-server-last-texts-dark.png](217-language-server-last-texts-dark.png): the same in dark

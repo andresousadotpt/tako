@@ -5,6 +5,7 @@ use tako_protocol::language_server::{RepoSymbol, SearchedServer, ServerState};
 use tako_protocol::types::SessionId;
 
 use crate::connection::ServerKey;
+use crate::editor::language_server::looking_for;
 use crate::editor::symbols::labels::word_for;
 use crate::labels;
 use crate::labels::symbol_search as text;
@@ -140,6 +141,9 @@ fn note(searched: &SearchedServer, name: NameOf<'_>) -> Option<Note> {
     let SearchedServer { server, folder, .. } = searched;
     let repo = name(folder);
     match server.state {
+        ServerState::Starting if server.is_being_looked_for() => {
+            Some(Note::Detail(looking_for(server.language)))
+        }
         ServerState::Starting => Some(Note::Detail(text::is_reading(server.language, &repo))),
         ServerState::Stopped => Some(Note::StoppedServer {
             detail: text::stopped_to_save_memory(server.language, &repo),

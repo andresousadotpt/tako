@@ -16,6 +16,7 @@ use tako_protocol::types::{Empty, NotFoundData, SessionId};
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
+use crate::agent_methods;
 use crate::agents::env::AgentEnv;
 use crate::arm_terminal;
 use crate::arms::Command;
@@ -195,8 +196,13 @@ pub async fn ready(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<ReadyArm, RpcErr
     go_on::after_a_merge(daemon, arm).await?;
     let (file, record) = arm_record(daemon, arm)?;
     scratch::require(&daemon.config().home, &file)?;
-    let env = daemon.agents().env().await;
-    let command = attach_command(daemon, &record.agent, &env)?;
+    let mut env = daemon.agents().env().await;
+    let mut command = attach_command(daemon, &record.agent, &env);
+    if is_missing(&command) {
+        env = agent_methods::read_your_path_in_a_call(daemon).await;
+        command = attach_command(daemon, &record.agent, &env);
+    }
+    let command = command?;
     refuse_untrusted_config(daemon, &file, &record).await?;
     refuse_at_work(daemon, arm)?;
     saved_agent_session(daemon, arm)?;
@@ -301,7 +307,7 @@ fn attach_command(daemon: &Daemon, agent: &str, env: &AgentEnv) -> Result<Attach
     let name = words.next().ok_or_else(no_attach)?;
     let program = env
         .find(Path::new(&name))
-        .ok_or_else(|| not_on_path(agent, &name))?;
+        .ok_or_else(|| not_on_path(agent, &name, env))?;
     Ok(AttachCommand {
         program,
         args: words.collect(),
@@ -366,11 +372,19 @@ async fn checked_folders_of(
         .collect()
 }
 
-fn not_on_path(agent: &str, program: &str) -> RpcError {
+fn is_missing(command: &Result<AttachCommand, RpcError>) -> bool {
+    command
+        .as_ref()
+        .is_err_and(|error| error.code == code::AGENT_NOT_READY)
+}
+
+fn not_on_path(agent: &str, program: &str, env: &AgentEnv) -> RpcError {
     RpcError::agent_not_ready(AgentNotReadyData {
         agent: agent.to_string(),
         state: AgentState::NotInstalled,
-        reason: format!("{program} isn't on your PATH."),
+        reason: env
+            .why_it_cant_find(program)
+            .unwrap_or_else(|| format!("{program} isn't on your PATH.")),
     })
 }
 
@@ -468,6 +482,7 @@ mod tests {
     fn env() -> AgentEnv {
         AgentEnv {
             path: "/bin".into(),
+            ..AgentEnv::default()
         }
     }
 

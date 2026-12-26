@@ -25,6 +25,12 @@ pub struct NotReady {
     pub reason: String,
 }
 
+impl NotReady {
+    pub fn lacks_a_program(&self) -> bool {
+        matches!(self.state, AgentState::NotInstalled | AgentState::NeedsNode)
+    }
+}
+
 pub fn plan(
     home: &Path,
     shown_name: &str,
@@ -34,7 +40,7 @@ pub fn plan(
 ) -> Result<StartPlan, NotReady> {
     match start {
         Start::Npm(npm) => plan_adapter(home, shown_name, npm, env, cache),
-        Start::Command(command) => plan_command(command, env),
+        Start::Command(command) => plan_command(shown_name, command, env),
     }
 }
 
@@ -47,7 +53,7 @@ fn plan_adapter(
 ) -> Result<StartPlan, NotReady> {
     let node = env
         .find(Path::new(NODE))
-        .ok_or_else(|| needs_node(shown_name))?;
+        .ok_or_else(|| needs_node(shown_name, env))?;
     adapter::check(home, npm, cache).map_err(|error| check_failed(npm, error))?;
     let entry = adapter::entry_point(home, npm).map_err(|error| NotReady {
         state: AgentState::Broken,
@@ -61,8 +67,12 @@ fn plan_adapter(
     })
 }
 
-fn plan_command(command: &CommandStart, env: &AgentEnv) -> Result<StartPlan, NotReady> {
-    let program = find_command(command, env)?;
+fn plan_command(
+    shown_name: &str,
+    command: &CommandStart,
+    env: &AgentEnv,
+) -> Result<StartPlan, NotReady> {
+    let program = find_command(shown_name, command, env)?;
     if let Some(expected) = &command.sha256 {
         check_program(&program, expected)?;
     }
@@ -74,17 +84,25 @@ fn plan_command(command: &CommandStart, env: &AgentEnv) -> Result<StartPlan, Not
     })
 }
 
-pub fn find_command(command: &CommandStart, env: &AgentEnv) -> Result<PathBuf, NotReady> {
+pub fn find_command(
+    shown_name: &str,
+    command: &CommandStart,
+    env: &AgentEnv,
+) -> Result<PathBuf, NotReady> {
     env.find(&command.command).ok_or_else(|| NotReady {
         state: AgentState::NotInstalled,
-        reason: format!("{} isn't on your PATH.", command.command.display()),
+        reason: env
+            .why_it_cant_find(shown_name)
+            .unwrap_or_else(|| format!("{} isn't on your PATH.", command.command.display())),
     })
 }
 
-pub fn needs_node(shown_name: &str) -> NotReady {
+pub fn needs_node(shown_name: &str, env: &AgentEnv) -> NotReady {
     NotReady {
         state: AgentState::NeedsNode,
-        reason: format!("{shown_name} needs Node. Install it, then try again."),
+        reason: env
+            .why_it_cant_find("Node")
+            .unwrap_or_else(|| format!("{shown_name} needs Node. Install it, then try again.")),
     }
 }
 
@@ -146,6 +164,7 @@ mod tests {
     fn env_with(folder: &Path) -> AgentEnv {
         AgentEnv {
             path: folder.as_os_str().to_os_string(),
+            ..AgentEnv::default()
         }
     }
 

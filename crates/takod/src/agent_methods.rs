@@ -1,11 +1,13 @@
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::agent::{Agent, AgentListResult, AgentState};
 use tako_protocol::method;
 use tako_protocol::types::Empty;
+use tokio::task::JoinHandle;
 
 use crate::agents::adapter::{self, FetchError};
 use crate::agents::env::AgentEnv;
@@ -17,13 +19,46 @@ use crate::daemon::Daemon;
 use crate::params::field;
 use crate::trust_methods;
 
+const WAITS_FOR_THE_FIRST_READ: Duration = Duration::from_secs(3);
+const WAITS_IN_A_CALL: Duration = Duration::from_secs(5);
+
 pub fn start(daemon: &Arc<Daemon>) {
     daemon.agents().reload();
+    read_your_path_in_the_background(daemon);
     let daemon = Arc::clone(daemon);
-    tokio::task::spawn_blocking(move || {
-        let env = AgentEnv::read(&daemon.config().agent_env);
-        daemon.agents().set_env(env);
+    tokio::spawn(async move {
+        tokio::time::sleep(WAITS_FOR_THE_FIRST_READ).await;
+        let until_then = AgentEnv::without_your_shell(&daemon.config().agent_env);
+        daemon.agents().use_until_the_first_read(until_then);
     });
+}
+
+pub async fn read_your_path_again(daemon: &Arc<Daemon>) -> AgentEnv {
+    let setup = daemon.config().agent_env.clone();
+    let read = daemon.agents().read_your_path(setup).await;
+    if read.has_changed {
+        for snapshot in daemon.agents().snapshots() {
+            tokio::spawn(announce_by_name(Arc::clone(daemon), snapshot.name));
+        }
+    }
+    read.env
+}
+
+fn read_your_path_in_the_background(daemon: &Arc<Daemon>) -> JoinHandle<AgentEnv> {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move { read_your_path_again(&daemon).await })
+}
+
+pub async fn read_your_path_in_a_call(daemon: &Arc<Daemon>) -> AgentEnv {
+    let reading = read_your_path_in_the_background(daemon);
+    match tokio::time::timeout(WAITS_IN_A_CALL, reading).await {
+        Ok(Ok(env)) => env,
+        Ok(Err(_)) | Err(_) => daemon.agents().env().await,
+    }
+}
+
+async fn announce_by_name(daemon: Arc<Daemon>, name: String) {
+    announce(&daemon, &name).await;
 }
 
 pub fn reload(daemon: &Arc<Daemon>) {
@@ -42,6 +77,9 @@ pub fn reload(daemon: &Arc<Daemon>) {
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<AgentListResult, RpcError> {
     let env = daemon.agents().env().await;
+    if env.lacks_your_shells_path {
+        read_your_path_in_the_background(&daemon);
+    }
     let snapshots = daemon.agents().snapshots();
     let agents =
         tokio::task::spawn_blocking(move || describe_all(daemon.agents(), &snapshots, &env))

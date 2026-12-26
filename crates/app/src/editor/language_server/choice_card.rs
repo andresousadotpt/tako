@@ -199,12 +199,14 @@ fn file_box(file: &ProgramFile, own: RepoOrFolder, cx: &App) -> Div {
             shown
         }
     });
-    let known = file.repo_programs.iter().filter(|program| program.is_known);
-    let warnings = file
-        .problem
-        .clone()
-        .into_iter()
-        .chain(known.map(|program| labels::runs_a_program(&program.name, own)));
+    let programs = file.repo_programs.iter().map(|program| {
+        if program.is_known {
+            labels::runs_a_program(&program.name, own)
+        } else {
+            labels::cant_tell_what_runs(&program.name, own)
+        }
+    });
+    let warnings = file.problem.clone().into_iter().chain(programs);
     div()
         .debug_selector(move || selector)
         .flex()

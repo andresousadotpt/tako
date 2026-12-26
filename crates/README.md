@@ -134,7 +134,8 @@ The `agents` module loads [agent profiles](../docs/adrs/0003-agents.md#agent-pro
 | `delivery.rs`  | Add a profile's `meta`, `args`, and `env`, like `sandbox.on` or `untrusted`, to a start plan                                                                 |
 | `shipped.rs`   | The shipped profiles and their lockfiles, built into `takod` from [takod/agents/](takod/agents)                                                              |
 | `load.rs`      | Load the shipped profiles, then yours from `~/.tako/agents/`. Yours win on the same name. Check your files for `tako check`                                  |
-| `env.rs`       | Read your login shell's `PATH` once, with a 3-second limit, and find programs on it                                                                          |
+| `env.rs`       | The `PATH` your login shell prints, with a 10-second limit, and how to find programs on it                                                                   |
+| `your_path.rs` | Keep that `PATH`, and read it again when a program is missing                                                                                                |
 | `adapter.rs`   | Fetch an npm adapter into `~/.tako/adapters/<package>@<version>/`, check its SHA-256, and install it                                                         |
 | `installer.rs` | The `Installer` trait. `NpmInstaller` runs `curl` for the tarball and `npm ci --ignore-scripts`                                                              |
 | `manifest.rs`  | The `blake3` hash of every installed file, in `.tako-manifest.json`, and the check at each start                                                             |

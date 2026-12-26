@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::run::run_within;
 
-pub const LOGIN_SHELL_LIMIT: Duration = Duration::from_secs(3);
+pub const LOGIN_SHELL_LIMIT: Duration = Duration::from_secs(10);
 pub const PRINT_PATH: &str = "printf %s \"$PATH\"";
 pub const FALLBACK_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 pub const USER_BIN: &str = ".local/bin";
@@ -24,6 +24,7 @@ pub struct AgentEnvSetup {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AgentEnv {
     pub path: OsString,
+    pub lacks_your_shells_path: bool,
 }
 
 impl AgentEnv {
@@ -32,13 +33,26 @@ impl AgentEnv {
     }
 
     fn read_within(setup: &AgentEnvSetup, limit: Duration) -> AgentEnv {
-        let login_path = setup
-            .shell
-            .as_deref()
-            .and_then(|shell| login_shell_path(shell, limit));
-        AgentEnv {
-            path: login_path.unwrap_or_else(|| fallback_path(setup)),
+        let shell = setup.shell.as_deref();
+        match shell.and_then(|shell| login_shell_path(shell, limit)) {
+            Some(path) => AgentEnv {
+                path,
+                lacks_your_shells_path: false,
+            },
+            None => AgentEnv::without_your_shell(setup),
         }
+    }
+
+    pub fn without_your_shell(setup: &AgentEnvSetup) -> AgentEnv {
+        AgentEnv {
+            path: fallback_path(setup),
+            lacks_your_shells_path: setup.shell.is_some(),
+        }
+    }
+
+    pub fn why_it_cant_find(&self, program: &str) -> Option<String> {
+        self.lacks_your_shells_path
+            .then(|| format!("tako can't find {program}: it couldn't read your shell's PATH"))
     }
 
     pub fn find(&self, program: &Path) -> Option<PathBuf> {
@@ -125,9 +139,14 @@ mod tests {
             launch_path: OsString::from("/usr/bin:/bin"),
             user_home: Some(PathBuf::from("/Users/example")),
         };
+        let env = AgentEnv::read(&setup);
         assert_eq!(
-            AgentEnv::read(&setup).path,
+            env.path,
             "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/example/.local/bin"
+        );
+        assert_eq!(
+            env.why_it_cant_find("Node").as_deref(),
+            Some("tako can't find Node: it couldn't read your shell's PATH")
         );
     }
 
@@ -137,10 +156,9 @@ mod tests {
             launch_path: OsString::from("/usr/local/bin"),
             ..AgentEnvSetup::default()
         };
-        assert_eq!(
-            AgentEnv::read(&setup).path,
-            "/usr/local/bin:/opt/homebrew/bin"
-        );
+        let env = AgentEnv::read(&setup);
+        assert_eq!(env.path, "/usr/local/bin:/opt/homebrew/bin");
+        assert_eq!(env.why_it_cant_find("Node"), None);
     }
 
     #[test]
@@ -149,6 +167,7 @@ mod tests {
         let program = script(folder.path(), "agent", "true");
         let agent_env = AgentEnv {
             path: env::join_paths(["/no/such/folder", folder.path().to_str().unwrap()]).unwrap(),
+            ..AgentEnv::default()
         };
         assert_eq!(agent_env.find(Path::new("agent")), Some(program.clone()));
         assert_eq!(agent_env.find(&program), Some(program));
@@ -161,6 +180,7 @@ mod tests {
         fs::write(folder.path().join("agent"), "text").unwrap();
         let agent_env = AgentEnv {
             path: folder.path().as_os_str().to_os_string(),
+            ..AgentEnv::default()
         };
         assert_eq!(agent_env.find(Path::new("agent")), None);
     }

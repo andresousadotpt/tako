@@ -143,7 +143,11 @@ fn fetch_for(
         return None;
     }
     let path = path_of(plan);
-    let program = AgentEnv { path: path.clone() }.find(Path::new(CARGO))?;
+    let program = AgentEnv {
+        path: path.clone(),
+        ..AgentEnv::default()
+    }
+    .find(Path::new(CARGO))?;
     Some(CargoFetch {
         cargo: program,
         path,

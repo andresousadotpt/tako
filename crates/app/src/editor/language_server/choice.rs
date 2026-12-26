@@ -131,18 +131,30 @@ impl Choice {
         }
         let names_a_known_program =
             |file: &&ProgramFile| file.repo_programs.iter().any(|program| program.is_known);
-        let file = &self
+        let named = self
             .choices
             .program_files
             .iter()
-            .find(names_a_known_program)?
-            .path;
-        match (self.run_in, self.repo_code) {
-            (_, RunIn::Off) if self.covers_this_place(self.run_in) => {
-                Some(labels::stays_off_with_never(file, self.own()))
+            .find(names_a_known_program);
+        let stays_off_here = self.repo_code == RunIn::Off && self.covers_this_place(self.run_in);
+        let stays_off_in_worktrees =
+            (self.run_in, self.repo_code) == (RunIn::Everywhere, RunIn::YourFolder);
+        match named {
+            Some(file) if stays_off_here => {
+                Some(labels::stays_off_with_never(&file.path, self.own()))
             }
-            (RunIn::Everywhere, RunIn::YourFolder) => Some(labels::stays_off_in_worktrees(file)),
-            _ => None,
+            Some(file) if stays_off_in_worktrees => {
+                Some(labels::stays_off_in_worktrees(&file.path))
+            }
+            Some(_) => None,
+            None => {
+                let file = &self.choices.first_that_needs_repo_code()?.path;
+                if stays_off_here {
+                    Some(labels::can_run_code_with_never(file, self.own()))
+                } else {
+                    stays_off_in_worktrees.then(|| labels::can_run_code_in_worktrees(file))
+                }
+            }
         }
     }
 
@@ -446,11 +458,26 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_tako_cant_follow_keeps_it_off_with_no_sentence() {
+    fn a_file_that_can_run_code_says_why_it_stays_off() {
         let unknown = file(CONFIG, LineChange::Added, &[("sh -c", false)]);
-        let choice = choice(Here::YourFolder, vec![unknown]);
+        let mut choice = choice(Here::YourFolder, vec![unknown]);
         assert!(!choice.starts_here());
+        let never = "With Never, it stays off here, because .cargo/config.toml can run this repo's own code.";
+        assert_eq!(choice.why_it_stays_off().as_deref(), Some(never));
+        choice.pick_the_repos_code(RunIn::YourFolder);
+        assert!(choice.starts_here());
+        let folder = "It starts in your folder. In worktrees it stays off, because .cargo/config.toml can run this repo's own code.";
+        assert_eq!(choice.why_it_stays_off().as_deref(), Some(folder));
+        choice.pick_the_repos_code(RunIn::Everywhere);
         assert_eq!(choice.why_it_stays_off(), None);
+    }
+
+    #[test]
+    fn rust_analyzers_own_file_says_why_it_stays_off() {
+        let own_file = file("rust-analyzer.toml", LineChange::Added, &[]);
+        let choice = choice(Here::YourFolder, vec![own_file]);
+        let why = "With Never, it stays off here, because rust-analyzer.toml can run this repo's own code.";
+        assert_eq!(choice.why_it_stays_off().as_deref(), Some(why));
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod run;
 pub mod shipped;
 pub mod start;
 pub mod status;
+pub mod your_path;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,15 +20,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value};
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::model::ModelEfforts;
-use tokio::sync::watch;
 
-use self::env::AgentEnv;
+use self::env::{AgentEnv, AgentEnvSetup};
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
 use self::profile::{Attach, Delivery, Modes, Profile, Start};
 use self::shipped::ShippedProfile;
 use self::start::{NotReady, StartPlan};
 use self::status::Activity;
+use self::your_path::{Read, YourPath};
 use crate::model_settings::offer::{self, ModelNames, Offer};
 use crate::trust::files::AgentConfig;
 
@@ -52,7 +53,7 @@ pub struct Agents {
     shipped: Vec<ShippedProfile>,
     registry: Mutex<Registry>,
     hashes: Mutex<HashCache>,
-    env: watch::Sender<Option<AgentEnv>>,
+    your_path: YourPath,
     versions: Mutex<BTreeMap<String, String>>,
     listed_models: Mutex<BTreeMap<String, Vec<String>>>,
     listed_efforts: Mutex<BTreeMap<String, BTreeMap<String, Vec<String>>>>,
@@ -66,7 +67,7 @@ impl Agents {
             shipped,
             registry: Mutex::new(Registry::default()),
             hashes: Mutex::new(HashCache::default()),
-            env: watch::Sender::new(None),
+            your_path: YourPath::default(),
             versions: Mutex::new(BTreeMap::new()),
             listed_models: Mutex::new(BTreeMap::new()),
             listed_efforts: Mutex::new(BTreeMap::new()),
@@ -90,15 +91,19 @@ impl Agents {
     }
 
     pub fn set_env(&self, env: AgentEnv) {
-        self.env.send_replace(Some(env));
+        self.your_path.set(env);
     }
 
     pub async fn env(&self) -> AgentEnv {
-        let mut receiver = self.env.subscribe();
-        match receiver.wait_for(Option::is_some).await {
-            Ok(env) => env.clone().unwrap_or_default(),
-            Err(_) => AgentEnv::default(),
-        }
+        self.your_path.get().await
+    }
+
+    pub async fn read_your_path(&self, setup: AgentEnvSetup) -> Read {
+        self.your_path.read(setup).await
+    }
+
+    pub fn use_until_the_first_read(&self, env: AgentEnv) {
+        self.your_path.use_until_the_first_read(env);
     }
 
     pub fn snapshots(&self) -> Vec<Snapshot> {

@@ -271,12 +271,14 @@ fn a_program_from_the_repo_says_what_never_does(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_setting_tako_cant_follow_adds_no_words(cx: &mut TestAppContext) {
+fn a_setting_tako_cant_follow_says_that_it_counts(cx: &mut TestAppContext) {
     let mut config = program_file(".cargo/config.toml", lines(&[("added", "[build]")]));
     config["repo_programs"] = json!([{"name": "sh -c tools/a", "is_known": false}]);
     let repo = Repo::asks(choices(Value::Null, Value::Null, &[config]), cx);
-    assert!(repo.sees("program-files", cx));
-    assert!(!repo.sees("program-warning", cx));
+    assert!(repo.sees("program-warning", cx));
+    assert!(repo.sees("why-it-stays-off", cx));
+    repo.click(CODE_EVERYWHERE, cx);
+    assert!(repo.sees("program-warning", cx));
     assert!(!repo.sees("why-it-stays-off", cx));
 }
 

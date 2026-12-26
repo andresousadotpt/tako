@@ -8,7 +8,7 @@ use tako_integration::arms::rpc_error;
 use tako_integration::git::repo_with_readme;
 use tako_integration::language_servers::{Editor, Fakes, place, wait_until, write};
 use tako_protocol::language_server::{
-    LanguageServer, LanguageServerChoices, RunIn, ServerState, Severity,
+    LanguageServer, LanguageServerChoices, LanguageServerStartParams, RunIn, ServerState, Severity,
 };
 use tako_protocol::trust::LineChange;
 use tako_protocol::{RpcError, code};
@@ -23,12 +23,15 @@ struct Setup {
     code: PathBuf,
 }
 
-fn open_in(folder: &Path) -> Editor {
-    let fakes = Fakes {
+fn fakes() -> Fakes<'static> {
+    Fakes {
         server: Path::new(env!("CARGO_BIN_EXE_fake-language-server")),
         agent: Path::new(env!("CARGO_BIN_EXE_fake-agent")),
-    };
-    Editor::open(&fakes, folder)
+    }
+}
+
+fn open_in(folder: &Path) -> Editor {
+    Editor::open(&fakes(), folder)
 }
 
 fn setup(files: &[(&str, &str)]) -> Setup {
@@ -457,10 +460,45 @@ fn only_one_server_waits_for_a_slow_version() {
             .choose(&typescript, RunIn::YourFolder, RunIn::Off);
         assert_eq!(shown.state, ServerState::Starting);
         setup.editor.next_state(ServerState::Running);
-        assert!(!rust.is_finished());
+        let looking = rust.join().unwrap();
+        assert!(looking.is_being_looked_for());
         fs::write(bin.join("go"), "").unwrap();
-        assert_eq!(rust.join().unwrap().state, ServerState::NotInstalled);
+        let missing = setup.editor.next_state(ServerState::NotInstalled);
+        assert!(missing.install.is_some());
     });
+}
+
+fn login_shell(folder: &Path, body: &str) -> PathBuf {
+    let shell = folder.join("login-shell");
+    fs::write(&shell, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&shell, Permissions::from_mode(0o755)).unwrap();
+    shell
+}
+
+#[test]
+fn a_program_is_found_once_your_shell_gives_its_path() {
+    let repo = repo_with_readme("# api\n");
+    write(repo.path(), "src/main.rs", CODE);
+    let code = repo.path().join("src/main.rs");
+    let your_folder = tempfile::tempdir().unwrap();
+    let shell = login_shell(your_folder.path(), "exit 1");
+    let editor = Editor::open_with(&fakes(), repo.path(), |config| {
+        config.agent_env.launch_path = "/usr/bin:/bin".into();
+        config.agent_env.shell = Some(shell);
+    });
+    editor.open_text(&code);
+    let missing = editor.choose(&code, RunIn::YourFolder, RunIn::Off);
+    assert!(missing.lacks_your_shells_path());
+    assert_eq!(missing.install, None);
+    let with_the_servers = format!("printf %s '{}:/usr/bin:/bin'", editor.bin.path().display());
+    login_shell(your_folder.path(), &with_the_servers);
+    let again = LanguageServerStartParams {
+        worktree: missing.worktree,
+        language: missing.language,
+    };
+    let found = editor.app().start_language_server(&again).unwrap();
+    assert_eq!(found.state, ServerState::Starting);
+    editor.next_state(ServerState::Running);
 }
 
 #[test]

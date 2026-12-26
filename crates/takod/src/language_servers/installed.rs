@@ -26,6 +26,7 @@ pub fn find(
         .collect();
     let env = AgentEnv {
         path: safe_path(your_path, &never_from),
+        ..AgentEnv::default()
     };
     let program = env.find(Path::new(list::program(language)))?;
     let real_program = fs::canonicalize(&program).ok()?;
@@ -96,6 +97,7 @@ mod tests {
         fn find(&self, language: Language, entries: &[PathBuf]) -> Option<StartPlan> {
             let env = AgentEnv {
                 path: env::join_paths(entries).unwrap(),
+                ..AgentEnv::default()
             };
             let api = self.root.join("api");
             find(language, &env, std::slice::from_ref(&api), &api, LIMIT)

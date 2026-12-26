@@ -82,7 +82,9 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
     let profile = &definition.profile;
     let (state, reason, version) = match &profile.start {
         Start::Npm(npm) => npm_state(home, &profile.shown_name, npm, probe.env),
-        Start::Command(command) => command_state(command, &profile.version_args, probe),
+        Start::Command(command) => {
+            command_state(&profile.shown_name, command, &profile.version_args, probe)
+        }
     };
     Agent {
         name: profile.name.clone(),
@@ -119,7 +121,7 @@ fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> S
     if !has_node {
         return (
             AgentState::NeedsNode,
-            Some(start::needs_node(shown_name).reason),
+            Some(start::needs_node(shown_name, env).reason),
             version,
         );
     }
@@ -130,8 +132,13 @@ fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> S
     }
 }
 
-fn command_state(command: &CommandStart, version_args: &[String], probe: &Probe) -> State {
-    let program = match start::find_command(command, probe.env) {
+fn command_state(
+    shown_name: &str,
+    command: &CommandStart,
+    version_args: &[String],
+    probe: &Probe,
+) -> State {
+    let program = match start::find_command(shown_name, command, probe.env) {
         Ok(program) => program,
         Err(not_ready) => return (not_ready.state, Some(not_ready.reason), None),
     };
@@ -203,6 +210,7 @@ mod tests {
     fn env_of(folder: &Path) -> AgentEnv {
         AgentEnv {
             path: folder.as_os_str().to_os_string(),
+            ..AgentEnv::default()
         }
     }
 
