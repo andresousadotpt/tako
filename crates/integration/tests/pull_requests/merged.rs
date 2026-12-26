@@ -63,7 +63,7 @@ fn a_merge_removes_the_worktree_and_the_diff_still_shows_the_change() {
         .unwrap();
     api_is_merged(&setup);
     wait_until_removed(&setup.api);
-    assert_eq!(branches(&setup.api), "main");
+    wait_until("the branch is gone", || branches(&setup.api) == "main");
     the_host_deletes_the_merged_branch(&setup.api);
     git(&setup.api.path(), &["gc", "-q", "--prune=now"]);
     let after = worktree_of(&setup, &setup.api);

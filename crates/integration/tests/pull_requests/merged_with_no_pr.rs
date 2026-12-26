@@ -147,7 +147,9 @@ fn opening_the_session_finds_the_branch_you_merged() {
     wait_until("the state says so", || setup.merged() == [merged.clone()]);
     assert_eq!(setup.how_it_ended().unwrap().how, PullRequestEnd::Merged);
     let list = ["for-each-ref", "--format=%(refname:short)", "refs/heads"];
-    assert_eq!(git(&setup.repo.path(), &list), "main");
+    wait_until("the branch is gone", || {
+        git(&setup.repo.path(), &list) == "main"
+    });
     let after = setup.open_the_session();
     assert_eq!(after.watching, Watching::Merged);
     assert_eq!((after.head, after.base), (before.head, before.base));
