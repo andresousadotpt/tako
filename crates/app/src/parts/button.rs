@@ -101,7 +101,7 @@ pub fn button(
     }
 }
 
-fn is_a_stop_for_tab(element: Stateful<Div>) -> Stateful<Div> {
+pub fn is_a_stop_for_tab(element: Stateful<Div>) -> Stateful<Div> {
     element
         .key_context(focus::BUTTON)
         .tab_index(0)

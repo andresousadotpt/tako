@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString, Stateful,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement, Role, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, img, px,
 };
 use gpui_component::input::{Input, InputState};
@@ -18,12 +18,14 @@ use crate::delete_session::row::{DeleteState, state_line};
 use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
-use crate::parts::button::shortcut_hint;
+use crate::parts::button::{shortcut_hint, text_button};
 use crate::parts::hover_text::hover_text;
 use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
 use crate::rename_session::RenameSession;
 use crate::session_status::{StatusLine, Tone};
 use crate::sessions;
+use crate::settings_page;
+use crate::shell;
 use crate::text_width::text_width;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -108,7 +110,7 @@ pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .child(new_session(cx))
         .child(nav(data.selection, cx))
         .children(sessions(&data, cx))
-        .child(footer(data.arms, cx))
+        .child(footer(data.arms, data.selection, cx))
 }
 
 fn traffic_lights_space() -> impl IntoElement {
@@ -569,8 +571,25 @@ fn empty_line(text: &'static str, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
-fn footer(arms: u32, cx: &App) -> impl IntoElement {
+fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
     let palette = cx.palette();
+    let gear = if selection == &Selection::Settings {
+        palette.text
+    } else {
+        palette.muted
+    };
+    let settings = div()
+        .id("open-settings")
+        .debug_selector(|| "open-settings".to_string())
+        .flex_none()
+        .role(Role::Button)
+        .aria_label(settings_page::labels::SETTINGS)
+        .on_click(|_, _, cx| shell::open_settings(cx))
+        .child(
+            Icon::new(IconName::Settings)
+                .size(px(12.))
+                .text_color(hsla(gear)),
+        );
     div()
         .flex()
         .flex_none()
@@ -599,7 +618,7 @@ fn footer(arms: u32, cx: &App) -> impl IntoElement {
                 .text_color(hsla(palette.muted))
                 .child(arms_working(arms)),
         )
-        .child(icon(IconName::Settings, cx).size(px(12.)))
+        .child(text_button(settings, cx))
 }
 
 #[cfg(test)]

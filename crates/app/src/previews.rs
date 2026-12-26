@@ -56,6 +56,7 @@ pub mod pull_requests;
 mod rename_session;
 mod repo_symbols;
 pub mod right_pane;
+mod settings_page;
 mod start_again;
 mod terminal;
 mod text_search;
@@ -616,7 +617,7 @@ fn render_workspace(mode: ThemeMode, screen: Screen) -> Picture {
 fn refuse_the_shortcut(refusal: Refusal, cx: &mut HeadlessAppContext) {
     let host = Rc::new(FakeHost::default());
     host.refuses.set(Some(refusal));
-    cx.update(|cx| shortcut::start(host, "/Users/example/.tako".into(), cx));
+    cx.update(|cx| shortcut::start(host, cx));
 }
 
 fn open_workspace(

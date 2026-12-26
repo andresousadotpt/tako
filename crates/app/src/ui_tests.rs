@@ -55,6 +55,7 @@ mod pull_request_story;
 mod pull_requests;
 mod rename_session;
 mod restart;
+mod settings_page;
 mod shortcut;
 mod side_pane;
 mod start_again;

@@ -80,6 +80,15 @@ pub fn installed(cx: &App) -> Vec<String> {
     cx.text_system().all_font_names()
 }
 
+pub fn to_pick_from(cx: &App) -> Vec<String> {
+    let is_for_macos_only = |name: &String| name.starts_with('.');
+    let mut names = installed(cx);
+    names.retain(|name| !is_for_macos_only(name));
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

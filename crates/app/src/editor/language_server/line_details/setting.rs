@@ -1,22 +1,17 @@
 use serde_json::Value;
 
+use crate::on_off::{self, OnOff};
+
 pub const INLAY_HINTS: &str = "inlay_hints";
 pub const SEMANTIC_COLORS: &str = "semantic_colors";
-const ON: &str = "on";
-const OFF: &str = "off";
-
 pub fn is_on(name: &str, value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(is_on)) => *is_on,
-        Some(value) => match value.as_str() {
-            Some(ON) => true,
-            Some(OFF) => false,
-            _ => {
-                tracing::warn!(?value, "tako can't read {name}, so it's off");
-                false
-            }
-        },
+    match on_off::read(value) {
+        OnOff::NotSet => false,
+        OnOff::Is(is_on) => is_on,
+        OnOff::CantRead => {
+            tracing::warn!(?value, "tako can't read {name}, so it's off");
+            false
+        }
     }
 }
 

@@ -41,6 +41,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::NewSession(_) => "palette-new-session".to_string(),
         Pick::Action(action) => format!("palette-action-{}", action.0.name),
         Pick::Page(page) => format!("palette-{}", page.id()),
+        Pick::Settings(section) => format!("palette-{}", section.id()),
         Pick::Session(session) => format!("palette-session-{session}"),
         Pick::Repo(folder) => format!("palette-repo-{}", folder.display()),
         Pick::NoFolder => "palette-no-folder".to_string(),

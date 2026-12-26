@@ -1,7 +1,10 @@
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+
+use gpui::{App, AppContext, Global, Task};
 
 use crate::bundle;
 
@@ -36,7 +39,55 @@ impl fmt::Display for InstallError {
     }
 }
 
-pub fn install(app_bundle: Option<&Path>) -> Result<Installed, InstallError> {
+pub trait CommandLink: Send + Sync {
+    fn is_there(&self) -> bool;
+    fn make(&self) -> Result<Installed, InstallError>;
+}
+
+struct MacLink {
+    app_bundle: Option<PathBuf>,
+}
+
+impl CommandLink for MacLink {
+    fn is_there(&self) -> bool {
+        self.app_bundle
+            .as_deref()
+            .is_some_and(|app| links_to(Path::new(LINK), &bundle::cli_in(app)))
+    }
+
+    fn make(&self) -> Result<Installed, InstallError> {
+        install(self.app_bundle.as_deref())
+    }
+}
+
+struct Link(Arc<dyn CommandLink>);
+
+impl Global for Link {}
+
+#[cfg(test)]
+pub fn use_link(link: Arc<dyn CommandLink>, cx: &mut App) {
+    cx.set_global(Link(link));
+}
+
+fn link(cx: &App) -> Arc<dyn CommandLink> {
+    match cx.try_global::<Link>() {
+        Some(link) => Arc::clone(&link.0),
+        None => Arc::new(MacLink {
+            app_bundle: bundle::app_bundle(),
+        }),
+    }
+}
+
+pub fn is_installed(cx: &App) -> bool {
+    link(cx).is_there()
+}
+
+pub fn install_in_background(cx: &App) -> Task<Result<Installed, InstallError>> {
+    let link = link(cx);
+    cx.background_spawn(async move { link.make() })
+}
+
+fn install(app_bundle: Option<&Path>) -> Result<Installed, InstallError> {
     let app_bundle = app_bundle.ok_or(InstallError::NotInBundle)?;
     let cli = bundle::cli_in(app_bundle);
     if links_to(Path::new(LINK), &cli) {

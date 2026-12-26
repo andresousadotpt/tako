@@ -14,7 +14,7 @@ use tako_protocol::syntax_themes::{Appearance, FontStyle, NameStyle, SETTING, Sy
 use crate::theme;
 use crate::theme::syntax::yours::Yours;
 
-const TAKO: &str = "tako";
+pub const TAKO: &str = "tako";
 const LIGHTEST: f32 = 100.;
 const HEAVIEST: f32 = 900.;
 
@@ -90,6 +90,22 @@ impl SyntaxThemes {
         let mut style = HighlightThemeStyle::default();
         style.syntax = self.theme(mode).map(library_colors).unwrap_or_default();
         style
+    }
+
+    pub fn names(&self, mode: ThemeMode) -> Vec<String> {
+        let appearance = match mode {
+            ThemeMode::Light => Appearance::Light,
+            ThemeMode::Dark => Appearance::Dark,
+        };
+        let mut names: Vec<String> = built_in::themes()
+            .iter()
+            .chain(self.yours.themes())
+            .filter(|theme| theme.appearance == appearance)
+            .map(|theme| theme.name.clone())
+            .collect();
+        names.sort_by_cached_key(|name| (name != TAKO, name.to_lowercase()));
+        names.dedup();
+        names
     }
 
     fn theme(&self, mode: ThemeMode) -> Option<&SyntaxTheme> {

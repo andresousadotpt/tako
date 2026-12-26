@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers as Held};
@@ -14,8 +13,6 @@ use crate::shortcut::fake::FakeHost;
 use crate::shortcut::host::Refusal;
 use crate::shortcut::{self, SETTING};
 
-const HOME: &str = "/Users/example/.tako";
-
 fn option_space() -> HotKey {
     HotKey::new(Some(Held::ALT), Code::Space)
 }
@@ -29,7 +26,7 @@ fn settings(value: Value) -> Map<String, Value> {
 }
 
 pub fn give_tako_shortcuts(host: &Rc<FakeHost>, cx: &mut TestAppContext) {
-    cx.update(|cx| shortcut::start(Rc::clone(host), PathBuf::from(HOME), cx));
+    cx.update(|cx| shortcut::start(Rc::clone(host), cx));
 }
 
 pub fn press_the_shortcut(host: &FakeHost, cx: &mut TestAppContext) {
@@ -185,14 +182,11 @@ fn the_footer_says_why_the_shortcut_doesnt_work(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn change_shortcut_opens_the_settings_file(cx: &mut TestAppContext) {
+fn change_shortcut_opens_settings(cx: &mut TestAppContext) {
     let (harness, _host) = start(Value::Null, cx);
     open_the_palette(&harness, cx);
     harness.click("change-shortcut", cx);
-    assert_eq!(
-        cx.opened_path(),
-        Some(PathBuf::from("/Users/example/.tako/settings.yaml"))
-    );
+    assert!(harness.is_on_screen("setting-open-from-any-app", cx));
     assert!(!harness.is_on_screen("command-palette", cx));
 }
 

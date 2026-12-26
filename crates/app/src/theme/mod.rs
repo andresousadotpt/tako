@@ -51,7 +51,7 @@ pub fn choose_syntax_themes(themes: SyntaxThemes, cx: &mut App) {
     apply(mode, cx);
 }
 
-fn chosen_fonts(cx: &App) -> Fonts {
+pub fn chosen_fonts(cx: &App) -> Fonts {
     cx.try_global::<Fonts>().cloned().unwrap_or_default()
 }
 

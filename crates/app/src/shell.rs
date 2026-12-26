@@ -21,7 +21,7 @@ use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::ListedAction;
 use crate::palette::view::{OnlyGroup, PaletteEvent};
 use crate::workspace::{Selection, Workspace};
-use crate::{actions, appearance, bundle, menus, shortcut, theme};
+use crate::{actions, appearance, menus, theme};
 
 const OK: &str = "OK";
 const SMALLEST_WIDTH: f32 = 900.;
@@ -232,11 +232,14 @@ pub fn run_from_the_panel(event: PaletteEvent, cx: &mut App) {
         take_the_panel_away(cx);
         match event {
             PaletteEvent::Closed => {}
-            PaletteEvent::ChangeShortcut => shortcut::change(cx),
             PaletteEvent::RunAction(ListedAction(entry)) => run_action(entry, cx),
             event => run_in_the_window(event, cx),
         }
     });
+}
+
+pub fn open_settings(cx: &mut App) {
+    run_from_the_panel(PaletteEvent::OpenSettings, cx);
 }
 
 fn run_action(entry: &'static PaletteAction, cx: &mut App) {
@@ -334,9 +337,7 @@ pub fn stop_all_then_quit(cx: &mut App) {
 }
 
 pub fn install_cli(cx: &mut App) {
-    let app_bundle = bundle::app_bundle();
-    let installing =
-        cx.background_spawn(async move { install_cli::install(app_bundle.as_deref()) });
+    let installing = install_cli::install_in_background(cx);
     cx.spawn(async move |cx| {
         let installed = installing.await;
         if let Some((level, message, detail)) = install_message(&installed) {

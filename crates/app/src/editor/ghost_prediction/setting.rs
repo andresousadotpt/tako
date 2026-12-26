@@ -1,21 +1,16 @@
 use serde_json::Value;
 
-pub const SETTING: &str = "ghost_prediction";
-const ON: &str = "on";
-const OFF: &str = "off";
+use crate::on_off::{self, OnOff};
 
+pub const SETTING: &str = "ghost_prediction";
 pub fn is_on(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(is_on)) => *is_on,
-        Some(value) => match value.as_str() {
-            Some(ON) => true,
-            Some(OFF) => false,
-            _ => {
-                tracing::warn!(?value, "tako can't read {SETTING}, so it's off");
-                false
-            }
-        },
+    match on_off::read(value) {
+        OnOff::NotSet => true,
+        OnOff::Is(is_on) => is_on,
+        OnOff::CantRead => {
+            tracing::warn!(?value, "tako can't read {SETTING}, so it's off");
+            false
+        }
     }
 }
 

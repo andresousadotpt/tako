@@ -43,14 +43,16 @@ use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
+use crate::settings_page::{SettingsPage, sections::Section};
 use crate::side_pane::SaveAsAFolder;
 use crate::sidebar::{self, SidebarData};
-use crate::{appearance, labels, main_area, shell, shortcut};
+use crate::{appearance, labels, main_area, shell};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selection {
     Home,
     Page(Page),
+    Settings,
     Session(SessionId),
 }
 
@@ -73,6 +75,7 @@ pub struct Workspace {
     selection: Selection,
     session_view: Entity<SessionView>,
     new_session_view: Entity<NewSessionView>,
+    settings_page: Entity<SettingsPage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
@@ -98,6 +101,7 @@ impl Workspace {
         let terminal_box = session_view.read(cx).terminal_box().clone();
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
+        let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
@@ -121,6 +125,13 @@ impl Workspace {
             ),
             cx.subscribe_in(
                 &session_view,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &settings_page,
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
@@ -191,6 +202,7 @@ impl Workspace {
             selection: Selection::Home,
             session_view,
             new_session_view,
+            settings_page,
             session_menu,
             rename_session,
             delete_session,
@@ -231,6 +243,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn settings_page(&self) -> &Entity<SettingsPage> {
+        &self.settings_page
+    }
+
+    #[cfg(test)]
     pub fn new_session_view(&self) -> &Entity<NewSessionView> {
         &self.new_session_view
     }
@@ -243,12 +260,15 @@ impl Workspace {
         self.show_or_leave_the_new_session_page(&selection, cx);
         let shown = match &selection {
             Selection::Session(session) => Some(session.clone()),
-            Selection::Home | Selection::Page(_) => None,
+            Selection::Home | Selection::Page(_) | Selection::Settings => None,
         };
         self.session_view.update(cx, |view, cx| match shown {
             Some(session) => view.show(session, cx),
             None => view.leave(cx),
         });
+        if selection != Selection::Settings {
+            self.settings_page.update(cx, |page, cx| page.leave(cx));
+        }
         self.selection = selection;
         cx.notify();
     }
@@ -259,11 +279,11 @@ impl Workspace {
         }
         let came_from = match &self.selection {
             Selection::Session(session) => Some(session.clone()),
-            Selection::Home | Selection::Page(_) => None,
+            Selection::Home | Selection::Page(_) | Selection::Settings => None,
         };
         self.new_session_view.update(cx, |view, cx| match next {
             Selection::Home => view.show(came_from.as_ref(), cx),
-            Selection::Page(_) | Selection::Session(_) => view.leave(cx),
+            Selection::Page(_) | Selection::Settings | Selection::Session(_) => view.leave(cx),
         });
     }
 
@@ -508,7 +528,11 @@ impl Workspace {
         }
         match event {
             PaletteEvent::Closed => {}
-            PaletteEvent::ChangeShortcut => shortcut::change(cx),
+            PaletteEvent::OpenSettings => self.open_settings(None, window, cx),
+            PaletteEvent::OpenSettingsSection(section) => {
+                self.open_settings(Some(*section), window, cx)
+            }
+            PaletteEvent::ChangeShortcut => self.open_settings(Some(Section::General), window, cx),
             PaletteEvent::PickTaskFolder { text } => self.pick_task_folder(text, window, cx),
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
@@ -534,6 +558,20 @@ impl Workspace {
                 self.go_to(Selection::Session(session.clone()), window, cx)
             }
         }
+    }
+
+    pub fn open_settings(
+        &mut self,
+        section: Option<Section>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.has_a_question(cx) {
+            return;
+        }
+        self.go_to(Selection::Settings, window, cx);
+        self.settings_page
+            .update(cx, |page, cx| page.show(section, window, cx));
     }
 
     fn pick_task_folder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -575,7 +613,7 @@ impl Workspace {
                 .new_session_view
                 .update(cx, |view, cx| view.choose_folder(window, cx)),
             Selection::Session(_) => self.session_view.update(cx, |view, cx| view.add_folder(cx)),
-            Selection::Page(_) => {}
+            Selection::Page(_) | Selection::Settings => {}
         }
     }
 
@@ -687,6 +725,8 @@ impl Workspace {
     ) {
         self.delete_session
             .update(cx, |delete, cx| delete.set_ask_error(error.as_ref(), cx));
+        self.settings_page
+            .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
@@ -926,6 +966,7 @@ impl Render for Workspace {
                 &self.selection,
                 &self.session_view,
                 &self.new_session_view,
+                &self.settings_page,
                 banner,
                 cx,
             ))

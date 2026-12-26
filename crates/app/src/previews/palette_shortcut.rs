@@ -51,11 +51,7 @@ fn render_over_another_app(mode: ThemeMode) -> Picture {
     takod.set_settings_file(appearance_setting(mode));
     let connector: Arc<dyn Connector> = Arc::new(FakeConnector::new(takod, true));
     cx.update(|cx| {
-        shortcut::start(
-            Rc::new(FakeHost::default()),
-            "/Users/example/.tako".into(),
-            cx,
-        );
+        shortcut::start(Rc::new(FakeHost::default()), cx);
         shell::set_up(connector, Rc::new(|_| {}), cx);
     });
     cx.run_until_parked();

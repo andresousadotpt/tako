@@ -1,6 +1,7 @@
 pub mod folder_saves;
 mod language_servers;
 mod pull_requests;
+mod settings;
 mod terminals;
 
 use std::collections::BTreeMap;
@@ -38,11 +39,8 @@ use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use tako_protocol::storage::{
-    ListedRepo, RepoBranchResult, RepoListResult, SettingsChanged, SettingsSetParams,
-};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoListResult};
 use tako_protocol::story::DiffStory;
-use tako_protocol::syntax_themes;
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::terminal::{TerminalChanged, TerminalColors};
 use tako_protocol::trust::{
@@ -60,27 +58,17 @@ use tako_protocol::{
 use self::folder_saves::FolderSave;
 use self::language_servers::LanguageServers;
 pub use self::language_servers::ServerKey;
-use crate::appearance::{self, Appearance};
+use self::settings::YourSettings;
 use crate::connector::{Connector, StartError};
 use crate::editor::ghost_prediction::setting as ghost_setting;
-use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
-use crate::editor::language_server::line_details::{
-    LineDetail, ShownDetails, setting as detail_setting,
-};
+use crate::editor::language_server::completion::setting::CompletionSetting;
+use crate::editor::language_server::line_details::{LineDetail, ShownDetails};
 use crate::link_state::LinkState;
-use crate::menus;
 use crate::parts::repo_badge;
 use crate::pull_requests::flow::PushFlow;
 use crate::retry::RetryPlan;
 use crate::shortcut;
-use crate::theme::syntax::{self, Picked};
-use crate::theme::{
-    self,
-    fonts::{Fonts, MONO_FONT_SETTING, UI_FONT_SETTING},
-};
 use crate::trust::reports::TrustReports;
-
-const YOUR_MODEL: &str = "model";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConnectionEvent {
@@ -111,11 +99,11 @@ pub struct Connection {
     terminals_a_restart_ends: Vec<RunningTerminal>,
     stop_reason: Option<StopReason>,
     restart_after_stop: bool,
-    appearance_shown: Value,
+    settings: YourSettings,
     your_model: Option<ModelSetting>,
     completion_setting: CompletionSetting,
     predicts_lines: bool,
-    inlay_hints_shown: Value,
+    shows_inlay_hints: bool,
     shows_semantic_colors: bool,
     trust: TrustReports,
     live: LiveSessions,
@@ -177,11 +165,11 @@ impl Connection {
             terminals_a_restart_ends: Vec::new(),
             stop_reason: None,
             restart_after_stop: false,
-            appearance_shown: Value::Null,
+            settings: YourSettings::default(),
             your_model: None,
             completion_setting: CompletionSetting::default(),
             predicts_lines: ghost_setting::is_on(None),
-            inlay_hints_shown: Value::Null,
+            shows_inlay_hints: false,
             shows_semantic_colors: false,
             trust: TrustReports::default(),
             live: LiveSessions::default(),
@@ -259,7 +247,7 @@ impl Connection {
     }
 
     pub fn shows_inlay_hints(&self) -> bool {
-        detail_setting::is_on(detail_setting::INLAY_HINTS, Some(&self.inlay_hints_shown))
+        self.shows_inlay_hints
     }
 
     pub fn shown_line_details(&self) -> ShownDetails {
@@ -1014,77 +1002,6 @@ impl Connection {
         cx.notify();
     }
 
-    pub fn save_appearance(&mut self, appearance: Appearance, cx: &mut Context<Connection>) {
-        let value = json!(appearance.setting());
-        let shown = std::mem::replace(&mut self.appearance_shown, value.clone());
-        self.save_a_setting(appearance::SETTING, value, shown, cx);
-    }
-
-    pub fn show_inlay_hints(&mut self, is_on: bool, cx: &mut Context<Connection>) {
-        let value = json!(is_on);
-        let shown = std::mem::replace(&mut self.inlay_hints_shown, value.clone());
-        self.save_a_setting(detail_setting::INLAY_HINTS, value, shown, cx);
-        cx.notify();
-    }
-
-    fn save_a_setting(
-        &mut self,
-        name: &str,
-        value: Value,
-        shown: Value,
-        cx: &mut Context<Connection>,
-    ) {
-        let params = SettingsSetParams {
-            key: vec![name.to_string()],
-            value,
-            shown,
-        };
-        let saving = self.call(cx, move |takod| takod.set_setting(&params));
-        cx.spawn(async move |this, cx| {
-            if saving.await.is_err() {
-                this.update(cx, |connection, cx| connection.load_settings(cx))
-                    .ok();
-            }
-        })
-        .detach();
-    }
-
-    fn load_settings(&mut self, cx: &mut Context<Connection>) {
-        let loading = self.call(cx, |takod| takod.get_settings());
-        cx.spawn(async move |this, cx| {
-            if let Ok(settings) = loading.await {
-                this.update(cx, |connection, cx| {
-                    connection.use_settings(&settings.values, cx)
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
-    fn use_settings(&mut self, values: &Value, cx: &mut Context<Connection>) {
-        let shown = values
-            .get(appearance::SETTING)
-            .cloned()
-            .unwrap_or(Value::Null);
-        appearance::choose(Appearance::from_setting(&shown), cx);
-        theme::choose_fonts(Fonts::from_settings(values), cx);
-        self.loading_syntax_themes = syntax::load(Picked::from_settings(values), cx);
-        menus::set(cx);
-        shortcut::use_setting(values.get(shortcut::SETTING), cx);
-        self.completion_setting = CompletionSetting::from_setting(values.get(completion::SETTING));
-        self.predicts_lines = ghost_setting::is_on(values.get(ghost_setting::SETTING));
-        let hints = values.get(detail_setting::INLAY_HINTS);
-        self.inlay_hints_shown = hints.cloned().unwrap_or(Value::Null);
-        let colors = detail_setting::SEMANTIC_COLORS;
-        self.shows_semantic_colors = detail_setting::is_on(colors, values.get(colors));
-        self.appearance_shown = shown;
-        self.your_model = values
-            .get(YOUR_MODEL)
-            .and_then(|model| serde_json::from_value(model.clone()).ok());
-        cx.notify();
-    }
-
     fn connect(&mut self, plan: RetryPlan, cx: &mut Context<Connection>) {
         self.forget_takod();
         self.set_state(LinkState::Connecting, cx);
@@ -1241,12 +1158,11 @@ impl Connection {
                 }
             }
             method::SETTINGS_CHANGED => {
-                if read_params::<SettingsChanged>(notification.params)
-                    .is_some_and(|changed| touches_the_app(&changed))
-                {
-                    self.load_settings(cx);
+                if let Some(changed) = read_params(notification.params) {
+                    self.settings_changed(&changed, cx);
                 }
             }
+            method::FILE_FAILED => self.load_settings(cx),
             method::REPO_TRUST_ASKED => {
                 if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
                     self.load_trust(notice.place(), cx);
@@ -1427,33 +1343,12 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 10] = [
-    appearance::SETTING,
-    UI_FONT_SETTING,
-    MONO_FONT_SETTING,
-    syntax_themes::SETTING,
-    shortcut::SETTING,
-    YOUR_MODEL,
-    completion::SETTING,
-    ghost_setting::SETTING,
-    detail_setting::INLAY_HINTS,
-    detail_setting::SEMANTIC_COLORS,
-];
-
 fn without_plain_folders(listed: RepoListResult) -> RepoListResult {
     let is_a_repo = |listed: &ListedRepo| !listed.repo.is_a_folder();
     RepoListResult {
         repos: listed.repos.into_iter().filter(is_a_repo).collect(),
         ..listed
     }
-}
-
-fn touches_the_app(changed: &SettingsChanged) -> bool {
-    changed.keys.is_empty()
-        || changed.keys.iter().any(|key| {
-            key.first()
-                .is_some_and(|name| SETTINGS_THE_APP_USES.contains(&name.as_str()))
-        })
 }
 
 fn read_params<T: DeserializeOwned>(params: Option<Value>) -> Option<T> {

@@ -18,7 +18,6 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::clients::ConnectionId;
 use crate::daemon::Daemon;
-use crate::error::without_code;
 use crate::language_servers::choices::{self, Choice, FolderKind};
 use crate::language_servers::place::Place;
 use crate::language_servers::program_files::accepted::{Accepted, NewVersions};
@@ -481,13 +480,6 @@ fn prepare_shown_versions(
         .map_err(|error| cant_write(SetError::Write(error)))
 }
 
-fn cant_write(error: SetError) -> RpcError {
-    match error {
-        SetError::Write(error) => RpcError::internal(without_code(&error)),
-        error => storage::set_error(vec!["language_servers".to_string()], error),
-    }
-}
-
 fn find_program_files(
     daemon: &Daemon,
     place: &Place,
@@ -553,4 +545,8 @@ pub fn connection_ended(daemon: &Arc<Daemon>, connection: ConnectionId) {
             daemon.language_servers().stop_all().await;
         }
     });
+}
+
+fn cant_write(error: SetError) -> RpcError {
+    storage::set_error(vec!["language_servers".to_string()], error)
 }

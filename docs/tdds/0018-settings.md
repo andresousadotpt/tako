@@ -4,7 +4,7 @@
 
 ## Context
 
-Settings holds your own defaults for every repo ([Settings](../product/settings.md)). `takod` already reads, writes, and watches `~/.tako/settings.yaml` ([TDD 0003](0003-storage.md)). Only the file and a few menus change a setting today. This TDD plans the page.
+Settings holds your own defaults for every repo ([Settings](../product/settings.md)). `takod` already reads, writes, and watches `~/.tako/settings.yaml` ([TDD 0003](0003-storage.md)). Before the page, only the file and a few menus changed a setting. This TDD plans the page.
 
 | Issue | What it builds                                                                                      |
 | ----- | --------------------------------------------------------------------------------------------------- |
@@ -71,7 +71,7 @@ One table, `settings_page/rows.rs`, lists every row: its section, group, name, t
 
 - **Open tako at login has no row.** launchd starts `takod` at login, and tako doesn't work with that off ([TDD 0002](0002-takod.md)). macOS has the switch, in Login Items.
 - **A font** comes from a list you can search, since a Mac has hundreds.
-- **The shortcut** is ⌥ Space, one you record, or off. While you record, the next key press with ⌘, ⌃, or ⌥ is the shortcut, and Esc cancels. If another app holds it, the row says so.
+- **The shortcut** is ⌥ Space, one you record, or off. While you record, the next key press with ⌘, ⌃, or ⌥ is the shortcut, and Esc cancels. tako lets go of the old shortcut until you finish. It takes it back when you cancel, click outside the box, or leave the page or the window. If another app holds it, the row says so.
 
 ### Change a setting
 
@@ -82,7 +82,7 @@ One table, `settings_page/rows.rs`, lists every row: its section, group, name, t
 
 **A file that doesn't parse** turns every control off. A red box says the line, with **Open file** and **Ask an agent**. tako keeps the last good values.
 
-**A value tako can't read,** like `completion: sometimes`, shows "tako can't read `sometimes`" in the row. tako uses what it uses today, and a pick in the page fixes the file.
+**A value tako can't read,** like `completion: sometimes`, shows "tako can't read `sometimes`" in the row. tako uses what it uses today, and a pick in the page fixes the file. A font that isn't on your Mac, and a syntax theme tako doesn't have, get a line in the same place.
 
 ### Knowledge library
 

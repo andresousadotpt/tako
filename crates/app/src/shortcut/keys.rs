@@ -5,8 +5,8 @@ use gpui::{Keystroke, OperatingSystem};
 use gpui_component::kbd::Kbd;
 use serde_json::Value;
 
-const DEFAULT: &str = "alt-space";
-const OFF: &str = "off";
+pub const DEFAULT: &str = "alt-space";
+pub const OFF: &str = "off";
 const NAMED_KEYS: [&str; 34] = [
     "space",
     "tab",
@@ -80,6 +80,10 @@ impl Default for Setting {
 impl Keys {
     fn named(name: &str) -> Option<Keys> {
         let keystroke = Keystroke::parse_with_os(name, OperatingSystem::Mac).ok()?;
+        Keys::pressed(&keystroke)
+    }
+
+    pub fn pressed(keystroke: &Keystroke) -> Option<Keys> {
         let held = keystroke.modifiers;
         let needs_no_held_key = !(held.platform || held.control || held.alt);
         if needs_no_held_key || held.function || !is_a_key(&keystroke.key) {
@@ -97,7 +101,7 @@ impl Keys {
         let key = keystroke.key.parse::<HotKey>().ok()?.key;
         Some(Keys {
             hotkey: HotKey::new(Some(modifiers), key),
-            shown: shown(&keystroke),
+            shown: shown(keystroke),
         })
     }
 }

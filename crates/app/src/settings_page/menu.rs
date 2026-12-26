@@ -1,0 +1,281 @@
+use std::ops::Range;
+
+use gpui::{
+    App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, Role, ScrollStrategy,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
+    UniformListScrollHandle, Window, actions, div, px, uniform_list,
+};
+use gpui_component::input::{Input, InputEvent, InputState};
+
+use crate::parts::menu::menu_box;
+use crate::settings_page::labels;
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+actions!(
+    choice_menu,
+    [SelectPrevious, SelectNext, PickChoice, CloseMenu]
+);
+
+const KEY_CONTEXT: &str = "ChoiceMenu";
+const FIELD_CONTEXT: &str = "ChoiceMenu > Input";
+const WIDTH: f32 = 180.;
+const WIDTH_WITH_SEARCH: f32 = 218.;
+const ROW_HEIGHT: f32 = 27.;
+const MOST_ROWS_IN_VIEW: usize = 9;
+
+pub fn bind_keys(cx: &mut App) {
+    for context in [KEY_CONTEXT, FIELD_CONTEXT] {
+        cx.bind_keys([
+            KeyBinding::new("up", SelectPrevious, Some(context)),
+            KeyBinding::new("down", SelectNext, Some(context)),
+            KeyBinding::new("enter", PickChoice, Some(context)),
+            KeyBinding::new("escape", CloseMenu, Some(context)),
+        ]);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuEvent {
+    Picked(usize),
+    Closed,
+}
+
+impl EventEmitter<MenuEvent> for ChoiceMenu {}
+
+struct Search {
+    field: Entity<InputState>,
+    _changes: Subscription,
+}
+
+pub struct ChoiceMenu {
+    choices: Vec<SharedString>,
+    picked: Option<usize>,
+    search: Option<Search>,
+    found: Vec<usize>,
+    selected: usize,
+    focus: FocusHandle,
+    scroll: UniformListScrollHandle,
+}
+
+impl ChoiceMenu {
+    pub fn new(
+        choices: Vec<SharedString>,
+        picked: Option<usize>,
+        search_hint: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<ChoiceMenu>,
+    ) -> ChoiceMenu {
+        let search = search_hint.map(|hint| {
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+            let changes = cx.subscribe(&field, |menu, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    menu.look_again(cx);
+                }
+            });
+            Search {
+                field,
+                _changes: changes,
+            }
+        });
+        let menu = ChoiceMenu {
+            found: (0..choices.len()).collect(),
+            choices,
+            picked,
+            search,
+            selected: picked.unwrap_or_default(),
+            focus: cx.focus_handle(),
+            scroll: UniformListScrollHandle::new(),
+        };
+        menu.scroll
+            .scroll_to_item(menu.selected, ScrollStrategy::Center);
+        menu
+    }
+
+    fn query(&self, cx: &App) -> String {
+        self.search
+            .as_ref()
+            .map(|search| search.field.read(cx).value().trim().to_string())
+            .unwrap_or_default()
+    }
+
+    fn look_again(&mut self, cx: &mut Context<ChoiceMenu>) {
+        self.found = matching(&self.choices, &self.query(cx));
+        self.select(0, cx);
+        cx.notify();
+    }
+
+    fn select(&mut self, row: usize, cx: &mut Context<ChoiceMenu>) {
+        if self.selected != row {
+            self.selected = row;
+            cx.notify();
+        }
+    }
+
+    fn move_selection(&mut self, step: isize, cx: &mut Context<ChoiceMenu>) {
+        if self.found.is_empty() {
+            return;
+        }
+        let row = (self.selected as isize + step).rem_euclid(self.found.len() as isize) as usize;
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        self.select(row, cx);
+    }
+
+    fn pick(&self, row: usize, cx: &mut Context<ChoiceMenu>) {
+        if let Some(choice) = self.found.get(row) {
+            cx.emit(MenuEvent::Picked(*choice));
+        }
+    }
+
+    fn row(&self, row: usize, cx: &Context<ChoiceMenu>) -> Option<Stateful<Div>> {
+        let choice = *self.found.get(row)?;
+        let label = self.choices.get(choice)?.clone();
+        let palette = cx.palette();
+        let selector = format!("choice-{label}");
+        let is_picked = self.picked == Some(choice);
+        let line = div()
+            .id(("choice", choice))
+            .debug_selector(move || selector)
+            .role(Role::ListBoxOption)
+            .aria_label(label.clone())
+            .aria_selected(is_picked)
+            .flex()
+            .flex_none()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .h(px(ROW_HEIGHT))
+            .px_2()
+            .rounded(px(5.))
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.text))
+            .cursor_pointer()
+            .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.select(row, cx)))
+            .on_click(cx.listener(move |menu, _, _, cx| menu.pick(row, cx)))
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .children(is_picked.then(|| {
+                div()
+                    .flex_none()
+                    .text_color(hsla(palette.tako_blue_text))
+                    .child("✓")
+            }));
+        Some(if self.selected == row {
+            line.bg(hsla(palette.fill))
+        } else {
+            line
+        })
+    }
+
+    fn list(&self, cx: &Context<ChoiceMenu>) -> impl IntoElement {
+        let rows_in_view = self.found.len().min(MOST_ROWS_IN_VIEW);
+        uniform_list(
+            "choices",
+            self.found.len(),
+            cx.processor(|menu, rows: Range<usize>, _, cx| {
+                rows.filter_map(|row| menu.row(row, cx)).collect()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .h(px(ROW_HEIGHT * rows_in_view as f32))
+    }
+
+    fn search_field(&self, search: &Search, cx: &App) -> Div {
+        let palette = cx.palette();
+        div()
+            .debug_selector(|| "choice-search".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(28.))
+            .mb(px(6.))
+            .px(px(10.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(hsla(palette.border_strong))
+            .bg(hsla(palette.background))
+            .child(
+                Input::new(&search.field)
+                    .appearance(false)
+                    .p_0()
+                    .text_role(TextRole::Detail, cx),
+            )
+    }
+
+    fn no_match(&self, cx: &App) -> Div {
+        div()
+            .debug_selector(|| "no-choice-matches".to_string())
+            .px_2()
+            .py(px(6.))
+            .truncate()
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(cx.palette().muted))
+            .child(labels::no_font_matches(&self.query(cx)))
+    }
+}
+
+fn matching(choices: &[SharedString], query: &str) -> Vec<usize> {
+    let query = query.to_lowercase();
+    let has_every_word = |choice: &SharedString| {
+        let choice = choice.to_lowercase();
+        query.split_whitespace().all(|word| choice.contains(word))
+    };
+    choices
+        .iter()
+        .enumerate()
+        .filter(|(_, choice)| has_every_word(choice))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+impl Focusable for ChoiceMenu {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.search {
+            Some(search) => search.field.focus_handle(cx),
+            None => self.focus.clone(),
+        }
+    }
+}
+
+impl Render for ChoiceMenu {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<ChoiceMenu>) -> impl IntoElement {
+        let width = if self.search.is_some() {
+            WIDTH_WITH_SEARCH
+        } else {
+            WIDTH
+        };
+        menu_box("choice-menu", width, cx)
+            .role(Role::ListBox)
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|menu, _: &SelectPrevious, _, cx| menu.move_selection(-1, cx)))
+            .on_action(cx.listener(|menu, _: &SelectNext, _, cx| menu.move_selection(1, cx)))
+            .on_action(cx.listener(|menu, _: &PickChoice, _, cx| menu.pick(menu.selected, cx)))
+            .on_action(cx.listener(|_, _: &CloseMenu, _, cx| cx.emit(MenuEvent::Closed)))
+            .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(MenuEvent::Closed)))
+            .children(
+                self.search
+                    .as_ref()
+                    .map(|search| self.search_field(search, cx)),
+            )
+            .child(if self.found.is_empty() {
+                self.no_match(cx).into_any_element()
+            } else {
+                self.list(cx).into_any_element()
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_keeps_the_choices_that_have_every_word() {
+        let fonts = ["Helvetica", "Helvetica Neue", "Inter"].map(SharedString::from);
+        assert_eq!(matching(&fonts, "helv"), [0, 1]);
+        assert_eq!(matching(&fonts, "neue helv"), [1]);
+        assert_eq!(matching(&fonts, ""), [0, 1, 2]);
+        assert!(matching(&fonts, "comic").is_empty());
+    }
+}

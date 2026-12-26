@@ -20,7 +20,7 @@ Each M2 issue below has its `takod` side built. Each says "Still open: the app U
 **Not here:**
 
 - **#30.** Its app part is Settings › MCP servers. Issue #13 (M7) builds it, with Settings › Agents and models. The session view shows nothing new for MCP servers.
-- **Settings pages.** No M2 issue needs one. The permission rule list, your default model, and your default mode stay in `settings.yaml` until #12 and #13 (M7).
+- **Settings pages.** No M2 issue needs one. The permission rule list, your default model, and your default mode stay in `settings.yaml` until #13 (M7).
 
 It follows these docs:
 

@@ -1,8 +1,8 @@
 use gpui::{App, Menu, MenuItem, SystemMenuType};
 
 use crate::actions::{
-    CloseWindow, InstallCli, NewSession, Quit, ToggleCommandPalette, UseDarkAppearance,
-    UseLightAppearance, UseSameAppearanceAsMacOs,
+    CloseWindow, InstallCli, NewSession, OpenSettings, Quit, ToggleCommandPalette,
+    UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs,
 };
 use crate::appearance::{self, Appearance};
 use crate::labels;
@@ -11,6 +11,8 @@ pub fn set(cx: &mut App) {
     let chosen = appearance::chosen(cx);
     cx.set_menus([
         Menu::new("tako").items([
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
             MenuItem::action("Install CLI", InstallCli),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),

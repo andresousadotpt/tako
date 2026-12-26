@@ -24,6 +24,7 @@ use crate::palette::symbol_search::ShownSymbols;
 use crate::palette::text_rows::{self, TextLine};
 use crate::palette::text_search::ShownText;
 use crate::sessions;
+use crate::settings_page::{self, sections::Section};
 
 pub const ROWS_PER_GROUP: usize = 5;
 const SHORTEST_SHARED_WORD: usize = 4;
@@ -76,6 +77,7 @@ pub enum Pick {
     NewSession(NewTask),
     Action(ListedAction),
     Page(Page),
+    Settings(Section),
     Session(SessionId),
     Repo(PathBuf),
     NoFolder,
@@ -293,10 +295,11 @@ pub fn names_only_a_blocked_action(query: &str, lists: &Lists) -> bool {
     names_an_action && named.iter().all(|row| row.waits)
 }
 
-fn candidates(query: &str, lists: &Lists) -> [(&'static str, Vec<Candidate>); 4] {
+fn candidates(query: &str, lists: &Lists) -> [(&'static str, Vec<Candidate>); 5] {
     [
         (labels::ACTIONS, action_candidates(query, lists)),
         (labels::PAGES, page_candidates()),
+        (settings_page::labels::SETTINGS, settings_candidates()),
         (labels::SESSIONS, session_candidates(lists)),
         (labels::REPOS, repo_candidates(lists)),
     ]
@@ -328,7 +331,7 @@ fn matching(query: &str, lists: &Lists) -> Vec<Group> {
     groups
 }
 
-fn ranked(query: &str, candidates: [(&'static str, Vec<Candidate>); 4]) -> Vec<Group> {
+fn ranked(query: &str, candidates: [(&'static str, Vec<Candidate>); 5]) -> Vec<Group> {
     let mut matched: Vec<Matched> = candidates
         .into_iter()
         .filter_map(|(heading, candidates)| best(query, heading, candidates))
@@ -496,6 +499,27 @@ fn page_row(page: Page) -> Row {
         waits: false,
         card: false,
     }
+}
+
+fn settings_candidates() -> Vec<Candidate> {
+    Section::built()
+        .map(|section| {
+            let title = settings_page::labels::open_section(section.label());
+            let its_rows = settings_page::rows::names_in(section).map(str::to_string);
+            Candidate {
+                names: [title.clone()].into_iter().chain(its_rows).collect(),
+                row: Row {
+                    pick: Pick::Settings(section),
+                    mark: Mark::Nothing,
+                    title,
+                    detail: None,
+                    badges: Vec::new(),
+                    waits: false,
+                    card: false,
+                },
+            }
+        })
+        .collect()
 }
 
 fn session_candidates(lists: &Lists) -> Vec<Candidate> {

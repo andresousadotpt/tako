@@ -51,6 +51,7 @@ use crate::parts::button::shortcut_hint;
 use crate::parts::key_cap::key_cap;
 use crate::session_status;
 use crate::session_view::SessionView;
+use crate::settings_page::sections::Section;
 use crate::shortcut;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -108,6 +109,8 @@ pub enum PaletteEvent {
     Closed,
     RunAction(ListedAction),
     OpenPage(Page),
+    OpenSettings,
+    OpenSettingsSection(Section),
     OpenSession(SessionId),
     OpenFile(PickedFile),
     StartTask { session: SessionId, prompt: String },
@@ -228,7 +231,7 @@ impl PaletteView {
         let on_new_session_page = selection == Some(Selection::Home);
         let session = match selection {
             Some(Selection::Session(session)) => Some(session),
-            Some(Selection::Home | Selection::Page(_)) | None => None,
+            Some(Selection::Home | Selection::Page(_) | Selection::Settings) | None => None,
         };
         let mut palette = PaletteView {
             connection,
@@ -738,6 +741,7 @@ impl PaletteView {
         match pick {
             Pick::Action(action) => self.run(action, window, cx),
             Pick::Page(page) => cx.emit(PaletteEvent::OpenPage(page)),
+            Pick::Settings(section) => cx.emit(PaletteEvent::OpenSettingsSection(section)),
             Pick::Session(session) => cx.emit(PaletteEvent::OpenSession(session)),
             Pick::Repo(folder) => self.open_folder(folder, cx),
             Pick::NoFolder => self.use_folder(None, window, cx),
@@ -1214,6 +1218,7 @@ fn enter_hint(pick: &Pick) -> &'static str {
         Pick::NoFolder | Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
         Pick::Page(_)
+        | Pick::Settings(_)
         | Pick::Session(_)
         | Pick::Repo(_)
         | Pick::PullRequest(_)

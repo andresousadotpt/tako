@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::agent_methods;
 use crate::daemon::Daemon;
+use crate::error::without_code;
 use crate::filevault;
 use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
 use crate::layout;
@@ -224,7 +225,7 @@ pub fn set_error(key: KeyPath, error: SetError) -> RpcError {
         SetError::Broken(error) => RpcError::settings_broken(error),
         SetError::Conflict { file_value } => RpcError::settings_conflict(key, file_value),
         SetError::Edit(error) => RpcError::internal(format!("Can't edit settings.yaml: {error:?}")),
-        SetError::Write(error) => RpcError::internal(format!("Can't write settings.yaml: {error}")),
+        SetError::Write(error) => RpcError::internal(without_code(&error)),
     }
 }
 

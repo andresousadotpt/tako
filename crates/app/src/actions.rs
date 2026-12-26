@@ -6,7 +6,8 @@ use crate::appearance::{self, Appearance};
 use crate::palette::view::{self as palette_view, OnlyGroup};
 use crate::pull_requests::merge_order;
 use crate::{
-    compare_card, editor, focus, menus, new_session, plan_card, session_view, shell, terminal_tab,
+    compare_card, editor, focus, menus, new_session, plan_card, session_view, settings_page, shell,
+    terminal_tab,
 };
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
@@ -43,6 +44,7 @@ actions!(
         OpenInTerminal,
         StopSessionArms,
         DeleteShownSession,
+        OpenSettings,
         ToggleCommandPalette,
         SearchSymbols,
         SearchText,
@@ -65,6 +67,7 @@ pub fn register(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-w", CloseWindow, None),
+        KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-k", ToggleCommandPalette, None),
         KeyBinding::new("shift-cmd-f", SearchText, None),
         KeyBinding::new("cmd-t", SearchSymbols, Some(editor::view::KEY_CONTEXT)),
@@ -113,6 +116,8 @@ pub fn register(cx: &mut App) {
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);
+    settings_page::menu::bind_keys(cx);
+    cx.on_action(|_: &OpenSettings, cx| shell::open_settings(cx));
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &SearchSymbols, cx| shell::show_only(OnlyGroup::Symbols, cx));
     cx.on_action(|_: &SearchText, cx| shell::show_only(OnlyGroup::Text, cx));

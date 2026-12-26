@@ -30,6 +30,7 @@ mod message_log;
 mod mode_picker;
 mod model_picker;
 mod new_session;
+mod on_off;
 mod open_in_terminal;
 mod pages;
 mod palette;
@@ -52,6 +53,8 @@ mod session_menu;
 mod session_status;
 mod session_view;
 mod sessions;
+mod settings_file;
+mod settings_page;
 mod shell;
 mod shortcut;
 mod shown_notes;
@@ -125,7 +128,8 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
-        theme::syntax::read_yours_from(home.clone(), cx);
+        settings_file::is_in(&home, cx);
+        theme::syntax::read_yours_from(home, cx);
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }
@@ -147,7 +151,7 @@ fn main() -> ExitCode {
             None => {
                 shown_notes::keep_on_this_mac(cx);
                 let mac = Mac::new(cx);
-                shortcut::start(mac, home, cx);
+                shortcut::start(mac, cx);
                 appearance::keep_in(MacMemory, cx);
                 shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
             }

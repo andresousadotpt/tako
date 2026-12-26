@@ -1,6 +1,6 @@
 # Settings
 
-Settings holds your own defaults, for every repo. The ⚙ in the sidebar footer opens it.
+Settings holds your own defaults, for every repo. The ⚙ in the sidebar footer, **Settings…** in the app menu, the command palette, and ⌘, open it. A section or a row that tako can't do yet says "Soon" or doesn't show. See [TDD 0018](../tdds/0018-settings.md).
 
 Repo settings (a repo's learning dial, default loop, language servers, and business knowledge) live on the Repos page, not here. See [Where files live](sessions.md#where-files-live).
 
@@ -55,7 +55,7 @@ The list on the left shows the sections, with a search field on top.
 | Completion               | As you type    | Names from the language server. Or only with ⌃Space, or off. In `settings.yaml` it's `completion`: `as_you_type`, `on_request`, or `off`. In a [blank](../learning/model.md#the-skill-dial), only ⌃Space opens the list. See [TDD 0015](../tdds/0015-code-intelligence.md#completion) |
 | Inlay hints              | Off            | Types and parameter names in the code. Also in the editor's menu. In `settings.yaml` it's `inlay_hints`: `on` or `off`. See [TDD 0015](../tdds/0015-code-intelligence.md#inlay-hints)                                                                                                 |
 | Semantic colors          | Off            | The language server colors types, constants, and functions. In `settings.yaml` it's `semantic_colors`: `on` or `off`. See [TDD 0015](../tdds/0015-code-intelligence.md#semantic-colors)                                                                                               |
-| `tako` command           | Installed      | Shows where it's installed. **Install CLI** is also in the app menu                                                                                                                                                                                                                   |
+| `tako` command           | -              | **Install** links it to `/usr/local/bin`, and macOS asks for your password. Then the row says where it is. **Install CLI** is also in the app menu                                                                                                                                    |
 | Update on its own        | On             | Installs when nothing runs. See [ADR 0008](../adrs/0008-release.md)                                                                                                                                                                                                                   |
 | Update channel           | Stable         | Stable or Beta. Beta also gets every stable update                                                                                                                                                                                                                                    |
 

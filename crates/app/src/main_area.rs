@@ -10,6 +10,7 @@ use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
 use crate::pages::EmptyState;
 use crate::session_view::SessionView;
+use crate::settings_page::SettingsPage;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::workspace::{Selection, Workspace};
@@ -25,6 +26,7 @@ pub fn render(
     selection: &Selection,
     session_view: &Entity<SessionView>,
     new_session_view: &Entity<NewSessionView>,
+    settings_page: &Entity<SettingsPage>,
     banner: Option<Banner>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -37,13 +39,20 @@ pub fn render(
         .min_w_0()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(content(selection, session_view, new_session_view, cx))
+        .child(content(
+            selection,
+            session_view,
+            new_session_view,
+            settings_page,
+            cx,
+        ))
 }
 
 fn content(
     selection: &Selection,
     session_view: &Entity<SessionView>,
     new_session_view: &Entity<NewSessionView>,
+    settings_page: &Entity<SettingsPage>,
     cx: &Context<Workspace>,
 ) -> gpui::AnyElement {
     match selection {
@@ -52,6 +61,7 @@ fn content(
             let EmptyState { title, body } = page.empty_state();
             empty_state(title, body.to_string(), cx).into_any_element()
         }
+        Selection::Settings => settings_page.clone().into_any_element(),
         Selection::Session(_) => session_view.clone().into_any_element(),
     }
 }

@@ -5,6 +5,7 @@ use gpui_component::ActiveTheme;
 pub enum TextRole {
     Title,
     Hero,
+    SectionTitle,
     Heading,
     Label,
     Body,
@@ -50,6 +51,7 @@ impl TextRole {
         match self {
             TextRole::Title => ui(FontWeight::BOLD, 20.0, 24.0),
             TextRole::Hero => ui(FontWeight::SEMIBOLD, 24.0, 29.0),
+            TextRole::SectionTitle => ui(FontWeight::SEMIBOLD, 15.0, 18.0),
             TextRole::Heading => ui(FontWeight::SEMIBOLD, 14.0, 17.0),
             TextRole::Label => ui(FontWeight::SEMIBOLD, 13.0, 16.0),
             TextRole::Body => ui(FontWeight::NORMAL, 13.0, 16.0),
@@ -100,9 +102,10 @@ impl<E: Styled> TextRoleExt for E {}
 mod tests {
     use super::*;
 
-    const ALL: [TextRole; 14] = [
+    const ALL: [TextRole; 15] = [
         TextRole::Title,
         TextRole::Hero,
+        TextRole::SectionTitle,
         TextRole::Heading,
         TextRole::Label,
         TextRole::Body,

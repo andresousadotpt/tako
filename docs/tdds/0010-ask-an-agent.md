@@ -61,7 +61,7 @@ Errors that get the button later, each with the screen that shows it:
 | A failed schedule, screen 22   | #67                                                            |
 | A bot that crashed or stuck    | #62, #66                                                       |
 | A failed push                  | #39                                                            |
-| A file that fails `tako check` | #12, Settings, for `file.failed`                               |
+| A file that fails `tako check` | None yet. Settings has the button for `settings.yaml`          |
 | An index that stopped          | None yet. `index.status` has `stopped`, but no screen shows it |
 
 ## Goals

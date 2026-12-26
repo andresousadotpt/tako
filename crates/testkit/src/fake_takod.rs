@@ -50,7 +50,7 @@ use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use tako_protocol::storage::{
-    RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
+    FileError, RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::story::DiffStory;
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
@@ -83,6 +83,8 @@ struct State {
     status: Status,
     settings: Map<String, Value>,
     settings_writes: Vec<SettingsSetParams>,
+    settings_file_error: Option<FileError>,
+    settings_write_error: Option<RpcError>,
     hello_error: Option<RpcError>,
     listener: Option<Listener>,
     responses: Vec<(u64, Outcome)>,
@@ -192,6 +194,14 @@ impl FakeTakod {
 
     pub fn set_settings_file(&self, settings: Map<String, Value>) {
         self.state().settings = settings;
+    }
+
+    pub fn break_settings_file(&self, error: Option<FileError>) {
+        self.state().settings_file_error = error;
+    }
+
+    pub fn fail_next_setting_with(&self, error: RpcError) {
+        self.state().settings_write_error = Some(error);
     }
 
     pub fn settings_writes(&self) -> Vec<SettingsSetParams> {
@@ -550,17 +560,18 @@ impl Takod for FakeTakod {
         let values = Value::Object(self.state().settings.clone());
         Ok(SettingsGetResult {
             values,
-            error: None,
+            error: self.state().settings_file_error.clone(),
         })
     }
 
     fn set_setting(&self, params: &SettingsSetParams) -> Result<Empty, CallError> {
         self.record(method::SETTINGS_SET);
         let mut state = self.state();
-        if let [key] = params.key.as_slice() {
-            state.settings.insert(key.clone(), params.value.clone());
-        }
         state.settings_writes.push(params.clone());
+        if let Some(error) = state.settings_write_error.take() {
+            return Err(CallError::Rpc(error));
+        }
+        put(&mut state.settings, &params.key, params.value.clone());
         Ok(Empty {})
     }
 
@@ -1267,6 +1278,23 @@ impl Takod for FakeTakod {
 
     fn listen(&self, listener: Listener) {
         self.state().listener = Some(listener);
+    }
+}
+
+fn put(settings: &mut Map<String, Value>, key: &[String], value: Value) {
+    let Some((name, rest)) = key.split_first() else {
+        return;
+    };
+    if rest.is_empty() {
+        settings.insert(name.clone(), value);
+        return;
+    }
+    let inner = settings.entry(name.clone()).or_insert(Value::Null);
+    if !inner.is_object() {
+        *inner = Value::Object(Map::new());
+    }
+    if let Some(inner) = inner.as_object_mut() {
+        put(inner, rest, value);
     }
 }
 

@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use gpui::{App, DisplayId, Global, Window};
 use serde_json::Value;
 
@@ -10,10 +8,9 @@ use crate::{labels, shell};
 #[cfg(test)]
 pub mod fake;
 pub mod host;
-mod keys;
+pub mod keys;
 
 pub const SETTING: &str = "open_from_any_app";
-const SETTINGS_FILE: &str = "settings.yaml";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum State {
@@ -25,7 +22,6 @@ enum State {
 
 struct OpenFromAnyApp {
     host: Box<dyn Host>,
-    settings_file: PathBuf,
     state: State,
 }
 
@@ -51,10 +47,9 @@ impl OpenFromAnyApp {
     }
 }
 
-pub fn start(host: impl Host + 'static, home: PathBuf, cx: &mut App) {
+pub fn start(host: impl Host + 'static, cx: &mut App) {
     cx.set_global(OpenFromAnyApp {
         host: Box::new(host),
-        settings_file: home.join(SETTINGS_FILE),
         state: State::NotAsked,
     });
 }
@@ -121,9 +116,9 @@ pub fn remove_the_macos_shadow(window: &Window, cx: &App) {
     }
 }
 
-pub fn change(cx: &App) {
-    if let Some(shortcut) = shortcut(cx) {
-        cx.open_with_system(&shortcut.settings_file);
+pub fn let_go_while_you_record(cx: &mut App) {
+    if cx.has_global::<OpenFromAnyApp>() {
+        cx.global_mut::<OpenFromAnyApp>().use_setting(Setting::Off);
     }
 }
 
