@@ -1,14 +1,5 @@
-use std::io;
-use std::process::Command;
-
 #[cfg(target_os = "macos")]
 const SYSTEM_VERSION_FILE: &str = "/System/Library/CoreServices/SystemVersion.plist";
-
-#[cfg(target_os = "macos")]
-const OPEN_COMMAND: &str = "/usr/bin/open";
-
-#[cfg(not(target_os = "macos"))]
-const OPEN_COMMAND: &str = "xdg-open";
 
 #[cfg(target_os = "macos")]
 pub fn os_version() -> Option<String> {
@@ -26,17 +17,6 @@ pub fn product_version(plist: &str) -> Option<String> {
     let after_tag = after_key.split_once("<string>")?.1;
     let version = after_tag.split_once("</string>")?.0.trim();
     Some(version.to_string()).filter(|version| !version.is_empty())
-}
-
-pub fn open_in_browser(url: &str) -> io::Result<()> {
-    let status = Command::new(OPEN_COMMAND).arg(url).status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!(
-            "{OPEN_COMMAND} stopped with {status}"
-        )))
-    }
 }
 
 #[cfg(test)]

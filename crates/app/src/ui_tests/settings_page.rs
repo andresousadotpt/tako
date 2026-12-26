@@ -16,10 +16,10 @@ use super::shortcut::{give_tako_shortcuts, press_the_shortcut};
 use super::{Harness, appearance_file, session};
 use crate::connection::Connection;
 use crate::install_cli::{self, CommandLink, InstallError, Installed};
-use crate::settings_file;
 use crate::shell;
 use crate::shortcut::fake::FakeHost;
 use crate::shortcut::host::Refusal;
+use crate::tako_home;
 use crate::workspace::Selection;
 
 const HOME: &str = "/Users/example/.tako";
@@ -278,7 +278,7 @@ fn a_value_that_changed_in_the_file_wins(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_broken_file_turns_every_control_off(cx: &mut TestAppContext) {
-    cx.update(|cx| settings_file::is_in(&PathBuf::from(HOME), cx));
+    cx.update(|cx| tako_home::is_in(PathBuf::from(HOME), cx));
     let harness = open(cx);
     let error = FileError {
         path: PathBuf::from(HOME).join("settings.yaml"),

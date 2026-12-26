@@ -1,5 +1,3 @@
-use std::io;
-
 use crate::encode::percent_encode;
 use crate::report::CrashReport;
 
@@ -9,58 +7,68 @@ pub const SHORTENED_NOTE: &str =
     "[Cut short to fit the link. The full report is in ~/.tako/crashes.]";
 const TEMPLATE: &str = "crash.yml";
 
-pub fn send(report: &CrashReport) -> io::Result<()> {
-    tako_platform::system::open_in_browser(&send_url(report))
+pub fn send_url(report: &CrashReport) -> String {
+    let draft = draft(report);
+    format!(
+        "{}{}",
+        url_before_the_trace(&draft),
+        percent_encode(&draft.trace)
+    )
 }
 
-pub fn send_url(report: &CrashReport) -> String {
-    let report = report.clone().scrubbed(&[], None);
+pub fn draft(report: &CrashReport) -> CrashReport {
+    let mut draft = report.clone().scrubbed(&[], None);
+    let room = MAX_URL_BYTES.saturating_sub(url_before_the_trace(&draft).len());
+    draft.trace = cut_to_fit(draft.trace, room);
+    draft
+}
+
+fn url_before_the_trace(draft: &CrashReport) -> String {
+    let title = format!("{} crashed", draft.program);
     let fields = [
-        ("template", TEMPLATE.to_string()),
-        ("title", format!("{} crashed", report.program)),
-        ("program", report.program),
-        ("tako-version", report.tako_version),
-        ("macos-version", report.macos_version),
+        ("template", TEMPLATE),
+        ("title", &title),
+        ("program", &draft.program),
+        ("tako-version", &draft.tako_version),
+        ("macos-version", &draft.macos_version),
     ];
     let mut url = format!("{NEW_ISSUE_URL}?");
     for (name, value) in fields {
-        url.push_str(&format!("{name}={}&", percent_encode(&value)));
+        url.push_str(&format!("{name}={}&", percent_encode(value)));
     }
     url.push_str("stack-trace=");
-    let room = MAX_URL_BYTES.saturating_sub(url.len());
-    url.push_str(&encoded_to_fit(&report.trace, room));
     url
 }
 
-fn encoded_to_fit(trace: &str, room: usize) -> String {
-    let whole = percent_encode(trace);
-    if whole.len() <= room {
-        return whole;
+fn cut_to_fit(trace: String, room: usize) -> String {
+    if percent_encode(&trace).len() <= room {
+        return trace;
     }
-    let note = percent_encode(&format!("\n{SHORTENED_NOTE}"));
-    let mut kept = longest_start(trace, room.saturating_sub(note.len()));
-    kept.push_str(&note);
-    kept
+    let note = format!("\n{SHORTENED_NOTE}");
+    let room = room.saturating_sub(percent_encode(&note).len());
+    format!("{}{note}", longest_start(&trace, room))
 }
 
-fn longest_start(trace: &str, room: usize) -> String {
-    let mut encoded = String::new();
+fn longest_start(trace: &str, room: usize) -> &str {
+    let mut used = 0;
+    let mut end = 0;
     let mut end_of_last_line = 0;
     let mut buffer = [0; 4];
     for character in trace.chars() {
-        let piece = percent_encode(character.encode_utf8(&mut buffer));
-        if encoded.len() + piece.len() > room {
+        used += percent_encode(character.encode_utf8(&mut buffer)).len();
+        if used > room {
             break;
         }
-        encoded.push_str(&piece);
+        end += character.len_utf8();
         if character == '\n' {
-            end_of_last_line = encoded.len();
+            end_of_last_line = end;
         }
     }
     if end_of_last_line > 0 {
-        encoded.truncate(end_of_last_line);
+        &trace[..end_of_last_line]
+    } else {
+        &trace[..end]
     }
-    encoded
 }
 
 #[cfg(test)]
@@ -133,6 +141,26 @@ mod tests {
         let url = send_url(&report_with_trace(trace));
         assert!(url.len() <= MAX_URL_BYTES);
         assert!(query_value(&url, "stack-trace").starts_with("%C3%A9%C3%A9"));
+    }
+
+    #[test]
+    fn the_draft_is_exactly_what_the_url_sends() {
+        let token = sample::github_token();
+        for trace in [
+            format!("token {token}\n"),
+            long_trace(1000),
+            "é".repeat(5000),
+        ] {
+            let report = report_with_trace(trace);
+            let draft = draft(&report);
+            let url = send_url(&report);
+            assert_eq!(
+                query_value(&url, "stack-trace"),
+                percent_encode(&draft.trace)
+            );
+            assert_eq!(send_url(&draft), url);
+            assert!(!draft.trace.contains(&token));
+        }
     }
 
     #[test]

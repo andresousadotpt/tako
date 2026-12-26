@@ -9,6 +9,7 @@ mod compare_card;
 mod composer;
 mod connection;
 mod connector;
+mod crash_question;
 mod delete_session;
 mod diff_colors;
 mod editor;
@@ -53,7 +54,6 @@ mod session_menu;
 mod session_status;
 mod session_view;
 mod sessions;
-mod settings_file;
 mod settings_page;
 mod shell;
 mod shortcut;
@@ -65,6 +65,7 @@ mod story_files;
 mod story_list;
 mod story_order;
 mod story_view;
+mod tako_home;
 mod task_controls;
 mod task_rows;
 mod terminal_tab;
@@ -102,6 +103,7 @@ use tako_trace::Output;
 
 use crate::appearance::MacMemory;
 use crate::connector::{SocketConnector, start_policy};
+use crate::crash_question::KeptOnThisMac;
 use crate::launch::{Launch, StartMeasure};
 use crate::shortcut::host::Mac;
 
@@ -128,8 +130,8 @@ fn main() -> ExitCode {
     let app = application().with_assets(assets::source());
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
-        settings_file::is_in(&home, cx);
-        theme::syntax::read_yours_from(home, cx);
+        tako_home::is_in(home.clone(), cx);
+        theme::syntax::read_yours_from(home.clone(), cx);
         if let Some(delay) = launch.quit_after {
             quit_after(delay, cx);
         }
@@ -153,6 +155,7 @@ fn main() -> ExitCode {
                 let mac = Mac::new(cx);
                 shortcut::start(mac, cx);
                 appearance::keep_in(MacMemory, cx);
+                crash_question::ask_about_crashes_in(home, KeptOnThisMac, cx);
                 shell::start(connector, Rc::new(|cx: &mut App| cx.quit()), cx);
             }
         }

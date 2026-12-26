@@ -124,6 +124,11 @@ impl Index {
         self.shared.send(job);
     }
 
+    pub fn rebuild(&self) {
+        self.shared.rebuilding.store(true, Ordering::Relaxed);
+        self.send(Job::Rebuild);
+    }
+
     pub fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, StoreError> {
         let live = self
             .shared

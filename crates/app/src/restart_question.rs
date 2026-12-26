@@ -11,7 +11,7 @@ use crate::labels;
 use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::dialog_rows;
-use crate::parts::question::{QuestionDialog, question_dialog};
+use crate::parts::question::{QUESTION_WIDTH, QuestionDialog, question_dialog};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::sessions;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -115,6 +115,7 @@ impl RestartQuestion {
             .map(|terminal| terminal_row(ending_terminal(terminal, connection.sessions()), cx));
         let shown = QuestionDialog {
             id: "restart-question",
+            width: QUESTION_WIDTH,
             title: labels::RESTART_TAKOD.into(),
             text: what_ends(connection.terminals_a_restart_ends()).into(),
             rows: Some(dialog_rows("terminals-that-end", rows, cx)),

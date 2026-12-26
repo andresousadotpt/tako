@@ -18,7 +18,7 @@ impl Daemon {
     }
 
     pub fn rebuild_index(&self) -> Empty {
-        self.storage().index().send(Job::Rebuild);
+        self.storage().index().rebuild();
         Empty {}
     }
 

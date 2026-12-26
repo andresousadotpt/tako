@@ -264,11 +264,16 @@ pub async fn check_filevault(daemon: Arc<Daemon>) -> Result<FileVaultCheckResult
             .await
             .map_err(|error| RpcError::internal(error.to_string()))?,
     );
-    let mut taken = None;
+    let mut warned = None;
     storage
         .filevault
-        .send_modify(|stored| taken = take_warning(stored));
-    taken.ok_or_else(|| RpcError::internal("The FileVault check didn't run."))
+        .send_modify(|stored| warned = take_warning(stored));
+    let warned = warned.ok_or_else(|| RpcError::internal("The FileVault check didn't run."))?;
+    let disk = Arc::clone(&daemon.config().disk_encryption);
+    let state = tokio::task::spawn_blocking(move || disk.filevault())
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))?;
+    Ok(FileVaultCheckResult { state, ..warned })
 }
 
 fn take_warning(stored: &mut Option<FileVaultCheckResult>) -> Option<FileVaultCheckResult> {

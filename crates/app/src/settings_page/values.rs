@@ -1,6 +1,7 @@
 use gpui::{App, SharedString};
 use gpui_component::ThemeMode;
 use serde_json::{Value, json};
+use tako_crash::CrashReports;
 use tako_protocol::storage::KeyPath;
 use tako_protocol::syntax_themes;
 
@@ -41,6 +42,11 @@ const COMPLETIONS: [Named; 3] = [
     ),
     (OFF, labels::OFF, Picture::Editor(Example::NoList)),
 ];
+const CRASH_REPORTS: [Named; 3] = [
+    ("ask", "Ask each time", Picture::Crash(CrashReports::Ask)),
+    ("always", "Always", Picture::Crash(CrashReports::Always)),
+    ("never", "Never", Picture::Crash(CrashReports::Never)),
+];
 const OFF: &str = "off";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +58,7 @@ pub enum Picker {
     InlayHints,
     SemanticColors,
     GhostPrediction,
+    CrashReports,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +107,7 @@ impl Picker {
             Picker::InlayHints => "pick-inlay-hints",
             Picker::SemanticColors => "pick-semantic-colors",
             Picker::GhostPrediction => "pick-ghost-prediction",
+            Picker::CrashReports => "pick-crash-reports",
         }
     }
 
@@ -112,6 +120,7 @@ impl Picker {
             Picker::InlayHints => key(&[line_details::INLAY_HINTS]),
             Picker::SemanticColors => key(&[line_details::SEMANTIC_COLORS]),
             Picker::GhostPrediction => key(&[ghost_prediction::SETTING]),
+            Picker::CrashReports => key(&[CrashReports::KEY]),
         }
     }
 
@@ -119,6 +128,7 @@ impl Picker {
         match self {
             Picker::Appearance => named_choices(&APPEARANCES),
             Picker::Completion => named_choices(&COMPLETIONS),
+            Picker::CrashReports => named_choices(&CRASH_REPORTS),
             Picker::LightSyntaxTheme => theme_choices(ThemeMode::Light, cx),
             Picker::DarkSyntaxTheme => theme_choices(ThemeMode::Dark, cx),
             Picker::InlayHints => off_and_on(Example::NoInlayHints, Example::InlayHints),
@@ -132,6 +142,7 @@ impl Picker {
     pub fn shown(self, value: Option<&Value>, cx: &App) -> Shown<Option<SharedString>> {
         match self {
             Picker::Appearance => named(&APPEARANCES, value),
+            Picker::CrashReports => named(&CRASH_REPORTS, value),
             Picker::Completion => match value {
                 Some(Value::Bool(false)) => Shown::fine(Some(labels::OFF.into())),
                 value => named(&COMPLETIONS, value),

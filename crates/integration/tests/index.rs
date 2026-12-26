@@ -256,6 +256,7 @@ fn a_rebuild_swaps_in_without_breaking_search() {
     let client = takod.connect_as(ClientKind::Test);
     let inode = database_inode(&setup.cache());
     client.rebuild_index().unwrap();
+    assert!(client.index_status().unwrap().rebuilding);
     wait_for("the swap", || {
         assert_eq!(doc_titles(&client, &docs("refresh")), ["OAuth refresh"]);
         assert_eq!(code_paths(&client, "getUserName").len(), 1);

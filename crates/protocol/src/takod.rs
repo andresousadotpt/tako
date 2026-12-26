@@ -11,6 +11,7 @@ use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMa
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
+use crate::index::IndexStatusResult;
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
@@ -40,7 +41,9 @@ use crate::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
-use crate::storage::{RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams};
+use crate::storage::{
+    FileVaultCheckResult, RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
+};
 use crate::story::DiffStory;
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::terminal::{GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams};
@@ -65,6 +68,9 @@ pub trait Takod: Send + Sync {
     fn status(&self) -> Result<Status, CallError>;
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
+    fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError>;
+    fn index_status(&self) -> Result<IndexStatusResult, CallError>;
+    fn rebuild_index(&self) -> Result<Empty, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
     fn search_text(&self, params: &FileSearchTextParams)
@@ -274,6 +280,18 @@ impl Takod for Client {
 
     fn list_repos(&self) -> Result<RepoListResult, CallError> {
         Client::list_repos(self)
+    }
+
+    fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {
+        Client::check_filevault(self)
+    }
+
+    fn index_status(&self) -> Result<IndexStatusResult, CallError> {
+        Client::index_status(self)
+    }
+
+    fn rebuild_index(&self) -> Result<Empty, CallError> {
+        Client::rebuild_index(self)
     }
 
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use gpui::Context;
 use serde_json::{Map, Value, json};
+use tako_crash::CrashReports;
 use tako_protocol::storage::{
     FileError, KeyPath, SettingsChanged, SettingsGetResult, SettingsSetParams,
 };
@@ -56,6 +57,11 @@ impl Connection {
         let values = &self.settings.file.as_ref()?.values;
         key.iter()
             .try_fold(values, |value, name| value.get(name.as_str()))
+    }
+
+    pub fn crash_reports(&self) -> Option<CrashReports> {
+        let file = self.settings.file.as_ref()?;
+        Some(CrashReports::from_settings(&file.values))
     }
 
     pub fn why_not_saved(&self, key: &KeyPath) -> Option<&str> {

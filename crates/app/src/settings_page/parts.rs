@@ -65,6 +65,10 @@ pub fn row(look: RowLook, control: impl IntoElement, cx: &App) -> AnyElement {
 }
 
 pub fn picture_row(look: RowLook, pictures: PictureCards, cx: &App) -> AnyElement {
+    drawing_row(look, div().mx(px(-OUTLINE)).child(pictures), cx)
+}
+
+pub fn drawing_row(look: RowLook, drawing: Div, cx: &App) -> AnyElement {
     let id = look.id;
     let note = look.note.map(|note| note_line(id, note, cx).w_full());
     div()
@@ -75,7 +79,7 @@ pub fn picture_row(look: RowLook, pictures: PictureCards, cx: &App) -> AnyElemen
         .gap_x_4()
         .gap_y_2()
         .pl(px(16.))
-        .pr(px(14.))
+        .pr(px(18.))
         .pt(px(14.))
         .pb(px(18.))
         .child(
@@ -85,14 +89,7 @@ pub fn picture_row(look: RowLook, pictures: PictureCards, cx: &App) -> AnyElemen
                 .flex_shrink_1()
                 .flex_basis(px(NARROWEST_NAME)),
         )
-        .child(
-            div()
-                .flex_initial()
-                .min_w_0()
-                .max_w_full()
-                .ml(px(-OUTLINE))
-                .child(pictures),
-        )
+        .child(drawing.flex_initial().min_w_0().max_w_full())
         .children(note)
         .into_any_element()
 }

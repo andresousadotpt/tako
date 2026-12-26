@@ -3,6 +3,7 @@ mod language_servers;
 mod pull_requests;
 mod settings;
 mod terminals;
+mod your_mac;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

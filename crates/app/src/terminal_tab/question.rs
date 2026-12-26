@@ -11,7 +11,7 @@ use super::{ItemKey, TerminalTab};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::dialog_rows;
-use crate::parts::question::{QuestionDialog, question_dialog};
+use crate::parts::question::{QUESTION_WIDTH, QuestionDialog, question_dialog};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -106,6 +106,7 @@ impl TerminalTab {
         let lines = shown_lines(text);
         QuestionDialog {
             id: "paste-question",
+            width: QUESTION_WIDTH,
             title: labels::paste_lines(lines.len()).into(),
             text: labels::PASTE_RUNS_LINES.into(),
             rows: Some(dialog_rows(
@@ -132,6 +133,7 @@ fn close_question(
 ) -> QuestionDialog {
     QuestionDialog {
         id: "close-question",
+        width: QUESTION_WIDTH,
         title,
         text,
         rows: None,

@@ -8,6 +8,16 @@ pub enum Control {
     Font(FontPicker),
     Shortcut,
     TakoCommand,
+    YourMac(AboutYourMac),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AboutYourMac {
+    TakoHome,
+    Indexes,
+    DiskEncryption,
+    YourAgents,
+    RemoveSecrets,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -26,8 +36,10 @@ const SYNTAX_THEME: &str = "Syntax theme";
 const EDITOR: &str = "Editor";
 const COMMAND_LINE: &str = "Command line";
 const LEARNING: &str = "Learning";
+const YOUR_FILES: &str = "Your files";
+const WHAT_LEAVES: &str = "What leaves your Mac";
 
-pub const ROWS: [Row; 11] = [
+pub const ROWS: [Row; 17] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
@@ -126,6 +138,60 @@ pub const ROWS: [Row; 11] = [
         detail: "After you write a line, the agent's version shows. Yours comes first.",
         words: "guess suggestion hints next line editor",
         control: Control::Pictures(Picker::GhostPrediction),
+    },
+    Row {
+        id: "setting-tako-home",
+        section: Section::PrivacyAndData,
+        group: YOUR_FILES,
+        name: "~/.tako",
+        detail: "",
+        words: "size disk space folder finder worktrees sessions agents notes",
+        control: Control::YourMac(AboutYourMac::TakoHome),
+    },
+    Row {
+        id: "setting-indexes",
+        section: Section::PrivacyAndData,
+        group: YOUR_FILES,
+        name: "Indexes",
+        detail: "Search runs on them. tako rebuilds them from your files, so you lose nothing.",
+        words: "rebuild cache",
+        control: Control::YourMac(AboutYourMac::Indexes),
+    },
+    Row {
+        id: "setting-disk-encryption",
+        section: Section::PrivacyAndData,
+        group: YOUR_FILES,
+        name: "Disk encryption",
+        detail: "FileVault protects your files when your Mac is off.",
+        words: "security",
+        control: Control::YourMac(AboutYourMac::DiskEncryption),
+    },
+    Row {
+        id: "setting-your-agents",
+        section: Section::PrivacyAndData,
+        group: WHAT_LEAVES,
+        name: "Your agents",
+        detail: "Each one sends to its own provider.",
+        words: "cloud privacy prompts code claude codex",
+        control: Control::YourMac(AboutYourMac::YourAgents),
+    },
+    Row {
+        id: "setting-crash-reports",
+        section: Section::PrivacyAndData,
+        group: WHAT_LEAVES,
+        name: "Crash reports",
+        detail: "They stay in ~/.tako/crashes until you agree to send them.",
+        words: "cloud privacy github issue",
+        control: Control::Pictures(Picker::CrashReports),
+    },
+    Row {
+        id: "setting-remove-secrets",
+        section: Section::PrivacyAndData,
+        group: WHAT_LEAVES,
+        name: "Remove secrets from Ask an agent",
+        detail: "Always on",
+        words: "cloud privacy passwords tokens keys redact",
+        control: Control::YourMac(AboutYourMac::RemoveSecrets),
     },
 ];
 

@@ -18,7 +18,7 @@ Settings holds your own defaults for every repo ([Settings](../product/settings.
 - `settings.get`, `settings.set`, and `settings.changed`. `settings.set` fails when the file has another value than the app showed.
 - `index.status`, `index.rebuild`, `index.progress`, `code.search`, and `filevault.check`.
 - `takod` indexes the folders of `knowledge_library`, and arms search them ([TDD 0007](0007-mcp.md)).
-- `tako-crash` builds a report's GitHub draft. Nothing in the app calls it yet.
+- `tako-crash` builds a report's GitHub draft.
 
 ### Mockup screens
 
@@ -117,12 +117,12 @@ A choice with a few values shows each one as a picture card, and a click picks i
 
 - **The size** of `~/.tako` is counted in the background. A bar shows what fills it: worktrees, sessions, agents, notes, and everything else.
 - **Rebuild** calls `index.rebuild`, and says "Rebuilding…" until `index.status` says it's done. Search still works, on the old index.
-- **Disk encryption** shows FileVault's state. When it's off, the row links to System Settings.
+- **Disk encryption** shows FileVault's state. When it's off, the row links to System Settings, and tako checks again when you come back to its window.
 - **Your agents** is a drawing: your prompts and code go from your Mac to the provider of each agent tako found.
 - **Crash reports** has three cards: ask each time, always, and never.
-- **Remove secrets** shows an error before and after.
+- **Remove secrets** shows an error before and after. A test runs tako's real redaction on it, so the picture stays true.
 
-**After a crash,** the app looks for reports newer than the last one it asked about, at its start. With `ask`, a box shows the report's text, exactly as the draft gets it, with **Open GitHub draft** and **Don't send**. With `always`, the draft opens. With `never`, nothing happens.
+**After a crash,** the app looks for reports newer than the last one it asked about, at its start. With `ask`, a box shows the report's text, exactly as the draft gets it, with **Open GitHub draft** and **Don't send**. With `always`, the draft opens. With `never`, nothing happens. It asks only about the newest report, and waits while another question shows.
 
 ### Search by meaning
 

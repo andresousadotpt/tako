@@ -20,6 +20,7 @@ use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
+use tako_protocol::index::IndexStatusResult;
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
     EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer,
@@ -50,7 +51,8 @@ use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use tako_protocol::storage::{
-    FileError, RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
+    FileError, FileVaultCheckResult, FileVaultState, RepoBranchResult, RepoListResult,
+    SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::story::DiffStory;
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
@@ -489,6 +491,28 @@ impl Takod for FakeTakod {
         self.answer(method::REPO_LIST, Value::Null, || {
             Ok(RepoListResult::default())
         })
+    }
+
+    fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {
+        self.answer(method::FILEVAULT_CHECK, Value::Null, || {
+            Ok(FileVaultCheckResult {
+                state: FileVaultState::On,
+                warn: false,
+            })
+        })
+    }
+
+    fn index_status(&self) -> Result<IndexStatusResult, CallError> {
+        self.answer(method::INDEX_STATUS, Value::Null, || {
+            Ok(IndexStatusResult {
+                rebuilding: false,
+                roots: Vec::new(),
+            })
+        })
+    }
+
+    fn rebuild_index(&self) -> Result<Empty, CallError> {
+        self.answer(method::INDEX_REBUILD, Value::Null, || Ok(Empty {}))
     }
 
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {

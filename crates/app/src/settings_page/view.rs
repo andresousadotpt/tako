@@ -14,16 +14,16 @@ use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
 use crate::parts::key_cap::key_to_press;
 use crate::parts::picture_cards::{PictureCard, PictureCards};
-use crate::settings_file;
 use crate::settings_page::parts::{
     Note, RowLook, block_heading, card, detail_text, picture_row, quiet_text, row, section_row,
 };
-use crate::settings_page::rows::{self, Block, Control, Row};
+use crate::settings_page::rows::{self, AboutYourMac, Block, Control, Row};
 use crate::settings_page::sections::Section;
 use crate::settings_page::values::{FontPicker, Picker, Shown};
 use crate::settings_page::{MenuOf, SettingsPage, TakoCommand, labels, shortcut_key};
 use crate::shortcut;
 use crate::shortcut::keys::Setting;
+use crate::tako_home;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -167,7 +167,7 @@ impl SettingsPage {
             ButtonKind::Primary,
             cx,
         )
-        .on_click(|_, _, cx| settings_file::open(cx));
+        .on_click(|_, _, cx| tako_home::open_settings_file(cx));
         let banner = error_box(text, vec![ask, open], cx);
         Some(banner.debug_selector(|| "settings-file-broken".to_string()))
     }
@@ -188,6 +188,28 @@ impl SettingsPage {
             Control::Font(picker) => self.font_row(look, picker, cx),
             Control::Shortcut => self.shortcut_row(look, cx),
             Control::TakoCommand => self.tako_command_row(look, cx),
+            Control::YourMac(about) => self.your_mac_row(row, about, look, cx),
+        }
+    }
+
+    fn your_mac_row(
+        &self,
+        row: &'static Row,
+        about: AboutYourMac,
+        look: RowLook,
+        cx: &Context<SettingsPage>,
+    ) -> AnyElement {
+        let look = RowLook {
+            detail: Some(detail_text(row.detail, false, cx).into_any_element()),
+            is_off: false,
+            ..look
+        };
+        match about {
+            AboutYourMac::TakoHome => self.tako_home_row(look, cx),
+            AboutYourMac::Indexes => self.indexes_row(look, cx),
+            AboutYourMac::DiskEncryption => self.disk_encryption_row(look, cx),
+            AboutYourMac::YourAgents => self.your_agents_row(look, cx),
+            AboutYourMac::RemoveSecrets => self.remove_secrets_row(look, cx),
         }
     }
 
@@ -424,7 +446,7 @@ fn settings_file_lines(cx: &App) -> Div {
         .debug_selector(|| "open-settings-file".to_string())
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(palette.tako_blue_text))
-        .on_click(|_, _, cx| settings_file::open(cx))
+        .on_click(|_, _, cx| tako_home::open_settings_file(cx))
         .child(labels::OPEN_FILE);
     div()
         .flex()

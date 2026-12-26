@@ -1,16 +1,24 @@
+use std::fs::{self, File};
+use std::path::Path;
 use std::sync::Mutex;
 
 use gpui::Keystroke;
+use tako_crash::CrashReport;
 use tako_protocol::storage::FileError;
 
 use super::*;
+use crate::crash_question::{self, LastAsked};
 use crate::install_cli::{self, CommandLink, InstallError, Installed};
 use crate::settings_page::{SettingsPage, sections::Section, values::FontPicker, values::Picker};
+use crate::tako_home;
 use crate::theme;
 
 const GENERAL: &str = "repos-and-settings/222-general-pictures.png";
 const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
+const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
+const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
+const MEGABYTE: u64 = 1_000_000;
 const WHOLE_PAGE: f32 = 1640.;
 const NARROW: f32 = 1164.;
 
@@ -41,6 +49,8 @@ struct Look {
     settings: Value,
     has_the_command: bool,
     has_your_themes: bool,
+    has_files: bool,
+    crash: Option<CrashReport>,
     refusal: Option<Refusal>,
     prepare: fn(&FakeTakod),
     change: Change,
@@ -57,6 +67,8 @@ impl Look {
             settings: json!({}),
             has_the_command: true,
             has_your_themes: false,
+            has_files: false,
+            crash: None,
             refusal: None,
             prepare: |_| {},
             change: |_, _, _| {},
@@ -96,6 +108,53 @@ fn your_themes() -> Value {
     })
 }
 
+struct NeverAsked;
+
+impl LastAsked for NeverAsked {
+    fn name(&self) -> Option<String> {
+        None
+    }
+
+    fn keep(&self, _: &str) {}
+}
+
+fn fill(home: &Path) {
+    for (folder, megabytes) in [
+        ("worktrees", 1100),
+        ("sessions", 460),
+        ("adapters", 290),
+        ("notes", 110),
+        ("models", 140),
+    ] {
+        let folder = home.join(folder);
+        fs::create_dir_all(&folder).expect("can't make a folder");
+        let file = File::create(folder.join("sample")).expect("can't make a file");
+        file.set_len(megabytes * MEGABYTE)
+            .expect("can't set the size");
+    }
+}
+
+fn sample_crash() -> CrashReport {
+    CrashReport {
+        program: "app".to_string(),
+        tako_version: "0.4.2".to_string(),
+        macos_version: "26.5.1".to_string(),
+        time: "2026-12-20T08:00:00Z".to_string(),
+        trace: "panicked at crates/app/src/diff_colors.rs:88:14:\nindex out of bounds: the len is 3 but the index is 3\n   0: tako_app::diff_colors::color_of\n   1: tako_app::side_pane::diff::render_line\n".to_string(),
+    }
+}
+
+fn filevault_off_and_a_rebuild(takod: &FakeTakod) {
+    takod.set_reply(
+        method::FILEVAULT_CHECK,
+        json!({"state": "off", "warn": false}),
+    );
+    takod.set_reply(
+        method::INDEX_STATUS,
+        json!({"rebuilding": true, "roots": []}),
+    );
+}
+
 fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     let mut cx = headless_app();
     let takod = sample_takod();
@@ -107,6 +166,16 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     if look.has_your_themes {
         let home = home.path().to_path_buf();
         cx.update(|cx| theme::syntax::read_yours_from(home, cx));
+    }
+    if look.has_files {
+        fill(home.path());
+        let home = home.path().to_path_buf();
+        cx.update(|cx| tako_home::is_in(home, cx));
+    }
+    if let Some(crash) = &look.crash {
+        tako_crash::save(home.path(), crash).expect("can't save the report");
+        let home = home.path().to_path_buf();
+        cx.update(|cx| crash_question::ask_about_crashes_in(home, NeverAsked, cx));
     }
     let mut settings = appearance_setting(mode);
     settings.extend(look.settings.as_object().cloned().unwrap_or_default());
@@ -185,6 +254,37 @@ fn settings_screens() {
         keys: "tab tab left",
         change: |page, window, cx| page.focus_the_search(window, cx),
         ..Look::with_pictures("223-narrow")
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn settings_privacy_screens() {
+    let privacy = |name| Look {
+        mockup: PRIVACY,
+        height: SCREEN_HEIGHT,
+        change: |page, window, cx| page.pick_section(Section::PrivacyAndData, window, cx),
+        ..Look::of(name)
+    };
+    preview(Look {
+        has_files: true,
+        ..privacy("224-privacy")
+    });
+    preview(Look {
+        prepare: filevault_off_and_a_rebuild,
+        ..privacy("224-filevault-off")
+    });
+    preview(Look {
+        width: NARROW,
+        height: WHOLE_PAGE,
+        has_files: true,
+        settings: json!({"crash_reports": "always"}),
+        ..privacy("224-narrow")
+    });
+    preview(Look {
+        mockup: PRIVACY_STATES,
+        crash: Some(sample_crash()),
+        ..Look::of("221-after-a-crash")
     });
 }
 

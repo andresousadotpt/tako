@@ -1,6 +1,7 @@
 use gpui::{Div, ParentElement, Styled, div, px};
 
 use crate::parts::picture_cards::{PICTURE_HEIGHT, PICTURE_WIDTH};
+use crate::settings_page::pictures::place::{Place, at, line};
 use crate::theme::hsla;
 use crate::theme::palette::{Color, DARK, LIGHT, Palette};
 
@@ -32,13 +33,6 @@ struct Desktop {
     color: Color,
     picked_line: Color,
     palette: &'static Palette,
-}
-
-struct Place {
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
 }
 
 pub fn draw(looks: Looks) -> Div {
@@ -116,24 +110,4 @@ fn window(desktop: &Desktop) -> Div {
                 .border_1()
                 .border_color(hsla(palette.border_strong)),
         )
-}
-
-fn line(left: f32, top: f32, width: f32, height: f32, color: Color) -> Div {
-    at(Place {
-        left,
-        top,
-        width,
-        height,
-    })
-    .rounded_full()
-    .bg(hsla(color))
-}
-
-fn at(place: Place) -> Div {
-    div()
-        .absolute()
-        .left(px(place.left))
-        .top(px(place.top))
-        .w(px(place.width))
-        .h(px(place.height))
 }

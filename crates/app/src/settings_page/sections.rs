@@ -35,7 +35,10 @@ impl Section {
     }
 
     pub fn is_built(self) -> bool {
-        matches!(self, Section::General | Section::LoopsAndLearning)
+        matches!(
+            self,
+            Section::General | Section::LoopsAndLearning | Section::PrivacyAndData
+        )
     }
 
     pub fn label(self) -> &'static str {

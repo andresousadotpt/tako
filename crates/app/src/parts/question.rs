@@ -7,10 +7,11 @@ use gpui::{
 use crate::focus::stays_inside;
 use crate::parts::dialog::{dialog_box, over_the_window, title_line};
 
-const WIDTH: f32 = 460.;
+pub const QUESTION_WIDTH: f32 = 460.;
 
 pub struct QuestionDialog {
     pub id: &'static str,
+    pub width: f32,
     pub title: SharedString,
     pub text: SharedString,
     pub rows: Option<AnyElement>,
@@ -52,7 +53,7 @@ fn card(
     on_escape: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
-    dialog_box(question.id, WIDTH, cx)
+    dialog_box(question.id, question.width, cx)
         .track_focus(focus)
         .map(|card| stays_inside(card, focus))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {

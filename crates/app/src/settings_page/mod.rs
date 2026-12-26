@@ -17,6 +17,7 @@ use crate::session_view::AskAnAgent;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 use crate::settings_page::sections::Section;
 use crate::settings_page::values::{Choice, FontPicker, Picker};
+use crate::settings_page::your_mac::YourMac;
 use crate::shortcut::{
     self,
     keys::{self, Keys, Setting},
@@ -27,10 +28,12 @@ pub mod labels;
 pub mod menu;
 mod parts;
 pub mod pictures;
+mod privacy;
 pub mod rows;
 pub mod sections;
 pub mod values;
 mod view;
+mod your_mac;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuOf {
@@ -73,6 +76,7 @@ pub struct SettingsPage {
     recording: Option<Recording>,
     tako_command: TakoCommand,
     ask_error: Option<String>,
+    your_mac: YourMac,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -90,11 +94,18 @@ impl SettingsPage {
                 if page.recording.is_some() {
                     shortcut::let_go_while_you_record(cx);
                 }
+                page.ask_takod_about_your_mac(cx);
                 cx.notify();
             }),
             cx.on_release(|page, cx| page.stop_recording(cx)),
-            cx.subscribe(&search, |_, _, event, cx| {
+            cx.observe_window_activation(window, |page, window, cx| {
+                if window.is_window_active() {
+                    page.came_back_to_tako(cx);
+                }
+            }),
+            cx.subscribe(&search, |page, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
+                    page.look_if_your_mac_shows(cx);
                     cx.notify();
                 }
             }),
@@ -107,6 +118,7 @@ impl SettingsPage {
             recording: None,
             tako_command: TakoCommand::NotThere,
             ask_error: None,
+            your_mac: YourMac::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -127,11 +139,13 @@ impl SettingsPage {
         if let Some(section) = section {
             self.pick_section(section, window, cx);
         }
+        self.look_if_your_mac_shows(cx);
         cx.notify();
     }
 
     pub fn leave(&mut self, cx: &mut Context<SettingsPage>) {
         self.menu = None;
+        self.forget_your_mac();
         self.stop_recording(cx);
         cx.notify();
     }
@@ -145,7 +159,22 @@ impl SettingsPage {
         self.section = section;
         self.search
             .update(cx, |search, cx| search.set_value("", window, cx));
+        self.look_if_your_mac_shows(cx);
         cx.notify();
+    }
+
+    fn look_if_your_mac_shows(&mut self, cx: &mut Context<SettingsPage>) {
+        let query = self.query(cx);
+        let shows = if query.is_empty() {
+            self.section == Section::PrivacyAndData
+        } else {
+            rows::matching(&query)
+                .iter()
+                .any(|row| row.section == Section::PrivacyAndData)
+        };
+        if shows {
+            self.look_at_your_mac(cx);
+        }
     }
 
     #[cfg(test)]

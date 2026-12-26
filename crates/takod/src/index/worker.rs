@@ -339,8 +339,6 @@ impl Worker {
     }
 
     fn rebuild(&mut self) {
-        let shared_rebuilding = &self.reporter.shared().rebuilding;
-        shared_rebuilding.store(true, Ordering::Relaxed);
         match self.build_side_store() {
             Ok(Some(side)) => self.swap_in(side),
             Ok(None) => {}

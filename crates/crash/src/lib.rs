@@ -12,5 +12,5 @@ pub use hook::{FORCE_PANIC_VARIABLE, install, panic_if_asked, redact_values_from
 pub use program::Program;
 pub use report::CrashReport;
 pub use scrub::{hide_home, scrub};
-pub use send::{MAX_URL_BYTES, NEW_ISSUE_URL, SHORTENED_NOTE, send, send_url};
+pub use send::{MAX_URL_BYTES, NEW_ISSUE_URL, SHORTENED_NOTE, draft, send_url};
 pub use setting::CrashReports;

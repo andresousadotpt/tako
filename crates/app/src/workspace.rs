@@ -24,6 +24,7 @@ use crate::actions::{
 };
 use crate::connection::Connection;
 use crate::connection::folder_saves::Saved;
+use crate::crash_question::CrashQuestion;
 use crate::delete_session::{DeleteEvent, DeleteSession};
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
@@ -80,6 +81,7 @@ pub struct Workspace {
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
     restart_question: Entity<RestartQuestion>,
+    crash_question: Entity<CrashQuestion>,
     save_question: Entity<SaveQuestion>,
     search: Entity<InputState>,
     focus_handle: FocusHandle,
@@ -108,6 +110,15 @@ impl Workspace {
         let save_question = cx.new(|_| SaveQuestion::default());
         let restart_question = cx
             .new(|cx| RestartQuestion::new(connection.clone(), save_question.clone(), window, cx));
+        let crash_question = cx.new(|cx| {
+            CrashQuestion::new(
+                connection.clone(),
+                save_question.clone(),
+                restart_question.clone(),
+                window,
+                cx,
+            )
+        });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let subscriptions = vec![
@@ -207,6 +218,7 @@ impl Workspace {
             rename_session,
             delete_session,
             restart_question,
+            crash_question,
             save_question,
             search,
             focus_handle,
@@ -452,6 +464,7 @@ impl Workspace {
         self.delete_session.read(cx).has_dialog()
             || self.save_question.read(cx).is_asking()
             || self.restart_question.read(cx).is_asking()
+            || self.crash_question.read(cx).is_asking()
             || pane.terminal().read(cx).is_asking()
     }
 
@@ -972,6 +985,7 @@ impl Render for Workspace {
             ))
             .child(self.session_menu.clone())
             .child(self.delete_session.clone())
+            .child(self.crash_question.clone())
             .child(self.restart_question.clone())
             .child(self.save_question.clone())
             .children(
