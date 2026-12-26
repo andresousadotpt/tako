@@ -9,17 +9,22 @@ pub const SOON: &str = "Soon";
 pub const SETTINGS_FILE: &str = "~/.tako/settings.yaml";
 pub const OPEN_FILE: &str = "Open file";
 pub const CANT_READ_THE_FILE: &str = "tako can't read settings.yaml";
-pub const LIGHT: &str = "Light";
-pub const DARK: &str = "Dark";
+pub const ADD_YOUR_OWN: &str = "Add your own in ~/.tako/syntax-themes";
+pub const IN_USE_NOW: &str = "In use now";
+pub const COMMANDS: [(&str, &str); 2] = [
+    ("$ tako", "a session in this folder"),
+    ("$ tako attach", "an arm in its own CLI"),
+];
 pub const PRESS_A_KEY: &str = "Press a key with ⌘, ⌃, or ⌥.";
 pub const PRESS_THE_KEYS: &str = "Press the keys…";
 pub const RECORD_A_SHORTCUT: &str = "Record a shortcut…";
 pub const PICK_ANOTHER_ONE: &str = "Pick another one.";
 pub const OFF: &str = "Off";
+pub const ON: &str = "On";
 pub const SEARCH_FONTS: &str = "Search fonts";
 pub const INSTALL: &str = "Install";
 pub const INSTALLING: &str = "Installing…";
-pub const INSTALLED: &str = "✓ Installed in /usr/local/bin";
+pub const INSTALLED: &str = "✓ Installed";
 pub const NOT_IN_THE_APP: &str = "this tako doesn't run from tako.app";
 
 const LONGEST_VALUE: usize = 40;

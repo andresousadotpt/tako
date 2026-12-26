@@ -172,6 +172,21 @@ fn a_name_the_theme_leaves_out_keeps_the_text_color() {
 }
 
 #[test]
+fn a_theme_you_name_gives_its_own_colors() {
+    let themes = SyntaxThemes::default();
+    for (mode, _) in MODES {
+        let tako = themes.named(mode, TAKO).unwrap();
+        assert_eq!(
+            style_of_name(tako, "keyword").color,
+            shown(&themes, mode, "keyword")
+        );
+        assert_eq!(style_of_name(tako, "variable"), HighlightStyle::default());
+        assert!(themes.named(mode, "Neon").is_none());
+    }
+    assert!(themes.named(ThemeMode::Dark, "Light+").is_none());
+}
+
+#[test]
 fn a_tag_in_tsx_has_the_color_of_a_type() {
     let code = "const row = <div />\n";
     let themes = SyntaxThemes::default();

@@ -505,7 +505,7 @@ fn settings_candidates() -> Vec<Candidate> {
     Section::built()
         .map(|section| {
             let title = settings_page::labels::open_section(section.label());
-            let its_rows = settings_page::rows::names_in(section).map(str::to_string);
+            let its_rows = settings_page::rows::names_in(section);
             Candidate {
                 names: [title.clone()].into_iter().chain(its_rows).collect(),
                 row: Row {

@@ -5,12 +5,14 @@ use tako_protocol::storage::FileError;
 
 use super::*;
 use crate::install_cli::{self, CommandLink, InstallError, Installed};
-use crate::settings_page::{SettingsPage, sections::Section, values::Picker};
+use crate::settings_page::{SettingsPage, sections::Section, values::FontPicker, values::Picker};
+use crate::theme;
 
-const GENERAL: &str = "repos-and-settings/28-general.png";
-const EDITOR: &str = "code-intelligence/161-settings-editor.png";
-const LOOPS: &str = "repos-and-settings/30-loops-and-learning.png";
+const GENERAL: &str = "repos-and-settings/222-general-pictures.png";
+const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
+const WHOLE_PAGE: f32 = 1640.;
+const NARROW: f32 = 1164.;
 
 struct Command {
     is_there: bool,
@@ -34,8 +36,11 @@ type Change = fn(&mut SettingsPage, &mut Window, &mut Context<SettingsPage>);
 struct Look {
     name: &'static str,
     mockup: &'static str,
+    width: f32,
+    height: f32,
     settings: Value,
     has_the_command: bool,
+    has_your_themes: bool,
     refusal: Option<Refusal>,
     prepare: fn(&FakeTakod),
     change: Change,
@@ -47,19 +52,62 @@ impl Look {
         Look {
             name,
             mockup: STATES,
+            width: SCREEN_WIDTH,
+            height: SCREEN_HEIGHT,
             settings: json!({}),
             has_the_command: true,
+            has_your_themes: false,
             refusal: None,
             prepare: |_| {},
             change: |_, _, _| {},
             keys: "",
         }
     }
+
+    fn with_pictures(name: &'static str) -> Look {
+        Look {
+            mockup: PICTURES,
+            height: WHOLE_PAGE,
+            ..Look::of(name)
+        }
+    }
+}
+
+fn your_themes() -> Value {
+    let theme = |name: &str, keyword: &str, function: &str, string: &str| {
+        json!({
+            "name": name,
+            "appearance": "dark",
+            "style": {"syntax": {
+                "comment": {"color": "#6A9955", "font_style": "italic"},
+                "keyword": {"color": keyword},
+                "function": {"color": function},
+                "string": {"color": string},
+            }},
+        })
+    };
+    json!({
+        "name": "Mine",
+        "author": "you",
+        "themes": [
+            theme("Midnight", "#F472B6", "#67E8F9", "#FDE68A"),
+            theme("Pine", "#34D399", "#A7F3D0", "#FCD34D"),
+        ],
+    })
 }
 
 fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     let mut cx = headless_app();
     let takod = sample_takod();
+    let home = tempfile::tempdir().expect("can't make a folder");
+    let themes = home.path().join("syntax-themes");
+    std::fs::create_dir_all(&themes).expect("can't make the themes folder");
+    std::fs::write(themes.join("mine.json"), your_themes().to_string())
+        .expect("can't write the themes");
+    if look.has_your_themes {
+        let home = home.path().to_path_buf();
+        cx.update(|cx| theme::syntax::read_yours_from(home, cx));
+    }
     let mut settings = appearance_setting(mode);
     settings.extend(look.settings.as_object().cloned().unwrap_or_default());
     takod.set_settings_file(settings);
@@ -77,7 +125,7 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
         shortcut::start(host, cx);
     });
     let connector = Arc::new(FakeConnector::new(takod, true));
-    let window = open_workspace(connector, &mut cx);
+    let window = open_workspace_of(look.width, look.height, connector, &mut cx);
     let change = look.change;
     change_workspace(window, &mut cx, move |workspace, window, cx| {
         workspace.open_settings(None, window, cx);
@@ -120,18 +168,23 @@ fn broken_file(takod: &FakeTakod) {
 fn settings_screens() {
     preview(Look {
         mockup: GENERAL,
-        settings: json!({"syntax_theme": {"dark": "Catppuccin Mocha"}}),
-        ..Look::of("28-general")
+        settings: json!({
+            "syntax_theme": {"dark": "Catppuccin Mocha"},
+            "semantic_colors": "on",
+        }),
+        ..Look::with_pictures("222-general")
     });
     preview(Look {
-        mockup: EDITOR,
-        change: |page, window, cx| page.open_picker(Picker::Completion, window, cx),
-        ..Look::of("161-completion-menu")
-    });
-    preview(Look {
-        mockup: LOOPS,
         change: |page, window, cx| page.pick_section(Section::LoopsAndLearning, window, cx),
-        ..Look::of("30-loops-and-learning")
+        ..Look::with_pictures("223-loops-and-learning")
+    });
+    preview(Look {
+        width: NARROW,
+        has_your_themes: true,
+        settings: json!({"syntax_theme": {"dark": "Midnight"}}),
+        keys: "tab tab left",
+        change: |page, window, cx| page.focus_the_search(window, cx),
+        ..Look::with_pictures("223-narrow")
     });
 }
 
@@ -139,13 +192,13 @@ fn settings_screens() {
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn settings_menu_screens() {
     preview(Look {
-        change: |page, window, cx| page.open_picker(Picker::UiFont, window, cx),
-        keys: "h e l v",
-        ..Look::of("219-font-menu")
+        change: |page, window, cx| page.open_font_menu(FontPicker::Ui, window, cx),
+        ..Look::with_pictures("223-font-menu")
     });
     preview(Look {
-        change: |page, window, cx| page.open_picker(Picker::CodeFont, window, cx),
-        ..Look::of("219-font-menu-all")
+        change: |page, window, cx| page.open_font_menu(FontPicker::Code, window, cx),
+        keys: "d i n g",
+        ..Look::with_pictures("223-font-search")
     });
     preview(Look {
         change: |page, window, cx| page.open_shortcut_menu(window, cx),
@@ -167,8 +220,12 @@ fn settings_menu_screens() {
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn settings_search_screens() {
     preview(Look {
-        change: |page, window, cx| page.search_for("hints", window, cx),
-        ..Look::of("219-search")
+        change: |page, window, cx| page.search_for("inlay", window, cx),
+        ..Look::with_pictures("223-search")
+    });
+    preview(Look {
+        change: |page, window, cx| page.search_for("theme", window, cx),
+        ..Look::with_pictures("223-search-themes")
     });
     preview(Look {
         change: |page, window, cx| page.search_for("wifi", window, cx),
@@ -181,29 +238,26 @@ fn settings_search_screens() {
 fn settings_problem_screens() {
     preview(Look {
         has_the_command: false,
-        ..Look::of("219-no-command")
-    });
-    preview(Look {
-        has_the_command: false,
         change: |page, _, cx| page.install_the_tako_command(cx),
-        ..Look::of("219-install-failed")
+        ..Look::with_pictures("223-install-failed")
     });
     preview(Look {
         prepare: no_space,
         change: |page, _, cx| page.change(Picker::Completion.key(), json!("off"), cx),
-        ..Look::of("219-not-saved")
+        ..Look::with_pictures("223-not-saved")
     });
     preview(Look {
+        width: NARROW,
         settings: json!({
             "completion": "sometimes",
             "ui_font": "Comic Mono",
-            "syntax_theme": {"light": "Neon"},
+            "syntax_theme": {"light": "Neon", "dark": "Neon"},
         }),
-        ..Look::of("219-cant-read")
+        ..Look::with_pictures("223-cant-read")
     });
     preview(Look {
         prepare: broken_file,
-        ..Look::of("219-broken-file")
+        ..Look::with_pictures("223-broken-file")
     });
 }
 

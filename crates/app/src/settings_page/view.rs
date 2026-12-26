@@ -1,10 +1,10 @@
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
-    px,
+    Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
 };
 use gpui_component::input::Input;
-use gpui_component::{Disableable, Icon, Sizable};
+use gpui_component::{ActiveTheme, Icon, Sizable};
 use gpui_kit_assets::IconName;
 use serde_json::Value;
 use tako_protocol::storage::KeyPath;
@@ -12,17 +12,16 @@ use tako_protocol::storage::KeyPath;
 use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
-use crate::parts::toggle::toggle;
+use crate::parts::key_cap::key_to_press;
+use crate::parts::picture_cards::{PictureCard, PictureCards};
 use crate::settings_file;
 use crate::settings_page::parts::{
-    Note, RowLook, block_heading, card, quiet_text, row, section_row,
+    Note, RowLook, block_heading, card, detail_text, picture_row, quiet_text, row, section_row,
 };
 use crate::settings_page::rows::{self, Block, Control, Row};
 use crate::settings_page::sections::Section;
-use crate::settings_page::values::{Picker, Shown, Switch};
-use crate::settings_page::{
-    MenuOf, SettingsPage, TakoCommand, labels, shortcut_key, shortcut_label,
-};
+use crate::settings_page::values::{FontPicker, Picker, Shown};
+use crate::settings_page::{MenuOf, SettingsPage, TakoCommand, labels, shortcut_key};
 use crate::shortcut;
 use crate::shortcut::keys::Setting;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -33,6 +32,13 @@ const WIDEST_CARD: f32 = 892.;
 const MENU_GAP: f32 = 3.;
 const WINDOW_MARGIN: f32 = 8.;
 const MENU_PRIORITY: usize = 200;
+const COMMAND_WIDTH: f32 = 114.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    Short,
+    Full,
+}
 
 impl SettingsPage {
     fn sections(&self, found: Option<&[&'static Row]>, cx: &Context<SettingsPage>) -> Div {
@@ -102,7 +108,7 @@ impl SettingsPage {
                     .debug_selector(|| "no-setting-matches".to_string())
                     .pt(px(8.)),
             ),
-            Some(rows) => content.children(self.blocks(rows::by_section(rows), cx)),
+            Some(rows) => content.children(self.blocks(rows::by_section(rows), Names::Full, cx)),
             None => content
                 .child(
                     div()
@@ -110,21 +116,24 @@ impl SettingsPage {
                         .text_color(hsla(cx.palette().text))
                         .child(self.section.label()),
                 )
-                .children(self.blocks(rows::of(self.section), cx)),
+                .children(self.blocks(rows::of(self.section), Names::Short, cx)),
         }
     }
 
-    fn blocks(&self, blocks: Vec<Block>, cx: &Context<SettingsPage>) -> Vec<Div> {
+    fn blocks(&self, blocks: Vec<Block>, names: Names, cx: &Context<SettingsPage>) -> Vec<Div> {
         blocks
             .into_iter()
             .map(|block| {
-                let rows: Vec<AnyElement> =
-                    block.rows.iter().map(|row| self.row(row, cx)).collect();
+                let rows: Vec<AnyElement> = block
+                    .rows
+                    .iter()
+                    .map(|row| self.row(row, names, cx))
+                    .collect();
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(block_heading(block.heading, cx))
+                    .child(block_heading(block.heading, block.note, cx))
                     .child(card(rows, cx))
             })
             .collect()
@@ -163,59 +172,94 @@ impl SettingsPage {
         Some(banner.debug_selector(|| "settings-file-broken".to_string()))
     }
 
-    fn row(&self, row: &'static Row, cx: &Context<SettingsPage>) -> AnyElement {
-        match row.control {
-            Control::Pick(picker) => {
-                let (dropdown, note) = self.picker(picker, cx);
-                self.setting_row(row, row.detail, note, dropdown, cx)
-            }
-            Control::PickForLightAndDark { light, dark } => {
-                let (light, light_note) = self.picker(light, cx);
-                let (dark, dark_note) = self.picker(dark, cx);
-                let both = div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
-                    .child(self.label(labels::LIGHT, cx))
-                    .child(light)
-                    .child(self.label(labels::DARK, cx).ml_2())
-                    .child(dark);
-                self.setting_row(row, row.detail, light_note.or(dark_note), both, cx)
-            }
-            Control::Switch(switch) => {
-                let (control, note) = self.switch(switch, cx);
-                self.setting_row(row, row.detail, note, control, cx)
-            }
-            Control::Shortcut => self.shortcut_row(row, cx),
-            Control::TakoCommand => self.tako_command_row(row, cx),
-        }
-    }
-
-    fn label(&self, text: &'static str, cx: &Context<SettingsPage>) -> Div {
-        let label = quiet_text(text, cx);
-        if self.can_change(cx) {
-            label
-        } else {
-            label.text_color(hsla(cx.palette().faint))
-        }
-    }
-
-    fn setting_row(
-        &self,
-        row_: &'static Row,
-        detail: &str,
-        note: Option<Note>,
-        control: impl IntoElement,
-        cx: &Context<SettingsPage>,
-    ) -> AnyElement {
+    fn row(&self, row: &'static Row, names: Names, cx: &Context<SettingsPage>) -> AnyElement {
         let look = RowLook {
-            row: row_,
-            detail,
-            note,
+            id: row.id,
+            title: match names {
+                Names::Short => row.name.to_string(),
+                Names::Full => row.full_name(),
+            },
+            detail: (!row.detail.is_empty()).then(|| self.detail(row.detail, cx)),
+            note: None,
             is_off: !self.can_change(cx),
         };
-        row(look, control, cx)
+        match row.control {
+            Control::Pictures(picker) => self.picture_row(look, picker, cx),
+            Control::Font(picker) => self.font_row(look, picker, cx),
+            Control::Shortcut => self.shortcut_row(look, cx),
+            Control::TakoCommand => self.tako_command_row(look, cx),
+        }
+    }
+
+    fn detail(&self, text: &'static str, cx: &Context<SettingsPage>) -> AnyElement {
+        detail_text(text, !self.can_change(cx), cx).into_any_element()
+    }
+
+    fn picture_row(&self, look: RowLook, picker: Picker, cx: &Context<SettingsPage>) -> AnyElement {
+        let key = picker.key();
+        let Shown { now, problem } = picker.shown(self.value(&key, cx), cx);
+        let cards = picker.choices(cx).into_iter().map(|choice| PictureCard {
+            is_picked: now.as_ref() == Some(&choice.label),
+            picture: choice.picture.draw(cx),
+            label: choice.label,
+        });
+        let cards = PictureCards::new(picker.id(), look.title.clone(), cards.collect());
+        let cards = if self.can_change(cx) {
+            let page = cx.weak_entity();
+            cards.on_pick(move |place, _, cx| {
+                page.update(cx, |page, cx| page.pick(picker, place, cx))
+                    .ok();
+            })
+        } else {
+            cards
+        };
+        let is_in_use = match picker {
+            Picker::LightSyntaxTheme => !cx.theme().is_dark(),
+            Picker::DarkSyntaxTheme => cx.theme().is_dark(),
+            _ => false,
+        };
+        let look = RowLook {
+            detail: if is_in_use {
+                Some(self.detail(labels::IN_USE_NOW, cx))
+            } else {
+                look.detail
+            },
+            note: self.note(&key, problem, cx),
+            ..look
+        };
+        picture_row(look, cards, cx)
+    }
+
+    fn font_row(
+        &self,
+        look: RowLook,
+        picker: FontPicker,
+        cx: &Context<SettingsPage>,
+    ) -> AnyElement {
+        let key = picker.key();
+        let Shown { now, problem } = picker.shown(self.value(&key, cx), cx);
+        let palette = cx.palette();
+        let color = if look.is_off {
+            palette.faint
+        } else {
+            palette.text_soft
+        };
+        let sample = div()
+            .mt(px(1.))
+            .truncate()
+            .text_role(TextRole::Body, cx)
+            .text_color(hsla(color))
+            .font_family(picker.in_use(cx))
+            .child(picker.sample());
+        let open = cx.listener(move |page, _, window, cx| page.open_font_menu(picker, window, cx));
+        let name = div().font_family(picker.in_use(cx)).child(now);
+        let dropdown = self.dropdown(MenuOf::Font(picker), picker.id(), name, open, cx);
+        let look = RowLook {
+            detail: Some(sample.into_any_element()),
+            note: self.note(&key, problem, cx),
+            ..look
+        };
+        row(look, dropdown, cx)
     }
 
     fn value<'a>(&self, key: &KeyPath, cx: &'a App) -> Option<&'a Value> {
@@ -229,19 +273,11 @@ impl SettingsPage {
             .or(problem.map(Note::Problem))
     }
 
-    fn picker(&self, picker: Picker, cx: &Context<SettingsPage>) -> (Div, Option<Note>) {
-        let key = picker.key();
-        let Shown { now, problem } = picker.shown(self.value(&key, cx), cx);
-        let open = cx.listener(move |page, _, window, cx| page.open_picker(picker, window, cx));
-        let dropdown = self.dropdown(MenuOf::Picker(picker), picker.id(), now, open, cx);
-        (dropdown, self.note(&key, problem, cx))
-    }
-
     fn dropdown(
         &self,
         of: MenuOf,
         id: &'static str,
-        now: SharedString,
+        now: impl IntoElement,
         open: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
         cx: &Context<SettingsPage>,
     ) -> Div {
@@ -259,22 +295,13 @@ impl SettingsPage {
             .children(menu)
     }
 
-    fn switch(&self, switch: Switch, cx: &Context<SettingsPage>) -> (Div, Option<Note>) {
-        let key = switch.key();
-        let Shown { now, problem } = switch.shown(self.value(&key, cx));
-        let control = toggle(switch.id(), now, cx)
-            .disabled(!self.can_change(cx))
-            .on_click(cx.listener(move |page, is_on: &bool, _, cx| page.flip(switch, *is_on, cx)));
-        let control = div()
-            .flex_none()
-            .debug_selector(move || switch.id().to_string())
-            .child(control);
-        (control, self.note(&key, problem, cx))
-    }
-
-    fn shortcut_row(&self, row: &'static Row, cx: &Context<SettingsPage>) -> AnyElement {
+    fn shortcut_row(&self, look: RowLook, cx: &Context<SettingsPage>) -> AnyElement {
         if self.recording.is_some() {
-            return self.setting_row(row, labels::PRESS_A_KEY, None, self.keys_box(cx), cx);
+            let look = RowLook {
+                detail: Some(self.detail(labels::PRESS_A_KEY, cx)),
+                ..look
+            };
+            return row(look, self.keys_box(cx), cx);
         }
         let key = shortcut_key();
         let value = self.value(&key, cx);
@@ -283,11 +310,23 @@ impl SettingsPage {
             .filter(|_| read.is_err())
             .map(labels::cant_read)
             .or_else(|| shortcut::why_it_doesnt_work(cx).map(|why| labels::refused(&why)));
-        let now = shortcut_label(&read.unwrap_or_default());
+        let now = match read.unwrap_or_default() {
+            Setting::Off => div().child(labels::OFF),
+            Setting::Keys(keys) => {
+                let faint = hsla(cx.palette().faint);
+                let caps = keys.caps().map(|key| {
+                    key_to_press(key, cx).when(look.is_off, |cap| cap.text_color(faint))
+                });
+                div().flex().gap_1().ml(px(-4.)).children(caps)
+            }
+        };
         let open = cx.listener(|page, _, window, cx| page.open_shortcut_menu(window, cx));
         let dropdown = self.dropdown(MenuOf::Shortcut, "pick-shortcut", now, open, cx);
-        let note = self.note(&key, cant_read, cx);
-        self.setting_row(row, row.detail, note, dropdown, cx)
+        let look = RowLook {
+            note: self.note(&key, cant_read, cx),
+            ..look
+        };
+        row(look, dropdown, cx)
     }
 
     fn keys_box(&self, cx: &Context<SettingsPage>) -> Stateful<Div> {
@@ -311,7 +350,7 @@ impl SettingsPage {
             .child(labels::PRESS_THE_KEYS)
     }
 
-    fn tako_command_row(&self, row_: &'static Row, cx: &Context<SettingsPage>) -> AnyElement {
+    fn tako_command_row(&self, look: RowLook, cx: &Context<SettingsPage>) -> AnyElement {
         let install = |kind, label: &'static str| {
             button("install-tako-command", label, kind, cx)
                 .debug_selector(|| "install-tako-command".to_string())
@@ -338,13 +377,32 @@ impl SettingsPage {
             _ => None,
         };
         let look = RowLook {
-            row: row_,
-            detail: row_.detail,
+            detail: Some(commands(cx).into_any_element()),
             note,
             is_off: false,
+            ..look
         };
         row(look, control, cx)
     }
+}
+
+fn commands(cx: &App) -> Div {
+    let palette = cx.palette();
+    let lines = labels::COMMANDS.map(|(command, what_it_starts)| {
+        div()
+            .flex()
+            .items_center()
+            .h(px(20.))
+            .child(
+                div()
+                    .w(px(COMMAND_WIDTH))
+                    .text_role(TextRole::Mono, cx)
+                    .text_color(hsla(palette.text))
+                    .child(command),
+            )
+            .child(detail_text(what_it_starts, false, cx))
+    });
+    div().mt(px(2.)).children(lines)
 }
 
 fn under_the_control(menu: impl IntoElement) -> Div {

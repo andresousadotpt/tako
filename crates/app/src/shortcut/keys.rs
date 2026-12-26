@@ -47,7 +47,8 @@ const NAMED_KEYS: [&str; 34] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keys {
     pub hotkey: HotKey,
-    shown: String,
+    modifiers: String,
+    key: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,14 +102,22 @@ impl Keys {
         let key = keystroke.key.parse::<HotKey>().ok()?.key;
         Some(Keys {
             hotkey: HotKey::new(Some(modifiers), key),
-            shown: shown(keystroke),
+            modifiers: modifiers_of(keystroke),
+            key: Kbd::format(&without_modifiers(keystroke)),
         })
+    }
+
+    pub fn caps(&self) -> impl Iterator<Item = String> {
+        let modifiers = self.modifiers.chars().map(String::from);
+        modifiers.chain([self.key.clone()])
     }
 }
 
 impl fmt::Display for Keys {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.shown)
+        let is_a_word = self.key.chars().count() > 1;
+        let space = if is_a_word { " " } else { "" };
+        write!(formatter, "{}{space}{}", self.modifiers, self.key)
     }
 }
 
@@ -116,16 +125,17 @@ fn is_a_key(key: &str) -> bool {
     key.len() == 1 || NAMED_KEYS.contains(&key)
 }
 
-fn shown(keystroke: &Keystroke) -> String {
-    let all = Kbd::format(keystroke);
-    let key = Kbd::format(&Keystroke {
+fn without_modifiers(keystroke: &Keystroke) -> Keystroke {
+    Keystroke {
         key: keystroke.key.clone(),
         ..Keystroke::default()
-    });
-    match all.strip_suffix(&key) {
-        Some(modifiers) if key.chars().count() > 1 => format!("{modifiers} {key}"),
-        _ => all,
     }
+}
+
+fn modifiers_of(keystroke: &Keystroke) -> String {
+    let all = Kbd::format(keystroke);
+    let key = Kbd::format(&without_modifiers(keystroke));
+    all.strip_suffix(&key).unwrap_or_default().to_string()
 }
 
 #[cfg(test)]
@@ -213,5 +223,12 @@ mod tests {
         assert_eq!(keys("shift-cmd-k").to_string(), "⇧⌘K");
         assert_eq!(keys("ctrl-alt-f5").to_string(), "⌃⌥ F5");
         assert_eq!(keys("cmd--").to_string(), "⌘-");
+    }
+
+    #[test]
+    fn each_key_has_its_own_cap() {
+        let caps = |name: &str| keys(name).caps().collect::<Vec<_>>();
+        assert_eq!(caps("alt-space"), ["⌥", "Space"]);
+        assert_eq!(caps("shift-cmd-k"), ["⇧", "⌘", "K"]);
     }
 }

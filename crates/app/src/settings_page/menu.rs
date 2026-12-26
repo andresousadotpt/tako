@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, Role, ScrollStrategy,
@@ -10,6 +11,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 
 use crate::parts::menu::menu_box;
 use crate::settings_page::labels;
+use crate::theme::fonts::can_write_its_name;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -44,6 +46,12 @@ pub enum MenuEvent {
 
 impl EventEmitter<MenuEvent> for ChoiceMenu {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    Plain,
+    Fonts,
+}
+
 struct Search {
     field: Entity<InputState>,
     _changes: Subscription,
@@ -52,6 +60,7 @@ struct Search {
 pub struct ChoiceMenu {
     choices: Vec<SharedString>,
     picked: Option<usize>,
+    kind: MenuKind,
     search: Option<Search>,
     found: Vec<usize>,
     selected: usize,
@@ -63,12 +72,12 @@ impl ChoiceMenu {
     pub fn new(
         choices: Vec<SharedString>,
         picked: Option<usize>,
-        search_hint: Option<&'static str>,
+        kind: MenuKind,
         window: &mut Window,
         cx: &mut Context<ChoiceMenu>,
     ) -> ChoiceMenu {
-        let search = search_hint.map(|hint| {
-            let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+        let search = (kind == MenuKind::Fonts).then(|| {
+            let field = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_FONTS));
             let changes = cx.subscribe(&field, |menu, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     menu.look_again(cx);
@@ -83,6 +92,7 @@ impl ChoiceMenu {
             found: (0..choices.len()).collect(),
             choices,
             picked,
+            kind,
             search,
             selected: picked.unwrap_or_default(),
             focus: cx.focus_handle(),
@@ -134,6 +144,7 @@ impl ChoiceMenu {
         let palette = cx.palette();
         let selector = format!("choice-{label}");
         let is_picked = self.picked == Some(choice);
+        let is_in_its_own_font = self.kind == MenuKind::Fonts && can_write_its_name(&label);
         let line = div()
             .id(("choice", choice))
             .debug_selector(move || selector)
@@ -153,7 +164,14 @@ impl ChoiceMenu {
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.select(row, cx)))
             .on_click(cx.listener(move |menu, _, _, cx| menu.pick(row, cx)))
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(is_in_its_own_font, |name| name.font_family(label.clone()))
+                    .child(label),
+            )
             .children(is_picked.then(|| {
                 div()
                     .flex_none()

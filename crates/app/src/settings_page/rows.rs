@@ -1,12 +1,12 @@
+use crate::settings_page::labels;
 use crate::settings_page::sections::Section;
-use crate::settings_page::values::{Picker, Switch};
+use crate::settings_page::values::{FontPicker, Picker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
-    Pick(Picker),
-    PickForLightAndDark { light: Picker, dark: Picker },
+    Pictures(Picker),
+    Font(FontPicker),
     Shortcut,
-    Switch(Switch),
     TakoCommand,
 }
 
@@ -22,93 +22,100 @@ pub struct Row {
 }
 
 const APP: &str = "App";
+const SYNTAX_THEME: &str = "Syntax theme";
 const EDITOR: &str = "Editor";
 const COMMAND_LINE: &str = "Command line";
 const LEARNING: &str = "Learning";
 
-pub const ROWS: [Row; 10] = [
+pub const ROWS: [Row; 11] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
         group: APP,
         name: "Appearance",
-        detail: "Light, dark, or the same as macOS.",
-        words: "theme mode color",
-        control: Control::Pick(Picker::Appearance),
+        detail: "",
+        words: "theme mode color light dark same as macos",
+        control: Control::Pictures(Picker::Appearance),
     },
     Row {
         id: "setting-ui-font",
         section: Section::General,
         group: APP,
         name: "UI font",
-        detail: "Any font on your Mac.",
+        detail: "",
         words: "text typeface",
-        control: Control::Pick(Picker::UiFont),
+        control: Control::Font(FontPicker::Ui),
     },
     Row {
         id: "setting-code-font",
         section: Section::General,
         group: APP,
         name: "Code font",
-        detail: "For code, the editor, and the terminal.",
-        words: "text typeface mono",
-        control: Control::Pick(Picker::CodeFont),
-    },
-    Row {
-        id: "setting-syntax-theme",
-        section: Section::General,
-        group: APP,
-        name: "Syntax theme",
-        detail: "The colors of code. Add your own in ~/.tako/syntax-themes.",
-        words: "highlight light dark",
-        control: Control::PickForLightAndDark {
-            light: Picker::LightSyntaxTheme,
-            dark: Picker::DarkSyntaxTheme,
-        },
+        detail: "",
+        words: "text typeface mono editor terminal",
+        control: Control::Font(FontPicker::Code),
     },
     Row {
         id: "setting-open-from-any-app",
         section: Section::General,
         group: APP,
         name: "Open tako from any app",
-        detail: "Opens the command palette on top of what you're doing.",
-        words: "shortcut hotkey keyboard key",
+        detail: "",
+        words: "shortcut hotkey keyboard key command palette",
         control: Control::Shortcut,
+    },
+    Row {
+        id: "setting-light-syntax-theme",
+        section: Section::General,
+        group: SYNTAX_THEME,
+        name: "Light",
+        detail: "",
+        words: "highlight code colors",
+        control: Control::Pictures(Picker::LightSyntaxTheme),
+    },
+    Row {
+        id: "setting-dark-syntax-theme",
+        section: Section::General,
+        group: SYNTAX_THEME,
+        name: "Dark",
+        detail: "",
+        words: "highlight code colors",
+        control: Control::Pictures(Picker::DarkSyntaxTheme),
     },
     Row {
         id: "setting-completion",
         section: Section::General,
         group: EDITOR,
         name: "Completion",
-        detail: "Names from the language server. In a blank, only ⌃Space opens the list.",
-        words: "autocomplete suggestions",
-        control: Control::Pick(Picker::Completion),
+        detail: "In a blank, only ⌃Space opens the list.",
+        words: "autocomplete suggestions names language server editor",
+        control: Control::Pictures(Picker::Completion),
     },
     Row {
         id: "setting-inlay-hints",
         section: Section::General,
         group: EDITOR,
         name: "Inlay hints",
-        detail: "Shows types and parameter names in the code. Also in the editor's menu.",
-        words: "",
-        control: Control::Switch(Switch::InlayHints),
+        detail: "Also in the editor's menu.",
+        words: "types parameter names language server",
+        control: Control::Pictures(Picker::InlayHints),
     },
     Row {
         id: "setting-semantic-colors",
         section: Section::General,
         group: EDITOR,
         name: "Semantic colors",
-        detail: "The language server colors types, constants, and functions.",
-        words: "highlight syntax",
-        control: Control::Switch(Switch::SemanticColors),
+        detail: "From the language server.",
+        words: "highlight syntax types constants functions editor",
+        control: Control::Pictures(Picker::SemanticColors),
     },
     Row {
         id: "setting-tako-command",
         section: Section::General,
         group: COMMAND_LINE,
         name: "tako command",
-        detail: "Run tako in a folder to start a session there. tako attach opens an arm in the agent's own CLI.",
-        words: "terminal cli install shell",
+        detail: "",
+        words: "terminal cli install shell attach folder session",
         control: Control::TakoCommand,
     },
     Row {
@@ -116,33 +123,47 @@ pub const ROWS: [Row; 10] = [
         section: Section::LoopsAndLearning,
         group: LEARNING,
         name: "Ghost prediction",
-        detail: "In the editor, the agent's next line shows only after you type yours.",
-        words: "guess suggestion hints",
-        control: Control::Switch(Switch::GhostPrediction),
+        detail: "After you write a line, the agent's version shows. Yours comes first.",
+        words: "guess suggestion hints next line editor",
+        control: Control::Pictures(Picker::GhostPrediction),
     },
 ];
 
-pub fn names_in(section: Section) -> impl Iterator<Item = &'static str> {
+impl Row {
+    pub fn full_name(&self) -> String {
+        match self.group {
+            SYNTAX_THEME => format!("{}: {}", self.group, self.name),
+            _ => self.name.to_string(),
+        }
+    }
+}
+
+pub fn names_in(section: Section) -> impl Iterator<Item = String> {
     ROWS.iter()
         .filter(move |row| row.section == section)
-        .map(|row| row.name)
+        .map(Row::full_name)
 }
 
 pub struct Block {
     pub heading: &'static str,
+    pub note: Option<&'static str>,
     pub rows: Vec<&'static Row>,
 }
 
 pub fn of(section: Section) -> Vec<Block> {
     let rows = ROWS.iter().filter(|row| row.section == section);
-    in_blocks(rows, |row| row.group)
+    let mut blocks = in_blocks(rows, |row| row.group);
+    for block in &mut blocks {
+        block.note = (block.heading == SYNTAX_THEME).then_some(labels::ADD_YOUR_OWN);
+    }
+    blocks
 }
 
 pub fn matching(query: &str) -> Vec<&'static Row> {
     let query = query.to_lowercase();
     ROWS.iter()
         .filter(|row| {
-            let text = format!("{} {} {}", row.name, row.detail, row.words).to_lowercase();
+            let text = format!("{} {} {}", row.full_name(), row.detail, row.words).to_lowercase();
             query.split_whitespace().all(|word| text.contains(word))
         })
         .collect()
@@ -163,6 +184,7 @@ fn in_blocks(
             Some(block) => block.rows.push(row),
             None => blocks.push(Block {
                 heading,
+                note: None,
                 rows: vec![row],
             }),
         }
@@ -176,8 +198,8 @@ mod tests {
 
     use super::*;
 
-    fn names(rows: &[&'static Row]) -> Vec<&'static str> {
-        rows.iter().map(|row| row.name).collect()
+    fn names(rows: &[&'static Row]) -> Vec<String> {
+        rows.iter().map(|row| row.full_name()).collect()
     }
 
     #[test]
@@ -200,14 +222,17 @@ mod tests {
             .iter()
             .map(|block| block.heading)
             .collect();
-        assert_eq!(headings, [APP, EDITOR, COMMAND_LINE]);
+        assert_eq!(headings, [APP, SYNTAX_THEME, EDITOR, COMMAND_LINE]);
     }
 
     #[test]
     fn a_search_looks_at_the_name_the_text_and_more_words() {
         assert_eq!(names(&matching("inlay HINTS")), ["Inlay hints"]);
         assert_eq!(names(&matching("hotkey")), ["Open tako from any app"]);
-        assert_eq!(names(&matching("dark")), ["Appearance", "Syntax theme"]);
+        assert_eq!(
+            names(&matching("dark")),
+            ["Appearance", "Syntax theme: Dark"]
+        );
         assert!(matching("wifi").is_empty());
     }
 

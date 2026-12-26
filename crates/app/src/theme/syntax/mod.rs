@@ -4,8 +4,9 @@ mod more_names;
 mod yours;
 
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
-use gpui::{App, AppContext, Global, Task};
+use gpui::{App, AppContext, FontWeight, Global, HighlightStyle, Hsla, Rgba, Task};
 use gpui_component::ThemeMode;
 use gpui_component::highlighter::{HighlightThemeStyle, SyntaxColors};
 use serde_json::{Map, Value, json};
@@ -68,13 +69,14 @@ pub fn read_yours_from(home: PathBuf, cx: &mut App) {
     cx.set_global(TakoHome(home));
 }
 
-pub fn chosen(cx: &App) -> SyntaxThemes {
-    cx.try_global::<SyntaxThemes>().cloned().unwrap_or_default()
+pub fn chosen(cx: &App) -> &SyntaxThemes {
+    static TAKOS: LazyLock<SyntaxThemes> = LazyLock::new(SyntaxThemes::default);
+    cx.try_global::<SyntaxThemes>().unwrap_or(&TAKOS)
 }
 
 pub fn load(picked: Picked, cx: &mut App) -> Task<()> {
     let home = cx.try_global::<TakoHome>().map(|home| home.0.clone());
-    let last = chosen(cx).yours;
+    let last = chosen(cx).yours.clone();
     let reading =
         cx.background_spawn(
             async move { home.map(|home| last.read_again(&home)).unwrap_or_default() },
@@ -93,10 +95,7 @@ impl SyntaxThemes {
     }
 
     pub fn names(&self, mode: ThemeMode) -> Vec<String> {
-        let appearance = match mode {
-            ThemeMode::Light => Appearance::Light,
-            ThemeMode::Dark => Appearance::Dark,
-        };
+        let appearance = appearance(mode);
         let mut names: Vec<String> = built_in::themes()
             .iter()
             .chain(self.yours.themes())
@@ -108,19 +107,47 @@ impl SyntaxThemes {
         names
     }
 
-    fn theme(&self, mode: ThemeMode) -> Option<&SyntaxTheme> {
-        let (appearance, picked) = match mode {
-            ThemeMode::Light => (Appearance::Light, &self.picked.light),
-            ThemeMode::Dark => (Appearance::Dark, &self.picked.dark),
+    pub fn theme(&self, mode: ThemeMode) -> Option<&SyntaxTheme> {
+        let picked = match mode {
+            ThemeMode::Light => &self.picked.light,
+            ThemeMode::Dark => &self.picked.dark,
         };
-        let is_named =
-            |theme: &&SyntaxTheme, name: &str| theme.appearance == appearance && theme.name == name;
-        let built_in = built_in::themes().iter();
+        self.named(mode, picked).or_else(|| self.named(mode, TAKO))
+    }
+
+    pub fn named(&self, mode: ThemeMode, name: &str) -> Option<&SyntaxTheme> {
+        let appearance = appearance(mode);
         self.yours
             .themes()
-            .chain(built_in.clone())
-            .find(|theme| is_named(theme, picked))
-            .or_else(|| built_in.clone().find(|theme| is_named(theme, TAKO)))
+            .chain(built_in::themes())
+            .find(|theme| theme.appearance == appearance && theme.name == name)
+    }
+}
+
+fn appearance(mode: ThemeMode) -> Appearance {
+    match mode {
+        ThemeMode::Light => Appearance::Light,
+        ThemeMode::Dark => Appearance::Dark,
+    }
+}
+
+pub fn style_of_name(theme: &SyntaxTheme, name: &str) -> HighlightStyle {
+    let Some(Some(style)) = theme.style.syntax.get(name) else {
+        return HighlightStyle::default();
+    };
+    let color = style.color.as_ref();
+    HighlightStyle {
+        color: color
+            .and_then(|color| Rgba::try_from(color.as_str()).ok())
+            .map(Hsla::from),
+        font_style: style.font_style.map(|font_style| match font_style {
+            FontStyle::Normal => gpui::FontStyle::Normal,
+            FontStyle::Italic | FontStyle::Oblique => gpui::FontStyle::Italic,
+        }),
+        font_weight: style
+            .font_weight
+            .map(|weight| FontWeight(weight.clamp(LIGHTEST, HEAVIEST))),
+        ..HighlightStyle::default()
     }
 }
 

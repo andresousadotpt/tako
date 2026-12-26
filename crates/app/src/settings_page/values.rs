@@ -10,44 +10,61 @@ use crate::editor::language_server::completion::setting as completion;
 use crate::editor::language_server::line_details::setting as line_details;
 use crate::on_off::{self, OnOff};
 use crate::settings_page::labels;
+use crate::settings_page::pictures::Picture;
+use crate::settings_page::pictures::editor::Example;
+use crate::settings_page::pictures::window::Looks;
 use crate::theme;
-use crate::theme::fonts::{
-    self, DEFAULT_MONO_FONT, DEFAULT_UI_FONT, MONO_FONT_SETTING, UI_FONT_SETTING,
-};
+use crate::theme::fonts::{DEFAULT_MONO_FONT, DEFAULT_UI_FONT, MONO_FONT_SETTING, UI_FONT_SETTING};
 use crate::theme::syntax;
 
-const APPEARANCES: [(&str, &str); 3] = [
-    ("system", "Same as macOS"),
-    ("light", "Light"),
-    ("dark", "Dark"),
+type Named = (&'static str, &'static str, Picture);
+
+const APPEARANCES: [Named; 3] = [
+    (
+        "system",
+        "Same as macOS",
+        Picture::Window(Looks::SameAsMacos),
+    ),
+    ("light", "Light", Picture::Window(Looks::Light)),
+    ("dark", "Dark", Picture::Window(Looks::Dark)),
 ];
-const COMPLETIONS: [(&str, &str); 3] = [
-    ("as_you_type", "As you type"),
-    ("on_request", "Only with ⌃Space"),
-    ("off", labels::OFF),
+const COMPLETIONS: [Named; 3] = [
+    (
+        "as_you_type",
+        "As you type",
+        Picture::Editor(Example::ListAsYouType),
+    ),
+    (
+        "on_request",
+        "Only with ⌃Space",
+        Picture::Editor(Example::ListWithAKey),
+    ),
+    (OFF, labels::OFF, Picture::Editor(Example::NoList)),
 ];
+const OFF: &str = "off";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picker {
     Appearance,
-    UiFont,
-    CodeFont,
     LightSyntaxTheme,
     DarkSyntaxTheme,
     Completion,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Switch {
     InlayHints,
     SemanticColors,
     GhostPrediction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontPicker {
+    Ui,
+    Code,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Choice {
     pub label: SharedString,
     pub value: Value,
+    pub picture: Picture,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,16 +86,6 @@ impl<T> Shown<T> {
     }
 }
 
-impl Choice {
-    fn named(name: impl Into<SharedString>) -> Choice {
-        let label = name.into();
-        Choice {
-            value: json!(label.as_ref()),
-            label,
-        }
-    }
-}
-
 fn key(names: &[&str]) -> KeyPath {
     names.iter().map(|name| name.to_string()).collect()
 }
@@ -87,126 +94,149 @@ impl Picker {
     pub fn id(self) -> &'static str {
         match self {
             Picker::Appearance => "pick-appearance",
-            Picker::UiFont => "pick-ui-font",
-            Picker::CodeFont => "pick-code-font",
             Picker::LightSyntaxTheme => "pick-light-syntax-theme",
             Picker::DarkSyntaxTheme => "pick-dark-syntax-theme",
             Picker::Completion => "pick-completion",
+            Picker::InlayHints => "pick-inlay-hints",
+            Picker::SemanticColors => "pick-semantic-colors",
+            Picker::GhostPrediction => "pick-ghost-prediction",
         }
     }
 
     pub fn key(self) -> KeyPath {
         match self {
             Picker::Appearance => key(&[appearance::SETTING]),
-            Picker::UiFont => key(&[UI_FONT_SETTING]),
-            Picker::CodeFont => key(&[MONO_FONT_SETTING]),
             Picker::LightSyntaxTheme => key(&[syntax_themes::SETTING, "light"]),
             Picker::DarkSyntaxTheme => key(&[syntax_themes::SETTING, "dark"]),
             Picker::Completion => key(&[completion::SETTING]),
+            Picker::InlayHints => key(&[line_details::INLAY_HINTS]),
+            Picker::SemanticColors => key(&[line_details::SEMANTIC_COLORS]),
+            Picker::GhostPrediction => key(&[ghost_prediction::SETTING]),
         }
-    }
-
-    pub fn search_hint(self) -> Option<&'static str> {
-        matches!(self, Picker::UiFont | Picker::CodeFont).then_some(labels::SEARCH_FONTS)
     }
 
     pub fn choices(self, cx: &App) -> Vec<Choice> {
         match self {
-            Picker::Appearance => fixed_choices(&APPEARANCES),
-            Picker::Completion => fixed_choices(&COMPLETIONS),
-            Picker::UiFont | Picker::CodeFont => fonts::to_pick_from(cx)
-                .into_iter()
-                .map(Choice::named)
-                .collect(),
+            Picker::Appearance => named_choices(&APPEARANCES),
+            Picker::Completion => named_choices(&COMPLETIONS),
             Picker::LightSyntaxTheme => theme_choices(ThemeMode::Light, cx),
             Picker::DarkSyntaxTheme => theme_choices(ThemeMode::Dark, cx),
+            Picker::InlayHints => off_and_on(Example::NoInlayHints, Example::InlayHints),
+            Picker::SemanticColors => {
+                off_and_on(Example::NoSemanticColors, Example::SemanticColors)
+            }
+            Picker::GhostPrediction => off_and_on(Example::NoGhost, Example::Ghost),
         }
     }
 
-    pub fn shown(self, value: Option<&Value>, cx: &App) -> Shown<SharedString> {
+    pub fn shown(self, value: Option<&Value>, cx: &App) -> Shown<Option<SharedString>> {
         match self {
-            Picker::Appearance => fixed(&APPEARANCES, value),
+            Picker::Appearance => named(&APPEARANCES, value),
             Picker::Completion => match value {
-                Some(Value::Bool(false)) => Shown::fine(labels::OFF.into()),
-                value => fixed(&COMPLETIONS, value),
+                Some(Value::Bool(false)) => Shown::fine(Some(labels::OFF.into())),
+                value => named(&COMPLETIONS, value),
             },
-            Picker::UiFont => font(value, &theme::chosen_fonts(cx).ui, DEFAULT_UI_FONT),
-            Picker::CodeFont => font(value, &theme::chosen_fonts(cx).mono, DEFAULT_MONO_FONT),
             Picker::LightSyntaxTheme => syntax_theme(ThemeMode::Light, value, cx),
             Picker::DarkSyntaxTheme => syntax_theme(ThemeMode::Dark, value, cx),
+            Picker::InlayHints | Picker::SemanticColors => is_on(value, false),
+            Picker::GhostPrediction => is_on(value, true),
         }
     }
 }
 
-impl Switch {
+impl FontPicker {
     pub fn id(self) -> &'static str {
         match self {
-            Switch::InlayHints => "switch-inlay-hints",
-            Switch::SemanticColors => "switch-semantic-colors",
-            Switch::GhostPrediction => "switch-ghost-prediction",
+            FontPicker::Ui => "pick-ui-font",
+            FontPicker::Code => "pick-code-font",
         }
     }
 
     pub fn key(self) -> KeyPath {
         match self {
-            Switch::InlayHints => key(&[line_details::INLAY_HINTS]),
-            Switch::SemanticColors => key(&[line_details::SEMANTIC_COLORS]),
-            Switch::GhostPrediction => key(&[ghost_prediction::SETTING]),
+            FontPicker::Ui => key(&[UI_FONT_SETTING]),
+            FontPicker::Code => key(&[MONO_FONT_SETTING]),
         }
     }
 
-    fn is_on_by_default(self) -> bool {
-        self == Switch::GhostPrediction
-    }
-
-    pub fn shown(self, value: Option<&Value>) -> Shown<bool> {
-        match (on_off::read(value), value) {
-            (OnOff::Is(is_on), _) => Shown::fine(is_on),
-            (OnOff::CantRead, Some(value)) => Shown::with_problem(false, labels::cant_read(value)),
-            _ => Shown::fine(self.is_on_by_default()),
+    pub fn sample(self) -> &'static str {
+        match self {
+            FontPicker::Ui => "Aa  An arm writes a line. You write the next.",
+            FontPicker::Code => "0O 1lI {} => != ~/repos",
         }
     }
+
+    pub fn in_use(self, cx: &App) -> SharedString {
+        let fonts = theme::chosen_fonts(cx);
+        match self {
+            FontPicker::Ui => fonts.ui,
+            FontPicker::Code => fonts.mono,
+        }
+    }
+
+    pub fn shown(self, value: Option<&Value>, cx: &App) -> Shown<SharedString> {
+        let default = match self {
+            FontPicker::Ui => DEFAULT_UI_FONT,
+            FontPicker::Code => DEFAULT_MONO_FONT,
+        };
+        font(value, &self.in_use(cx), default)
+    }
 }
 
-fn is_not_set(value: Option<&Value>) -> bool {
-    matches!(value, None | Some(Value::Null))
-}
-
-fn fixed_choices(choices: &[(&'static str, &'static str)]) -> Vec<Choice> {
+fn named_choices(choices: &[Named]) -> Vec<Choice> {
     choices
         .iter()
-        .map(|(value, label)| Choice {
+        .map(|(value, label, picture)| Choice {
             label: (*label).into(),
             value: json!(value),
+            picture: picture.clone(),
         })
         .collect()
 }
 
-fn fixed(choices: &[(&'static str, &'static str)], value: Option<&Value>) -> Shown<SharedString> {
-    let default = choices[0].1;
+fn off_and_on(off: Example, on: Example) -> Vec<Choice> {
+    [(labels::OFF, false, off), (labels::ON, true, on)]
+        .into_iter()
+        .map(|(label, is_on, example)| Choice {
+            label: label.into(),
+            value: json!(is_on),
+            picture: Picture::Editor(example),
+        })
+        .collect()
+}
+
+fn is_on(value: Option<&Value>, by_default: bool) -> Shown<Option<SharedString>> {
+    let label = |is_on: bool| Some(if is_on { labels::ON } else { labels::OFF }.into());
+    match (on_off::read(value), value) {
+        (OnOff::Is(is_on), _) => Shown::fine(label(is_on)),
+        (OnOff::CantRead, Some(value)) => Shown::with_problem(None, labels::cant_read(value)),
+        _ => Shown::fine(label(by_default)),
+    }
+}
+
+fn named(choices: &[Named], value: Option<&Value>) -> Shown<Option<SharedString>> {
     let Some(value) = value.filter(|value| !value.is_null()) else {
-        return Shown::fine(default.into());
+        return Shown::fine(Some(choices[0].1.into()));
     };
     let named = choices
         .iter()
-        .find(|(name, _)| value.as_str() == Some(name));
+        .find(|(name, ..)| value.as_str() == Some(name));
     match named {
-        Some((_, label)) => Shown::fine((*label).into()),
-        None => Shown::with_problem(default.into(), labels::cant_read(value)),
+        Some((_, label, _)) => Shown::fine(Some((*label).into())),
+        None => Shown::with_problem(None, labels::cant_read(value)),
     }
 }
 
 fn font(value: Option<&Value>, in_use: &SharedString, default: &str) -> Shown<SharedString> {
-    let now = in_use.clone();
     let asked = value.and_then(Value::as_str).map(str::trim);
     match (asked, value) {
         (Some(asked), _) if !asked.is_empty() && asked != in_use.as_ref() => {
-            Shown::with_problem(now, labels::not_on_this_mac(asked))
+            Shown::with_problem(asked.to_string().into(), labels::not_on_this_mac(asked))
         }
         (None, Some(value)) if !value.is_null() => {
             Shown::with_problem(default.to_string().into(), labels::cant_read(value))
         }
-        _ => Shown::fine(now),
+        _ => Shown::fine(in_use.clone()),
     }
 }
 
@@ -214,29 +244,28 @@ fn theme_choices(mode: ThemeMode, cx: &App) -> Vec<Choice> {
     syntax::chosen(cx)
         .names(mode)
         .into_iter()
-        .map(Choice::named)
+        .map(|name| Choice {
+            value: json!(name),
+            label: name.clone().into(),
+            picture: Picture::SyntaxTheme {
+                mode,
+                name: name.into(),
+            },
+        })
         .collect()
 }
 
-fn syntax_theme(mode: ThemeMode, value: Option<&Value>, cx: &App) -> Shown<SharedString> {
-    if is_not_set(value) {
-        return Shown::fine(syntax::TAKO.into());
-    }
-    let asked = value.and_then(Value::as_str);
-    match (asked, value) {
-        (Some(asked), _)
-            if syntax::chosen(cx)
-                .names(mode)
-                .iter()
-                .any(|name| name == asked) =>
-        {
-            Shown::fine(asked.to_string().into())
-        }
-        (Some(asked), _) => Shown::with_problem(syntax::TAKO.into(), labels::no_such_theme(asked)),
-        (None, value) => Shown::with_problem(
-            syntax::TAKO.into(),
-            labels::cant_read(value.unwrap_or(&Value::Null)),
-        ),
+fn syntax_theme(mode: ThemeMode, value: Option<&Value>, cx: &App) -> Shown<Option<SharedString>> {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Shown::fine(Some(syntax::TAKO.into()));
+    };
+    let Some(asked) = value.as_str() else {
+        return Shown::with_problem(None, labels::cant_read(value));
+    };
+    if syntax::chosen(cx).named(mode, asked).is_some() {
+        Shown::fine(Some(asked.to_string().into()))
+    } else {
+        Shown::with_problem(None, labels::no_such_theme(asked))
     }
 }
 
@@ -250,30 +279,31 @@ mod tests {
 
     #[test]
     fn a_missing_value_shows_the_default() {
-        assert_eq!(fixed(&APPEARANCES, None).now, "Same as macOS");
-        assert_eq!(fixed(&COMPLETIONS, Some(&Value::Null)).now, "As you type");
-        assert!(Switch::GhostPrediction.shown(None).now);
-        assert!(!Switch::InlayHints.shown(None).now);
+        assert_eq!(named(&APPEARANCES, None).now, Some("Same as macOS".into()));
+        let null = named(&COMPLETIONS, Some(&Value::Null));
+        assert_eq!(null.now, Some("As you type".into()));
+        assert_eq!(is_on(None, true).now, Some(labels::ON.into()));
+        assert_eq!(is_on(None, false).now, Some(labels::OFF.into()));
     }
 
     #[test]
-    fn a_value_tako_cant_read_says_so() {
+    fn a_value_tako_cant_read_picks_nothing_and_says_so() {
         for value in [json!("sometimes"), json!(3), json!(true)] {
-            let shown = fixed(&COMPLETIONS, Some(&value));
-            assert_eq!(shown.now, "As you type");
-            assert!(is_a_problem(&shown), "{value}");
+            let shown = named(&COMPLETIONS, Some(&value));
+            assert!(shown.now.is_none() && is_a_problem(&shown), "{value}");
         }
-        let shown = Switch::GhostPrediction.shown(Some(&json!("of")));
-        assert!(!shown.now && is_a_problem(&shown));
+        let shown = is_on(Some(&json!("of")), true);
+        assert!(shown.now.is_none() && is_a_problem(&shown));
     }
 
     #[test]
-    fn a_font_that_isnt_there_says_so_and_shows_the_one_in_use() {
+    fn a_font_that_isnt_there_shows_its_name_and_says_so() {
         let inter: SharedString = "Inter".into();
         let shown = |value: Value| font(Some(&value), &inter, DEFAULT_UI_FONT);
         assert!(is_a_problem(&shown(json!("Comic Mono"))));
-        assert_eq!(shown(json!("Comic Mono")).now, "Inter");
+        assert_eq!(shown(json!("Comic Mono")).now, "Comic Mono");
         assert!(is_a_problem(&shown(json!(12))));
+        assert_eq!(shown(json!(12)).now, "Inter");
         for fine in [json!(" Inter "), json!(""), Value::Null] {
             assert!(!is_a_problem(&shown(fine.clone())), "{fine}");
         }

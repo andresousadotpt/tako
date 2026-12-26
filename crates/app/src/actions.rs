@@ -4,6 +4,7 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view::{self as palette_view, OnlyGroup};
+use crate::parts::picture_cards;
 use crate::pull_requests::merge_order;
 use crate::{
     compare_card, editor, focus, menus, new_session, plan_card, session_view, settings_page, shell,
@@ -117,6 +118,7 @@ pub fn register(cx: &mut App) {
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);
     settings_page::menu::bind_keys(cx);
+    picture_cards::bind_keys(cx);
     cx.on_action(|_: &OpenSettings, cx| shell::open_settings(cx));
     cx.on_action(|_: &ToggleCommandPalette, cx| shell::toggle_palette(cx));
     cx.on_action(|_: &SearchSymbols, cx| shell::show_only(OnlyGroup::Symbols, cx));

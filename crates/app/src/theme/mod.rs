@@ -22,7 +22,7 @@ pub fn init(cx: &mut App) {
 
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     let fonts = chosen_fonts(cx);
-    let syntax = syntax::chosen(cx);
+    let syntax = syntax::chosen(cx).clone();
     Theme::update(cx, |theme| {
         theme.light_theme = components::config(ThemeMode::Light, &fonts, &syntax);
         theme.dark_theme = components::config(ThemeMode::Dark, &fonts, &syntax);
@@ -43,7 +43,7 @@ pub fn choose_fonts(fonts: Fonts, cx: &mut App) {
 }
 
 pub fn choose_syntax_themes(themes: SyntaxThemes, cx: &mut App) {
-    if syntax::chosen(cx) == themes {
+    if *syntax::chosen(cx) == themes {
         return;
     }
     cx.set_global(themes);

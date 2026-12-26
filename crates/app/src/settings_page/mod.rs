@@ -14,17 +14,19 @@ use crate::install_cli::{self, InstallError};
 use crate::labels::in_your_time;
 use crate::link_state::LinkState;
 use crate::session_view::AskAnAgent;
-use crate::settings_page::menu::{ChoiceMenu, MenuEvent};
+use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 use crate::settings_page::sections::Section;
-use crate::settings_page::values::{Choice, Picker, Switch};
+use crate::settings_page::values::{Choice, FontPicker, Picker};
 use crate::shortcut::{
     self,
     keys::{self, Keys, Setting},
 };
+use crate::theme::fonts;
 
 pub mod labels;
 pub mod menu;
 mod parts;
+pub mod pictures;
 pub mod rows;
 pub mod sections;
 pub mod values;
@@ -32,7 +34,7 @@ mod view;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MenuOf {
-    Picker(Picker),
+    Font(FontPicker),
     Shortcut,
 }
 
@@ -147,6 +149,11 @@ impl SettingsPage {
     }
 
     #[cfg(test)]
+    pub fn focus_the_search(&mut self, window: &mut Window, cx: &mut Context<SettingsPage>) {
+        self.search.focus_handle(cx).focus(window, cx);
+    }
+
+    #[cfg(test)]
     pub fn search_for(
         &mut self,
         text: &'static str,
@@ -174,25 +181,27 @@ impl SettingsPage {
         });
     }
 
-    fn flip(&self, switch: Switch, is_on: bool, cx: &mut Context<SettingsPage>) {
-        self.change(switch.key(), json!(is_on), cx);
+    fn pick(&self, picker: Picker, place: usize, cx: &mut Context<SettingsPage>) {
+        if let Some(Choice { value, .. }) = picker.choices(cx).into_iter().nth(place) {
+            self.change(picker.key(), value, cx);
+        }
     }
 
-    pub fn open_picker(
+    pub fn open_font_menu(
         &mut self,
-        picker: Picker,
+        picker: FontPicker,
         window: &mut Window,
         cx: &mut Context<SettingsPage>,
     ) {
         let value = self.connection.read(cx).setting(&picker.key()).cloned();
         let shown = picker.shown(value.as_ref(), cx).now;
-        let choices = picker.choices(cx);
-        let picked = choices.iter().position(|choice| choice.label == shown);
-        let (labels, picks) = choices
+        let names = fonts::to_pick_from(cx);
+        let picked = names.iter().position(|name| *name == shown.as_ref());
+        let (labels, picks) = names
             .into_iter()
-            .map(|Choice { label, value }| (label, Pick::Value(value)))
+            .map(|name| (SharedString::from(name.clone()), Pick::Value(json!(name))))
             .unzip();
-        let of = MenuOf::Picker(picker);
+        let of = MenuOf::Font(picker);
         self.open_menu(of, labels, picks, picked, window, cx);
     }
 
@@ -243,11 +252,11 @@ impl SettingsPage {
         cx: &mut Context<SettingsPage>,
     ) {
         let focus_before = window.focused(cx);
-        let hint = match of {
-            MenuOf::Picker(picker) => picker.search_hint(),
-            MenuOf::Shortcut => None,
+        let kind = match of {
+            MenuOf::Font(_) => MenuKind::Fonts,
+            MenuOf::Shortcut => MenuKind::Plain,
         };
-        let view = cx.new(|cx| ChoiceMenu::new(labels, picked, hint, window, cx));
+        let view = cx.new(|cx| ChoiceMenu::new(labels, picked, kind, window, cx));
         view.focus_handle(cx).focus(window, cx);
         let events = cx.subscribe_in(&view, window, |page, _, event, window, cx| match event {
             MenuEvent::Picked(choice) => page.picked(*choice, window, cx),
@@ -280,7 +289,7 @@ impl SettingsPage {
             .and_then(|menu| Some((menu.of, menu.picks.get(choice)?.clone())));
         self.close_menu(window, cx);
         match picked {
-            Some((MenuOf::Picker(picker), Pick::Value(value))) => {
+            Some((MenuOf::Font(picker), Pick::Value(value))) => {
                 self.change(picker.key(), value, cx)
             }
             Some((MenuOf::Shortcut, Pick::Value(value))) => self.change(shortcut_key(), value, cx),

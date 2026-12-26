@@ -4,11 +4,13 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px,
 };
 
+use crate::parts::picture_cards::{OUTLINE, PictureCards};
 use crate::settings_page::labels;
-use crate::settings_page::rows::Row;
 use crate::settings_page::sections::Section;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+const NARROWEST_NAME: f32 = 110.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
@@ -16,9 +18,10 @@ pub enum Note {
     Failure(String),
 }
 
-pub struct RowLook<'a> {
-    pub row: &'a Row,
-    pub detail: &'a str,
+pub struct RowLook {
+    pub id: &'static str,
+    pub title: String,
+    pub detail: Option<AnyElement>,
     pub note: Option<Note>,
     pub is_off: bool,
 }
@@ -41,43 +44,83 @@ pub fn card(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
 }
 
 pub fn row(look: RowLook, control: impl IntoElement, cx: &App) -> AnyElement {
-    let palette = cx.palette();
-    let (id, name) = (look.row.id, look.row.name);
-    let (title, detail) = if look.is_off {
-        (palette.faint, palette.faint)
-    } else {
-        (palette.text, palette.muted)
-    };
-    let text = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(3.))
-        .child(
-            div()
-                .text_role(TextRole::Body, cx)
-                .text_color(hsla(title))
-                .child(name),
-        )
-        .child(
-            div()
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(detail))
-                .child(look.detail.to_string()),
-        )
-        .children(look.note.map(|note| note_line(id, note, cx)));
+    let id = look.id;
+    let note = look.note.map(|note| note_line(id, note, cx));
     div()
         .debug_selector(move || id.to_string())
         .flex()
         .items_center()
         .justify_between()
         .gap_4()
-        .px(px(14.))
+        .min_h(px(58.))
+        .px(px(16.))
         .py(px(12.))
-        .child(text)
+        .child(
+            texts(look.title, look.detail, look.is_off, cx)
+                .flex_1()
+                .children(note),
+        )
         .child(control)
         .into_any_element()
+}
+
+pub fn picture_row(look: RowLook, pictures: PictureCards, cx: &App) -> AnyElement {
+    let id = look.id;
+    let note = look.note.map(|note| note_line(id, note, cx).w_full());
+    div()
+        .debug_selector(move || id.to_string())
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap_x_4()
+        .gap_y_2()
+        .pl(px(16.))
+        .pr(px(14.))
+        .pt(px(14.))
+        .pb(px(18.))
+        .child(
+            texts(look.title, look.detail, look.is_off, cx)
+                .mt(px(2.))
+                .flex_grow_1()
+                .flex_shrink_1()
+                .flex_basis(px(NARROWEST_NAME)),
+        )
+        .child(
+            div()
+                .flex_initial()
+                .min_w_0()
+                .max_w_full()
+                .ml(px(-OUTLINE))
+                .child(pictures),
+        )
+        .children(note)
+        .into_any_element()
+}
+
+fn texts(title: String, detail: Option<AnyElement>, is_off: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    let color = if is_off { palette.faint } else { palette.text };
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(3.))
+        .child(
+            div()
+                .text_role(TextRole::Body, cx)
+                .text_color(hsla(color))
+                .child(title),
+        )
+        .children(detail)
+}
+
+pub fn detail_text(text: impl Into<SharedString>, is_off: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    let color = if is_off { palette.faint } else { palette.muted };
+    div()
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(color))
+        .child(text.into())
 }
 
 fn note_line(row: &'static str, note: Note, cx: &App) -> Div {
@@ -93,11 +136,14 @@ fn note_line(row: &'static str, note: Note, cx: &App) -> Div {
         .child(text)
 }
 
-pub fn block_heading(text: &'static str, cx: &App) -> Div {
+pub fn block_heading(text: &'static str, note: Option<&'static str>, cx: &App) -> Div {
     div()
-        .text_role(TextRole::Button, cx)
+        .flex()
+        .justify_between()
+        .gap_4()
         .text_color(hsla(cx.palette().muted))
-        .child(text)
+        .child(div().text_role(TextRole::Button, cx).child(text))
+        .children(note.map(|note| quiet_text(note, cx)))
 }
 
 pub fn quiet_text(text: impl Into<SharedString>, cx: &App) -> Div {

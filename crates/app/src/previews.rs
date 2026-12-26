@@ -624,10 +624,19 @@ fn open_workspace(
     connector: Arc<dyn Connector>,
     cx: &mut HeadlessAppContext,
 ) -> WindowHandle<Workspace> {
+    open_workspace_of(SCREEN_WIDTH, SCREEN_HEIGHT, connector, cx)
+}
+
+fn open_workspace_of(
+    width: f32,
+    height: f32,
+    connector: Arc<dyn Connector>,
+    cx: &mut HeadlessAppContext,
+) -> WindowHandle<Workspace> {
     cx.update(|cx| shell::set_up(connector, Rc::new(|_| {}), cx));
     cx.run_until_parked();
     let window = cx
-        .open_window(size(px(SCREEN_WIDTH), px(SCREEN_HEIGHT)), |window, cx| {
+        .open_window(size(px(width), px(height)), |window, cx| {
             let connection = shell::connection(cx);
             cx.new(|cx| Workspace::new(connection, window, cx))
         })

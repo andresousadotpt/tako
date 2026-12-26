@@ -58,22 +58,23 @@ Screens 219 to 221 draw the states that these leave out. @andresousadotpt approv
 It takes the place of the session, like the pages in the sidebar. Four things open it: the ⚙ in the sidebar's footer, ⌘, (the macOS standard), **Settings…** in the app menu, and each section's row in the command palette ([TDD 0013](0013-command-palette.md#what-the-palette-lists)).
 
 - **A section that isn't built yet is gray, with "Soon",** like Integrations and Sharing on screen 28. You can't open it.
-- **Search** looks at each row's name, its text, and a few more words, like "dark" for Appearance. The page then shows the matching rows of every section, under the section's name.
+- **Search** looks at each row's name, its text, and a few more words, like "dark" for Appearance. The page then shows the matching rows of every section, under the section's name. A theme's row says "Syntax theme: Light" there.
 - **Open file** opens `settings.yaml` in your default app.
 
 ### Rows
 
 One table, `settings_page/rows.rs`, lists every row: its section, group, name, text, search words, and control. The page, the search, and the palette all read it.
 
-| Section            | Group                | Rows                                                                 |
-| ------------------ | -------------------- | -------------------------------------------------------------------- |
-| General            | App                  | Appearance, UI font, Code font, Syntax theme, Open tako from any app |
-| General            | Editor               | Completion, Inlay hints, Semantic colors                             |
-| General            | Command line         | tako command                                                         |
-| Loops and learning | Learning             | Ghost prediction                                                     |
-| Knowledge library  | -                    | Its own view                                                         |
-| Privacy and data   | Your files           | `~/.tako`, Indexes, Disk encryption                                  |
-| Privacy and data   | What leaves your Mac | Your agents, Crash reports, Remove secrets from Ask an agent         |
+| Section            | Group                | Rows                                                         |
+| ------------------ | -------------------- | ------------------------------------------------------------ |
+| General            | App                  | Appearance, UI font, Code font, Open tako from any app       |
+| General            | Syntax theme         | Light, Dark                                                  |
+| General            | Editor               | Completion, Inlay hints, Semantic colors                     |
+| General            | Command line         | tako command                                                 |
+| Loops and learning | Learning             | Ghost prediction                                             |
+| Knowledge library  | -                    | Its own view                                                 |
+| Privacy and data   | Your files           | `~/.tako`, Indexes, Disk encryption                          |
+| Privacy and data   | What leaves your Mac | Your agents, Crash reports, Remove secrets from Ask an agent |
 
 - **Open tako at login has no row.** launchd starts `takod` at login, and tako doesn't work with that off ([TDD 0002](0002-takod.md)). macOS has the switch, in Login Items.
 - **A font** comes from a list you can search, since a Mac has hundreds.
@@ -88,7 +89,7 @@ A choice with a few values shows each one as a picture card, and a click picks i
 - **The keyboard:** Tab goes to a row's cards, ← and → move, and Space picks.
 - **A narrow window** puts the cards under the row's name. More cards than fit go on a new line.
 - **On and off** are cards too, so these rows have no switch.
-- **The font menu** shows each name in its own font. It draws only the rows you see, since a Mac has hundreds of fonts.
+- **The font menu** shows each name in its own font. It draws only the rows you see, since a Mac has hundreds of fonts. A symbol font, like Wingdings, can't write its name, so its name is in the UI font.
 
 ### Change a setting
 

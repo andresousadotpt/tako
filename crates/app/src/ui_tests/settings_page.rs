@@ -11,6 +11,7 @@ use tako_protocol::storage::FileError;
 use tako_protocol::{RpcError, code, method};
 use tako_testkit::FakeTakod;
 
+use super::buttons::press;
 use super::shortcut::{give_tako_shortcuts, press_the_shortcut};
 use super::{Harness, appearance_file, session};
 use crate::connection::Connection;
@@ -46,12 +47,6 @@ fn change_the_file(harness: &Harness, settings: Value, cx: &mut TestAppContext) 
     harness
         .takod
         .notify_app(method::SETTINGS_CHANGED, Some(json!({"keys": keys})));
-    cx.run_until_parked();
-}
-
-fn press(harness: &Harness, keys: &str, cx: &mut TestAppContext) {
-    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
-    window.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
@@ -103,66 +98,113 @@ fn settings_opens_with_no_window(cx: &mut TestAppContext) {
     assert_eq!(harness.selection(cx), Selection::Settings);
 }
 
+fn search(harness: &Harness, text: &str, cx: &mut TestAppContext) {
+    harness.click("settings-search", cx);
+    type_text(harness, text, cx);
+}
+
 #[gpui::test]
-fn a_picked_value_shows_at_once_and_goes_to_the_file(cx: &mut TestAppContext) {
+fn a_picked_picture_shows_at_once_and_goes_to_the_file(cx: &mut TestAppContext) {
     let harness = open_with(json!({"appearance": "light"}), cx);
-    harness.click("pick-appearance", cx);
-    harness.click("choice-Dark", cx);
+    assert!(harness.is_on_screen("pick-appearance-1-picked", cx));
+    harness.click("pick-appearance-Dark", cx);
     assert!(is_dark(cx));
-    assert!(!harness.is_on_screen("choice-menu", cx));
+    assert!(harness.is_on_screen("pick-appearance-2-picked", cx));
+    assert!(harness.is_on_screen("pick-appearance-1-not-picked", cx));
     let dark = written(&["appearance"], json!("dark"), json!("light"));
     assert_eq!(last_write(&harness), dark);
 }
 
 #[gpui::test]
-fn the_arrow_keys_pick_and_escape_closes(cx: &mut TestAppContext) {
+fn the_arrow_keys_move_between_pictures_and_space_picks(cx: &mut TestAppContext) {
+    let harness = open_with(json!({"appearance": "light"}), cx);
+    search(&harness, "appearance", cx);
+    press(&harness, "tab", cx);
+    while !harness.is_on_screen("pick-appearance-1-focused", cx) {
+        press(&harness, "tab", cx);
+    }
+    press(&harness, "right", cx);
+    assert!(harness.is_on_screen("pick-appearance-2-focused", cx));
+    assert_eq!(last_write(&harness), None);
+    press(&harness, "right", cx);
+    assert!(harness.is_on_screen("pick-appearance-0-focused", cx));
+    press(&harness, "left space", cx);
+    let dark = written(&["appearance"], json!("dark"), json!("light"));
+    assert_eq!(last_write(&harness), dark);
+}
+
+#[gpui::test]
+fn tab_stops_once_in_a_row_of_pictures(cx: &mut TestAppContext) {
     let harness = open(cx);
-    harness.click("pick-appearance", cx);
+    search(&harness, "appearance", cx);
+    press(&harness, "tab", cx);
+    while !harness.is_on_screen("pick-appearance-0-focused", cx) {
+        press(&harness, "tab", cx);
+    }
+    press(&harness, "tab", cx);
+    assert!(!harness.is_on_screen("pick-appearance-0-focused", cx));
+    assert!(!harness.is_on_screen("pick-appearance-1-focused", cx));
+}
+
+#[gpui::test]
+fn the_arrow_keys_pick_in_a_menu_and_escape_closes_it(cx: &mut TestAppContext) {
+    let harness = open(cx);
+    harness.click("pick-shortcut", cx);
     press(&harness, "escape", cx);
     assert!(!harness.is_on_screen("choice-menu", cx));
     assert_eq!(last_write(&harness), None);
-    harness.click("pick-appearance", cx);
+    harness.click("pick-shortcut", cx);
     press(&harness, "down down enter", cx);
-    let dark = written(&["appearance"], json!("dark"), Value::Null);
-    assert_eq!(last_write(&harness), dark);
+    let off = written(&["open_from_any_app"], json!("off"), Value::Null);
+    assert_eq!(last_write(&harness), off);
 }
 
 #[gpui::test]
 fn a_second_click_closes_the_menu(cx: &mut TestAppContext) {
     let harness = open(cx);
-    harness.click("pick-appearance", cx);
+    harness.click("pick-ui-font", cx);
     assert!(harness.is_on_screen("choice-menu", cx));
-    harness.click("pick-appearance", cx);
+    harness.click("pick-ui-font", cx);
     assert!(!harness.is_on_screen("choice-menu", cx));
 }
 
 #[gpui::test]
 fn each_syntax_theme_has_its_own_key(cx: &mut TestAppContext) {
     let harness = open_with(json!({"syntax_theme": {"light": "tako"}}), cx);
-    harness.click("pick-dark-syntax-theme", cx);
-    press(&harness, "down enter", cx);
-    let (key, theme, shown) = last_write(&harness).unwrap();
-    assert_eq!(key, ["syntax_theme", "dark"]);
-    assert_eq!(shown, Value::Null);
+    search(&harness, "syntax theme", cx);
+    harness.click("pick-dark-syntax-theme-GitHub", cx);
+    let github = written(&["syntax_theme", "dark"], json!("GitHub"), Value::Null);
+    assert_eq!(last_write(&harness), github);
     let now = read(cx, |connection| {
         connection
             .setting(&vec!["syntax_theme".to_string()])
             .cloned()
     });
-    assert_eq!(now, Some(json!({"light": "tako", "dark": theme})));
+    assert_eq!(now, Some(json!({"light": "tako", "dark": "GitHub"})));
 }
 
 #[gpui::test]
-fn a_switch_goes_to_the_file(cx: &mut TestAppContext) {
+fn a_theme_that_is_gone_leaves_nothing_picked(cx: &mut TestAppContext) {
+    let harness = open_with(json!({"syntax_theme": {"light": "Neon"}}), cx);
+    assert!(harness.is_on_screen("setting-light-syntax-theme-problem", cx));
+    assert!(!harness.is_on_screen("setting-dark-syntax-theme-problem", cx));
+    assert!(harness.is_on_screen("pick-light-syntax-theme-0-not-picked", cx));
+    assert!(harness.is_on_screen("pick-dark-syntax-theme-0-picked", cx));
+}
+
+#[gpui::test]
+fn off_and_on_go_to_the_file(cx: &mut TestAppContext) {
     let harness = open(cx);
-    harness.click("switch-inlay-hints", cx);
-    let on = written(&["inlay_hints"], json!(true), Value::Null);
-    assert_eq!(last_write(&harness), on);
     harness.click("settings-loops-and-learning", cx);
     assert!(!harness.is_on_screen("setting-appearance", cx));
-    harness.click("switch-ghost-prediction", cx);
+    assert!(harness.is_on_screen("pick-ghost-prediction-1-picked", cx));
+    harness.click("pick-ghost-prediction-Off", cx);
     let off = written(&["ghost_prediction"], json!(false), Value::Null);
     assert_eq!(last_write(&harness), off);
+    search(&harness, "inlay", cx);
+    harness.click("pick-inlay-hints-On", cx);
+    let on = written(&["inlay_hints"], json!(true), Value::Null);
+    assert_eq!(last_write(&harness), on);
 }
 
 #[gpui::test]
@@ -175,8 +217,7 @@ fn a_section_that_isnt_built_cant_be_opened(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_search_looks_in_every_section(cx: &mut TestAppContext) {
     let harness = open(cx);
-    harness.click("settings-search", cx);
-    type_text(&harness, "hints", cx);
+    search(&harness, "hints", cx);
     assert!(harness.is_on_screen("setting-inlay-hints", cx));
     assert!(harness.is_on_screen("setting-ghost-prediction", cx));
     assert!(!harness.is_on_screen("setting-appearance", cx));
@@ -189,8 +230,8 @@ fn a_search_looks_in_every_section(cx: &mut TestAppContext) {
 fn a_value_tako_cant_read_says_so_until_you_pick_one(cx: &mut TestAppContext) {
     let harness = open_with(json!({"completion": "sometimes"}), cx);
     assert!(harness.is_on_screen("setting-completion-problem", cx));
-    harness.click("pick-completion", cx);
-    harness.click("choice-Off", cx);
+    search(&harness, "completion", cx);
+    harness.click("pick-completion-Off", cx);
     assert!(!harness.is_on_screen("setting-completion-problem", cx));
     let off = written(&["completion"], json!("off"), json!("sometimes"));
     assert_eq!(last_write(&harness), off);
@@ -210,8 +251,7 @@ fn a_failed_save_brings_the_old_value_back(cx: &mut TestAppContext) {
     let harness = open(cx);
     let full = RpcError::internal("No space left on device");
     harness.takod.fail_next_setting_with(full);
-    harness.click("pick-appearance", cx);
-    harness.click("choice-Dark", cx);
+    harness.click("pick-appearance-Dark", cx);
     assert!(harness.is_on_screen("setting-appearance-failure", cx));
     assert!(!is_dark(cx));
     let why = read(cx, |connection| {
@@ -220,8 +260,7 @@ fn a_failed_save_brings_the_old_value_back(cx: &mut TestAppContext) {
             .map(str::to_string)
     });
     assert_eq!(why.as_deref(), Some("No space left on device"));
-    harness.click("pick-appearance", cx);
-    harness.click("choice-Dark", cx);
+    harness.click("pick-appearance-Dark", cx);
     assert!(!harness.is_on_screen("setting-appearance-failure", cx));
     assert!(is_dark(cx));
 }
@@ -232,8 +271,7 @@ fn a_value_that_changed_in_the_file_wins(cx: &mut TestAppContext) {
     harness.takod.set_settings_file(appearance_file("dark"));
     let changed = RpcError::new(code::SETTINGS_CONFLICT, "Changed in the file.");
     harness.takod.fail_next_setting_with(changed);
-    harness.click("pick-appearance", cx);
-    harness.click("choice-Light", cx);
+    harness.click("pick-appearance-Light", cx);
     assert!(is_dark(cx));
     assert!(!harness.is_on_screen("setting-appearance-failure", cx));
 }
@@ -254,9 +292,9 @@ fn a_broken_file_turns_every_control_off(cx: &mut TestAppContext) {
         .notify_app(method::FILE_FAILED, serde_json::to_value(&error).ok());
     cx.run_until_parked();
     assert!(harness.is_on_screen("settings-file-broken", cx));
-    harness.click("pick-appearance", cx);
+    harness.click("pick-ui-font", cx);
     assert!(!harness.is_on_screen("choice-menu", cx));
-    harness.click("switch-inlay-hints", cx);
+    harness.click("pick-appearance-Dark", cx);
     assert_eq!(last_write(&harness), None);
 
     harness.click("open-settings-file", cx);
@@ -274,7 +312,7 @@ fn a_broken_file_turns_every_control_off(cx: &mut TestAppContext) {
 fn with_takod_down_the_controls_are_off(cx: &mut TestAppContext) {
     let harness = Harness::start_with(cx, FakeTakod::new(), false);
     harness.click("open-settings", cx);
-    harness.click("pick-appearance", cx);
+    harness.click("pick-ui-font", cx);
     assert!(!harness.is_on_screen("choice-menu", cx));
 }
 
@@ -413,8 +451,7 @@ fn you_install_the_tako_command(cx: &mut TestAppContext) {
     ];
     links(answers, cx);
     let harness = open(cx);
-    harness.click("settings-search", cx);
-    type_text(&harness, "terminal cli", cx);
+    search(&harness, "terminal cli", cx);
     harness.click("install-tako-command", cx);
     assert!(!harness.is_on_screen("setting-tako-command-failure", cx));
     harness.click("install-tako-command", cx);

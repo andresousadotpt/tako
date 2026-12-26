@@ -72,7 +72,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [124 A Markdown file](../../design/previews/editor/124-markdown-file.png)                                             | A `.md` file in the right pane and expanded, in light and dark                                                |
 | [218 Ghost prediction, every state](../../design/previews/editor/218-ghost-prediction.png)                            | The chip when Tab takes the line and when you click, the same line, a cut line, failures, and the status line |
 
-The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
+The **Syntax theme** row is on [screen 222, Settings](../../design/previews/repos-and-settings/222-general-pictures.png).
 
 ### What the editor library gives
 

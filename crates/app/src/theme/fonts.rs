@@ -18,6 +18,14 @@ const BUNDLED: [&[u8]; 7] = [
     include_bytes!("../../../../assets/fonts/jetbrains-mono/JetBrainsMono-BoldItalic.ttf"),
 ];
 
+const DRAW_SYMBOLS_FOR_LETTERS: [&str; 5] = [
+    "Bodoni Ornaments",
+    "Webdings",
+    "Wingdings",
+    "Wingdings 2",
+    "Wingdings 3",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fonts {
     pub ui: SharedString,
@@ -69,6 +77,10 @@ fn named_font(values: &Value, key: &str) -> Option<SharedString> {
 
 impl Global for Fonts {}
 
+pub fn can_write_its_name(font: &str) -> bool {
+    !DRAW_SYMBOLS_FOR_LETTERS.contains(&font)
+}
+
 pub fn load_bundled(cx: &mut App) {
     let files = BUNDLED.iter().map(|file| Cow::Borrowed(*file)).collect();
     if let Err(error) = cx.text_system().add_fonts(files) {
@@ -94,6 +106,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_symbol_font_cant_write_its_name() {
+        assert!(!can_write_its_name("Wingdings 2"));
+        assert!(can_write_its_name("Menlo"));
+    }
 
     #[test]
     fn missing_settings_give_the_bundled_fonts() {
