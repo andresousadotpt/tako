@@ -443,15 +443,13 @@ What @andresousadotpt decided on 2026-12-26:
     - **The Terminal tab:** **New terminal in the scratch folder**, and "Scratch folder" in its menus.
     - **Always allow** says "Scratch folder" where it says "Repo: api" in a repo.
     - **The question before a delete** says "Its 1 file is only in tako's scratch folder. You lose it." for one file, and "and 3 more" after a long list. With changes in a repo too, the scratch files come first, as a question of their own.
+- **What no screen shows in step 8:**
+    - **The save panel** of macOS, which opens in your home folder with a name like "how-do-b-trees-work".
+    - **Gray buttons:** **Save as a folder…** while an arm works, a shell runs there, or a save runs. **Delete and lose files** during a save.
+    - **The red box:** in the **Files** tab under the bar, with **Close**. In the question before a delete, above the buttons, with no button of its own.
+    - **The texts** in [Errors](#errors).
 - **The check mark in the folder menu** is blue, as in the rest of that menu. Screen 211 has it green.
 - **A title that ends in "?"** gets no second one in the question before a delete.
-
-**What no screen shows in step 8.** It waits for approval:
-
-- **The save panel** of macOS, which opens in your home folder with a name like "how-do-b-trees-work".
-- **Gray buttons:** **Save as a folder…** while an arm works, a shell runs there, or a save runs. **Delete and lose files** during a save.
-- **The red box:** in the **Files** tab under the bar, with **Close**. In the question before a delete, above the buttons, with no button of its own.
-- **The texts** in [Errors](#errors), except "~/code/btree isn't empty. Pick another place."
 
 ## Sources
 
