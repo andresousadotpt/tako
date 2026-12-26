@@ -47,7 +47,7 @@ The About window and the release notes carry this credit:
 
 - tako downloads the model the first time you dictate, not at install. It uses the smaller int8 form.
 - The int8 ONNX files come from `istupakov/parakeet-tdt-0.6b-v3-onnx` (CC-BY-4.0, a conversion of NVIDIA's model) at a pinned commit.
-- tako keeps a copy of the files on its own GitHub release, and checks a SHA-256 hash that ships in the app. It never downloads from a third-party mirror.
+- tako keeps a copy of the files on its own GitHub release, and checks a SHA-256 hash that ships in the app. It never downloads from a third-party mirror. [assets/models/](../../assets/models/README.md) lists the files.
 - tako loads the model on the first key press. It unloads it after 10 minutes with no dictation, to keep memory low.
 - A loaded model uses about 2 GB for Parakeet. The [memory budget](README.md#speed-budget) leaves it out, because you pick the model and its size.
 - Which other models tako offers, and which file formats it takes for your own, is for the dictation TDD.

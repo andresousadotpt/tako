@@ -50,7 +50,7 @@ Arms get fast keyword search and grep first. Claude Code chose agentic grep over
 
 ### Embeddings
 
-- **Model: Qwen3-Embedding-0.6B.** Apache-2.0, and anyone can download it. The official repo has no ONNX files, so tako uses the `onnx-community` ONNX version. tako keeps a copy on its own GitHub release and checks its SHA-256 hash, like the dictation model ([0007](0007-dictation.md)).
+- **Model: Qwen3-Embedding-0.6B.** Apache-2.0, and anyone can download it. The official repo has no ONNX files, so tako uses the `onnx-community` ONNX version. tako keeps a copy on its own GitHub release and checks its SHA-256 hash, like the dictation model ([0007](0007-dictation.md)). [assets/models/](../../assets/models/README.md) lists the files.
 - **You turn it on one repo at a time.** It's off by default. The model is fast enough to search and to keep a repo's vectors current, but too slow to embed hundreds of repos in one go. See the [spike results](#spike-results).
 - **Model file:** `int8`, a 0.6 GB download. It takes 0.7 GB of memory once loaded, against 1.9 GB for `fp32`. The cost: it finds the same nearest chunk as `fp32` for 26 of 32 test chunks.
 - **Memory:** while the model is loaded, tako may go over the 200 MB of the [speed budget](README.md#speed-budget). It loads the model only when it needs it.
