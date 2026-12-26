@@ -13,6 +13,7 @@ To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.
 - **Global or repo.** Every skill, arm, loop, and bot is yours (in `~/.tako`) or the repo's (shared and committed). Yours show "(global)".
 - **No projects.** A session works in one or more folders. Each repo has a small color badge (`SY`, `WE`, `AP`), so you always see which repo an arm works in.
 - **No gate on first run.** You get the whole app at once. The tour runs on top of it, and you can skip it.
+- **Show before you tell.** Show a picture or an example before you explain with text. @andresousadotpt decided this on 2026-12-26. See [screen 222](previews/repos-and-settings/222-general-pictures.png).
 - **Every error has Ask an agent.** It opens a session with the first message already written.
 
 ## Journeys
@@ -30,7 +31,7 @@ The file has one page per journey. On each page, the screens go left to right in
 | 6 Build your own                 | 13, 14                                                                                                                                                                              | [build-your-own](previews/build-your-own/README.md)               |
 | 7 Delegate to a bot              | 7, 15, 22, 5                                                                                                                                                                        | [delegate-to-a-bot](previews/delegate-to-a-bot/README.md)         |
 | 8 Notes                          | 19                                                                                                                                                                                  | [notes](previews/notes/README.md)                                 |
-| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92, 219–221                                                                                                                                | [repos-and-settings](previews/repos-and-settings/README.md)       |
+| 9 Repos and settings             | 9, 28, 29, 35, 30–32, 24, 33, 34; below: 92, 219–224                                                                                                                                | [repos-and-settings](previews/repos-and-settings/README.md)       |
 | 10 Progress                      | 20                                                                                                                                                                                  | [progress](previews/progress/README.md)                           |
 | 11 Scale                         | 6, 3, 9; below: 43–49, 93, 94, 111, 191, 193                                                                                                                                        | [scale](previews/scale/README.md)                                 |
 | 12 Terminal                      | 68–74, 127–132                                                                                                                                                                      | [terminal](previews/terminal/README.md)                           |
@@ -259,6 +260,9 @@ The file has one page per journey. On each page, the screens go left to right in
 | 219 | [Settings, more states](previews/repos-and-settings/219-settings-states.png)                                      | Screens 28, 161             | In light and dark. The sections, a font, a shortcut, search, a save that fails, and a broken file                                                                                 |
 | 220 | [Knowledge library, more states](previews/repos-and-settings/220-knowledge-library-states.png)                    | Screen 24                   | In light and dark. Nothing linked, unlink, search, folders that stopped, and a folder that is too big                                                                             |
 | 221 | [Privacy and data, more states](previews/repos-and-settings/221-privacy-and-data-states.png)                      | Screen 33                   | In light and dark. Disk encryption, a rebuild, and the question after a crash                                                                                                     |
+| 222 | [Settings: General, with pictures](previews/repos-and-settings/222-general-pictures.png)                          | Screens 28, 161, Rex        | In light and dark. Each choice is a picture. It replaces the look of the rows on screens 28, 161, and 219                                                                         |
+| 223 | [Settings with pictures, more states](previews/repos-and-settings/223-pictures-states.png)                        | Screen 222                  | In light and dark. A narrow window, the keyboard, fonts, your own themes, search, and what fails                                                                                  |
+| 224 | [Settings: Privacy and data, with pictures](previews/repos-and-settings/224-privacy-and-data-pictures.png)        | Screens 33, 221             | In light and dark. What fills `~/.tako`, and what leaves your Mac. It replaces the look of screen 33 and the rows on 221                                                          |
 
 ## Brain map
 

@@ -32,6 +32,12 @@ Settings holds your own defaults for every repo ([Settings](../product/settings.
 
 Screens 219 to 221 draw the states that these leave out. @andresousadotpt approved them on 2026-12-26.
 
+**Pictures.** The same day, @andresousadotpt asked for pictures and examples in place of text, and approved three more screens. They replace the look of the rows on the screens above:
+
+- [222 General](../../design/previews/repos-and-settings/222-general-pictures.png)
+- [223 More states](../../design/previews/repos-and-settings/223-pictures-states.png)
+- [224 Privacy and data](../../design/previews/repos-and-settings/224-privacy-and-data-pictures.png)
+
 ## Goals
 
 - Every setting that tako follows today has a row, and a change works at once.
@@ -73,6 +79,17 @@ One table, `settings_page/rows.rs`, lists every row: its section, group, name, t
 - **A font** comes from a list you can search, since a Mac has hundreds.
 - **The shortcut** is ⌥ Space, one you record, or off. While you record, the next key press with ⌘, ⌃, or ⌥ is the shortcut, and Esc cancels. tako lets go of the old shortcut until you finish. It takes it back when you cancel, click outside the box, or leave the page or the window. If another app holds it, the row says so.
 
+### Pictures
+
+A choice with a few values shows each one as a picture card, and a click picks it. A sample sits under each font's name.
+
+- **Drawn live.** The cards are gpui elements, not image files. A code card uses the theme's own colors and your code font, so your own themes get one too.
+- **The pick** has a blue outline and a bold label. With a value tako can't read, no card has it.
+- **The keyboard:** Tab goes to a row's cards, ← and → move, and Space picks.
+- **A narrow window** puts the cards under the row's name. More cards than fit go on a new line.
+- **On and off** are cards too, so these rows have no switch.
+- **The font menu** shows each name in its own font. It draws only the rows you see, since a Mac has hundreds of fonts.
+
 ### Change a setting
 
 1. The row shows the new value at once, and the app uses it.
@@ -97,10 +114,12 @@ One table, `settings_page/rows.rs`, lists every row: its section, group, name, t
 
 ### Privacy and data
 
-- **The size** of `~/.tako` is counted in the background, and shows when it's ready.
+- **The size** of `~/.tako` is counted in the background. A bar shows what fills it: worktrees, sessions, agents, notes, and everything else.
 - **Rebuild** calls `index.rebuild`, and says "Rebuilding…" until `index.status` says it's done. Search still works, on the old index.
 - **Disk encryption** shows FileVault's state. When it's off, the row links to System Settings.
-- **Your agents** lists each agent tako found, and says it sends your prompts and code to its own provider.
+- **Your agents** is a drawing: your prompts and code go from your Mac to the provider of each agent tako found.
+- **Crash reports** has three cards: ask each time, always, and never.
+- **Remove secrets** shows an error before and after.
 
 **After a crash,** the app looks for reports newer than the last one it asked about, at its start. With `ask`, a box shows the report's text, exactly as the draft gets it, with **Open GitHub draft** and **Don't send**. With `always`, the draft opens. With `never`, nothing happens.
 
@@ -127,6 +146,8 @@ It stays off until you turn it on for a linked folder ([ADR 0005](../adrs/0005-s
 | A window of its own                               | No: the mockups don't have it, and you lose the sidebar            |
 | **"Soon" for sections, no row for missing parts** | **Chosen.** You see what's coming, and every switch works          |
 | Every row of screen 28 now                        | No: four of them would do nothing                                  |
+| **Pictures of each choice**                       | **Chosen.** You see the result before you pick it                  |
+| Dropdowns and switches for every row              | No: you must read, and try each one                                |
 | gpui-component's settings page                    | No: it has its own look, and tako's rows follow the mockups        |
 | **Library search through `code.search`**          | **Chosen.** It has the index. It only needs the line's text        |
 | A click opens the file in tako's editor           | Not now: the editor belongs to a session, and the library has none |
@@ -143,10 +164,11 @@ It stays off until you turn it on for a linked folder ([ADR 0005](../adrs/0005-s
 ## Plan
 
 1. **The page:** the sections, General, Ghost prediction, search, ⌘, and the palette rows (#12).
-2. **Privacy and data,** and the crash question (#12).
-3. **Knowledge library:** link, unlink, progress, and search (#51).
-4. **Search by meaning:** its design here first, then the build (#51, after #98).
-5. **Side-by-side check** after each step: compare with screens 24, 28, 30, 33, 161, and 219 to 221, in light and dark.
+2. **Pictures** in General and in Loops and learning (#12).
+3. **Privacy and data,** and the crash question (#12).
+4. **Knowledge library:** link, unlink, progress, and search (#51).
+5. **Search by meaning:** its design here first, then the build (#51, after #98).
+6. **Side-by-side check** after each step: compare with screens 24, 28, 30, 33, 161, and 219 to 224, in light and dark.
 
 ## Sources
 

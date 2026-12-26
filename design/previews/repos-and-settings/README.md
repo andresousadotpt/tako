@@ -19,3 +19,9 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 15. [220-knowledge-library-states-dark.png](220-knowledge-library-states-dark.png): the same in dark
 16. [221-privacy-and-data-states.png](221-privacy-and-data-states.png): disk encryption, a rebuild, and the question after a crash
 17. [221-privacy-and-data-states-dark.png](221-privacy-and-data-states-dark.png): the same in dark
+18. [222-general-pictures.png](222-general-pictures.png): settings: General, where each choice is a picture
+19. [222-general-pictures-dark.png](222-general-pictures-dark.png): the same in dark
+20. [223-pictures-states.png](223-pictures-states.png): settings with pictures: a narrow window, the keyboard, fonts, your own themes, and what fails
+21. [223-pictures-states-dark.png](223-pictures-states-dark.png): the same in dark
+22. [224-privacy-and-data-pictures.png](224-privacy-and-data-pictures.png): settings: what fills `~/.tako`, and what leaves your Mac
+23. [224-privacy-and-data-pictures-dark.png](224-privacy-and-data-pictures-dark.png): the same in dark
