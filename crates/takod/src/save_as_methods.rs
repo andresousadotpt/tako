@@ -88,6 +88,7 @@ async fn save_with_no_delete(
         file.saving = Some(planned.saving().clone());
     })?;
     let folders = [save.real_scratch.clone()];
+    daemon.ghost_predictions().stop_all().await;
     let moved = move_everything(daemon, &save, planned).await;
     drop(lock);
     match &moved {

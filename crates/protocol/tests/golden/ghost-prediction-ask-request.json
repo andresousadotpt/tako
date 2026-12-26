@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"ghost_prediction.ask","params":{"after":"}","before":"fn main() {","line":17,"path":"/Users/example/repos/api/src/retry.rs","session":"s-1"}}

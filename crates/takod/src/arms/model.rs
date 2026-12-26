@@ -8,11 +8,21 @@ use crate::acp::model::{current_value, effort_option, id, model_option, names, v
 use crate::model_settings::Resolved;
 use crate::model_settings::offer::{self, ModelNames};
 
+const EFFORTS_FROM_THE_LOWEST: [&str; 5] = ["none", "minimal", "low", "medium", "high"];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelPlan {
     pub resolved: Option<Resolved>,
     pub profile_models: Vec<String>,
     pub known_names: ModelNames,
+    pub effort: EffortChoice,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EffortChoice {
+    #[default]
+    AsYouSetIt,
+    Lowest,
 }
 
 #[derive(Debug)]
@@ -95,7 +105,10 @@ pub async fn apply(
     if plan.name().is_some() && model_option(&options).is_none() {
         reasons.push(format!("{agent} lists no models, so it picks its own."));
     }
-    let (step, reason) = effort_step(agent, plan.effort(), &options);
+    let (step, reason) = match plan.effort {
+        EffortChoice::AsYouSetIt => effort_step(agent, plan.effort(), &options),
+        EffortChoice::Lowest => effort_step(agent, lowest_effort(&options).as_deref(), &options),
+    };
     reasons.extend(reason);
     if let Step::Set { option, value } = step {
         options = set(client, session, &option, &value).await?;
@@ -188,6 +201,14 @@ fn effort_step(
     (set, None)
 }
 
+fn lowest_effort(options: &[SessionConfigOption]) -> Option<String> {
+    let offered = values(effort_option(options)?);
+    let lowest = EFFORTS_FROM_THE_LOWEST.iter();
+    lowest
+        .map(|effort| effort.to_string())
+        .find(|effort| offered.contains(effort))
+}
+
 fn not_taken(agent: &str, model: &str, names: &ModelNames) -> String {
     let model = offer::shown(model, names);
     format!("{agent} didn't switch to the model {model}.")
@@ -251,7 +272,20 @@ mod tests {
             }),
             profile_models: profile.iter().map(|model| model.to_string()).collect(),
             known_names: ModelNames::new(),
+            effort: EffortChoice::default(),
         }
+    }
+
+    #[test]
+    fn the_lowest_effort_is_found_in_any_order() {
+        assert_eq!(lowest_effort(&options()).as_deref(), Some("low"));
+        assert_eq!(lowest_effort(&options()[..1]), None);
+        let unknown = option(
+            "effort",
+            SessionConfigOptionCategory::ThoughtLevel,
+            &["fast"],
+        );
+        assert_eq!(lowest_effort(&[unknown]), None);
     }
 
     #[test]

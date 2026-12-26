@@ -20,6 +20,7 @@ mod calls;
 mod colors;
 mod completion;
 mod edits;
+mod ghost_prediction;
 mod hints;
 mod language_server;
 mod problems;

@@ -18,6 +18,7 @@ mod push_guard;
 pub mod queued;
 pub mod redaction;
 pub mod runner;
+pub mod side_agent;
 pub mod signed_out;
 pub mod temp;
 pub mod workplace;

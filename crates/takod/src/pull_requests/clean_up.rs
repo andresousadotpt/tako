@@ -329,6 +329,7 @@ async fn stop_and_remove(
     }
     let real: Vec<PathBuf> = fs::canonicalize(&target.worktree).into_iter().collect();
     daemon.language_servers().hold(&real).await;
+    daemon.ghost_predictions().stop_all().await;
     let git = daemon.git().await;
     let check = check.clone();
     let removed = in_the_worktree(daemon, &target.repo, move || check.remove(&git)).await;

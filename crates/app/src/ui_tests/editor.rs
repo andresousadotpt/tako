@@ -16,6 +16,7 @@ use crate::workspace::Selection;
 
 mod arm_cli;
 mod folding;
+mod ghost_prediction;
 mod language_server;
 mod leaving;
 mod markdown;

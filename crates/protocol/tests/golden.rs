@@ -26,6 +26,7 @@ use tako_protocol::first_commit::{
 use tako_protocol::folder::{
     FolderRedoParams, FolderUndoParams, NotPutBack, PutBack, WhyNotPutBack, YourChangesData,
 };
+use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams, Predictor};
 use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
     NotReadyReason,
@@ -965,6 +966,30 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     language: Language::Rust,
                 }),
             ),
+        ),
+        (
+            "ghost-prediction-ask-request",
+            request(
+                method::GHOST_PREDICTION_ASK,
+                Some(value(GhostPredictionAskParams {
+                    session: SessionId("s-1".to_string()),
+                    path: rust_file(),
+                    line: 17,
+                    before: "fn main() {".to_string(),
+                    after: "}".to_string(),
+                })),
+            ),
+        ),
+        (
+            "ghost-prediction-ask-line-result",
+            result(GhostPrediction::Line {
+                text: "retry(3)".to_string(),
+                from: Predictor::Arm(ArmId("claude-1".to_string())),
+            }),
+        ),
+        (
+            "ghost-prediction-ask-not-in-this-file-result",
+            result(GhostPrediction::NotInThisFile),
         ),
         (
             "language-server-hints-request",

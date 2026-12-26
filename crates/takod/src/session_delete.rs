@@ -207,6 +207,7 @@ async fn delete_everything(
     terminal_methods::end_every_one_of(daemon, &file.session).await;
     refuse_to_lose_work(&what_would_be_lost(daemon, file).await?, params)?;
     daemon.language_servers().hold(folders).await;
+    daemon.ghost_predictions().stop_all().await;
     let taken = scratch_folder::take_if_confirmed(daemon, file, params).await?;
     if matches!(taken, Taken::Unconfirmed) {
         let lost = what_would_be_lost(daemon, file).await?;

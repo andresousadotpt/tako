@@ -43,7 +43,12 @@ impl StatusNote {
     }
 }
 
-pub fn status_line(place: SharedString, note: Option<StatusNote>, cx: &App) -> Div {
+pub fn status_line(
+    place: SharedString,
+    note: Option<StatusNote>,
+    at_the_right: Option<SharedString>,
+    cx: &App,
+) -> Div {
     let palette = cx.palette();
     div()
         .flex()
@@ -57,6 +62,14 @@ pub fn status_line(place: SharedString, note: Option<StatusNote>, cx: &App) -> D
         .text_color(hsla(palette.muted))
         .child(div().flex_none().child(place))
         .children(note.map(|note| status_note(note, cx)))
+        .children(at_the_right.map(|text| {
+            div()
+                .debug_selector(|| "status-right".to_string())
+                .min_w_0()
+                .ml_auto()
+                .truncate()
+                .child(text)
+        }))
 }
 
 fn status_note(note: StatusNote, cx: &App) -> Div {

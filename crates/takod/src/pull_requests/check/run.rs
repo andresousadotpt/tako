@@ -18,6 +18,7 @@ use crate::arms::runner::ArmSpec;
 use crate::arms::workplace::Workplace;
 use crate::daemon::Daemon;
 use crate::diff_methods;
+use crate::marker;
 use crate::model_settings;
 use crate::pull_requests::draft::{self, RepoRead};
 use crate::pull_requests::send;
@@ -98,7 +99,7 @@ async fn check(
         _ = &mut stopped => return Ok(None),
         repos = changed_repos(daemon, &job.targets) => repos.map_err(|error| error.message)?,
     };
-    let marker = marker().map_err(|error| error.to_string())?;
+    let marker = marker::random().map_err(|error| error.to_string())?;
     let prompt = prompt::prompt(&job.summary, &repos, &marker, &known_values);
     let text = match reader::ask(daemon, job.spec, &prompt, stopped).await {
         Read::Answered(text) => text,
@@ -157,10 +158,4 @@ async fn changed_repo(daemon: &Arc<Daemon>, target: &Target) -> Result<ChangedRe
         files,
         more_files: worktree.more_files,
     })
-}
-
-fn marker() -> Result<String, getrandom::Error> {
-    let mut bytes = [0; 8];
-    getrandom::fill(&mut bytes)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }

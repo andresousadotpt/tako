@@ -11,6 +11,7 @@ use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::app_check::AppRule;
 use crate::filevault::{DiskEncryption, FdeSetup};
+use crate::ghost_prediction;
 use crate::language_servers::Limits;
 use crate::mcp::relay;
 use crate::peer;
@@ -44,6 +45,7 @@ pub struct Config {
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
     pub language_servers: Limits,
+    pub ghost_predictions: ghost_prediction::Limits,
     pub sandbox: Arc<dyn Sandbox>,
     pub poll_pull_requests_every: Duration,
 }
@@ -71,6 +73,7 @@ impl Config {
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,
             language_servers: Limits::default(),
+            ghost_predictions: ghost_prediction::Limits::default(),
             sandbox: sandbox::of_this_system(),
             poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
         }

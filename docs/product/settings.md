@@ -89,14 +89,14 @@ Add a server once, and every arm gets it, on any agent. tako sends the list over
 
 ## Loops and learning
 
-| Setting                     | Default  | Notes                                                                                 |
-| --------------------------- | -------- | ------------------------------------------------------------------------------------- |
-| Your default loop           | Auto     | Used when nothing else sets a loop. See [Pick a loop](../loops/README.md#pick-a-loop) |
-| Learning dial for new repos | Balanced | Each repo can change it on the Repos page                                             |
-| Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds)                              |
-| Ghost prediction            | On       | See [Editor](workspace.md#editor)                                                     |
-| Retro                       | On       | One line at the end of a session. See [The retro](../loops/README.md#the-retro)       |
-| No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats)                     |
+| Setting                     | Default  | Notes                                                                                        |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| Your default loop           | Auto     | Used when nothing else sets a loop. See [Pick a loop](../loops/README.md#pick-a-loop)        |
+| Learning dial for new repos | Balanced | Each repo can change it on the Repos page                                                    |
+| Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds)                                     |
+| Ghost prediction            | On       | See [Editor](workspace.md#editor). In `settings.yaml` it's `ghost_prediction`: `on` or `off` |
+| Retro                       | On       | One line at the end of a session. See [The retro](../loops/README.md#the-retro)              |
+| No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats)                            |
 
 With every learning setting off, tako is still a full agent workspace. Learning prompts never show while you type fast, whatever you set here. See [Respect flow](workspace.md#respect-flow).
 

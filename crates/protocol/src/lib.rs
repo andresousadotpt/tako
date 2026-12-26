@@ -10,6 +10,7 @@ pub mod file;
 pub mod first_commit;
 pub mod folder;
 pub mod frame;
+pub mod ghost_prediction;
 pub mod git_host;
 pub mod home;
 pub mod index;
@@ -44,5 +45,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 97;
+pub const PROTOCOL: u32 = 98;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

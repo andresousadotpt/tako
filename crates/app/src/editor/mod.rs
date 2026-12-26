@@ -8,6 +8,7 @@ pub mod file_store;
 pub mod folders;
 mod folding;
 pub mod formatter;
+pub mod ghost_prediction;
 mod head;
 mod keep_place;
 mod labels;

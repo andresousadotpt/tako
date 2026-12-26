@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures::lock::Mutex;
 use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
 use gpui_component::Rope;
-use gpui_component::input::{EditorState, InputEvent, LineDecorationCollection};
+use gpui_component::input::{EditorState, InputEditsEvent, InputEvent, LineDecorationCollection};
 use tako_protocol::language_server::Indent;
 use tako_protocol::types::SessionId;
 
@@ -24,7 +24,7 @@ use crate::labels;
 
 const KEPT_WITH_NO_UNSAVED_TEXT: usize = 10;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileKey {
     pub session: SessionId,
     pub path: PathBuf,
@@ -66,9 +66,10 @@ pub struct OpenFile {
     pub lit_lines: Option<LineDecorationCollection>,
     pub symbols: FileSymbols,
     pub same_symbol: Option<LitSymbol>,
+    pub text_before_an_edit: Rope,
     has_your_text: bool,
     saved: Rope,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl OpenFile {
@@ -108,13 +109,16 @@ impl OpenFile {
             folding::put_the_arrows_next_to_the_text(&state, cx);
         }
         let saved = state.read(cx).text().clone();
-        let changed = key.clone();
+        let (changed, edited) = (key.clone(), key.clone());
         let subscriptions = [
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&state, move |view, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     view.text_changed(&changed, cx);
                 }
+            }),
+            cx.subscribe(&state, move |view, _, event: &InputEditsEvent, cx| {
+                view.lines_edited(&edited, event.edits(), cx);
             }),
         ];
         OpenFile {
@@ -135,6 +139,7 @@ impl OpenFile {
             lit_lines: None,
             symbols: FileSymbols::default(),
             same_symbol: None,
+            text_before_an_edit: saved.clone(),
             has_your_text: false,
             saved,
             _subscriptions: subscriptions,

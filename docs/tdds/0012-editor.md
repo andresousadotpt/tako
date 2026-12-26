@@ -48,28 +48,29 @@ Screen 12 also shows parts that other work builds: the card "Your line and the W
 
 The [Editor](../../design/previews/editor/README.md) screens show more states:
 
-| Screen                                                                                                                | What it shows                                                                                                |
-| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                                   | **Collapse** in place of **Expand**. The session's top bar stays                                             |
-| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png)                 | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks      |
-| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                                 | The banner, **Compare**, a deleted file, and the question about unsaved text                                 |
-| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                                  |
-| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)                               | The other built-in themes on the same code, and the three colors tako changes                                |
-| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)                   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                |
-| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                                 | The change, **Accept and start**, and **Not now**                                                            |
-| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)                         | The status line for a server that's off, missing, starting, running, or stopped                              |
-| [183 A program from the repo](../../design/previews/editor/183-language-server-repo-program.png)                      | The status line, and the choice with the program that a program file names                                   |
-| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)                  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                  |
-| [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                                         | The × at the end of the head                                                                                 |
-| [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)                              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder               |
-| [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                   |
-| [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)                           | The thread, with the **Editor** tab still there                                                              |
-| [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders |
-| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | The search panel with matches, with no match, with replace, and in a read-only file                          |
-| [118 Editor, expanded, in dark](../../design/previews/editor/118-expanded-dark.png)                                   | Screen 75 in dark                                                                                            |
-| [119 Files with limits, and a failed save, in dark](../../design/previews/editor/119-limits-and-failed-save-dark.png) | Screen 76 in dark                                                                                            |
-| [120 When a file changes on disk, in dark](../../design/previews/editor/120-changed-on-disk-dark.png)                 | Screen 77 in dark                                                                                            |
-| [124 A Markdown file](../../design/previews/editor/124-markdown-file.png)                                             | A `.md` file in the right pane and expanded, in light and dark                                               |
+| Screen                                                                                                                | What it shows                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [75 Editor, expanded](../../design/previews/editor/75-expanded.png)                                                   | **Collapse** in place of **Expand**. The session's top bar stays                                              |
+| [76 Files with limits, and a failed save](../../design/previews/editor/76-limits-and-failed-save.png)                 | A read-only file, plain mode, a file tako can't edit, a save that fails, and a folder that macOS blocks       |
+| [77 When a file changes on disk](../../design/previews/editor/77-changed-on-disk.png)                                 | The banner, **Compare**, a deleted file, and the question about unsaved text                                  |
+| [78 tako's syntax theme](../../design/previews/editor/78-tako-syntax-theme.png)                                       | tako's own colors in light and dark, in the editor, a diff, and a tool call                                   |
+| [79 Built-in syntax themes](../../design/previews/editor/79-built-in-syntax-themes.png)                               | The other built-in themes on the same code, and the three colors tako changes                                 |
+| [89 Choose when a language server runs](../../design/previews/editor/89-language-server-choice.png)                   | The two questions, what each answer lets the repo do, and the [program files](#program-files)                 |
+| [90 A changed program file](../../design/previews/editor/90-changed-program-file.png)                                 | The change, **Accept and start**, and **Not now**                                                             |
+| [91 The language server's states](../../design/previews/editor/91-language-server-states.png)                         | The status line for a server that's off, missing, starting, running, or stopped                               |
+| [183 A program from the repo](../../design/previews/editor/183-language-server-repo-program.png)                      | The status line, and the choice with the program that a program file names                                    |
+| [92 Repos: language servers](../../design/previews/repos-and-settings/92-repos-language-servers.png)                  | The same choices on [screen 9, Repos](../../design/previews/repos-and-settings/9-repos.png)                   |
+| [112 Close the editor](../../design/previews/editor/112-close-the-editor.png)                                         | The × at the end of the head                                                                                  |
+| [113 When tako can't read a file](../../design/previews/editor/113-cant-read-a-file.png)                              | A file that isn't there, permission denied, a folder that macOS blocks, and a path to a folder                |
+| [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                    |
+| [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)                           | The thread, with the **Editor** tab still there                                                               |
+| [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders  |
+| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | The search panel with matches, with no match, with replace, and in a read-only file                           |
+| [118 Editor, expanded, in dark](../../design/previews/editor/118-expanded-dark.png)                                   | Screen 75 in dark                                                                                             |
+| [119 Files with limits, and a failed save, in dark](../../design/previews/editor/119-limits-and-failed-save-dark.png) | Screen 76 in dark                                                                                             |
+| [120 When a file changes on disk, in dark](../../design/previews/editor/120-changed-on-disk-dark.png)                 | Screen 77 in dark                                                                                             |
+| [124 A Markdown file](../../design/previews/editor/124-markdown-file.png)                                             | A `.md` file in the right pane and expanded, in light and dark                                                |
+| [218 Ghost prediction, every state](../../design/previews/editor/218-ghost-prediction.png)                            | The chip when Tab takes the line and when you click, the same line, a cut line, failures, and the status line |
 
 The **Syntax theme** row is on [screen 28, Settings](../../design/previews/repos-and-settings/28-general.png).
 
@@ -194,39 +195,39 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 
 **In the app,** in `crates/app/src/editor/`:
 
-| Part           | File                                                                      | Job                                                                                                     |
-| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Editor view    | `view.rs`                                                                 | The head, the text, the banner, and the status line. In the right pane, or expanded                     |
-| Open files     | `open_files.rs`                                                           | One entry per open file: its text, its state on disk, and where you were                                |
-| File store     | `file_store.rs`                                                           | Read, check, and save a file. No UI                                                                     |
-| Folders        | `folders.rs`                                                              | The session's folders and worktrees, and which of them holds a path                                     |
-| Text           | `text.rs`                                                                 | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                                 |
-| Menu           | `menu.rs`                                                                 | The rows of the right-click menu, and which ones are gray                                               |
-| Can't open     | `cant_open.rs`                                                            | Why a file can't open, and its buttons                                                                  |
-| Question       | `question.rs`                                                             | The question about unsaved text                                                                         |
-| Disk edits     | `disk_edits.rs`                                                           | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure                  |
-| Disk look      | `disk_look.rs`                                                            | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI      |
-| On disk        | `on_disk.rs`                                                              | Look every second, take new text, and show the banner and its buttons                                   |
-| Who changed it | `who.rs`                                                                  | The arm whose tool call changed the file. No UI                                                         |
-| Compare        | `compare.rs`                                                              | The disk on the left and your text on the right                                                         |
-| Languages      | `languages.rs`                                                            | Path to language, highlighting on or off, soft wrap on or off. Pure                                     |
-| Text sync      | `language_server/sync.rs`                                                 | What to send to `takod` next for one text: open, edits, a save, or a close. Pure                        |
-| Places         | `language_server/places.rs`                                               | Byte columns to the library's positions and back. Pure                                                  |
-| Language link  | `language_server/link.rs`                                                 | One task per open text that sends its calls in order. Shows the problems                                |
-| Go to          | `language_server/go_to.rs`, `lookup.rs`, `place_list.rs`, `place_rows.rs` | Cmd+click, F12, and the list of places ([TDD 0015](0015-code-intelligence.md#parts))                    |
-| Same symbol    | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                            |
-| Symbols        | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                       |
-| Folding        | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                             |
-| Problems list  | `language_server/problems/`                                               | The list, F8, and the card ([TDD 0015](0015-code-intelligence.md#problems-list))                        |
-| Completion     | `language_server/completion/`                                             | When the list of names opens, its rows, and its keys ([TDD 0015](0015-code-intelligence.md#completion)) |
-| Signature help | `language_server/signature/`                                              | The card with the parameters ([TDD 0015](0015-code-intelligence.md#signature-help))                     |
-| Hover card     | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                                   |
-| Server's state | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                        |
-| Choice         | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                      |
-| Cards          | `language_server/card.rs`, `choice_card.rs`, `review_card.rs`             | Load, draw, and send the choice and the review                                                          |
-| Finished lines | `finished_line.rs`                                                        | Decide when you finished a line. Pure                                                                   |
-| Ghost row      | `ghost_row.rs`                                                            | The spacer, the gray line, and its chip                                                                 |
-| Syntax themes  | `../theme/syntax/`                                                        | Read the built-in themes and yours, check them, and give the library the one you picked                 |
+| Part             | File                                                                      | Job                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Editor view      | `view.rs`                                                                 | The head, the text, the banner, and the status line. In the right pane, or expanded                           |
+| Open files       | `open_files.rs`                                                           | One entry per open file: its text, its state on disk, and where you were                                      |
+| File store       | `file_store.rs`                                                           | Read, check, and save a file. No UI                                                                           |
+| Folders          | `folders.rs`                                                              | The session's folders and worktrees, and which of them holds a path                                           |
+| Text             | `text.rs`                                                                 | Bytes to text and back: UTF-8, line ends, and the byte order mark. Pure                                       |
+| Menu             | `menu.rs`                                                                 | The rows of the right-click menu, and which ones are gray                                                     |
+| Can't open       | `cant_open.rs`                                                            | Why a file can't open, and its buttons                                                                        |
+| Question         | `question.rs`                                                             | The question about unsaved text                                                                               |
+| Disk edits       | `disk_edits.rs`                                                           | Turn "the text I have" and "the text on disk" into line edits, with `imara-diff`. Pure                        |
+| Disk look        | `disk_look.rs`                                                            | One look at the open file on disk: nothing new, new text, deleted, or a file you can't edit. No UI            |
+| On disk          | `on_disk.rs`                                                              | Look every second, take new text, and show the banner and its buttons                                         |
+| Who changed it   | `who.rs`                                                                  | The arm whose tool call changed the file. No UI                                                               |
+| Compare          | `compare.rs`                                                              | The disk on the left and your text on the right                                                               |
+| Languages        | `languages.rs`                                                            | Path to language, highlighting on or off, soft wrap on or off. Pure                                           |
+| Text sync        | `language_server/sync.rs`                                                 | What to send to `takod` next for one text: open, edits, a save, or a close. Pure                              |
+| Places           | `language_server/places.rs`                                               | Byte columns to the library's positions and back. Pure                                                        |
+| Language link    | `language_server/link.rs`                                                 | One task per open text that sends its calls in order. Shows the problems                                      |
+| Go to            | `language_server/go_to.rs`, `lookup.rs`, `place_list.rs`, `place_rows.rs` | Cmd+click, F12, and the list of places ([TDD 0015](0015-code-intelligence.md#parts))                          |
+| Same symbol      | `language_server/same_symbol.rs`                                          | Light the other uses of a name ([TDD 0015](0015-code-intelligence.md#parts))                                  |
+| Symbols          | `symbols/`                                                                | The names in the file ([TDD 0015](0015-code-intelligence.md#symbols-in-the-file))                             |
+| Folding          | `folding.rs`                                                              | Fold, unfold, and the count of hidden lines                                                                   |
+| Problems list    | `language_server/problems/`                                               | The list, F8, and the card ([TDD 0015](0015-code-intelligence.md#problems-list))                              |
+| Completion       | `language_server/completion/`                                             | When the list of names opens, its rows, and its keys ([TDD 0015](0015-code-intelligence.md#completion))       |
+| Signature help   | `language_server/signature/`                                              | The card with the parameters ([TDD 0015](0015-code-intelligence.md#signature-help))                           |
+| Hover card       | `language_server/hover.rs`                                                | Ask about the name under the mouse, and show the card                                                         |
+| Server's state   | `language_server/status.rs`, `labels.rs`                                  | The words and the button of the status line for each state. Pure                                              |
+| Choice           | `language_server/choice.rs`                                               | Your picks, and what they mean for this file. Pure                                                            |
+| Cards            | `language_server/card.rs`, `choice_card.rs`, `review_card.rs`             | Load, draw, and send the choice and the review                                                                |
+| Finished lines   | `finished_line.rs`                                                        | Decide when you finished a line. Pure                                                                         |
+| Ghost prediction | `ghost_prediction/`                                                       | Which line you finished, the setting, the spacer, the gray line and its chip, and the note in the status line |
+| Syntax themes    | `../theme/syntax/`                                                        | Read the built-in themes and yours, check them, and give the library the one you picked                       |
 
 **In `takod`:**
 
@@ -250,7 +251,7 @@ Limits with no source, like sizes and times, are first guesses `[AI INFERRED]`. 
 | Choices          | `language_servers/choices.rs`                                                | Your choice per repo and language, and whether a server may run in a worktree. Pure                            |
 | Program files    | `language_servers/program_files.rs`                                          | Find them, keep the versions you accepted, and make the diff                                                   |
 | Documents        | `language_servers/documents.rs`, `texts.rs`                                  | A copy of each open text, and the change from byte to UTF-16 columns                                           |
-| Ghost prediction | `ghost_prediction/`                                                          | The agent session, the prompt, and the check of its answer                                                     |
+| Ghost prediction | `ghost_prediction.rs`, `ghost_prediction/`, `arms/side_agent.rs`             | The agent session, the prompt, and the check of its answer                                                     |
 | Methods          | `language_server_methods.rs`, `ghost_prediction_methods.rs`                  | Read the params, call the parts                                                                                |
 
 ### Open a file
@@ -553,25 +554,39 @@ Both servers always run in [tako's sandbox](../adrs/0014-trust-sandbox.md#langua
 
 **When it asks.** You finished a line when your caret leaves it, the line changed, and it isn't blank. Enter, an arrow key, and a click all count. tako asks once for that line, and again only if you change it and leave it again. Pasted text over one line doesn't count.
 
-**It doesn't ask** when the setting is off, in plain mode, in a file a `read()` deny rule covers, or in Markdown. Then no agent starts.
+**It doesn't ask** in these cases, and no agent starts:
 
-**Who answers.** The agent and model of the arm whose worktree the file is in. In your session folder, the session's model setting. `takod` starts a second agent session for it, in its own process, apart from the arm's:
+- The setting is off, or the file is in plain mode, read-only, or Markdown.
+- The line has no letter and no digit, like `});`.
+- You just took a prediction there.
+- A `read()` rule denies the file, or asks you first.
+- The file often holds secrets, like `.env` or a `.pem` file. [TDD 0017](0017-no-repo.md#the-copies) has the list of names. tako has no `read()` rule for `.env`, so a rule alone doesn't protect it.
+
+The app knows the last two only after its first question. Until then the status line says "Ghost prediction on".
+
+**Who answers.** The agent and model of the arm that works in the file's folder. With no arm there, the session's model setting. `takod` starts a second agent session for it, in its own process, apart from the arm's:
 
 - It runs in Read only mode, with the lowest effort the model lists and no MCP servers. `takod` refuses every permission request.
-- It starts at the first finished line and stops after 10 minutes. After 20 lines, a new one starts, so its context stays small.
+- It starts at the first finished line and stops after 10 minutes without use. After 20 lines, a new one starts, so its context stays small.
+- All of tako has one at most. A line in another folder, or for another agent or model, starts a new one.
+- It also stops 30 seconds after the last app leaves, before tako deletes or moves its folder, and when `takod` quits.
+- While it answers, only your newest line waits. An older one gets no prediction.
 - The arm's conversation doesn't change, and the arm can be in a turn.
 
-**What it gets:** the path, 60 lines above, 20 lines below, and "write the one line that goes here". Your line isn't in the prompt, so the answer is the agent's own. The text goes through `tako-redact` first. When the arm wrote a handoff, its summary goes in too, since it says what the code is for.
+**What it gets:** the path, 60 lines above, 20 lines below, and "write the one line that goes here". Your line isn't in the prompt, so the answer is the agent's own. The text goes through `tako-redact` first. When the arm wrote a [handoff](0017-handoffs.md), its summary goes in too, since it says what the code is for. That part comes with the loops (#43).
 
-**What it gives back:** one line, at most 400 characters. `takod` drops anything else. It writes the tokens to the usage log like an arm's turn, with `ghost_prediction` as the arm.
+**What it gives back:** one line, at most 400 characters. `takod` drops anything else, and a line with a hidden character or a removed secret. The app gives it the indentation of your line.
 
-**On screen:**
+**Its tokens** go to the usage log like an arm's turn, with `ghost_prediction` as the arm. The usage log comes with the usage meter (#50), so until then nothing counts them. @andresousadotpt decided on 2026-12-26 to build the ghost prediction first.
+
+**On screen** ([screen 218](../../design/previews/editor/218-ghost-prediction.png)):
 
 1. The app drops the answer if you changed or deleted the line since.
 2. It waits for a pause of 500 ms in your typing, then adds a spacer row under your line. If that row is above your caret, the scroll moves by one row, so the text under your eyes stays where it is.
-3. The row shows the line in `muted` `mono`, with the chip "Writer · Tab to take".
+3. The row shows the line in `muted` `mono`, with the chip "Writer · Tab to take". When your caret isn't on your line, the chip says "Writer · Click to take". With no arm in the folder, it names the agent, like "Claude Code". A long line is cut with "…", and taking it takes all of it.
 4. **Tab** takes it only while your caret is on your own line: it replaces your text, as one undo step. Everywhere else, Tab indents. You already wrote your line, so you compare first. A click on the chip always takes it.
 5. **Esc**, a change to your line, or the next ghost prediction removes it. One shows at a time.
+6. The status line says "Ghost prediction on", "Ghost prediction off", "No ghost prediction in this file", or [why it failed](#errors). In Markdown, plain mode, and a read-only file, it says nothing.
 
 If the agent's line equals yours, apart from spaces, the chip says "Same as the Writer's" and there's nothing to take.
 
@@ -737,7 +752,7 @@ language_servers:
 | `language_server.choices`      | `session`, `path`                                                                  | `language`, `run_in`, `repo_code`, `digest`, and `program_files`: each a `path`, its `diff`, a `problem`, and its `repo_programs` |
 | `language_server.choose`       | `session`, `path`, `run_in`, `repo_code`, `digest`                                 | A `LanguageServer`                                                                                                                |
 | `language_server.start`        | `worktree`, `language`: for **Try again**                                          | A `LanguageServer`                                                                                                                |
-| `ghost_prediction.ask`         | `session`, `path`, `line`, `before`, `after`                                       | `text` and `from` (the arm or agent), or `null`                                                                                   |
+| `ghost_prediction.ask`         | `session`, `path`, `line`, `before`, `after`                                       | `state`: `line` with `text` and `from` (the `arm` or the `agent`), `nothing`, or `not_in_this_file`                               |
 
 | Notification               | What it carries                                                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -771,29 +786,29 @@ language_servers:
 
 ### Errors
 
-| What fails                                           | What you see                                                                                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The file isn't there                                 | "tako can't open this file. It isn't there anymore. It was moved or deleted." with **Ask an agent** ([screen 113](../../design/previews/editor/113-cant-read-a-file.png)) |
-| You can't read the file                              | The same title. "Permission denied. Your Mac account can't read this file." with **Ask an agent**                                                                         |
-| macOS blocks the folder of a file you open           | The same title. "macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**                       |
-| It's a pipe or a device                              | The same title. "It's a pipe or a device. The editor opens only files." with **Show in Finder**                                                                           |
-| Another read error                                   | The same title. "macOS says: " and the error, with **Ask an agent**                                                                                                       |
-| **Ask an agent** fails                               | Why, in red under the buttons                                                                                                                                             |
-| A save fails                                         | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                                     |
-| macOS blocks the folder of a file you save           | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**           |
-| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                            |
-| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                              |
-| tako can't save your choice of a language server     | "tako couldn't save your choice: " and why. Your answers stay in the card. **Ask an agent**, **Cancel**, and **Try again**                                                |
-| tako can't save your answer about a program file     | "tako couldn't save your answer: " and why. The server stays off. **Ask an agent**, **Try again**, and **Not now**                                                        |
-| tako's sandbox is missing                            | "rust-analyzer stopped: tako's sandbox isn't available.", with **Try again**. @andresousadotpt approved this text on 2026-12-24                                           |
-| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                         |
-| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                               |
-| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                  |
-| A program file names a program from the repo         | "rust-analyzer is off. This repo's .cargo/config.toml can run its code", with **Change**                                                                                  |
-| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                             |
-| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                                   |
-| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction" and why. After 3 in a row, tako stops asking until you open the next file                                 |
-| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                                                      |
+| What fails                                           | What you see                                                                                                                                                                                 |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The file isn't there                                 | "tako can't open this file. It isn't there anymore. It was moved or deleted." with **Ask an agent** ([screen 113](../../design/previews/editor/113-cant-read-a-file.png))                    |
+| You can't read the file                              | The same title. "Permission denied. Your Mac account can't read this file." with **Ask an agent**                                                                                            |
+| macOS blocks the folder of a file you open           | The same title. "macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**                                          |
+| It's a pipe or a device                              | The same title. "It's a pipe or a device. The editor opens only files." with **Show in Finder**                                                                                              |
+| Another read error                                   | The same title. "macOS says: " and the error, with **Ask an agent**                                                                                                                          |
+| **Ask an agent** fails                               | Why, in red under the buttons                                                                                                                                                                |
+| A save fails                                         | "tako can't save lib/net.ts: permission denied." Your text stays, and stays unsaved. **Ask an agent**                                                                                        |
+| macOS blocks the folder of a file you save           | "tako can't save lib/net.ts: macOS blocks this folder. Turn on tako in System Settings › Files and Folders." with **Open System Settings** and **Ask an agent**                              |
+| The server isn't installed                           | "rust-analyzer isn't installed", with the command and **Copy**. For TypeScript: "TypeScript 7 isn't installed"                                                                               |
+| The server crashed twice                             | "rust-analyzer stopped: " and its last line, with **Try again**. The editor works without it                                                                                                 |
+| tako can't save your choice of a language server     | "tako couldn't save your choice: " and why. Your answers stay in the card. **Ask an agent**, **Cancel**, and **Try again**                                                                   |
+| tako can't save your answer about a program file     | "tako couldn't save your answer: " and why. The server stays off. **Ask an agent**, **Try again**, and **Not now**                                                                           |
+| tako's sandbox is missing                            | "rust-analyzer stopped: tako's sandbox isn't available.", with **Try again**. @andresousadotpt approved this text on 2026-12-24                                                              |
+| The repo isn't trusted                               | "rust-analyzer is off until you trust this repo", with **Review**                                                                                                                            |
+| A program file changed                               | "rust-analyzer is off. Writer changed rust-toolchain.toml", with **Review**                                                                                                                  |
+| The repo has a `rust-analyzer.toml`                  | "rust-analyzer is off. This repo's rust-analyzer.toml can run its code", with **Change**                                                                                                     |
+| A program file names a program from the repo         | "rust-analyzer is off. This repo's .cargo/config.toml can run its code", with **Change**                                                                                                     |
+| A syntax theme file doesn't parse                    | The last good colors. Settings shows the file, the line, and **Ask an agent**                                                                                                                |
+| No definition found                                  | "No definition found" in the status line, for 3 seconds                                                                                                                                      |
+| The ghost prediction fails, or takes over 30 seconds | Nothing in the text. The status line says "No ghost prediction:" and why. After 3 in a row, it says "Ghost prediction stopped until you open another file", and tako stops asking until then |
+| `takod` is down                                      | You can edit and save. The status line says "Waiting for takod…". Then the app opens the files again                                                                                         |
 
 ## Options
 
@@ -852,7 +867,16 @@ The target is under 16 ms from a key press to the screen. Two measures cover it:
 | Markdown, 2,000 lines, wraps | 2.7 ms      | 8.2 ms               | 8.5 ms      |
 | One line of 976 KB           | 0.8 ms      | 1.1 ms               | 1.4 ms      |
 
-- **Sample files:** `scripts/typing-samples.sh` writes them to a temp folder, and tako never saves them. Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit, and a ghost prediction on every line, once steps 8 and 11 are in.
+**A ghost prediction adds no time to a key.** `make check-typing` finishes 100 lines without one and 100 with one:
+
+| File                      | Letter, median | Enter, median | Slowest key |
+| ------------------------- | -------------- | ------------- | ----------- |
+| Rust, 1,000 lines, none   | 1.2 ms         | 3.4 ms        | 4.3 ms      |
+| Rust, 1,000 lines, shown  | 1.3 ms         | 3.5 ms        | 3.7 ms      |
+| Rust, 34,000 lines, none  | 2.2 ms         | 7.4 ms        | 8.2 ms      |
+| Rust, 34,000 lines, shown | 2.1 ms         | 7.3 ms        | 8.0 ms      |
+
+- **Sample files:** `scripts/typing-samples.sh` writes them to a temp folder, and tako never saves them. Rust with 1,000 and 34,000 lines, Markdown with 2,000 lines and soft wrap, and one line of 976 KB. The 1,000-line file runs again with a fake language server that sends problems on every edit.
 - **The journal is behind GPUI's `profiler` feature.** A `measure` feature of `tako-app` turns it on for this build only. The app you install doesn't have it.
 - **Why not GPUI's own key counter:** `Window::input_latency_snapshot` counts only the keys that run an action, like Enter. A letter goes into the text after GPUI's count of the key ends.
 - **Leave the Mac alone while it runs.** macOS draws no frames for a window that's covered, so the measure stops with an error that says how many keys got one.
@@ -866,7 +890,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 - **A server runs in [tako's sandbox](#in-takos-sandbox),** always. It writes only to the places in that table, and can't read your keys.
 - **What stays open:** the network, and every file that isn't hidden. So the repo's own code, once you allowed it, can send your files out. The [small gap](#what-tako-sends) stays too.
 - **Only `takod` writes your choices.** They sit in `~/.tako`, outside every worktree, so an arm needs your approval to change them ([ADR 0013](../adrs/0013-permission-modes.md)).
-- **The ghost prediction sends code to the agent's provider,** the one the arm already uses. It goes through redaction and respects `read()` deny rules.
+- **The ghost prediction sends code to the agent's provider,** the one the arm already uses. It goes through redaction and respects `read()` rules. A file that often holds secrets never goes out.
 - **Answers are data.** The agent's line and a server's text are drawn, never run. Links in a hover card open only `https`.
 - **Logs** hold paths, states, and times. Never your text.
 
@@ -875,7 +899,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
 - **Unit:**
     - `file_store`: `\r\n`, a byte order mark, no last line break, a link, a link that leaves the session's folders, a hard link, a mode, a read-only folder, a change between open and save, and a change right before the rename.
     - `disk_edits`: random texts. The edits turn one into the other, and a caret in an unchanged line stays in it.
-    - `finished_line`: Enter, arrow, click, undo, paste, and a blank line.
+    - `your_line`: Enter, arrow, click, undo, paste, and a blank line.
     - Byte to UTF-16 columns, with an emoji and an accent.
     - Pool rules, with a fake clock: 10 minutes, the fifth server, the third rust-analyzer, one restart, and a stop by tako that isn't a crash.
     - Choices: every mix of `run_in`, `repo_code`, your folder, a worktree, and each program file.
@@ -884,7 +908,7 @@ Also measured, with no target yet: open to first frame, and the size the grammar
     - Syntax themes: the contrast of each built-in color, a file with two themes, an unknown name, a missing name, and a broken file. Markdown's bold, italic, blue, and gray text, and that no other language uses its names.
 - **Socket,** with a fake language server that follows a script: start on open, never in an untrusted repo, never before you choose, not installed, crash, crash again, and quit. A deleted session, and a delete that asks first. A changed `rust-toolchain.toml` stops a running server, and so does a Cargo config that now names a program from the repo. `choose` with an old `digest` fails.
 - **Two worktrees:** the same path has its definition on a different line in each. Open both, stop the first by opening a fifth, and Cmd+click again. The path and the line must be right.
-- **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, a late answer, and tokens in the usage log.
+- **Ghost prediction,** with the fake agent: one request per finished line, none with the setting off, none for a `.env` file with a deny rule, an answer of two lines, and a late answer. Tokens in the usage log come with #50.
 - **UI,** with the fake `takod`: open, type, save. A change on disk with and without unsaved text, while a save runs, and while the question about unsaved text shows. A delete, then a new file with the same name. An arm that writes many times in a row. Tab on your line and on another. Quit with unsaved text. Wrapped lines in a Markdown file stay on the screen when the file changes. A click on a link in it opens nothing. Each state of a language server, your choice, the review, Cmd+click in Rust and TypeScript, the hover card, problems of an old text, and a `takod` that comes back.
 - **On a real Mac,** in `make test-mac`, with the real servers: Cmd+click in a small Rust and a small TypeScript project. With the repo's own code off, a `build.rs` and a content mapper that each write a file must not run. With it on, they must. In a folder with no git, in a repo with no commit, in a scratch folder, and for a single file, problems and definitions must work in both languages. Each new server version runs this again.
 
@@ -903,7 +927,7 @@ Each step ships on its own and leaves tako working.
 | 7    | **Servers in `takod`.** The list, the choices, program files, the pool, text sync, and the methods, tested with the fake server                                                                                                                                                                                                                                                                                                                                                                         | #34           |
 | 8    | **Servers on screen.** The choice, the review of a program file, Cmd+click, hover, problems, and the status line. The choices on the Repos page come with that page                                                                                                                                                                                                                                                                                                                                     | #34           |
 | 9    | **Sandbox spike.** Run both servers in tako's sandbox, and write down what breaks. Then the user decides                                                                                                                                                                                                                                                                                                                                                                                                | A new issue   |
-| 10   | **Ghost prediction in `takod`.** The agent session, the prompt, the checks, and the usage log. Its tokens need the usage meter (#50)                                                                                                                                                                                                                                                                                                                                                                    | #35           |
+| 10   | **Ghost prediction in `takod`.** The agent session, the prompt, and the checks. The usage log comes with the usage meter (#50)                                                                                                                                                                                                                                                                                                                                                                          | #35           |
 | 11   | **Ghost prediction on screen.** Finished lines, the row, the chip, and Tab                                                                                                                                                                                                                                                                                                                                                                                                                              | #35           |
 | 12   | **Side-by-side check.** `make previews` gets the editor in the right pane, expanded, with a Markdown file, with each banner, with each language server state, and in each built-in syntax theme. Compare them with [screen 12](../../design/previews/ship-a-feature/12-editor.png), [screen 124](../../design/previews/editor/124-markdown-file.png), and the new mockups, in light and dark, with the [visual check](0009-theme.md#visual-check). List each difference, and fix it or say why it stays | #33, #34, #35 |
 

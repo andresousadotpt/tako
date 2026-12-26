@@ -32,3 +32,5 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 28. [209-language-server-no-repo-dark.png](209-language-server-no-repo-dark.png): the same in dark
 29. [217-language-server-last-texts.png](217-language-server-last-texts.png): a setting that tako can't follow, the wait for the version check, and a shell that gives no `PATH`
 30. [217-language-server-last-texts-dark.png](217-language-server-last-texts-dark.png): the same in dark
+31. [218-ghost-prediction.png](218-ghost-prediction.png): every state of the ghost prediction, under your line and in the status line
+32. [218-ghost-prediction-dark.png](218-ghost-prediction-dark.png): the same in dark

@@ -18,6 +18,7 @@ use tako_protocol::file::{
 };
 use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
+use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
@@ -1167,6 +1168,15 @@ impl Takod for FakeTakod {
                 version: params.version,
                 names: in_view.cloned().collect(),
             })
+        })
+    }
+
+    fn predict_line(
+        &self,
+        params: &GhostPredictionAskParams,
+    ) -> Result<GhostPrediction, CallError> {
+        self.answer(method::GHOST_PREDICTION_ASK, json!(params), || {
+            Ok(GhostPrediction::Nothing)
         })
     }
 

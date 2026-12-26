@@ -29,6 +29,7 @@ use crate::editor::cant_open::cant_open;
 use crate::editor::file_store::{self, CantOpen, CantSave, DiskFile};
 use crate::editor::folders::{Place, SessionFolders};
 use crate::editor::folding;
+use crate::editor::ghost_prediction::GhostPredictions;
 use crate::editor::head::{Head, Pill, head};
 use crate::editor::labels;
 use crate::editor::language_server::LanguageTools;
@@ -132,6 +133,7 @@ pub struct EditorView {
     ask_error: Option<(PathBuf, String)>,
     pub(super) menu: Option<OpenMenu>,
     pub(super) language: LanguageTools,
+    pub(super) ghost: GhostPredictions,
     pub(super) symbol_tree: Option<OpenTree>,
     pub(super) symbols_row: Rc<Cell<Bounds<Pixels>>>,
     _window_activation: Subscription,
@@ -179,6 +181,7 @@ impl EditorView {
             ask_error: None,
             menu: None,
             language: LanguageTools::default(),
+            ghost: GhostPredictions::default(),
             symbol_tree: None,
             symbols_row: Rc::default(),
             _window_activation: window_activation,
@@ -841,7 +844,7 @@ impl EditorView {
             .children(self.render_the_calls(cx))
             .children(self.render_problems(cx))
             .child(
-                status_line(place_in_the_text, note, cx)
+                status_line(place_in_the_text, note, self.ghost_note(file, cx), cx)
                     .debug_selector(|| "editor-status".to_string()),
             )
     }
@@ -874,9 +877,11 @@ impl EditorView {
             .capture_any_mouse_down(
                 cx.listener(|view, event, window, cx| view.text_pressed(event, window, cx)),
             )
+            .relative()
             .flex_1()
             .min_h_0()
             .child(editor)
+            .children(self.render_the_ghost(cx))
     }
 
     fn save_banner(
@@ -957,6 +962,7 @@ impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
         self.refresh_the_problems(cx);
         self.close_what_needs_your_caret(window, cx);
+        self.follow_your_line(cx);
         if let Some(preview) = self.render_the_preview(cx) {
             return preview;
         }
@@ -1017,6 +1023,9 @@ impl Render for EditorView {
             .capture_action(cx.listener(|view, _: &IndentInline, window, cx| {
                 view.tab_takes_a_name(window, cx);
             }))
+            .capture_action(cx.listener(|view, _: &IndentInline, window, cx| {
+                view.tab_takes_the_line(window, cx);
+            }))
             .capture_action(cx.listener(|view, enter: &Enter, window, cx| {
                 view.enter_takes_a_name(enter, window, cx);
                 view.enter_takes_a_fix(enter, window, cx);
@@ -1026,6 +1035,9 @@ impl Render for EditorView {
                 view.escape_closes_the_names(cx);
                 view.escape_closes_the_fixes(cx);
                 view.escape_closes_the_field(window, cx);
+            }))
+            .capture_action(cx.listener(|view, _: &Escape, window, cx| {
+                view.escape_removes_the_ghost(window, cx);
             }))
             .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
                 view.move_in_the_names(-1, cx);

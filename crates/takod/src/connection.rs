@@ -27,6 +27,7 @@ use crate::file_methods;
 use crate::first_commit_methods;
 use crate::folder_methods;
 use crate::framing::read_frame;
+use crate::ghost_prediction_methods;
 use crate::git_host_methods;
 use crate::index_methods;
 use crate::language_server_methods;
@@ -89,6 +90,7 @@ pub async fn serve_connection(daemon: Arc<Daemon>, stream: UnixStream) {
     attach_methods::unlock_ended(&daemon);
     daemon.forget(connection.id);
     language_server_methods::connection_ended(&daemon, connection.id);
+    ghost_prediction_methods::connection_ended(&daemon);
     drop(connection);
     let Ok(mut writer) = writer.await else {
         return;
@@ -430,6 +432,10 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 self.reply_later(id, language_server_methods::hints(daemon, asked));
             }
+            method::GHOST_PREDICTION_ASK => self.reply_later(
+                id,
+                ghost_prediction_methods::ask(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::LANGUAGE_SERVER_CHOICES => self.reply_later(
                 id,
                 language_server_methods::choices(Arc::clone(&self.daemon), params.cloned()),

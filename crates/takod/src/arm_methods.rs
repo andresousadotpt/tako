@@ -21,7 +21,7 @@ use crate::agent_methods;
 use crate::agents::delivery;
 use crate::agents::env::AgentEnv;
 use crate::agents::start::{NotReady, StartPlan};
-use crate::arms::model::ModelPlan;
+use crate::arms::model::{EffortChoice, ModelPlan};
 use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
 use crate::arms::runner::{self, ArmSpec};
@@ -224,6 +224,7 @@ pub fn arm_spec(
             resolved: model,
             profile_models: daemon.agents().models(agent),
             known_names: daemon.agents().model_names(agent),
+            effort: EffortChoice::default(),
         },
         plan,
         temp: daemon.config().arm_temp.join(&arm.0),

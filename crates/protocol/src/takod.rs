@@ -9,6 +9,7 @@ use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
+use crate::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
@@ -232,6 +233,8 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerCallsParams,
     ) -> Result<LanguageServerCalls, CallError>;
+    fn predict_line(&self, params: &GhostPredictionAskParams)
+    -> Result<GhostPrediction, CallError>;
     fn find_hints(
         &self,
         params: &LanguageServerHintsParams,
@@ -683,6 +686,13 @@ impl Takod for Client {
         params: &LanguageServerColorsParams,
     ) -> Result<LanguageServerColors, CallError> {
         Client::find_colors(self, params)
+    }
+
+    fn predict_line(
+        &self,
+        params: &GhostPredictionAskParams,
+    ) -> Result<GhostPrediction, CallError> {
+        Client::predict_line(self, params)
     }
 
     fn find_hints(

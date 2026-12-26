@@ -35,6 +35,7 @@ use crate::copies::SessionCopies;
 use crate::diff::cache::DiffCache;
 use crate::error::without_code;
 use crate::files::FileLists;
+use crate::ghost_prediction::GhostPredictions;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::mcp::Mcp;
@@ -138,6 +139,7 @@ pub struct Daemon {
     file_lists: FileLists,
     copies: Arc<SessionCopies>,
     language_servers: LanguageServers,
+    ghost_predictions: GhostPredictions,
     pull_requests: PullRequestStore,
     pull_request_stories: PullRequestStories,
     terminals: Terminals,
@@ -163,6 +165,7 @@ impl Daemon {
             file_lists: FileLists::in_home(&config.home),
             copies: Arc::default(),
             language_servers: LanguageServers::default(),
+            ghost_predictions: GhostPredictions::default(),
             pull_requests: PullRequestStore::new(&config.home),
             pull_request_stories: PullRequestStories::default(),
             terminals: Terminals::default(),
@@ -231,6 +234,10 @@ impl Daemon {
         if let Err(error) = ended {
             tracing::warn!(%error, "can't end the copies of a session");
         }
+    }
+
+    pub fn ghost_predictions(&self) -> &GhostPredictions {
+        &self.ghost_predictions
     }
 
     pub fn language_servers(&self) -> &LanguageServers {

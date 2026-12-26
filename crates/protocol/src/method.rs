@@ -99,6 +99,7 @@ pub const DIFF_GET: &str = "diff.get";
 pub const WORKTREE_CHANGED: &str = "worktree.changed";
 pub const STORY_GET: &str = "story.get";
 pub const STORY_CHANGED: &str = "story.changed";
+pub const GHOST_PREDICTION_ASK: &str = "ghost_prediction.ask";
 pub const LANGUAGE_SERVER_OPEN: &str = "language_server.open";
 pub const LANGUAGE_SERVER_EDIT: &str = "language_server.edit";
 pub const LANGUAGE_SERVER_SAVE: &str = "language_server.save";

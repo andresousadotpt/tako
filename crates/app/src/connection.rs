@@ -62,6 +62,7 @@ use self::language_servers::LanguageServers;
 pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
 use crate::connector::{Connector, StartError};
+use crate::editor::ghost_prediction::setting as ghost_setting;
 use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
 use crate::editor::language_server::line_details::{
     LineDetail, ShownDetails, setting as detail_setting,
@@ -113,6 +114,7 @@ pub struct Connection {
     appearance_shown: Value,
     your_model: Option<ModelSetting>,
     completion_setting: CompletionSetting,
+    predicts_lines: bool,
     inlay_hints_shown: Value,
     shows_semantic_colors: bool,
     trust: TrustReports,
@@ -178,6 +180,7 @@ impl Connection {
             appearance_shown: Value::Null,
             your_model: None,
             completion_setting: CompletionSetting::default(),
+            predicts_lines: ghost_setting::is_on(None),
             inlay_hints_shown: Value::Null,
             shows_semantic_colors: false,
             trust: TrustReports::default(),
@@ -264,6 +267,10 @@ impl Connection {
             hints: self.shows_inlay_hints(),
             colors: self.shows_semantic_colors,
         }
+    }
+
+    pub fn predicts_lines(&self) -> bool {
+        self.predicts_lines
     }
 
     pub fn completion_setting(&self) -> CompletionSetting {
@@ -1066,6 +1073,7 @@ impl Connection {
         menus::set(cx);
         shortcut::use_setting(values.get(shortcut::SETTING), cx);
         self.completion_setting = CompletionSetting::from_setting(values.get(completion::SETTING));
+        self.predicts_lines = ghost_setting::is_on(values.get(ghost_setting::SETTING));
         let hints = values.get(detail_setting::INLAY_HINTS);
         self.inlay_hints_shown = hints.cloned().unwrap_or(Value::Null);
         let colors = detail_setting::SEMANTIC_COLORS;
@@ -1419,7 +1427,7 @@ async fn keep_trying(
     }
 }
 
-const SETTINGS_THE_APP_USES: [&str; 9] = [
+const SETTINGS_THE_APP_USES: [&str; 10] = [
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,
@@ -1427,6 +1435,7 @@ const SETTINGS_THE_APP_USES: [&str; 9] = [
     shortcut::SETTING,
     YOUR_MODEL,
     completion::SETTING,
+    ghost_setting::SETTING,
     detail_setting::INLAY_HINTS,
     detail_setting::SEMANTIC_COLORS,
 ];

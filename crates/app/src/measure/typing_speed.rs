@@ -44,6 +44,8 @@ const KEYS_AFTER_EACH_FORMAT: usize = 5;
 const KEYS_WITH_THE_FIXES_OPEN: usize = 100;
 const KEYS_WITH_CALLS_AND_HINTS: usize = 200;
 const KEYS_WITH_COLORS: usize = 200;
+const LINES_WITH_A_PREDICTION: usize = 100;
+const YOU_PAUSE: Duration = Duration::from_millis(500);
 const COLORS_ON_A_LINE: usize = 50;
 const HINTS_ON_A_LINE: usize = 40;
 const LONGEST_HINT: usize = 100;
@@ -492,6 +494,29 @@ impl Screen {
         self.settle();
     }
 
+    fn finish_lines(&mut self, prediction: &serde_json::Value) -> FinishedLines {
+        self.takod
+            .set_reply(method::GHOST_PREDICTION_ASK, prediction);
+        let editor = self.editor();
+        let (mut letters, mut enters, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..LINES_WITH_A_PREDICTION {
+            letters.push(self.time_of("x"));
+            enters.push(self.time_of("enter"));
+            self.answer_and_draw();
+            self.cx.advance_clock(YOU_PAUSE);
+            rows.push(self.answer_and_draw());
+            let shown = self.cx.update(|cx| editor.read(cx).shown_ghost(cx));
+            assert_eq!(shown.is_some(), prediction["state"] == "line");
+        }
+        let asked = self.takod.sent(method::GHOST_PREDICTION_ASK).len();
+        assert_eq!(asked % LINES_WITH_A_PREDICTION, 0);
+        FinishedLines {
+            letters: Summary::of(letters).unwrap(),
+            enters: Summary::of(enters).unwrap(),
+            rows: Summary::of(rows).unwrap(),
+        }
+    }
+
     fn press_keys_with_colors(&mut self) -> (Summary, Summary) {
         let middle = middle_line(&self.file).unwrap() as usize;
         let colors = as_many_colors_as_a_server_may(middle);
@@ -605,6 +630,12 @@ struct Shown {
     has_a_signature: bool,
 }
 
+struct FinishedLines {
+    letters: Summary,
+    enters: Summary,
+    rows: Summary,
+}
+
 struct Times {
     keys: Summary,
     lists: Option<Summary>,
@@ -667,6 +698,34 @@ fn a_key_shows_in_under_16_ms_with_the_most_calls_and_hints() {
         println!("{sample}, with {with}: {}", keys.as_line());
         println!("{sample}, the hints arrive: {}", answers.as_line());
         assert!(keys.percentile_99 < TARGET, "{sample}");
+    }
+}
+
+#[test]
+#[ignore = "measures a release build with macOS's fonts: run with make check-typing"]
+fn a_key_shows_in_under_16_ms_with_a_ghost_prediction() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    write_samples(&folder);
+    for sample in WITH_A_SERVER {
+        let mut screen = Screen::open(&folder.join(sample));
+        let from = json!({"arm": "writer"});
+        let line = json!({"state": "line", "text": "call(first)?;", "from": from});
+        for (name, prediction) in [("no", json!({"state": "nothing"})), ("a", line)] {
+            let times = screen.finish_lines(&prediction);
+            let (letters, enters) = (&times.letters, &times.enters);
+            println!(
+                "{sample}, a letter, {name} prediction: {}",
+                letters.as_line()
+            );
+            println!("{sample}, Enter, {name} prediction: {}", enters.as_line());
+            println!(
+                "{sample}, {name} prediction arrives: {}",
+                times.rows.as_line()
+            );
+            assert!(letters.percentile_99 < TARGET, "{sample}");
+            assert!(enters.percentile_99 < TARGET, "{sample}");
+        }
     }
 }
 

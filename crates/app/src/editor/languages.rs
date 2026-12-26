@@ -23,6 +23,10 @@ impl Language {
     pub fn is_rust(self) -> bool {
         self.grammar == "rust"
     }
+
+    pub fn is_markdown(self) -> bool {
+        self.grammar == "markdown"
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +62,7 @@ pub fn mode_of(text: &str, language: Language) -> TextMode {
     let is_plain = text.len() > LARGE_FILE || text.split('\n').any(|line| line.len() > LONG_LINE);
     TextMode {
         is_plain,
-        wraps: !is_plain && language.grammar == "markdown",
+        wraps: !is_plain && language.is_markdown(),
     }
 }
 

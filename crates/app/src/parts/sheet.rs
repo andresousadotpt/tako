@@ -544,6 +544,7 @@ fn editor_parts(cx: &App) -> Div {
                     .child(status_line(
                         "Ln 1, Col 1".into(),
                         Some(StatusNote::plain("Plain mode, large file")),
+                        None,
                         cx,
                     )),
             )
@@ -600,7 +601,12 @@ fn language_server_parts(cx: &App) -> Div {
             button: Some(button),
             on_click: None,
         };
-        status_line("Ln 1, Col 1".into(), Some(note), cx)
+        status_line(
+            "Ln 1, Col 1".into(),
+            Some(note),
+            Some("Ghost prediction on".into()),
+            cx,
+        )
     };
     let install = Some("npm install -g typescript");
     let lines = [

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, Task};
 use tako_protocol::CallError;
+use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::language_server::{
     EditSet, Language, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
@@ -174,6 +175,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LanguageServerColors, CallError>> {
         self.call(cx, move |takod| takod.find_colors(&params))
+    }
+
+    pub fn predict_line(
+        &self,
+        params: GhostPredictionAskParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<GhostPrediction, CallError>> {
+        self.call(cx, move |takod| takod.predict_line(&params))
     }
 
     pub fn find_hints(
