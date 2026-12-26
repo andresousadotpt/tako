@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -65,7 +65,7 @@ impl SessionView {
                 .debug_selector(|| "session-header".to_string())
                 .child(session_header::drag_space());
         };
-        let folders = self.bar_folders(info);
+        let folders = self.bar_folders(info, cx);
         let go = self.go_in_the_top_bar(cx);
         let push = self.push_in_the_top_bar(info, cx);
         let stop_all = StopAll::of(&info.arms, self.stopping_all);
@@ -202,13 +202,33 @@ impl SessionView {
         })
     }
 
-    fn bar_folders(&self, info: &SessionInfo) -> Vec<BarFolder> {
+    #[cfg(test)]
+    pub fn branches_in_the_bar(&self, cx: &App) -> Vec<Option<String>> {
+        let info = self.live(cx).map(|live| live.info());
+        let folders = info
+            .map(|info| self.bar_folders(info, cx))
+            .unwrap_or_default();
+        folders.into_iter().map(|folder| folder.branch).collect()
+    }
+
+    fn bar_folders(&self, info: &SessionInfo, cx: &App) -> Vec<BarFolder> {
         info.your_folders()
             .map(|folder| BarFolder {
                 path: folder.clone(),
-                branch: self.branches.get(folder).cloned(),
+                branch: self
+                    .branch_of_an_arm(info, folder, cx)
+                    .or_else(|| self.branches.get(folder).cloned()),
             })
             .collect()
+    }
+
+    fn branch_of_an_arm(&self, info: &SessionInfo, folder: &Path, cx: &App) -> Option<String> {
+        let repo = info.newest_repo_of(folder)?;
+        let shown = self.shown_arm(cx);
+        let in_the_repo = info.arms.iter().filter(|arm| arm.repo == *repo);
+        let with_a_branch = in_the_repo.filter(|arm| arm.branch.is_some());
+        let arm = with_a_branch.max_by_key(|arm| shown.as_ref() == Some(&arm.arm))?;
+        arm.branch.clone()
     }
 
     pub(super) fn load_branches(&mut self, cx: &mut Context<SessionView>) {

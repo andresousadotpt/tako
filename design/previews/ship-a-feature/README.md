@@ -151,3 +151,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 147. [214-git-hosts-last-states-dark.png](214-git-hosts-last-states-dark.png): edge case: the same in dark
 148. [215-move-merge-order.png](215-move-merge-order.png): move a repo in "Merge in this order"
 149. [215-move-merge-order-dark.png](215-move-merge-order-dark.png): the same in dark
+150. [216-compare-loop-last-texts.png](216-compare-loop-last-texts.png): the last texts of the compare card and the Loop tab
+151. [216-compare-loop-last-texts-dark.png](216-compare-loop-last-texts-dark.png): the same in dark

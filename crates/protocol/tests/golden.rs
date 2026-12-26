@@ -3201,7 +3201,7 @@ fn plan() -> Plan {
                 swaps: Vec::new(),
                 model: ModelSetting::default(),
                 model_from: None,
-                off: Some(ArmOff::Repo(api_repo())),
+                off: Some(ArmOff::Repos(vec![api_repo()])),
             },
         ],
         steps: vec![

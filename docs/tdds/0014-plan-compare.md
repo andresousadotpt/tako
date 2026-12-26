@@ -204,15 +204,15 @@ compares:
 
 **Plan.** `null` until `set_plan` brings the first one.
 
-| Field      | What                                                                                                                                                                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                                                             |
-| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                                                                                                                            |
-| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                                                                                                                         |
-| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                                                                                                                         |
-| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                                                                                                                      |
-| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `off` is `null`, `session`, or `repo: <repo ID>`, the repo whose settings turned it off. See [An arm that's off](#an-arm-thats-off) |
-| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                                                                                                                     |
+| Field      | What                                                                                                                                                                                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                                                                    |
+| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                                                                                                                                   |
+| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                                                                                                                                |
+| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                                                                                                                                |
+| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                                                                                                                             |
+| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `off` is `null`, `session`, or `repos`, with the IDs of the repos whose settings turned it off. See [An arm that's off](#an-arm-thats-off) |
+| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                                                                                                                            |
 
 **Step**
 
@@ -397,7 +397,8 @@ Its name is gray, and it doesn't run in this plan.
 
 - **Off for this session:** the row says "off for this session", with **Undo**.
 - **Off in a repo:** the row says "off in sync-service's settings", with no **Undo**.
-- **When one of several repos turns an arm off,** the arm doesn't run for that repo, and still runs for the others. So `repos` leaves that repo out, and `off` stays `null`. `off` names a repo only when no repo is left. When several repos turned it off, it names the first one in `repos`, and `repos` keeps them all.
+- **When one of several repos turns an arm off,** the arm doesn't run for that repo, and still runs for the others. So `repos` leaves that repo out, and `off` stays `null`. `off` names repos only when no repo is left. It then names all of them, and `repos` keeps them too.
+- **Off in several repos:** the row names each one under the arm's name: "off in the settings of sync-service and web" ([screen 216](../../design/previews/ship-a-feature/216-compare-loop-last-texts.png)).
 
 ### The compare view
 
@@ -411,7 +412,8 @@ Its name is gray, and it doesn't run in this plan.
 - **Got it** calls `task.close_compare`. The card folds, and the session stops needing you. A closed compare opens again, with no **Got it**.
 - **The follow-up,** like "Why a key?", sends that text to the arm in `by` with `arm.prompt`, and selects the arm. It's off when the arm works, stopped, or is attached.
 - **"✦ Saved for practice in 2 days"** comes from `practice_due`. It counts days on your calendar: "today", "tomorrow", then "in 2 days".
-- **An error** shows under the card, in red: "tako couldn't close the compare: …". It goes away with the next thing you do on the card.
+- **"Close" has no count** when the arm did less than you guessed ([screen 216](../../design/previews/ship-a-feature/216-compare-loop-last-texts.png)).
+- **An error** shows under the card, in red: "tako couldn't close the compare: …", or "tako couldn't ask the Writer: …". It goes away with the next thing you do on the card.
 - **Click a column,** and the diff scrolls to the place of its first pin. In a narrow window, the **Diff** tab opens.
 
 **Pins** sit on the right edge of a diff line, as in screen 2: "Your guess ✓" filled, "✦ Surprise" with an outline. gpui-component's `Diff` view has no slot there, only a row under a line. So a pin sits in a row of its own under its line, in the line's color. The row moves the lines below it down by 26 px, and the library draws a thin line above and below it. Two pins on one line share the row.
@@ -572,14 +574,13 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
-- **Two texts that no screen shows:** **Close** with no count, and the error lines of the compare card.
 
-What @andresousadotpt decided on 2026-12-26, not built yet ([#194](https://github.com/andresousadotpt/tako/issues/194)):
+What @andresousadotpt decided on 2026-12-26:
 
 - **A folder badge shows the arm's branch,** like `tako/retry`. The branch that's checked out in the folder can be out of date.
 - **An arm that several repos turned off** names all of them in its row.
-
-Also decided on 2026-12-26, and built: **"✦ Saved for practice today" and "✦ Saved for practice tomorrow"** are approved ([The compare view](#the-compare-view)).
+- **[Screen 216](../../design/previews/ship-a-feature/216-compare-loop-last-texts.png) is approved:** **Close** with no count, the error lines of the compare card, and the row of an arm that several repos turned off.
+- **"✦ Saved for practice today" and "✦ Saved for practice tomorrow"** are approved ([The compare view](#the-compare-view)).
 
 What @andresousadotpt decided on 2026-12-21:
 

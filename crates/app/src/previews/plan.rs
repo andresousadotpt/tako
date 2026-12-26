@@ -162,7 +162,9 @@ fn repos_change_two_arms() -> Task {
             repo: web,
             name: "ui-reviewer".to_string(),
         });
-        plan.arms[5].off = repo(SYNC).map(ArmOff::Repo);
+        plan.arms[5].off = Some(ArmOff::Repos(
+            [SYNC, WEB].into_iter().filter_map(repo).collect(),
+        ));
     })
 }
 

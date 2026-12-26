@@ -91,7 +91,7 @@ fn an_arm_that_a_repo_turned_off_has_no_undo(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("undo-off-Skeptic", cx));
     let task = plan_in(PlanState::Waiting, |plan| {
         let skeptic = &mut plan.arms[5];
-        skeptic.off = Some(ArmOff::Repo(skeptic.repos[0].clone()));
+        skeptic.off = Some(ArmOff::Repos(skeptic.repos.clone()));
     });
     send_task(&harness, &task, cx);
     assert!(!harness.is_on_screen("undo-off-Skeptic", cx));

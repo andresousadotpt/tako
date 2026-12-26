@@ -230,3 +230,50 @@ fn the_bar_reads_the_branch_of_each_folder_once(cx: &mut TestAppContext) {
     assert_eq!(width_of(&harness, "folder-web", cx), with_a_branch);
     assert!(width_of(&harness, "folder-api", cx) < with_a_branch);
 }
+
+fn arm_on(name: &str, branch: Option<&str>) -> Value {
+    json!({
+        "arm": name,
+        "agent": "claude-code",
+        "repo": "github.com/acme/sync",
+        "worktree": branch.map(|_| format!("/Users/example/.tako/worktrees/{name}")),
+        "branch": branch,
+        "state": "running",
+        "in_turn": false,
+    })
+}
+
+fn shown_branches(harness: &Harness, cx: &mut TestAppContext) -> Vec<Option<String>> {
+    harness
+        .window(cx)
+        .read_with(cx, |workspace, cx| {
+            let view = workspace.session_view().read(cx);
+            view.branches_in_the_bar(cx)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_folder_shows_the_branch_of_the_arm_you_see(cx: &mut TestAppContext) {
+    let arms = [
+        arm_on("reader", None),
+        arm_on("writer-1", Some("tako/first")),
+        arm_on("writer-2", Some("tako/second")),
+    ];
+    let harness = open(2, &[], None, cx);
+    let mut session = session_with(2, &arms, None);
+    session["repos"] = json!([{"repo": "github.com/acme/sync", "folder": folder("sync")}]);
+    harness
+        .takod
+        .notify_app(method::SESSION_CHANGED, Some(session));
+    cx.run_until_parked();
+    let the_folders_own = Some(BRANCH.to_string());
+    let newest = Some("tako/second".to_string());
+    assert_eq!(
+        shown_branches(&harness, cx),
+        [newest, the_folders_own.clone()]
+    );
+    harness.click("arm-chip-writer-1", cx);
+    let picked = Some("tako/first".to_string());
+    assert_eq!(shown_branches(&harness, cx), [picked, the_folders_own]);
+}

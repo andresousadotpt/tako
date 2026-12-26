@@ -296,10 +296,20 @@ fn swapped_arm(swap: &ArmSwap, name_of: NameOfRepo<'_>) -> String {
     format!("{} in {}", visible(&swap.name), name_of(&swap.repo))
 }
 
+fn off_in(repos: &[RepoId], name_of: NameOfRepo<'_>) -> String {
+    match repos {
+        [repo] => format!("off in {}'s settings", name_of(repo)),
+        repos => {
+            let names: Vec<String> = repos.iter().map(name_of).collect();
+            format!("off in the settings of {}", super::all_of(&names))
+        }
+    }
+}
+
 pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> String {
     match &arm.off {
         Some(ArmOff::Session) => "off for this session".to_string(),
-        Some(ArmOff::Repo(repo)) => format!("off in {}'s settings", name_of(repo)),
+        Some(ArmOff::Repos(repos)) => off_in(repos, name_of),
         None => super::model_and_source(
             visible(&planned_model(&arm.model, agents)),
             arm.model.effort.as_deref().map(visible),
@@ -744,10 +754,15 @@ mod tests {
             "The agent's default model · high · from the arm"
         );
         assert_eq!(arm_model(&arms[5], &[], &name_of), "off for this session");
-        arms[5].off = Some(ArmOff::Repo(repo("sync-service").unwrap()));
+        let mut off_in = |names: &[&str]| {
+            let repos = names.iter().map(|name| repo(name).unwrap());
+            arms[5].off = Some(ArmOff::Repos(repos.collect()));
+            arm_model(&arms[5], &[], &name_of)
+        };
+        assert_eq!(off_in(&["sync-service"]), "off in sync-service's settings");
         assert_eq!(
-            arm_model(&arms[5], &[], &name_of),
-            "off in sync-service's settings"
+            off_in(&["sync-service", "web", "api"]),
+            "off in the settings of sync-service, web, and api"
         );
     }
 }

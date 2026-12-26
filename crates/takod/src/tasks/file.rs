@@ -100,11 +100,11 @@ mod tests {
     }
 
     #[test]
-    fn an_arm_that_a_repo_turned_off_keeps_the_repo() {
+    fn an_arm_that_repos_turned_off_keeps_them() {
         let sessions = tempfile::tempdir().unwrap();
         let mut task = sample_task("plan-waiting");
         let skeptic = &mut task.plan.as_mut().unwrap().arms[5];
-        skeptic.off = Some(ArmOff::Repo(skeptic.repos[0].clone()));
+        skeptic.off = Some(ArmOff::Repos(skeptic.repos.clone()));
         write(sessions.path(), &task, 1);
         assert_eq!(read(sessions.path(), &retry(), 1), Some(task));
     }

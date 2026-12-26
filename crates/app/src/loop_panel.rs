@@ -283,6 +283,8 @@ fn arm_row(
             }))
     };
     let is_tight = room == Room::Tight;
+    let names_several = matches!(&arm.off, Some(ArmOff::Repos(repos)) if repos.len() > 1);
+    let goes_under_the_name = is_tight || names_several;
     let vertical = if is_tight { px(9.) } else { px(10.) };
     let undo = undo.filter(|_| arm.off == Some(ArmOff::Session));
     div()
@@ -301,8 +303,8 @@ fn arm_row(
                 .text_color(hsla(palette.muted))
                 .child(labels::task::stage(arm)),
         )
-        .child(arm_name(arm, cx).children(is_tight.then(model)))
-        .children((!is_tight).then(|| model().flex_none()))
+        .child(arm_name(arm, cx).children(goes_under_the_name.then(model)))
+        .children((!goes_under_the_name).then(|| model().flex_none()))
         .children(undo.map(|undo| undo_button(arm, undo.clone(), cx)))
 }
 
