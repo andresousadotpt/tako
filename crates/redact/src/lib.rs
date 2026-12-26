@@ -13,7 +13,7 @@ use detector::Detector;
 
 pub const REDACTED: &str = "[REDACTED]";
 
-static GITLEAKS: LazyLock<Detector> = LazyLock::new(Detector::from_gitleaks_rules);
+static DETECTOR: LazyLock<Detector> = LazyLock::new(Detector::from_every_rule);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redacted {
@@ -89,7 +89,7 @@ fn shown_line(text: &str, line: Range<usize>, secrets: &[Range<usize>]) -> Strin
 }
 
 fn secret_ranges(text: &str, known_values: &[impl AsRef<str>]) -> Vec<Range<usize>> {
-    let mut found = GITLEAKS.find(text);
+    let mut found = DETECTOR.find(text);
     found.extend(known_value_ranges(text, known_values));
     spans::merge(text, found)
 }

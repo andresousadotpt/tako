@@ -1,0 +1,32 @@
+[[rules]]
+id = "password-value"
+regex = '''(?i)(?:passw(?:or)?d|passphrase|passcode|pwd)[\x60'"]?[ \t]{0,8}(?:=>|:=|=|:)[ \t]{0,8}[\x60'"]?([^\s\x60'",;]{4,200})'''
+keywords = ["password", "passwd", "passphrase", "passcode", "pwd"]
+
+[[rules.allowlists]]
+regexes = [
+    '''^[A-Za-z_.-]+$''',
+    '''^[$%<{(\[&*/~]''',
+    '''[(){}<>\[\]]|::|://''',
+    '''^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$''',
+    '''^[iuf]\d{1,3}$''',
+]
+
+[[rules]]
+id = "password-flag"
+regex = '''(?i)--(?:passw(?:or)?d|passphrase|passcode)[ \t]{1,8}[\x60'"]?([^\s\x60'"]{4,200})'''
+keywords = ["--password", "--passwd", "--passphrase", "--passcode"]
+
+[[rules.allowlists]]
+regexes = [
+    '''^[A-Za-z_.-]+$''',
+    '''^[$%<{(\[&*/~]''',
+]
+
+[[rules]]
+id = "url-password"
+regex = '''(?i)\b[a-z][a-z0-9+.-]{1,30}://[^\s/:@\x60'"]{0,100}:([^\s/@\x60'"]{1,200})@'''
+keywords = ["://"]
+
+[[rules.allowlists]]
+regexes = ['''^[$%<{(\[*]''']

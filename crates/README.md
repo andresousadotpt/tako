@@ -510,7 +510,7 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 3. **Entropy.** A match below the rule's entropy, or on an allowlist, stays.
 4. **Store values.** Every known value is replaced, rule or not.
 
-The rules come from gitleaks. See [redact/rules/](redact/rules/README.md) for the version and how to update them.
+The rules come from gitleaks, and a few are tako's own, for short passwords. See [redact/rules/](redact/rules/README.md) for the version and how to update them.
 
 - **`arm.update`.** `takod` redacts each update before the arm's history keeps it and the app gets it, so `arm.history` returns the same text. It redacts every text but the ID and type fields: `sessionUpdate`, `toolCallId`, `kind`, and `status`. See [TDD 0008](../docs/tdds/0008-session-view.md#redaction).
 - **Permission prompts.** The tool call, the suggested rules, and the option names in `permission.asked` and `permission.list` get the same redaction. The gate still reads the request as the agent sent it.

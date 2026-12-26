@@ -18,8 +18,8 @@ pub struct Detector {
 }
 
 impl Detector {
-    pub fn from_gitleaks_rules() -> Detector {
-        Detector::compile(rule_file::gitleaks()).expect("the vendored gitleaks rules must compile")
+    pub fn from_every_rule() -> Detector {
+        Detector::compile(rule_file::every_rule()).expect("the rules must compile")
     }
 
     pub fn compile(file: RuleFile) -> Result<Detector, regex::Error> {
@@ -37,7 +37,7 @@ impl Detector {
             keywords: AhoCorasick::builder()
                 .ascii_case_insensitive(true)
                 .build(keywords)
-                .expect("gitleaks keywords must build"),
+                .expect("the keywords must build"),
             rules_by_keyword,
             rules_without_keywords,
             patterns,
@@ -90,8 +90,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_gitleaks_rule_compiles() {
-        let detector = Detector::from_gitleaks_rules();
+    fn every_rule_compiles() {
+        let detector = Detector::from_every_rule();
         assert!(detector.rules.len() > 200);
         for rule in &detector.rules {
             assert!(
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn text_with_no_keyword_skips_the_regexes() {
-        let detector = Detector::from_gitleaks_rules();
+        let detector = Detector::from_every_rule();
         assert!(!detector.candidate_rules("1 + 1 = 2").contains(&true));
     }
 }

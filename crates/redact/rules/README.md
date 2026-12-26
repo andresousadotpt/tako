@@ -1,10 +1,11 @@
 # Redaction rules
 
-The rules `tako-redact` uses to find secrets in text. They come from [gitleaks](https://github.com/gitleaks/gitleaks), unchanged.
+The rules `tako-redact` uses to find secrets in text. Most come from [gitleaks](https://github.com/gitleaks/gitleaks), unchanged. tako adds a few of its own.
 
 | File                           | What it is                                      |
 | ------------------------------ | ----------------------------------------------- |
 | [gitleaks.toml](gitleaks.toml) | gitleaks' default rules, `config/gitleaks.toml` |
+| [tako.toml](tako.toml)         | tako's own rules, in the same format            |
 | [LICENSE](LICENSE)             | gitleaks' MIT license. Ship it with the credits |
 
 ## Source
@@ -18,6 +19,16 @@ The rules `tako-redact` uses to find secrets in text. They come from [gitleaks](
 | Read on | 2026-12-19                                                                          |
 
 gitleaks generates `gitleaks.toml` from Go code in `cmd/generate/config/rules`. tako takes the generated file as it is.
+
+## tako's own rules
+
+gitleaks looks for values of 10 characters or more. tako's rules also find a short password:
+
+- after a word like `password`, `passwd`, or `pwd`, and an `=` or a `:`
+- after a flag like `--password`
+- in a link, like `postgres://me:<password>@db`
+
+A value with only letters stays, unless it's in a link. In code, `password: String` is a type, not a password.
 
 ## What tako uses
 

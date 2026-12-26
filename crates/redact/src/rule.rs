@@ -53,9 +53,8 @@ impl Rule {
 
     fn regex(&self) -> &Regex {
         self.regex.get_or_init(|| {
-            pattern::regex(&self.pattern).unwrap_or_else(|error| {
-                panic!("gitleaks rule {} doesn't compile: {error}", self.id)
-            })
+            pattern::regex(&self.pattern)
+                .unwrap_or_else(|error| panic!("rule {} doesn't compile: {error}", self.id))
         })
     }
 

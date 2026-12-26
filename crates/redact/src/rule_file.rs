@@ -1,6 +1,7 @@
 use serde::Deserialize;
 
 const GITLEAKS_RULES: &str = include_str!("../rules/gitleaks.toml");
+const TAKO_RULES: &str = include_str!("../rules/tako.toml");
 
 #[derive(Debug, Deserialize)]
 pub struct RuleFile {
@@ -39,8 +40,15 @@ pub struct AllowlistSpec {
     pub commits: Vec<String>,
 }
 
-pub fn gitleaks() -> RuleFile {
+fn gitleaks() -> RuleFile {
     toml::from_str(GITLEAKS_RULES).expect("the vendored gitleaks rules must parse")
+}
+
+pub fn every_rule() -> RuleFile {
+    let mut file = gitleaks();
+    let tako: RuleFile = toml::from_str(TAKO_RULES).expect("tako's own rules must parse");
+    file.rules.extend(tako.rules);
+    file
 }
 
 #[cfg(test)]
