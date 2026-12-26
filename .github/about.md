@@ -7,7 +7,7 @@ GitHub settings for this repo.
 | [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label         |
 | [workflows/check.yml](workflows/check.yml)       | Checks for PRs and `main`: `make check`, `make test-e2e`, `cargo build --locked`, and `make check-speed` on macOS, `cargo check` on Linux, and zizmor on every workflow |
 | [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                               |
-| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release                                                                                             |
+| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, and Prettier, 7 days after each release. Not for the tree-sitter grammars: they keep the versions gpui-component has                |
 | [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                                      |
 
 Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKILL.md). CI rules are in [ADR 0011](../docs/adrs/0011-ci-security.md).
