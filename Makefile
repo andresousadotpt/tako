@@ -3,7 +3,8 @@ ZIZMOR ?= $(if $(shell command -v zizmor),zizmor,pipx run zizmor==1.33.1)
 MD := "**/*.md"
 LINUX_TARGET := x86_64-unknown-linux-gnu
 NEEDS_A_C_COMPILER_FOR_LINUX := -p tako
-LINUX_CRATES := $(if $(filter Linux,$(shell uname)),$(NEEDS_A_C_COMPILER_FOR_LINUX)) -p takod -p tako-protocol -p tako-platform -p tako-redact -p tako-search -p tako-crash -p tako-trace -p tako-terminal
+ON_LINUX := $(filter Linux,$(shell uname))
+LINUX_CRATES := $(if $(ON_LINUX),$(NEEDS_A_C_COMPILER_FOR_LINUX)) -p takod -p tako-protocol -p tako-platform -p tako-redact -p tako-search -p tako-crash -p tako-trace -p tako-terminal
 RELEASE_FOLDER := target/aarch64-apple-darwin/release
 DEVELOPMENT_FOLDER := target/aarch64-apple-darwin/debug
 MEASURE_START ?= --measure-start
@@ -30,7 +31,7 @@ check-md: node_modules
 	$(PRETTIER) --check $(MD)
 
 check-comments:
-	cargo run --locked --quiet -p tako-code-comments
+	cargo run --locked --quiet $(if $(ON_LINUX),--target $(LINUX_TARGET)) -p tako-code-comments
 
 check-rust:
 	cargo fmt --all --check
