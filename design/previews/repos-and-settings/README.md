@@ -13,3 +13,9 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 9. [33-privacy-and-data.png](33-privacy-and-data.png): `~/.tako`, crash reports, secrets, reset
 10. [34-tour-and-checklist.png](34-tour-and-checklist.png): start the tour again, and the steps you skipped
 11. [92-repos-language-servers.png](92-repos-language-servers.png): edge case: the choices for language servers on the Repos page
+12. [219-settings-states.png](219-settings-states.png): settings: the sections, fonts, the shortcut, search, and what fails
+13. [219-settings-states-dark.png](219-settings-states-dark.png): the same in dark
+14. [220-knowledge-library-states.png](220-knowledge-library-states.png): the knowledge library: nothing linked, unlink, search, and what fails
+15. [220-knowledge-library-states-dark.png](220-knowledge-library-states-dark.png): the same in dark
+16. [221-privacy-and-data-states.png](221-privacy-and-data-states.png): disk encryption, a rebuild, and the question after a crash
+17. [221-privacy-and-data-states-dark.png](221-privacy-and-data-states-dark.png): the same in dark

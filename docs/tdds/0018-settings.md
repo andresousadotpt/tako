@@ -1,0 +1,154 @@
+# 0018 Settings
+
+**Status:** Accepted · 2026-12-26
+
+## Context
+
+Settings holds your own defaults for every repo ([Settings](../product/settings.md)). `takod` already reads, writes, and watches `~/.tako/settings.yaml` ([TDD 0003](0003-storage.md)). Only the file and a few menus change a setting today. This TDD plans the page.
+
+| Issue | What it builds                                                                                      |
+| ----- | --------------------------------------------------------------------------------------------------- |
+| #12   | The page, General, Privacy and data, and the question before a crash report goes out                |
+| #51   | The Knowledge library section: link, unlink, progress, and search. Then search by meaning, with #98 |
+
+@andresousadotpt decided on 2026-12-26 to build both in M3, and accepted this TDD the same day.
+
+**What's there already:**
+
+- `settings.get`, `settings.set`, and `settings.changed`. `settings.set` fails when the file has another value than the app showed.
+- `index.status`, `index.rebuild`, `index.progress`, `code.search`, and `filevault.check`.
+- `takod` indexes the folders of `knowledge_library`, and arms search them ([TDD 0007](0007-mcp.md)).
+- `tako-crash` builds a report's GitHub draft. Nothing in the app calls it yet.
+
+### Mockup screens
+
+| Screen                                                                                                                                                | What it shows for this build                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [28 General](../../design/previews/repos-and-settings/28-general.png)                                                                                 | The page: its title, the search field, the sections, the rows, and **Open file** |
+| [161](../../design/previews/code-intelligence/161-settings-editor.png), [162](../../design/previews/code-intelligence/162-settings-editor-states.png) | The Editor group, and a menu of choices                                          |
+| [30 Loops and learning](../../design/previews/repos-and-settings/30-loops-and-learning.png)                                                           | The Ghost prediction row                                                         |
+| [24 Knowledge library](../../design/previews/repos-and-settings/24-knowledge-library.png)                                                             | Search, the linked folders, and an index that stopped                            |
+| [33 Privacy and data](../../design/previews/repos-and-settings/33-privacy-and-data.png)                                                               | The size, **Rebuild**, crash reports, and secrets                                |
+
+Screens 219 to 221 draw the states that these leave out. @andresousadotpt approved them on 2026-12-26.
+
+## Goals
+
+- Every setting that tako follows today has a row, and a change works at once.
+- A change in the page shows in the file, and a change in the file shows in the page, in under 1 second.
+- You link a folder in two clicks, and see how far its index is.
+- The page opens in under 100 ms.
+
+## Non-goals
+
+- **Rows for parts that don't exist yet.** A switch that does nothing misleads you. Each row comes with its part: updates (#20), practice in the menu bar (#69), and the learner model (#52).
+- **Agents and models, MCP servers, Notifications, Dictation, and the tour.** #13, #14, #16, and #18 build them.
+- **Repo settings.** They live on the Repos page (#182).
+
+## Design
+
+### The page
+
+It takes the place of the session, like the pages in the sidebar. Four things open it: the ⚙ in the sidebar's footer, ⌘, (the macOS standard), **Settings…** in the app menu, and each section's row in the command palette ([TDD 0013](0013-command-palette.md#what-the-palette-lists)).
+
+- **A section that isn't built yet is gray, with "Soon",** like Integrations and Sharing on screen 28. You can't open it.
+- **Search** looks at each row's name, its text, and a few more words, like "dark" for Appearance. The page then shows the matching rows of every section, under the section's name.
+- **Open file** opens `settings.yaml` in your default app.
+
+### Rows
+
+One table, `settings_page/rows.rs`, lists every row: its section, group, name, text, search words, and control. The page, the search, and the palette all read it.
+
+| Section            | Group                | Rows                                                                 |
+| ------------------ | -------------------- | -------------------------------------------------------------------- |
+| General            | App                  | Appearance, UI font, Code font, Syntax theme, Open tako from any app |
+| General            | Editor               | Completion, Inlay hints, Semantic colors                             |
+| General            | Command line         | tako command                                                         |
+| Loops and learning | Learning             | Ghost prediction                                                     |
+| Knowledge library  | -                    | Its own view                                                         |
+| Privacy and data   | Your files           | `~/.tako`, Indexes, Disk encryption                                  |
+| Privacy and data   | What leaves your Mac | Your agents, Crash reports, Remove secrets from Ask an agent         |
+
+- **Open tako at login has no row.** launchd starts `takod` at login, and tako doesn't work with that off ([TDD 0002](0002-takod.md)). macOS has the switch, in Login Items.
+- **A font** comes from a list you can search, since a Mac has hundreds.
+- **The shortcut** is ⌥ Space, one you record, or off. While you record, the next key press with ⌘, ⌃, or ⌥ is the shortcut, and Esc cancels. If another app holds it, the row says so.
+
+### Change a setting
+
+1. The row shows the new value at once, and the app uses it.
+2. The app calls `settings.set` with the value it showed before.
+3. If the file changed in between, the row shows the file's value.
+4. If the save fails, the old value comes back, and the row says why.
+
+**A file that doesn't parse** turns every control off. A red box says the line, with **Open file** and **Ask an agent**. tako keeps the last good values.
+
+**A value tako can't read,** like `completion: sometimes`, shows "tako can't read `sometimes`" in the row. tako uses what it uses today, and a pick in the page fixes the file.
+
+### Knowledge library
+
+- **Link** opens the macOS folder picker, for one or more folders. A folder that's already linked, or that's inside a linked one, isn't added again. Your home folder and a whole disk are refused: "Pick a smaller folder".
+- **Unlink** shows when the mouse is on a row. It asks nothing: tako only drops its index, never your files.
+- **Progress** comes from `index.status` when the page opens, then from `index.progress`.
+- **Stopped** folders show in red, with **Ask an agent**.
+- **Secrets.** The library's index leaves out hidden files, and files whose names often hold secrets, like `*.pem`. The names are the same as in [TDD 0017](0017-no-repo.md#the-copies).
+- **Search** runs 150 ms after your last key. It shows at most 20 files: the path, the best line, and the linked folder. A click shows the file in Finder. It doesn't open the file, because opening a script can run it.
+
+`code.search` gets two fields per hit: `line`, the best line's number, and `text`, that line, redacted and at most 300 characters. The arms' search tool doesn't change.
+
+### Privacy and data
+
+- **The size** of `~/.tako` is counted in the background, and shows when it's ready.
+- **Rebuild** calls `index.rebuild`, and says "Rebuilding…" until `index.status` says it's done. Search still works, on the old index.
+- **Disk encryption** shows FileVault's state. When it's off, the row links to System Settings.
+- **Your agents** lists each agent tako found, and says it sends your prompts and code to its own provider.
+
+**After a crash,** the app looks for reports newer than the last one it asked about, at its start. With `ask`, a box shows the report's text, exactly as the draft gets it, with **Open GitHub draft** and **Don't send**. With `always`, the draft opens. With `never`, nothing happens.
+
+### Search by meaning
+
+It stays off until you turn it on for a linked folder ([ADR 0005](../adrs/0005-storage-search.md#embeddings)). It needs the model files of #98 first. This TDD gets its design before that step starts, and the row shows only when it works.
+
+### Errors
+
+| What fails                       | What you see                                                          |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `settings.yaml` doesn't parse    | A red box with the line. The controls are off                         |
+| A save fails                     | The old value, and "tako couldn't save this: No space left on device" |
+| A linked folder is gone          | "Stopped", the reason, and **Ask an agent**. **Unlink** still works   |
+| The search fails                 | "The search failed", the reason, and **Ask an agent**                 |
+| The `tako` command can't install | The reason under the row. If you cancel macOS's question, nothing     |
+| `takod` is down                  | The usual banner. The controls are off                                |
+
+## Options
+
+| Option                                            | Verdict                                                            |
+| ------------------------------------------------- | ------------------------------------------------------------------ |
+| **A page in the main window**                     | **Chosen.** Screens 24 to 35 draw it                               |
+| A window of its own                               | No: the mockups don't have it, and you lose the sidebar            |
+| **"Soon" for sections, no row for missing parts** | **Chosen.** You see what's coming, and every switch works          |
+| Every row of screen 28 now                        | No: four of them would do nothing                                  |
+| gpui-component's settings page                    | No: it has its own look, and tako's rows follow the mockups        |
+| **Library search through `code.search`**          | **Chosen.** It has the index. It only needs the line's text        |
+| A click opens the file in tako's editor           | Not now: the editor belongs to a session, and the library has none |
+
+## Checks
+
+- **Speed:** the page reads values the app already has. The size and the search run in `takod` or in the background.
+- **Security and privacy:** nothing leaves your Mac from this page, except the crash report draft that you see first. Library text is redacted before it goes to the app.
+- **Tests:**
+    - **Unit:** the rows' search, reading and writing each value, a recorded shortcut, and which folders you may link.
+    - **Socket:** link, unlink, progress, a folder that's gone, a hit's line, and a secret in it.
+    - **UI,** with the fake `takod`: each control writes its key. A change in the file shows. A failed save. A broken file. The crash question for all three settings.
+
+## Plan
+
+1. **The page:** the sections, General, Ghost prediction, search, ⌘, and the palette rows (#12).
+2. **Privacy and data,** and the crash question (#12).
+3. **Knowledge library:** link, unlink, progress, and search (#51).
+4. **Search by meaning:** its design here first, then the build (#51, after #98).
+5. **Side-by-side check** after each step: compare with screens 24, 28, 30, 33, 161, and 219 to 221, in light and dark.
+
+## Sources
+
+- tako's own docs and code, linked above
+- Apple, Human Interface Guidelines, Settings: https://developer.apple.com/design/human-interface-guidelines/settings
