@@ -7188,7 +7188,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_apple",
  "imara-diff",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "libc",
  "lsp-types 0.97.0",
  "markdown",
