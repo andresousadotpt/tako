@@ -381,16 +381,6 @@ Each step leaves tako working.
 
 ## Open
 
-**What no screen shows in step 7** waits for approval:
-
-- **The folder list of the palette** has **No folder** as its first row, with "Just ask or learn".
-- **The Files tab before the first change:** the bar, and under it "No changed files yet" with "When an arm writes an example, it shows here."
-- **A changed file in the Files tab** shows its lines as usual, like "+3 -1". So does the tab of the diff.
-- **The Diff tab after Undo all,** and "Since writer-1 started" with **Undo all** above the diff, as in a plain folder.
-- **The Terminal tab:** **New terminal in the scratch folder**, and "Scratch folder" in its menus.
-- **Always allow** says "Scratch folder" where it says "Repo: api" in a repo.
-- **The question before a delete** says "Its 1 file is only in tako's scratch folder. You lose it." for one file, and "and 3 more" after a long list. With changes in a repo too, the scratch files come first, as a question of their own.
-
 What @andresousadotpt decided on 2026-12-25:
 
 - **This TDD.**
@@ -408,6 +398,19 @@ What @andresousadotpt decided on 2026-12-25:
 - **After Make it a repo,** an arm that started in the folder keeps **Undo**, **Undo all**, and **Redo**.
 - **A chip shows no "Working…",** only the dot.
 - **An arm open in its own CLI** gets a save when it opens and closes, and holds the lock in between.
+
+What @andresousadotpt decided on 2026-12-26:
+
+- **What no screen shows in step 7:**
+    - **The folder list of the palette** has **No folder** as its first row, with "Just ask or learn".
+    - **The Files tab before the first change:** the bar, and under it "No changed files yet" with "When an arm writes an example, it shows here."
+    - **A changed file in the Files tab** shows its lines as usual, like "+3 -1". So does the tab of the diff.
+    - **The Diff tab after Undo all,** and "Since writer-1 started" with **Undo all** above the diff, as in a plain folder.
+    - **The Terminal tab:** **New terminal in the scratch folder**, and "Scratch folder" in its menus.
+    - **Always allow** says "Scratch folder" where it says "Repo: api" in a repo.
+    - **The question before a delete** says "Its 1 file is only in tako's scratch folder. You lose it." for one file, and "and 3 more" after a long list. With changes in a repo too, the scratch files come first, as a question of their own.
+- **The check mark in the folder menu** is blue, as in the rest of that menu. Screen 211 has it green.
+- **A title that ends in "?"** gets no second one in the question before a delete.
 
 ## Sources
 
