@@ -142,11 +142,15 @@ fn take_back_a_repo(state: &mut PullRequests, change: &DraftChange) {
 fn change_the_draft(draft: &mut Draft, change: &DraftChange) {
     match change {
         DraftChange::Summary { text } => draft.summary.clone_from(text),
-        DraftChange::Order { worktrees } => draft.repos.sort_by_key(|repo| {
-            worktrees
-                .iter()
-                .position(|worktree| *worktree == repo.worktree)
-        }),
+        DraftChange::Order { worktrees } => {
+            draft.repos.sort_by_key(|repo| {
+                let mut places = worktrees.iter();
+                places
+                    .position(|worktree| *worktree == repo.worktree)
+                    .unwrap_or(worktrees.len())
+            });
+            draft.order_reason = None;
+        }
         DraftChange::Title { worktree, title } => {
             for repo in draft.repos.iter_mut().filter(|r| r.worktree == *worktree) {
                 repo.title.clone_from(title);

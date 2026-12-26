@@ -439,13 +439,10 @@ fn a_url_tako_cant_read_has_no_try_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_large_files_server_tako_couldnt_tell_shows_only_the_new_place(cx: &mut TestAppContext) {
-    let mut state = large_files_server_changed();
-    let failed = state.draft.repos[SYNC_SERVICE].failed.as_mut().unwrap();
-    failed.push_change.as_mut().unwrap().you_saw = None;
-    let harness = open(state, cx);
+fn a_large_files_server_tako_couldnt_tell_was_unknown(cx: &mut TestAppContext) {
+    let harness = open(from_an_unknown_large_files_server(), cx);
     let places = Block::Places {
-        you_saw: None,
+        you_saw: Some("You saw  unknown server".to_string()),
         now: Some("Now      files.example.com/acme/sync-service".to_string()),
     };
     assert_eq!(told(&harness, cx).blocks[1], places);
@@ -454,14 +451,11 @@ fn a_large_files_server_tako_couldnt_tell_shows_only_the_new_place(cx: &mut Test
 }
 
 #[gpui::test]
-fn a_large_files_server_tako_cant_tell_now_shows_only_the_old_place(cx: &mut TestAppContext) {
-    let mut state = large_files_server_changed();
-    let failed = state.draft.repos[SYNC_SERVICE].failed.as_mut().unwrap();
-    failed.push_change.as_mut().unwrap().now.clear();
-    let harness = open(state, cx);
+fn a_large_files_server_tako_cant_tell_now_is_unknown(cx: &mut TestAppContext) {
+    let harness = open(to_an_unknown_large_files_server(), cx);
     let places = Block::Places {
         you_saw: Some("You saw  lfs.example.com/acme/sync-service".to_string()),
-        now: None,
+        now: Some("Now      unknown server".to_string()),
     };
     assert_eq!(told(&harness, cx).blocks[1], places);
     assert!(opens(&harness).is_empty());

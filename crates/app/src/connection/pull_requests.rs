@@ -15,8 +15,10 @@ use tako_protocol::types::{Empty, SessionId};
 use tako_protocol::{CallError, RpcError};
 
 use super::Connection;
-use crate::pull_requests::flow::{PushFlow, Refusal};
+use crate::pull_requests::flow::{PlainTextToken, PushFlow, Refusal};
+use crate::shown_notes;
 
+const TOKEN_IN_PLAIN_TEXT: &str = "said_that_a_token_is_in_plain_text_for_";
 const YOU_STOPPED_TYPING: Duration = Duration::from_millis(600);
 
 impl Connection {
@@ -180,6 +182,17 @@ impl Connection {
         cx.notify();
     }
 
+    pub fn merge_in_this_order(
+        &mut self,
+        session: SessionId,
+        worktrees: Vec<PathBuf>,
+        cx: &mut Context<Connection>,
+    ) {
+        self.flow_mut(&session).merge_in_this_order(worktrees);
+        self.send_draft_edits(session, cx).detach();
+        cx.notify();
+    }
+
     pub fn send_draft_edits(
         &mut self,
         session: SessionId,
@@ -307,15 +320,34 @@ impl Connection {
                 if let Some(Ok(state)) = ended {
                     flow.take_answer(state, heard);
                 }
-                match errors.find_map(Refusal::of_a_cli) {
+                match errors.find_map(Refusal::before_the_card) {
                     Some(refusal) => flow.refuse_before_the_card(refusal),
-                    None => flow.review(),
+                    None => {
+                        flow.review();
+                        let checked = checked.iter().filter_map(|check| check.as_ref().ok());
+                        let tokens = checked.filter_map(PlainTextToken::of).collect();
+                        connection.warn_once_about(&session, tokens, cx);
+                    }
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn warn_once_about(
+        &mut self,
+        session: &SessionId,
+        mut tokens: Vec<PlainTextToken>,
+        cx: &mut Context<Connection>,
+    ) {
+        let note = |token: &PlainTextToken| format!("{TOKEN_IN_PLAIN_TEXT}{}", token.host);
+        tokens.retain(|token| !shown_notes::was_shown(&note(token), cx));
+        for token in &tokens {
+            shown_notes::remember(note(token), cx);
+        }
+        self.flow_mut(session).warn_about(tokens);
     }
 
     pub fn pick_the_host(
@@ -371,7 +403,7 @@ impl Connection {
         self.read_then(
             session,
             move |connection, session, cx| {
-                if connection.flow_mut(&session).has_a_remote(&worktree) {
+                if connection.flow_mut(&session).has_a_usable_remote(&worktree) {
                     connection.include_in_the_push(session.clone(), worktree, true, cx);
                     connection.check_then_review(session, cx);
                 } else {
@@ -443,7 +475,7 @@ impl Connection {
                 }
                 match read {
                     Ok(()) => then(connection, session, cx),
-                    Err(error) => connection.flow_mut(&session).fail(error.to_string()),
+                    Err(error) => connection.flow_mut(&session).fail_to_read(&error),
                 }
                 cx.notify();
             })

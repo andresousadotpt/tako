@@ -15,6 +15,14 @@ fn open_1_more(state: PullRequests, cx: &mut TestAppContext) -> Harness {
 }
 
 fn asks_about_web_only(harness: &Harness, cx: &mut TestAppContext) {
+    let lines = [
+        ReviewLine::Branch("tako/retry → acme/web main".to_string()),
+        ReviewLine::Files("2 files to commit: src/Banner.tsx and 1 more".to_string()),
+    ];
+    asks_about_web_with(&lines, harness, cx);
+}
+
+fn asks_about_web_with(lines: &[ReviewLine], harness: &Harness, cx: &mut TestAppContext) {
     let shown = reviewed(harness, cx);
     assert_eq!(shown.title, "Push and open 1 PR?");
     assert_eq!(
@@ -28,11 +36,7 @@ fn asks_about_web_only(harness: &Harness, cx: &mut TestAppContext) {
     };
     assert!(web.included);
     assert_eq!(web.head, RowHead::Title);
-    let expected = [
-        ReviewLine::Branch("tako/retry → acme/web main".to_string()),
-        ReviewLine::Files("2 files to commit: src/Banner.tsx and 1 more".to_string()),
-    ];
-    assert_eq!(web.lines, expected);
+    assert_eq!(web.lines, lines);
 }
 
 fn shows_web_left_out(harness: &Harness, cx: &mut TestAppContext) {
@@ -274,7 +278,13 @@ fn an_unknown_host_asks_before_the_card(cx: &mut TestAppContext) {
     assert_eq!(edits(&harness).last(), Some(&included("web", false)));
     harness.click("open-more-prs", cx);
     harness.click("host-is-gitlab", cx);
-    asks_about_web_only(&harness, cx);
+    let merge_request = "Opens a pull request (merge request) on git.example.com";
+    let lines = [
+        ReviewLine::Branch("tako/retry → acme/web main".to_string()),
+        ReviewLine::OpensAMergeRequest(merge_request.to_string()),
+        ReviewLine::Files("2 files to commit: src/Banner.tsx and 1 more".to_string()),
+    ];
+    asks_about_web_with(&lines, &harness, cx);
     assert!(opens(&harness).is_empty());
 }
 

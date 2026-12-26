@@ -133,6 +133,7 @@ impl Theirs {
             names: vec![self.remote.clone()],
             base: Some(self.remote.clone()),
             repo: Some(self.id.repo.clone()),
+            on_no_host: None,
         };
         let host = self
             .repo_folder

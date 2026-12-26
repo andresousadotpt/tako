@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
+use std::env;
 use std::path::PathBuf;
 
 use tako_protocol::git_host::{HostNotReadyData, HostType};
 use tako_protocol::pull_request::{
     DraftRepo, FailedStep, FailedStepReason, PossibleSecret, PullRequestEnd, PullRequests,
-    PushChange, SendStep,
+    PushChange, PushPlace, SendStep,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::worktree::GitFailedData;
 use tako_terminal::{visible, visible_lines};
 
 use crate::labels::push;
@@ -77,25 +79,28 @@ pub fn refused(refusal: &Refusal, latest: &PullRequests, name_of: NameOfRepo) ->
                 ..needs_you
             })
         }
+        Refusal::GitFailed(data) => git_failed(data, latest, name_of),
         Refusal::NoRemote(repo) => {
+            let others = other_repos(repo, latest);
             let name = name_of(repo);
-            let others: BTreeSet<&RepoId> = repos_to_push(latest, &latest.draft)
-                .into_iter()
-                .map(|other| &other.repo)
-                .filter(|other| *other != repo)
-                .collect();
-            let leave_out = (!others.is_empty()).then(|| Act::LeaveOut {
-                repo: repo.clone(),
-                name: name.clone(),
-            });
             Some(Told {
                 title: push::has_no_remote(&name),
-                notes: vec![push::add_a_remote(others.len())],
-                buttons: [Act::TryAgain]
+                notes: vec![push::add_a_remote(others)],
+                buttons: with_or_without(repo, name, others),
+                ..needs_you
+            })
+        }
+        Refusal::OnNoHost { repo, remote } => {
+            let others = other_repos(repo, latest);
+            let name = name_of(repo);
+            let goes_to = push::where_the_remote_goes(remote, env::home_dir().as_deref());
+            Some(Told {
+                title: push::isnt_on_a_git_host(&name),
+                notes: goes_to
                     .into_iter()
-                    .chain(leave_out)
-                    .chain([Act::Cancel])
+                    .chain([push::change_the_remote(others)])
                     .collect(),
+                buttons: with_or_without(repo, name, others),
                 ..needs_you
             })
         }
@@ -115,6 +120,56 @@ fn worktree_of(repo: &RepoId, latest: &PullRequests) -> Option<PathBuf> {
     let mut drafted = latest.draft.repos.iter();
     let drafted = drafted.find(|drafted| drafted.repo == *repo)?;
     Some(drafted.worktree.clone())
+}
+
+fn other_repos(repo: &RepoId, latest: &PullRequests) -> usize {
+    let others: BTreeSet<&RepoId> = repos_to_push(latest, &latest.draft)
+        .into_iter()
+        .map(|other| &other.repo)
+        .filter(|other| *other != repo)
+        .collect();
+    others.len()
+}
+
+fn with_or_without(repo: &RepoId, name: String, other_repos: usize) -> Vec<Act> {
+    let leave_out = (other_repos > 0).then(|| Act::LeaveOut {
+        repo: repo.clone(),
+        name,
+    });
+    [Act::TryAgain]
+        .into_iter()
+        .chain(leave_out)
+        .chain([Act::Cancel])
+        .collect()
+}
+
+fn git_failed(data: &GitFailedData, latest: &PullRequests, name_of: NameOfRepo) -> Option<Told> {
+    let repo = data.repo.as_ref()?;
+    let first_line = data.command.iter().cloned();
+    let output = first_line.chain([data.output.trim().to_string()]);
+    let ask_an_agent = worktree_of(repo, latest).map(|worktree| Act::AskAnAgent {
+        worktree,
+        output: output.collect::<Vec<String>>().join("\n"),
+    });
+    Some(Told {
+        tone: ToldTone::Failed,
+        title: push::couldnt_read(&name_of(repo)),
+        blocks: vec![Block::Output {
+            first: data.command.as_deref().map(visible),
+            rest: last_lines(&data.output),
+        }],
+        notes: SoFar::of_the_next(latest)
+            .nothing_was_pushed()
+            .map(str::to_string)
+            .into_iter()
+            .collect(),
+        buttons: [Act::TryAgain]
+            .into_iter()
+            .chain(ask_an_agent)
+            .chain([Act::Cancel])
+            .collect(),
+        link: None,
+    })
 }
 
 fn cli_failed(data: &HostNotReadyData, latest: &PullRequests) -> Option<Told> {
@@ -308,10 +363,11 @@ impl Stopped<'_> {
         } else {
             format!("{nothing}.")
         };
-        let now = (!change.now.is_empty()).then(|| push::now(&change.now.join(", ")));
+        let unknown = (change.place == PushPlace::LfsServer).then_some(push::UNKNOWN_SERVER);
+        let now = (!change.now.is_empty()).then(|| change.now.join(", "));
         let places = Block::Places {
-            you_saw: change.you_saw.as_deref().map(push::you_saw),
-            now,
+            you_saw: change.you_saw.as_deref().or(unknown).map(push::you_saw),
+            now: now.as_deref().or(unknown).map(push::now),
         };
         let rows = self.rows(said(push::new_place(change.place)));
         Told {

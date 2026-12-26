@@ -4,6 +4,7 @@ use tako_protocol::agent::PermissionMode;
 
 use crate::appearance::{self, Appearance};
 use crate::palette::view::{self as palette_view, OnlyGroup};
+use crate::pull_requests::merge_order;
 use crate::{
     compare_card, editor, focus, menus, new_session, plan_card, session_view, shell, terminal_tab,
 };
@@ -108,6 +109,7 @@ pub fn register(cx: &mut App) {
     editor::symbols::bind_keys(cx);
     editor::language_server::edits::preview::bind_keys(cx);
     focus::bind_keys(cx);
+    merge_order::card::bind_keys(cx);
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
     session_view::bind_keys(cx);

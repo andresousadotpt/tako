@@ -3,7 +3,8 @@ use std::sync::Arc;
 use tako_protocol::RpcError;
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{
-    Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMMIT, PullRequestEnd, PullRequests,
+    Draft, DraftRepo, LfsServer, MAX_FILES_TO_COMMIT, PullRequestEnd, PullRequests, RemoteOnNoHost,
+    RemotePlace,
 };
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{Watching, Worktree};
@@ -40,6 +41,7 @@ pub struct RepoRead {
 pub struct Facts {
     pub head: String,
     pub has_remote: bool,
+    remote_on_no_host: Option<RemoteOnNoHost>,
     pub branch: Option<String>,
     pub push_to: PushTo,
     pub lfs_server: LfsServer,
@@ -186,9 +188,8 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         _ => None,
     };
     let head = commit::head(git, worktree).map_err(failed)?;
-    let push_to = PushUrls::read(git, worktree, &remotes.names)
-        .map_err(failed)?
-        .push_to(SSH.as_ref());
+    let push_urls = PushUrls::read(git, worktree, &remotes.names).map_err(failed)?;
+    let push_to = push_urls.push_to(SSH.as_ref());
     let hooks = if settings.hooks == Some(true) {
         Hooks::On
     } else {
@@ -220,8 +221,14 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         }
         (None, _) => unpushed,
     };
+    let known_values = folder.daemon.secret_values();
+    let remote_on_no_host = remotes
+        .on_no_host
+        .clone()
+        .or_else(|| push_urls.on_no_host(SSH.as_ref()));
     Ok(Facts {
         head,
+        remote_on_no_host: remote_on_no_host.map(|remote| redacted(remote, &known_values)),
         new_commits: u32::try_from(new_commits.len()).unwrap_or(u32::MAX),
         has_remote: !remotes.names.is_empty(),
         branch,
@@ -235,6 +242,23 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
         base,
         own_commits,
     })
+}
+
+fn redacted(remote: RemoteOnNoHost, known_values: &[String]) -> RemoteOnNoHost {
+    let redact = |text: &str| tako_redact::redact(text, known_values);
+    let goes_to = match remote.goes_to {
+        RemotePlace::Folder { path } => RemotePlace::Folder {
+            path: redact(&path.to_string_lossy()).into(),
+        },
+        RemotePlace::Address { address } => RemotePlace::Address {
+            address: redact(&address),
+        },
+        RemotePlace::Unknown => RemotePlace::Unknown,
+    };
+    RemoteOnNoHost {
+        name: redact(&remote.name),
+        goes_to,
+    }
 }
 
 fn find_base(
@@ -294,6 +318,7 @@ fn row(saved: &Saved, worktree: &Worktree, facts: &Facts) -> DraftRepo {
         commit_message: known.commit_message.clone(),
         branch: worktree.branch.clone().unwrap_or_default(),
         has_remote: facts.has_remote,
+        remote_on_no_host: facts.remote_on_no_host.clone(),
         push_to: facts.push_to.target().map(|target| target.repo.to_string()),
         several_push_urls: facts.push_to == PushTo::SeveralUrls,
         lfs_server: facts.lfs_server.clone(),

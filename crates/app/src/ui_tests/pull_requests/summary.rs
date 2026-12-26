@@ -6,19 +6,20 @@ use crate::session_status::Tone;
 
 const TYPING_PAUSE: Duration = Duration::from_secs(1);
 
-fn chips(harness: &Harness, cx: &mut TestAppContext) -> Vec<Chip> {
+pub fn chips(harness: &Harness, cx: &mut TestAppContext) -> Vec<Chip> {
     harness
         .window(cx)
         .read_with(cx, |workspace, cx| {
             let pane = workspace.session_view().read(cx).side_pane().read(cx);
-            pane.story().read(cx).merge_order().chips.clone()
+            pane.story().read(cx).merge_order(cx).chips.clone()
         })
         .unwrap()
 }
 
 fn numbers(harness: &Harness, cx: &mut TestAppContext) -> Vec<Option<u64>> {
     let chips = chips(harness, cx);
-    chips.into_iter().map(|chip| chip.number).collect()
+    let opened = chips.into_iter().map(|chip| chip.opened);
+    opened.map(|opened| Some(opened?.number)).collect()
 }
 
 fn summary(text: &str) -> Value {

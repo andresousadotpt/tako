@@ -1,11 +1,13 @@
+use std::path::Path;
+
 use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
 use tako_protocol::git_host::HostType;
 use tako_protocol::pull_request::{
-    LfsServer, OpenedPullRequest, PullRequestEnd, PushPlace, SendStep,
+    LfsServer, OpenedPullRequest, PullRequestEnd, PushPlace, RemoteOnNoHost, RemotePlace, SendStep,
 };
 use tako_terminal::visible;
 
-use super::listed;
+use super::{home_path, listed};
 
 pub const SUMMARY: &str = "summary";
 pub const TITLE: &str = "title";
@@ -39,6 +41,9 @@ pub const SHOW_THE_CHANGES: &str = "Show the changes";
 pub const REVIEW_AGAIN: &str = "Review again";
 pub const PUSH_ANYWAY: &str = "Push anyway";
 pub const COPY: &str = "Copy";
+pub const COPY_COMMAND: &str = "Copy command";
+pub const UNKNOWN_SERVER: &str = "unknown server";
+pub const ITS_REMOTE_ISNT_ON_A_HOST: &str = "Its remote isn't on a git host.";
 pub const INSTALL_IT: &str = "Install it, then try again. Your summary is saved.";
 pub const RUN_IT_IN_A_TERMINAL: &str =
     "Run this in a terminal, then try again. Your summary is saved.";
@@ -429,12 +434,57 @@ pub fn has_no_remote(repo: &str) -> String {
 }
 
 pub fn add_a_remote(other_repos: usize) -> String {
-    let add = "Add one in git, then try again.";
+    with_the_other_repos("Add one in git, then try again.", other_repos)
+}
+
+fn with_the_other_repos(what_to_do: &str, other_repos: usize) -> String {
     match other_repos {
-        0 => add.to_string(),
-        1 => format!("{add} Or open a PR only for the other repo."),
-        count => format!("{add} Or open PRs only for the other {count} repos."),
+        0 => what_to_do.to_string(),
+        1 => format!("{what_to_do} Or open a PR only for the other repo."),
+        count => format!("{what_to_do} Or open PRs only for the other {count} repos."),
     }
+}
+
+pub fn isnt_on_a_git_host(repo: &str) -> String {
+    format!("{repo}'s remote isn't on a git host")
+}
+
+pub fn where_the_remote_goes(remote: &RemoteOnNoHost, home: Option<&Path>) -> Option<String> {
+    let name = visible(&remote.name);
+    match &remote.goes_to {
+        RemotePlace::Folder { path } => {
+            let path = visible(&home_path(path, home));
+            Some(format!("{name} is a folder on your Mac: {path}"))
+        }
+        RemotePlace::Address { address } => Some(format!("{name} goes to {}", visible(address))),
+        RemotePlace::Unknown => None,
+    }
+}
+
+pub fn change_the_remote(other_repos: usize) -> String {
+    with_the_other_repos("Change it in git, then try again.", other_repos)
+}
+
+pub fn couldnt_read(repo: &str) -> String {
+    format!("tako couldn't read {repo}")
+}
+
+pub fn opens_a_merge_request(host: &str) -> String {
+    format!("Opens a pull request (merge request) on {}", visible(host))
+}
+
+pub fn keeps_your_token_in_plain_text(cli: &str, host: &str) -> String {
+    format!(
+        "{cli} keeps your token for {} in a plain text file.",
+        visible(host)
+    )
+}
+
+pub fn move_it_to_the_keychain(command: &str) -> String {
+    format!(
+        "To move it to the Keychain, run {} in a terminal.",
+        visible(command)
+    )
 }
 
 pub fn leave_out(repo: &str) -> String {

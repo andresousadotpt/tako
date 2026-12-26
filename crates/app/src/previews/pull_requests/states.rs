@@ -1,3 +1,5 @@
+use std::env;
+
 use tako_protocol::RpcError;
 use tako_protocol::arm::NewWorktreeUpdate;
 use tako_protocol::git_host::{HostNotReadyData, HostType, NotReadyReason};
@@ -5,7 +7,7 @@ use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, CheckedSummary, DraftRepo, EndedPullRequest, FailedCheck,
     FailedStep, FailedStepReason, Finding, FindingKind, HostChecks, LfsServer, MergedWithNoPr,
     OpenedPullRequest, PossibleSecret, PullRequestEnd, PullRequests, PushChange, PushPlace,
-    RepoProgress, SendStep, SummaryCheck,
+    RemoteOnNoHost, RemotePlace, RepoProgress, SendStep, SummaryCheck,
 };
 use tako_protocol::session::{SubmoduleCommits, UncommittedWorktree};
 use tako_protocol::storage::RepoId;
@@ -252,6 +254,48 @@ pub fn with_no_remote() -> PullRequests {
         web.base = None;
         web.own_commits = None;
     })
+}
+
+pub fn on_no_git_host() -> PullRequests {
+    let mut state = with_no_remote();
+    let web = &mut state.draft.repos[WEB_APP];
+    web.has_remote = true;
+    web.remote_on_no_host = Some(RemoteOnNoHost {
+        name: "origin".to_string(),
+        goes_to: RemotePlace::Folder {
+            path: env::home_dir().unwrap().join("backup/web.git"),
+        },
+    });
+    state
+}
+
+pub fn from_an_unknown_large_files_server() -> PullRequests {
+    let mut state = large_files_server_changed();
+    let failed = state.draft.repos[SYNC_SERVICE].failed.as_mut().unwrap();
+    failed.push_change.as_mut().unwrap().you_saw = None;
+    state
+}
+
+pub fn to_an_unknown_large_files_server() -> PullRequests {
+    let mut state = large_files_server_changed();
+    let failed = state.draft.repos[SYNC_SERVICE].failed.as_mut().unwrap();
+    failed.push_change.as_mut().unwrap().now.clear();
+    state
+}
+
+pub fn api_and_web() -> PullRequests {
+    let mut state = sample();
+    state.draft.repos.remove(SYNC_SERVICE);
+    state
+}
+
+pub fn web_is_on_gitlab() -> PullRequests {
+    let mut state = api_and_web();
+    let web = state.draft.repos.last_mut().unwrap();
+    web.host = Some("gitlab.com".to_string());
+    web.push_to = Some("gitlab.com/acme/web".to_string());
+    web.host_type = Some(HostType::Gitlab);
+    state
 }
 
 pub fn left_out_with_no_remote() -> PullRequests {
@@ -559,6 +603,22 @@ pub fn cant_read_the_url() -> PullRequests {
     let url = "https://github.com/acme/sync-service/changes/88";
     let mut state = links_are_missing(url, None);
     state.pull_requests[SYNC_SERVICE].url = url.to_string();
+    state
+}
+
+pub fn with_a_reason() -> PullRequests {
+    with_takos_reason(sample())
+}
+
+pub fn opening_in_takos_order() -> PullRequests {
+    let mut state = with_takos_reason(second_pr_fails());
+    state.sending = true;
+    state
+}
+
+fn with_takos_reason(mut state: PullRequests) -> PullRequests {
+    let reason = "api first: the server must accept the header before the client sends it.";
+    state.draft.order_reason = Some(reason.to_string());
     state
 }
 

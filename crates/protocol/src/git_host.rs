@@ -66,6 +66,12 @@ pub struct GitHostCheckResult {
     pub token_in_plain_text: bool,
 }
 
+impl GitHostCheckResult {
+    pub fn sign_in_command(&self) -> String {
+        sign_in(&self.cli, &self.host)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitHostSetParams {
     pub folder: PathBuf,

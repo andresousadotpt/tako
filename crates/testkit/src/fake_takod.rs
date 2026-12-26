@@ -76,6 +76,7 @@ pub const THE_ASKED_FUNCTION: CallId = CallId(1_000);
 
 #[derive(Default)]
 struct State {
+    tokens_in_plain_text: bool,
     calls: Vec<&'static str>,
     sessions: Vec<SessionSummary>,
     status: Status,
@@ -322,6 +323,10 @@ impl FakeTakod {
 
     pub fn set_found_symbols(&self, found: LanguageServerFoundSymbols) {
         self.state().found_symbols = found;
+    }
+
+    pub fn keep_tokens_in_plain_text(&self) {
+        self.state().tokens_in_plain_text = true;
     }
 
     pub fn fail_with(&self, method: &'static str, error: RpcError) {
@@ -719,6 +724,7 @@ impl Takod for FakeTakod {
     }
 
     fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError> {
+        let token_in_plain_text = self.state().tokens_in_plain_text;
         self.answer(method::GIT_HOST_CHECK, json!({"folder": folder}), || {
             Ok(GitHostCheckResult {
                 host: "github.com".to_string(),
@@ -728,7 +734,7 @@ impl Takod for FakeTakod {
                 remotes: vec!["origin".to_string()],
                 cli: "gh".to_string(),
                 account: Some("sam".to_string()),
-                token_in_plain_text: false,
+                token_in_plain_text,
             })
         })
     }

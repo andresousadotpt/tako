@@ -204,6 +204,7 @@ pub struct DraftRepo {
     pub commit_message: String,
     pub branch: String,
     pub has_remote: bool,
+    pub remote_on_no_host: Option<RemoteOnNoHost>,
     pub push_to: Option<String>,
     pub several_push_urls: bool,
     pub lfs_server: LfsServer,
@@ -224,13 +225,27 @@ pub struct DraftRepo {
     pub failed: Option<FailedStep>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteOnNoHost {
+    pub name: String,
+    pub goes_to: RemotePlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RemotePlace {
+    Folder { path: PathBuf },
+    Address { address: String },
+    Unknown,
+}
+
 impl DraftRepo {
     pub fn is_on_another_kind_of_host(&self) -> bool {
         self.host_type == Some(HostType::Other)
     }
 
     pub fn can_open_a_pull_request(&self) -> bool {
-        self.has_remote && !self.is_on_another_kind_of_host()
+        self.has_remote && self.remote_on_no_host.is_none() && !self.is_on_another_kind_of_host()
     }
 
     pub fn has_new_work(&self) -> bool {

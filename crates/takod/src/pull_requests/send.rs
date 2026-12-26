@@ -11,22 +11,21 @@ use tako_protocol::pull_request::{
 use tako_protocol::types::SessionId;
 use tokio::sync::OwnedMutexGuard;
 
-use super::file::{Ended, Saved, SavedRepo};
+use super::file::{Ended, Saved};
 use super::lfs::Pushed;
 use super::links::{Links, with_links};
+use super::relink;
 use super::scan::{Scan, keep_the_first};
 use super::{body, draft, ended, lfs};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
 use crate::git::{Git, GitError, commit, lfs as git_lfs, unpushed};
-use crate::git_host_methods::in_background;
 use crate::git_hosts::repo_host::{self, PushTarget, PushTo, PushUrls, SSH};
 use crate::git_hosts::{
     GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, PullRequest, PullRequestId,
     PullRequestState,
 };
-use crate::repo_folder::RepoFolder;
 use crate::worktree_methods::{git_failed_in, git_failure_in};
 use crate::worktrees::live::Target;
 use crate::worktrees::stories;
@@ -150,10 +149,7 @@ async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Resu
     if opened.len() < 2 {
         return Ok(());
     }
-    let links = Links {
-        urls: opened.iter().map(|opened| opened.url.clone()).collect(),
-        reason: told.draft.order_reason,
-    };
+    let links = Links::between(&opened, told.draft.order_reason);
     for repo in repos {
         let place = opened
             .iter()
@@ -169,7 +165,13 @@ async fn every_step<'a>(sending: &Sending, repos: &'a [Arc<RepoToSend>]) -> Resu
     };
     for (place, opened) in opened.iter().enumerate() {
         if !is_in_the_run(opened) {
-            sending.link_another(opened, &links, place).await;
+            let relinked = relink::link(&sending.daemon, &sending.session, opened, &links, place);
+            if let Err(failed) = relinked.await {
+                tracing::warn!(
+                    output = failed.output,
+                    "can't change the links of a pull request with nothing new"
+                );
+            }
         }
     }
     Ok(())
@@ -362,34 +364,6 @@ impl Sending {
         Ok(())
     }
 
-    async fn link_another(&self, opened: &OpenedPullRequest, links: &Links, place: usize) {
-        let store = self.daemon.pull_requests();
-        let worktree = opened.worktree.as_path();
-        let saved = store.saved(&self.session);
-        let has_old_links = |repo: &SavedRepo| !repo.left_out && repo.linked != links.urls;
-        if !saved.repo(worktree).is_some_and(has_old_links) {
-            return;
-        }
-        let daemon = Arc::clone(&self.daemon);
-        let folder =
-            RepoFolder::of_worktree(daemon, opened.repo.clone(), worktree.to_path_buf()).await;
-        let (host_type, id) = (opened.host_type, PullRequestId::from_url(&opened.url));
-        let to_link = links.clone();
-        let linked = in_background(move || {
-            let linked = folder.driver(host_type).zip(id);
-            Ok(linked.map(|(driver, id)| link(driver.as_ref(), &id, &to_link, place)))
-        });
-        match linked.await {
-            Ok(Some(Ok(()))) => store.change(&self.session, |saved| {
-                saved.repo_mut(worktree).linked.clone_from(&links.urls);
-            }),
-            Ok(Some(Err(error))) => {
-                tracing::warn!(%error, "can't change the links of a pull request with nothing new");
-            }
-            _ => tracing::warn!("can't reach the host of a pull request with nothing new"),
-        }
-    }
-
     async fn in_step<T: Send + 'static>(
         &self,
         step: SendStep,
@@ -547,14 +521,14 @@ fn find_the_known_one(
     })
 }
 
-fn id_of(url: &str, step: SendStep) -> Result<PullRequestId, FailedStep> {
+pub fn id_of(url: &str, step: SendStep) -> Result<PullRequestId, FailedStep> {
     PullRequestId::from_url(url).ok_or_else(|| {
         let output = format!("tako can't read the pull request's URL: {url}");
         could_not(step, output)
     })
 }
 
-fn link(
+pub fn link(
     driver: &dyn GitHost,
     id: &PullRequestId,
     links: &Links,
@@ -600,7 +574,7 @@ fn ended_during_the_push(how: PullRequestEnd) -> FailedStep {
     }
 }
 
-fn could_not(step: SendStep, output: String) -> FailedStep {
+pub fn could_not(step: SendStep, output: String) -> FailedStep {
     FailedStep {
         step,
         reason: FailedStepReason::Command,
@@ -613,7 +587,7 @@ fn could_not(step: SendStep, output: String) -> FailedStep {
     }
 }
 
-fn host_failed(step: SendStep, error: &HostError) -> FailedStep {
+pub fn host_failed(step: SendStep, error: &HostError) -> FailedStep {
     let (command, exit) = match error {
         HostError::Failed { command, exit, .. } => (command, *exit),
         HostError::Io { command, .. }

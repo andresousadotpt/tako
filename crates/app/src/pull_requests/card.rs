@@ -10,7 +10,7 @@ use tako_protocol::storage::RepoId;
 use crate::labels;
 use crate::labels::push;
 use crate::labels::task::NameOfRepo;
-use crate::pull_requests::flow::{LookAgain, PushFlow, Refusal};
+use crate::pull_requests::flow::{LookAgain, PlainTextToken, PushFlow, Refusal};
 use crate::pull_requests::push_kind::{PushKind, opens_a_new_pr};
 use crate::pull_requests::{HOW_TO_TURN_PROTECTION_ON, progress, stopped};
 
@@ -27,6 +27,7 @@ pub struct Review {
     pub rows: Vec<ReviewRow>,
     pub notes: Vec<String>,
     pub hooks_are_off: bool,
+    pub plain_text_tokens: Vec<PlainTextToken>,
     pub reason: Option<String>,
     pub push: String,
     pub push_state: PushState,
@@ -66,6 +67,7 @@ pub enum ReviewLine {
     NewCommits(String),
     GoesInto(String),
     OpensANewPr(String),
+    OpensAMergeRequest(String),
     LeftOut,
     Warning(String),
     Elsewhere { goes_to: String, not: String },
@@ -269,6 +271,7 @@ impl Facts<'_> {
             rows,
             hooks_are_off: to_push.iter().any(|repo| repo.hooks_off)
                 || (to_push.is_empty() && shown.iter().any(|repo| repo.hooks_off)),
+            plain_text_tokens: self.flow.plain_text_tokens().to_vec(),
             reason,
             push: prs.button(),
             push_state,
@@ -478,6 +481,12 @@ fn why_it_cant_be_in(repo: &DraftRepo) -> Option<ReviewLine> {
             act: Act::LookForARemote(repo.worktree.clone()),
         });
     }
+    if repo.remote_on_no_host.is_some() {
+        return Some(ReviewLine::CantBeIn {
+            why: push::ITS_REMOTE_ISNT_ON_A_HOST.to_string(),
+            act: Act::LookForARemote(repo.worktree.clone()),
+        });
+    }
     let host = repo
         .host
         .clone()
@@ -539,7 +548,12 @@ fn lines_of_a_new_pr(repo: &DraftRepo) -> Vec<ReviewLine> {
         .own_commits
         .filter(|count| *count > 0)
         .map(|count| ReviewLine::Warning(push::own_commits(count, base)));
+    let host = repo.host.as_deref();
+    let merge_request = host
+        .filter(|_| repo.host_type == Some(HostType::Gitlab))
+        .map(|host| ReviewLine::OpensAMergeRequest(push::opens_a_merge_request(host)));
     where_it_goes(repo)
+        .chain(merge_request)
         .chain([ReviewLine::Files(files)])
         .chain(own_commits)
         .collect()

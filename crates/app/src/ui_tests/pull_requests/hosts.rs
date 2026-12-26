@@ -1,6 +1,7 @@
 use tako_protocol::ask::ErrorAskResult;
 use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
 use tako_protocol::types::SessionId;
+use tako_protocol::worktree::GitFailedData;
 
 use super::*;
 use crate::pull_requests::card::{PushState, Review, ReviewLine, RowHead};
@@ -282,4 +283,106 @@ fn a_push_that_fails_shows_how_far_it_got(cx: &mut TestAppContext) {
     assert_eq!(in_the_sidebar(cx), Some(expected));
     assert_eq!(trouble(&harness, cx), None);
     assert!(harness.is_on_screen("push-repos", cx) && harness.is_on_screen("push-output", cx));
+}
+
+#[gpui::test]
+fn a_repo_on_no_git_host_can_stay_out(cx: &mut TestAppContext) {
+    let harness = review(on_no_git_host(), cx);
+    let notes = [
+        "origin is a folder on your Mac: ~/backup/web.git",
+        "Change it in git, then try again. Or open PRs only for the other 2 repos.",
+    ];
+    let buttons = ["Try again", "Leave out web", "Cancel"];
+    let title = "web's remote isn't on a git host";
+    assert_asks(&harness, title, &notes, &buttons, cx);
+    harness.click("leave-out-the-repo", cx);
+    let shown = reviewed(&harness, cx);
+    assert_eq!(shown.title, "Push and open 2 PRs?");
+    let (why, link) = why_web_cant_be_in(&shown);
+    let expected = ("Its remote isn't on a git host.", "Try again");
+    assert_eq!((why.as_str(), link.as_str()), expected);
+    harness.click("can-be-in", cx);
+    assert!(!reviewed(&harness, cx).rows[WEB_APP].included);
+    harness.takod.set_pull_requests(newer(sample()));
+    harness.click("can-be-in", cx);
+    assert_eq!(reviewed(&harness, cx).title, "Push and open 3 PRs?");
+}
+
+fn git_cant_read_web() -> RpcError {
+    RpcError::git_failed(GitFailedData {
+        command: Some("git status".to_string()),
+        exit: Some(128),
+        output: "fatal: index file corrupt".to_string(),
+        repo: Some(sample().draft.repos[WEB_APP].repo.clone()),
+    })
+}
+
+fn assert_says_it_couldnt_read_web(harness: &Harness, cx: &mut TestAppContext) {
+    let note = "Nothing was pushed, and no PR opened.";
+    let buttons = ["Try again", "Ask an agent", "Cancel"];
+    assert_asks(harness, "tako couldn't read web", &[note], &buttons, cx);
+    let output = Block::Output {
+        first: Some("git status".to_string()),
+        rest: "fatal: index file corrupt".to_string(),
+    };
+    assert_eq!(told(harness, cx).blocks, [output]);
+    assert_eq!(trouble(harness, cx), None);
+}
+
+#[gpui::test]
+fn a_repo_git_cant_read_says_so_until_it_works(cx: &mut TestAppContext) {
+    let harness = open(sample(), cx);
+    harness
+        .takod
+        .fail_with(method::PULL_REQUEST_GET, git_cant_read_web());
+    harness.click("open-prs", cx);
+    assert_says_it_couldnt_read_web(&harness, cx);
+    harness.takod.answer_again(method::PULL_REQUEST_GET);
+    harness.click("push-try-again", cx);
+    assert_eq!(reviewed(&harness, cx).title, "Push and open 3 PRs?");
+}
+
+#[gpui::test]
+fn a_host_check_git_cant_do_stops_before_the_card(cx: &mut TestAppContext) {
+    let harness = open(sample(), cx);
+    harness
+        .takod
+        .fail_with(method::GIT_HOST_CHECK, git_cant_read_web());
+    harness.click("open-prs", cx);
+    assert_says_it_couldnt_read_web(&harness, cx);
+    harness.click("cancel-the-push", cx);
+    assert_eq!(card(&harness, cx), None);
+}
+
+#[gpui::test]
+fn a_gitlab_row_says_merge_request_once(cx: &mut TestAppContext) {
+    let shown = reviewed(&review(web_is_on_gitlab(), cx), cx);
+    let says_it = |row: usize| {
+        let line = "Opens a pull request (merge request) on gitlab.com".to_string();
+        shown.rows[row]
+            .lines
+            .contains(&ReviewLine::OpensAMergeRequest(line))
+    };
+    assert!(!says_it(0) && says_it(1));
+}
+
+#[gpui::test]
+fn a_token_in_a_plain_text_file_shows_once_per_host(cx: &mut TestAppContext) {
+    let harness = open(sample(), cx);
+    harness.takod.keep_tokens_in_plain_text();
+    harness.click("open-prs", cx);
+    let shown = reviewed(&harness, cx);
+    assert_eq!(shown.push_state, PushState::Ready);
+    let token = &shown.plain_text_tokens[0];
+    assert_eq!(shown.plain_text_tokens.len(), 1);
+    assert_eq!(
+        (token.cli.as_str(), token.host.as_str()),
+        ("gh", "github.com")
+    );
+    harness.click("copy-the-sign-in", cx);
+    let copied = cx.read_from_clipboard().and_then(|copied| copied.text());
+    assert_eq!(copied.as_deref(), Some("gh auth login"));
+    harness.click("cancel-the-push", cx);
+    harness.click("open-prs", cx);
+    assert!(reviewed(&harness, cx).plain_text_tokens.is_empty());
 }

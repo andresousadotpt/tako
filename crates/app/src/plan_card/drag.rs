@@ -1,12 +1,13 @@
 use gpui::{
-    AnyElement, App, AppContext, BoxShadow, Context, DragMoveEvent, Hsla, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, point, px,
+    AnyElement, App, AppContext, Context, DragMoveEvent, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    px,
 };
 use tako_protocol::task::{PlanState, Step, StepId};
 
 use crate::labels;
 use crate::parts::grip::{GripSize, grip};
+use crate::parts::raised::lifted;
 use crate::parts::repo_badge::BadgeSize;
 use crate::plan_card::PlanCard;
 use crate::plan_card::edit::step_badge;
@@ -159,7 +160,7 @@ impl Render for DraggedStep {
                 .text_color(blue)
                 .child(self.number.to_string())
         });
-        div()
+        let row = div()
             .flex()
             .items_center()
             .gap(px(10.))
@@ -167,17 +168,8 @@ impl Render for DraggedStep {
             .max_w(WIDEST_PREVIEW)
             .pl(px(10.))
             .pr(padding)
-            .rounded(px(6.))
-            .border_1()
-            .border_color(hsla(palette.active))
-            .bg(hsla(palette.raised))
-            .shadow(vec![BoxShadow {
-                color: Hsla::black().opacity(palette.shadow_alpha),
-                offset: point(px(0.), px(6.)),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
+            .rounded(px(6.));
+        lifted(row, cx)
             .child(grip(size_in(self.plan), blue))
             .children(number)
             .child(step_badge(self.step.repo.as_ref(), badge, cx))

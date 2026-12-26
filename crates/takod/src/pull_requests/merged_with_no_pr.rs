@@ -201,6 +201,7 @@ mod tests {
             names: vec!["origin".to_string()],
             base: Some("origin".to_string()),
             repo: host.and_then(|host| HostRepo::new(host, "acme/api")),
+            on_no_host: None,
         }
     }
 

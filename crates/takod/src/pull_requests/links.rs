@@ -1,3 +1,5 @@
+use tako_protocol::pull_request::OpenedPullRequest;
+
 use super::body::without_html;
 
 const START: &str = "<!-- tako:links -->";
@@ -9,6 +11,15 @@ const THIS_ONE: &str = " (this one)";
 pub struct Links {
     pub urls: Vec<String>,
     pub reason: Option<String>,
+}
+
+impl Links {
+    pub fn between(opened: &[OpenedPullRequest], reason: Option<String>) -> Links {
+        Links {
+            urls: opened.iter().map(|opened| opened.url.clone()).collect(),
+            reason,
+        }
+    }
 }
 
 pub fn with_links(text: &str, links: &Links, this_one: usize) -> String {

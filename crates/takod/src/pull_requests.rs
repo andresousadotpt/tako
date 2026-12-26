@@ -12,6 +12,7 @@ mod merged_with_no_pr;
 pub mod open;
 mod order;
 pub mod poll;
+pub mod relink;
 mod scan;
 mod send;
 mod store;

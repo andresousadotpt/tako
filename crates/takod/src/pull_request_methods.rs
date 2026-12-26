@@ -11,7 +11,7 @@ use tako_protocol::types::SessionId;
 use crate::daemon::Daemon;
 use crate::params::field;
 use crate::pull_requests::file::Saved;
-use crate::pull_requests::{check, clean_up, draft, ended, open};
+use crate::pull_requests::{check, clean_up, draft, ended, open, relink};
 use crate::worktrees::live;
 
 pub async fn get(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {
@@ -33,10 +33,15 @@ pub async fn edit(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequ
     let change: DraftChange = field(params.as_ref(), "change")?;
     refuse_other_worktrees(&daemon, &session, &change)?;
     let known_values = daemon.secret_values();
+    let is_a_move = matches!(change, DraftChange::Order { .. });
     daemon.pull_requests().change(&session, |saved| {
         apply(saved, change, &known_values);
     });
-    tell_apps(&daemon, &session).await
+    let state = tell_apps(&daemon, &session).await?;
+    if is_a_move {
+        relink::after_a_move(&daemon, &session, state.pull_requests.len());
+    }
+    Ok(state)
 }
 
 pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<PullRequests, RpcError> {

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gix_url::Scheme;
 use tako_protocol::git_host::HostType;
+use tako_protocol::pull_request::{RemoteOnNoHost, RemotePlace};
 
 use super::HostRepo;
 use crate::git::process::run_within;
@@ -23,6 +24,7 @@ pub struct Remotes {
     pub names: Vec<String>,
     pub base: Option<String>,
     pub repo: Option<HostRepo>,
+    pub on_no_host: Option<RemoteOnNoHost>,
 }
 
 impl Remotes {
@@ -64,14 +66,43 @@ pub fn read(
     let base = base_you_set
         .or_else(|| pick_base(&names))
         .map(str::to_string);
-    let repo = match &base {
+    let url = match &base {
         Some(remote) if names.contains(remote) => git
             .read_lines(folder, &["remote", "get-url", "--", remote])?
-            .and_then(|urls| urls.into_iter().next())
-            .and_then(|url| from_url(&url, ssh)),
+            .and_then(|urls| urls.into_iter().next()),
         _ => None,
     };
-    Ok(Remotes { names, base, repo })
+    let repo = url.as_deref().and_then(|url| from_url(url, ssh));
+    let on_no_host = base
+        .clone()
+        .zip(url)
+        .filter(|_| repo.is_none())
+        .map(|(name, url)| RemoteOnNoHost {
+            name,
+            goes_to: place_on_no_host(&url),
+        });
+    Ok(Remotes {
+        names,
+        base,
+        repo,
+        on_no_host,
+    })
+}
+
+fn place_on_no_host(url: &str) -> RemotePlace {
+    let Ok(parsed) = gix_url::parse(url) else {
+        return RemotePlace::Unknown;
+    };
+    match parsed.scheme {
+        Scheme::File => RemotePlace::Folder {
+            path: String::from_utf8_lossy(&parsed.path).into_owned().into(),
+        },
+        Scheme::Ssh | Scheme::Https | Scheme::Http | Scheme::Git => without_login(url)
+            .map_or(RemotePlace::Unknown, |address| RemotePlace::Address {
+                address,
+            }),
+        Scheme::Ext | Scheme::Helper(_) | Scheme::HelperUrl(_) => RemotePlace::Unknown,
+    }
 }
 
 pub fn remote_of(
@@ -123,6 +154,16 @@ impl PushUrls {
             [] => PushTo::NoHost,
             _ => PushTo::SeveralUrls,
         }
+    }
+
+    pub fn on_no_host(&self, ssh: &Path) -> Option<RemoteOnNoHost> {
+        let [url] = self.urls.as_slice() else {
+            return None;
+        };
+        from_url(url, ssh).is_none().then(|| RemoteOnNoHost {
+            name: self.remote.clone(),
+            goes_to: place_on_no_host(url),
+        })
     }
 
     pub fn places(&self, ssh: &Path) -> Vec<String> {
@@ -277,6 +318,30 @@ mod tests {
             "https://github.com/acme/..",
         ] {
             assert_eq!(found(url, Path::new(NO_SSH)), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_remote_on_no_host_says_where_it_goes_without_its_login() {
+        let folder = |path: &str| RemotePlace::Folder { path: path.into() };
+        let address = |address: &str| RemotePlace::Address {
+            address: address.to_string(),
+        };
+        let examples = [
+            ("/srv/git/web.git", folder("/srv/git/web.git")),
+            ("file:///srv/git/web.git", folder("/srv/git/web.git")),
+            (
+                "git://git.example.com/acme/web.git",
+                address("git://git.example.com/acme/web.git"),
+            ),
+            (
+                "https://sam:not-a-password@github.com/acme/..",
+                address("https://github.com/acme/.."),
+            ),
+            ("ext::sh -c connect", RemotePlace::Unknown),
+        ];
+        for (url, expected) in examples {
+            assert_eq!(place_on_no_host(url), expected, "{url}");
         }
     }
 

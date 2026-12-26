@@ -3,6 +3,7 @@
 mod check;
 mod merged;
 mod merged_with_no_pr;
+mod order;
 mod someone_elses;
 mod watching;
 
@@ -21,7 +22,7 @@ use tako_protocol::git_host::{GitHostSetParams, HostNotReadyData, HostType, NotR
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason, LfsServer,
     PullRequestEditParams, PullRequestEnd, PullRequestOpenParams, PullRequests, PushChange,
-    PushPlace, RepoProgress, SendStep,
+    PushPlace, RemoteOnNoHost, RemotePlace, RepoProgress, SendStep,
 };
 use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{CallError, Client, Notification, code, method};
@@ -778,9 +779,22 @@ fn a_remote_on_no_git_host_opens_nothing() {
     git(&setup.api.path(), &set);
     let row = setup.row(&setup.api);
     assert_eq!((row.push_to, row.several_push_urls), (None, false));
+    let backup = RemoteOnNoHost {
+        name: "origin".to_string(),
+        goes_to: RemotePlace::Folder {
+            path: "/srv/git/api.git".into(),
+        },
+    };
+    assert_eq!(row.remote_on_no_host, Some(backup.clone()));
     let error = rpc_error(setup.try_open(&[]));
     let data: HostNotReadyData = error.data_as().unwrap();
     assert_eq!(data.reason, NotReadyReason::NoRemote);
+    git(
+        &setup.api.path(),
+        &["remote", "set-url", "origin", "/srv/git/api.git"],
+    );
+    let row = setup.row(&setup.api);
+    assert_eq!((row.host, row.remote_on_no_host), (None, Some(backup)));
 }
 
 #[test]

@@ -184,7 +184,7 @@ impl Shown {
         self.window
             .read_with(cx, |workspace, cx| {
                 let pane = workspace.session_view().read(cx).side_pane().read(cx);
-                pane.story().read(cx).merge_order().chips.clone()
+                pane.story().read(cx).merge_order(cx).chips.clone()
             })
             .unwrap()
     }
@@ -274,7 +274,10 @@ impl Pushing {
         let links = self.programs.path().join("web-links");
         wait_until("the pull requests", cx, |cx| {
             let chips = self.shown.chips(cx);
-            let numbers: Vec<_> = chips.iter().map(|chip| chip.number).collect();
+            let numbers: Vec<_> = chips
+                .iter()
+                .map(|chip| chip.opened.as_ref().map(|opened| opened.number))
+                .collect();
             numbers == [Some(12), Some(31)] && links.exists()
         });
     }

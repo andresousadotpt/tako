@@ -79,6 +79,10 @@ impl PullRequestStore {
         self.with(session, |known| known.is_sending = is_sending);
     }
 
+    pub fn is_sending(&self, session: &SessionId) -> bool {
+        self.with(session, |known| known.is_sending)
+    }
+
     pub fn pass_secrets(&self, session: &SessionId, ids: Vec<String>) {
         self.with(session, |known| known.passed_secrets.extend(ids));
     }

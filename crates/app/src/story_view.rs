@@ -40,7 +40,8 @@ use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, si
 use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
 use crate::plain_folder::PlainFolders;
-use crate::pull_requests::merge_order::{MergeOrder, merge_order};
+use crate::pull_requests::merge_order::MergeOrder;
+use crate::pull_requests::merge_order::card::MergeOrderCard;
 use crate::repo_card::RepoCard;
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
@@ -61,7 +62,7 @@ pub struct StoryView {
     story: ReadStory,
     opened: HashSet<SharedString>,
     order: StoryOrder,
-    merge_order: MergeOrder,
+    merge_order: Entity<MergeOrderCard>,
     contents: HashMap<SharedString, ReadContent>,
     reading: HashMap<SharedString, u64>,
     rows: ChangedRows,
@@ -144,6 +145,7 @@ impl StoryView {
                 .with_inline_unit(None)
                 .with_context_lines(Some(LINES_AROUND_A_CHANGE))
         });
+        let merge_order = cx.new(|_| MergeOrderCard::new(connection.clone()));
         StoryView {
             connection,
             session: None,
@@ -153,7 +155,7 @@ impl StoryView {
             story: ReadStory::default(),
             opened: HashSet::new(),
             order: StoryOrder::default(),
-            merge_order: MergeOrder::default(),
+            merge_order,
             contents: HashMap::new(),
             reading: HashMap::new(),
             rows: ChangedRows::default(),
@@ -220,7 +222,7 @@ impl StoryView {
         self.story = ReadStory::default();
         self.opened.clear();
         self.order = StoryOrder::default();
-        self.merge_order = MergeOrder::default();
+        self.show_merge_order(MergeOrder::default(), cx);
         self.show_files(Reading::Start, cx);
     }
 
@@ -530,27 +532,36 @@ impl StoryView {
         self.pins.placed = self.pins.wanted.iter().filter_map(place).collect();
     }
 
+    pub fn merge_order<'a>(&self, cx: &'a App) -> &'a MergeOrder {
+        self.merge_order.read(cx).order()
+    }
+
     #[cfg(test)]
-    pub fn merge_order(&self) -> &MergeOrder {
+    pub fn merge_order_card(&self) -> &Entity<MergeOrderCard> {
         &self.merge_order
+    }
+
+    fn show_merge_order(&self, order: MergeOrder, cx: &mut Context<StoryView>) {
+        let session = self.session.clone();
+        self.merge_order
+            .update(cx, |card, cx| card.show(session, order, cx));
     }
 
     fn sync_merge_order(&mut self, cx: &mut Context<StoryView>) {
         let order = self.merge_order_now(cx);
-        if order != self.merge_order {
-            self.merge_order = order;
+        if order != *self.merge_order(cx) {
+            self.show_merge_order(order, cx);
             self.change_order(cx);
             cx.notify();
         }
     }
 
     fn merge_order_now(&self, cx: &App) -> MergeOrder {
-        let flow = self
-            .session
-            .as_ref()
-            .and_then(|session| self.connection.read(cx).push_flow(session));
+        let connection = self.connection.read(cx);
+        let session = self.session.as_ref();
+        let flow = session.and_then(|session| connection.push_flow(session));
         match (flow, self.info(cx)) {
-            (Some(flow), Some(info)) => MergeOrder::of(flow, info),
+            (Some(flow), Some(info)) => MergeOrder::of(flow, info, connection.refuses_every_push()),
             _ => MergeOrder::default(),
         }
     }
@@ -612,7 +623,7 @@ impl StoryView {
 
     fn order_now(&self, cx: &App) -> StoryOrder {
         let mut order = self.story_order(cx);
-        if !self.merge_order.chips.is_empty() && !self.list.is_empty() {
+        if !self.merge_order(cx).chips.is_empty() && !self.list.is_empty() {
             order.push_merge_order();
         }
         order
@@ -996,7 +1007,7 @@ impl StoryView {
                 self.opens_on_click(row, key, cx)
             }
             Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, window, cx),
-            Some(Row::MergeOrder) => merge_order(&self.merge_order, cx).into_any_element(),
+            Some(Row::MergeOrder) => self.merge_order.clone().into_any_element(),
             None => div().into_any_element(),
         };
         div()

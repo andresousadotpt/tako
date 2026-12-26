@@ -1,9 +1,14 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{Modifiers, MouseMoveEvent, PlatformInput, point};
+use gpui::{
+    KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    PlatformInput, Point, point,
+};
 use tako_protocol::RpcError;
 use tako_protocol::git_host::NotReadyReason;
 use tako_protocol::pull_request::PullRequests;
+use tako_protocol::worktree::GitFailedData;
 
 use self::states::*;
 use super::right_pane::*;
@@ -14,6 +19,10 @@ use crate::side_pane::Tab;
 pub mod states;
 
 const LARGE_FILES_LINE: f32 = 610.;
+const WEB_CHIP: Point<Pixels> = point(px(1164.), px(695.));
+const OVER_SYNC_SERVICE: Point<Pixels> = point(px(1060.), px(707.));
+const API: &str = "api";
+const SYNC: &str = "sync-service";
 const TOOLTIP_DELAY: Duration = Duration::from_secs(1);
 
 struct Shot {
@@ -36,6 +45,22 @@ impl Stage {
     ) {
         cx.update(|cx| shell::connection(cx).update(cx, change));
         cx.run_until_parked();
+    }
+
+    fn show(&self, cx: &mut HeadlessAppContext) {
+        cx.capture_screenshot(self.window.into())
+            .expect("can't render the window");
+        cx.run_until_parked();
+    }
+
+    fn send(&self, input: PlatformInput, cx: &mut HeadlessAppContext) {
+        cx.update(|cx| {
+            cx.update_window(self.window.into(), |_, window, cx| {
+                window.dispatch_event(input, cx);
+            })
+        })
+        .expect("can't send the input");
+        self.show(cx);
     }
 
     fn review(&self, cx: &mut HeadlessAppContext) {
@@ -186,19 +211,13 @@ fn turn_protection_off(stage: &Stage, cx: &mut HeadlessAppContext) {
 
 fn point_at_the_large_files(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.review(cx);
-    cx.capture_screenshot(stage.window.into())
-        .expect("can't render the window");
+    stage.show(cx);
     let on_the_line = PlatformInput::MouseMove(MouseMoveEvent {
         position: point(px(460.), px(LARGE_FILES_LINE)),
         pressed_button: None,
         modifiers: Modifiers::none(),
     });
-    cx.update(|cx| {
-        stage.window.update(cx, |_, window, cx| {
-            window.dispatch_event(on_the_line, cx);
-        })
-    })
-    .expect("can't move the pointer");
+    stage.send(on_the_line, cx);
     cx.advance_clock(TOOLTIP_DELAY);
     cx.run_until_parked();
 }
@@ -251,6 +270,77 @@ fn several_possible_secrets(stage: &Stage, cx: &mut HeadlessAppContext) {
 fn gh_doesnt_work(stage: &Stage, cx: &mut HeadlessAppContext) {
     stage.takod.fail_with(method::GIT_HOST_CHECK, gh_fails());
     stage.review(cx);
+}
+
+fn git_cant_read_sync_service(stage: &Stage, cx: &mut HeadlessAppContext) {
+    let error = RpcError::git_failed(GitFailedData {
+        command: Some("git status".to_string()),
+        exit: Some(128),
+        output: "fatal: index file corrupt".to_string(),
+        repo: Some(sample().draft.repos[SYNC_SERVICE].repo.clone()),
+    });
+    stage.takod.fail_with(method::GIT_HOST_CHECK, error);
+    stage.review(cx);
+}
+
+fn review_with_a_token_in_a_file(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.takod.keep_tokens_in_plain_text();
+    stage.review(cx);
+}
+
+fn in_your_order() -> Vec<PathBuf> {
+    [API, WEB, SYNC].map(sample_worktree_folder).to_vec()
+}
+
+fn move_web(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.change(cx, |connection, cx| {
+        connection.merge_in_this_order(session(), in_your_order(), cx);
+    });
+}
+
+fn pick_web_with_tab(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.show(cx);
+    cx.update(|cx| {
+        stage.window.update(cx, |workspace, window, cx| {
+            let pane = workspace.session_view().read(cx).side_pane().read(cx);
+            let card = pane.story().read(cx).merge_order_card().clone();
+            let web = sample_worktree_folder(WEB);
+            card.update(cx, |card, cx| card.focus_chip(&web, window, cx));
+        })
+    })
+    .expect("can't pick the chip");
+    stage.show(cx);
+    stage.send(
+        PlatformInput::KeyDown(KeyDownEvent {
+            keystroke: Keystroke::parse("alt-left").expect("a key"),
+            is_held: false,
+            prefer_character_input: false,
+        }),
+        cx,
+    );
+}
+
+fn drag_web(stage: &Stage, cx: &mut HeadlessAppContext) {
+    stage.show(cx);
+    let start = WEB_CHIP;
+    let press = PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position: start,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    let to = |position| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::none(),
+        })
+    };
+    let near = start + point(px(-10.), px(0.));
+    for event in [press, to(near), to(OVER_SYNC_SERVICE)] {
+        stage.send(event, cx);
+    }
 }
 
 type Then = fn(&Stage, &mut HeadlessAppContext);
@@ -468,6 +558,49 @@ fn no_host_screens() {
         shot("189-left-out", NO_HOST, left_out_with_no_remote, review),
         shot("189-gh-fails", NO_HOST, sample, gh_doesnt_work),
         shot("189-push-fails", NO_HOST, push_fails, nothing_more),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn last_states_of_a_git_host() {
+    const LAST: &str = "214-git-hosts-last-states";
+    preview(&[
+        shot("214-git-failed", LAST, sample, git_cant_read_sync_service),
+        shot("214-no-git-host", LAST, on_no_git_host, review),
+        shot(
+            "214-lfs-was-unknown",
+            LAST,
+            from_an_unknown_large_files_server,
+            nothing_more,
+        ),
+        shot(
+            "214-lfs-is-unknown",
+            LAST,
+            to_an_unknown_large_files_server,
+            nothing_more,
+        ),
+        shot("214-gitlab", LAST, web_is_on_gitlab, review),
+        shot(
+            "214-token",
+            LAST,
+            api_and_web,
+            review_with_a_token_in_a_file,
+        ),
+    ]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn move_a_repo_in_the_merge_order() {
+    const MOVE: &str = "215-move-merge-order";
+    preview(&[
+        shot("215-takos-order", MOVE, with_a_reason, nothing_more),
+        shot("215-drag", MOVE, with_a_reason, drag_web),
+        shot("215-your-order", MOVE, with_a_reason, move_web),
+        shot("215-keyboard", MOVE, with_a_reason, pick_web_with_tab),
+        shot("215-opened", MOVE, all_open, move_web),
+        shot("215-opening", MOVE, opening_in_takos_order, nothing_more),
     ]);
 }
 

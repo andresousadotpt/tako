@@ -298,6 +298,10 @@ impl ReviewCard {
         let hooks = review
             .hooks_are_off
             .then(|| draw::note(push::HOOKS_ARE_OFF, palette.muted, cx).pt(px(1.)));
+        let tokens = review
+            .plain_text_tokens
+            .iter()
+            .map(|token| draw::token_in_plain_text(token, cx));
         let reason = review.reason.clone().map(|reason| {
             draw::note(reason, palette.soon, cx).debug_selector(|| "push-reason".to_string())
         });
@@ -317,6 +321,7 @@ impl ReviewCard {
                 draw::notes()
                     .children(notes)
                     .children(hooks)
+                    .children(tokens)
                     .children(reason),
             )
             .child(self.review_buttons(review, cx))

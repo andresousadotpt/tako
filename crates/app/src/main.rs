@@ -54,6 +54,7 @@ mod session_view;
 mod sessions;
 mod shell;
 mod shortcut;
+mod shown_notes;
 mod side_pane;
 mod sidebar;
 mod story_body;
@@ -144,6 +145,7 @@ fn main() -> ExitCode {
                 shell::start_in_background(connector, Rc::new(|cx: &mut App| cx.quit()), cx)
             }
             None => {
+                shown_notes::keep_on_this_mac(cx);
                 let mac = Mac::new(cx);
                 shortcut::start(mac, home, cx);
                 appearance::keep_in(MacMemory, cx);

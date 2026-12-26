@@ -81,8 +81,8 @@ use tako_protocol::pull_request::{
     DraftRepo, EndedPullRequest, FailedCheck, FailedStep, FailedStepReason, Finding, FindingKind,
     HostChecks, KeepWorktreeParams, LfsServer, MergedWithNoPr, OpenedPullRequest, PossibleSecret,
     PullRequestCheckEndedParams, PullRequestEditParams, PullRequestEnd, PullRequestGetParams,
-    PullRequestOpenParams, PullRequests, PushChange, PushPlace, RepoProgress, SendStep,
-    SummaryCheck, SummaryCheckParams,
+    PullRequestOpenParams, PullRequests, PushChange, PushPlace, RemoteOnNoHost, RemotePlace,
+    RepoProgress, SendStep, SummaryCheck, SummaryCheckParams,
 };
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::{
@@ -1259,6 +1259,12 @@ fn draft_repo() -> DraftRepo {
         commit_message: "Answer a retry once".to_string(),
         branch: worktree.branch.unwrap_or_default(),
         has_remote: true,
+        remote_on_no_host: Some(RemoteOnNoHost {
+            name: "origin".to_string(),
+            goes_to: RemotePlace::Folder {
+                path: "/Users/example/backup/api.git".into(),
+            },
+        }),
         push_to: Some("github.com/acme/api".to_string()),
         several_push_urls: false,
         lfs_server: LfsServer::None,

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use tako_protocol::RpcError;
 use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
@@ -7,17 +8,21 @@ use tako_protocol::pull_request::{
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
+use tokio::sync::OwnedMutexGuard;
 
 use super::draft::{self, RepoRead};
 use super::ended;
 use super::file::{Saved, SavedRepo};
 use super::scan::{Scan, keep_the_first};
 use super::send::{self, RepoToSend};
+use super::store::PullRequestStore;
 use crate::daemon::Daemon;
 use crate::git_host_methods::in_background;
 use crate::git_hosts::HeadBranch;
 use crate::git_hosts::repo_host::PushTo;
 use crate::repo_folder::RepoFolder;
+
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 pub async fn open(
     daemon: Arc<Daemon>,
@@ -27,7 +32,7 @@ pub async fn open(
     daemon.refuse_new_work()?;
     daemon.session_file(&session)?;
     let store = daemon.pull_requests();
-    let Ok(turn) = store.turn(&session).try_lock_owned() else {
+    let Some(turn) = turn_to_send(store, &session).await else {
         return Ok(store.last_told(&session));
     };
     let read = draft::read(&daemon, &session).await?;
@@ -60,6 +65,21 @@ pub async fn open(
     Ok(state)
 }
 
+async fn turn_to_send(
+    store: &PullRequestStore,
+    session: &SessionId,
+) -> Option<OwnedMutexGuard<()>> {
+    loop {
+        if store.is_sending(session) {
+            return None;
+        }
+        let turn = store.turn(session).lock_owned();
+        if let Ok(turn) = tokio::time::timeout(LOOK_AGAIN, turn).await {
+            return Some(turn);
+        }
+    }
+}
+
 pub fn refused(reason: CantOpenReason, repo: Option<RepoId>) -> RpcError {
     RpcError::cant_open(CantOpenData {
         repo,
@@ -81,7 +101,10 @@ pub fn to_send(repos: Vec<RepoRead>, saved: &Saved) -> Vec<RepoRead> {
         last_run.any(|progress| progress.worktree == repo.target.worktree)
     };
     included.retain(|repo| {
-        opens_one(repo) || repo.row.has_new_work() || (is_unfinished && was_in_the_last_run(repo))
+        opens_one(repo)
+            || repo.row.has_new_work()
+            || repo.row.failed.is_some()
+            || (is_unfinished && was_in_the_last_run(repo))
     });
     included
 }

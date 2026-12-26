@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use futures::lock::Mutex;
 use gpui::Task;
-use tako_protocol::git_host::{HostNotReadyData, NotReadyReason};
+use tako_protocol::git_host::{GitHostCheckResult, HostNotReadyData, NotReadyReason};
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, Draft, DraftChange, DraftRepo, FailedStep, PossibleSecret,
-    PullRequestEnd, PullRequests,
+    PullRequestEnd, PullRequests, RemoteOnNoHost,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::worktree::GitFailedData;
 use tako_protocol::{CallError, RpcError, code};
 
 use crate::pull_requests::push_kind::{
@@ -24,6 +25,7 @@ pub struct PushFlow {
     typed: Typed,
     looked_at: Option<Draft>,
     approved: Option<Draft>,
+    plain_text_tokens: Vec<PlainTextToken>,
     refusal: Option<Refusal>,
     was_refused_before_the_card: bool,
     is_failure_put_away: bool,
@@ -39,15 +41,41 @@ struct Typed {
     titles: BTreeMap<PathBuf, String>,
     commit_messages: BTreeMap<PathBuf, String>,
     included: BTreeMap<PathBuf, bool>,
+    order: Option<Vec<PathBuf>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainTextToken {
+    pub cli: String,
+    pub host: String,
+    pub sign_in: String,
+}
+
+impl PlainTextToken {
+    pub fn of(checked: &GitHostCheckResult) -> Option<PlainTextToken> {
+        checked.token_in_plain_text.then(|| PlainTextToken {
+            cli: checked.cli.clone(),
+            host: checked.host.clone(),
+            sign_in: checked.sign_in_command(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
+    GitFailed(GitFailedData),
     CliMissing(HostNotReadyData),
     SignedOut(HostNotReadyData),
     CliFailed(HostNotReadyData),
-    UnknownHost { repo: RepoId, host: String },
+    UnknownHost {
+        repo: RepoId,
+        host: String,
+    },
     NoRemote(RepoId),
+    OnNoHost {
+        repo: RepoId,
+        remote: RemoteOnNoHost,
+    },
     Secrets(Secrets),
 }
 
@@ -87,6 +115,11 @@ impl Typed {
                 text: text.clone(),
             });
         }
+        if let Some(worktrees) = &self.order {
+            return Some(DraftChange::Order {
+                worktrees: worktrees.clone(),
+            });
+        }
         let mut included = self.included.iter().filter(|(place, _)| is_listed(place));
         let (worktree, included) = included.next()?;
         Some(DraftChange::Include {
@@ -115,7 +148,9 @@ impl Typed {
                     self.included.remove(worktree);
                 }
             }
-            DraftChange::Order { .. } => {}
+            DraftChange::Order { worktrees } => {
+                self.order = self.order.take().filter(|order| order != worktrees);
+            }
         }
     }
 }
@@ -140,6 +175,10 @@ impl PushFlow {
             if let Some(included) = self.typed.included.get(&repo.worktree) {
                 repo.included = *included;
             }
+        }
+        if let Some(order) = &self.typed.order {
+            draft.repos.sort_by_key(|repo| place_in(order, repo));
+            draft.order_reason = None;
         }
         Some(draft)
     }
@@ -204,8 +243,16 @@ impl PushFlow {
         if let Some(approved) = self.approved.as_mut().filter(|_| is_from_the_run) {
             follow_takos_commits(approved, &state.draft);
         }
+        if self
+            .latest
+            .as_ref()
+            .is_some_and(|known| has_a_new_failure(known, &state))
+        {
+            self.is_failure_put_away = false;
+        }
         if state.sending {
             self.looked_at = None;
+            self.plain_text_tokens.clear();
             self.refusal = None;
             self.is_failure_put_away = false;
             self.is_busy = false;
@@ -232,6 +279,22 @@ impl PushFlow {
     pub fn include(&mut self, worktree: PathBuf, included: bool) {
         self.error = None;
         self.typed.included.insert(worktree, included);
+    }
+
+    pub fn merge_in_this_order(&mut self, moved: Vec<PathBuf>) {
+        let Some(draft) = self.draft() else {
+            return;
+        };
+        self.error = None;
+        let mut in_your_order = moved.iter();
+        let order = draft.repos.iter().map(|repo| {
+            let next = moved
+                .contains(&repo.worktree)
+                .then(|| in_your_order.next())
+                .flatten();
+            next.unwrap_or(&repo.worktree).clone()
+        });
+        self.typed.order = Some(order.collect());
     }
 
     pub fn edit_turn(&self) -> Arc<Mutex<()>> {
@@ -277,6 +340,12 @@ impl PushFlow {
             if !repo.has_remote {
                 return Some(Refusal::NoRemote(repo.repo.clone()));
             }
+            if let Some(remote) = &repo.remote_on_no_host {
+                return Some(Refusal::OnNoHost {
+                    repo: repo.repo.clone(),
+                    remote: remote.clone(),
+                });
+            }
             let host = repo.host.clone().filter(|_| repo.host_type.is_none())?;
             Some(Refusal::UnknownHost {
                 repo: repo.repo.clone(),
@@ -306,12 +375,29 @@ impl PushFlow {
             .is_some_and(|(latest, draft)| a_pr_can_change_on_the_host(latest, &draft))
     }
 
-    pub fn has_a_remote(&self, worktree: &Path) -> bool {
+    pub fn has_a_usable_remote(&self, worktree: &Path) -> bool {
         let latest = self.latest.as_ref();
         latest.is_some_and(|latest| {
             let mut repos = latest.draft.repos.iter();
-            repos.any(|repo| repo.worktree == worktree && repo.has_remote)
+            repos.any(|repo| {
+                repo.worktree == worktree && repo.has_remote && repo.remote_on_no_host.is_none()
+            })
         })
+    }
+
+    pub fn plain_text_tokens(&self) -> &[PlainTextToken] {
+        &self.plain_text_tokens
+    }
+
+    pub fn warn_about(&mut self, tokens: Vec<PlainTextToken>) {
+        self.plain_text_tokens.extend(tokens);
+    }
+
+    pub fn fail_to_read(&mut self, error: &CallError) {
+        match Refusal::before_the_card(error).filter(|_| self.latest.is_some()) {
+            Some(refusal) => self.refuse_before_the_card(refusal),
+            None => self.fail(error.to_string()),
+        }
     }
 
     pub fn refuse_before_the_card(&mut self, refusal: Refusal) {
@@ -364,6 +450,7 @@ impl PushFlow {
     pub fn cancel(&mut self) {
         self.leave_out_what_you_took_back();
         self.looked_at = None;
+        self.plain_text_tokens.clear();
         self.refusal = None;
         self.error = None;
         self.is_failure_put_away = true;
@@ -450,6 +537,20 @@ impl PushFlow {
             ..PushFlow::default()
         };
     }
+}
+
+fn place_in(order: &[PathBuf], repo: &DraftRepo) -> usize {
+    let mut places = order.iter();
+    places
+        .position(|worktree| *worktree == repo.worktree)
+        .unwrap_or(order.len())
+}
+
+fn has_a_new_failure(known: &PullRequests, state: &PullRequests) -> bool {
+    state.draft.repos.iter().any(|now| {
+        now.failed.is_some()
+            && repo_in(&known.draft, now).is_some_and(|before| before.failed != now.failed)
+    })
 }
 
 fn with_new_hosts(mut looked_at: Draft, latest: &Draft) -> Draft {
@@ -557,20 +658,27 @@ fn is_on_another_kind_of_host(refused: &RpcError) -> bool {
 }
 
 impl Refusal {
-    pub fn of_a_cli(error: &CallError) -> Option<Refusal> {
+    pub fn before_the_card(error: &CallError) -> Option<Refusal> {
         let CallError::Rpc(refused) = error else {
             return None;
         };
         Refusal::of(refused).filter(|refusal| {
             matches!(
                 refusal,
-                Refusal::CliMissing(_) | Refusal::SignedOut(_) | Refusal::CliFailed(_)
+                Refusal::GitFailed(_)
+                    | Refusal::CliMissing(_)
+                    | Refusal::SignedOut(_)
+                    | Refusal::CliFailed(_)
             )
         })
     }
 
     fn of(error: &RpcError) -> Option<Refusal> {
         match error.code {
+            code::GIT_FAILED => {
+                let data = error.data_as::<GitFailedData>()?;
+                data.repo.is_some().then_some(Refusal::GitFailed(data))
+            }
             code::HOST_NOT_READY => {
                 let data = error.data_as::<HostNotReadyData>()?;
                 let has_a_cli = data.host_type.is_some_and(|host| host.cli().is_some());

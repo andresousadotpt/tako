@@ -17,6 +17,7 @@ use crate::parts::working::working;
 use crate::pull_requests::card::{
     Block, Link, RepoMark, RepoRow, RepoState, ReviewLine, SecretRow, ToldTone,
 };
+use crate::pull_requests::flow::PlainTextToken;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -142,7 +143,8 @@ pub fn review_line(worktree: &Path, line: &ReviewLine, included: bool, cx: &App)
         ReviewLine::Files(text)
         | ReviewLine::NewCommits(text)
         | ReviewLine::GoesInto(text)
-        | ReviewLine::OpensANewPr(text) => (text, TextRole::Detail, palette.muted),
+        | ReviewLine::OpensANewPr(text)
+        | ReviewLine::OpensAMergeRequest(text) => (text, TextRole::Detail, palette.muted),
         ReviewLine::LeftOut => {
             return note(push::YOU_LEFT_IT_OUT, palette.muted, cx)
                 .line_height(px(15.))
@@ -290,6 +292,38 @@ pub fn sign_in_command(place: usize, command: String, cx: &App) -> impl IntoElem
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(command.clone()))
                 }),
+        )
+}
+
+pub fn token_in_plain_text(token: &PlainTextToken, cx: &App) -> Div {
+    let palette = cx.palette();
+    let command = token.sign_in.clone();
+    let copy = blue_text(
+        SharedString::from(format!("copy-the-sign-in-{}", token.host)),
+        push::COPY_COMMAND,
+        cx,
+    )
+    .debug_selector(|| "copy-the-sign-in".to_string())
+    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(command.clone())));
+    notes()
+        .debug_selector(|| "token-in-plain-text".to_string())
+        .child(note(
+            push::keeps_your_token_in_plain_text(&token.cli, &token.host),
+            palette.soon,
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(9.))
+                .child(note(
+                    push::move_it_to_the_keychain(&token.sign_in),
+                    palette.muted,
+                    cx,
+                ))
+                .child(copy),
         )
 }
 
