@@ -30,19 +30,19 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 - Indexes sit in the OS cache folder. Backups and sync tools skip them, and a synced SQLite file can't break.
 - The folder is named `tako`, not the bundle ID, so it has the same name on macOS and Linux. The cask's `zap` removes it ([0008](0008-release.md#the-cask)).
 
-| Part                    | Choice                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Database                | **SQLite** through `rusqlite`, bundled with the app. One writer and many readers. Migrations with `rusqlite_migration`               |
-| Notes and memory search | **FTS5**, SQLite's full-text search                                                                                                  |
-| Code search             | **tantivy**, a keyword search engine (BM25)                                                                                          |
-| Vectors                 | **Optional.** `usearch`, a fast vector index, in its own file. Small int8 vectors save memory. tako merges them with keyword results |
-| Embedding model         | **Optional.** **Qwen3-Embedding-0.6B**, local. Or your own provider's API, the one cloud path. See below                             |
-| Code chunks             | tree-sitter, cut at functions and classes, with the symbol name and path on each chunk                                               |
-| Freshness               | `ignore` to walk, `notify` to watch, `blake3` to hash. Re-index only chunks whose hash changed                                       |
-| Markdown                | `pulldown-cmark` and `comrak` to parse notes for the index. You edit notes in the editor from [0004](0004-code-views.md)             |
-| Frontmatter             | Split on the `---` lines ourselves. Parse YAML with `serde-saphyr`                                                                   |
-| FSRS                    | `fsrs` 7 (fsrs-rs). Review logs in JSONL files, copied into SQLite for speed                                                         |
-| Graph data              | `petgraph`, clustered in Rust. Layout and drawing in [0001](0001-app-shell.md)                                                       |
+| Part                    | Choice                                                                                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database                | **SQLite** through `rusqlite`, bundled with the app. One writer and many readers. Migrations with `rusqlite_migration`                                |
+| Notes and memory search | **FTS5**, SQLite's full-text search                                                                                                                   |
+| Code search             | **tantivy**, a keyword search engine (BM25)                                                                                                           |
+| Vectors                 | **Optional.** Small int8 vectors in their own SQLite file, with no vector index. Hits by meaning come after the keyword hits. See [Changes](#changes) |
+| Embedding model         | **Optional.** **Qwen3-Embedding-0.6B**, local. Or your own provider's API, the one cloud path. See below                                              |
+| Code chunks             | tree-sitter, cut at functions and classes, with the symbol name and path on each chunk                                                                |
+| Freshness               | `ignore` to walk, `notify` to watch, `blake3` to hash. Re-index only chunks whose hash changed                                                        |
+| Markdown                | `pulldown-cmark` and `comrak` to parse notes for the index. You edit notes in the editor from [0004](0004-code-views.md)                              |
+| Frontmatter             | Split on the `---` lines ourselves. Parse YAML with `serde-saphyr`                                                                                    |
+| FSRS                    | `fsrs` 7 (fsrs-rs). Review logs in JSONL files, copied into SQLite for speed                                                                          |
+| Graph data              | `petgraph`, clustered in Rust. Layout and drawing in [0001](0001-app-shell.md)                                                                        |
 
 ### Grep first, embeddings second
 
@@ -142,6 +142,11 @@ Files and license, checked again:
 
 - **Hashes:** the SHA-256 of all nine files the spike uses matches what Hugging Face lists. They're in [model.sha256](../../spikes/embeddings/model.sha256).
 - **License:** Qwen's model is Apache-2.0 and not gated. The `onnx-community` repo names Qwen's model as its base but states no license itself. Neither repo has a license file, so tako must add the Apache-2.0 text to its own copy.
+
+## Changes
+
+- **2026-12-26:** @andresousadotpt decided to drop `usearch`. tako compares a search with every vector, which took 0.5 ms for 20,000 of them. See [TDD 0018](../tdds/0018-settings.md#search-by-meaning).
+- **2026-12-26:** @andresousadotpt decided how to run the model: [ADR 0022](0022-model-engine.md).
 
 ## Open
 

@@ -35,6 +35,7 @@ Every decision serves three goals, in this order:
 | [0019](0019-shipped-agents.md)   | tako ships profiles for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, Grok Build    | Accepted |
 | [0020](0020-profile-delivery.md) | An agent profile passes deny rules and isolation through `_meta`, start flags, env, or a file tako writes                                    | Accepted |
 | [0021](0021-fuzzy-search.md)     | Fuzzy search with `frizbee`, inside the `tako-search` crate only                                                                             | Accepted |
+| [0022](0022-model-engine.md)     | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
 
 ## Speed budget
 

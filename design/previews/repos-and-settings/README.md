@@ -25,3 +25,5 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 21. [223-pictures-states-dark.png](223-pictures-states-dark.png): the same in dark
 22. [224-privacy-and-data-pictures.png](224-privacy-and-data-pictures.png): settings: what fills `~/.tako`, and what leaves your Mac
 23. [224-privacy-and-data-pictures-dark.png](224-privacy-and-data-pictures-dark.png): the same in dark
+24. [225-search-by-meaning.png](225-search-by-meaning.png): settings: search by meaning, the download, progress, results, and what fails
+25. [225-search-by-meaning-dark.png](225-search-by-meaning-dark.png): the same in dark

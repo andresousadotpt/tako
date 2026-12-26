@@ -126,7 +126,40 @@ A choice with a few values shows each one as a picture card, and a click picks i
 
 ### Search by meaning
 
-It stays off until you turn it on for a linked folder ([ADR 0005](../adrs/0005-storage-search.md#embeddings)). It needs the model files of #98 first. This TDD gets its design before that step starts, and the row shows only when it works.
+@andresousadotpt accepted this part on 2026-12-26, and approved [screen 225](../../design/previews/repos-and-settings/225-search-by-meaning.png), which draws it. The model and the engine are in [ADR 0005](../adrs/0005-storage-search.md#embeddings) and [ADR 0022](../adrs/0022-model-engine.md).
+
+**What you do:**
+
+1. You click **Turn on** next to a linked folder. The row says how long it takes.
+2. The first time, tako downloads the model from its own GitHub release: 625 MB, once. It checks the hash before it uses a file.
+3. tako reads the folder's files in the background, one folder at a time. **Stop** ends it.
+4. Search shows keyword hits first, then up to 5 more files under "By meaning".
+
+**How it works:**
+
+| Part           | Choice                                                                                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setting        | `search_by_meaning` in `settings.yaml`: a list of folder paths, like `knowledge_library`. Unlink a folder, and it leaves both lists                        |
+| Model files    | `~/Library/Caches/tako/models/`. A stopped download goes on where it was. When no folder has it on, tako deletes the files                                 |
+| What it reads  | The same chunks as `code.search`, so files that often hold secrets stay out                                                                                |
+| Vectors        | `meaning.db`, a SQLite file next to the index: one row per chunk ID and model, 1 KB each. A rebuild of the index keeps it, because chunk IDs stay the same |
+| Find           | Compare the query with every vector, on one thread. No vector index                                                                                        |
+| A changed file | tako reads only its new chunks, 10 seconds after the last change                                                                                           |
+| CPU            | Two threads at low priority, and never two folders at once. tako waits while Low Power Mode is on                                                          |
+| Privacy        | Your files stay on your Mac. The only request is the download                                                                                              |
+
+- **No vector index.** ADR 0005 names `usearch`. A plain comparison took 0.5 ms for 20,000 vectors and 7.4 ms for 400,000 (Apple M4 Pro, one thread, random vectors). 20,000 is about ten repos of tako's size. So tako needs no second index file and no more C++ code.
+- **Arms** get the hits by meaning too, after the keyword hits, and marked as such. The tool's name and parameters stay the same.
+- **A hit that's too far off doesn't show.** The build picks the limit from test searches with known answers, and this part records it.
+- **Your own provider's API** isn't in this step. It sends your files away, so it needs its own warning and design.
+
+**Interface:**
+
+| Name             | Change                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `index.status`   | Each library root gets `meaning`: `off`, `waiting`, `download`, `reading`, `ready`, or `stopped`, with done, total, and error |
+| `index.progress` | The same `meaning` field                                                                                                      |
+| `code.search`    | A new parameter, `by_meaning`. Each hit says if it was found by meaning                                                       |
 
 ### Errors
 
@@ -169,7 +202,7 @@ It stays off until you turn it on for a linked folder ([ADR 0005](../adrs/0005-s
 3. **Privacy and data,** and the crash question (#12).
 4. **Knowledge library:** link, unlink, progress, and search (#51).
 5. **Search by meaning:** its design here first, then the build (#51, after #98).
-6. **Side-by-side check** after each step: compare with screens 24, 28, 30, 33, 161, and 219 to 224, in light and dark.
+6. **Side-by-side check** after each step: compare with screens 24, 28, 30, 33, 161, and 219 to 225, in light and dark.
 
 ## Sources
 
