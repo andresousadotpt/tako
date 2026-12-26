@@ -54,6 +54,7 @@ impl SessionFolders {
                 path: folder.clone(),
                 badge: match repo {
                     Some(repo) => repo.0.clone(),
+                    None if info.is_scratch(folder) => folder.display().to_string(),
                     None => name_of(folder),
                 },
                 repo: repo.cloned(),
@@ -188,6 +189,19 @@ mod tests {
             folder_of(&["folder/1a2b", "local/9f2c"]),
             both("local/9f2c")
         );
+    }
+
+    #[test]
+    fn a_scratch_folder_with_no_folder_id_keeps_its_path_so_it_gets_no_badge() {
+        let badge = |scratch: Option<&str>| {
+            let mut info = info(&[]);
+            info.scratch = scratch.map(PathBuf::from);
+            let folders = SessionFolders::of(&info);
+            let place = folders.named_place(Path::new("/work/course/a.md"));
+            place.unwrap().folder.badge
+        };
+        assert_eq!(badge(Some("/work/course")), "/work/course");
+        assert_eq!(badge(None), "course");
     }
 
     #[test]

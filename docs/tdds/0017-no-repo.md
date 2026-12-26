@@ -451,6 +451,12 @@ What @andresousadotpt decided on 2026-12-26:
 - **The check mark in the folder menu** is blue, as in the rest of that menu. Screen 211 has it green.
 - **A title that ends in "?"** gets no second one in the question before a delete.
 
+**What screen 209 doesn't show about the card for scratch folders.** It waits for approval:
+
+- **For TypeScript,** the last line says "Content mappers never run there."
+- **When tako can't save your answer,** the reason is in red above the buttons, with **Ask an agent**. Both answers stay, so you can try again.
+- **Program files** show as in the card for a folder. When one can run the folder's own code, the card says "It stays off here, because .cargo/config.toml can run the folder's own code." The button then says **Save**.
+
 ## Sources
 
 Read or run on 2026-12-25.

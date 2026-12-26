@@ -3,7 +3,7 @@ use crate::ui_tests::editor::menu::right_click_in_the_text;
 
 const CHOICE: &str = "language-server-choice";
 
-fn first_choice() -> Value {
+pub(super) fn first_choice() -> Value {
     json!({
         "language": "rust",
         "has_repo": false,
@@ -16,11 +16,20 @@ fn first_choice() -> Value {
 
 impl Repo {
     fn in_a_plain_folder(state: &str, cx: &mut TestAppContext) -> Repo {
+        Repo::in_a_folder(state, |_, _| {}, cx)
+    }
+
+    pub(super) fn in_a_folder(
+        state: &str,
+        change: impl FnOnce(&Repo, &mut Value),
+        cx: &mut TestAppContext,
+    ) -> Repo {
         let repo = Repo::open(&[], cx);
         let takod = &repo.harness.takod;
         let mut plain = info("api", &repo.folder, &repo.worktree);
         plain["repos"] = json!([{"repo": "folder/9f2c", "folder": repo.folder}]);
         plain["arms"] = json!([]);
+        change(&repo, &mut plain);
         takod.set_reply(method::SESSION_GET, plain.clone());
         takod.notify_app(method::SESSION_CHANGED, Some(plain));
         let file = repo.folder.join(RETRY);
@@ -38,7 +47,7 @@ impl Repo {
         repo
     }
 
-    fn chosen_answers(&self) -> Vec<[Value; 2]> {
+    pub(super) fn chosen_answers(&self) -> Vec<[Value; 2]> {
         let sent = self.sent(method::LANGUAGE_SERVER_CHOOSE);
         let answers = |sent: &Value| ["run_in", "repo_code"].map(|key| sent[key].clone());
         sent.iter().map(answers).collect()

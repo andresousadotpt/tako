@@ -25,11 +25,13 @@ pub const RENAME_KEYS: &str = "F2";
 pub const WHERE_IT_RUNS: &str = "Where it runs";
 pub const ACCEPT_AND_START: &str = "Accept and start";
 pub const NOT_NOW: &str = "Not now";
+pub const KEEP_IT_OFF: &str = "Keep it off";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Here {
     YourFolder,
     ArmsWorktree,
+    ScratchFolder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +158,22 @@ pub fn what_it_is(language: Language, own: RepoOrFolder) -> [String; 2] {
             "The {}'s own code runs there too, but it can still read most of your files and use the network.",
             own.word()
         ),
+    ]
+}
+
+pub fn start_in_scratch_folders(language: Language) -> String {
+    format!("Start {} in scratch folders?", name(language))
+}
+
+pub fn what_your_answer_does_in_scratch_folders(language: Language) -> [&'static str; 3] {
+    let never_runs = match language {
+        Language::Rust => "Build scripts and proc macros never run there.",
+        Language::Typescript => "Content mappers never run there.",
+    };
+    [
+        "It gives you definitions, types, and problems. It runs in tako's sandbox.",
+        "Your answer counts for every session with no folder.",
+        never_runs,
     ]
 }
 
@@ -315,6 +333,13 @@ pub fn stays_off_with_never(file: &Path, own: RepoOrFolder) -> String {
     )
 }
 
+pub fn stays_off_in_this_scratch_folder(file: &Path) -> String {
+    format!(
+        "It stays off here, because {} can run the folder's own code.",
+        short_path(file)
+    )
+}
+
 pub fn stays_off_in_worktrees(file: &Path) -> String {
     format!(
         "It starts in your folder. In worktrees it stays off, because {} runs a program from this repo.",
@@ -337,7 +362,7 @@ pub fn who_changed(file: &Path, by: Option<&str>) -> String {
 pub fn why_it_stopped(language: Language, here: Here, own: RepoOrFolder) -> SharedString {
     let place = match (here, own) {
         (Here::YourFolder, RepoOrFolder::Repo) => "your folder",
-        (Here::YourFolder, RepoOrFolder::Folder) => "this folder",
+        (Here::YourFolder, RepoOrFolder::Folder) | (Here::ScratchFolder, _) => "this folder",
         (Here::ArmsWorktree, _) => "this worktree",
     };
     format!(

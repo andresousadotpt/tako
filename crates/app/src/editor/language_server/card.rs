@@ -12,17 +12,18 @@ use tako_protocol::language_server::{
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::{CallError, code};
 
-use super::choice::Choice;
+use super::choice::{Answers, Choice};
 use super::choice_card::choice_card;
 use super::kept_answers::{AskedIn, Question};
 use super::labels::{self, Here};
 use super::review_card::review_card;
+use super::scratch_card::scratch_card;
 use super::status::{Act, ServerNote, server_note};
 use crate::connection::ServerKey;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
-use crate::parts::repo_badge::repo_name;
+use crate::parts::repo_badge::{is_scratch, repo_name};
 use crate::parts::status_line::{OnClick, StatusNote, status_button};
 use crate::theme::{TakoTheme, hsla};
 use tako_protocol::repo_or_folder::RepoOrFolder;
@@ -85,8 +86,9 @@ impl Card {
     }
 }
 
-fn here(file: &OpenFile) -> Here {
+fn here(file: &OpenFile, cx: &App) -> Here {
     match &file.disk.place {
+        Some(place) if is_scratch(&place.folder.badge, cx) => Here::ScratchFolder,
         Some(place) if place.folder.is_worktree => Here::ArmsWorktree,
         _ => Here::YourFolder,
     }
@@ -286,7 +288,7 @@ impl EditorView {
         let Some(file) = self.shown_file().filter(|file| &file.key == key) else {
             return;
         };
-        let mut choice = Choice::new(choices, here(file));
+        let mut choice = Choice::new(choices, here(file, cx));
         let kind = kind.for_choice(&choice);
         let folder = file.disk.place.as_ref().map(|place| &place.folder);
         let repo = repo_name(folder.map_or("", |folder| &folder.badge));
@@ -335,19 +337,30 @@ impl EditorView {
     }
 
     pub fn send_the_choice(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+        if let Some(card) = &self.language.card {
+            self.send_answers(card.choice.answers(), window, cx);
+        }
+    }
+
+    pub(super) fn send_answers(
+        &mut self,
+        answers: Answers,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) {
         let Some(card) = self.language.card.as_mut().filter(|card| !card.is_sending) else {
             return;
         };
         card.is_sending = true;
         card.save_error = None;
-        let (file, choice) = (card.file.clone(), card.choice.clone());
+        let file = card.file.clone();
         let question = card.question.clone();
         let params = LanguageServerChooseParams {
             session: file.session.clone(),
             path: file.path.clone(),
-            run_in: choice.run_in,
-            repo_code: choice.repo_code,
-            digest: choice.choices.digest.clone(),
+            run_in: answers.run_in,
+            repo_code: answers.repo_code,
+            digest: card.choice.choices.digest.clone(),
         };
         let choosing = self.connection.update(cx, |connection, cx| {
             connection.choose_language_server(params, cx)
@@ -539,7 +552,12 @@ impl EditorView {
                     .map(|changed| self.who_wrote(file, &changed.path, cx));
                 let first = arms.next().flatten();
                 let by = first.filter(|first| arms.all(|arm| arm.as_ref() == Some(first)));
-                choice_card(card, by.as_deref(), ask_error, cx)
+                match card.choice.here {
+                    Here::ScratchFolder => scratch_card(card, by.as_deref(), ask_error, cx),
+                    Here::YourFolder | Here::ArmsWorktree => {
+                        choice_card(card, by.as_deref(), ask_error, cx)
+                    }
+                }
             }
         };
         let margin = || div().w(px(NARROW_MARGIN)).flex_none();

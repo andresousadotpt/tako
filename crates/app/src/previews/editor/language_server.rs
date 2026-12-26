@@ -24,6 +24,7 @@ const IT_RUNS_IN_YOUR_FOLDER: (f32, f32) = (820., 566.);
 const REPO_CODE_WITH_NO_FILES: (f32, f32) = (820., 742.);
 const SAVE: (f32, f32) = (1116., 836.);
 const ASK_AN_AGENT: (f32, f32) = (932., 836.);
+const START_IN_SCRATCH_FOLDERS: (f32, f32) = (850., 845.);
 const ACCEPT_AND_START: (f32, f32) = (782., 809.);
 const BESIDE_THE_CARD: (f32, f32) = (1300., 600.);
 const STATUS_HEIGHT: u32 = 2 * 56;
@@ -488,11 +489,21 @@ fn language_server_choice_state_screens() {
 
 impl Preview {
     fn open_a_plain_folder(&mut self, file: &str, text: &str, shown: &Shown) {
+        self.open_a_folder(file, text, shown, None);
+    }
+
+    fn open_a_scratch_folder(&mut self, file: &str, text: &str, shown: &Shown) {
+        let scratch = self.files.root.join(COURSE);
+        self.open_a_folder(file, text, shown, Some(&scratch));
+    }
+
+    fn open_a_folder(&mut self, file: &str, text: &str, shown: &Shown, scratch: Option<&Path>) {
         self.files.write(COURSE, file, text.as_bytes());
         let mut session = self.files.session(false);
         session["folders"] = json!([self.files.root.join(COURSE)]);
         session["repos"] = json!([]);
         session["arms"] = json!([]);
+        session["scratch"] = json!(scratch);
         self.takod.set_reply(method::SESSION_GET, session.clone());
         self.takod
             .notify_app(method::SESSION_CHANGED, Some(session));
@@ -505,7 +516,11 @@ impl Preview {
     }
 
     fn asks_about_the_folder(&mut self, language: &str) {
-        let mut offered = choices(language, &[]);
+        self.asks_about_the_folder_with(language, &[]);
+    }
+
+    fn asks_about_the_folder_with(&mut self, language: &str, files: &[Value]) {
+        let mut offered = choices(language, files);
         offered["has_repo"] = json!(false);
         self.offers(offered);
         self.press_status_button();
@@ -522,6 +537,42 @@ fn language_server_no_repo_screens() {
     preview_editor("209-folder-typescript", NO_REPO, WINDOW, |preview| {
         preview.open_a_plain_folder(NET, NET_TEXT, &typescript("ask"));
         preview.asks_about_the_folder("typescript");
+    });
+    let in_scratch = |preview: &mut Preview, files: &[Value]| {
+        preview.open_a_scratch_folder(MAIN, MAIN_TEXT, &rust("ask"));
+        preview.asks_about_the_folder_with("rust", files);
+    };
+    preview_editor("209-scratch", NO_REPO, WINDOW, |preview| {
+        in_scratch(preview, &[])
+    });
+    preview_editor("209-scratch-typescript", NO_REPO, WINDOW, |preview| {
+        preview.open_a_scratch_folder(NET, NET_TEXT, &typescript("ask"));
+        preview.asks_about_the_folder("typescript");
+    });
+    preview_editor("209-scratch-not-saved", NO_REPO, WINDOW, |preview| {
+        in_scratch(preview, &[]);
+        preview.cant_save_with(START_IN_SCRATCH_FOLDERS);
+    });
+    let files = [
+        program_file(
+            "rust-toolchain.toml",
+            vec![
+                line("added", "[toolchain]"),
+                line("added", "channel = \"1.92.0\""),
+            ],
+            None,
+        ),
+        program_file(
+            ".cargo/config.toml",
+            vec![
+                line("added", "[build]"),
+                line("added", "rustc-wrapper = \"tools/rustc.sh\""),
+            ],
+            Some("tools/rustc.sh"),
+        ),
+    ];
+    preview_editor("209-scratch-program-files", NO_REPO, WINDOW, |preview| {
+        in_scratch(preview, &files)
     });
     preview_editor("209-before-you-choose", NO_REPO, WINDOW, |preview| {
         preview.open_a_plain_folder(MAIN, MAIN_TEXT, &rust("ask"));

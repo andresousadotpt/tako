@@ -23,6 +23,7 @@ pub(super) mod problems;
 mod reason;
 mod review_card;
 pub(super) mod same_symbol;
+mod scratch_card;
 mod signature;
 mod status;
 mod sync;

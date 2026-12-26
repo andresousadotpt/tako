@@ -20,8 +20,18 @@ pub struct Answers {
     pub repo_code: RunIn,
 }
 
+impl Answers {
+    pub const OFF: Answers = Answers {
+        run_in: RunIn::Off,
+        repo_code: RunIn::Off,
+    };
+}
+
 impl Choice {
     pub fn new(choices: LanguageServerChoices, here: Here) -> Choice {
+        if here == Here::ScratchFolder {
+            return Choice::to_start_in_scratch_folders(choices);
+        }
         let widest = widest(&choices);
         let run_in = choices.run_in.unwrap_or(widest).min(widest);
         Choice {
@@ -29,6 +39,15 @@ impl Choice {
             repo_code: choices.repo_code.unwrap_or(RunIn::Off).min(run_in),
             choices,
             here,
+        }
+    }
+
+    fn to_start_in_scratch_folders(choices: LanguageServerChoices) -> Choice {
+        Choice {
+            choices,
+            here: Here::ScratchFolder,
+            run_in: RunIn::YourFolder,
+            repo_code: RunIn::Off,
         }
     }
 
@@ -92,7 +111,7 @@ impl Choice {
 
     fn covers_this_place(&self, run_in: RunIn) -> bool {
         match self.here {
-            Here::YourFolder => run_in >= RunIn::YourFolder,
+            Here::YourFolder | Here::ScratchFolder => run_in >= RunIn::YourFolder,
             Here::ArmsWorktree => run_in == RunIn::Everywhere,
         }
     }
@@ -106,6 +125,10 @@ impl Choice {
     }
 
     pub fn why_it_stays_off(&self) -> Option<String> {
+        if self.here == Here::ScratchFolder {
+            let file = self.choices.first_that_needs_repo_code()?;
+            return Some(labels::stays_off_in_this_scratch_folder(&file.path));
+        }
         let names_a_known_program =
             |file: &&ProgramFile| file.repo_programs.iter().any(|program| program.is_known);
         let file = &self
@@ -247,6 +270,48 @@ mod tests {
             ..choice(Here::YourFolder, Vec::new()).choices
         };
         Choice::new(choices, Here::YourFolder)
+    }
+
+    fn in_a_scratch_folder(run_in: Option<RunIn>, program_files: Vec<ProgramFile>) -> Choice {
+        let choices = LanguageServerChoices {
+            has_repo: false,
+            run_in,
+            repo_code: run_in,
+            ..choice(Here::ScratchFolder, program_files).choices
+        };
+        Choice::new(choices, Here::ScratchFolder)
+    }
+
+    #[test]
+    fn in_a_scratch_folder_start_never_runs_the_folders_code() {
+        for saved in [None, Some(RunIn::Off), Some(RunIn::YourFolder)] {
+            let choice = in_a_scratch_folder(saved, Vec::new());
+            let start = Answers {
+                run_in: RunIn::YourFolder,
+                repo_code: RunIn::Off,
+            };
+            assert_eq!(choice.answers(), start);
+            assert!(choice.starts_here());
+            assert_eq!(choice.why_it_stays_off(), None);
+        }
+    }
+
+    #[test]
+    fn a_file_that_can_run_code_keeps_it_off_in_a_scratch_folder() {
+        let why = |path, programs: &[(&str, bool)]| {
+            let file = file(path, LineChange::Added, programs);
+            let choice = in_a_scratch_folder(None, vec![file]);
+            assert!(!choice.starts_here());
+            choice.why_it_stays_off().unwrap()
+        };
+        assert_eq!(
+            why(".cargo/config.toml", &[("sh -c", false)]),
+            "It stays off here, because .cargo/config.toml can run the folder's own code."
+        );
+        assert_eq!(
+            why("rust-analyzer.toml", &[]),
+            "It stays off here, because rust-analyzer.toml can run the folder's own code."
+        );
     }
 
     #[test]

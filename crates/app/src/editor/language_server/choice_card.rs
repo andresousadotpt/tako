@@ -24,10 +24,10 @@ use crate::theme::{TakoTheme, hsla};
 use tako_protocol::repo_or_folder::RepoOrFolder;
 
 const WIDTH: f32 = 820.;
-const FROM_THE_STATUS_LINE: f32 = 9.;
+pub(super) const FROM_THE_STATUS_LINE: f32 = 9.;
 const FILE_LINE: f32 = 16.;
-const BODY_LINE: f32 = 16.;
-const INTRO_LINE: f32 = 20.;
+pub(super) const BODY_LINE: f32 = 16.;
+pub(super) const INTRO_LINE: f32 = 20.;
 pub(super) const PADDING: f32 = 20.;
 
 pub fn choice_card(
@@ -36,7 +36,6 @@ pub fn choice_card(
     ask_error: Option<SharedString>,
     cx: &Context<EditorView>,
 ) -> Placed {
-    let palette = cx.palette();
     let choice = &card.choice;
     let language = choice.choices.language;
     let body = div()
@@ -55,14 +54,7 @@ pub fn choice_card(
         .child(question(About::WhereItRuns, choice, cx))
         .child(question(About::ItsOwnCode, choice, cx))
         .children(program_files(choice, changed_by, cx))
-        .children(choice.why_it_stays_off().map(|why| {
-            div()
-                .debug_selector(|| "why-it-stays-off".to_string())
-                .text_role(TextRole::Detail, cx)
-                .line_height(px(17.))
-                .text_color(hsla(palette.soon))
-                .child(why)
-        }));
+        .children(why_it_stays_off(choice, cx));
     let shown = raised(12., cx)
         .debug_selector(|| "language-server-choice".to_string())
         .text_role(TextRole::Body, cx)
@@ -146,7 +138,19 @@ fn question(about: About, choice: &Choice, cx: &Context<EditorView>) -> Div {
         .child(radio_list(id, rows, on_pick, cx))
 }
 
-fn program_files(choice: &Choice, changed_by: Option<&str>, cx: &App) -> Option<Div> {
+pub(super) fn why_it_stays_off(choice: &Choice, cx: &App) -> Option<Div> {
+    let why = choice.why_it_stays_off()?;
+    Some(
+        div()
+            .debug_selector(|| "why-it-stays-off".to_string())
+            .text_role(TextRole::Detail, cx)
+            .line_height(px(17.))
+            .text_color(hsla(cx.palette().soon))
+            .child(why),
+    )
+}
+
+pub(super) fn program_files(choice: &Choice, changed_by: Option<&str>, cx: &App) -> Option<Div> {
     let files = &choice.choices.program_files;
     if files.is_empty() {
         return None;

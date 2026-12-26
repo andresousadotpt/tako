@@ -27,6 +27,7 @@ mod problems;
 mod renames;
 mod repo_symbols;
 mod same_symbol;
+mod scratch_folder;
 mod signature;
 mod symbols;
 mod sync;
