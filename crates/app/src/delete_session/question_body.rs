@@ -8,11 +8,20 @@ use super::dialog::{Dialog, detail};
 use super::question::{
     CANCEL, KEEP_SESSION, NOT_FOUND, Note, Part, Question, QuestionKind, Row, title,
 };
+use crate::folder_undo::view::waits;
+use crate::labels::save_as_folder::SAVE_AS_A_FOLDER;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
+use crate::parts::error_line::error_box;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+pub struct SaveInstead {
+    pub is_free: bool,
+    pub runs: bool,
+    pub failed: Option<String>,
+}
 
 struct Look {
     width: f32,
@@ -46,17 +55,23 @@ impl QuestionKind {
     }
 }
 
+const SAVE_BUTTON: &str = "save-instead-of-delete";
 const DIALOG: &str = "delete-session-question";
 const LONGEST_LIST: f32 = 256.;
 
-pub fn dialog(session: &str, question: &Question, cx: &Context<DeleteSession>) -> Dialog {
+pub fn dialog(
+    session: &str,
+    question: &Question,
+    save: &SaveInstead,
+    cx: &Context<DeleteSession>,
+) -> Dialog {
     let look = question.kind.look();
     if question.kind == QuestionKind::LoseScratchFiles {
         return Dialog {
             id: DIALOG,
             width: look.width,
             gap: look.gap,
-            content: scratch_files(session, question, cx),
+            content: scratch_files(session, question, save, cx),
         };
     }
     let parts = question.parts.iter().enumerate().flat_map(|(index, part)| {
@@ -84,6 +99,7 @@ pub fn dialog(session: &str, question: &Question, cx: &Context<DeleteSession>) -
 fn scratch_files(
     session: &str,
     question: &Question,
+    save: &SaveInstead,
     cx: &Context<DeleteSession>,
 ) -> Vec<AnyElement> {
     let why = question.parts.iter().map(|part| part.why.clone());
@@ -98,10 +114,14 @@ fn scratch_files(
     [title_line(cx).child(title(session)).into_any_element()]
         .into_iter()
         .chain(why.map(|why| detail(why, cx).into_any_element()))
-        .chain([
-            names.into_any_element(),
-            buttons(question, cx).into_any_element(),
-        ])
+        .chain([names.into_any_element()])
+        .chain(save.failed.clone().map(|why| {
+            let text = div()
+                .debug_selector(|| "folder-not-saved".to_string())
+                .child(why);
+            error_box(text, Vec::new(), cx).into_any_element()
+        }))
+        .chain([scratch_buttons(question, save, cx).into_any_element()])
         .collect()
 }
 
@@ -199,26 +219,43 @@ fn row(row: &Row, look: &Look, cx: &App) -> Div {
 }
 
 fn buttons(question: &Question, cx: &Context<DeleteSession>) -> Div {
-    let row = div().flex().items_center().gap_2();
-    let lose = || {
-        confirm_button(question.confirm, ButtonKind::Secondary, cx)
-            .text_color(hsla(cx.palette().error))
-    };
+    let row = button_row().justify_end();
     match question.kind {
-        QuestionKind::LoseWork => row.justify_end().child(lose()).child(keep_button(
-            KEEP_SESSION,
-            ButtonKind::Primary,
-            cx,
-        )),
-        QuestionKind::LoseScratchFiles => {
-            row.child(lose())
-                .child(keep_button(CANCEL, ButtonKind::Secondary, cx))
-        }
+        QuestionKind::LoseWork | QuestionKind::LoseScratchFiles => row
+            .child(lose_button(question.confirm, cx))
+            .child(keep_button(KEEP_SESSION, ButtonKind::Primary, cx)),
         QuestionKind::StopTerminals => row
-            .justify_end()
             .child(keep_button(KEEP_SESSION, ButtonKind::Secondary, cx))
             .child(confirm_button(question.confirm, ButtonKind::Danger, cx)),
     }
+}
+
+fn scratch_buttons(question: &Question, save: &SaveInstead, cx: &Context<DeleteSession>) -> Div {
+    let saves = if save.is_free {
+        button(SAVE_BUTTON, SAVE_AS_A_FOLDER, ButtonKind::Primary, cx)
+            .debug_selector(|| SAVE_BUTTON.to_string())
+            .on_click(cx.listener(|delete, _, _, cx| delete.save_as_a_folder(cx)))
+            .into_any_element()
+    } else {
+        waits(SAVE_BUTTON, SAVE_AS_A_FOLDER, cx)
+    };
+    let loses = if save.runs {
+        waits("delete-session-confirm", question.confirm, cx)
+    } else {
+        lose_button(question.confirm, cx).into_any_element()
+    };
+    button_row()
+        .child(saves)
+        .child(loses)
+        .child(keep_button(CANCEL, ButtonKind::Secondary, cx))
+}
+
+fn button_row() -> Div {
+    div().flex().items_center().gap_2()
+}
+
+fn lose_button(label: &'static str, cx: &Context<DeleteSession>) -> Stateful<Div> {
+    confirm_button(label, ButtonKind::Secondary, cx).text_color(hsla(cx.palette().error))
 }
 
 fn confirm_button(

@@ -27,6 +27,7 @@ use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
+use super::old_thread;
 use super::other_folder::OtherFolder;
 use super::pause::{self, Waiting};
 use super::place::Place;
@@ -191,6 +192,7 @@ struct Runner {
     flush_at: Option<Instant>,
     opened: Opened,
     holds_work: bool,
+    old_thread: Option<String>,
     turn: Option<Turn>,
 }
 
@@ -235,7 +237,10 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             modes,
             model,
         }) => {
-            workplace::remember_agent_session(&daemon, &spec.arm, &session_to_save);
+            if spec.workplace.old_thread().is_none() {
+                workplace::remember_agent_session(&daemon, &spec.arm, &session_to_save);
+            }
+            let old_thread = spec.workplace.old_thread().map(str::to_string);
             remember_models(&daemon, &spec.agent, &model);
             let runner = Runner {
                 daemon,
@@ -255,6 +260,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 flush_at: None,
                 opened,
                 holds_work: opened.has_old_work(),
+                old_thread,
                 turn: None,
             };
             runner.live(commands).await;
@@ -483,6 +489,9 @@ async fn open_agent_session(
         OldAgentSession::Replace => {
             return new_agent_session(client, setup, Opened::Replaced).await;
         }
+        OldAgentSession::LeftBehind { .. } => {
+            return new_agent_session(client, setup, Opened::Moved).await;
+        }
     };
     let id = SessionId::new(id.as_str());
     match client.restore(capabilities, &id, setup).await {
@@ -650,7 +659,7 @@ impl Runner {
         let known_values = self.daemon.secret_values();
         let replay: Vec<Value> = replay
             .into_iter()
-            .map(|update| redact_shown(update, &known_values))
+            .map(|update| redact_shown(old_thread::left_out(update), &known_values))
             .collect();
         self.daemon
             .arms()
@@ -822,7 +831,10 @@ impl Runner {
         self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
-        let text = prompt.text().to_string();
+        let text = match &self.old_thread {
+            Some(thread) => old_thread::above(prompt.text(), thread, self.place.folder()),
+            None => prompt.text().to_string(),
+        };
         let may_write = self.modes.may_write();
         self.modes
             .set_turn_lacks_a_lock(!may_write && self.reaches_a_plain_folder());
@@ -911,6 +923,7 @@ impl Runner {
         if let Some(turn) = self.turn.as_mut() {
             turn.sent_update = true;
             self.holds_work = true;
+            self.knows_the_old_thread();
         }
         self.went_on();
         for ready in self.batch.add(update) {
@@ -918,6 +931,14 @@ impl Runner {
         }
         if self.batch.has_pending() && self.flush_at.is_none() {
             self.flush_at = Some(Instant::now() + BATCH_GAP);
+        }
+    }
+
+    fn knows_the_old_thread(&mut self) {
+        if self.old_thread.take().is_some()
+            && let Some(id) = AgentSessionId::parse(&self.session.0)
+        {
+            workplace::remember_agent_session(&self.daemon, &self.spec.arm, &id);
         }
     }
 
@@ -1044,6 +1065,7 @@ impl Runner {
         };
         match ended {
             Ok(response) => {
+                self.knows_the_old_thread();
                 self.went_on();
                 self.notify_turn_ended(&response);
                 Flow::Go

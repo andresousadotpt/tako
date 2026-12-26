@@ -243,6 +243,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         arm,
         agent: "fake".to_string(),
         agent_session: None,
+        old_thread: None,
         repo: repo_id(name),
         place: Some(Place::from(created)),
         merged_at: None,

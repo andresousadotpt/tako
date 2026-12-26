@@ -26,7 +26,8 @@ use tako_protocol::{CallError, code};
 
 use self::confirmed::{Confirmed, Unconfirmed};
 use self::failure::Failure;
-use self::question::{KeptLine, Question, RepoFolders, kept_lines};
+use self::question::{KeptLine, Question, QuestionKind, RepoFolders, kept_lines};
+use self::question_body::SaveInstead;
 use self::row::{DeleteState, add_missing};
 use crate::actions::DeleteShownSession;
 use crate::connection::Connection;
@@ -49,6 +50,7 @@ pub enum DeleteEvent {
     Stays(SessionId),
     Deleted(SessionId),
     Failed(SessionId),
+    SaveAsAFolder(SessionId),
     AskAnAgent {
         source: ErrorSource,
         shown: ShownError,
@@ -119,8 +121,14 @@ pub fn has_a_busy_arm(connection: &Connection, session: &SessionId) -> bool {
 }
 
 impl DeleteSession {
-    pub fn new(connection: Entity<Connection>, cx: &mut Context<DeleteSession>) -> DeleteSession {
-        let subscription = cx.observe(&connection, |delete, _, cx| delete.forget_gone_sessions(cx));
+    pub fn new(
+        connection: Entity<Connection>,
+        window: &mut Window,
+        cx: &mut Context<DeleteSession>,
+    ) -> DeleteSession {
+        let subscription = cx.observe_in(&connection, window, |delete, _, window, cx| {
+            delete.forget_gone_sessions(window, cx)
+        });
         DeleteSession {
             connection,
             dialog: None,
@@ -394,7 +402,29 @@ impl DeleteSession {
         cx.notify();
     }
 
+    pub fn save_as_a_folder(&mut self, cx: &mut Context<DeleteSession>) {
+        if let Some(session) = self.asked_about() {
+            cx.emit(DeleteEvent::SaveAsAFolder(session.clone()));
+        }
+    }
+
+    fn asked_about(&self) -> Option<&SessionId> {
+        match &self.dialog.as_ref()?.content {
+            Content::Asking(asking) => Some(&asking.confirmed.params.session),
+            Content::Failed(_) => None,
+        }
+    }
+
+    fn saves_what_it_asks_about(&self, cx: &Context<DeleteSession>) -> bool {
+        let connection = self.connection.read(cx);
+        self.asked_about()
+            .is_some_and(|session| connection.saves_a_folder(session))
+    }
+
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
+        if self.saves_what_it_asks_about(cx) {
+            return;
+        }
         let Some(Content::Asking(asking)) = self.dialog.as_mut().map(|dialog| &mut dialog.content)
         else {
             return;
@@ -412,8 +442,17 @@ impl DeleteSession {
     }
 
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
-        if let Some(Content::Failed(session)) = self.close(window, cx) {
-            self.failed.remove(&session);
+        match self.close(window, cx) {
+            Some(Content::Failed(session)) => {
+                self.failed.remove(&session);
+            }
+            Some(Content::Asking(asking)) => {
+                let session = asking.confirmed.params.session;
+                self.connection.update(cx, |connection, cx| {
+                    connection.forget_the_failed_folder_save(&session, cx);
+                });
+            }
+            None => {}
         }
         self.show_next(window, cx);
     }
@@ -484,7 +523,7 @@ impl DeleteSession {
         Some(dialog.content)
     }
 
-    fn forget_gone_sessions(&mut self, cx: &mut Context<DeleteSession>) {
+    fn forget_gone_sessions(&mut self, window: &mut Window, cx: &mut Context<DeleteSession>) {
         let connection = self.connection.read(cx);
         self.failed.retain(|session, failed| {
             let is_listed = connection.session(session).is_some();
@@ -495,10 +534,27 @@ impl DeleteSession {
         let shows_a_gone_one = self.dialog.as_ref().is_some_and(|open| {
             matches!(&open.content, Content::Failed(session) if !self.failed.contains_key(session))
         });
-        if shows_a_gone_one {
-            self.dialog = None;
-            cx.notify();
+        if shows_a_gone_one || self.asks_about_a_saved_folder(cx) {
+            self.close(window, cx);
+            self.show_next(window, cx);
         }
+    }
+
+    fn asks_about_a_saved_folder(&self, cx: &Context<DeleteSession>) -> bool {
+        let Some(Open {
+            content: Content::Asking(asking),
+            ..
+        }) = &self.dialog
+        else {
+            return false;
+        };
+        let asks_about_files =
+            |question: &Question| question.kind == QuestionKind::LoseScratchFiles;
+        let connection = self.connection.read(cx);
+        let session = &asking.confirmed.params.session;
+        let live = connection.live_sessions().session(session);
+        asking.questions.front().is_some_and(asks_about_files)
+            && live.is_some_and(|live| live.info().scratch.is_none())
     }
 
     pub fn close_notice(&mut self, cx: &mut Context<DeleteSession>) {
@@ -517,7 +573,14 @@ impl Render for DeleteSession {
             let dialog = match &open.content {
                 Content::Asking(asking) => {
                     let question = asking.questions.front()?;
-                    question_body::dialog(&asking.named.title, question, cx)
+                    let session = &asking.confirmed.params.session;
+                    let connection = self.connection.read(cx);
+                    let save = SaveInstead {
+                        is_free: connection.can_save_as_a_folder(session),
+                        runs: connection.saves_a_folder(session),
+                        failed: connection.failed_folder_save(session).map(str::to_string),
+                    };
+                    question_body::dialog(&asking.named.title, question, &save, cx)
                 }
                 Content::Failed(session) => failure_body::dialog(self.failed.get(session)?, cx),
             };

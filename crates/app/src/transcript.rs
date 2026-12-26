@@ -6,7 +6,8 @@ use agent_client_protocol_schema::v1::{
 };
 use serde_json::Value;
 use tako_protocol::arm::{
-    FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, WritesInYourFolderUpdate,
+    FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, SavedAsAFolderUpdate,
+    WritesInYourFolderUpdate,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub enum Entry {
     NewWorktree(NewWorktreeUpdate),
     WritesInYourFolder(WritesInYourFolderUpdate),
     FolderAdded(FolderAddedUpdate),
+    SavedAsAFolder(SavedAsAFolderUpdate),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -99,6 +101,10 @@ impl Transcript {
         }
         if let Some(added) = FolderAddedUpdate::of(update) {
             self.push(Entry::FolderAdded(added));
+            return true;
+        }
+        if let Some(saved) = SavedAsAFolderUpdate::of(update) {
+            self.push(Entry::SavedAsAFolder(saved));
             return true;
         }
         match serde_json::from_value::<SessionUpdate>(update.clone()) {

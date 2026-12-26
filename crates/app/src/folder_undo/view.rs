@@ -156,7 +156,7 @@ impl UndoControls<'_> {
             Some(focus) => card.track_focus(focus),
             None => card,
         };
-        under_the_bar(cx).child(card).into_any_element()
+        under_a_bar(cx).child(card).into_any_element()
     }
 
     fn files(&self, asks: &Question, cx: &App) -> Stateful<Div> {
@@ -185,7 +185,7 @@ impl UndoControls<'_> {
             .debug_selector(|| "close-undo-problem".to_string())
             .on_click(self.acts(StoryView::close_undo_problem));
         let shown = error_box(text, vec![close], cx);
-        under_the_bar(cx).child(shown).into_any_element()
+        under_a_bar(cx).child(shown).into_any_element()
     }
 }
 
@@ -195,7 +195,7 @@ pub fn waits(id: &'static str, label: impl Into<SharedString>, cx: &App) -> AnyE
         .into_any_element()
 }
 
-fn under_the_bar(cx: &App) -> Div {
+pub fn under_a_bar(cx: &App) -> Div {
     div()
         .flex_none()
         .px_4()

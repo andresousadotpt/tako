@@ -28,10 +28,20 @@ pub enum OldAgentSession {
     Load(AgentSessionId),
     LoadOrReplace(AgentSessionId),
     Replace,
+    LeftBehind { thread: String },
 }
 
 impl OldAgentSession {
-    pub fn of(saved: Option<&str>, has_failed: bool) -> OldAgentSession {
+    pub fn of_arm(record: &ArmRecord, has_failed: bool) -> OldAgentSession {
+        match &record.old_thread {
+            Some(thread) => OldAgentSession::LeftBehind {
+                thread: thread.clone(),
+            },
+            None => OldAgentSession::of(record.agent_session.as_deref(), has_failed),
+        }
+    }
+
+    fn of(saved: Option<&str>, has_failed: bool) -> OldAgentSession {
         let Some(saved) = saved else {
             return OldAgentSession::None;
         };
@@ -48,6 +58,16 @@ impl Workplace {
         match self {
             Workplace::Create(new) => &new.worktree,
             Workplace::Join(place) | Workplace::Restore { place, .. } => place.folder(),
+        }
+    }
+
+    pub fn old_thread(&self) -> Option<&str> {
+        match self {
+            Workplace::Restore {
+                agent_session: OldAgentSession::LeftBehind { thread },
+                ..
+            } => Some(thread),
+            _ => None,
         }
     }
 
@@ -111,6 +131,7 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmReco
         arm: spec.arm.clone(),
         agent: spec.agent.clone(),
         agent_session: None,
+        old_thread: None,
         repo: spec.repo.clone(),
         place: place.cloned(),
         merged_at: None,
@@ -125,7 +146,10 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmReco
 
 pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &AgentSessionId) {
     let id = session.as_str().to_string();
-    daemon.change_arm_record(arm, |record| record.agent_session = Some(id));
+    daemon.change_arm_record(arm, |record| {
+        record.agent_session = Some(id);
+        record.old_thread = None;
+    });
 }
 
 pub fn remember_context(daemon: &Daemon, arm: &ArmId, context: String) {
@@ -135,6 +159,7 @@ pub fn remember_context(daemon: &Daemon, arm: &ArmId, context: String) {
 pub fn forget_agent_session(daemon: &Daemon, arm: &ArmId) {
     daemon.change_arm_record(arm, |record| {
         record.agent_session = None;
+        record.old_thread = None;
         record.queue.clear();
     });
 }

@@ -1,3 +1,5 @@
+use std::fs;
+
 use crate::focus;
 use gpui::prelude::FluentBuilder;
 
@@ -9,6 +11,7 @@ use gpui_base::{TextSelection, TextSelectionLayer};
 use gpui_component::ActiveTheme;
 use gpui_component::input::{Copy, InputEvent, InputState};
 use gpui_kit_assets::IconName;
+use tako_app::live_sessions::LiveSession;
 use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
@@ -20,6 +23,7 @@ use crate::actions::{
     StopSessionArms,
 };
 use crate::connection::Connection;
+use crate::connection::folder_saves::Saved;
 use crate::delete_session::{DeleteEvent, DeleteSession};
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
@@ -39,6 +43,7 @@ use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
+use crate::side_pane::SaveAsAFolder;
 use crate::sidebar::{self, SidebarData};
 use crate::{appearance, labels, main_area, shell, shortcut};
 
@@ -95,7 +100,7 @@ impl Workspace {
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
-        let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), cx));
+        let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
         let save_question = cx.new(|_| SaveQuestion::default());
         let restart_question = cx
             .new(|cx| RestartQuestion::new(connection.clone(), save_question.clone(), window, cx));
@@ -119,6 +124,13 @@ impl Workspace {
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &session_view,
+                window,
+                |workspace, _, save: &SaveAsAFolder, window, cx| {
+                    workspace.leave(Leaving::ScratchFolder(save.0.clone()), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -294,6 +306,9 @@ impl Workspace {
             DeleteEvent::Stays(session) => self.come_back_to(session, cx),
             DeleteEvent::Deleted(session) => self.session_deleted(session, window, cx),
             DeleteEvent::Failed(session) => self.delete_failed(session, window, cx),
+            DeleteEvent::SaveAsAFolder(session) => {
+                self.leave(Leaving::ScratchFolder(session.clone()), window, cx)
+            }
             DeleteEvent::AskAnAgent { source, shown } => {
                 let ask = AskAnAgent {
                     source: source.clone(),
@@ -704,10 +719,15 @@ impl Workspace {
     fn unsaved_files(&self, leaving: &Leaving, cx: &Context<Workspace>) -> Vec<UnsavedFile> {
         let editor = self.session_view.read(cx).editor().read(cx);
         let shown = editor.shown_file().map(|file| file.key.clone());
+        let in_the_scratch_folder = match leaving {
+            Leaving::ScratchFolder(session) => self.files_in_the_scratch_folder(session, cx),
+            _ => Vec::new(),
+        };
         let is_left = |key: &FileKey| match leaving {
             Leaving::Editor | Leaving::EditorForAnArm(_) => Some(key) == shown.as_ref(),
             Leaving::EditorForATerminal(here) => key == &here.file,
             Leaving::Session(session) => &key.session == session,
+            Leaving::ScratchFolder(_) => in_the_scratch_folder.contains(key),
             Leaving::Window | Leaving::App | Leaving::AppAndArms => true,
         };
         editor
@@ -715,6 +735,42 @@ impl Workspace {
             .into_iter()
             .filter(|file| is_left(&file.key))
             .collect()
+    }
+
+    fn files_in_the_scratch_folder(
+        &self,
+        session: &SessionId,
+        cx: &Context<Workspace>,
+    ) -> Vec<FileKey> {
+        let live = self.connection.read(cx).live_sessions();
+        let info = live.session(session).map(LiveSession::info);
+        let Some(scratch) = info.and_then(|info| info.scratch.clone()) else {
+            return Vec::new();
+        };
+        let real_path = fs::canonicalize(&scratch).unwrap_or(scratch);
+        let editor = self.session_view.read(cx).editor().read(cx);
+        editor.files_in(session, &real_path)
+    }
+
+    fn save_as_a_folder(
+        &mut self,
+        session: SessionId,
+        discarded: Vec<FileKey>,
+        cx: &mut Context<Workspace>,
+    ) {
+        let saving = self.connection.update(cx, |connection, cx| {
+            connection.save_as_a_folder(session.clone(), cx)
+        });
+        let in_the_scratch_folder = self.files_in_the_scratch_folder(&session, cx);
+        let editor = self.session_view.read(cx).editor().clone();
+        cx.spawn(async move |_, cx| {
+            if saving.await == Saved::Yes {
+                editor.update(cx, |editor, cx| {
+                    editor.forget_moved_files(&in_the_scratch_folder, &discarded, cx)
+                });
+            }
+        })
+        .detach();
     }
 
     fn left(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -728,6 +784,7 @@ impl Workspace {
             Leaving::Session(session) => self
                 .delete_session
                 .update(cx, |delete, cx| delete.start(session, window, cx)),
+            Leaving::ScratchFolder(session) => self.save_as_a_folder(session, Vec::new(), cx),
         }
     }
 
@@ -781,6 +838,9 @@ impl Workspace {
         let (leaving, files) = (answered.leaving.clone(), &answered.files);
         let editor = self.session_view.read(cx).editor().clone();
         if answered.answer == Answer::DontSave {
+            if let Leaving::ScratchFolder(session) = leaving {
+                return self.save_as_a_folder(session, files.clone(), cx);
+            }
             if !matches!(leaving, Leaving::Session(_)) {
                 editor.update(cx, |editor, _| editor.discard(files));
             }

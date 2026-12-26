@@ -27,6 +27,7 @@ pub enum Leaving {
     App,
     AppAndArms,
     Session(SessionId),
+    ScratchFolder(SessionId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

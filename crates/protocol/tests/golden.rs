@@ -10,8 +10,8 @@ use tako_protocol::agent::{
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
     ArmStartParams, ArmStartResult, ArmStarted, ArmTurnEnded, ArmUpdate, ArmWaits,
-    FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, SessionStopParams, SessionStopResult,
-    WritesInYourFolderUpdate,
+    FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, SavedAsAFolderUpdate,
+    SessionStopParams, SessionStopResult, WritesInYourFolderUpdate,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
@@ -88,6 +88,9 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
     RuleError, RuleList, RuleScope,
+};
+use tako_protocol::scratch::{
+    CantSaveThereData, ScratchSaveAsParams, ScratchSaveAsResult, WhyNotThere,
 };
 use tako_protocol::session::{
     ArmPause, ArmState, ConfirmedWorktree, GoneRepo, KeptBranch, ScratchFiles,
@@ -2020,6 +2023,29 @@ fn worktree_messages() -> Vec<(&'static str, String)> {
             }),
         ),
         (
+            "scratch-save-as-request",
+            request(
+                method::SCRATCH_SAVE_AS,
+                Some(value(ScratchSaveAsParams {
+                    session: session(),
+                    to: PathBuf::from("/Users/example/code/btree"),
+                })),
+            ),
+        ),
+        (
+            "scratch-save-as-result",
+            result(ScratchSaveAsResult {
+                folder: PathBuf::from("/Users/example/code/btree"),
+            }),
+        ),
+        (
+            "error-cant-save-there",
+            error(RpcError::cant_save_there(CantSaveThereData {
+                to: PathBuf::from("/Users/example/code/btree"),
+                why: WhyNotThere::NotEmpty,
+            })),
+        ),
+        (
             "error-first-commit-changed",
             error(RpcError::first_commit_changed("course")),
         ),
@@ -2671,6 +2697,19 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     arm: arm(),
                     update: FolderAddedUpdate {
                         folder: PathBuf::from("/Users/example/repos/api"),
+                    }
+                    .to_update(),
+                },
+            ),
+        ),
+        (
+            "arm-update-saved-as-a-folder",
+            notification(
+                method::ARM_UPDATE,
+                ArmUpdate {
+                    arm: arm(),
+                    update: SavedAsAFolderUpdate {
+                        folder: PathBuf::from("/Users/example/code/btree"),
                     }
                     .to_update(),
                 },

@@ -20,6 +20,7 @@ pub(super) enum Shown {
     Menu { session: &'static str, y: f32 },
     AfterDelete,
     AfterConfirm(fn(&FakeTakod)),
+    AfterAFailedSave(&'static str),
     WhileDeleting,
     Palette,
 }
@@ -253,7 +254,10 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
                 let session = SessionId(session.to_string());
                 workspace.open_session_menu(session, point(px(151.), px(y)), window, cx)
             }
-            Shown::AfterDelete | Shown::AfterConfirm(_) | Shown::WhileDeleting => {
+            Shown::AfterDelete
+            | Shown::AfterConfirm(_)
+            | Shown::AfterAFailedSave(_)
+            | Shown::WhileDeleting => {
                 workspace.delete_session(SessionId(SAMPLE_SESSION.to_string()), window, cx)
             }
             Shown::Palette => {
@@ -268,6 +272,15 @@ fn render_deleting(mode: ThemeMode, takod: Arc<FakeTakod>, shown: Shown) -> Pict
     })
     .expect("can't delete in the window");
     cx.run_until_parked();
+    if let Shown::AfterAFailedSave(why) = shown {
+        cx.update(|cx| {
+            shell::connection(cx).update(cx, |connection, cx| {
+                connection.fail_the_folder_save(SessionId(SAMPLE_SESSION.to_string()), why);
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+    }
     if let Shown::AfterConfirm(answer) = shown {
         answer(&takod);
     }

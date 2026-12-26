@@ -77,6 +77,7 @@ impl ArmLock<'_> {
         owner: Owner,
         holder: Holder,
     ) -> Result<ArmLock<'a>, RpcError> {
+        arm_record(daemon, arm)?.0.refuse_during_a_save()?;
         daemon.arms().lock(arm, owner.clone(), holder)?;
         Ok(ArmLock {
             daemon,

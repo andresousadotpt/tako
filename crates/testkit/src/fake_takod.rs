@@ -44,6 +44,7 @@ use tako_protocol::pull_request::{
     PullRequestOpenParams, PullRequests,
 };
 use tako_protocol::rule::PermissionRuleChangeParams;
+use tako_protocol::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
@@ -816,6 +817,17 @@ impl Takod for FakeTakod {
 
     fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError> {
         self.answer(method::REPO_MAKE, json!(params), || Err(CallError::Closed))
+    }
+
+    fn save_as_a_folder(
+        &self,
+        params: &ScratchSaveAsParams,
+    ) -> Result<ScratchSaveAsResult, CallError> {
+        self.answer(method::SCRATCH_SAVE_AS, json!(params), || {
+            Ok(ScratchSaveAsResult {
+                folder: params.to.clone(),
+            })
+        })
     }
 
     fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError> {

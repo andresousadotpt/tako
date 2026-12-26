@@ -21,6 +21,8 @@ mod delete;
 mod in_a_repo;
 mod language_servers;
 #[cfg(all(target_os = "macos", debug_assertions))]
+mod save_as;
+#[cfg(all(target_os = "macos", debug_assertions))]
 mod your_programs;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");

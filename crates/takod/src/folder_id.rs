@@ -24,14 +24,18 @@ pub fn of(folder: &Path) -> io::Result<RepoId> {
 pub fn hash_of(folder: &Path) -> io::Result<String> {
     let real = fs::canonicalize(folder)?;
     let metadata = fs::metadata(&real)?;
-    let mut hasher = blake3::Hasher::new_derive_key(HASH_CONTEXT);
-    hasher.update(&metadata.ino().to_le_bytes());
-    hasher.update(&made_at(&metadata).to_le_bytes());
-    hasher.update(real.as_os_str().as_bytes());
-    Ok(hasher.finalize().to_hex().to_string())
+    Ok(hash(metadata.ino(), made_at(&metadata), &real))
 }
 
-fn made_at(metadata: &fs::Metadata) -> u128 {
+pub fn hash(inode: u64, made_at: u128, real: &Path) -> String {
+    let mut hasher = blake3::Hasher::new_derive_key(HASH_CONTEXT);
+    hasher.update(&inode.to_le_bytes());
+    hasher.update(&made_at.to_le_bytes());
+    hasher.update(real.as_os_str().as_bytes());
+    hasher.finalize().to_hex().to_string()
+}
+
+pub fn made_at(metadata: &fs::Metadata) -> u128 {
     metadata
         .created()
         .ok()

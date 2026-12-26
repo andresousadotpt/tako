@@ -9,6 +9,7 @@ pub mod gate;
 pub mod holder;
 pub mod model;
 pub mod modes;
+pub mod old_thread;
 pub mod other_folder;
 pub mod pause;
 pub mod permissions;
@@ -31,7 +32,9 @@ use agent_client_protocol::v1::schema::RequestPermissionRequest;
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::agent::PermissionMode;
-use tako_protocol::arm::{ArmId, ArmParams, ArmPaused, ArmUpdate, ArmWaits, FolderAddedUpdate};
+use tako_protocol::arm::{
+    ArmId, ArmParams, ArmPaused, ArmUpdate, ArmWaits, FolderAddedUpdate, SavedAsAFolderUpdate,
+};
 use tako_protocol::method;
 use tako_protocol::mode::{ArmMode, ArmModeOutcome};
 use tako_protocol::model::ArmModel;
@@ -667,8 +670,19 @@ pub fn say_a_folder_was_added(daemon: &Daemon, file: &SessionFile, folder: &Path
     let line = FolderAddedUpdate {
         folder: folder.to_path_buf(),
     };
+    say_in_every_thread(daemon, file, &line.to_update());
+}
+
+pub fn say_it_is_saved(daemon: &Daemon, file: &SessionFile, folder: &Path) {
+    let line = SavedAsAFolderUpdate {
+        folder: folder.to_path_buf(),
+    };
+    say_in_every_thread(daemon, file, &line.to_update());
+}
+
+fn say_in_every_thread(daemon: &Daemon, file: &SessionFile, line: &Value) {
     for record in &file.arms {
-        let update = line.to_update();
+        let update = line.clone();
         if daemon.arms().record_in_the_thread(&record.arm, &update) {
             let arm = record.arm.clone();
             daemon.notify_apps(method::ARM_UPDATE, ArmUpdate { arm, update });

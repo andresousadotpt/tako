@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol_schema::v1::ToolCallLocation;
@@ -5,15 +6,17 @@ use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
-use gpui_component::ActiveTheme;
+use gpui_component::{ActiveTheme, Icon};
+use gpui_kit_assets::IconName;
 use tako_app::live_sessions::{Ending, LiveSession};
 use tako_app::transcript::{Entry, ToolContent, ToolEntry};
-use tako_protocol::arm::{ArmId, FolderAddedUpdate, NewWorktreeUpdate};
+use tako_protocol::arm::{ArmId, FolderAddedUpdate, NewWorktreeUpdate, SavedAsAFolderUpdate};
 use tako_protocol::types::SessionId;
 
 use crate::arm_ending;
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
+use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
 use crate::labels::{self, push, scratch};
 use crate::markdown::markdown;
 use crate::parts::repo_badge::name_of_repo;
@@ -26,6 +29,8 @@ use crate::tool_title::without_shown_paths;
 pub const ROW_GAP: Pixels = px(18.);
 const GAP_BETWEEN_TOOL_CALLS: Pixels = px(10.);
 const GAP_BELOW_THE_ARMS: Pixels = px(10.);
+const CHECK_SIZE: f32 = 12.;
+const SPACE_AFTER_CHECK: f32 = 9.;
 const GAP_ABOVE_WHO_WAITS: Pixels = px(14.);
 
 fn endings_and_arms(live: &LiveSession, arm: &ArmId) -> Vec<Row> {
@@ -83,6 +88,7 @@ impl Rows {
                 cx,
             ),
             Row::Entry(Entry::FolderAdded(added)) => folder_added(&added, cx),
+            Row::Entry(Entry::SavedAsAFolder(saved)) => saved_as_a_folder(&saved, cx),
             Row::Entry(Entry::NewAgentSession) => arm_ending::new_agent_session(&self.arm, cx),
             Row::Arms => {
                 let gap = self.gap_above(index, cx);
@@ -384,6 +390,33 @@ fn folder_added(added: &FolderAddedUpdate, cx: &App) -> AnyElement {
         .flex_col()
         .child(muted(scratch::is_in_this_session(&added.folder), cx))
         .child(muted(scratch::STAYS.to_string(), cx))
+        .into_any_element()
+}
+
+fn saved_as_a_folder(saved: &SavedAsAFolderUpdate, cx: &App) -> AnyElement {
+    let palette = cx.palette();
+    let check = Icon::new(IconName::Check)
+        .size(px(CHECK_SIZE))
+        .text_color(hsla(palette.success));
+    let first = div()
+        .flex()
+        .items_center()
+        .gap(px(SPACE_AFTER_CHECK))
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(palette.text))
+        .child(check)
+        .child(saved_in(&saved.folder, env::home_dir().as_deref()));
+    div()
+        .debug_selector(|| "saved-as-a-folder".to_string())
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(first)
+        .child(
+            div()
+                .pl(px(CHECK_SIZE + SPACE_AFTER_CHECK))
+                .child(muted(THE_SCRATCH_FOLDER_IS_GONE.to_string(), cx)),
+        )
         .into_any_element()
 }
 

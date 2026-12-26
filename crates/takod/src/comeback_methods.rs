@@ -47,12 +47,21 @@ pub async fn start_again(daemon: Arc<Daemon>, params: Option<Value>) -> Result<E
     Ok(Empty {})
 }
 
-async fn restart(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
+pub async fn stop_to_restart(daemon: &Daemon, arm: &ArmId) -> Result<(), RpcError> {
     let (done, stopped) = oneshot::channel();
     daemon
         .arms()
         .send(arm, Command::Stop(StopKind::Restart, done))?;
     let _ = stopped.await;
+    Ok(())
+}
+
+async fn restart(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
+    stop_to_restart(daemon, arm).await?;
+    start_stopped(daemon, arm).await
+}
+
+pub async fn start_stopped(daemon: &Arc<Daemon>, arm: &ArmId) -> Result<(), RpcError> {
     let (file, record) = arm_record(daemon, arm)?;
     if let Err(error) = start_once_more(daemon, &file, &record).await {
         didnt_come_back(daemon, &record, error);
@@ -102,7 +111,7 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
     let Ok((file, record)) = arm_record(daemon, arm) else {
         return;
     };
-    if record.agent_session.is_none() || record.failure.is_some() {
+    if file.saving.is_some() || !record.can_come_back() || record.failure.is_some() {
         return;
     }
     match identify_folders_of(daemon, &file).await {
@@ -117,7 +126,7 @@ pub async fn restore_queued_arms(
     identified: &Identified,
 ) {
     let queued = file.arms.iter().filter(|record| {
-        record.agent_session.is_some()
+        record.can_come_back()
             && record.failure.is_none()
             && !record.queue.is_empty()
             && !is_live(daemon, &record.arm)
@@ -219,7 +228,7 @@ async fn revive_from_file(
 }
 
 fn old_agent_session(record: &ArmRecord, may_be_new: bool) -> Result<OldAgentSession, RpcError> {
-    match OldAgentSession::of(record.agent_session.as_deref(), may_be_new) {
+    match OldAgentSession::of_arm(record, may_be_new) {
         OldAgentSession::None if !may_be_new => Err(arms::arm_not_found(&record.arm)),
         old => Ok(old),
     }

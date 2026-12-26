@@ -1,6 +1,8 @@
 pub mod ceiling;
+pub mod copy;
 pub mod loss;
 pub mod removal;
+pub mod save_as;
 
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -44,6 +46,9 @@ pub fn make(home: &Path, session: &SessionId) -> io::Result<PathBuf> {
 }
 
 pub fn make_again_if_gone(home: &Path, file: &SessionFile) -> io::Result<()> {
+    if file.saving.is_some() {
+        return Err(io::Error::other("tako moves its files"));
+    }
     let is_ready = own_folder(home, file).is_none_or(|folder| is_in_place(home, &folder));
     if is_ready {
         return Ok(());
@@ -55,6 +60,7 @@ pub fn make_again_if_gone(home: &Path, file: &SessionFile) -> io::Result<()> {
 }
 
 pub fn require(home: &Path, file: &SessionFile) -> Result<(), RpcError> {
+    file.refuse_during_a_save()?;
     make_again_if_gone(home, file).map_err(|error| {
         let folder = folder_of(home, &file.session);
         tracing::warn!(%error, folder = %folder.display(), "can't use a scratch folder");

@@ -35,6 +35,7 @@ use crate::pull_request::{
     PullRequests,
 };
 use crate::rule::PermissionRuleChangeParams;
+use crate::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
@@ -135,6 +136,11 @@ pub trait Takod: Send + Sync {
     fn undo_in_folder(&self, params: &FolderUndoParams) -> Result<PutBack, CallError>;
     fn first_commit(&self, params: &FirstCommitParams) -> Result<FirstCommit, CallError>;
     fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError>;
+
+    fn save_as_a_folder(
+        &self,
+        params: &ScratchSaveAsParams,
+    ) -> Result<ScratchSaveAsResult, CallError>;
     fn redo_in_folder(&self, params: &FolderRedoParams) -> Result<PutBack, CallError>;
     fn read_pull_request(&self, link: &PullRequestLink)
     -> Result<PullRequestReadResult, CallError>;
@@ -436,6 +442,13 @@ impl Takod for Client {
 
     fn first_commit(&self, params: &FirstCommitParams) -> Result<FirstCommit, CallError> {
         Client::first_commit(self, params)
+    }
+
+    fn save_as_a_folder(
+        &self,
+        params: &ScratchSaveAsParams,
+    ) -> Result<ScratchSaveAsResult, CallError> {
+        Client::save_as_a_folder(self, params)
     }
 
     fn make_a_repo(&self, params: &RepoMakeParams) -> Result<RepoMakeResult, CallError> {

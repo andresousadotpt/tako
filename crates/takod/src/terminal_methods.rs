@@ -246,7 +246,7 @@ fn refuse_when_stopping(daemon: &Daemon) -> Result<(), RpcError> {
 
 fn still_wanted(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
     refuse_when_stopping(daemon)?;
-    daemon.session_file(session).map(|_| ())
+    daemon.session_file(session)?.refuse_during_a_save()
 }
 
 async fn shell_in(daemon: &Daemon, folder: PathBuf) -> Result<Start, RpcError> {

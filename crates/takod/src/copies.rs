@@ -51,6 +51,11 @@ pub enum CantSave {
     Failed(GitError),
 }
 
+pub fn store_of(home: &Path, session: &SessionId, folder_hash: &str) -> PathBuf {
+    let session_folder = home.join(SESSIONS).join(&session.0);
+    session_folder.join(COPIES).join(folder_hash)
+}
+
 impl Copies {
     pub fn new(
         git: &Git,
@@ -59,11 +64,9 @@ impl Copies {
         folder: &Path,
         folder_hash: &str,
     ) -> Copies {
-        let session_folder = home.join(SESSIONS).join(&session.0);
-        let path = session_folder.join(COPIES).join(folder_hash);
         Copies {
             folder: folder.to_path_buf(),
-            store: Store::new(git, path, folder),
+            store: Store::new(git, store_of(home, session, folder_hash), folder),
             limits: Limits::default(),
             is_over: Mutex::default(),
         }

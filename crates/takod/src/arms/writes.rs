@@ -243,6 +243,7 @@ pub fn lock_now(daemon: &Daemon, folder: &Path, writer: Writer) -> Result<WriteL
     match ahead {
         Writer::Undo => Err(RpcError::undo_runs()),
         Writer::NewRepo => Err(RpcError::a_repo_is_made()),
+        Writer::SaveAsAFolder => Err(RpcError::a_save_runs()),
         Writer::Arm(arm) => {
             daemon.arms().refuse_attached(&arm)?;
             Err(arm_works(&arm))

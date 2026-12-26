@@ -57,7 +57,7 @@ use crate::pull_requests::after_merge_view::AfterMergeView;
 use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
 use crate::session_header::{self, StopAll};
-use crate::side_pane::{Place, SidePane};
+use crate::side_pane::{Place, SaveAsAFolder, SidePane};
 use crate::task_controls::TaskControls;
 use crate::task_rows::TaskRows;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -127,6 +127,7 @@ pub struct AskAnAgent {
 }
 
 impl EventEmitter<AskAnAgent> for SessionView {}
+impl EventEmitter<SaveAsAFolder> for SessionView {}
 
 pub struct SessionView {
     connection: Entity<Connection>,
@@ -236,6 +237,9 @@ impl SessionView {
                 cx.notify();
             }),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
+            cx.subscribe(&side_pane, |_, _, save: &SaveAsAFolder, cx| {
+                cx.emit(SaveAsAFolder(save.0.clone()))
+            }),
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe(&pull_request_story, |_, _, ask: &AskAnAgent, cx| {

@@ -520,6 +520,36 @@ impl EditorView {
         }
     }
 
+    pub fn files_in(&self, session: &SessionId, folder: &Path) -> Vec<FileKey> {
+        let files = self.files.of_session(session);
+        files
+            .filter(|file| file.key.path.starts_with(folder))
+            .map(|file| file.key.clone())
+            .collect()
+    }
+
+    pub fn forget_moved_files(
+        &mut self,
+        moved: &[FileKey],
+        discarded: &[FileKey],
+        cx: &mut Context<EditorView>,
+    ) {
+        for key in moved {
+            let has_your_text = self.files.get(key).is_some_and(OpenFile::has_your_text);
+            if has_your_text && !discarded.contains(key) {
+                continue;
+            }
+            self.files.remove(key);
+            if let Some(before) = self.before.get_mut(&key.session) {
+                before.retain(|path| path != &key.path);
+            }
+            if self.shown.get(&key.session) == Some(&Shown::File(key.clone())) {
+                self.shown.remove(&key.session);
+            }
+        }
+        cx.notify();
+    }
+
     pub fn forget(&mut self, session: &SessionId, cx: &mut Context<EditorView>) {
         self.files.forget(session);
         self.shown.remove(session);

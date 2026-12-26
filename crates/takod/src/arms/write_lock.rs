@@ -33,6 +33,7 @@ pub enum Writer {
     Arm(ArmId),
     Undo,
     NewRepo,
+    SaveAsAFolder,
 }
 
 #[derive(Debug)]
@@ -91,7 +92,7 @@ impl Writer {
     fn arm(self) -> Option<ArmId> {
         match self {
             Writer::Arm(arm) => Some(arm),
-            Writer::Undo | Writer::NewRepo => None,
+            Writer::Undo | Writer::NewRepo | Writer::SaveAsAFolder => None,
         }
     }
 }

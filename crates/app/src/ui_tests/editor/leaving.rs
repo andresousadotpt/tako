@@ -1,6 +1,7 @@
 use tako_protocol::{RpcError, code};
 
 use super::*;
+use crate::editor::question::Leaving;
 use crate::shortcut::fake::FakeHost;
 use crate::ui_tests::buttons;
 use crate::ui_tests::shortcut::{give_tako_shortcuts, press_the_shortcut, use_another_app};
@@ -256,4 +257,65 @@ fn a_file_that_cant_open_has_a_close_button_too(cx: &mut TestAppContext) {
     assert!(repo.sees("cant-open", cx));
     repo.click("close-editor", cx);
     assert!(!repo.sees("editor", cx));
+}
+
+fn in_a_scratch_folder(cx: &mut TestAppContext) -> Repo {
+    let repo = Repo::with_two_files(cx);
+    let mut info = info("api", &repo.worktree, &repo.worktree);
+    info["scratch"] = json!(repo.worktree);
+    info["arms"][0]["worktree"] = json!(null);
+    let changed = method::SESSION_CHANGED;
+    repo.harness.takod.notify_app(changed, Some(info));
+    cx.run_until_parked();
+    repo.click("path-0-0", cx);
+    repo
+}
+
+fn save_the_scratch_folder(repo: &Repo, cx: &mut TestAppContext) {
+    let window = repo.harness.window(cx);
+    window
+        .update(cx, |workspace, window, cx| {
+            let session = SessionId("api".to_string());
+            workspace.leave(Leaving::ScratchFolder(session), window, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+}
+
+fn pick(to: Option<&str>, cx: &mut TestAppContext) {
+    cx.simulate_new_path_selection(|_| to.map(PathBuf::from));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_saved_scratch_folder_asks_about_unsaved_text_first(cx: &mut TestAppContext) {
+    let repo = in_a_scratch_folder(cx);
+    repo.type_text("mine ", cx);
+    save_the_scratch_folder(&repo, cx);
+    assert_eq!(repo.asks_about(cx), ["lib/net.ts"]);
+    assert!(!cx.did_prompt_for_new_path());
+    repo.click("dont-save", cx);
+
+    pick(None, cx);
+    assert_eq!(repo.unsaved(cx), ["lib/net.ts"]);
+    assert!(repo.sees("editor", cx));
+
+    save_the_scratch_folder(&repo, cx);
+    repo.click("dont-save", cx);
+    pick(Some("/w/code/btree"), cx);
+    assert_eq!(repo.unsaved(cx), Vec::<String>::new());
+    assert!(!repo.sees("editor", cx));
+}
+
+#[gpui::test]
+fn text_you_type_during_a_save_stays_open(cx: &mut TestAppContext) {
+    let repo = in_a_scratch_folder(cx);
+    repo.click("path-0-1", cx);
+    save_the_scratch_folder(&repo, cx);
+    repo.type_text("mine ", cx);
+    pick(Some("/w/code/btree"), cx);
+    assert_eq!(repo.unsaved(cx), ["lib/time.ts"]);
+    let editor = repo.editor(cx);
+    let kept = cx.read_entity(&editor, |editor, _| editor.kept_files());
+    assert_eq!(kept, [repo.file("lib/time.ts")]);
 }

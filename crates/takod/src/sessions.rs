@@ -1,4 +1,5 @@
 pub mod file;
+mod moved;
 pub mod name;
 pub mod pull_request;
 pub mod state;
@@ -275,22 +276,20 @@ impl Sessions {
         Some(file.clone())
     }
 
-    pub fn rename(
+    pub fn change_if_written(
         &mut self,
         session: &SessionId,
-        title: Option<String>,
+        change: impl FnOnce(&mut SessionFile),
     ) -> Option<io::Result<SessionFile>> {
         let file = self
             .newest_first
             .iter_mut()
             .find(|file| file.session == *session)?;
-        let renamed = SessionFile {
-            title,
-            ..file.clone()
-        };
-        Some(file::write(&self.folder, &renamed).map(|()| {
-            file.clone_from(&renamed);
-            renamed
+        let mut changed = file.clone();
+        change(&mut changed);
+        Some(file::write(&self.folder, &changed).map(|()| {
+            file.clone_from(&changed);
+            changed
         }))
     }
 
@@ -436,16 +435,20 @@ mod tests {
         assert_eq!(again.get(&api.session).unwrap().mode, PermissionMode::Ask);
     }
 
+    fn retitle(title: &'static str) -> impl FnOnce(&mut SessionFile) {
+        |file| file.title = Some(title.to_string())
+    }
+
     #[test]
     fn a_title_that_cant_be_written_changes_nothing() {
         let home = tempfile::tempdir().unwrap();
         let mut sessions = sessions(home.path());
         let api = open(&mut sessions, &["/repos/api"]).session;
-        let renamed = sessions.rename(&api, Some("Retry".to_string()));
+        let renamed = sessions.change_if_written(&api, retitle("Retry"));
         assert_eq!(renamed.unwrap().unwrap().title.as_deref(), Some("Retry"));
         fs::remove_dir_all(home.path().join(SESSIONS)).unwrap();
         fs::write(home.path().join(SESSIONS), "").unwrap();
-        let failed = sessions.rename(&api, Some("Sync".to_string()));
+        let failed = sessions.change_if_written(&api, retitle("Sync"));
         assert!(failed.unwrap().is_err());
         let kept = sessions.get(&api).unwrap().title.as_deref();
         assert_eq!(kept, Some("Retry"));

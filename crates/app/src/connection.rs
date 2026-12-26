@@ -1,3 +1,4 @@
+pub mod folder_saves;
 mod language_servers;
 mod pull_requests;
 mod terminals;
@@ -56,6 +57,7 @@ use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
 };
 
+use self::folder_saves::FolderSave;
 use self::language_servers::LanguageServers;
 pub use self::language_servers::ServerKey;
 use crate::appearance::{self, Appearance};
@@ -117,6 +119,7 @@ pub struct Connection {
     live: LiveSessions,
     changes_heard: u64,
     terminals: TerminalLists,
+    folder_saves: BTreeMap<SessionId, FolderSave>,
     language_servers: LanguageServers,
     refuses_every_terminal: bool,
     push_flows: BTreeMap<SessionId, PushFlow>,
@@ -181,6 +184,7 @@ impl Connection {
             live: LiveSessions::default(),
             changes_heard: 0,
             terminals: TerminalLists::default(),
+            folder_saves: BTreeMap::new(),
             language_servers: LanguageServers::default(),
             refuses_every_terminal: false,
             push_flows: BTreeMap::new(),
@@ -685,6 +689,7 @@ impl Connection {
                 if deleted.is_ok() {
                     connection.live.forget(&session);
                     connection.terminals.forget(&session);
+                    connection.folder_saves.remove(&session);
                     connection.push_flows.remove(&session);
                     connection
                         .sessions

@@ -318,6 +318,7 @@ pub(super) struct Look {
     pub(super) tries_again: bool,
     pub(super) shows_new_commits: bool,
     pub(super) opens: Option<(&'static str, &'static str)>,
+    pub(super) cant_save: Option<&'static str>,
 }
 
 pub(super) const DIFF: Look = Look {
@@ -327,6 +328,7 @@ pub(super) const DIFF: Look = Look {
     tries_again: false,
     shows_new_commits: false,
     opens: None,
+    cant_save: None,
 };
 pub(super) const FILES: Look = Look {
     tab: Some(Tab::Files),
@@ -393,6 +395,16 @@ fn render_pane(mode: ThemeMode, takod: Arc<FakeTakod>, look: Look) -> Picture {
             })
         })
         .expect("can't scroll the diff");
+        cx.run_until_parked();
+        image = picture(&mut cx);
+    }
+    if let Some(why) = look.cant_save {
+        cx.update(|cx| {
+            shell::connection(cx).update(cx, |connection, cx| {
+                connection.fail_the_folder_save(SessionId(SAMPLE_SESSION.to_string()), why);
+                cx.notify();
+            });
+        });
         cx.run_until_parked();
         image = picture(&mut cx);
     }

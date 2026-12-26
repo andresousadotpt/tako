@@ -15,7 +15,7 @@ use crate::error::ServeError;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
     agent_methods, arm_methods, attach_methods, layout, mcp, pull_request_story, pull_requests,
-    start, storage, terminal_methods, worktrees,
+    save_as_methods, start, storage, terminal_methods, worktrees,
 };
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -55,6 +55,7 @@ pub async fn serve(
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
+    save_as_methods::settle_stopped_saves(&daemon);
     attach_methods::start(&daemon);
     let _storage = storage::start(&daemon, is_new_home);
     agent_methods::start(&daemon);

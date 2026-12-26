@@ -401,12 +401,30 @@ impl Daemon {
 
     pub fn rename_session(&self, session: &SessionId, typed: &str) -> Result<(), RpcError> {
         let title = title::from_you(typed, &self.secret_values());
-        let renamed = self.shared().sessions.rename(session, title);
-        let file = renamed
+        self.change_session_if_written(session, |file| file.title = title)
+            .map(drop)
+    }
+
+    pub fn change_session_if_written(
+        &self,
+        session: &SessionId,
+        change: impl FnOnce(&mut SessionFile),
+    ) -> Result<SessionFile, RpcError> {
+        let changed = self.shared().sessions.change_if_written(session, change);
+        let file = changed
             .ok_or_else(|| RpcError::not_found("session", &session.0))?
             .map_err(|error| RpcError::internal(without_code(&error)))?;
         self.notify_session_changed(&file);
-        Ok(())
+        Ok(file)
+    }
+
+    pub fn sessions_with_an_unfinished_save(&self) -> Vec<SessionFile> {
+        let shared = self.shared();
+        let files = shared.sessions.newest_first().iter();
+        files
+            .filter(|file| file.saving.is_some() || file.saved.is_some())
+            .cloned()
+            .collect()
     }
 
     pub fn take_out_session(&self, session: &SessionId) -> Option<TakenOut> {

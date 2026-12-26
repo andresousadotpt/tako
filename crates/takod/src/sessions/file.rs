@@ -20,6 +20,7 @@ use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
 use crate::copies::yours::Written;
 use crate::model_settings::Resolved;
+use crate::scratch::save_as::Saving;
 use crate::worktrees::Worktree;
 use crate::yaml;
 
@@ -36,6 +37,10 @@ pub struct SessionFile {
     pub folders: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub has_scratch_folder: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saving: Option<Saving>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<Saving>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelSetting>,
     #[serde(default)]
@@ -106,6 +111,8 @@ pub struct ArmRecord {
     pub agent: String,
     #[serde(default)]
     pub agent_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_thread: Option<String>,
     pub repo: RepoId,
     #[serde(flatten)]
     pub place: Option<Place>,
@@ -133,6 +140,10 @@ impl ArmRecord {
     pub fn has_agent_session(&self) -> bool {
         self.usable_agent_session().is_some()
     }
+
+    pub fn can_come_back(&self) -> bool {
+        self.agent_session.is_some() || self.old_thread.is_some()
+    }
 }
 
 impl SessionFile {
@@ -144,6 +155,8 @@ impl SessionFile {
             only_reads: None,
             folders,
             has_scratch_folder: false,
+            saving: None,
+            saved: None,
             model: None,
             repos: Vec::new(),
             title: None,
@@ -316,6 +329,7 @@ mod tests {
             arm: ArmId("writer-1".to_string()),
             agent: "claude-code".to_string(),
             agent_session: Some("0199a2f4".to_string()),
+            old_thread: None,
             repo: RepoId("github.com/acme/api".to_string()),
             place: Some(Place::Worktree(Worktree {
                 worktree: PathBuf::from("/home/.tako/worktrees/github.com/acme/api/api-2/writer-1"),

@@ -32,6 +32,28 @@ impl Setup {
     }
 }
 
+#[test]
+fn nothing_uses_or_makes_the_scratch_folder_during_a_save() {
+    let setup = Setup::new();
+    let mut file = setup.session_with_its_folder();
+    require(&setup.home, &file).unwrap();
+    let folder = folder_of(&setup.home, &session());
+    let mark = save_as::Mark::of(&folder).unwrap();
+    file.saving = Some(save_as::Saving {
+        to: setup.outside().join("btree"),
+        was_there: false,
+        mark,
+    });
+    assert_eq!(
+        require(&setup.home, &file).unwrap_err().code,
+        code::ARM_BUSY
+    );
+
+    fs::remove_dir(&folder).unwrap();
+    make_again_if_gone(&setup.home, &file).unwrap_err();
+    assert!(!folder.exists());
+}
+
 fn session() -> SessionId {
     SessionId("session".to_string())
 }

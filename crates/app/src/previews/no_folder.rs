@@ -1,4 +1,6 @@
-use tako_protocol::arm::FOLDER_ADDED;
+use std::env;
+
+use tako_protocol::arm::{FOLDER_ADDED, SAVED_AS_A_FOLDER};
 use tako_protocol::session::{ScratchFiles, UncommittedChangesData};
 
 use super::delete_session::{Shown, preview_beside};
@@ -12,6 +14,7 @@ const MOCKUP: &str = "ship-a-feature/211-no-folder.png";
 const ASKED: &str = "How do B-trees work?";
 const BTREE: &str = "btree.rs";
 const NOTES: &str = "notes.md";
+const CANT_SAVE_THERE: &str = "~/code/btree isn't empty. Pick another place.";
 
 type StartTakod = fn() -> Arc<FakeTakod>;
 
@@ -163,6 +166,42 @@ fn with_a_folder_of_yours() -> Arc<FakeTakod> {
     takod
 }
 
+fn while_an_arm_works() -> Arc<FakeTakod> {
+    takod_with(&new_files(), false, true, &[scratch()])
+}
+
+fn saved_as_a_folder() -> Arc<FakeTakod> {
+    let btree = env::home_dir().expect("no home folder").join("code/btree");
+    let takod = after_two_files();
+    let mut arm = learner(false);
+    arm["your_folder"] = json!(btree);
+    arm["mode"]["mode"] = json!("ask");
+    let info = json!({
+        "session": SAMPLE_SESSION,
+        "folders": [btree],
+        "scratch": null,
+        "repos": [{"repo": FOLDER_ID, "folder": btree}],
+        "mode": "ask",
+        "model": null,
+        "arms": [arm],
+    });
+    takod.set_reply(method::SESSION_GET, info);
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": []}));
+    takod.set_reply(method::REPO_BRANCH, json!({"branch": null}));
+    let lines = json!([
+        {
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": ASKED},
+        },
+        {"sessionUpdate": SAVED_AS_A_FOLDER, "folder": btree},
+    ]);
+    takod.set_reply(
+        method::ARM_HISTORY,
+        json!({"updates": lines, "lost": false}),
+    );
+    takod
+}
+
 fn loses_two_files() -> Arc<FakeTakod> {
     let takod = after_two_files();
     let lost = UncommittedChangesData {
@@ -245,7 +284,11 @@ fn no_folder_session_screens() {
         tab: Some(Tab::Terminal),
         ..DIFF
     };
-    let panes: [(&str, StartTakod, Look); 7] = [
+    let not_saved = Look {
+        cant_save: Some(CANT_SAVE_THERE),
+        ..FILES
+    };
+    let panes: [(&str, StartTakod, Look); 10] = [
         ("211-before-the-first-change", before_the_first_change, DIFF),
         ("211-no-files-yet", before_the_first_change, FILES),
         ("211-terminal", before_the_first_change, terminal),
@@ -253,6 +296,9 @@ fn no_folder_session_screens() {
         ("211-files", after_two_files, FILES),
         ("211-after-undo", after_undo, DIFF),
         ("211-a-folder-of-yours", with_a_folder_of_yours, FILES),
+        ("211-save-waits", while_an_arm_works, FILES),
+        ("211-not-saved", after_two_files, not_saved),
+        ("211-saved", saved_as_a_folder, DIFF),
     ];
     for (name, takod, look) in panes {
         preview_pane(name, SCREEN, takod, look);
@@ -267,5 +313,11 @@ fn no_folder_delete_screen() {
         MOCKUP,
         loses_two_files,
         Shown::AfterDelete,
+    );
+    preview_beside(
+        "211-delete-session-not-saved",
+        MOCKUP,
+        loses_two_files,
+        Shown::AfterAFailedSave(CANT_SAVE_THERE),
     );
 }

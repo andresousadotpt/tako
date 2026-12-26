@@ -76,13 +76,11 @@ You don't need a git repo, or even a folder. See [RFC 0002](../rfcs/0002-no-repo
 - **Undo** puts one file back as it was before the first arm started there, and **Undo all** every file. It asks first when you changed a file after the arm. **Redo** takes the undo back.
 - **Make it a repo** in the Diff tab runs `git init`, after it shows you the files of the first commit. Then arms get worktrees.
 - **You can add a folder of yours later.** New arms work there, and the scratch folder stays.
-- **Save as a folder** moves the files of a scratch folder to a place you pick. **Delete session** deletes the scratch folder, and asks first if it has files.
+- **Save as a folder** moves the files of a scratch folder to a place you pick, and the session works there from then on. **Delete session** deletes the scratch folder, and asks first if it has files.
 - **Language servers work in all three.**
 - **There are no pull requests** without a repo.
 - **Arms that write take turns in a plain folder,** also from two sessions. That includes an arm in a worktree, when the session has a plain folder too. The waiting arm says "Waits for writer-1".
 - **Your home folder, Documents, Desktop, and Downloads** are Read only for arms. Their subfolders aren't. A folder that holds more than 50,000 files or 1 GB is Read only too, and so is `~/.tako`. The session's own scratch folder isn't.
-
-**Save as a folder** isn't built yet: #206.
 
 ## Where files live
 

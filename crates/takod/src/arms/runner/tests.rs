@@ -114,6 +114,7 @@ impl GoneAgent {
             flush_at: None,
             opened: Opened::New,
             holds_work: true,
+            old_thread: None,
             turn: Some(turn),
         }
     }
@@ -161,6 +162,7 @@ fn record(worktree: Worktree) -> ArmRecord {
         arm: codex(),
         agent: "codex".to_string(),
         agent_session: Some("agent-session-1".to_string()),
+        old_thread: None,
         repo: api_repo(),
         place: Some(Place::from(worktree)),
         merged_at: None,

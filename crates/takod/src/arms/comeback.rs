@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use tako_protocol::arm::{FOLDER_ADDED, NEW_AGENT_SESSION, NEW_WORKTREE};
+use tako_protocol::arm::{FOLDER_ADDED, NEW_AGENT_SESSION, NEW_WORKTREE, SAVED_AS_A_FOLDER};
 
 use super::YOUR_MESSAGE;
 use super::queued::QueuedPrompt;
@@ -8,6 +8,7 @@ use super::queued::QueuedPrompt;
 pub enum Opened {
     New,
     Replaced,
+    Moved,
     Loaded,
     Resumed,
 }
@@ -53,8 +54,8 @@ impl Comeback {
             }
             Opened::Replaced => self.below_a_marker(kept, replay),
             Opened::New if has_agent_work(&kept) => self.below_a_marker(kept, replay),
-            Opened::New if self.has_kept => joined(kept, replay),
-            Opened::New => joined(replay, self.sent_next()),
+            Opened::New | Opened::Moved if self.has_kept => joined(kept, replay),
+            Opened::New | Opened::Moved => joined(replay, self.sent_next()),
         };
         history.extend(since);
     }
@@ -73,7 +74,10 @@ impl Comeback {
 fn has_agent_work(kept: &[Value]) -> bool {
     kept.iter().any(|update| {
         let kind = &update["sessionUpdate"];
-        kind != YOUR_MESSAGE && kind != NEW_WORKTREE && kind != FOLDER_ADDED
+        kind != YOUR_MESSAGE
+            && kind != NEW_WORKTREE
+            && kind != FOLDER_ADDED
+            && kind != SAVED_AS_A_FOLDER
     })
 }
 

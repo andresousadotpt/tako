@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, px, size,
+    AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, px, size,
 };
 use gpui_component::v_virtual_list;
 use jiff::Timestamp;
@@ -72,6 +72,10 @@ pub struct SidePane {
     task_controls: TaskControls,
     _subscriptions: [Subscription; 3],
 }
+
+pub struct SaveAsAFolder(pub SessionId);
+
+impl EventEmitter<SaveAsAFolder> for SidePane {}
 
 impl SidePane {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<SidePane>) -> SidePane {
@@ -388,7 +392,7 @@ impl SidePane {
         let shows_files = self.tab == Tab::Files;
         match (shows_files, has_no_changes) {
             (false, true) => self.no_changes(cx),
-            (true, true) if self.has_only_a_scratch_folder(cx) => scratch_files::none(cx),
+            (true, true) if self.has_only_a_scratch_folder(cx) => self.no_scratch_files(cx),
             (true, true) => {
                 let own = self.info(cx).map(SessionInfo::repo_or_folder);
                 no_changed_files(own.unwrap_or_default(), cx)
@@ -396,7 +400,7 @@ impl SidePane {
             (false, false) => self.diff(cx),
             (true, false) if self.has_only_a_scratch_folder(cx) => {
                 let files = self.files(scratch_files::row_height, SidePane::scratch_files_row, cx);
-                scratch_files::under_the_bar(files, cx)
+                self.under_the_scratch_bar(files, cx)
             }
             (true, false) => self
                 .files(row_height, SidePane::files_row, cx)

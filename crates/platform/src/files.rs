@@ -1,5 +1,5 @@
 use std::ffi::{CString, OsStr, OsString};
-use std::fs::{File, Metadata};
+use std::fs::{File, FileTimes, Metadata, Permissions};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -206,6 +206,28 @@ impl Folder {
         self.folder.sync_all()
     }
 
+    pub fn write_out(&self) -> io::Result<()> {
+        write_out(&self.folder)
+    }
+
+    pub fn flush_the_disk(&self) -> io::Result<()> {
+        self.write_out()?;
+        match self.folder.sync_all() {
+            Err(error) if knows_no_full_flush(&error) => Ok(()),
+            flushed => flushed,
+        }
+    }
+
+    pub fn copy_permissions_to(&self, copy: &Folder) -> io::Result<()> {
+        copy_permissions(&self.folder, &copy.folder)?;
+        copy_times(&self.folder, &copy.folder)
+    }
+
+    pub fn set_mode(&self, mode: Mode) -> io::Result<()> {
+        let mode = Permissions::from_mode(u32::from(mode));
+        self.folder.set_permissions(mode)
+    }
+
     fn open_at(&self, name: &OsStr, flags: c_int) -> io::Result<File> {
         self.open_with_mode(name, flags, ONLY_YOU)
     }
@@ -225,8 +247,30 @@ pub fn copy_permissions(from: &File, to: &File) -> io::Result<()> {
         done(unsafe { libc::fchown(to.as_raw_fd(), old.uid(), old.gid()) })?;
     }
     copy_attributes(from, to)?;
-    let mode = old.permissions().mode() & PERMISSION_BITS;
-    to.set_permissions(PermissionsExt::from_mode(mode))
+    to.set_permissions(Permissions::from_mode(permissions_of(&old)))
+}
+
+pub fn copy_times(from: &File, to: &File) -> io::Result<()> {
+    let old = from.metadata()?;
+    let times = FileTimes::new()
+        .set_modified(old.modified()?)
+        .set_accessed(old.accessed()?);
+    to.set_times(times)
+}
+
+pub fn permissions_of(metadata: &Metadata) -> u32 {
+    metadata.permissions().mode() & PERMISSION_BITS
+}
+
+pub fn write_out(file: &File) -> io::Result<()> {
+    done(unsafe { libc::fsync(file.as_raw_fd()) })
+}
+
+fn knows_no_full_flush(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)
+    )
 }
 
 pub fn is_locked(file: &File) -> bool {
@@ -287,6 +331,7 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use std::os::unix::fs::symlink;
+    use std::time::{Duration, SystemTime};
 
     use super::*;
 
@@ -433,6 +478,25 @@ mod tests {
         fs::remove_file(folder.join("lib/a.txt")).unwrap();
         opened.remove_empty_folder(lib).unwrap();
         assert!(!folder.join("lib").exists());
+    }
+
+    #[test]
+    fn the_copy_of_a_folder_gets_its_mode_and_its_times() {
+        let (_root, folder) = sample();
+        for name in ["old", "new"] {
+            fs::create_dir(folder.join(name)).unwrap();
+        }
+        let old = Folder::open(&folder.join("old")).unwrap();
+        let new = Folder::open(&folder.join("new")).unwrap();
+        let long_ago = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let times = FileTimes::new().set_modified(long_ago);
+        old.folder.set_times(times).unwrap();
+        old.set_mode(0o750).unwrap();
+        old.copy_permissions_to(&new).unwrap();
+        let copied = new.metadata().unwrap();
+        assert_eq!(permissions_of(&copied), 0o750);
+        assert_eq!(copied.modified().unwrap(), long_ago);
+        new.flush_the_disk().unwrap();
     }
 
     #[test]

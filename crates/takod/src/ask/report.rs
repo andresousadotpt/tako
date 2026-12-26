@@ -519,6 +519,7 @@ mod tests {
             arm: arm.clone(),
             agent: "fake".to_string(),
             agent_session: None,
+            old_thread: None,
             repo: repo(),
             place: Some(Place::Worktree(Worktree {
                 worktree: PathBuf::from("/worktrees/fake-1"),

@@ -31,6 +31,7 @@ pub mod first_commit;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;
+pub mod save_as_folder;
 pub mod scratch;
 pub mod symbol_search;
 pub mod task;

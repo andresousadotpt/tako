@@ -78,7 +78,9 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         |agent| daemon.agents().shown_name(agent),
     )?;
     let plan = plan(&daemon, &params.agent).await?;
-    daemon.session_file(&params.session)?;
+    daemon
+        .session_file(&params.session)?
+        .refuse_during_a_save()?;
     let (arm, commands) = daemon
         .arms()
         .add(&params.session, &target.repo, &params.agent);

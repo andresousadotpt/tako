@@ -18,6 +18,7 @@ pub const NEW_AGENT_SESSION: &str = "_tako/new_agent_session";
 pub const NEW_WORKTREE: &str = "_tako/new_worktree";
 pub const WRITES_IN_YOUR_FOLDER: &str = "_tako/writes_in_your_folder";
 pub const FOLDER_ADDED: &str = "_tako/folder_added";
+pub const SAVED_AS_A_FOLDER: &str = "_tako/saved_as_a_folder";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewWorktreeUpdate {
@@ -83,6 +84,26 @@ impl FolderAddedUpdate {
     pub fn of(update: &Value) -> Option<FolderAddedUpdate> {
         (update["sessionUpdate"] == FOLDER_ADDED)
             .then(|| FolderAddedUpdate::deserialize(update).ok())
+            .flatten()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedAsAFolderUpdate {
+    pub folder: PathBuf,
+}
+
+impl SavedAsAFolderUpdate {
+    pub fn to_update(&self) -> Value {
+        json!({
+            "sessionUpdate": SAVED_AS_A_FOLDER,
+            "folder": self.folder,
+        })
+    }
+
+    pub fn of(update: &Value) -> Option<SavedAsAFolderUpdate> {
+        (update["sessionUpdate"] == SAVED_AS_A_FOLDER)
+            .then(|| SavedAsAFolderUpdate::deserialize(update).ok())
             .flatten()
     }
 }

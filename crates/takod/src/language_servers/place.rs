@@ -125,6 +125,7 @@ mod tests {
             arm: ArmId("writer-1".to_string()),
             agent: "claude-code".to_string(),
             agent_session: None,
+            old_thread: None,
             repo: repo(),
             place: Some(place::Place::Worktree(Worktree {
                 worktree: worktree.to_path_buf(),

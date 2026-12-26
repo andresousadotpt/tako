@@ -41,6 +41,7 @@ use crate::pull_request_methods;
 use crate::pull_request_story;
 use crate::repo_methods;
 use crate::rule_methods;
+use crate::save_as_methods;
 use crate::secrets::SecretCall;
 use crate::session_delete;
 use crate::session_methods;
@@ -575,6 +576,10 @@ impl Connection {
             method::REPO_MAKE => self.reply_later(
                 id,
                 first_commit_methods::make(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCRATCH_SAVE_AS => self.reply_later(
+                id,
+                save_as_methods::save_as(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::DIFF_GET => self.reply_later(
                 id,

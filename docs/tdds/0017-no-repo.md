@@ -233,7 +233,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **When you add a folder,** new arms work there. The scratch folder stays, and arms can use both. After your first folder, the thread of each arm says so in two gray lines.
 - **Trust works as in any folder.** An arm can write an agent config like `.claude/settings.json` there. Then tako asks before the next agent starts with it.
 - **Language servers** ask once for all scratch folders, and keep the answer in `~/.tako/repos/scratch/settings.yaml`. The code's own build scripts never run: `takod` refuses that choice, and ignores it in the file. The versions of program files that you accept count for all of them too.
-- **Save as a folder** asks for a place, and moves the files there. On another disk, it copies them, checks the copy, and then deletes the scratch folder. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. It's gray while an arm works or a shell runs there.
+- **Save as a folder** asks for a place, and moves the files there. The session's folder is then the new one, a plain folder in **Ask**. Each arm starts a new agent session there, with the end of its old thread. See [Save a scratch folder](#save-a-scratch-folder).
 - **Delete session** lists the files first, and offers **Save as a folder…**, **Delete and lose files**, and **Cancel**. An empty scratch folder doesn't ask. See [Delete a scratch folder](#delete-a-scratch-folder).
 - **Global errors** ([TDD 0010](0010-ask-an-agent.md#folder)) open in a session with no folder, not in `~/.tako`. There, an arm could change tako's own rules and trust.
 - **An error in a scratch folder** also opens in a session with no folder, with a scratch folder of its own. The old one is Read only for it, and goes with its session. The message still names the old folder.
@@ -241,7 +241,7 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 - **New session starts with your last folder,** as today. With none, it starts with **in: No folder**, and **Send** works.
 - **In the app,** a scratch folder has no badge and no branch. Where a name must be, tako says "the scratch folder", never the session's ID.
 - **The Diff tab** with no folder of yours says "+42" alone when no line was removed. After **Undo all**, it says "The scratch folder is as it was at 14:02.", with **Redo**.
-- **The Files tab** says "In this session's scratch folder", with one row per file, until you add a folder of yours. **Save as a folder…** comes there and on the question before a delete in step 8.
+- **The Files tab** says "In this session's scratch folder", with one row per file, until you add a folder of yours. **Save as a folder…** is in its bar.
 
 #### Delete a scratch folder
 
@@ -252,6 +252,30 @@ The button is gray while an arm works. `takod` takes the write lock, and never w
 5. Only then does it delete the files.
 
 When `takod` stops halfway, the next start settles it. If the session file is still there, the folder gets its name back. If it's gone, the files go. If `takod` can't tell, the files stay until a start that can. When a link took the folder's place, only the link goes.
+
+#### Save a scratch folder
+
+You pick a new name, or an empty folder. The app suggests a name from the session's title. **Save as a folder…** is gray while an arm works or is open in its CLI, and while a shell runs in the scratch folder. `takod` checks it too.
+
+1. **The place.** `takod` refuses a folder with files, a file, a link, and a place in tako's own folder. It also refuses a folder where arms [only read](#where-an-arm-works), like Documents itself.
+2. **The arms.** `takod` stops them, and keeps the end of each thread in the session file, 8,000 characters at most.
+3. **The note.** It writes in the session file where the files go. Until the save ends, no arm, shell, or undo uses the scratch folder.
+4. **The files.** On the same disk, `takod` renames the folder. The rename fails when something has that name, so it never overwrites a file. On another disk, it copies the files, and compares each name, link, permission, and byte.
+5. **The session.** It writes the new folder to the session file. This is the moment the session moves.
+6. **What's left.** The copies and what **Undo** goes back to are deleted. After a copy, `takod` deletes the scratch folder too, but only the files that are the same in the new place.
+7. **The arms** that ran start again there. The end of the old thread goes above your next prompt, as data. The app doesn't show it to you.
+
+- **When a step before 5 fails,** the files go back, and the session stays as it was.
+- **When `takod` stops halfway,** the next start settles it. If the folder already has its new name, or the session moved, the save goes on. A copy that isn't done is deleted, but no file that `takod` didn't copy.
+- **If `takod` can't tell,** both copies stay.
+- **The mode** goes to **Ask**. A session in **Read only** stays there.
+- **Trust is asked again,** as for any new folder.
+- **After `git init` by an arm,** the new folder counts as a repo.
+- **With a folder of yours in the session,** only the scratch folder moves. The other folder stays.
+- **From the question before a delete,** the session is saved, and not deleted.
+- **Unsaved text** of a file in the scratch folder asks first, as when you close the editor.
+- **What a copy can't take,** like a socket or a file `takod` can't read, stops the save. So does a disk that keeps no permissions, like exFAT.
+- **Paths don't change inside files.** A link or a Python environment with the scratch folder's full path breaks.
 
 ### Interfaces
 
@@ -266,17 +290,18 @@ When `takod` stops halfway, the next start settles it. If the session file is st
 | `repo.first_commit` | `session`, `folder`                                                        | `rows`, `has_git`, and a `revision`                                                                                   |
 | `repo.make`         | `session`, `folder`, `leave_out`, `revision`                               | `repo`, the new repo ID                                                                                               |
 | `session.delete`    | As today. `discard` can hold the scratch folder and its `revision`         | As today, or error `-32024` with `scratch`: `folder`, `revision`, `files`, and `more_files`, or `null`                |
-| `scratch.save_as`   | `session`, `to`                                                            | The new folder                                                                                                        |
+| `scratch.save_as`   | `session`, `to`                                                            | `folder`: the new one, or error `-32037`                                                                              |
 
-**Only the app may call `folder.undo`, `folder.redo`, and `repo.make`,** after [the app check](0016-terminal.md#the-app-check), because they change your files.
+**Only the app may call `folder.undo`, `folder.redo`, `repo.make`, and `scratch.save_as`,** after [the app check](0016-terminal.md#the-app-check), because they change your files, or write to a place on your disk.
 
 - **`not_put_back`** has up to 100 files: `path`, and `why`: `changed_again`, `in_the_way` with `what`, `no_copy`, or `failed` with a `message`. `more_files` and `more_not_put_back` count the rest.
 - **Error `-32035`** has `files`, `more_files`, `after` (the last arm that could write there), and `revision`. Send that `revision` as `lose_yours` to undo these files too. Send `keep_yours` to undo only the others. For `folder.redo`, there's no such answer.
 - **A row of `repo.first_commit`** has `path`, `files`, `bytes`, and `why_not`: `often_holds_secrets`, `too_large`, `repo_of_its_own`, `cant_read`, `made_by_tools`, or `null` when it's checked. The path of a folder ends with `/`.
 - **`leave_out`** has the `path` of each row that isn't checked. Rows you can't check stay out in any case.
 - **Error `-32036`** means that something changed after `repo.first_commit`. Read the list again.
+- **Error `-32037`** means that `scratch.save_as` can't use the place. It has `to`, and `why`: `not_empty`, `not_a_folder`, `holds_tako`, or `only_reads`.
 
-The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. `_tako/folder_added`, with the `folder`, says that your first folder is in a session that had only a scratch folder. It goes into the thread of each arm. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
+The `folder` of `arm.started` is the worktree or the plain folder. `arm.update` with `_tako/writes_in_your_folder` is the first line in the thread. `_tako/folder_added`, with the `folder`, says that your first folder is in a session that had only a scratch folder. It goes into the thread of each arm. So does `_tako/saved_as_a_folder`, with the new `folder`. A failed save sends `arm.turn_failed` with `-32034`, and `arm.start_again` tries the turn again.
 
 `worktree.watch`, `worktree.changed`, `diff.get`, and `story.get` work for a plain folder too. Its `Worktree` differs in these fields:
 
@@ -312,6 +337,14 @@ Two sessions can show the same plain folder, each since its own first write. So 
 | tako can't read the list for the card        | No card. The red box under the bar says why, with **Close**                                                                                                                                  |
 | The folder is gone                           | As for a worktree that's gone ([TDD 0011](0011-git.md#errors)): "The folder is gone.", with **Ask an agent**                                                                                 |
 | The place for **Save as a folder** has files | "~/code/btree isn't empty. Pick another place."                                                                                                                                              |
+| The place isn't a folder, or is a link       | "~/code/btree isn't a folder. Pick another place."                                                                                                                                           |
+| The place is in `~/.tako`                    | "~/.tako/btree is in tako's own folder. Pick another place."                                                                                                                                 |
+| Arms only read in the place                  | "Arms only read in ~/Documents itself. Pick another place."                                                                                                                                  |
+| An arm works                                 | "writer-1 is working on a prompt. Wait for it to end, or cancel it."                                                                                                                         |
+| A shell runs in the scratch folder           | "A shell runs in the scratch folder. End it, then save."                                                                                                                                     |
+| Something changes during a copy              | "tako couldn't save the scratch folder: something in it changed. Try again."                                                                                                                 |
+| The disk is full, or a file can't be copied  | "tako couldn't save the scratch folder: notes.md: No space left on device"                                                                                                                   |
+| You use the scratch folder during the save   | "tako saves the scratch folder. Try again when it's done."                                                                                                                                   |
 
 ## Options
 
@@ -357,6 +390,7 @@ Two sessions can show the same plain folder, each since its own first write. So 
     - **A scratch folder:** an arm writes there, also after a restart of `takod`, and when the folder is gone. With a link in its place, nothing goes through the link.
     - **No folder in the app:** send with no folder, pick it in the menu, the palette, and a terminal, and add a folder later. An error in `~/.tako`, or in a scratch folder, opens a scratch folder of its own.
     - **Delete a scratch folder** with files, with none, and with a file that changes after the question. A delete that fails or stops halfway loses no file.
+    - **Save as a folder,** with a rename and with a copy to another disk: odd names, links, a file `takod` can't read, a full disk, and a disk with no permissions. A stop of `takod` at each step. A file or a link that appears at the new place. A file that changes during the save.
     - **Make it a repo** commits exactly what's checked: with a secret file, a repo inside, odd names, and a file that appears or changes before or after the click. With no git name set, and with a git that fails at each step, the folder stays as it was. Hooks, filters, templates, and signing never run. The arm goes on there, and a new one gets a worktree.
 
 ## Plan
@@ -411,6 +445,13 @@ What @andresousadotpt decided on 2026-12-26:
     - **The question before a delete** says "Its 1 file is only in tako's scratch folder. You lose it." for one file, and "and 3 more" after a long list. With changes in a repo too, the scratch files come first, as a question of their own.
 - **The check mark in the folder menu** is blue, as in the rest of that menu. Screen 211 has it green.
 - **A title that ends in "?"** gets no second one in the question before a delete.
+
+**What no screen shows in step 8.** It waits for approval:
+
+- **The save panel** of macOS, which opens in your home folder with a name like "how-do-b-trees-work".
+- **Gray buttons:** **Save as a folder…** while an arm works, a shell runs there, or a save runs. **Delete and lose files** during a save.
+- **The red box:** in the **Files** tab under the bar, with **Close**. In the question before a delete, above the buttons, with no button of its own.
+- **The texts** in [Errors](#errors), except "~/code/btree isn't empty. Pick another place."
 
 ## Sources
 

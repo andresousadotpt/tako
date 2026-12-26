@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use gpui::TestAppContext;
 use serde_json::{Value, json};
-use tako_protocol::arm::FOLDER_ADDED;
+use tako_protocol::arm::{FOLDER_ADDED, SAVED_AS_A_FOLDER};
 use tako_protocol::method;
 use tako_protocol::types::SessionSummary;
 use tako_testkit::FakeTakod;
@@ -76,4 +76,18 @@ fn the_thread_says_that_your_folder_is_in_the_session(cx: &mut TestAppContext) {
         cx,
     );
     assert!(harness.is_on_screen("folder-added", cx));
+}
+
+#[gpui::test]
+fn the_thread_says_where_the_scratch_folder_went(cx: &mut TestAppContext) {
+    let harness = open(cx);
+    assert!(!harness.is_on_screen("saved-as-a-folder", cx));
+    let line = json!({"sessionUpdate": SAVED_AS_A_FOLDER, "folder": WEB_FOLDER});
+    notify(
+        &harness,
+        method::ARM_UPDATE,
+        json!({"arm": ARM, "update": line}),
+        cx,
+    );
+    assert!(harness.is_on_screen("saved-as-a-folder", cx));
 }

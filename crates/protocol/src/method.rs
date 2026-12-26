@@ -26,6 +26,7 @@ pub const REPO_BRANCH: &str = "repo.branch";
 pub const REPO_LIST: &str = "repo.list";
 pub const REPO_FIRST_COMMIT: &str = "repo.first_commit";
 pub const REPO_MAKE: &str = "repo.make";
+pub const SCRATCH_SAVE_AS: &str = "scratch.save_as";
 pub const FILEVAULT_CHECK: &str = "filevault.check";
 pub const DOCS_SEARCH: &str = "docs.search";
 pub const CODE_SEARCH: &str = "code.search";
@@ -180,6 +181,7 @@ pub fn is_only_for_the_app(method: &str) -> bool {
         || matches!(
             method,
             REPO_MAKE
+                | SCRATCH_SAVE_AS
                 | PULL_REQUEST_EDIT
                 | PULL_REQUEST_OPEN
                 | PULL_REQUEST_CHECK_SUMMARY
@@ -231,6 +233,11 @@ mod tests {
     fn only_the_app_makes_a_repo() {
         assert!(is_only_for_the_app(REPO_MAKE));
         assert!(!is_only_for_the_app(REPO_FIRST_COMMIT));
+    }
+
+    #[test]
+    fn only_the_app_saves_a_scratch_folder_in_your_folders() {
+        assert!(is_only_for_the_app(SCRATCH_SAVE_AS));
     }
 
     #[test]
