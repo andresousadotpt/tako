@@ -22,8 +22,7 @@ The [git rule](../product/workspace.md#git): use existing git tools, don't build
 | LSP           | **`async-lsp`** with `lsp-types`. One server per language per worktree, started only when needed. See below                                                    |
 | Syntax        | **tree-sitter** in Rust, for highlighting, code areas, and chunks                                                                                              |
 | Lines of code | **`tokei`** as a library, for the repo map                                                                                                                     |
-| Diffs         | **`imara-diff`** (Histogram) by line, then by word on changed lines. Optional structural mode with `difftastic`                                                |
-| Structural    | **`difftastic`** as a separate program, at a pinned version. If it fails, tako shows the plain line diff                                                       |
+| Diffs         | **`imara-diff`** (Histogram) by line, then by word on changed lines                                                                                            |
 | Git           | The **`git` CLI** for every write: worktrees, branches, commits, push                                                                                          |
 | Pull requests | Through the git host layer: `gh` for GitHub, `glab` for GitLab. See [0009](0009-git-hosts.md)                                                                  |
 | Fast reads    | Optional **`gix`** for status and diff in big repos. Never for writes                                                                                          |
@@ -163,14 +162,14 @@ In a real window at 144 Hz, 100 keys at the zsh prompt, spread over the display'
 
 ## Options
 
-| Area     | Options looked at                                     | Why not                                                                                                    |
-| -------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Terminal | alacritty_terminal, wezterm-term, SwiftTerm, xterm.js | libghostty-vt 1.0 has a stable C API and real users (JetBrains, OrbStack). wezterm-term isn't on crates.io |
-| Editor   | Zed's editor crate, CodeMirror 6, Monaco, STTextView  | Zed's editor is GPL and tied to Zed. The others don't fit GPUI                                             |
-| Diffs    | `similar`, difftastic only                            | `similar` is slower. difftastic uses a lot of memory on big files                                          |
-| Ghost    | LSP `inlineCompletion` (LSP 3.18)                     | A completion engine, not the agent. Ghost prediction compares your line with the agent's                   |
-| Story    | tako's code only, a new arm only                      | Code alone can't say why. A new arm costs a full run of tokens. The Writer already knows the why           |
-| Git      | `gix` for everything, `git2` (libgit2)                | `gix` can't remove worktrees or push yet. libgit2 is missing newer git features                            |
+| Area     | Options looked at                                     | Why not                                                                                                                     |
+| -------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Terminal | alacritty_terminal, wezterm-term, SwiftTerm, xterm.js | libghostty-vt 1.0 has a stable C API and real users (JetBrains, OrbStack). wezterm-term isn't on crates.io                  |
+| Editor   | Zed's editor crate, CodeMirror 6, Monaco, STTextView  | Zed's editor is GPL and tied to Zed. The others don't fit GPUI                                                              |
+| Diffs    | `similar`, difftastic only, difftastic as an option   | `similar` is slower. difftastic uses a lot of memory on big files, and marks nearly the same words. See [Changes](#changes) |
+| Ghost    | LSP `inlineCompletion` (LSP 3.18)                     | A completion engine, not the agent. Ghost prediction compares your line with the agent's                                    |
+| Story    | tako's code only, a new arm only                      | Code alone can't say why. A new arm costs a full run of tokens. The Writer already knows the why                            |
+| Git      | `gix` for everything, `git2` (libgit2)                | `gix` can't remove worktrees or push yet. libgit2 is missing newer git features                                             |
 
 ## Consequences
 
@@ -180,7 +179,6 @@ In a real window at 144 Hz, 100 keys at the zsh prompt, spread over the display'
 - **Cost:** a ghost prediction costs tokens on every line you finish. You can turn it off in Settings.
 - **Limit:** a diff without a story file gets an order from code, which can't know the why. It's still better than files in alphabetical order.
 - **Risk:** gpui-component and GPUI are not 1.0 yet `[AI INFERRED]`. Their API can change. See [0001](0001-app-shell.md).
-- **Risk:** difftastic's JSON output isn't stable. Pinning its version keeps it working, and the plain diff is the fallback.
 - **Limit:** FSEvents can miss events in huge trees. The `git status` check covers this.
 
 ## Open
@@ -191,6 +189,7 @@ From the [terminal spike](#terminal-spike-results):
 
 ## Changes
 
+- **2026-12-26:** @andresousadotpt decided to drop the structural mode with `difftastic`. This ADR first had it as an option, as a separate program at a pinned version. On 248 changed Rust files of tako, `difftastic` 0.72.0 also marked 92% of what tako's word diff marks. In 121 files, the two were the same. It would be 10 MB to download and 86 MB on disk, and its JSON format isn't stable. Only Rust was measured.
 - **2026-12-21:** A side effect in `story.yaml` can have a line of text for its files, as screen 11 shows. Files with only paths stay valid ([TDD 0011](../tdds/0011-git.md#the-diff-story)).
 - **2026-12-21:** @andresousadotpt decided that at most 2 of the 4 language servers are rust-analyzer, and that a server starts only where you chose to run one. See [Language servers](#language-servers) and [TDD 0012](../tdds/0012-editor.md#language-servers).
 - **2026-12-21:** @andresousadotpt decided that tako uses its own binding to libghostty-vt, and doesn't build the `alacritty_terminal` fallback until it needs it. See [Notes for the terminal TDD](#notes-for-the-terminal-tdd) and [TDD 0016](../tdds/0016-terminal.md#the-binding).
@@ -203,7 +202,7 @@ From the [terminal spike](#terminal-spike-results):
 - LSP 3.18: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/
 - async-lsp: https://docs.rs/async-lsp
 - imara-diff: https://docs.rs/imara-diff
-- difftastic: https://github.com/Wilfred/difftastic
+- difftastic: https://github.com/Wilfred/difftastic, and its 0.72.0 release, run on 2026-12-26: https://github.com/Wilfred/difftastic/releases/tag/0.72.0
 - gitoxide status: https://raw.githubusercontent.com/GitoxideLabs/gitoxide/main/crate-status.md
 - git worktree: https://git-scm.com/docs/git-worktree
 - notify: https://docs.rs/notify
