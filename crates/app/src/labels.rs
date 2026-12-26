@@ -609,7 +609,7 @@ pub fn no_folder_matches(query: &str) -> String {
 }
 
 pub fn how_long_ago(then: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
-    let day = |time: Timestamp| time.to_zoned(zone.clone()).date();
+    let day = |time: Timestamp| time.to_zoned_datetime(zone.clone()).date();
     let days = (day(now) - day(then)).get_days();
     match days {
         ..=0 => "today".to_string(),
@@ -812,7 +812,9 @@ pub fn changes_from(read_at: &str, names_a_repo: bool, zone: &TimeZone) -> Strin
 }
 
 fn hours_and_minutes(time: Timestamp, zone: &TimeZone) -> String {
-    time.to_zoned(zone.clone()).strftime("%H:%M").to_string()
+    time.to_zoned_datetime(zone.clone())
+        .strftime("%H:%M")
+        .to_string()
 }
 
 pub fn git_failed_in(repo: Option<&str>) -> String {
@@ -826,7 +828,7 @@ pub fn in_your_time(at: &str, zone: &TimeZone) -> String {
     at.parse::<Timestamp>().map_or_else(
         |_| at.to_string(),
         |at| {
-            at.to_zoned(zone.clone())
+            at.to_zoned_datetime(zone.clone())
                 .strftime("%Y-%m-%dT%H:%M:%S%:z")
                 .to_string()
         },

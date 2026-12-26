@@ -1,4 +1,4 @@
-use jiff::{ToSpan, Zoned};
+use jiff::{ToSpan, ZonedDateTime};
 use tako_protocol::task::{Compare, Confidence, GuessPart, ResultPart};
 
 use super::*;
@@ -11,7 +11,7 @@ const LINE_GONE: &str = "180-pin-line-gone";
 fn compared(change: impl FnOnce(&mut Compare)) -> Scene {
     let mut task = task("compare-open", |_| {});
     let compare = &mut task.compares[0];
-    let in_two_days = Zoned::now().date().saturating_add(2.days());
+    let in_two_days = ZonedDateTime::now().date().saturating_add(2.days());
     compare.practice_due = Some(in_two_days.to_string());
     change(compare);
     Scene {

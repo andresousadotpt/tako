@@ -7188,7 +7188,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_apple",
  "imara-diff",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "libc",
  "lsp-types 0.97.0",
  "markdown",
@@ -7357,7 +7357,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "async-lsp",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "bytes",
  "futures",

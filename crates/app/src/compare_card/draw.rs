@@ -3,7 +3,7 @@ use gpui::{
     Context, Div, InteractiveElement, ParentElement, Pixels, SharedString, Stateful,
     StatefulInteractiveElement, Styled, div, px,
 };
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use tako_protocol::task::{Compare, CompareOutcome, PinKind};
 
 use crate::compare_card::columns::{self, Column, Line, Mark, Tone};
@@ -190,7 +190,7 @@ impl CompareCards {
 
     fn foot(&self, compare: &Compare, cx: &Context<CompareCards>) -> Div {
         let palette = cx.palette();
-        let today = Zoned::now().date();
+        let today = ZonedDateTime::now().date();
         let practice = compare
             .practice_due
             .as_deref()

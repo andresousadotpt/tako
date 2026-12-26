@@ -88,7 +88,9 @@ fn done_with(ended: Value, news: &str, value: Value) -> Arc<FakeTakod> {
 }
 
 fn ended_yesterday(how: &str) -> Value {
-    let yesterday = jiff::Zoned::now().yesterday().expect("there's a yesterday");
+    let yesterday = jiff::ZonedDateTime::now()
+        .yesterday()
+        .expect("there's a yesterday");
     json!({"how": how, "at": yesterday.timestamp().to_string()})
 }
 

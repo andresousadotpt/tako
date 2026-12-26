@@ -97,8 +97,8 @@ fn arms_only_read() -> Arc<FakeTakod> {
 }
 
 fn at_two_past_two() -> String {
-    let today = jiff::Zoned::now().date().at(14, 2, 0, 0);
-    let at = today.to_zoned(jiff::tz::TimeZone::system());
+    let today = jiff::ZonedDateTime::now().date().at(14, 2, 0, 0);
+    let at = today.to_zoned_datetime(jiff::tz::TimeZone::system());
     at.expect("today has a 14:02").timestamp().to_string()
 }
 
