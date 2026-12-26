@@ -572,7 +572,14 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 - **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
-- **An arm that several repos turned off.** With none left, its row names only the first of these repos.
+- **Two texts that no screen shows:** **Close** with no count, and the error lines of the compare card.
+
+What @andresousadotpt decided on 2026-12-26, not built yet ([#194](https://github.com/andresousadotpt/tako/issues/194)):
+
+- **A folder badge shows the arm's branch,** like `tako/retry`. The branch that's checked out in the folder can be out of date.
+- **An arm that several repos turned off** names all of them in its row.
+
+Also decided on 2026-12-26, and built: **"✦ Saved for practice today" and "✦ Saved for practice tomorrow"** are approved ([The compare view](#the-compare-view)).
 
 What @andresousadotpt decided on 2026-12-21:
 

@@ -147,3 +147,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 143. [212-buttons-and-tab-dark.png](212-buttons-and-tab-dark.png): the same in dark
 144. [213-pull-request-story.png](213-pull-request-story.png): the diff story of someone else's pull request
 145. [213-pull-request-story-dark.png](213-pull-request-story-dark.png): the same in dark
+146. [214-git-hosts-last-states.png](214-git-hosts-last-states.png): edge case: a git host or a repo tako can't use, and two new lines in the review card
+147. [214-git-hosts-last-states-dark.png](214-git-hosts-last-states-dark.png): edge case: the same in dark
+148. [215-move-merge-order.png](215-move-merge-order.png): move a repo in "Merge in this order"
+149. [215-move-merge-order-dark.png](215-move-merge-order-dark.png): the same in dark
