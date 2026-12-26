@@ -11,6 +11,7 @@ use tako_protocol::language_server::{
     CompletionAsked, FilePlace, FileSymbol, LanguageServerPlaces, LanguageServerProblems,
     PlaceKind, RunIn, ServerState, Severity, SymbolKind, TextPlace,
 };
+use tako_protocol::types::ClientKind;
 
 const LONGEST_LOAD: Duration = Duration::from_secs(120);
 const AFTER_THE_LOAD: Duration = Duration::from_secs(5);
@@ -52,7 +53,8 @@ const TYPESCRIPT: [(&str, &str); 6] = [
 
 struct Project {
     editor: Editor,
-    repo: tempfile::TempDir,
+    root: PathBuf,
+    _yours: tempfile::TempDir,
 }
 
 fn project(files: &[(&str, &str)]) -> Project {
@@ -62,14 +64,37 @@ fn project(files: &[(&str, &str)]) -> Project {
 fn project_in(repo: tempfile::TempDir, files: &[(&str, &str)]) -> Project {
     write_all(repo.path(), files);
     let editor = Editor::open_with_your_programs(&fakes(), repo.path());
-    Project { editor, repo }
+    Project {
+        editor,
+        root: repo.path().to_path_buf(),
+        _yours: repo,
+    }
 }
 
 fn your_home_with(files: &[(&str, &str)]) -> Project {
     let repo = tempfile::tempdir().unwrap();
     write_all(repo.path(), files);
     let editor = Editor::open_your_home_with_your_programs(&fakes(), repo.path());
-    Project { editor, repo }
+    Project {
+        editor,
+        root: repo.path().to_path_buf(),
+        _yours: repo,
+    }
+}
+
+fn scratch_folder_with(files: &[(&str, &str)]) -> Project {
+    let yours = tempfile::tempdir().unwrap();
+    let mut editor = Editor::open_with_your_programs(&fakes(), yours.path());
+    let app = editor.arms.takod.connect_as(ClientKind::App);
+    let opened = app.open_new_session(Vec::new(), None).unwrap();
+    let root = opened.scratch.unwrap();
+    editor.arms.session = opened.session;
+    write_all(&root, files);
+    Project {
+        editor,
+        root,
+        _yours: yours,
+    }
 }
 
 fn write_all(folder: &Path, files: &[(&str, &str)]) {
@@ -87,11 +112,11 @@ fn fakes() -> Fakes<'static> {
 
 impl Project {
     fn path(&self, path: &str) -> PathBuf {
-        self.repo.path().join(path)
+        self.root.join(path)
     }
 
     fn has_run_its_code(&self) -> bool {
-        written_by_the_repos_code(self.repo.path(), RAN).is_some()
+        written_by_the_repos_code(&self.root, RAN).is_some()
     }
 
     fn definition(&self, file: &Path, at: TextPlace) -> Vec<FilePlace> {
@@ -171,7 +196,7 @@ fn rust_analyzer_shows_a_syntax_error_without_cargo_check() {
     let project = project(&RUST);
     let file = project.path("src/main.rs");
     let main = "mod tools;\nfn main() { tools::delay()";
-    write(project.repo.path(), "src/main.rs", main);
+    write(&project.root, "src/main.rs", main);
     project.editor.open_text(&file);
     project.editor.choose(&file, RunIn::YourFolder, RunIn::Off);
     let found = project.problems_of(1).problems;
@@ -190,7 +215,7 @@ fn tsc_shows_the_problems_of_your_unsaved_text_and_of_other_files() {
     let project = project(&TYPESCRIPT);
     let tools = project.path("src/tools.ts");
     write(
-        project.repo.path(),
+        &project.root,
         "src/use.ts",
         "import { delay } from \"./tools\";\ndelay();\n",
     );
@@ -279,6 +304,43 @@ fn rust_analyzer_works_in_a_folder_with_no_repo() {
         problem: "E0308",
     };
     with_no_git_and_with_no_commit(&RUST_PROJECT, &main);
+}
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_works_in_a_scratch_folder_and_never_runs_its_code() {
+    let main = Shown {
+        file: "src/main.rs",
+        name: place(1, 20),
+        defined_in: "src/tools.rs",
+        defined_at: place(0, 7),
+        repo_code: RunIn::Off,
+        problem: "E0308",
+    };
+    let files = [
+        RUST_PROJECT[0],
+        RUST_PROJECT[1],
+        RUST_PROJECT[2],
+        ("build.rs", BUILD),
+    ];
+    let project = scratch_folder_with(&files);
+    project.shows(&main);
+    thread::sleep(AFTER_THE_LOAD);
+    assert!(!project.has_run_its_code());
+}
+
+#[test]
+#[ignore = "needs TypeScript 7 on your PATH"]
+fn tsc_works_in_a_scratch_folder() {
+    let app = Shown {
+        file: "src/app.ts",
+        name: place(1, 1),
+        defined_in: "src/tools.ts",
+        defined_at: place(0, 16),
+        repo_code: RunIn::Off,
+        problem: "2322",
+    };
+    scratch_folder_with(&TYPESCRIPT_PROJECT).shows(&app);
 }
 
 #[test]
@@ -590,6 +652,52 @@ fn tsc_lists_the_names_in_a_file_and_finds_the_same_symbol() {
     assert_eq!(starts, [place(9, 10), place(10, 4)]);
 }
 
+const QUEUE_IN_RUST: &str = "pub struct SyncQueue {
+    items: Vec<String>,
+}
+
+impl SyncQueue {
+    pub fn flush(&mut self) {
+        let batch = &self.items;
+        println!(\"{batch:?}\");
+    }
+}
+
+pub enum Batch {
+    Empty,
+}
+";
+
+#[test]
+#[ignore = "needs rust-analyzer on your PATH"]
+fn rust_analyzer_lists_the_names_in_a_file_and_finds_the_same_symbol() {
+    let files = [
+        RUST[0],
+        ("src/main.rs", "mod queue;\nfn main() {}\n"),
+        ("src/queue.rs", QUEUE_IN_RUST),
+    ];
+    let project = project(&files);
+    let queue = project.run("src/queue.rs");
+    project.definition(&queue, place(7, 20));
+
+    let symbols = project.editor.symbols(&queue, 1).unwrap();
+    let expected = [
+        "SyncQueue Struct",
+        "  items Field",
+        "impl SyncQueue Impl",
+        "  flush Method",
+        "Batch Enum",
+        "  Empty Variant",
+    ];
+    assert_eq!(outline(&symbols), expected);
+    let flush = &symbols[1].children[0];
+    assert_eq!((flush.at, flush.span.end), (place(5, 11), place(8, 5)));
+
+    let same = project.editor.same_symbol(&queue, 1, place(6, 13)).unwrap();
+    let starts: Vec<TextPlace> = same.iter().map(|span| span.start).collect();
+    assert_eq!(starts, [place(6, 12), place(7, 19)]);
+}
+
 impl Project {
     fn found(&self, query: &str) -> Vec<(String, SymbolKind, String, TextPlace)> {
         let started = Instant::now();
@@ -636,7 +744,7 @@ fn rust_analyzer_finds_every_name_in_the_repo() {
         ("src/main.rs", "mod tools;\nmod retry;\nfn main() {}\n"),
     ];
     let project = project(&files);
-    write(project.repo.path(), "src/retry.rs", RETRY_IN_RUST);
+    write(&project.root, "src/retry.rs", RETRY_IN_RUST);
     project.run("src/main.rs");
     let column = RETRY_IN_RUST.lines().nth(5).unwrap().find("RETRY").unwrap();
     let expected = [
