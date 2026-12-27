@@ -181,6 +181,8 @@ tako's MCP server gets two tools. An arm's token decides which ones it sees ([TD
 | `step_add`   | `text`, `repo`, `size` | An arm with `output: plan`              | Adds a step. You see it at once           |
 | `result_set` | `passed`, `why`        | Every arm in a stage that has `on_fail` | Says if the work passed, and what's wrong |
 
+Both tools never ask for permission, in every mode, because they change only the loop. A deny or an ask rule of yours still wins, like `mcp(tako/step_add)`.
+
 - **A wrong call** gets an error that says what to fix, so the arm can call again.
 - **No step:** the plan is [stopped](0014-plan-compare.md#a-stopped-plan), and you add steps or try again.
 - **No result** counts as passed. The arm's chip says "No result", and you still review the diff.

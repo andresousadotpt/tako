@@ -8,6 +8,8 @@ use tako_protocol::arm::ArmId;
 
 use super::request;
 use crate::agents::requests::Requests;
+use crate::rules::action::Action;
+use crate::rules::set::only_tells_the_loop;
 use crate::rules::{RuleSet, Verdict};
 
 #[derive(Debug, Clone)]
@@ -36,10 +38,11 @@ pub struct RuleGate;
 
 impl PermissionGate for RuleGate {
     fn decide(&self, arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
-        if arm.refuse_all {
+        let actions = actions(arm, request);
+        if arm.refuse_all && !only_tells_the_loop(&actions) {
             return reject(arm, request);
         }
-        match verdict(arm, request) {
+        match verdict(arm, &actions) {
             Verdict::Deny(rule) => {
                 tracing::info!(arm = %arm.arm.0, rule, "a deny rule refused a request");
                 reject(arm, request)
@@ -50,11 +53,14 @@ impl PermissionGate for RuleGate {
     }
 }
 
-pub fn verdict(arm: &ArmContext, request: &RequestPermissionRequest) -> Verdict {
+fn actions(arm: &ArmContext, request: &RequestPermissionRequest) -> Vec<Action> {
     let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
-    let actions = request::actions(&tool_call, arm.requests.as_ref());
+    request::actions(&tool_call, arm.requests.as_ref())
+}
+
+fn verdict(arm: &ArmContext, actions: &[Action]) -> Verdict {
     let read_only = arm.mode == Some(PermissionMode::ReadOnly);
-    arm.rules.verdict(&actions, read_only)
+    arm.rules.verdict(actions, read_only)
 }
 
 fn allow(arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
@@ -108,6 +114,7 @@ mod tests {
     use tako_protocol::rule::RuleScope;
 
     use super::*;
+    use crate::agents::requests::McpRequests;
     use crate::rules::paths::PathBases;
     use crate::rules::scope::{self, Source};
 
@@ -207,6 +214,35 @@ mod tests {
         };
         let request = command_request("npm test", &ALL_OPTIONS);
         assert_eq!(RuleGate.decide(&arm, &request), answer("no"));
+    }
+
+    #[test]
+    fn an_arm_that_only_reads_can_still_write_the_plan() {
+        let arm = ArmContext {
+            refuse_all: true,
+            requests: Some(Requests {
+                mcp: Some(McpRequests {
+                    server: Some("/rawInput/server".to_string()),
+                    tool: Some("/rawInput/tool".to_string()),
+                    ..McpRequests::default()
+                }),
+                ..Requests::default()
+            }),
+            ..arm(PermissionMode::ReadOnly)
+        };
+        let decide = |tool: &str| {
+            let options = ALL_OPTIONS
+                .iter()
+                .map(|(id, kind)| PermissionOption::new(id.to_string(), id.to_string(), *kind))
+                .collect();
+            let fields =
+                ToolCallUpdateFields::new().raw_input(json!({"server": "tako", "tool": tool}));
+            let call = ToolCallUpdate::new("mcp-1", fields);
+            RuleGate.decide(&arm, &RequestPermissionRequest::new("s", call, options))
+        };
+        assert_eq!(decide("step_add"), answer("yes"));
+        assert_eq!(decide("result_set"), answer("yes"));
+        assert_eq!(decide("read"), answer("no"));
     }
 
     #[test]

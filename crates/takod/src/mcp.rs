@@ -8,7 +8,7 @@ pub mod entry;
 pub mod found;
 pub mod handler;
 pub mod list;
-mod loop_tools;
+pub mod loop_tools;
 pub mod output;
 pub mod problems;
 pub mod reconnect;

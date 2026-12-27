@@ -11,6 +11,7 @@ use super::scope::Merged;
 use super::shell::{self, Split, program_name};
 use super::{git, nested};
 use crate::mcp::SERVER_NAME;
+use crate::mcp::loop_tools::LOOP_TOOLS;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -136,6 +137,13 @@ impl RuleSet {
     }
 
     pub fn verdict(&self, actions: &[Action], read_only: bool) -> Verdict {
+        match self.verdict_of_your_rules(actions, read_only) {
+            Verdict::NotCovered if only_tells_the_loop(actions) => Verdict::Allow,
+            verdict => verdict,
+        }
+    }
+
+    fn verdict_of_your_rules(&self, actions: &[Action], read_only: bool) -> Verdict {
         if let Some(rule_type) = actions.iter().find_map(|action| self.denied_type(action)) {
             return Verdict::Deny(format!("the arm's tools have no {}", rule_type.name()));
         }
@@ -169,6 +177,14 @@ impl RuleSet {
             Verdict::NotCovered
         }
     }
+}
+
+pub fn only_tells_the_loop(actions: &[Action]) -> bool {
+    let is_loop_tool = |action: &Action| {
+        matches!(action, Action::Mcp { server, tool }
+            if server == SERVER_NAME && LOOP_TOOLS.contains(&tool.as_str()))
+    };
+    !actions.is_empty() && actions.iter().all(is_loop_tool)
 }
 
 fn broken_deny_types(merged: &Merged) -> BTreeSet<RuleType> {
@@ -408,6 +424,43 @@ mod tests {
         assert_eq!(rules.verdict(&mcp(SERVER_NAME), false), Verdict::NotCovered);
         let read = vec![Action::Read(PathBuf::from("/work/tree/README.md"))];
         assert_eq!(rules.verdict(&read, false), Verdict::Allow);
+    }
+
+    fn tako_tool(tool: &str) -> Action {
+        Action::Mcp {
+            server: SERVER_NAME.to_string(),
+            tool: tool.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_tools_of_the_loop_never_ask_but_your_rules_win() {
+        let no_rules = set_of(json!({}));
+        for tool in LOOP_TOOLS {
+            assert_eq!(no_rules.verdict(&[tako_tool(tool)], false), Verdict::Allow);
+            assert_eq!(no_rules.verdict(&[tako_tool(tool)], true), Verdict::Allow);
+        }
+        let elsewhere = Action::Mcp {
+            server: "linear".to_string(),
+            tool: "step_add".to_string(),
+        };
+        let more = [tako_tool("step_add"), Action::Run("npm test".to_string())];
+        assert_eq!(no_rules.verdict(&[elsewhere], false), Verdict::NotCovered);
+        assert_eq!(no_rules.verdict(&more, false), Verdict::NotCovered);
+        assert_eq!(
+            no_rules.verdict(&[tako_tool("read")], false),
+            Verdict::NotCovered
+        );
+        let denied = set_of(json!({"deny": ["mcp(tako/step_add)"]}));
+        let asks = set_of(json!({"ask": ["mcp(tako/step_add)"]}));
+        assert_eq!(
+            denied.verdict(&[tako_tool("step_add")], false),
+            Verdict::Deny("mcp(tako/step_add)".to_string())
+        );
+        assert_eq!(
+            asks.verdict(&[tako_tool("step_add")], false),
+            Verdict::Ask(Some("mcp(tako/step_add)".to_string()))
+        );
     }
 
     #[test]
