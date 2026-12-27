@@ -289,6 +289,7 @@ New messages:
 | `-32602` | Invalid params   | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step to run                                                                                                                       | `field`: `text`, `repo`, `after`, or `steps`                              |
 | `-32023` | Plan changed     | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, `use_steps` needs `stopped`, `add` needs any state but `writing`, and the other changes need `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state`                          |
 | `-32038` | Loop can't start | `arm.start` or a change to `loop` names a loop that can't start                                                                                                                                                                  | `loop`, `why` ([TDD 0019](0019-arms-and-loops.md#a-loop-that-cant-start)) |
+| `-32039` | Loop changed     | `loop.change` has the hash of an older text                                                                                                                                                                                      |
 
 `-32022` isn't used anymore. If another TDD takes `-32023` first, this one takes the next free code.
 

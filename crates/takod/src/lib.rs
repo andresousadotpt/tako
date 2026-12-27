@@ -41,6 +41,7 @@ mod index_methods;
 mod language_server_methods;
 pub mod language_servers;
 mod layout;
+mod loop_change_methods;
 mod loop_methods;
 mod loops;
 mod marker;

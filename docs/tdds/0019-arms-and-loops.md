@@ -19,7 +19,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 | [TDD 0006](0006-gates.md#repo-trust)               | A repo's files run only after you trust the repo         |
 | [TDD 0014](0014-plan-compare.md#for-the-loops)     | The plan, its steps, and the functions the runner calls  |
 
-**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png), [226 A loop while it runs](../../design/previews/build-your-own/226-loop-running.png), [227 Arms and loops, more states](../../design/previews/build-your-own/227-arms-and-loops-states.png), and [228 Arms of a repo you don't trust](../../design/previews/build-your-own/228-arms-not-trusted.png).
+**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png), [226 A loop while it runs](../../design/previews/build-your-own/226-loop-running.png), [227 Arms and loops, more states](../../design/previews/build-your-own/227-arms-and-loops-states.png), [228 Arms of a repo you don't trust](../../design/previews/build-your-own/228-arms-not-trusted.png), and [232 Edit a loop on the canvas](../../design/previews/build-your-own/232-edit-on-the-canvas.png).
 
 ## Goals
 
@@ -303,7 +303,8 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                                                                           |
 | `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016`                                                       |
 | `task.go_on`                       | Request      | `session`, `task`, and `words`: what you wrote at the gate, for the arms of the next stage. **Continue** at a gate, or **Go on** after a stop                                                                            |
-| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                                                                        |
+| `loop.read`                        | Request      | `name` and `place`. The file's `text`, `hash`, and `path`, its fields or its error, and the first and last line of each entry                                                                                            |
+| `loop.change`                      | Request      | `name`, `place`, `hash`, and `edit`: one `change`, or the whole `text`. The result is the new `loop.read`. A file that changed gets `-32039`                                                                             |
 | `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                                                                        |
 
 - **`Task` gets `run`** ([The run in the app](#the-run-in-the-app)). `PROTOCOL` goes up to 106.
@@ -331,15 +332,22 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 ### The canvas and the file
 
-`takod` writes one change at a time, and leaves every other line as it is. A trial on 2026-12-27 ran `yaml-edit` 0.3.6, which tako uses for `settings.yaml`, on a sample loop with comments:
+`takod` writes one change at a time, and leaves every other line as it is. The canvas and the file panel both work from `loop.read`: the file's text, its hash, and the lines of each entry.
 
-| Change                            | Result                                                                        |
-| --------------------------------- | ----------------------------------------------------------------------------- |
-| Add an arm, remove one, set `per` | Only that line changed. Comments stayed                                       |
-| Remove a stage                    | Only its lines went. The comment above it stayed                              |
-| Move a stage                      | Wrong: its lines came back with another indent, and its comment stayed behind |
+| Change on the canvas       | What changes in the file                                       |
+| -------------------------- | -------------------------------------------------------------- |
+| Add or remove an arm       | The name in `arms`, or its line when the list has one per line |
+| Change a field             | Only that field. A comment after it stays                      |
+| Add a field                | New lines at the end of the entry                              |
+| Move or remove a stage     | Its whole lines, with the comments right above it              |
+| A stage written on 1 line  | `takod` writes that entry again, with one line per field       |
+| What you type in the panel | The whole text, also with a mistake in it                      |
 
-So `takod` moves and removes a stage as whole lines, with the comments right above it. The parser gives each entry's first line. `takod` parses the result before it saves, and refuses a change that doesn't read back as the loop it meant.
+- **`takod` works on lines.** A trial on 2026-12-27 ran `yaml-edit` 0.3.6, which tako uses for `settings.yaml`. It moved a stage with the wrong indent and left its comment behind. So loop files have their own small editor, `definitions/loop_file/edit/`.
+- **`takod` reads the result before it saves.** When it isn't the loop you meant, nothing changes and you see why. An example is removing the stage that the Reviewer sends work back to.
+- **A change needs the hash of the text you saw.** When the file has another one, `takod` answers with `-32039` and changes nothing.
+- **In a repo you trust,** a change from the canvas asks for no trust again. `takod` writes it in the trust record first.
+- **A loop that tako ships** can be read, not changed.
 
 ### Errors
 
@@ -381,14 +389,14 @@ So `takod` moves and removes a stage as whole lines, with the comments right abo
 
 Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also update [Arms](../product/arms.md), [Loops](../loops/README.md), the glossary, and TDDs 0003, 0006, and 0007.
 
-1. **Mockups.** Done: screens 226 to 230.
+1. **Mockups.** Done: screens 226 to 232.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
 4. **The Arms and loops page** (#42), like screens 13 and 227. Built. Importing, sharing, and building an arm by chat come after M4.
 5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels. Built.
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts. Built, with **Change** and **Your default loop**.
 7. **The default loops** (#45, #46), tried on real agents (#75).
-8. **The canvas** (#44), like screen 14.
+8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, which are built. Then the page.
 9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`.
 
 ## Open
@@ -406,6 +414,7 @@ What @andresousadotpt decided on 2026-12-27:
 - **Your default loop** is the dropdown of screen 227, on both tabs.
 - **The strip stays in view** in a long thread, like screen 229.
 - **Screens 229, 230, and 231** are approved, and so are the texts of the command palette that screen 230 doesn't show, like "Reading your loops…".
+- **Screen 232** is approved. Screen 14 loses **Dry run**, and its link to set a model for one arm. **Open the arm's file** takes the link's place, because a loop never sets a model for one arm ([ADR 0016](../adrs/0016-model-settings.md)).
 - **What you write at a gate goes along with Continue,** so the Reviewer can check your summary in the research loop.
 - **tako's `search`, `read`, and `history` never ask for permission.** They only read, and your rules still win.
 - **An agent profile lists the whole tools behind each word,** in `deny.tools` ([Tools](#tools)).

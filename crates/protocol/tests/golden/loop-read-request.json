@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"loop.read","params":{"name":"careful","place":{"path":"/Users/example/.tako/loops/careful.yaml","source":"yours"}}}

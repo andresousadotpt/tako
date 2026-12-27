@@ -130,7 +130,11 @@ async fn save<T: 'static>(
         }
         NewDefinitionPlace::Repo { folder } => {
             let path = write(&repo_folder(folder, kind), kind, &new, |path| {
-                trust_own_file(&daemon, folder, kind.folder, path, &new.file.text)
+                let edit = RepoEdit {
+                    before: None,
+                    after: new.file.text.as_bytes().to_vec(),
+                };
+                trust_own_file(&daemon, folder, kind.folder, path, &edit)
             })?;
             trust_methods::check_now(&daemon, folder);
             Ok(path)
@@ -161,12 +165,12 @@ fn write<T>(
     }
 }
 
-fn trust_own_file(
+pub fn trust_own_file(
     daemon: &Daemon,
     folder: &Path,
     kind_folder: &str,
     path: &Path,
-    text: &str,
+    edit: &RepoEdit,
 ) -> Result<(), RpcError> {
     let own = daemon.trust().repo_or_folder(folder);
     if let Some(why) = why_tako_ignores(folder, path, own) {
@@ -174,11 +178,7 @@ fn trust_own_file(
     }
     let file_name = path.file_name().unwrap_or_default().to_string_lossy();
     let in_the_repo = [TAKO_FOLDER, kind_folder, &file_name].join("/");
-    let edit = RepoEdit {
-        before: None,
-        after: text.as_bytes().to_vec(),
-    };
-    match repo::record_own_file(daemon, folder, &in_the_repo, &edit) {
+    match repo::record_own_file(daemon, folder, &in_the_repo, edit) {
         Ok(true) => Ok(()),
         Ok(false) => Err(RpcError::not_trusted(folder, own)),
         Err(error) => Err(RpcError::internal(format!(
@@ -187,7 +187,7 @@ fn trust_own_file(
     }
 }
 
-fn invalid(field: &str, message: String) -> RpcError {
+pub fn invalid(field: &str, message: String) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, message).with_data(InvalidParamsData {
         field: field.to_string(),
     })

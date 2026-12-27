@@ -12,6 +12,8 @@ use super::fields::{Fields, MODEL_FIELDS, one_of, unknown_field};
 use super::folder::Kind;
 use super::name;
 
+pub mod edit;
+
 pub const LOOPS: Kind<Loop> = Kind {
     folder: "loops",
     extensions: &["yaml"],

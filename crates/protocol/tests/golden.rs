@@ -63,6 +63,9 @@ use tako_protocol::language_server::{
     SearchedServer, ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace,
     TextSpan,
 };
+use tako_protocol::loop_change::{
+    EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
+};
 use tako_protocol::loop_file::{
     BackTo, LoopEntry, LoopFields, LoopFile, LoopFileContent, LoopLearning, LoopList,
     LoopListParams, LoopStage, StageRuns,
@@ -4574,6 +4577,83 @@ fn definition_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+const CAREFUL: &str = "name: careful\nstages:\n    - stage: read\n      arms: [reader]\n";
+
+fn your_careful_loop() -> DefinitionPlace {
+    DefinitionPlace::Yours {
+        path: PathBuf::from("/Users/example/.tako/loops/careful.yaml"),
+    }
+}
+
+fn read_stage(arms: &[&str]) -> LoopEntry {
+    LoopEntry::Stage(LoopStage {
+        name: "read".to_string(),
+        arms: arms.iter().map(|arm| arm.to_string()).collect(),
+        prompt: None,
+        runs: StageRuns::Once,
+        model: None,
+        on_fail: None,
+    })
+}
+
+fn careful_text() -> LoopText {
+    LoopText {
+        path: Some(PathBuf::from("/Users/example/.tako/loops/careful.yaml")),
+        text: CAREFUL.to_string(),
+        hash: "4b1f".to_string(),
+        content: LoopFileContent::Loop(LoopFields {
+            shown_name: None,
+            intent: None,
+            learning: LoopLearning::Auto,
+            model: None,
+            entries: vec![read_stage(&["reader"])],
+        }),
+        entry_lines: vec![EntryLines { first: 3, last: 4 }],
+    }
+}
+
+fn set_the_model() -> LoopChange {
+    LoopChange::Model {
+        model: Some(ModelSetting {
+            agent: None,
+            name: Some("opus".to_string()),
+            effort: Some("high".to_string()),
+        }),
+    }
+}
+
+fn add_a_gate() -> LoopChange {
+    LoopChange::Add {
+        at: 1,
+        entry: LoopEntry::CheckGate {
+            text: Some("Read the map, then press Continue.".to_string()),
+        },
+    }
+}
+
+fn set_a_stage() -> LoopChange {
+    LoopChange::Set {
+        at: 0,
+        entry: read_stage(&["reader", "researcher"]),
+    }
+}
+
+fn loop_change(change: LoopChange) -> String {
+    loop_edit(LoopEdit::Change { change })
+}
+
+fn loop_edit(edit: LoopEdit) -> String {
+    request(
+        method::LOOP_CHANGE,
+        Some(value(LoopChangeParams {
+            name: "careful".to_string(),
+            place: your_careful_loop(),
+            hash: "4b1f".to_string(),
+            edit,
+        })),
+    )
+}
+
 fn loop_messages() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -4585,6 +4665,35 @@ fn loop_messages() -> Vec<(&'static str, String)> {
         ),
         ("loop-list-result", result(loops())),
         ("loop-changed", notification(method::LOOP_CHANGED, Empty {})),
+        (
+            "loop-read-request",
+            request(
+                method::LOOP_READ,
+                Some(value(LoopReadParams {
+                    name: "careful".to_string(),
+                    place: your_careful_loop(),
+                })),
+            ),
+        ),
+        ("loop-read-result", result(careful_text())),
+        ("loop-change-model-request", loop_change(set_the_model())),
+        ("loop-change-add-request", loop_change(add_a_gate())),
+        (
+            "loop-change-remove-request",
+            loop_change(LoopChange::Remove { at: 1 }),
+        ),
+        (
+            "loop-change-move-request",
+            loop_change(LoopChange::Move { from: 1, to: 0 }),
+        ),
+        ("loop-change-set-request", loop_change(set_a_stage())),
+        (
+            "loop-change-text-request",
+            loop_edit(LoopEdit::Text {
+                text: CAREFUL.to_string(),
+            }),
+        ),
+        ("error-loop-changed", error(RpcError::loop_changed())),
     ]
 }
 

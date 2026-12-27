@@ -16,3 +16,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 12. [230-palette-loops-dark.png](230-palette-loops-dark.png): the same in dark
 13. [231-gate-your-words.png](231-gate-your-words.png): what you write at a gate goes along with **Continue**
 14. [231-gate-your-words-dark.png](231-gate-your-words-dark.png): the same in dark
+15. [232-edit-on-the-canvas.png](232-edit-on-the-canvas.png): change a loop on the canvas
+16. [232-edit-on-the-canvas-dark.png](232-edit-on-the-canvas-dark.png): the same in dark

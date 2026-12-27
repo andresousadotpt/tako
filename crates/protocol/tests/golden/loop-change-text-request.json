@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"loop.change","params":{"edit":{"kind":"text","text":"name: careful\nstages:\n    - stage: read\n      arms: [reader]\n"},"hash":"4b1f","name":"careful","place":{"path":"/Users/example/.tako/loops/careful.yaml","source":"yours"}}}
