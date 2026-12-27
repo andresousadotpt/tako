@@ -4515,6 +4515,7 @@ fn loops() -> LoopList {
                 }),
             },
         ],
+        runs_by_default: Some("careful".to_string()),
     }
 }
 

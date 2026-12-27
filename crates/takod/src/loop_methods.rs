@@ -10,11 +10,13 @@ use tako_protocol::{RpcError, method};
 use crate::arm_file_methods::read_definitions;
 use crate::daemon::Daemon;
 use crate::definitions::{Places, shipped_loops};
+use crate::loops::start;
 use crate::params::field;
 
 pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<LoopList, RpcError> {
     let folders: Vec<PathBuf> = field(params.as_ref(), "folders")?;
-    let loops = read_definitions(&daemon, folders, Places::read_loops).await?;
+    let loops = read_definitions(&daemon, folders.clone(), Places::read_loops).await?;
+    let runs_by_default = start::runs_by_default(&daemon, folders).await?;
     let shipped = shipped_loops().into_iter().map(|shipped| LoopFile {
         name: shipped.name,
         place: DefinitionPlace::Shipped,
@@ -30,6 +32,7 @@ pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<LoopList
     });
     Ok(LoopList {
         files: shipped.chain(others).collect(),
+        runs_by_default,
     })
 }
 

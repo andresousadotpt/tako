@@ -75,12 +75,14 @@ A loop decides which [arms](../product/arms.md) run: each stage names its arms. 
 
 tako uses the first of these that is set:
 
-1. **Task**: you name a loop in the prompt or the palette (`/debug`).
+1. **Task**: you name a loop at the start of the prompt, like `/debug`. `/auto` goes back to Auto for one task.
 2. **Session**: the default you picked when you started the session.
 3. **Repo**: the repo's default, for example "payments always uses our custom `careful` loop".
 4. **You**: your default, on the [Arms and loops page](../../design/previews/build-your-own/227-arms-and-loops-states.png). Until you change it, it's **Auto**: tako picks a loop from the prompt's [intent](#read-the-prompt).
 
 Before an arm writes, tako shows the loop and its arms. You can change them, then press **Go**. The arms that only read start at once. The [urgent loop](urgent.md) doesn't wait for **Go**. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
+
+In the command palette, [type `/`](../../design/previews/build-your-own/230-palette-loops.png) to see your loops. ⌘↵ starts your text in the urgent loop.
 
 **Change** next to the loop's name picks another one, until you press **Go**. The new loop starts from its first stage, and the old steps go.
 

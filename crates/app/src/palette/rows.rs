@@ -18,6 +18,8 @@ use crate::labels::scratch::{
 };
 use crate::pages::Page;
 use crate::palette::files::ShownFiles;
+use crate::palette::loop_rows::{self, LoopPick};
+use crate::palette::loops::{LoopOfTask, ShownLoops, with_the_name};
 use crate::palette::registry::{self, Now, PaletteAction};
 use crate::palette::symbol_rows::{self, PickedSymbol};
 use crate::palette::symbol_search::ShownSymbols;
@@ -39,6 +41,7 @@ pub struct Lists<'a> {
     pub home: Option<&'a Path>,
     pub linked: bool,
     pub folder: Option<&'a Path>,
+    pub loops: &'a ShownLoops,
     pub files: &'a ShownFiles,
     pub symbols: &'a ShownSymbols,
     pub text: &'a ShownText,
@@ -63,6 +66,16 @@ impl std::fmt::Debug for ListedAction {
 pub struct NewTask {
     pub prompt: String,
     pub folder: Option<PathBuf>,
+    pub runs: LoopOfTask,
+}
+
+impl NewTask {
+    pub fn prompt_with_its_loop(&self) -> String {
+        match &self.runs {
+            LoopOfTask::ByDefault(_) => self.prompt.clone(),
+            LoopOfTask::Named(name) => with_the_name(name, &self.prompt),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +88,8 @@ pub struct PickedFile {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Pick {
     NewSession(NewTask),
+    Urgent(NewTask),
+    Loop(LoopPick),
     Action(ListedAction),
     Page(Page),
     Settings(Section),
@@ -153,7 +168,7 @@ impl Group {
         }
     }
 
-    fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
+    pub fn of_rows(heading: impl Into<SharedString>, rows: Vec<Row>) -> Group {
         Group {
             rows,
             ..Group::with_heading(heading)
@@ -165,9 +180,9 @@ impl Group {
     }
 }
 
-struct Candidate {
-    names: Vec<String>,
-    row: Row,
+pub struct Candidate {
+    pub names: Vec<String>,
+    pub row: Row,
 }
 
 impl Candidate {
@@ -198,6 +213,9 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
             rows: vec![pull_request_row(link, lists.linked)],
             ..Group::with_heading("")
         }];
+    }
+    if let Some(groups) = loop_rows::groups(query, lists) {
+        return groups;
     }
     let mut groups = matching(query, lists);
     groups.extend(files_group(lists));
@@ -322,10 +340,8 @@ fn matching(query: &str, lists: &Lists) -> Vec<Group> {
         .filter_map(|group| without(group, related.as_ref()));
     let mut groups: Vec<Group> = related.iter().cloned().chain(found).collect();
     let first = lists.linked && (is_a_task || groups.is_empty());
-    let new_session = Group::of_rows(
-        labels::NEW_SESSION,
-        vec![new_session_row(query.trim(), first, lists)],
-    );
+    let runs = lists.loops.by_default();
+    let new_session = loop_rows::new_session(query.trim(), runs, first, lists);
     let place = if first { 0 } else { groups.len() };
     groups.insert(place, new_session);
     groups
@@ -373,7 +389,7 @@ fn words(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
+pub fn new_session_row(prompt: &str, runs: LoopOfTask, card: bool, lists: &Lists) -> Row {
     let folder = lists.folder.filter(|_| lists.linked);
     let detail = match folder {
         _ if !lists.linked => labels::WAITING_FOR_TAKOD.to_string(),
@@ -384,6 +400,7 @@ fn new_session_row(prompt: &str, card: bool, lists: &Lists) -> Row {
         pick: Pick::NewSession(NewTask {
             prompt: prompt.to_string(),
             folder: lists.folder.map(Path::to_path_buf),
+            runs,
         }),
         mark: Mark::Icon(IconName::Plus),
         title: labels::new_session_with(prompt),
@@ -411,7 +428,7 @@ fn best(query: &str, heading: &'static str, candidates: Vec<Candidate>) -> Optio
     })
 }
 
-fn ranked_rows(query: &str, candidates: &[Candidate], limit: usize) -> (Vec<Row>, Option<u32>) {
+pub fn ranked_rows(query: &str, candidates: &[Candidate], limit: usize) -> (Vec<Row>, Option<u32>) {
     let (owners, names): (Vec<usize>, Vec<&str>) = candidates
         .iter()
         .enumerate()
@@ -705,7 +722,7 @@ pub fn only_new_session_matches(groups: &[Group]) -> bool {
         .iter()
         .flat_map(|group| &group.rows)
         .filter(|row| !comes_from_takod(&row.pick))
-        .all(|row| matches!(row.pick, Pick::NewSession(_)))
+        .all(|row| matches!(row.pick, Pick::NewSession(_) | Pick::Urgent(_)))
 }
 
 fn comes_from_takod(pick: &Pick) -> bool {
@@ -789,6 +806,7 @@ mod tests {
             home: None,
             linked: true,
             folder: None,
+            loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
@@ -993,6 +1011,7 @@ mod tests {
                 home: None,
                 linked: true,
                 folder: None,
+                loops: &ShownLoops::Reading,
                 symbols: &ShownSymbols::Nothing,
                 text: &ShownText::Nothing,
                 files: &ShownFiles::Nothing,
@@ -1047,6 +1066,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: Some(Path::new("/Users/example/code/api")),
+            loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
@@ -1089,6 +1109,7 @@ mod tests {
             home: Some(Path::new("/Users/example")),
             linked,
             folder: None,
+            loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             files: &ShownFiles::Nothing,
@@ -1194,6 +1215,7 @@ mod tests {
             Pick::NewSession(NewTask {
                 prompt: TASK.to_string(),
                 folder: Some(PathBuf::from("/Users/example/code/api")),
+                runs: LoopOfTask::ByDefault(None),
             })
         );
     }
@@ -1267,6 +1289,7 @@ mod tests {
 
     fn with_files(query: &str, files: &ShownFiles) -> Vec<Group> {
         let lists = Lists {
+            loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             now: &Now::default(),

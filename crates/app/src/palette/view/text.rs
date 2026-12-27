@@ -125,7 +125,7 @@ impl PaletteView {
         let (query, most) = match self.groups_shown {
             GroupsShown::Text(switches) => (switches.query(typed), MAX_FOUND_LINES),
             GroupsShown::Every => {
-                let query = Switches::default().query(typed.trim().to_string());
+                let query = Switches::default().query(self.text_to_find(cx));
                 (query, ROWS_PER_GROUP)
             }
             GroupsShown::Symbols => (TextQuery::default(), 0),

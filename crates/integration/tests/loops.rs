@@ -202,3 +202,20 @@ fn a_loop_with_every_arm_off_makes_no_worktree() {
     let worktrees = setup.repo.path().join(".git/worktrees");
     assert!(!worktrees.exists());
 }
+
+#[test]
+fn your_default_loop_is_in_the_list_and_auto_goes_past_it_for_one_task() {
+    let setup = setup_with(TWO_TURNS, "default_loop: careful\n");
+    let folders = vec![setup.repo.path().to_path_buf()];
+    let listed = setup.arms.app.list_loops(folders).unwrap();
+    assert_eq!(listed.runs_by_default.as_deref(), Some("careful"));
+
+    setup
+        .arms
+        .start("fake", "/auto Add retry to the sync client.");
+    setup.until(1, 1);
+
+    let got = setup.arms.app.get_session(&setup.arms.session).unwrap();
+    assert!(got.task.is_none_or(|task| task.run.is_none()));
+    assert_eq!(setup.prompts(), [TASK]);
+}

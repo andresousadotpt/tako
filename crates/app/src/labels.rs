@@ -29,6 +29,7 @@ use crate::story_order::Section;
 pub mod compare;
 pub mod first_commit;
 pub mod loop_run;
+pub mod palette_loops;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;

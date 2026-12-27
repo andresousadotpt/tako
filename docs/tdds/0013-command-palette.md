@@ -165,8 +165,8 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 | Files                         | Path, repo badge, and folder                                                                 | `file.find` in `takod`                    | Opens the file in the editor                                          | #33                               |
 | Symbols                       | Name, kind, repo badge, and path                                                             | `language_server.find_symbols` in `takod` | Opens the file at the name                                            | [0015](0015-code-intelligence.md) |
 | Text                          | Lines with your text, by file                                                                | `file.search_text` in `takod`             | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
-| Loops                         | `/debug`, with one line about it                                                             | The loop files                            | Puts the loop on the New session row                                  | #45                               |
-| Same task, urgent             | Your text, with the urgent loop                                                              | What you typed                            | Starts it in the urgent loop                                          | #45                               |
+| Loops                         | `/debug`, with when to use it. Your own and a repo's show their stages                       | `loop.list` in `takod`                    | Puts the loop in the field                                            | -                                 |
+| Same task, urgent             | Your text, with the urgent loop                                                              | What you typed                            | Starts it in the urgent loop                                          | -                                 |
 | Notes                         | Title                                                                                        | `docs.search` in `takod`                  | Opens the note                                                        | #59                               |
 | Code areas                    | "Take a 5-minute tour of api/auth"                                                           | The brain map                             | Starts the tour                                                       | #60                               |
 | Ask the Researcher            | Your text as a question                                                                      | What you typed                            | Starts the research loop                                              | #46                               |
@@ -227,13 +227,26 @@ To add one, a feature:
 
 1. You type "login sometimes fails on the first try". The New session row shows your text and a folder chip, like `AP in api`.
 2. The folder is the one of the session on screen. With none, it's the newest session's. With no session at all, or when that session has no folder of yours, the chip says "No folder". Enter then starts a session with [no folder](0017-no-repo.md#a-session-with-no-folder) ([screen 211](../../design/previews/ship-a-feature/211-no-folder.png)).
-3. **Tab** changes the chip. It lists **No folder** and your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
+3. **Tab** changes the chips. It picks the [loop](#loops-in-the-palette) first, and then the folder. The folder list has **No folder** and your repo folders ([screen 93](../../design/previews/scale/93-palette-pick-folder.png)), and the field filters them ([screen 94](../../design/previews/scale/94-palette-folder-states.png)). Enter picks one, and Esc goes back with your text kept. For now, the list leaves out folders tako doesn't know yet.
     - The chip's folder is selected first. The field finds a folder by its name or its repo ID. Your text stays in the heading.
     - With no known folder, Tab opens macOS's folder picker. The folder you pick only fills the chip.
 4. **Enter** calls `session.open`, then `arm.start` with your text, the agent, and the model the composer would use. Repo trust still asks first. A task always gets a new session. So the palette sends [`new`](#takod) with `session.open`.
 5. If the arm can't start, the session opens with your text in the composer and the error under it. Text you typed there while the arm was starting stays, above the task.
 
-Later issues add to the row: the loop chip and ⌘↵ for urgent (#45), then the learning chip, "which you never read", and "Learn: Balanced" (#53). Tab then goes from the loop to the folder to the learning, so the footer's "Tab change loop" is true.
+#53 adds the learning chip, "which you never read", and "Learn: Balanced" to the row. Tab then goes from the loop to the folder to the learning.
+
+### Loops in the palette
+
+Like [screen 230](../../design/previews/build-your-own/230-palette-loops.png). The loop is part of the text you type, so what you see is what starts.
+
+- **`/` at the start** lists only loops: tako's own with when to use them, then yours and the repo's with their stages. The rest of the name filters them. Enter puts the loop in the field, like `/debug `, and you type what to do after it.
+- **A loop and a task** show the New session row with a loop chip. The chip also shows when your default loop, or the repo's, isn't Auto. With Auto, there's no loop chip.
+- **Tab** on that row lists Auto and the loops, with a check on the one that runs. The one you pick goes in front of your text. The default needs no name. Tab again lists the folders.
+- **⌘↵** starts the same task in the urgent loop, like the row under New session. That row shows when New session comes first, and not when the task is urgent already.
+- **A name no loop has** says so. With more text after it, the New session row takes the whole text, since it can also be a path.
+- **While the loops aren't there,** a line says what tako waits for, or what failed. Tab then goes to the folders.
+
+The app asks `loop.list` for the chip's folder when the palette opens, when the folder changes, and when a loop file changes. The answer also names [the loop that runs by default](0019-arms-and-loops.md#interfaces) there.
 
 ### Search and rank
 
@@ -270,17 +283,17 @@ Actions that can't run go under the ones that can. They must have every word you
 
 ### Keys
 
-| Key         | What it does                                                      |
-| ----------- | ----------------------------------------------------------------- |
-| ↑ ↓         | Move. It goes around at the ends                                  |
-| Enter       | Run the row                                                       |
-| ⌘↵          | Start the text as an urgent task (#45)                            |
-| Tab         | Change the New session row's chips                                |
-| Esc         | Go back from the folder list. Else clear the text. Else close     |
-| ⌘K, ⌥ Space | Close                                                             |
-| ⌘T          | Show only the Symbols group. Esc then closes                      |
-| ⇧⌘F         | Show only the Text group. Esc then closes                         |
-| ⌥⌘C ⌥⌘W ⌥⌘R | In text search: turn Match case, Whole word, or Pattern on or off |
+| Key         | What it does                                                          |
+| ----------- | --------------------------------------------------------------------- |
+| ↑ ↓         | Move. It goes around at the ends                                      |
+| Enter       | Run the row                                                           |
+| ⌘↵          | Start the text as an urgent task                                      |
+| Tab         | Change the New session row's chips                                    |
+| Esc         | Go back from the loop or folder list. Else clear the text. Else close |
+| ⌘K, ⌥ Space | Close                                                                 |
+| ⌘T          | Show only the Symbols group. Esc then closes                          |
+| ⇧⌘F         | Show only the Text group. Esc then closes                             |
+| ⌥⌘C ⌥⌘W ⌥⌘R | In text search: turn Match case, Whole word, or Pattern on or off     |
 
 These keys mean other things in a text field, so the palette binds its own for the field inside its `CommandPalette` key context.
 
@@ -445,6 +458,12 @@ Each step ships on its own and leaves tako working. All are #40.
 ## Open
 
 No open questions.
+
+What @andresousadotpt decided on 2026-12-27, with screen 230:
+
+- **`/` lists the loops.** Enter puts one in the field.
+- **Tab picks the loop,** then the folder.
+- **⌘↵ starts the urgent loop.**
 
 What @andresousadotpt decided on 2026-12-23, with the build of ⌥ Space:
 

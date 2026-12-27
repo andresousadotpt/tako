@@ -116,7 +116,7 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 [Task, session, repo, then you](../loops/README.md#pick-a-loop). The first one that's set wins.
 
-- **Task:** the prompt's first word is `/` and a loop's name. tako takes the word out of the prompt. When no loop has that name, the agent gets the text as it is.
+- **Task:** the prompt's first word is `/` and a loop's name. tako takes the word out of the prompt. When no loop has that name, the agent gets the text as it is. `/auto` goes past the other levels for one task.
 - **Session:** `loop` in the session file.
 - **Repo:** `default_loop` in the repo's settings. With several repos, the first one that sets it.
 - **You:** `default_loop` in `settings.yaml`. It's `auto` until you change it.
@@ -270,18 +270,18 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 ### Interfaces
 
-| Name                               | Kind         | What                                                                                                                                                               |
-| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error                                                 |
-| `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                                                                     |
-| `not_trusted` in `arm_file.list`   | Result       | The folders whose config is off until you trust it                                                                                                                 |
-| `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                                                                          |
-| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                              |
-| `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                     |
-| `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016` |
-| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                                                                               |
-| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                  |
-| `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                  |
+| Name                               | Kind         | What                                                                                                                                                                                                                     |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error. `loop.list` also has `runs_by_default`: the repo's default loop, or yours. With Auto, it isn't there |
+| `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                                                                                                                           |
+| `not_trusted` in `arm_file.list`   | Result       | The folders whose config is off until you trust it                                                                                                                                                                       |
+| `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                                                                                                                                |
+| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                                                                                    |
+| `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                                                                           |
+| `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016`                                                       |
+| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                                                                                                                                     |
+| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                                                                        |
+| `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                                                                        |
 
 - **`Task` gets `run`** ([The run in the app](#the-run-in-the-app)). `PROTOCOL` goes up to 106.
 - **`task.change_plan`** gets the kind `loop`, for **Change** in the loop line. See [Change the loop](#change-the-loop).

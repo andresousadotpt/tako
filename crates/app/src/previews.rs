@@ -47,6 +47,7 @@ mod message_links;
 mod model_names;
 mod no_folder;
 mod no_remote;
+mod palette_loops;
 mod palette_shortcut;
 mod palette_stage;
 mod permission_files;
@@ -541,6 +542,7 @@ enum PaletteState {
     Open,
     FolderGone,
     TakodDown,
+    ListsLoops,
     ListsFolders(&'static str),
     PickedTheFolder(&'static str),
     ShortcutRefused(Refusal),
@@ -733,6 +735,13 @@ fn bring_the_palette_to(
             takod.fail_with(method::SESSION_OPEN, gone);
             change_workspace(window, cx, |workspace, window, cx| {
                 change_palette(workspace, cx, |palette, cx| palette.pick(window, cx));
+            });
+        }
+        PaletteState::ListsLoops => {
+            change_workspace(window, cx, |workspace, window, cx| {
+                change_palette(workspace, cx, |palette, cx| {
+                    palette.change_chips(window, cx)
+                });
             });
         }
         PaletteState::ListsFolders(name) | PaletteState::PickedTheFolder(name) => {

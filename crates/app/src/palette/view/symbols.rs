@@ -16,7 +16,7 @@ pub const PAUSE_IN_TYPING: Duration = Duration::from_millis(150);
 
 impl PaletteView {
     pub(super) fn look_for_symbols(&mut self, cx: &mut Context<PaletteView>) {
-        let text = self.field.read(cx).value().trim().to_string();
+        let text = self.text_to_find(cx);
         let is_only_symbols = self.groups_shown == GroupsShown::Symbols;
         let has_nothing_to_find = text.is_empty() && !is_only_symbols;
         let connection = self.connection.read(cx);

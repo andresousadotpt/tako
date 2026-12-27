@@ -49,7 +49,7 @@ pub fn picked_for_this_task(before: LoopChoice, name: &str) -> LoopChoice {
 }
 
 pub fn choose(prompt: &str, defaults: Defaults, is_a_loop: impl Fn(&str) -> bool) -> Choice {
-    let named = named_first(prompt).filter(|(name, _)| is_a_loop(name));
+    let named = named_first(prompt).filter(|(name, _)| *name == AUTO || is_a_loop(name));
     let (task, prompt) = match named {
         Some((name, rest)) => (Some(name.to_string()), rest),
         None => (None, prompt),
@@ -116,6 +116,13 @@ mod tests {
 
     fn choose_from(prompt: &str, defaults: Defaults) -> Choice {
         choose(prompt, defaults, |name| name == "debug")
+    }
+
+    #[test]
+    fn a_task_can_ask_for_auto_instead_of_your_default() {
+        let choice = choose_from("/auto It crashes", every_level());
+        assert!(choice.is_auto() && choice.is_for_this_task());
+        assert_eq!(choice.prompt, "It crashes");
     }
 
     #[test]

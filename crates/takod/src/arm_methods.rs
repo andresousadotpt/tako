@@ -35,6 +35,7 @@ use crate::comeback_methods::{self, Revived, place_of};
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
 use crate::loops;
+use crate::loops::start::Started;
 use crate::model_settings::{self, Levels, Resolved};
 use crate::params::field;
 use crate::pull_requests::go_on;
@@ -84,9 +85,10 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         arm_file: field(params.as_ref(), "arm_file")?,
     };
     daemon.refuse_new_work()?;
-    if let Some(arm) = loops::start::start(&daemon, &params).await? {
-        return Ok(ArmStartResult { arm });
-    }
+    let prompt = match loops::start::start(&daemon, &params).await? {
+        Started::Loop(arm) => return Ok(ArmStartResult { arm }),
+        Started::NoLoop { prompt } => prompt,
+    };
     let definition = match &params.arm_file {
         Some(name) => {
             let folder = folder_for(&daemon, &params).await?;
@@ -103,7 +105,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         joins: None,
         definition,
     };
-    let arm = start_arm(&daemon, new, |_| params.prompt).await?;
+    let arm = start_arm(&daemon, new, |_| prompt).await?;
     Ok(ArmStartResult { arm })
 }
 

@@ -1,3 +1,4 @@
+mod loops;
 mod one_group;
 mod symbols;
 mod text;
@@ -31,12 +32,15 @@ use crate::connection::{Connection, ConnectionEvent};
 use crate::delete_session::has_a_busy_arm;
 use crate::editor::line_colors::LineColors;
 use crate::labels;
+use crate::labels::palette_loops;
 use crate::labels::symbol_search::START_IT_AGAIN;
 use crate::link_state::LinkState;
 use crate::pages::Page;
 use crate::palette::files::{Answer, FileQuery, FileSearch};
 use crate::palette::instead::Instead;
 use crate::palette::list::RowScroll;
+use crate::palette::loop_rows;
+use crate::palette::loops::{LoopSearch, Typed};
 use crate::palette::panel;
 use crate::palette::registry::{Now, When};
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
@@ -65,7 +69,14 @@ use self::one_group::GroupsShown;
 
 actions!(
     command_palette,
-    [SelectPrevious, SelectNext, PickRow, ChangeFolder, Dismiss]
+    [
+        SelectPrevious,
+        SelectNext,
+        PickRow,
+        StartAsUrgent,
+        ChangeChips,
+        Dismiss
+    ]
 );
 
 pub const WIDTH: Pixels = px(600.);
@@ -98,7 +109,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrevious, FIELD_CONTEXT),
         KeyBinding::new("down", SelectNext, FIELD_CONTEXT),
         KeyBinding::new("enter", PickRow, FIELD_CONTEXT),
-        KeyBinding::new("tab", ChangeFolder, FIELD_CONTEXT),
+        KeyBinding::new("cmd-enter", StartAsUrgent, FIELD_CONTEXT),
+        KeyBinding::new("tab", ChangeChips, FIELD_CONTEXT),
         KeyBinding::new("escape", Dismiss, FIELD_CONTEXT),
     ]);
     text::bind_keys(cx);
@@ -154,8 +166,15 @@ struct Placed {
     height: Pixels,
 }
 
-struct FolderList {
-    task: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Chip {
+    Loop,
+    Folder,
+}
+
+struct ChipList {
+    chip: Chip,
+    task: NewTask,
     field: Entity<InputState>,
     _changes: Subscription,
 }
@@ -169,7 +188,9 @@ pub struct PaletteView {
     session: Option<SessionId>,
     on_new_session_page: bool,
     field: Entity<InputState>,
-    folder_list: Option<FolderList>,
+    chip_list: Option<ChipList>,
+    loops: LoopSearch,
+    waits_for_the_task: bool,
     picked: Option<PickedFolder>,
     groups: Vec<Group>,
     names_only_a_blocked_action: bool,
@@ -207,10 +228,12 @@ impl PaletteView {
         field.update(cx, |field, cx| field.focus(window, cx));
         let subscriptions = vec![
             cx.observe(&connection, |palette, _, cx| palette.refresh(cx)),
-            cx.subscribe(&connection, |palette, _, event, cx| {
-                if let ConnectionEvent::TextFound(found) = event {
-                    palette.heard_of_text(TextFound::clone(found), cx);
+            cx.subscribe(&connection, |palette, _, event, cx| match event {
+                ConnectionEvent::TextFound(found) => {
+                    palette.heard_of_text(TextFound::clone(found), cx)
                 }
+                ConnectionEvent::DefinitionsChanged => palette.loops_changed(cx),
+                _ => {}
             }),
             cx.observe_window_activation(window, |palette, window, cx| {
                 if window.is_window_active() {
@@ -240,7 +263,9 @@ impl PaletteView {
             session,
             on_new_session_page,
             field,
-            folder_list: None,
+            chip_list: None,
+            loops: LoopSearch::default(),
+            waits_for_the_task: false,
             picked: None,
             groups: Vec::new(),
             names_only_a_blocked_action: false,
@@ -262,6 +287,7 @@ impl PaletteView {
             scroll: RowScroll::default(),
             _subscriptions: subscriptions,
         };
+        palette.read_the_loops(cx);
         palette.list_rows(cx);
         palette.selected = palette.first_row();
         palette
@@ -275,7 +301,7 @@ impl PaletteView {
     }
 
     fn shown_field(&self) -> &Entity<InputState> {
-        self.folder_list
+        self.chip_list
             .as_ref()
             .map_or(&self.field, |list| &list.field)
     }
@@ -394,6 +420,7 @@ impl PaletteView {
             home: self.home.as_deref(),
             linked: self.linked(cx),
             folder: folder.as_deref(),
+            loops: self.loops.shown(),
             files: self.files.shown(),
             symbols: self.symbols.shown(),
             text: self.text.shown(),
@@ -417,8 +444,16 @@ impl PaletteView {
             self.names_only_a_blocked_action = false;
             return;
         }
-        let (groups, names_only_a_blocked_action) = match &self.folder_list {
-            Some(list) => (vec![rows::folders(&query, &list.task, &lists)], false),
+        let waits_for_the_task =
+            self.chip_list.is_none() && matches!(Typed::read(&query), Typed::WholeName(_));
+        let (groups, names_only_a_blocked_action) = match &self.chip_list {
+            Some(list) => {
+                let group = match list.chip {
+                    Chip::Loop => loop_rows::for_a_task(&query, &list.task, &lists),
+                    Chip::Folder => rows::folders(&query, &list.task.prompt, &lists),
+                };
+                (vec![group], false)
+            }
             None => (
                 rows::groups(&query, &lists),
                 rows::names_only_a_blocked_action(&query, &lists),
@@ -426,6 +461,7 @@ impl PaletteView {
         };
         self.groups = groups;
         self.names_only_a_blocked_action = names_only_a_blocked_action;
+        self.waits_for_the_task = waits_for_the_task;
     }
 
     fn task_folder(&self, cx: &App) -> Option<PathBuf> {
@@ -503,13 +539,14 @@ impl PaletteView {
                 return self.files.clear();
             }
             self.search_files(cx);
+            self.read_the_loops(cx);
         }
         self.look_for_symbols(cx);
         self.look_for_the_text(cx);
     }
 
     fn search_files(&mut self, cx: &mut Context<PaletteView>) {
-        let text = self.field.read(cx).value().trim().to_string();
+        let text = self.text_to_find(cx);
         let linked = self.linked(cx);
         let connection = self.connection.read(cx);
         match connection.session_to_search(self.session.as_ref()) {
@@ -591,9 +628,9 @@ impl PaletteView {
             .or_else(|| self.first_row());
     }
 
-    fn show_list_at(&mut self, pick: &Pick, window: &Window, cx: &mut Context<PaletteView>) {
+    fn show_list_at(&mut self, row_id: String, window: &Window, cx: &mut Context<PaletteView>) {
         self.query_changed(cx);
-        self.select_row_named(Some(row::row_id(pick)));
+        self.select_row_named(Some(row_id));
         self.fit_list(window);
         self.scroll.reveal(self.items_of_selected());
     }
@@ -605,48 +642,67 @@ impl PaletteView {
         }
     }
 
-    fn change_folder(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if self.selected_task().is_none() {
-            return;
-        }
-        if self.connection.read(cx).repos().is_empty() {
-            self.pick_task_folder(cx);
-        } else {
-            self.open_folder_list(window, cx);
+    pub fn change_chips(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        match self.chip_list.as_ref().map(|list| list.chip) {
+            Some(Chip::Folder) => {}
+            Some(Chip::Loop) => self.change_folder(window, cx),
+            None if self.selected_task().is_none() => {}
+            None if self.loops.shown().found().is_some() => {
+                self.open_chip_list(Chip::Loop, window, cx)
+            }
+            None => self.change_folder(window, cx),
         }
     }
 
+    fn change_folder(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        if !self.connection.read(cx).repos().is_empty() {
+            self.open_folder_list(window, cx);
+            return;
+        }
+        if self.chip_list.take().is_some() {
+            self.go_back_to_the_task(window, cx);
+        }
+        self.pick_task_folder(cx);
+    }
+
     pub fn open_folder_list(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
+        self.open_chip_list(Chip::Folder, window, cx);
+    }
+
+    fn open_chip_list(&mut self, chip: Chip, window: &mut Window, cx: &mut Context<PaletteView>) {
         if self.opening.is_some() {
             return;
         }
-        let Some(NewTask { prompt, folder }) = self.selected_task().cloned() else {
+        let open = self.chip_list.as_ref().map(|list| &list.task);
+        let Some(task) = open.or(self.selected_task()).cloned() else {
             return;
         };
-        let field =
-            cx.new(|cx| InputState::new(window, cx).placeholder(labels::FOLDERS_PLACEHOLDER));
+        let (placeholder, in_use) = match chip {
+            Chip::Loop => (palette_loops::SEARCH, row::loop_row_id(task.runs.name())),
+            Chip::Folder => {
+                let folder = task.folder.clone().map_or(Pick::NoFolder, Pick::Folder);
+                (labels::FOLDERS_PLACEHOLDER, row::row_id(&folder))
+            }
+        };
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         field.update(cx, |field, cx| field.focus(window, cx));
         let changes = cx.subscribe(&field, |palette, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 palette.query_changed(cx);
             }
         });
-        self.folder_list = Some(FolderList {
-            task: prompt,
+        self.chip_list = Some(ChipList {
+            chip,
+            task,
             field,
             _changes: changes,
         });
-        let in_use = folder.map_or(Pick::NoFolder, Pick::Folder);
-        self.show_list_at(&in_use, window, cx);
+        self.show_list_at(in_use, window, cx);
     }
 
-    fn close_folder_list(&mut self, list: FolderList, window: &mut Window, cx: &mut Context<Self>) {
+    fn go_back_to_the_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| field.focus(window, cx));
-        let task = Pick::NewSession(NewTask {
-            prompt: list.task,
-            folder: None,
-        });
-        self.show_list_at(&task, window, cx);
+        self.show_list_at(row::NEW_SESSION_ROW.to_string(), window, cx);
     }
 
     fn use_folder(
@@ -656,8 +712,8 @@ impl PaletteView {
         cx: &mut Context<PaletteView>,
     ) {
         self.picked = Some(PickedFolder(folder));
-        if let Some(list) = self.folder_list.take() {
-            self.close_folder_list(list, window, cx);
+        if self.chip_list.take().is_some() {
+            self.go_back_to_the_task(window, cx);
         }
     }
 
@@ -749,7 +805,8 @@ impl PaletteView {
             Pick::File(file) => self.open_file(file, cx),
             Pick::Symbol(symbol) => self.open_file(symbol.file, cx),
             Pick::Text(line) => self.open_file(line.to_open(), cx),
-            Pick::NewSession(task) => self.start_task(task, cx),
+            Pick::NewSession(task) | Pick::Urgent(task) => self.start_task(task, cx),
+            Pick::Loop(picked) => self.pick_a_loop(&picked, window, cx),
             Pick::PullRequest(link) => self.read_pull_request(link, cx),
             Pick::FilesLater => {}
         }
@@ -766,7 +823,8 @@ impl PaletteView {
     }
 
     fn start_task(&mut self, task: NewTask, cx: &mut Context<PaletteView>) {
-        let NewTask { prompt, folder } = task;
+        let prompt = task.prompt_with_its_loop();
+        let folder = task.folder;
         let knows_your_folders = self.connection.read(cx).sessions_loaded();
         if folder.is_none() && self.picked.is_none() && !knows_your_folders {
             return;
@@ -934,8 +992,8 @@ impl PaletteView {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
-        if let Some(list) = self.folder_list.take() {
-            self.close_folder_list(list, window, cx);
+        if self.chip_list.take().is_some() {
+            self.go_back_to_the_task(window, cx);
         } else if self.groups_shown.only().is_some() || self.field.read(cx).value().is_empty() {
             cx.emit(PaletteEvent::Closed);
         } else {
@@ -1154,10 +1212,11 @@ impl PaletteView {
                     .into_iter()
                     .map(|hint| shortcut_hint(hint, cx)),
             )
-            .children(
-                self.shortcut_note(cx)
-                    .map(|note| render_shortcut_note(note, cx)),
-            )
+            .children(match (self.shortcut_note(cx), self.tab_hint()) {
+                (Some(note), _) => Some(render_shortcut_note(note, cx).into_any_element()),
+                (None, Some(hint)) => Some(shortcut_hint(hint, cx).ml_auto().into_any_element()),
+                (None, None) => None,
+            })
     }
 
     pub fn shortcut_note(&self, cx: &App) -> Option<String> {
@@ -1175,18 +1234,34 @@ impl PaletteView {
         if self.groups_shown.only().is_some() {
             return one_group::footer_hints(self.selected.is_some());
         }
+        if self.waits_for_the_task && self.selected.is_some() {
+            return vec![palette_loops::TYPE_WHAT_TO_DO];
+        }
         let enter = self.selected_row().map(|row| enter_hint(&row.pick));
-        let picks_folders = self.folder_list.is_some();
+        let picks_a_chip = self.chip_list.is_some();
         let has_one_row = self
             .selected_row()
             .is_some_and(|row| matches!(row.pick, Pick::PullRequest(_)));
-        let moves = !has_one_row && (!picks_folders || enter.is_some());
+        let has_rows = self.groups.iter().any(|group| !group.rows.is_empty());
+        let moves = has_rows && !has_one_row && (!picks_a_chip || enter.is_some());
         moves
             .then_some(labels::MOVE_HINT)
             .into_iter()
             .chain(enter)
-            .chain(picks_folders.then_some(labels::BACK_HINT))
+            .chain(picks_a_chip.then_some(labels::BACK_HINT))
             .collect()
+    }
+
+    pub fn tab_hint(&self) -> Option<&'static str> {
+        match self.chip_list.as_ref().map(|list| list.chip) {
+            Some(Chip::Loop) => Some(palette_loops::CHANGE_FOLDER),
+            Some(Chip::Folder) => None,
+            None => {
+                let has_loops = self.loops.shown().found().is_some();
+                let changes_it = has_loops && self.selected_task().is_some();
+                changes_it.then_some(palette_loops::CHANGE_LOOP)
+            }
+        }
     }
 }
 
@@ -1214,8 +1289,8 @@ fn render_shortcut_note(note: String, cx: &Context<PaletteView>) -> impl IntoEle
 
 fn enter_hint(pick: &Pick) -> &'static str {
     match pick {
-        Pick::NewSession(_) => labels::START_HINT,
-        Pick::NoFolder | Pick::Folder(_) => labels::PICK_HINT,
+        Pick::NewSession(_) | Pick::Urgent(_) => labels::START_HINT,
+        Pick::Loop(_) | Pick::NoFolder | Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
         Pick::Page(_)
         | Pick::Settings(_)
@@ -1240,8 +1315,10 @@ fn is_gone(file: &Path) -> bool {
 }
 
 fn shortcut(pick: &Pick, window: &Window) -> Option<String> {
-    let Pick::Action(action) = pick else {
-        return None;
+    let action = match pick {
+        Pick::Action(action) => action,
+        Pick::Urgent(_) => return Some(palette_loops::URGENT_KEYS.to_string()),
+        _ => return None,
     };
     let place = match action.0.when {
         When::OnCode | When::OnRustCode => crate::editor::view::KEY_CONTEXT,
@@ -1282,9 +1359,12 @@ impl Render for PaletteView {
             .on_action(
                 cx.listener(|palette, _: &PickRow, window, cx| palette.enter_pressed(window, cx)),
             )
-            .on_action(cx.listener(|palette, _: &ChangeFolder, window, cx| {
-                palette.change_folder(window, cx)
-            }))
+            .on_action(cx.listener(|palette, _: &StartAsUrgent, _, cx| palette.start_as_urgent(cx)))
+            .on_action(
+                cx.listener(|palette, _: &ChangeChips, window, cx| {
+                    palette.change_chips(window, cx)
+                }),
+            )
             .on_action(cx.listener(|palette, _: &Dismiss, window, cx| palette.dismiss(window, cx)))
             .on_action(cx.listener(PaletteView::turn_with_a_key))
             .flex()

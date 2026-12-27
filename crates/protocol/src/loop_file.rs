@@ -92,6 +92,8 @@ pub struct LoopListParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopList {
     pub files: Vec<LoopFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_by_default: Option<String>,
 }
 
 impl Client {

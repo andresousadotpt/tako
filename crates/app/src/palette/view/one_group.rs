@@ -89,7 +89,7 @@ impl PaletteView {
             return;
         }
         self.groups_shown = group.at_first();
-        self.folder_list = None;
+        self.chip_list = None;
         let placeholder = group.placeholder(self.repo_or_folder(cx));
         self.field.update(cx, |field, cx| {
             field.set_placeholder(placeholder, window, cx);

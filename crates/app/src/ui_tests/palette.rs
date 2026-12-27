@@ -22,6 +22,7 @@ use crate::workspace::Selection;
 mod files;
 mod folders;
 mod links;
+mod loops;
 mod panel;
 mod symbols;
 mod text;

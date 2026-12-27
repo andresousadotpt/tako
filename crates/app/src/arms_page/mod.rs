@@ -29,7 +29,7 @@ use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 mod arm_rows;
 mod default_loop;
 mod form;
-mod labels;
+pub mod labels;
 mod loop_rows;
 pub mod nearest;
 pub mod new_file;

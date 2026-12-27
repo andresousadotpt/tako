@@ -26,7 +26,7 @@ use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::arm::Arm;
 use crate::definitions::loop_file::Loop;
-use crate::session_methods::{Identified, identify_folders_of};
+use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
 use crate::{repo_settings, tasks};
@@ -37,12 +37,30 @@ const STARTS_WITH_A_GATE: &str = "This loop starts with a gate. Put a stage befo
 const ONE_LOOP_AT_A_TIME: &str =
     "A loop already runs in this session. Stop it, or start a new session.";
 
-pub async fn start(
+pub enum Started {
+    Loop(ArmId),
+    NoLoop { prompt: String },
+}
+
+pub async fn runs_by_default(
     daemon: &Arc<Daemon>,
-    params: &ArmStartParams,
-) -> Result<Option<ArmId>, RpcError> {
+    folders: Vec<PathBuf>,
+) -> Result<Option<String>, RpcError> {
+    let identified = identify_folders(daemon, folders).await;
+    let repos: Vec<RepoId> = identified
+        .repos
+        .into_iter()
+        .filter_map(|(_, repo)| repo)
+        .collect();
+    let choice = choice::choose("", defaults(daemon, None, &repos).await?, |_| false);
+    Ok((!choice.is_auto()).then_some(choice.runs))
+}
+
+pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Started, RpcError> {
     if params.arm_file.is_some() || params.worktree_of.is_some() {
-        return Ok(None);
+        return Ok(Started::NoLoop {
+            prompt: params.prompt.clone(),
+        });
     }
     let file = daemon.session_file(&params.session)?;
     let identified = identify_folders_of(daemon, &file).await?;
@@ -50,19 +68,24 @@ pub async fn start(
     let paths = folders.iter().map(|(folder, _)| folder.clone()).collect();
     let loops = read_definitions(daemon, paths, Places::read_loops).await?;
     let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();
-    let defaults = defaults(daemon, &file, &repos).await?;
+    let defaults = defaults(daemon, file.loop_name.clone(), &repos).await?;
     let choice = choice::choose(&params.prompt, defaults, |name| {
         find_loop(&loops, name).is_some()
     });
+    let says_nothing_after_the_name = choice.prompt.is_empty() && choice.is_for_this_task();
+    if choice.is_auto() && !says_nothing_after_the_name {
+        return Ok(Started::NoLoop {
+            prompt: choice.prompt,
+        });
+    }
     if has_a_loop_running(daemon, &params.session) {
         return if choice.is_for_this_task() {
             Err(RpcError::invalid_request(ONE_LOOP_AT_A_TIME))
         } else {
-            Ok(None)
+            Ok(Started::NoLoop {
+                prompt: choice.prompt,
+            })
         };
-    }
-    if choice.is_auto() {
-        return Ok(None);
     }
     if choice.prompt.is_empty() {
         let message = format!("Say what to do after /{}.", choice.runs);
@@ -89,7 +112,7 @@ pub async fn start(
     )?;
     let run = beginning.run(task, choice.prompt, places);
     let first = runner::begin(daemon, run, cast).await?;
-    Ok(Some(first))
+    Ok(Started::Loop(first))
 }
 
 pub(super) struct Beginning<'a> {
@@ -309,7 +332,7 @@ fn has_a_loop_running(daemon: &Daemon, session: &SessionId) -> bool {
 
 async fn defaults(
     daemon: &Arc<Daemon>,
-    file: &SessionFile,
+    session: Option<String>,
     repos: &[RepoId],
 ) -> Result<Defaults, RpcError> {
     let home = daemon.config().home.clone();
@@ -327,7 +350,7 @@ async fn defaults(
         .await
         .map_err(|error| RpcError::internal(error.to_string()))?;
     Ok(Defaults {
-        session: file.loop_name.clone(),
+        session,
         repos,
         you: name_in(&daemon.settings().values),
     })

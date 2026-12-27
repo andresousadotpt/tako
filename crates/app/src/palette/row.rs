@@ -11,6 +11,8 @@ use crate::editor::language_server::program_name;
 use crate::editor::line_colors::Styles;
 use crate::labels;
 use crate::labels::text_search::WITH_YOUR_UNSAVED_TEXT;
+use crate::palette::loop_rows::LoopPick;
+use crate::palette::loops::AUTO;
 use crate::palette::rows::{Again, Group, Mark, Note, Pick, Row, badge_of, on_one_line};
 use crate::palette::text_rows::TextLine;
 use crate::palette::text_search::FileLines;
@@ -36,9 +38,19 @@ const MARK_WIDTH: Pixels = px(14.);
 const ICON_SIZE: Pixels = px(12.);
 const DOT_SIZE: Pixels = px(9.);
 
+pub const NEW_SESSION_ROW: &str = "palette-new-session";
+const LOOP_NAME_WIDTH: Pixels = px(116.);
+const END_WIDTH: Pixels = px(16.);
+
+pub fn loop_row_id(name: &str) -> String {
+    format!("palette-loop-{name}")
+}
+
 pub fn row_id(pick: &Pick) -> String {
     match pick {
-        Pick::NewSession(_) => "palette-new-session".to_string(),
+        Pick::NewSession(_) => NEW_SESSION_ROW.to_string(),
+        Pick::Urgent(_) => "palette-urgent-task".to_string(),
+        Pick::Loop(picked) => loop_row_id(&picked.name),
         Pick::Action(action) => format!("palette-action-{}", action.0.name),
         Pick::Page(page) => format!("palette-{}", page.id()),
         Pick::Settings(section) => format!("palette-{}", section.id()),
@@ -250,7 +262,9 @@ pub fn row(row: &Row, selected: bool, keys: Option<String>, cx: &App) -> Statefu
         .h(height(row))
         .px_3()
         .when(selected, |line| line.bg(hsla(cx.palette().fill)));
-    if matches!(row.pick, Pick::PullRequest(_)) {
+    if let Pick::Loop(picked) = &row.pick {
+        fill_loop(line, row, picked, selected, cx)
+    } else if matches!(row.pick, Pick::PullRequest(_)) {
         fill_pull_request(line, row, selected, cx)
     } else if row.card {
         fill_card(line, row, selected, keys, cx)
@@ -300,6 +314,67 @@ fn fill_pull_request(line: Stateful<Div>, row: &Row, selected: bool, cx: &App) -
                 .children(detail),
         )
         .children(selected.then_some(enter))
+}
+
+fn fill_loop(
+    line: Stateful<Div>,
+    row: &Row,
+    picked: &LoopPick,
+    selected: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let palette = cx.palette();
+    let is_auto = picked.name == AUTO;
+    let role = if is_auto {
+        TextRole::Label
+    } else {
+        TextRole::Mono
+    };
+    let name = div()
+        .flex_none()
+        .min_w(LOOP_NAME_WIDTH)
+        .text_role(role, cx)
+        .text_color(hsla(palette.text))
+        .child(row.title.clone());
+    let about = div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(palette.muted))
+        .children(row.detail.clone());
+    let repo = picked.repo.clone().map(|repo| {
+        div()
+            .flex_none()
+            .max_w(px(160.))
+            .truncate()
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.muted))
+            .child(repo)
+    });
+    let end = div()
+        .flex()
+        .flex_none()
+        .justify_center()
+        .w(END_WIDTH)
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(palette.label));
+    let end = if picked.runs_now {
+        let check = icon(IconName::Check, cx).text_color(hsla(palette.tako_blue_text));
+        end.debug_selector(|| "palette-loop-runs-now".to_string())
+            .child(check)
+    } else if selected {
+        end.child(labels::ENTER_KEY)
+    } else {
+        end
+    };
+    line.items_center()
+        .gap(px(10.))
+        .rounded(px(6.))
+        .child(name)
+        .child(about)
+        .children(repo)
+        .child(end)
 }
 
 fn fill_line(
@@ -413,6 +488,7 @@ fn fill_card(
                 .items_center()
                 .gap(px(6.))
                 .child(folder_pill(row, cx))
+                .children(loop_pill(row, cx))
                 .children(keys.map(|keys| {
                     shortcut_hint(keys, cx)
                         .debug_selector(|| "palette-task-keys".to_string())
@@ -445,6 +521,30 @@ fn folder_pill(row: &Row, cx: &App) -> Div {
         pill.when(!row.badges.is_empty(), |pill| pill.pl_1())
             .border_color(hsla(palette.border))
     }
+}
+
+fn loop_pill(row: &Row, cx: &App) -> Option<Div> {
+    let Pick::NewSession(task) = &row.pick else {
+        return None;
+    };
+    let name = task.runs.on_the_chip()?;
+    let palette = cx.palette();
+    Some(
+        div()
+            .debug_selector(|| "palette-task-loop".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(23.))
+            .px(px(10.))
+            .rounded_full()
+            .border_1()
+            .border_color(hsla(palette.active))
+            .bg(hsla(palette.raised))
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.text))
+            .child(labels::task::loop_name(name)),
+    )
 }
 
 fn badges(row: &Row, cx: &App) -> Vec<Div> {
