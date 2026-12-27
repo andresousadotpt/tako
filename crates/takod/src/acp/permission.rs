@@ -9,7 +9,7 @@ use tako_protocol::arm::ArmId;
 use super::request;
 use crate::agents::requests::Requests;
 use crate::rules::action::Action;
-use crate::rules::set::only_tells_the_loop;
+use crate::rules::set::only_uses_takos_own_tools;
 use crate::rules::{RuleSet, Verdict};
 
 #[derive(Debug, Clone)]
@@ -39,7 +39,7 @@ pub struct RuleGate;
 impl PermissionGate for RuleGate {
     fn decide(&self, arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
         let actions = actions(arm, request);
-        if arm.refuse_all && !only_tells_the_loop(&actions) {
+        if arm.refuse_all && !only_uses_takos_own_tools(&actions) {
             return reject(arm, request);
         }
         match verdict(arm, &actions) {
@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn an_arm_that_only_reads_can_still_write_the_plan() {
+    fn an_arm_that_only_reads_can_still_use_takos_own_tools() {
         let arm = ArmContext {
             refuse_all: true,
             requests: Some(Requests {
@@ -240,9 +240,10 @@ mod tests {
             let call = ToolCallUpdate::new("mcp-1", fields);
             RuleGate.decide(&arm, &RequestPermissionRequest::new("s", call, options))
         };
-        assert_eq!(decide("step_add"), answer("yes"));
-        assert_eq!(decide("result_set"), answer("yes"));
-        assert_eq!(decide("read"), answer("no"));
+        for tool in ["step_add", "result_set", "search", "read", "history"] {
+            assert_eq!(decide(tool), answer("yes"), "{tool}");
+        }
+        assert_eq!(decide("memory_forget"), answer("no"));
     }
 
     #[test]

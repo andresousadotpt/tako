@@ -12,6 +12,7 @@ use super::shell::{self, Split, program_name};
 use super::{git, nested};
 use crate::mcp::SERVER_NAME;
 use crate::mcp::loop_tools::LOOP_TOOLS;
+use crate::mcp::tools::READING_TOOLS;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -138,7 +139,7 @@ impl RuleSet {
 
     pub fn verdict(&self, actions: &[Action], read_only: bool) -> Verdict {
         match self.verdict_of_your_rules(actions, read_only) {
-            Verdict::NotCovered if only_tells_the_loop(actions) => Verdict::Allow,
+            Verdict::NotCovered if only_uses_takos_own_tools(actions) => Verdict::Allow,
             verdict => verdict,
         }
     }
@@ -179,12 +180,13 @@ impl RuleSet {
     }
 }
 
-pub fn only_tells_the_loop(actions: &[Action]) -> bool {
-    let is_loop_tool = |action: &Action| {
+pub fn only_uses_takos_own_tools(actions: &[Action]) -> bool {
+    let never_asks = |tool: &str| LOOP_TOOLS.contains(&tool) || READING_TOOLS.contains(&tool);
+    let is_takos_own = |action: &Action| {
         matches!(action, Action::Mcp { server, tool }
-            if server == SERVER_NAME && LOOP_TOOLS.contains(&tool.as_str()))
+            if server == SERVER_NAME && never_asks(tool))
     };
-    !actions.is_empty() && actions.iter().all(is_loop_tool)
+    !actions.is_empty() && actions.iter().all(is_takos_own)
 }
 
 fn broken_deny_types(merged: &Merged) -> BTreeSet<RuleType> {
@@ -421,7 +423,7 @@ mod tests {
         let no = |name| Verdict::Deny(format!("the arm's tools have no {name}"));
         assert_eq!(rules.verdict(&run("npm test"), false), no("run"));
         assert_eq!(rules.verdict(&mcp("linear"), false), no("mcp"));
-        assert_eq!(rules.verdict(&mcp(SERVER_NAME), false), Verdict::NotCovered);
+        assert_eq!(rules.verdict(&mcp(SERVER_NAME), false), Verdict::Allow);
         let read = vec![Action::Read(PathBuf::from("/work/tree/README.md"))];
         assert_eq!(rules.verdict(&read, false), Verdict::Allow);
     }
@@ -434,9 +436,9 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_of_the_loop_never_ask_but_your_rules_win() {
+    fn takos_own_tools_never_ask_but_your_rules_win() {
         let no_rules = set_of(json!({}));
-        for tool in LOOP_TOOLS {
+        for tool in LOOP_TOOLS.into_iter().chain(READING_TOOLS) {
             assert_eq!(no_rules.verdict(&[tako_tool(tool)], false), Verdict::Allow);
             assert_eq!(no_rules.verdict(&[tako_tool(tool)], true), Verdict::Allow);
         }
@@ -448,11 +450,16 @@ mod tests {
         assert_eq!(no_rules.verdict(&[elsewhere], false), Verdict::NotCovered);
         assert_eq!(no_rules.verdict(&more, false), Verdict::NotCovered);
         assert_eq!(
-            no_rules.verdict(&[tako_tool("read")], false),
+            no_rules.verdict(&[tako_tool("memory_forget")], false),
             Verdict::NotCovered
         );
         let denied = set_of(json!({"deny": ["mcp(tako/step_add)"]}));
         let asks = set_of(json!({"ask": ["mcp(tako/step_add)"]}));
+        let no_reading = set_of(json!({"deny": ["mcp(tako/read)"]}));
+        assert_eq!(
+            no_reading.verdict(&[tako_tool("read")], false),
+            Verdict::Deny("mcp(tako/read)".to_string())
+        );
         assert_eq!(
             denied.verdict(&[tako_tool("step_add")], false),
             Verdict::Deny("mcp(tako/step_add)".to_string())

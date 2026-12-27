@@ -196,7 +196,7 @@ An arm without `run`, like the Reader, can't run `git log`. So it gets one more 
 - **Parameters:** `path`, from the arm's folder or absolute, and `limit`, the most commits to list. The default is 20.
 - **It answers** with the 5 people who changed the path most, and its newest commits: the ID, the date, the author's name, and the title. It counts the last 1,000 commits of the path. It never gives an email address.
 - **It stays in the session's folders,** and follows your read rules, like `read`.
-- **It asks for permission** like tako's `search` and `read`.
+- **It never asks for permission,** like tako's `search` and `read` ([TDD 0007](0007-mcp.md#takos-mcp-server)).
 
 ### Back to an earlier stage
 

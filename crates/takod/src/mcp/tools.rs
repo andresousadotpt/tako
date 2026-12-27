@@ -19,6 +19,7 @@ use crate::rules::of_arm::ReadRules;
 
 pub const SEARCH: &str = "search";
 pub const READ: &str = "read";
+pub const READING_TOOLS: [&str; 3] = [SEARCH, READ, history::HISTORY];
 pub const ARM_DOC_KINDS: [DocKind; 2] = [DocKind::Note, DocKind::Knowledge];
 
 const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code of your repos. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
