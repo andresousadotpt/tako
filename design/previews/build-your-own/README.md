@@ -4,3 +4,7 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 
 1. [13-arms.png](13-arms.png): every arm, global or repo, with its model and effort, and a new arm built by chat
 2. [14-loop-canvas.png](14-loop-canvas.png): a loop as a canvas next to its YAML, with a model for the loop and for one stage
+3. [226-loop-running.png](226-loop-running.png): a loop while it runs: the strip of stages, a gate, work sent back, and every way it stops
+4. [226-loop-running-dark.png](226-loop-running-dark.png): the same in dark
+5. [227-arms-and-loops-states.png](227-arms-and-loops-states.png): the Loops tab, files with an error, limits on Codex, off everywhere, and New arm
+6. [227-arms-and-loops-states-dark.png](227-arms-and-loops-states-dark.png): the same in dark

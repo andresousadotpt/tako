@@ -19,7 +19,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 | [TDD 0006](0006-gates.md#repo-trust)               | A repo's files run only after you trust the repo         |
 | [TDD 0014](0014-plan-compare.md#for-the-loops)     | The plan, its steps, and the functions the runner calls  |
 
-**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), and [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png). [Some states have no mockup yet](#states-to-draw).
+**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png), [226 A loop while it runs](../../design/previews/build-your-own/226-loop-running.png), and [227 Arms and loops, more states](../../design/previews/build-your-own/227-arms-and-loops-states.png).
 
 ## Goals
 
@@ -69,7 +69,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 - **A repo's files count only after you trust the repo.** `takod` reads them from your folder, never from an arm's worktree. So an arm can't change its own limits.
 - **The trust question** shows an arm's `model`, `tools`, `permissions`, `replaces`, and `stage`, and a loop's `stages`.
 - **A broken file** is left out. Its row on the Arms and loops page shows the error, and `tako check` prints it. The next nearest file with that name takes its place.
-- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. The loop line says "No arm named reveiwer".
+- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. The loop line says "No arm is named reveiwer".
 
 ### The default arms
 
@@ -232,25 +232,15 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 So `takod` moves and removes a stage as whole lines, with the comments right above it. The parser gives each entry's first line. `takod` parses the result before it saves, and refuses a change that doesn't read back as the loop it meant.
 
-### States to draw
-
-These have no mockup. Each is drawn and approved before its build:
-
-- The loop at a `check` gate, with **Continue**.
-- A stopped loop, with **Go on**, and a stage that sent the work back: "Round 2 of 2".
-- The **Loops** tab of screen 13, a file with an error, and the warning next to an arm's tools.
-- An arm that's off everywhere, and an arm with "No result".
-- Screens 13 and 14 again, with the YAML of ADR 0024.
-
 ### Errors
 
-| What fails                                      | What you see                                                   |
-| ----------------------------------------------- | -------------------------------------------------------------- |
-| A file doesn't parse, or has an unknown field   | Its row has the line and the reason, with **Ask an agent**     |
-| A loop names an arm that doesn't exist          | The loop line: "No arm named reveiwer". The loop doesn't start |
-| Two arms in one place replace the same arm      | Both rows say so. The arm they replace runs                    |
-| Every arm of the loop is off                    | **Go** is off, with "Every arm in this loop is off."           |
-| The canvas saves over a change you made by hand | The canvas shows your change, and asks you to do yours again   |
+| What fails                                      | What you see                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------------- |
+| A file doesn't parse, or has an unknown field   | Its row has the line and the reason, with **Ask an agent**        |
+| A loop names an arm that doesn't exist          | The loop line: "No arm is named reveiwer". The loop doesn't start |
+| Two arms in one place replace the same arm      | Both rows say so. The arm they replace runs                       |
+| Every arm of the loop is off                    | **Go** is off, with "Every arm in this loop is off."              |
+| The canvas saves over a change you made by hand | The canvas shows your change, and asks you to do yours again      |
 
 ## Options
 
@@ -281,7 +271,7 @@ These have no mockup. Each is drawn and approved before its build:
 
 Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also update [Arms](../product/arms.md), [Loops](../loops/README.md), the glossary, and TDDs 0003, 0006, and 0007.
 
-1. **Mockups** for the [states to draw](#states-to-draw).
+1. **Mockups.** Done: screens 226 and 227.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
 4. **The Arms tab** (#42), like screen 13.
@@ -301,6 +291,8 @@ What @andresousadotpt decided on 2026-12-27:
 - **The urgent loop has no Go.** It starts to write at once, in its own worktree. It's the one exception to "Go holds the arms that write" ([TDD 0014](0014-plan-compare.md#open)).
 - **A loop with no arm that writes** shows no plan card and no **Go**.
 - **The Reviewer sends work back at most 2 times** in the feature loop. Then the loop stops and asks you.
+- **Screens 226 and 227** are approved, and so are the new texts on screens 13 and 14.
+- **An agent profile lists the whole tools behind each word,** in `deny.tools` ([Tools](#tools)).
 
 ## Sources
 
