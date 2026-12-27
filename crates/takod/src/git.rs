@@ -4,6 +4,7 @@ pub mod changes;
 pub mod commit;
 pub mod fields;
 pub mod first_commit;
+pub mod history;
 pub mod hooks;
 pub mod ignored;
 pub mod lfs;

@@ -59,15 +59,16 @@ At the end of a session, tako asks one line: "What surprised you?"
 
 ## The loops
 
-| Loop                    | When                                             |
-| ----------------------- | ------------------------------------------------ |
-| [Feature](feature.md)   | Building something new                           |
-| [Debug](debug.md)       | Finding and fixing a bug. The most valuable one. |
-| [Refactor](refactor.md) | An area you almost master                        |
-| [Urgent](urgent.md)     | You must ship now and learn later                |
-| [Explore](explore.md)   | A codebase you've never been in                  |
-| [Research](research.md) | A question or topic you want to understand       |
-| [Learning](learning.md) | A session only for learning                      |
+| Loop                               | When                                             |
+| ---------------------------------- | ------------------------------------------------ |
+| [Feature](feature.md)              | Building something new                           |
+| [Debug](debug.md)                  | Finding and fixing a bug. The most valuable one. |
+| [Socratic](debug.md#socratic-mode) | A bug you want to find yourself                  |
+| [Refactor](refactor.md)            | An area you almost master                        |
+| [Urgent](urgent.md)                | You must ship now and learn later                |
+| [Explore](explore.md)              | A codebase you've never been in                  |
+| [Research](research.md)            | A question or topic you want to understand       |
+| [Learning](learning.md)            | A session only for learning                      |
 
 ## Pick a loop
 

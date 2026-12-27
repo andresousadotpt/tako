@@ -7,6 +7,7 @@ pub mod edit;
 pub mod entry;
 pub mod found;
 pub mod handler;
+pub mod history;
 pub mod list;
 pub mod loop_tools;
 pub mod output;

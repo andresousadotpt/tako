@@ -53,16 +53,17 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 
 ### Parts
 
-| Part          | Where in `takod`               | Job                                                                 |
-| ------------- | ------------------------------ | ------------------------------------------------------------------- |
-| Definitions   | `definitions/`                 | Reads arm and loop files, checks them, and finds one by name        |
-| Shipped files | `crates/takod/arms/`, `loops/` | The nine default arms and the default loops, built into `takod`     |
-| Arm rules     | `rules/`                       | Turns an arm's `tools` and `permissions` into rules                 |
-| Loop choice   | `loops/choice.rs`              | Finds the loop for a prompt. Pure                                   |
-| Runner state  | `loops/run.rs`                 | Decides what runs next, from what just ended. Pure                  |
-| Runner        | `loops/runner.rs`              | Starts arms, passes handoffs, and saves the run                     |
-| Before Go     | `loops/before_go.rs`           | Changes the loop while the plan waits, and shows which arms are off |
-| Loop tools    | `mcp/loop_tools.rs`            | `step_add` and `result_set`                                         |
+| Part          | Where in `takod`                   | Job                                                                 |
+| ------------- | ---------------------------------- | ------------------------------------------------------------------- |
+| Definitions   | `definitions/`                     | Reads arm and loop files, checks them, and finds one by name        |
+| Shipped files | `crates/takod/arms/`, `loops/`     | The nine default arms and the default loops, built into `takod`     |
+| Arm rules     | `rules/`                           | Turns an arm's `tools` and `permissions` into rules                 |
+| Loop choice   | `loops/choice.rs`                  | Finds the loop for a prompt. Pure                                   |
+| Runner state  | `loops/run.rs`                     | Decides what runs next, from what just ended. Pure                  |
+| Runner        | `loops/runner.rs`                  | Starts arms, passes handoffs, and saves the run                     |
+| Before Go     | `loops/before_go.rs`               | Changes the loop while the plan waits, and shows which arms are off |
+| Loop tools    | `mcp/loop_tools.rs`                | `step_add` and `result_set`                                         |
+| History       | `mcp/history.rs`, `git/history.rs` | Who changed a path most, and its newest commits                     |
 
 ### Definitions
 
@@ -167,6 +168,7 @@ An arm can use only what its `tools` list names. tako holds that in three places
 - **Only one arm writes at a time** ([TDD 0005](0005-agents.md#worktrees)). An arm with `edit` or `run` waits for its turn. Arms that have neither take no write lock, so they run at the same time.
 - **`per: step`** gives each arm its own worktree, so arms can test several ideas at once.
 - **With no repo,** arms work in the folder or the scratch folder, and take turns there ([TDD 0017](0017-no-repo.md#where-an-arm-works)). With `per: step`, they take turns too.
+- **Once you add a folder of yours,** a loop works there, not in the scratch folder.
 
 **Steps.** An arm with `edit` takes the next waiting step, does it in one turn, and takes the next. With `per: repo`, it takes the steps of its repo. A step for every repo is done when each repo's arm has done it. With no step waiting, the arm gets the whole task in one turn. With `per: step`, each arm keeps its own step.
 
@@ -186,6 +188,15 @@ Both tools never ask for permission, in every mode, because they change only the
 - **A wrong call** gets an error that says what to fix, so the arm can call again.
 - **No step:** the plan is [stopped](0014-plan-compare.md#a-stopped-plan), and you add steps or try again.
 - **No result** counts as passed. The arm's chip says "No result", and you still review the diff.
+
+### Read the git history
+
+An arm without `run`, like the Reader, can't run `git log`. So it gets one more tool, `history`.
+
+- **Parameters:** `path`, from the arm's folder or absolute, and `limit`, the most commits to list. The default is 20.
+- **It answers** with the 5 people who changed the path most, and its newest commits: the ID, the date, the author's name, and the title. It counts the last 1,000 commits of the path. It never gives an email address.
+- **It stays in the session's folders,** and follows your read rules, like `read`.
+- **It asks for permission** like tako's `search` and `read`.
 
 ### Back to an earlier stage
 
@@ -240,12 +251,13 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 
 ### The default loops
 
-Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)).
+Each but `socratic` ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)).
 
 | Loop       | Stages, with gates in bold                                                                                              |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `feature`  | read, predict, plan, **plan**, write (per repo), test, review (back to write, 2 times), compare, keep                   |
 | `debug`    | predict, plan, try (per step), compare, **check** ("Read what the arms found, then press Continue."), write, test, keep |
+| `socratic` | predict, try, **check** ("Answer the Coach until you find the cause. Fix it, then press Continue."), test, keep         |
 | `refactor` | read, **check** ("Write the change, then press Continue."), review, compare, keep                                       |
 | `urgent`   | write (per repo), test                                                                                                  |
 | `research` | read, **check** ("Write a short summary, then press Continue."), review, keep                                           |
@@ -255,7 +267,8 @@ Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-
 - **The explore loop's steps are a learning path.** You do them, not an arm.
 - **The research loop gives a reading path,** never the answer.
 - **These differences are in each stage's `prompt`,** so the arms stay the same in every loop.
-- **Socratic mode** is a loop file of its own, with the Coach in place of the arms that investigate.
+- **Socratic mode** is the `socratic` loop, with the Coach in place of the arms that investigate. You answer the Coach in its thread while the gate waits, and you write the fix. It has no `intent`, so only you pick it. It hasn't run on a real agent yet.
+- **The explore loop's Reader names who knows the area best,** and why strange code is the way it is, from [`history`](#read-the-git-history).
 - **The learning loop** comes in M5.
 
 ### Data

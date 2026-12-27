@@ -9,6 +9,7 @@ use tako_protocol::index::{
     CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, RootKind, RootState,
 };
 
+use super::history;
 use super::loop_tools;
 use super::output;
 use super::token::Grant;
@@ -50,6 +51,7 @@ pub struct ReadArgs {
 
 pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
     let mut tools = vec![search_tool(grant), read_tool()];
+    tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
     tools
 }
@@ -107,6 +109,7 @@ pub async fn call(
             Ok(args) => read(daemon, arm, args).await,
             Err(error) => Err(format!("The read arguments are wrong: {error}.")),
         },
+        history::HISTORY => history::read(daemon, arm, arguments).await,
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
         _ => Err(format!("tako has no tool named {name}.")),

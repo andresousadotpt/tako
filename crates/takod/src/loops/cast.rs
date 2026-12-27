@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tako_protocol::RpcError;
@@ -145,6 +145,17 @@ impl RepoCast {
                 .map(|_| ArmOff::Repos(vec![self.repo.clone()]))
         }
     }
+}
+
+pub fn without_scratch(
+    mut folders: Vec<(PathBuf, RepoId)>,
+    scratch: Option<&Path>,
+) -> Vec<(PathBuf, RepoId)> {
+    let is_yours = |folder: &Path| Some(folder) != scratch;
+    if folders.iter().any(|(folder, _)| is_yours(folder)) {
+        folders.retain(|(folder, _)| is_yours(folder));
+    }
+    folders
 }
 
 pub fn folders_of(identified: &Identified, first: Option<&RepoId>) -> Vec<(PathBuf, RepoId)> {

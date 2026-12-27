@@ -210,3 +210,18 @@ fn work_that_was_sent_back_says_who_sent_it_and_why() {
     );
     assert_eq!(run.stages[2].state, RunStageState::Now);
 }
+
+#[test]
+fn an_arm_that_cant_run_git_reads_the_history_with_takos_tool() {
+    let history = |path: &str, says: &str| {
+        let arguments = json!({ "path": path });
+        format!("    - call_tool: {{ name: history, arguments: {arguments}, says: {says:?} }}\n")
+    };
+    let reads = history(".", "Who changed it most")
+        + &history("README.md", "Newest commits:")
+        + &history("..", ".. isn't in your repo.");
+    let ship = start(&turn(&reads, "I read the history."), "", "");
+
+    ship.until_run_has("waits_for_go");
+    assert!(ship.run_file().contains("I read the history."));
+}

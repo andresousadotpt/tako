@@ -22,9 +22,10 @@ pub const ARM_FILES: [(&str, &str); 9] = [
     ("scribe.yaml", include_str!("../../arms/scribe.yaml")),
 ];
 
-pub const LOOP_FILES: [(&str, &str); 6] = [
+pub const LOOP_FILES: [(&str, &str); 7] = [
     ("feature.yaml", include_str!("../../loops/feature.yaml")),
     ("debug.yaml", include_str!("../../loops/debug.yaml")),
+    ("socratic.yaml", include_str!("../../loops/socratic.yaml")),
     ("refactor.yaml", include_str!("../../loops/refactor.yaml")),
     ("urgent.yaml", include_str!("../../loops/urgent.yaml")),
     ("research.yaml", include_str!("../../loops/research.yaml")),
@@ -113,10 +114,14 @@ mod tests {
     }
 
     #[test]
-    fn each_shipped_loop_has_its_own_intent() {
+    fn each_shipped_loop_has_its_own_intent_and_only_you_pick_socratic() {
         for shipped in shipped_loops() {
             let intent = serde_json::to_value(shipped.fields.intent).unwrap();
-            assert_eq!(intent, shipped.name.as_str());
+            if shipped.name == "socratic" {
+                assert!(intent.is_null());
+            } else {
+                assert_eq!(intent, shipped.name.as_str());
+            }
         }
     }
 }

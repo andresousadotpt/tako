@@ -9,6 +9,13 @@ For finding and fixing a bug. It's the most valuable loop: research shows the bi
 
 **From an error:** [Ask an agent](../product/workspace.md#ask-an-agent) opens this loop, so you write a hypothesis there too. Arms start when you send the message. tako hides what they find until you answer or the time runs out.
 
-**Socratic mode** (optional): the agent never gives the answer. It only asks the next question that narrows the search. Use it in areas you want to master.
+## Socratic mode
+
+A loop of its own, for areas you want to master. Start your prompt with `/socratic`.
+
+1. The **Coach** reads the code. It never gives you the answer. It only asks the next question that narrows the search.
+2. You answer in its thread, for as long as you need.
+3. You find the cause, fix it, and press **Continue**.
+4. The **Tester** checks that the bug is gone.
 
 ← [All loops](README.md)

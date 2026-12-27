@@ -1,0 +1,22 @@
+name: socratic
+shown_name: Socratic
+stages:
+    - stage: predict
+    - stage: try
+      arms: [coach]
+      prompt: |
+          The user looks for the cause of a bug and wants to find it alone. Never give the answer, even when they ask for it.
+
+          - Read the code first, so each question brings them closer to the cause.
+          - Ask the one question that narrows the search the most, and end your turn. The user answers here.
+          - When they name a cause, ask for the evidence: a log line, a value, or a test that fails.
+          - When the evidence proves the cause, say so in one line. Then tell them to fix it and press Continue.
+    - gate: check
+      text: Answer the Coach until you find the cause. Fix it, then press Continue.
+    - stage: test
+      arms: [tester]
+      prompt: |
+          The user found the cause and wrote the fix. Check that the bug is gone, and that nothing else broke.
+
+          When something still fails, show what you saw. Don't fix it, and don't name the cause.
+    - stage: keep

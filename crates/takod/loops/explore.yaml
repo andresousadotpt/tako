@@ -11,6 +11,8 @@ stages:
           - Name the entry points, the main modules, the services outside the repo, and the tests.
           - Show how the data flows from the start to the end.
           - Explain each word that has a special meaning in this codebase.
+          - For code that looks strange, find the reason: read its history with tako's history tool, and the docs and ADRs next to it. Name the commit or the file that says why.
+          - Name the 1 or 2 people who know the area of their goal best, from the same history. Say how many commits, and when the last one was.
     - stage: compare
     - stage: plan
       arms: [splitter]

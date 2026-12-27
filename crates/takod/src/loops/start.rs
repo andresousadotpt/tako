@@ -13,7 +13,7 @@ use tako_protocol::task::{
 };
 use tako_protocol::types::SessionId;
 
-use super::cast::{Cast, LeftOut, Part, find_loop, folders_of};
+use super::cast::{Cast, LeftOut, Part, find_loop, folders_of, without_scratch};
 use super::choice::{self, Defaults};
 use super::record::TaskRun;
 use super::run::{Run, RunState};
@@ -29,7 +29,7 @@ use crate::definitions::loop_file::Loop;
 use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
-use crate::{repo_settings, tasks};
+use crate::{repo_settings, scratch, tasks};
 
 const DEFAULT_LOOP: &str = "default_loop";
 pub(super) const EVERY_ARM_IS_OFF: &str = "Every arm in this loop is off.";
@@ -64,7 +64,9 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     }
     let file = daemon.session_file(&params.session)?;
     let identified = identify_folders_of(daemon, &file).await?;
-    let folders = folders_of(&identified, params.repo.as_ref());
+    let own_scratch = scratch::own_folder(&daemon.config().home, &file);
+    let all_folders = folders_of(&identified, params.repo.as_ref());
+    let folders = without_scratch(all_folders, own_scratch.as_deref());
     let paths = folders.iter().map(|(folder, _)| folder.clone()).collect();
     let loops = read_definitions(daemon, paths, Places::read_loops).await?;
     let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();
