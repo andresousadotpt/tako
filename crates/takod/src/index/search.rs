@@ -142,6 +142,7 @@ fn code_hit(db: &Connection, chunk_id: &str) -> Result<Option<CodeHit>, StoreErr
                 repo: row.get::<_, Option<String>>(6)?.map(RepoId),
                 line: None,
                 text: None,
+                by_meaning: false,
             })
         })
         .optional()?;

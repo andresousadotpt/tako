@@ -311,12 +311,14 @@ This keeps your comments, your order, and every other line. A new list or block 
 ~/Library/Caches/tako/
 ├── version          one line: the index format number
 ├── tako.db          SQLite, with tako.db-wal and tako.db-shm
-└── code/            the tantivy index
+├── code/            the tantivy index
+├── meaning.db       the vectors for search by meaning
+└── models/          the model files for search by meaning
 ```
 
 On Linux the folder is `$XDG_CACHE_HOME/tako`, or `~/.cache/tako` ([ADR 0005](../adrs/0005-storage-search.md)). With `TAKO_HOME` set, the cache goes in `$TAKO_HOME/cache/`, so a CI run or a test home never touches your real cache. `takod`'s config holds the cache folder, so tests pass a temp folder.
 
-- **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one.
+- **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one. It keeps `meaning.db` and `models/`, because they take long to get back.
 - **A new cache starts empty.** The walk on start fills it, the same walk that catches changes made while `takod` was off. Search finds each file as soon as it's indexed.
 - **Nothing in the cache is source.** Every row comes from a file. Lose it, and you lose only time.
 
@@ -520,19 +522,22 @@ A crash in step 4 leaves no `version` file, so the next start makes a new cache.
 | `code.search`      | Request      | Query, and filters: repo, language. Returns path, lines, symbol                                                  |
 | `index.status`     | Request      | Each root: state, files indexed, total, error. Whether a rebuild runs                                            |
 | `index.rebuild`    | Request      | Starts a full rebuild. Returns at once                                                                           |
+| `index.read_again` | Request      | Read a folder by meaning again after it stopped                                                                  |
 | `index.progress`   | Notification | Root, files done, total, state                                                                                   |
 
 The fields, as #8 built them:
 
-| Name             | Params                                                                                                                                           | Result or payload                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `docs.search`    | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`                         |
-| `code.search`    | `query`, and optional `repo`, `lang`, `limit`                                                                                                    | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`, `line`, `text`                     |
-| `index.status`   | none                                                                                                                                             | `rebuilding`, and `roots`: `root`, `kind` (`tako` or `library`), `state`, `files`, `total`, `error`    |
-| `index.rebuild`  | none                                                                                                                                             | `{}`                                                                                                   |
-| `index.progress` |                                                                                                                                                  | `root`, `files`, `total`, `state` (`ready`, `indexing`, or `stopped`). Every 100 files, and at the end |
+| Name               | Params                                                                                                                                           | Result or payload                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `docs.search`      | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`                                    |
+| `code.search`      | `query`, and optional `repo`, `lang`, `limit`, `by_meaning`                                                                                      | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`, `line`, `text`, `by_meaning`                  |
+| `index.status`     | none                                                                                                                                             | `rebuilding`, and `roots`: `root`, `kind` (`tako` or `library`), `state`, `files`, `total`, `error`, `meaning`    |
+| `index.rebuild`    | none                                                                                                                                             | `{}`                                                                                                              |
+| `index.read_again` | `root`                                                                                                                                           | `{}`. Reads the folder by meaning again after it stopped                                                          |
+| `index.progress`   |                                                                                                                                                  | `root`, `files`, `total`, `state` (`ready`, `indexing`, or `stopped`), `meaning`. Every 100 files, and at the end |
 
 - `limit` is 20 by default, and at most 200. Paths are absolute.
+- `by_meaning` and `meaning` are for [search by meaning](0018-settings.md#search-by-meaning).
 - `line` and `text` are the best line of a `code.search` hit: the one with the most words of your query. `text` is redacted, and at most 300 characters. Both are `null` when `takod` can't read the file.
 - The library's index leaves out hidden files, and files whose names often hold secrets ([TDD 0018](0018-settings.md#knowledge-library)).
 - **Knowledge library roots** come from `knowledge_library` in `settings.yaml`: a list of absolute folder paths. Change the list, and `takod` indexes the new folders and drops the ones you removed. A path that isn't absolute or can't be read shows as `stopped`, with the error.

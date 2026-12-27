@@ -1,20 +1,27 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::index::{
-    CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult, IndexStatusResult,
+    CodeHit, CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult, IndexProgress,
+    IndexStatusResult,
 };
+use tako_protocol::method;
 use tako_protocol::types::Empty;
 
 use crate::daemon::Daemon;
 use crate::index::{Job, KNOWLEDGE_LIBRARY_KEY, StoreError, best_line};
+use crate::meaning::SEARCH_BY_MEANING_KEY;
 use crate::params::field;
 
 impl Daemon {
     pub fn index_status(&self) -> IndexStatusResult {
-        self.storage().index().status()
+        let mut status = self.storage().index().status();
+        for root in &mut status.roots {
+            root.meaning = self.storage().meaning().status(&root.root);
+        }
+        status
     }
 
     pub fn rebuild_index(&self) -> Empty {
@@ -23,20 +30,52 @@ impl Daemon {
     }
 
     pub fn link_knowledge_library(&self) {
-        let values = self.settings().values;
-        let folders = values
-            .get(KNOWLEDGE_LIBRARY_KEY)
-            .and_then(Value::as_array)
-            .map(|folders| {
-                folders
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(PathBuf::from)
-                    .collect()
-            })
-            .unwrap_or_default();
-        self.storage().index().send(Job::Library(folders));
+        let settings = self.settings();
+        let library = folders(&settings.values, KNOWLEDGE_LIBRARY_KEY);
+        if settings.error.is_none() {
+            let by_meaning = folders(&settings.values, SEARCH_BY_MEANING_KEY);
+            self.storage().meaning().use_folders(&library, &by_meaning);
+        }
+        self.storage().index().send(Job::Library(library));
     }
+
+    pub fn read_again(&self, params: Option<&Value>) -> Result<Empty, RpcError> {
+        let root: PathBuf = field(params, "root")?;
+        self.storage().meaning().read_again(&root);
+        Ok(Empty {})
+    }
+
+    pub fn report_meaning(&self, root: &Path) {
+        let status = self.index_status().roots;
+        if let Some(status) = status.into_iter().find(|status| status.root == root) {
+            let progress = IndexProgress {
+                root: status.root,
+                files: status.files,
+                total: status.total,
+                state: status.state,
+                meaning: status.meaning,
+            };
+            self.notify_apps(method::INDEX_PROGRESS, progress);
+        }
+    }
+
+    pub fn find_code(&self, params: &CodeSearchParams) -> Result<Vec<CodeHit>, StoreError> {
+        let mut hits = self.storage().index().search_code(params)?.hits;
+        if params.by_meaning {
+            hits.extend(self.storage().meaning().find(params, &hits));
+        }
+        Ok(hits)
+    }
+}
+
+fn folders(settings: &Value, key: &str) -> Vec<PathBuf> {
+    let folders = settings.get(key).and_then(Value::as_array);
+    folders
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(PathBuf::from)
+        .collect()
 }
 
 pub async fn search_docs(
@@ -56,11 +95,12 @@ pub async fn search_code(
         repo: field(params.as_ref(), "repo")?,
         lang: field(params.as_ref(), "lang")?,
         limit: field(params.as_ref(), "limit")?,
+        by_meaning: field::<Option<_>>(params.as_ref(), "by_meaning")?.unwrap_or_default(),
     };
     run_blocking(move || {
-        let mut found = daemon.storage().index().search_code(&params)?;
-        best_line::fill(&params.query, &mut found.hits, &daemon.secret_values());
-        Ok(found)
+        let mut hits = daemon.find_code(&params)?;
+        best_line::fill(&params.query, &mut hits, &daemon.secret_values());
+        Ok(CodeSearchResult { hits })
     })
     .await
 }

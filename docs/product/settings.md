@@ -131,7 +131,7 @@ Each event goes to a macOS notification, stays in tako, or is off.
 - **Unlink** a folder when you don't need it. tako drops its index, never your files.
 - Search the library from here. You see each file's best line, with secrets removed. Click one to show it in Finder.
 - tako leaves out hidden files, and files whose names often hold secrets, like `*.pem`.
-- **Search by meaning**: off until you turn it on, one repo at a time. Then a small model runs on your Mac, or you use your own provider's API. The API sends your files to that provider, so tako warns you first. Arms always try keyword search first. See [ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second).
+- **Search by meaning**: off until you turn it on, one folder at a time. Then a small model runs on your Mac, and your files stay there. The first time, tako downloads it: 625 MB. Later you can use your own provider's API instead. The API sends your files to that provider, so tako warns you first. Arms always get keyword hits first. See [TDD 0018](../tdds/0018-settings.md#search-by-meaning) and [ADR 0005](../adrs/0005-storage-search.md#grep-first-embeddings-second).
 - A folder that stopped shows why, and **Ask an agent**.
 
 ## Privacy and data

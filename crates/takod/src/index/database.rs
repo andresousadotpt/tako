@@ -31,10 +31,10 @@ impl From<rusqlite::Error> for OpenError {
     }
 }
 
-pub fn open_writer(path: &Path) -> Result<Connection, OpenError> {
+pub fn open_writer(path: &Path, migrations: &Migrations) -> Result<Connection, OpenError> {
     let mut connection = Connection::open(path)?;
     set_pragmas(&connection)?;
-    migrations()
+    migrations
         .to_latest(&mut connection)
         .map_err(OpenError::Migration)?;
     Ok(connection)
@@ -67,7 +67,7 @@ mod tests {
     fn a_new_database_uses_wal() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("tako.db");
-        let writer = open_writer(&path).unwrap();
+        let writer = open_writer(&path, &migrations()).unwrap();
         let mode: String = writer
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .unwrap();
@@ -87,10 +87,13 @@ mod tests {
     fn a_database_from_a_newer_tako_fails_to_open() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("tako.db");
-        drop(open_writer(&path).unwrap());
+        drop(open_writer(&path, &migrations()).unwrap());
         let newer = Connection::open(&path).unwrap();
         newer.pragma_update(None, "user_version", 99).unwrap();
         drop(newer);
-        assert!(matches!(open_writer(&path), Err(OpenError::Migration(_))));
+        assert!(matches!(
+            open_writer(&path, &migrations()),
+            Err(OpenError::Migration(_))
+        ));
     }
 }

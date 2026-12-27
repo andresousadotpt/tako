@@ -13,8 +13,7 @@ tako-protocol.workspace = true
 url.workspace = true
 
 [build-dependencies]
-sha2.workspace = true
+tako-build-archive.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-sha2.workspace = true

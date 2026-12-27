@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
+use crate::meaning::Meaning;
 use crate::method;
 use crate::storage::RepoId;
 use crate::types::Empty;
@@ -77,6 +78,7 @@ pub struct CodeSearchParams {
     pub repo: Option<RepoId>,
     pub lang: Option<String>,
     pub limit: Option<u32>,
+    pub by_meaning: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +91,7 @@ pub struct CodeHit {
     pub repo: Option<RepoId>,
     pub line: Option<u32>,
     pub text: Option<String>,
+    pub by_meaning: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +122,7 @@ pub struct RootStatus {
     pub files: u64,
     pub total: u64,
     pub error: Option<String>,
+    pub meaning: Meaning,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +137,7 @@ pub struct IndexProgress {
     pub files: u64,
     pub total: u64,
     pub state: RootState,
+    pub meaning: Meaning,
 }
 
 impl Client {

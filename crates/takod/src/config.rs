@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tako_platform::account::Account;
+use tako_platform::power::{PowerMode, SystemPowerMode};
 use tako_platform::secrets::{NoStore, SecretStore};
 use tako_platform::system_protection::{SystemIntegrityProtection, SystemProtection};
 
@@ -14,6 +15,7 @@ use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::ghost_prediction;
 use crate::language_servers::Limits;
 use crate::mcp::relay;
+use crate::meaning::{MODEL_PROGRAM, ModelSource};
 use crate::peer;
 use tako_platform::sandbox::{self, Sandbox};
 
@@ -41,6 +43,9 @@ pub struct Config {
     pub installer: Arc<dyn Installer>,
     pub shipped_agents: Vec<ShippedProfile>,
     pub tako_cli: PathBuf,
+    pub model_program: PathBuf,
+    pub model_source: ModelSource,
+    pub power: Arc<dyn PowerMode>,
     pub app_rule: AppRule,
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
@@ -68,7 +73,10 @@ impl Config {
             agent_env: AgentEnvSetup::default(),
             installer: Arc::new(NpmInstaller),
             shipped_agents: SHIPPED.to_vec(),
-            tako_cli: relay::next_to_takod(),
+            tako_cli: next_to_takod(relay::TAKO_CLI),
+            model_program: next_to_takod(MODEL_PROGRAM),
+            model_source: ModelSource::release(),
+            power: Arc::new(SystemPowerMode),
             app_rule: AppRule::of_this_build(),
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,
@@ -88,4 +96,11 @@ impl Config {
         self.secrets = secrets;
         self
     }
+}
+
+fn next_to_takod(program: &str) -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|takod| takod.parent().map(|folder| folder.join(program)))
+        .unwrap_or_else(|| PathBuf::from(program))
 }

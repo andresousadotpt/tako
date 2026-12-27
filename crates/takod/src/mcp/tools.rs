@@ -139,9 +139,10 @@ fn run_search(daemon: &Daemon, args: &SearchArgs) -> Result<String, String> {
             let params = CodeSearchParams {
                 query: args.query.clone(),
                 limit: args.limit,
+                by_meaning: true,
                 ..CodeSearchParams::default()
             };
-            let hits = index.search_code(&params).map_err(failed)?.hits;
+            let hits = daemon.find_code(&params).map_err(failed)?;
             Ok(listed(&args.query, hits.iter().map(code_hit_text)))
         }
     }
@@ -169,10 +170,13 @@ fn doc_hit_text(hit: &DocHit) -> String {
 fn code_hit_text(hit: &CodeHit) -> String {
     let place = format!("{}:{}-{}", hit.path.display(), hit.start_line, hit.end_line);
     let lang = hit.lang.as_deref().unwrap_or("text");
-    match &hit.symbol {
-        Some(symbol) => format!("{place} {symbol} ({lang})"),
-        None => format!("{place} ({lang})"),
-    }
+    let symbol = hit.symbol.as_ref().map(|symbol| format!(" {symbol}"));
+    let how = if hit.by_meaning {
+        ", found by meaning"
+    } else {
+        ""
+    };
+    format!("{place}{} ({lang}{how})", symbol.unwrap_or_default())
 }
 
 fn indexing_roots(daemon: &Daemon) -> Vec<PathBuf> {

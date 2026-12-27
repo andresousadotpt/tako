@@ -22,9 +22,14 @@ pub struct Root {
 
 impl Root {
     pub fn repo_key(&self) -> String {
-        self.repo
-            .clone()
-            .unwrap_or_else(|| self.path.to_string_lossy().into_owned())
+        repo_key(self.repo.as_deref(), &self.path)
+    }
+}
+
+pub fn repo_key(repo: Option<&str>, folder: &Path) -> String {
+    match repo {
+        Some(repo) => repo.to_string(),
+        None => folder.to_string_lossy().into_owned(),
     }
 }
 
@@ -107,7 +112,8 @@ pub type StoreResult<T> = Result<T, StoreError>;
 impl Store {
     pub fn open(cache: CacheFolder) -> StoreResult<Store> {
         create_private_folder(&cache.code())?;
-        let db = database::open_writer(&cache.database()).map_err(StoreError::Open)?;
+        let db = database::open_writer(&cache.database(), &database::migrations())
+            .map_err(StoreError::Open)?;
         let code = CodeIndex::open_or_create(&cache.code())?;
         db.execute_batch("BEGIN")?;
         Ok(Store {

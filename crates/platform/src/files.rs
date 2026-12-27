@@ -309,6 +309,14 @@ fn copy_attributes(_: &File, _: &File) -> io::Result<()> {
     Ok(())
 }
 
+pub fn free_space(folder: &Path) -> io::Result<u64> {
+    let folder = c_string(folder.as_os_str())?;
+    let mut found = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    done(unsafe { libc::statvfs(folder.as_ptr(), found.as_mut_ptr()) })?;
+    let found = unsafe { found.assume_init() };
+    Ok(u64::from(found.f_bavail) * found.f_frsize)
+}
+
 fn c_string(text: &OsStr) -> io::Result<CString> {
     CString::new(text.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
 }

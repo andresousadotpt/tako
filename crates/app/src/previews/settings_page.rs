@@ -18,6 +18,7 @@ const GENERAL: &str = "repos-and-settings/222-general-pictures.png";
 const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
 const LIBRARY: &str = "repos-and-settings/220-knowledge-library-states.png";
+const BY_MEANING: &str = "repos-and-settings/225-search-by-meaning.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
 const MEGABYTE: u64 = 1_000_000;
@@ -159,6 +160,106 @@ fn library_folder(name: &str, home: &Path) -> String {
     folder.display().to_string()
 }
 
+fn meaning(state: &str, done: u64, total: u64, seconds_left: Option<u64>) -> Value {
+    json!({
+        "state": state, "done": done, "total": total,
+        "seconds_left": seconds_left, "error": null,
+    })
+}
+
+fn failed_meaning(state: &str, error: &str) -> Value {
+    json!({"state": state, "done": 0, "total": 0, "seconds_left": null, "error": error})
+}
+
+fn folders_by_meaning(takod: &FakeTakod, home: &Path, folders: &[(&str, u64, Value)]) {
+    let ready: Vec<_> = folders
+        .iter()
+        .map(|(name, files, _)| (*name, "ready", *files, None))
+        .collect();
+    library(takod, home, &ready);
+    let roots: Vec<Value> = folders
+        .iter()
+        .map(|(name, files, meaning)| {
+            json!({
+                "root": library_folder(name, home), "kind": "library", "state": "ready",
+                "files": files, "total": files, "error": null, "meaning": meaning,
+            })
+        })
+        .collect();
+    takod.set_reply(
+        method::INDEX_STATUS,
+        json!({"rebuilding": false, "roots": roots}),
+    );
+}
+
+fn one_folder_has_it_on(takod: &FakeTakod, home: &Path) {
+    let folders = [
+        ("team-handbook", 412, meaning("ready", 900, 900, Some(0))),
+        ("Documents/specs", 38, meaning("off", 0, 60, Some(36))),
+        ("postgres-docs", 2914, meaning("off", 0, 4000, Some(2400))),
+    ];
+    folders_by_meaning(takod, home, &folders);
+}
+
+fn found_by_words_and_meaning(takod: &FakeTakod, home: &Path) {
+    one_folder_has_it_on(takod, home);
+    let hit = |folder: &str, file: &str, line: u32, text: &str, by_meaning: bool| {
+        json!({
+            "path": Path::new(&library_folder(folder, home)).join(file), "start_line": 1, "end_line": 60, "symbol": null,
+            "lang": null, "repo": null, "line": line, "text": text, "by_meaning": by_meaning,
+        })
+    };
+    let hits = json!({"hits": [
+        hit("team-handbook", "docs/api/limits.md", 42, "Slow down: the server allows 60 writes a minute per device.", false),
+        hit("Documents/specs", "sync/retry.md", 7, "Wait twice as long after each 429. The limit resets every minute.", true),
+        hit("team-handbook", "docs/ops/load.md", 18, "Shed traffic before the queue is full.", true),
+    ]});
+    takod.set_reply(method::CODE_SEARCH, hits);
+}
+
+fn getting_the_model(takod: &FakeTakod, home: &Path) {
+    let folders = [
+        (
+            "team-handbook",
+            412,
+            meaning("download", 210_000_000, 624_951_244, None),
+        ),
+        ("Documents/specs", 38, meaning("waiting", 0, 60, Some(36))),
+    ];
+    folders_by_meaning(takod, home, &folders);
+}
+
+fn reading_a_folder(takod: &FakeTakod, home: &Path) {
+    let folders = [
+        (
+            "team-handbook",
+            412,
+            meaning("reading", 320, 500, Some(110)),
+        ),
+        ("Documents/specs", 38, meaning("waiting", 0, 60, Some(36))),
+        ("postgres-docs", 2914, meaning("off", 0, 4000, Some(2400))),
+    ];
+    folders_by_meaning(takod, home, &folders);
+}
+
+fn no_model(takod: &FakeTakod, home: &Path) {
+    let error = "The connection stopped at 210 of 625 MB.";
+    let folders = [
+        ("team-handbook", 412, failed_meaning("no_model", error)),
+        ("Documents/specs", 38, meaning("off", 0, 60, Some(36))),
+    ];
+    folders_by_meaning(takod, home, &folders);
+}
+
+fn low_power_and_a_stopped_folder(takod: &FakeTakod, home: &Path) {
+    let error = "The model stopped while it read docs/big-table.md.";
+    let folders = [
+        ("team-handbook", 412, meaning("paused", 320, 500, Some(110))),
+        ("postgres-docs", 2914, failed_meaning("stopped", error)),
+    ];
+    folders_by_meaning(takod, home, &folders);
+}
+
 fn library(takod: &FakeTakod, home: &Path, roots: &[(&str, &str, u64, Option<&str>)]) {
     let folders: Vec<String> = roots
         .iter()
@@ -169,7 +270,7 @@ fn library(takod: &FakeTakod, home: &Path, roots: &[(&str, &str, u64, Option<&st
         .map(|(name, state, files, error)| {
             json!({
                 "root": library_folder(name, home), "kind": "library", "state": state,
-                "files": files, "total": 412, "error": error,
+                "files": files, "total": 412, "error": error, "meaning": meaning("off", 0, 60, Some(36)),
             })
         })
         .collect();
@@ -199,7 +300,7 @@ fn three_folders(takod: &FakeTakod, home: &Path) {
     let hit = |folder: &str, file: &str, line: u32, text: &str| {
         json!({
             "path": Path::new(&library_folder(folder, home)).join(file), "start_line": 1, "end_line": 60, "symbol": null,
-            "lang": null, "repo": null, "line": line, "text": text,
+            "lang": null, "repo": null, "line": line, "text": text, "by_meaning": false,
         })
     };
     let hits = json!({"hits": [
@@ -454,6 +555,34 @@ fn settings_library_screens() {
     preview(Look {
         prepare: no_index,
         ..search("220-search-failed")
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn settings_by_meaning_screens() {
+    let library = |name, prepare| Look {
+        mockup: BY_MEANING,
+        prepare,
+        change: |page, window, cx| page.pick_section(Section::KnowledgeLibrary, window, cx),
+        ..Look::of(name)
+    };
+    preview(library("225-one-folder", one_folder_has_it_on));
+    preview(library("225-getting-the-model", getting_the_model));
+    preview(library("225-reading", reading_a_folder));
+    preview(library("225-no-model", no_model));
+    preview(library("225-low-power", low_power_and_a_stopped_folder));
+    preview(Look {
+        width: NARROW,
+        ..library("225-narrow", one_folder_has_it_on)
+    });
+    preview(Look {
+        mouse: Some((800., 300.)),
+        change: |page, window, cx| {
+            page.pick_section(Section::KnowledgeLibrary, window, cx);
+            page.search_the_library_for("slow down when the server is busy", window, cx);
+        },
+        ..library("225-search", found_by_words_and_meaning)
     });
 }
 

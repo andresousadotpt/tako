@@ -62,6 +62,7 @@ use tako_protocol::mcp_server::{
     McpServerSignInParams, McpServerSignInResult, McpTransport, SecretState, ServerSignIn,
     SignInAnswer, SignInAsked, SignInId, SignInState, SignedIn,
 };
+use tako_protocol::meaning::{Meaning, MeaningState, ReadAgainParams};
 use tako_protocol::mode::{
     ArmMode, ArmModeOutcome, GrayedOutMode, ModeOutcome, SessionSetModeParams, SessionSetModeResult,
 };
@@ -3474,6 +3475,7 @@ fn index_messages() -> Vec<(&'static str, String)> {
                     repo: Some(api_repo()),
                     lang: Some("rust".to_string()),
                     limit: None,
+                    by_meaning: true,
                 })),
             ),
         ),
@@ -3489,6 +3491,7 @@ fn index_messages() -> Vec<(&'static str, String)> {
                     repo: Some(api_repo()),
                     line: Some(64),
                     text: Some("pub fn user_name(id: u32) -> String {".to_string()),
+                    by_meaning: true,
                 }],
             }),
         ),
@@ -3504,6 +3507,7 @@ fn index_messages() -> Vec<(&'static str, String)> {
                     files: 120,
                     total: 480,
                     error: None,
+                    meaning: Meaning::default(),
                 }],
             }),
         ),
@@ -3520,8 +3524,24 @@ fn index_messages() -> Vec<(&'static str, String)> {
                     root: library_root(),
                     files: 120,
                     total: 480,
-                    state: RootState::Indexing,
+                    state: RootState::Ready,
+                    meaning: Meaning {
+                        state: MeaningState::Reading,
+                        done: 320,
+                        total: 500,
+                        seconds_left: Some(108),
+                        error: None,
+                    },
                 },
+            ),
+        ),
+        (
+            "index-read-again-request",
+            request(
+                method::INDEX_READ_AGAIN,
+                Some(value(ReadAgainParams {
+                    root: library_root(),
+                })),
             ),
         ),
     ]

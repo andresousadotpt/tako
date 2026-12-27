@@ -112,6 +112,7 @@ mod tests {
             repo: None,
             line: None,
             text: None,
+            by_meaning: false,
         }];
         fill(query, &mut hits, known_values);
         let [hit] = hits;
@@ -157,6 +158,7 @@ mod tests {
             repo: None,
             line: None,
             text: None,
+            by_meaning: false,
         }];
         fill("gone", &mut hits, &[]);
         assert_eq!((hits[0].line, &hits[0].text), (None, &None));

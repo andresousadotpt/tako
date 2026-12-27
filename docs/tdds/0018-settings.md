@@ -134,43 +134,49 @@ A choice with a few values shows each one as a picture card, and a click picks i
 2. The first time, tako downloads the model from its own GitHub release: 625 MB, once. It checks the hash before it uses a file.
 3. tako reads the folder's files in the background, one folder at a time. **Stop** ends it.
 4. Search shows keyword hits first, then up to 5 more files under "By meaning".
+5. When the download or the model fails, you see why, with **Try again** and **Ask an agent**.
 
 **How it works:**
 
-| Part           | Choice                                                                                                                                                     |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Setting        | `search_by_meaning` in `settings.yaml`: a list of folder paths, like `knowledge_library`. Unlink a folder, and it leaves both lists                        |
-| Model files    | `~/Library/Caches/tako/models/`. A stopped download goes on where it was. When no folder has it on, tako deletes the files                                 |
-| What it reads  | The same chunks as `code.search`, so files that often hold secrets stay out                                                                                |
-| Vectors        | `meaning.db`, a SQLite file next to the index: one row per chunk ID and model, 1 KB each. A rebuild of the index keeps it, because chunk IDs stay the same |
-| Find           | Compare the query with every vector, on one thread. No vector index                                                                                        |
-| A changed file | tako reads only its new chunks, 10 seconds after the last change                                                                                           |
-| CPU            | Two threads at low priority, and never two folders at once. tako waits while Low Power Mode is on                                                          |
-| Privacy        | Your files stay on your Mac. The only request is the download                                                                                              |
+| Part           | Choice                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Setting        | `search_by_meaning` in `settings.yaml`: a list of folder paths, like `knowledge_library`. Unlink a folder, and it leaves both lists                                                                         |
+| Model files    | `~/Library/Caches/tako/models/`. A download that broke off goes on where it was. When no folder has it on, tako deletes the files. Vectors stay while the folder is linked, so turning it on again is quick |
+| What it reads  | The same chunks as `code.search`, so files that often hold secrets stay out                                                                                                                                 |
+| Vectors        | `meaning.db`, a SQLite file next to the index: one row per chunk ID and model, 1 KB each. A rebuild of the index keeps it, because chunk IDs stay the same                                                  |
+| Find           | Compare the query with every vector in `meaning.db`, on one thread. No vector index                                                                                                                         |
+| A changed file | tako reads only its new chunks, 10 seconds after the last change                                                                                                                                            |
+| CPU            | Two threads at low priority, and never two folders at once. tako waits while Low Power Mode is on                                                                                                           |
+| Privacy        | Your files stay on your Mac. The only request is the download                                                                                                                                               |
 
-- **No vector index.** ADR 0005 names `usearch`. A plain comparison took 0.5 ms for 20,000 vectors and 7.4 ms for 400,000 (Apple M4 Pro, one thread, random vectors). 20,000 is about ten repos of tako's size. So tako needs no second index file and no more C++ code.
+- **No vector index.** ADR 0005 names `usearch`. A plain comparison with vectors read from `meaning.db` took 13 ms for 20,000 vectors and 105 ms for 100,000 (Apple M4 Pro, release build, one thread, random vectors). 20,000 is about ten repos of tako's size, and the keyword hits show first. So tako needs no second index file and no more C++ code. If you link much more, keep the vectors in memory first: the comparison alone took 7.4 ms for 400,000.
 - **Arms** get the hits by meaning too, after the keyword hits, and marked as such. The tool's name and parameters stay the same.
-- **A hit that's too far off doesn't show.** The build picks the limit from test searches with known answers, and this part records it.
+- **A hit that's too far off doesn't show.** Two texts score from -1 to 1, and tako shows a hit from 0.35. In a trial with the real model on 29 chunks of tako's docs, right answers scored 0.36 to 0.55. Six searches with no answer there scored 0.31 at most. One of 10 right answers scored 0.25, so tako misses it.
+- **The first 5 files of the keyword hits don't repeat** under "By meaning". A file further down can. Keyword search finds each file with any word of your question, so "to" alone finds most files.
+- **Downloads run `/usr/bin/curl`,** which macOS has. So `takod` needs no HTTP library.
 - **Your own provider's API** isn't in this step. It sends your files away, so it needs its own warning and design.
 
 **Interface:**
 
-| Name             | Change                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `index.status`   | Each library root gets `meaning`: `off`, `waiting`, `download`, `reading`, `ready`, or `stopped`, with done, total, and error |
-| `index.progress` | The same `meaning` field                                                                                                      |
-| `code.search`    | A new parameter, `by_meaning`. Each hit says if it was found by meaning                                                       |
+| Name               | Change                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.status`     | Each library root gets `meaning`: `off`, `waiting`, `download`, `no_model`, `reading`, `paused`, `ready`, or `stopped`, with `done`, `total`, `seconds_left`, and `error` |
+| `index.read_again` | New: try again after `no_model` or `stopped`. It takes the folder's `root`                                                                                                |
+| `index.progress`   | The same `meaning` field                                                                                                                                                  |
+| `code.search`      | A new parameter, `by_meaning`. Each hit says if it was found by meaning                                                                                                   |
 
 ### Errors
 
-| What fails                       | What you see                                                          |
-| -------------------------------- | --------------------------------------------------------------------- |
-| `settings.yaml` doesn't parse    | A red box with the line. The controls are off                         |
-| A save fails                     | The old value, and "tako couldn't save this: No space left on device" |
-| A linked folder is gone          | "Stopped", the reason, and **Ask an agent**. **Unlink** still works   |
-| The search fails                 | "The search failed", the reason, and **Ask an agent**                 |
-| The `tako` command can't install | The reason under the row. If you cancel macOS's question, nothing     |
-| `takod` is down                  | The usual banner. The controls are off                                |
+| What fails                       | What you see                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `settings.yaml` doesn't parse    | A red box with the line. The controls are off                                                               |
+| A save fails                     | The old value, and "tako couldn't save this: No space left on device"                                       |
+| A linked folder is gone          | "Stopped", the reason, and **Ask an agent**. **Unlink** still works                                         |
+| The model can't be downloaded    | "tako couldn't get the model", the reason, **Try again**, and **Ask an agent**. Search by words still works |
+| The model stops at a file        | "Stopped", the file, **Try again**, and **Ask an agent**                                                    |
+| The search fails                 | "The search failed", the reason, and **Ask an agent**                                                       |
+| The `tako` command can't install | The reason under the row. If you cancel macOS's question, nothing                                           |
+| `takod` is down                  | The usual banner. The controls are off                                                                      |
 
 ## Options
 
@@ -192,7 +198,7 @@ A choice with a few values shows each one as a picture card, and a click picks i
 - **Security and privacy:** nothing leaves your Mac from this page, except the crash report draft that you see first. Library text is redacted before it goes to the app.
 - **Tests:**
     - **Unit:** the rows' search, reading and writing each value, a recorded shortcut, and which folders you may link.
-    - **Socket:** link, unlink, progress, a folder that's gone, a hit's line, and a secret in it.
+    - **Socket:** link, unlink, progress, a folder that's gone, a hit's line, and a secret in it. For search by meaning, a fake model and a local file server: a hit, a download that breaks off, a file with another hash, a model that stops, Low Power Mode, turning it off, and a rebuild.
     - **UI,** with the fake `takod`: each control writes its key. A change in the file shows. A failed save. A broken file. The crash question for all three settings.
 
 ## Plan

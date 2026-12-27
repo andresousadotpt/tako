@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::index::{IndexProgress, RootState};
 use tako_protocol::method;
 use tako_protocol::storage::{
     FileVaultCheckResult, KeyPath, RepoIdentifyResult, SettingsChanged, SettingsGetResult,
@@ -13,12 +14,14 @@ use tako_protocol::types::Empty;
 use tokio::sync::{mpsc, watch};
 
 use crate::agent_methods;
+use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::error::without_code;
 use crate::filevault;
 use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
 use crate::layout;
 use crate::mcp;
+use crate::meaning::{self, MeaningSetup, Nudge, SEARCH_BY_MEANING_KEY, SearchByMeaning};
 use crate::params::field;
 use crate::repo_id;
 use crate::rules::load::PERMISSIONS_KEY;
@@ -28,14 +31,21 @@ use crate::watcher::{self, Change, HomeChanged, HomeWatcher};
 pub struct Storage {
     settings: Mutex<SettingsStore>,
     index: Index,
+    meaning: SearchByMeaning,
     filevault: watch::Sender<Option<FileVaultCheckResult>>,
 }
 
 impl Storage {
-    pub fn new(home: &Path) -> Storage {
+    pub fn new(config: &Config) -> Storage {
         Storage {
-            settings: Mutex::new(SettingsStore::new(layout::settings_path(home))),
+            settings: Mutex::new(SettingsStore::new(layout::settings_path(&config.home))),
             index: Index::default(),
+            meaning: SearchByMeaning::new(MeaningSetup {
+                cache: config.cache.clone(),
+                program: config.model_program.clone(),
+                source: config.model_source.clone(),
+                power: Arc::clone(&config.power),
+            }),
             filevault: watch::Sender::new(None),
         }
     }
@@ -44,20 +54,33 @@ impl Storage {
         &self.index
     }
 
+    pub fn meaning(&self) -> &SearchByMeaning {
+        &self.meaning
+    }
+
     fn settings(&self) -> MutexGuard<'_, SettingsStore> {
         self.settings.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> index::Running {
+pub struct Running {
+    _meaning: meaning::Running,
+    _index: index::Running,
+}
+
+pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Running {
     start_filevault_check(daemon, is_new_home);
     let running = start_index(daemon);
+    let meaning = start_meaning(daemon);
     if let Some(watcher) = start_watcher(daemon, &running) {
         running.keep_watcher(watcher);
     }
     daemon.reload_settings();
     daemon.link_knowledge_library();
-    running
+    Running {
+        _meaning: meaning,
+        _index: running,
+    }
 }
 
 fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
@@ -81,10 +104,29 @@ fn start_index(daemon: &Arc<Daemon>) -> index::Running {
         git: config.git.clone(),
         progress: Box::new(move |progress| {
             if let Some(daemon) = weak.upgrade() {
+                if progress.state == RootState::Ready {
+                    daemon.storage().meaning.nudge(Nudge::Now);
+                }
+                let meaning = daemon.storage().meaning.status(&progress.root);
+                let progress = IndexProgress {
+                    meaning,
+                    ..progress
+                };
                 daemon.notify_apps(method::INDEX_PROGRESS, progress);
             }
         }),
     })
+}
+
+fn start_meaning(daemon: &Arc<Daemon>) -> meaning::Running {
+    let weak = Arc::downgrade(daemon);
+    let index = daemon.storage().index.clone();
+    let report = move |root: &Path| {
+        if let Some(daemon) = weak.upgrade() {
+            daemon.report_meaning(root);
+        }
+    };
+    daemon.storage().meaning.start(index, Box::new(report))
 }
 
 fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeWatcher> {
@@ -94,11 +136,15 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (themes_changed, theme_changes) = mpsc::unbounded_channel();
     let (repos_changed, repo_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
+    let weak = Arc::downgrade(daemon);
     let files_changed = move |change| {
         let _ = jobs.send(match change {
             Change::Paths(paths) => Job::Changed(paths),
             Change::Rescan => Job::Rescan,
         });
+        if let Some(daemon) = weak.upgrade() {
+            daemon.storage().meaning.nudge(Nudge::Soon);
+        }
     };
     let changed = HomeChanged {
         settings: settings_changed,
@@ -205,7 +251,9 @@ impl Daemon {
     }
 
     fn notify_settings_changed(&self, keys: Vec<KeyPath>) {
-        if touches_top_key(&keys, KNOWLEDGE_LIBRARY_KEY) {
+        if touches_top_key(&keys, KNOWLEDGE_LIBRARY_KEY)
+            || touches_top_key(&keys, SEARCH_BY_MEANING_KEY)
+        {
             self.link_knowledge_library();
         }
         if touches_top_key(&keys, PERMISSIONS_KEY) {

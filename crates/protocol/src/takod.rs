@@ -26,6 +26,7 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
+use crate::meaning::ReadAgainParams;
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
@@ -71,6 +72,7 @@ pub trait Takod: Send + Sync {
     fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError>;
     fn index_status(&self) -> Result<IndexStatusResult, CallError>;
     fn rebuild_index(&self) -> Result<Empty, CallError>;
+    fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
@@ -293,6 +295,10 @@ impl Takod for Client {
 
     fn rebuild_index(&self) -> Result<Empty, CallError> {
         Client::rebuild_index(self)
+    }
+
+    fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError> {
+        Client::read_again(self, params)
     }
 
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {

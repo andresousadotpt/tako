@@ -17,8 +17,18 @@ const SPECS: &str = "/Users/example/specs";
 fn root(path: &str, state: &str, files: u64, error: Option<&str>) -> Value {
     json!({
         "root": path, "kind": "library", "state": state,
-        "files": files, "total": 100, "error": error,
+        "files": files, "total": 100, "error": error, "meaning": meaning("off"),
     })
+}
+
+fn meaning(state: &str) -> Value {
+    json!({"state": state, "done": 32, "total": 50, "seconds_left": 20, "error": null})
+}
+
+fn read_by_meaning(path: &str, state: &str) -> Value {
+    let mut root = root(path, "ready", 100, None);
+    root["meaning"] = meaning(state);
+    root
 }
 
 fn statuses(roots: Vec<Value>) -> Value {
@@ -28,7 +38,7 @@ fn statuses(roots: Vec<Value>) -> Value {
 fn hit(path: &str, line: u32) -> Value {
     json!({
         "path": path, "start_line": 1, "end_line": 60, "symbol": null,
-        "lang": null, "repo": null, "line": line, "text": "The rate limit is 60.",
+        "lang": null, "repo": null, "line": line, "text": "The rate limit is 60.", "by_meaning": false,
     })
 }
 
@@ -63,9 +73,13 @@ fn search(harness: &Harness, text: &str, cx: &mut TestAppContext) {
 }
 
 fn saved(harness: &Harness) -> Option<Value> {
-    let write = harness.takod.settings_writes().pop()?;
-    assert_eq!(write.key, ["knowledge_library"]);
-    Some(write.value)
+    saved_in(harness, "knowledge_library")
+}
+
+fn saved_in(harness: &Harness, key: &str) -> Option<Value> {
+    let writes = harness.takod.settings_writes();
+    let last = writes.into_iter().rfind(|write| write.key == [key]);
+    last.map(|write| write.value)
 }
 
 #[gpui::test]
@@ -137,7 +151,9 @@ fn a_folder_that_stops_says_so_and_you_ask_an_agent(cx: &mut TestAppContext) {
     harness
         .takod
         .set_reply(method::INDEX_STATUS, statuses(vec![stopped]));
-    let progress = json!({"root": SPECS, "files": 0, "total": 0, "state": "stopped"});
+    let progress = json!({
+        "root": SPECS, "files": 0, "total": 0, "state": "stopped", "meaning": meaning("off"),
+    });
     harness
         .takod
         .notify_app(method::INDEX_PROGRESS, Some(progress));
@@ -218,4 +234,89 @@ fn the_settings_search_finds_the_section_by_its_name(cx: &mut TestAppContext) {
     assert!(!harness.is_on_screen("no-setting-matches", cx));
     harness.click(Section::KnowledgeLibrary.id(), cx);
     assert!(harness.is_on_screen("nothing-linked", cx));
+}
+
+fn takod_by_meaning(state: &str) -> Arc<FakeTakod> {
+    let roots = vec![
+        read_by_meaning(HANDBOOK, state),
+        read_by_meaning(SPECS, "off"),
+    ];
+    let takod = takod_with(&[HANDBOOK, SPECS], roots);
+    let settings = json!({
+        "knowledge_library": [HANDBOOK, SPECS], "search_by_meaning": [HANDBOOK],
+    });
+    takod.set_settings_file(settings.as_object().cloned().unwrap());
+    takod
+}
+
+#[gpui::test]
+fn you_turn_search_by_meaning_on_and_off_for_a_folder(cx: &mut TestAppContext) {
+    let harness = open(takod_by_meaning("ready"), cx);
+    harness.click("turn-on-/Users/example/specs", cx);
+    assert_eq!(
+        saved_in(&harness, "search_by_meaning"),
+        Some(json!([HANDBOOK, SPECS]))
+    );
+    harness.click("turn-off-/Users/example/handbook", cx);
+    assert_eq!(
+        saved_in(&harness, "search_by_meaning"),
+        Some(json!([SPECS]))
+    );
+}
+
+#[gpui::test]
+fn without_the_model_you_can_try_again(cx: &mut TestAppContext) {
+    let harness = open(takod_by_meaning("no_model"), cx);
+    assert!(harness.is_on_screen("no-model", cx));
+    harness.click("get-the-model", cx);
+    let asked = harness.takod.sent(method::INDEX_READ_AGAIN);
+    assert_eq!(asked, [json!({"root": HANDBOOK})]);
+    harness.click("ask-about-the-model", cx);
+    let asked = harness.takod.sent(method::ERROR_ASK).pop().unwrap();
+    assert_eq!(asked["shown"]["message"], "tako couldn't get the model");
+}
+
+#[gpui::test]
+fn progress_of_the_model_shows_as_it_comes(cx: &mut TestAppContext) {
+    let harness = open(takod_by_meaning("waiting"), cx);
+    let turn_off = "turn-off-/Users/example/handbook";
+    assert!(!harness.is_on_screen(turn_off, cx));
+    let progress = json!({
+        "root": HANDBOOK, "files": 100, "total": 100, "state": "ready", "meaning": meaning("ready"),
+    });
+    harness
+        .takod
+        .notify_app(method::INDEX_PROGRESS, Some(progress));
+    cx.run_until_parked();
+    assert!(harness.is_on_screen(turn_off, cx));
+}
+
+#[gpui::test]
+fn hits_by_meaning_come_after_the_hits_by_words(cx: &mut TestAppContext) {
+    let takod = takod_by_meaning("ready");
+    let mut by_meaning = hit("/Users/example/handbook/retry.md", 7);
+    by_meaning["by_meaning"] = json!(true);
+    let words = hit("/Users/example/handbook/limits.md", 42);
+    let same_file = hit("/Users/example/handbook/retry.md", 3);
+    takod.set_reply(
+        method::CODE_SEARCH,
+        json!({"hits": [words, same_file, by_meaning]}),
+    );
+    let harness = open(takod, cx);
+    search(&harness, "slow", cx);
+    assert!(harness.is_on_screen("found-by-meaning", cx));
+    assert!(harness.is_on_screen("library-file-1", cx));
+    assert!(!harness.is_on_screen("library-file-2", cx));
+    let asked = harness.takod.sent(method::CODE_SEARCH);
+    let ways: Vec<_> = asked.iter().map(|ask| ask["by_meaning"].clone()).collect();
+    assert_eq!(ways, [json!(false), json!(true)]);
+}
+
+#[gpui::test]
+fn with_it_off_everywhere_search_asks_only_for_words(cx: &mut TestAppContext) {
+    let harness = open(takod_by_meaning("off"), cx);
+    search(&harness, "slow", cx);
+    let asked = harness.takod.sent(method::CODE_SEARCH);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["by_meaning"], json!(false));
 }

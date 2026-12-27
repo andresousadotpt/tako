@@ -6,6 +6,7 @@ pub mod kept_text;
 #[cfg(target_os = "macos")]
 pub mod launch_agent;
 pub mod only_holder;
+pub mod power;
 #[cfg(target_os = "macos")]
 pub mod process;
 pub mod pty;

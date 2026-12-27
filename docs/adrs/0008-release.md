@@ -21,27 +21,29 @@ Sign with a **Developer ID**, notarize with Apple, and ship one `.dmg` that both
 
 ### What's in the app
 
-`tako.app` holds all three programs from [0002](0002-process-model.md), plus the notifier app that posts notifications:
+`tako.app` holds all three programs from [0002](0002-process-model.md), the program and the engine that run models ([0022](0022-model-engine.md)), and the notifier app that posts notifications:
 
 ```text
 tako.app/Contents/
 ├── MacOS/tako-app            the UI
 ├── MacOS/takod               the daemon
 ├── MacOS/tako                the CLI
+├── MacOS/tako-model          runs the model for search by meaning
+├── Frameworks/               ONNX Runtime, the engine tako-model loads
 ├── Helpers/tako Notifier.app the notifier: posts every notification
 └── Library/LaunchAgents/     the plist that starts takod at login
 ```
 
 - **Entitlements:** the app has `com.apple.security.device.audio-input` and an `NSMicrophoneUsageDescription`, so [dictation](0007-dictation.md) can use the microphone under the Hardened Runtime.
 - **Never these entitlements:** `com.apple.security.get-task-allow`, `com.apple.security.cs.allow-dyld-environment-variables`, and `com.apple.security.cs.disable-library-validation`. Each lets other code into the app, so `takod` refuses its terminals ([TDD 0016](../tdds/0016-terminal.md#the-app-check)).
-- **Signing:** sign `tako Notifier.app` first, then the outer app. No `--deep`. Both use the Hardened Runtime and are notarized together.
+- **Signing:** sign ONNX Runtime and `tako Notifier.app` first, then the outer app. No `--deep`. All use the Hardened Runtime and are notarized together.
 - **Runs on** macOS 15 and later, Apple Silicon only. `SMAppService` needs macOS 13, so 15 leaves room.
 
 ### Release steps
 
 A git tag `vX.Y.Z` starts a GitHub Actions job on a macOS runner. [0011](0011-ci-security.md) says how it keeps the secrets safe.
 
-1. Build the three programs for Apple Silicon, with `--locked` and the team ID in `TAKO_TEAM_ID`. Without the ID, terminals stay off ([TDD 0016](../tdds/0016-terminal.md#the-app-check)). The ID is public, and this job holds no secrets.
+1. Build the three programs and `tako-model` for Apple Silicon, with `--locked` and the team ID in `TAKO_TEAM_ID`. Without the ID, terminals stay off ([TDD 0016](../tdds/0016-terminal.md#the-app-check)). The ID is public, and this job holds no secrets.
 2. Sign each one with the Developer ID and the Hardened Runtime, in a second job that holds the secrets.
 3. Zip the app and send it to Apple with `notarytool`. When Apple approves it, staple the approval (the ticket) to the app, so it opens offline too.
 4. Build the `.dmg` with `create-dmg`: the app plus a link to Applications.

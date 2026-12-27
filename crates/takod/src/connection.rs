@@ -321,6 +321,7 @@ impl Connection {
             ),
             method::INDEX_STATUS => self.reply(id, Ok(self.daemon.index_status())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
+            method::INDEX_READ_AGAIN => self.reply(id, self.daemon.read_again(params)),
             method::AGENT_LIST => {
                 self.reply_later(id, agent_methods::list(Arc::clone(&self.daemon)))
             }

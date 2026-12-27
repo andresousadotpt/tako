@@ -10,6 +10,7 @@ mod code;
 mod crash;
 pub mod editor;
 pub mod flow;
+pub mod meaning;
 mod place;
 pub mod secrets;
 pub mod sizes_bar;

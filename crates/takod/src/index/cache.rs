@@ -1,10 +1,11 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use crate::layout::FOLDER_MODE;
+use crate::meaning;
 
 pub const INDEX_FORMAT: u32 = 1;
 pub const CACHE_NAME: &str = "tako";
@@ -70,7 +71,10 @@ impl CacheFolder {
     pub fn clear(&self) -> io::Result<()> {
         if self.path.exists() {
             for entry in fs::read_dir(&self.path)? {
-                remove_any(&entry?.path())?;
+                let entry = entry?;
+                if !is_kept(&entry.file_name()) {
+                    remove_any(&entry.path())?;
+                }
             }
         }
         Ok(())
@@ -94,6 +98,11 @@ impl CacheFolder {
         remove_any(&rebuilt.path)?;
         remove_any(&old)
     }
+}
+
+fn is_kept(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name == meaning::MODELS_FOLDER || name.starts_with(meaning::DATABASE_FILE)
 }
 
 fn live_names() -> Vec<&'static str> {

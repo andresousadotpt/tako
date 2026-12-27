@@ -400,7 +400,7 @@ pub fn more_lines(hidden: usize) -> String {
     format!("{} more {noun}", with_commas(hidden))
 }
 
-fn with_commas(count: usize) -> String {
+pub fn with_commas(count: usize) -> String {
     thousands(u32::try_from(count).unwrap_or(u32::MAX))
 }
 

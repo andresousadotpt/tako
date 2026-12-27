@@ -14,10 +14,11 @@
 
 @andresousadotpt decided on 2026-12-26: run models with `ort` 2.0.0-rc.15 and **Microsoft's own release** of ONNX Runtime 1.31.1, in a process of their own.
 
-- **The engine file:** `libonnxruntime.dylib` from Microsoft's GitHub release. Its SHA-256 is in the repo, and the build stops when it differs. The release build signs it and puts it in `tako.app`.
+- **The engine file:** `libonnxruntime.dylib` from Microsoft's GitHub release. Its SHA-256 is in the repo, and the build stops when it differs. The release build signs it and puts it in `tako.app/Contents/Frameworks/`.
 - **No download from pyke.** tako turns off `ort`'s `download-binaries`, and uses `load-dynamic`.
 - **A process of its own,** `tako-model`. `takod` starts it when there's work, and it quits after 1 minute without any. Its memory goes back to macOS, and a crash in the engine can't end `takod` or your arms.
 - **Little CPU:** two threads, at low priority.
+- **Signing.** Under the Hardened Runtime, macOS loads only libraries that Apple or the same team signed. So the release signs the engine with tako's Developer ID, before `tako-model`. A dev build has no team, so `scripts/copy-build.sh` signs only `tako-model` without the Hardened Runtime. tako never adds `disable-library-validation`.
 - **CPU only.** Core ML was slower ([ADR 0005](0005-storage-search.md#spike-results)).
 
 Measured on 2026-12-26 on an Apple M4 Pro with 24 GB, macOS 26.5.1, and other work running. The sample is 12 chunks of tako's repo, one run each after a warm-up, with the `int8` file:

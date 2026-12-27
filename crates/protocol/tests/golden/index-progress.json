@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","method":"index.progress","params":{"files":120,"root":"/Users/example/repos/api","state":"indexing","total":480}}
+{"jsonrpc":"2.0","method":"index.progress","params":{"files":120,"meaning":{"done":320,"error":null,"seconds_left":108,"state":"reading","total":500},"root":"/Users/example/repos/api","state":"ready","total":480}}

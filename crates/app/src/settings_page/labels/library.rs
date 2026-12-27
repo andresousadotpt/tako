@@ -1,3 +1,5 @@
+use crate::labels::with_commas;
+
 pub const LINK: &str = "+ Link folder or repo";
 pub const LINK_PROMPT: &str = "Link";
 pub const UNLINK: &str = "Unlink";
@@ -17,7 +19,7 @@ pub const REBUILD_IS_IN_PRIVACY: &str =
 pub fn indexed(files: u64) -> String {
     match files {
         1 => "1 file · indexed".to_string(),
-        files => format!("{files} files · indexed"),
+        files => format!("{} files · indexed", with_commas(files as usize)),
     }
 }
 
@@ -70,6 +72,13 @@ mod tests {
             still_indexing(&["api", "web", "specs"]).as_deref(),
             Some("api, web and specs are still indexing.")
         );
+    }
+
+    #[test]
+    fn a_long_count_has_commas() {
+        assert_eq!(indexed(412), "412 files · indexed");
+        assert_eq!(indexed(2914), "2,914 files · indexed");
+        assert_eq!(indexed(1_002_003), "1,002,003 files · indexed");
     }
 
     #[test]

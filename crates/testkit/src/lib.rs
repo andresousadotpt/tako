@@ -1,8 +1,11 @@
 pub mod fake_agent;
 pub mod fake_cli;
 pub mod fake_language_server;
+pub mod fake_model;
 mod fake_pull_requests;
 mod fake_takod;
+pub mod file_server;
+mod fixed_power_mode;
 mod fixed_system_protection;
 pub mod http;
 mod memory_secret_store;
@@ -18,6 +21,7 @@ use tako_protocol::home::{self, MAX_SOCKET_PATH_BYTES};
 use tempfile::TempDir;
 
 pub use fake_takod::{FAKE_PID, FakeTakod, THE_ASKED_FUNCTION};
+pub use fixed_power_mode::FixedPowerMode;
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_edits::{places_of, rename_in};

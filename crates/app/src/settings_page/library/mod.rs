@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::index::{CodeHit, IndexProgress, RootState, RootStatus};
+use tako_protocol::index::{CodeHit, CodeSearchResult, IndexProgress, RootState, RootStatus};
 use tako_protocol::storage::KeyPath;
 
 use crate::connection::settings::KNOWLEDGE_LIBRARY;
@@ -20,8 +20,10 @@ use crate::labels::{home_path, in_your_time};
 use crate::session_view::AskAnAgent;
 use crate::settings_page::labels::library as labels;
 use crate::settings_page::library::folders::{Linked, TooBig};
+use crate::settings_page::library::meaning::meaning_key;
 
 mod folders;
+mod meaning;
 mod view;
 
 const AFTER_YOUR_LAST_KEY: Duration = Duration::from_millis(150);
@@ -37,13 +39,34 @@ enum CantLink {
 struct Found {
     query: String,
     files: Result<Vec<CodeHit>, String>,
+    by_meaning: Vec<CodeHit>,
+}
+
+impl Found {
+    fn new(query: &str, found: Result<CodeSearchResult, String>) -> Found {
+        let mut by_meaning = Vec::new();
+        let files = found.map(|found| {
+            let hits = found.hits.into_iter();
+            let (meaning, mut words): (Vec<_>, Vec<_>) = hits.partition(|hit| hit.by_meaning);
+            words.retain(|hit| meaning.iter().all(|found| found.path != hit.path));
+            by_meaning = meaning;
+            best_of_each_file(words)
+        });
+        Found {
+            query: query.to_string(),
+            files,
+            by_meaning,
+        }
+    }
 }
 
 pub struct KnowledgeLibrary {
     connection: Entity<Connection>,
     search: Entity<InputState>,
     written: Vec<PathBuf>,
+    written_by_meaning: Vec<PathBuf>,
     linked: Vec<Linked>,
+    by_meaning: Vec<Linked>,
     statuses: Vec<RootStatus>,
     cant_link: Option<CantLink>,
     found: Option<Found>,
@@ -83,7 +106,9 @@ impl KnowledgeLibrary {
             connection,
             search,
             written: Vec::new(),
+            written_by_meaning: Vec::new(),
             linked: Vec::new(),
+            by_meaning: Vec::new(),
             statuses: Vec::new(),
             cant_link: None,
             found: None,
@@ -137,17 +162,21 @@ impl KnowledgeLibrary {
             return;
         }
         let written = folders::written_in(self.connection.read(cx).setting(&library_key()));
-        if written != self.written {
+        let by_meaning = folders::written_in(self.connection.read(cx).setting(&meaning_key()));
+        if written != self.written || by_meaning != self.written_by_meaning {
             self.written.clone_from(&written);
-            let reading =
-                cx.background_spawn(
-                    async move { folders::read(written, env::home_dir().as_deref()) },
-                );
+            self.written_by_meaning.clone_from(&by_meaning);
+            let reading = cx.background_spawn(async move {
+                let home = env::home_dir();
+                let read = |written| folders::read(written, home.as_deref());
+                (read(written), read(by_meaning))
+            });
             self.reading = cx.spawn(async move |library, cx| {
-                let linked = reading.await;
+                let (linked, by_meaning) = reading.await;
                 library
                     .update(cx, |library, cx| {
                         library.linked = linked;
+                        library.by_meaning = by_meaning;
                         cx.notify();
                     })
                     .ok();
@@ -187,6 +216,7 @@ impl KnowledgeLibrary {
                 status.total = progress.total;
                 status.state = progress.state;
                 status.error = None;
+                status.meaning = progress.meaning.clone();
                 cx.notify();
             }
             _ => self.ask_for_the_statuses(cx),
@@ -283,6 +313,10 @@ impl KnowledgeLibrary {
         let mut list = self.list(cx);
         list.retain(|folder| folder.as_str().map(Path::new) != Some(written));
         self.save(list, cx);
+        let linked = self.linked.iter().find(|folder| folder.written == written);
+        if let Some(folder) = linked.cloned() {
+            self.turn_off(&folder, cx);
+        }
     }
 
     fn list(&self, cx: &Context<KnowledgeLibrary>) -> Vec<Value> {
@@ -329,26 +363,54 @@ impl KnowledgeLibrary {
         }
         self.searching = cx.spawn(async move |library, cx| {
             cx.background_executor().timer(AFTER_YOUR_LAST_KEY).await;
-            let asked = query.clone();
-            let searching = library.update(cx, |library, cx| {
-                library.connection.update(cx, |connection, cx| {
-                    connection.search_the_library(asked, MOST_HITS, cx)
-                })
-            });
-            let Ok(searching) = searching else {
+            let Ok((by_words, has_meaning)) = library.update(cx, |library, cx| {
+                let asking = library.ask_the_library(&query, false, cx);
+                (asking, library.searches_by_meaning())
+            }) else {
                 return;
             };
-            let files = searching
-                .await
-                .map(|found| best_of_each_file(found.hits))
-                .map_err(|error| error.to_string());
+            let by_words = by_words.await;
+            let is_empty = by_words.as_ref().is_ok_and(|found| found.hits.is_empty());
+            let is_the_end = !has_meaning || by_words.is_err();
+            if is_the_end || !is_empty {
+                let shown = Found::new(&query, by_words.clone());
+                library
+                    .update(cx, |library, cx| library.show_found(shown, cx))
+                    .ok();
+            }
+            if is_the_end {
+                return;
+            }
+            let Ok(both) =
+                library.update(cx, |library, cx| library.ask_the_library(&query, true, cx))
+            else {
+                return;
+            };
+            let both = both.await.or(by_words);
             library
                 .update(cx, |library, cx| {
-                    library.found = Some(Found { query, files });
-                    cx.notify();
+                    library.show_found(Found::new(&query, both), cx)
                 })
                 .ok();
         });
+    }
+
+    fn ask_the_library(
+        &self,
+        query: &str,
+        by_meaning: bool,
+        cx: &mut Context<KnowledgeLibrary>,
+    ) -> Task<Result<CodeSearchResult, String>> {
+        let query = query.to_string();
+        let asking = self.connection.update(cx, |connection, cx| {
+            connection.search_the_library(query, MOST_HITS, by_meaning, cx)
+        });
+        cx.background_spawn(async move { asking.await.map_err(|error| error.to_string()) })
+    }
+
+    fn show_found(&mut self, found: Found, cx: &mut Context<KnowledgeLibrary>) {
+        self.found = Some(found);
+        cx.notify();
     }
 
     fn ask_about_the_stopped(&self, cx: &mut Context<KnowledgeLibrary>) {

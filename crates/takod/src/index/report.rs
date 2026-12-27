@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tako_protocol::index::{IndexProgress, RootKind, RootState, RootStatus};
+use tako_protocol::meaning::Meaning;
 
 use crate::index::{Progress, Shared, locked};
 
@@ -33,6 +34,7 @@ impl Reporter {
             files: 0,
             total,
             error: None,
+            meaning: Meaning::default(),
         });
     }
 
@@ -60,6 +62,7 @@ impl Reporter {
             files: 0,
             total: 0,
             error: Some(error.to_string()),
+            meaning: Meaning::default(),
         });
         self.send(root, 0, 0, RootState::Stopped);
     }
@@ -93,6 +96,7 @@ impl Reporter {
             files,
             total,
             state,
+            meaning: Meaning::default(),
         });
     }
 }

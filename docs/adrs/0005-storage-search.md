@@ -145,7 +145,7 @@ Files and license, checked again:
 
 ## Changes
 
-- **2026-12-26:** @andresousadotpt decided to drop `usearch`. tako compares a search with every vector, which took 0.5 ms for 20,000 of them. See [TDD 0018](../tdds/0018-settings.md#search-by-meaning).
+- **2026-12-26:** @andresousadotpt decided to drop `usearch`. tako compares a search with every vector, which took 0.5 ms for 20,000 of them, and 13 ms with reading them from SQLite. See [TDD 0018](../tdds/0018-settings.md#search-by-meaning).
 - **2026-12-26:** @andresousadotpt decided how to run the model: [ADR 0022](0022-model-engine.md).
 
 ## Open

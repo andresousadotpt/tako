@@ -15,8 +15,10 @@ use super::{CantLink, Found, KnowledgeLibrary, library_key};
 use crate::link_state::LinkState;
 use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
+use crate::settings_page::labels::meaning::BY_MEANING;
 use crate::settings_page::labels::{library as labels, not_saved};
 use crate::settings_page::library::folders::{self, Linked};
+use crate::settings_page::library::meaning::meaning_key;
 use crate::settings_page::parts::{card, quiet_text};
 use crate::settings_page::sections::Section;
 use crate::theme::palette::Color;
@@ -28,7 +30,7 @@ const ROW_HEIGHT: f32 = 38.;
 const BAR: f32 = 4.;
 
 impl KnowledgeLibrary {
-    fn can_change(&self, cx: &Context<KnowledgeLibrary>) -> bool {
+    pub(super) fn can_change(&self, cx: &Context<KnowledgeLibrary>) -> bool {
         let connection = self.connection.read(cx);
         connection.state() == LinkState::Connected
             && connection.settings_arrived()
@@ -199,6 +201,7 @@ impl KnowledgeLibrary {
             .gap(px(10.))
             .child(card(rows, cx))
             .children(self.stopped_box(cx))
+            .children(self.meaning_panel(cx))
     }
 
     fn stopped_box(&self, cx: &Context<KnowledgeLibrary>) -> Option<Div> {
@@ -233,7 +236,7 @@ impl KnowledgeLibrary {
                 error_box(text, vec![ask], cx)
                     .debug_selector(|| "library-search-failed".to_string())
             }
-            Ok(files) if files.is_empty() => {
+            Ok(files) if files.is_empty() && found.by_meaning.is_empty() => {
                 let indexing = labels::still_indexing(&self.still_indexing());
                 div()
                     .debug_selector(|| "nothing-in-the-library".to_string())
@@ -249,23 +252,39 @@ impl KnowledgeLibrary {
                     )
                     .children(indexing.map(|text| quiet_text(text, cx)))
             }
-            Ok(files) => card(
-                files
-                    .iter()
-                    .enumerate()
-                    .map(|(place, hit)| self.file_row(place, files.len(), hit, cx)),
-                cx,
-            ),
+            Ok(files) => div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .children((!files.is_empty()).then(|| self.files_card(0, files, cx)))
+                .children((!found.by_meaning.is_empty()).then(|| {
+                    div()
+                        .debug_selector(|| "found-by-meaning".to_string())
+                        .text_role(TextRole::Button, cx)
+                        .text_color(hsla(cx.palette().muted))
+                        .child(BY_MEANING)
+                }))
+                .children(
+                    (!found.by_meaning.is_empty())
+                        .then(|| self.files_card(files.len(), &found.by_meaning, cx)),
+                ),
         }
+    }
+
+    fn files_card(&self, first: usize, files: &[CodeHit], cx: &Context<KnowledgeLibrary>) -> Div {
+        let rows = files.iter().enumerate().map(|(place, hit)| {
+            let row = self.file_row(first + place, hit, cx);
+            round_in_the_card(row, place, files.len()).into_any_element()
+        });
+        card(rows, cx)
     }
 
     fn file_row(
         &self,
         place: usize,
-        count: usize,
         hit: &CodeHit,
         cx: &Context<KnowledgeLibrary>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let palette = cx.palette();
         let folder = folders::holds(&self.linked, &hit.path);
         let inside = folder
@@ -323,11 +342,11 @@ impl KnowledgeLibrary {
                     .text_color(hsla(palette.muted))
                     .child(folder.name.clone())
             }));
-        round_in_the_card(text_button(row, cx).rounded_none(), place, count)
+        text_button(row, cx)
+            .rounded_none()
             .hover(move |row| row.bg(fill))
             .focus_visible(move |row| row.border_color(active))
             .on_click(move |_, _, cx| cx.reveal_path(&path))
-            .into_any_element()
     }
 }
 
@@ -344,7 +363,7 @@ fn place_of(file: &Path, line: Option<u32>) -> String {
     }
 }
 
-fn small(text: String, color: Color, cx: &App) -> Div {
+pub(super) fn small(text: String, color: Color, cx: &App) -> Div {
     div()
         .flex_none()
         .text_role(TextRole::Detail, cx)
@@ -353,7 +372,7 @@ fn small(text: String, color: Color, cx: &App) -> Div {
         .child(text)
 }
 
-fn bar(done: f32, cx: &App) -> Div {
+pub(super) fn bar(done: f32, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .mt(px(-6.))
@@ -370,7 +389,7 @@ fn bar(done: f32, cx: &App) -> Div {
         )
 }
 
-fn title_and_why(title: String, why: String, cx: &App) -> Div {
+pub(super) fn title_and_why(title: String, why: String, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
@@ -423,10 +442,10 @@ impl Render for KnowledgeLibrary {
             .filter(|_| !self.written.is_empty())
             .map(|found| self.results(found, cx));
         let shown = shown.unwrap_or_else(|| self.folders(window, cx));
-        let not_saved = self
-            .connection
-            .read(cx)
+        let connection = self.connection.read(cx);
+        let not_saved = connection
             .why_not_saved(&library_key())
+            .or_else(|| connection.why_not_saved(&meaning_key()))
             .map(not_saved);
         let end = self.found.is_none().then(|| {
             quiet_text(labels::ARMS_SEARCH_IT_FIRST, cx)

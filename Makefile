@@ -73,8 +73,8 @@ previews:
 	cargo test -p tako-app --bin tako-app previews -- --ignored --test-threads=1 --nocapture
 
 run-takod:
-	cargo build --locked -p takod -p tako
-	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) takod tako) && exec "$$copy/takod" $(ARGS)
+	cargo build --locked -p takod -p tako -p tako-model
+	@copy=$$(scripts/copy-build.sh $(DEVELOPMENT_FOLDER) takod tako tako-model) && exec "$$copy/takod" $(ARGS)
 
 run-app:
 	cargo build --locked -p tako-app

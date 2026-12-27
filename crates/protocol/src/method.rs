@@ -32,6 +32,7 @@ pub const DOCS_SEARCH: &str = "docs.search";
 pub const CODE_SEARCH: &str = "code.search";
 pub const INDEX_STATUS: &str = "index.status";
 pub const INDEX_REBUILD: &str = "index.rebuild";
+pub const INDEX_READ_AGAIN: &str = "index.read_again";
 pub const INDEX_PROGRESS: &str = "index.progress";
 pub const AGENT_LIST: &str = "agent.list";
 pub const AGENT_FETCH: &str = "agent.fetch";

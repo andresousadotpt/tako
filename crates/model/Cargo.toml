@@ -1,0 +1,21 @@
+[package]
+name = "tako-model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tako-model"
+path = "src/main.rs"
+
+[dependencies]
+tako-protocol.workspace = true
+ort.workspace = true
+serde_json.workspace = true
+tokenizers.workspace = true
+
+[build-dependencies]
+tako-build-archive.workspace = true

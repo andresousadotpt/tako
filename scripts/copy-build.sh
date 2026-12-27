@@ -8,6 +8,7 @@ readonly BUILD
 readonly COPIES="$HOME/Library/Application Support/tako/development"
 readonly BUILD_FILE=build-folder
 readonly LEFTOVER_MINUTES=60
+readonly LOADS_A_LIBRARY_OF_ANOTHER_TEAM=tako-model
 
 remove_copies_of_deleted_builds() {
     for copy in "$COPIES"/*/; do
@@ -31,7 +32,11 @@ new=$(mktemp -d "$COPY/new.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 for program in "$@"; do
     cp "$BUILD/$program" "$new/$program"
-    /usr/bin/codesign --force --sign - --identifier "$program" --options runtime "$new/$program"
+    protection=(--options runtime)
+    if [ "$program" = "$LOADS_A_LIBRARY_OF_ANOTHER_TEAM" ]; then
+        protection=()
+    fi
+    /usr/bin/codesign --force --sign - --identifier "$program" ${protection[@]+"${protection[@]}"} "$new/$program"
     mv -f "$new/$program" "$COPY/$program"
 done
 echo "$COPY"

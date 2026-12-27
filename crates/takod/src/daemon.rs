@@ -154,7 +154,7 @@ impl Daemon {
         config.secrets = Arc::clone(&secrets) as _;
         Daemon {
             secrets,
-            storage: Storage::new(&config.home),
+            storage: Storage::new(&config),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
             mcp: Mcp::default(),

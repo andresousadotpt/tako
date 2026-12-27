@@ -36,6 +36,7 @@ use tako_protocol::language_server::{
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
+use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
@@ -513,6 +514,10 @@ impl Takod for FakeTakod {
 
     fn rebuild_index(&self) -> Result<Empty, CallError> {
         self.answer(method::INDEX_REBUILD, Value::Null, || Ok(Empty {}))
+    }
+
+    fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError> {
+        self.answer(method::INDEX_READ_AGAIN, json!(params), || Ok(Empty {}))
     }
 
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {

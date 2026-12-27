@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use agent_client_protocol::v1::schema::{EnvVariable, McpServer, McpServerStdio};
 use serde_json::{Map, Value};
@@ -33,13 +33,6 @@ pub fn program(tako_cli: &Path) -> Result<&Path, String> {
             tako_cli.display()
         ))
     }
-}
-
-pub fn next_to_takod() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|takod| takod.parent().map(|folder| folder.join(TAKO_CLI)))
-        .unwrap_or_else(|| PathBuf::from(TAKO_CLI))
 }
 
 pub fn entry(program: &Path, relayed: Relayed<'_>, report: Option<SignInReport<'_>>) -> McpServer {
