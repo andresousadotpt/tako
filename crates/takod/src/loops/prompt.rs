@@ -21,7 +21,7 @@ Every choice that the next arm must keep, one per line. Leave it empty if you ma
 
 ## Files
 
-The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`.";
+The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`. If that folder isn't there, don't create it: write the output above your handoff.";
 const TASK: &str = "\n\n# The task\n\n";
 const ROLE: &str = "\n\n# Your role\n\n";
 const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
@@ -30,6 +30,20 @@ const HANDOFFS: &str = "# What the arms before you handed over\n\nThis is what t
 const WORDS_AT_THE_GATE: &str = "# What the user wrote for you\n\nThe loop waited for the user before your turn. They wrote this:\n\n";
 const CHANGES: &str = "# The changes so far\n\nThe diff of this task is in ";
 const ADD_STEPS: &str = "# Write the plan\n\nCall tako's `step_add` tool once for each step, in order. The user sees each step at once. Only the steps you add are the plan.";
+const TELL_THE_STORY: &str = "\
+# Say how to read your change
+
+Before you end each turn, write `.tako/handoffs/story.yaml`. It tells the user which files to read first. Cover every change in this repo, not only your last step.
+
+```yaml
+why: Why the change was needed, in one or two short sentences.
+main: [src/sync/client.ts]
+side_effects:
+    - what: 4 new tests, 1 changed mock
+      paths: [src/sync/client.test.ts, src/sync/mock.ts]
+```
+
+`main` has the files that make the change, the most important one first. `side_effects` has the files that only follow from it. If every file here only follows from a change in another repo, leave out `main`.";
 const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
 const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
 const WORK_CHANGED: &str = "The work changed since your last turn. Do your part of the task again.";
@@ -52,6 +66,7 @@ pub struct ArmPrompt<'a> {
     pub words_at_the_gate: Option<&'a str>,
     pub changes_files: Vec<String>,
     pub writes_the_plan: bool,
+    pub tells_the_story: bool,
     pub says_if_it_passed: bool,
 }
 
@@ -64,6 +79,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.what_the_user_wrote());
         parts.extend(self.changes());
         parts.extend(self.writes_the_plan.then(|| ADD_STEPS.to_string()));
+        parts.extend(self.tells_the_story.then(|| TELL_THE_STORY.to_string()));
         parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
         format!("{RULES}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
     }
@@ -139,7 +155,10 @@ pub fn your_words(prompt: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use crate::story::file::StoryFile;
 
     const TASK_TEXT: &str = "Add retry to the sync client.\n\nDon't send a write twice.";
 
@@ -220,7 +239,15 @@ mod tests {
     #[test]
     fn an_arm_gets_only_the_parts_it_needs() {
         let plain = for_the_writer(Vec::new()).text();
-        for part in [THIS_STAGE, STEP, HANDOFFS, CHANGES, ADD_STEPS, SET_RESULT] {
+        for part in [
+            THIS_STAGE,
+            STEP,
+            HANDOFFS,
+            CHANGES,
+            ADD_STEPS,
+            TELL_THE_STORY,
+            SET_RESULT,
+        ] {
             assert!(!plain.contains(part), "{part}");
         }
 
@@ -229,11 +256,19 @@ mod tests {
             step: Some("Wrap push() in withRetry()"),
             changes_files: vec![".tako/handoffs/changes.diff".to_string()],
             writes_the_plan: true,
+            tells_the_story: true,
             says_if_it_passed: true,
             ..for_the_writer(Vec::new())
         }
         .text();
-        for part in [THIS_STAGE, STEP, CHANGES, ADD_STEPS, SET_RESULT] {
+        for part in [
+            THIS_STAGE,
+            STEP,
+            CHANGES,
+            ADD_STEPS,
+            TELL_THE_STORY,
+            SET_RESULT,
+        ] {
             assert!(every_part.contains(part), "{part}");
         }
     }
@@ -247,5 +282,19 @@ mod tests {
 
         assert!(text.contains("<handoff from=\"Reader\">\n## Summary\n\nThe retry goes"));
         assert!(!text.contains("Skeptic"));
+    }
+    #[test]
+    fn the_story_in_the_prompt_is_one_that_tako_reads() {
+        let (_, after) = TELL_THE_STORY.split_once("```yaml\n").unwrap();
+        let (example, _) = after.split_once("```").unwrap();
+        let nothing_to_hide: [&str; 0] = [];
+
+        let story = StoryFile::parse(
+            Path::new("story.yaml"),
+            example.as_bytes(),
+            &nothing_to_hide,
+        );
+
+        assert!(story.is_ok_and(|story| story != StoryFile::default()));
     }
 }

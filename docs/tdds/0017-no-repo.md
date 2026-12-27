@@ -409,7 +409,7 @@ Each step leaves tako working.
 | 8    | **Save as a folder.** This closes #206                                                                                                              |
 | 9    | **Side-by-side check** of screens 209, 210, and 211, in light and dark, with `make previews`                                                        |
 
-**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree. In a plain folder, they go in the arm's temp folder instead. tako writes only the `.gitignore` of that folder today, and never in a plain folder. Nothing asks an arm for a story file yet. The build that does must read it from the temp folder before `takod` deletes that folder, when the arm stops.
+**A story file and handoffs:** arms write them in `.tako/handoffs/` of their worktree, never in a plain folder. There, tako asks no arm for a story file, and orders the files itself. Large output goes in the arm's message. When that makes the handoff too long, `takod` saves the whole message in the arm's temp folder.
 
 **Docs that change with the build:** [Sessions](../product/sessions.md), TDD 0002 (methods and the error code), TDD 0003 (`copies/` and `scratch/`), TDD 0005 (where an arm works), TDD 0008, TDD 0009 (new parts), TDD 0010 (global errors), and TDD 0011 (the Diff tab).
 

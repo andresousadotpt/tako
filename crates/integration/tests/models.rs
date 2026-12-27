@@ -121,6 +121,50 @@ fn an_arm_runs_on_its_own_model_and_another_on_the_sessions() {
     );
 }
 
+#[test]
+fn an_arm_in_a_loop_runs_on_its_own_model_or_else_on_its_stages() {
+    let (small, big) = (runs_on("small"), runs_on("big"));
+    let arms = start(
+        &[agent("fake", &small), agent("tester", &big)],
+        "",
+        named("big"),
+    );
+    let home = arms.takod.home();
+    for (file, text) in [
+        (
+            "arms/plain.yaml",
+            "name: plain\ntools: [read]\nprompt: Look.\n",
+        ),
+        (
+            "arms/own.yaml",
+            "name: own\ntools: [read]\nmodel: { agent: tester, name: big }\nprompt: Look.\n",
+        ),
+        (
+            "loops/look.yaml",
+            "name: look\nmodel: { agent: tester, name: big }\nstages:\n    - stage: read\n      model: { agent: fake, name: small }\n      arms: [plain, own]\n",
+        ),
+    ] {
+        let path = home.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    arms.start("fake", "/look Read the client.");
+
+    let next = || -> ArmModel {
+        params(&arms.next_where(|notification| notification.method == method::ARM_MODEL))
+    };
+    let mut runs = [next(), next()].map(|model| (model.model, model.from));
+    runs.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(
+        runs,
+        [
+            (Some("big".to_string()), Some(ModelSource::Arm)),
+            (Some("small".to_string()), Some(ModelSource::LoopStage))
+        ]
+    );
+}
+
 fn wait_for_the_sessions_model(arms: &Arms, name: &str) {
     let model = named(name);
     arms.next_where(|notification| {

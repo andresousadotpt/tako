@@ -7,6 +7,7 @@ use tako_protocol::task::StepState;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const REVIEWED: &str = "name: ship\nstages:\n    - stage: write\n      arms: [maker]\n    - stage: review\n      arms: [judge, dba]\n    - stage: site\n      arms: [designer]\n";
+const JUDGED: &str = "name: ship\nstages:\n    - stage: write\n      arms: [maker]\n    - stage: review\n      arms: [judge]\n";
 const TRIED: &str = "name: ship\nstages:\n    - stage: plan\n      arms: [planner]\n    - stage: try\n      arms: [prober]\n      per: step\n    - stage: write\n      arms: [maker]\n";
 
 fn actor<'a>(name: &'a str, fields: &'a str, turns: &'a str) -> Actor<'a> {
@@ -65,6 +66,53 @@ fn the_next_arms_get_the_diff_and_only_those_whose_files_changed_run() {
     );
     assert!(diff.contains(".env: tako left this file out"), "{diff}");
     assert!(!diff.contains("PASSWORD"), "{diff}");
+}
+
+#[test]
+fn only_an_arm_that_edits_says_how_to_read_the_change() {
+    let story = "why: The server went away.\nmain: [client.rs]\nside_effects: [README.md]\n";
+    let writes = write("README.md", "# api v2\n")
+        + &write("client.rs", "fn retry() {}\n")
+        + &write(".tako/handoffs/story.yaml", story);
+    let test = LoopTest::start(
+        FAKE_AGENT,
+        JUDGED,
+        &[
+            actor("maker", "tools: [read, edit]", &turn(&writes, "Wrote it.")),
+            actor("judge", "tools: [read]", &turn("", "Read it.")),
+        ],
+    );
+
+    test.until_run_has("is: done");
+
+    let asks = "write `.tako/handoffs/story.yaml`";
+    assert!(test.prompts("maker")[0].contains(asks));
+    assert!(!test.prompts("judge")[0].contains(asks));
+    let told = test.arms.app.diff_story(&test.arms.session).unwrap();
+    assert_eq!(told.why[0].text, "The server went away.");
+    assert_eq!(told.main[0].paths, ["client.rs"]);
+}
+
+#[test]
+fn an_arm_that_replaces_another_runs_in_its_place() {
+    let test = LoopTest::start(
+        FAKE_AGENT,
+        JUDGED,
+        &[
+            actor("maker", "tools: [read, edit]", &turn("", "Wrote it.")),
+            actor("judge", "tools: [read]", &turn("", "Read it.")),
+            actor(
+                "sql-judge",
+                "tools: [read]\nreplaces: judge",
+                &turn("", "Read it."),
+            ),
+        ],
+    );
+
+    test.until_run_has("is: done");
+
+    assert!(test.prompts("judge").is_empty());
+    assert_eq!(test.prompts("sql-judge").len(), 1);
 }
 
 #[test]

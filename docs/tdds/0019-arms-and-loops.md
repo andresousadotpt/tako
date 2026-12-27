@@ -174,6 +174,8 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 **Handoffs.** An arm gets the full handoffs of the stage before it. From earlier stages, it gets only Decisions and Files. So the choices stay, and the prompt stays short. After a stage that writes, tako also saves the diff to `.tako/handoffs/changes.diff` and names it, because a Reviewer with only `read` can't run `git diff`.
 
+**The diff story.** An arm with `edit` also writes `.tako/handoffs/story.yaml`, which says which files to read first ([TDD 0011](0011-git.md#the-diff-story)). tako doesn't ask for it in a [plain folder](0017-no-repo.md), in a stage with `on_fail`, or when each step has its own worktree.
+
 ### Your words at a gate
 
 At a **check** gate, the card has a field when an arm works after it, like in [screen 231](../../design/previews/build-your-own/231-gate-your-words.png). What you write goes along with **Continue**.

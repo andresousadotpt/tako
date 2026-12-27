@@ -387,6 +387,10 @@ async fn start_new(
     };
     let handoffs = run.handoffs_before(&stage.name);
     let words = run.words_for(&stage.name);
+    let shares_a_worktree = works_in
+        .as_ref()
+        .and_then(|repo| run.place_in(repo))
+        .is_some_and(|place| place.worktree().is_some());
     let prompt = ArmPrompt {
         task: &run.prompt,
         words_at_the_gate: words.as_deref(),
@@ -396,6 +400,7 @@ async fn start_new(
         handoffs: given(&handoffs),
         changes_files: Vec::new(),
         writes_the_plan: arm.writes_the_plan(),
+        tells_the_story: arm.may_edit() && shares_a_worktree && stage.on_fail.is_none(),
         says_if_it_passed: stage.on_fail.is_some(),
     };
     let new = NewArm {
