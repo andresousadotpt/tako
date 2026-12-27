@@ -40,7 +40,6 @@ Read in the code at commit `9e1ee88`:
 - **`tako_redact::redact(text, known_values)`** returns the text with each secret as `[REDACTED]`. It doesn't say how many it found. `takod` calls it for `arm.update`, `arm.failed`, and permission prompts, and `tako-crash` for crash reports. `crates/README.md` already lists Ask an agent as a user.
 - **`arm.failed` is redacted.** `takod` redacts the agent's `message` and the last stderr lines before it sends them ([`failure.rs`](../../crates/takod/src/arms/failure.rs)). `arm.turn_failed` gets the same.
 - **`takod` knows the versions:** its own (`tako_protocol::VERSION`), each agent's own, which `agent.list`'s status check finds, and macOS's from `tako_platform::system::os_version`.
-- **Loops don't exist in code.** #43 runs loops from YAML, and #45 ships the debug loop. `ModelSource::Loop` exists, but nothing sets a loop.
 
 ### Errors in the app today
 
@@ -73,7 +72,6 @@ Errors that get the button later, each with the screen that shows it:
 
 ## Non-goals
 
-- **The debug loop.** Loops don't exist yet. The session opens with no loop. When #45 ships the debug loop, `error.ask` sets it.
 - **Edit tako's message.** The message card is read only. You add what you know in the composer under it.
 - **Keep your notes after you quit.** Like all [unsent text](0008-session-view.md#the-screen), they stay when you pick another session, but only in memory.
 - **The button on errors with no screen yet.** Each later screen adds its source.
@@ -114,12 +112,13 @@ Errors that get the button later, each with the screen that shows it:
 
 ### Data
 
-The session file gets two fields. `first_message` goes away when the first arm starts. `error_title` stays: it's the [session title](0005-agents.md#session-title), until you rename the session.
+The session file gets two fields, and `loop: debug`, the [default loop](0019-arms-and-loops.md#start-a-loop) of this session. So your message starts the debug loop. `first_message` goes away when the first arm starts. `error_title` stays: it's the [session title](0005-agents.md#session-title), until you rename the session.
 
 ```yaml
 session: sync-service
 mode: accept_edits
 folders: [~/code/sync-service]
+loop: debug
 error_title: "Ask an agent: The arm “claude-code-1” failed"
 first_message:
     text: "**The arm “claude-code-1” failed.** Please find the cause and fix it.\n\n…"
@@ -339,7 +338,7 @@ The empty state and the composer change while the session has a first message, l
 | The message as plain text in the composer, with `set_value`    | No: no bold headline, no log box. Simpler, and you could edit tako's text                                                                |
 | **`[REDACTED]`, as everywhere else**                           | **Chosen.** One redaction function, one marker. The agent sees the same text as in `arm.update`                                          |
 | "[removed by tako]"                                            | No: a second marker for the same thing                                                                                                   |
-| **No loop until #45**                                          | **Chosen.** Nothing sets a loop yet                                                                                                      |
+| **The debug loop as the session's default**                    | **Chosen.** A loop you name in the message still wins, and the message holds no `/debug`                                                 |
 | Start the message with `/debug`                                | No: Claude Code and Codex read a leading `/` as their own command `[AI INFERRED]`                                                        |
 
 ## Checks

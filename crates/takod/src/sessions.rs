@@ -27,6 +27,7 @@ use crate::scratch;
 
 pub const SESSIONS: &str = "sessions";
 pub const DEFAULT_MODE: PermissionMode = PermissionMode::AcceptEdits;
+const LOOP_FOR_AN_ERROR: &str = "debug";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedArm {
@@ -110,6 +111,7 @@ impl Sessions {
             None => self.new_file_with_no_folder(mode)?,
         };
         new.first_message = Some(first_message);
+        new.loop_name = Some(LOOP_FOR_AN_ERROR.to_string());
         new.error_title = title;
         self.add(new)
     }
@@ -405,6 +407,10 @@ mod tests {
         Sessions::new(home)
     }
 
+    fn loop_of<'a>(sessions: &'a Sessions, session: &SessionId) -> Option<&'a str> {
+        sessions.get(session)?.loop_name.as_deref()
+    }
+
     fn open(sessions: &mut Sessions, paths: &[&str]) -> Opened {
         sessions.open(folders(paths), DEFAULT_MODE).unwrap()
     }
@@ -512,6 +518,8 @@ mod tests {
             .unwrap();
         assert_eq!(asking.session.0, "api-2");
         assert!(asking.is_new);
+        assert_eq!(loop_of(&sessions, &asking.session), Some("debug"));
+        assert_eq!(loop_of(&sessions, &api.session), None);
         assert_eq!(open(&mut sessions, &["/repos/api"]).session, api.session);
         sessions.change(&asking.session, |file| file.first_message = None);
         sessions.change(&api.session, |file| {

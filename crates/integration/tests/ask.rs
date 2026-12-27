@@ -11,6 +11,7 @@ use tako_integration::{TestTakod, next_request};
 use tako_platform::secrets::SecretStore;
 use tako_protocol::arm::{ArmFailed, ArmId, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
+use tako_protocol::task::{LoopLevel, LoopSource};
 use tako_protocol::types::{BadFolderData, ClientKind, NotFoundData, SessionId, ShowSessionParams};
 use tako_protocol::{CallError, Outcome, code, method};
 use tako_redact::REDACTED;
@@ -181,6 +182,28 @@ fn the_first_arm_clears_the_first_message() {
         !asking
             .session_file(&asked.session)
             .contains("first_message")
+    );
+}
+
+#[test]
+fn the_message_starts_the_debug_loop() {
+    let asking = open("exit 9", "unused");
+    let (arm, failed) = asking.crash();
+    let (asked, _) = asking.ask(about(&arm, &failed));
+    let mut params = asking.arms.params(None, "fake", "Fix it");
+    params.session = asked.session.clone();
+
+    asking.arms.app.start_arm(&params).unwrap();
+
+    let got = asking.arms.app.get_session(&asked.session).unwrap();
+    let task = got.task.expect("no loop started");
+    let picked = task.plan.unwrap().loop_choice;
+    assert_eq!(task.prompt, "Fix it");
+    assert_eq!(picked.runs, "debug");
+    let from = |level: &&LoopLevel| level.name.is_some();
+    assert_eq!(
+        picked.levels.iter().find(from).map(|level| level.from),
+        Some(LoopSource::Session)
     );
 }
 
