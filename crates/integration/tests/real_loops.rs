@@ -39,6 +39,11 @@ const SAFE_COMMANDS: [&str; 13] = [
     "wc ",
     "grep ",
 ];
+const SAFE_PAGES: [&str; 2] = [
+    "https://nodejs.org/",
+    "https://raw.githubusercontent.com/nodejs/node/",
+];
+const TAKO_READS: [&str; 2] = ["tako: search", "tako: read"];
 const CHAINS_COMMANDS: [&str; 8] = [";", "&", "|", "`", "$(", ">", "<", "\n"];
 
 struct Case {
@@ -167,10 +172,15 @@ impl Try {
     fn answer_the_prompts(&mut self) {
         let waiting = self.arms.app.list_permissions(Some(&self.arms.session));
         for asked in waiting.unwrap().permissions {
-            let command = asked.tool_call.pointer("/rawInput/command");
-            let command = command.and_then(Value::as_str).unwrap_or_default();
-            let is_safe = is_safe(command);
-            let title = &asked.tool_call["title"];
+            let text_at = |pointer: &str| {
+                let text = asked.tool_call.pointer(pointer).and_then(Value::as_str);
+                text.unwrap_or_default()
+            };
+            let command = text_at("/rawInput/command");
+            let (title, page) = (text_at("/title"), text_at("/rawInput/url"));
+            let is_safe = is_safe(command)
+                || TAKO_READS.contains(&title)
+                || SAFE_PAGES.iter().any(|safe| page.starts_with(safe));
             let answer = if is_safe { "allowed" } else { "REFUSED" };
             self.say(&format!(
                 "{} asks, {answer}: {title} {command:?}",

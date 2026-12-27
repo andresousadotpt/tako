@@ -177,3 +177,32 @@ fn work_goes_back_only_to_an_earlier_stage_with_arms() {
         assert_eq!(found, Some(line), "{on_fail}");
     }
 }
+
+#[test]
+fn a_stage_can_say_what_its_arms_do() {
+    let read = careful(
+        "name: careful\nstages:\n    - stage: plan\n      arms: [splitter]\n      prompt: |\n          Plan ideas.\n\n          Not the fix.\n",
+    );
+    let read = read.unwrap();
+    let stage = read.fields.stages().next().unwrap();
+    assert_eq!(stage.prompt.as_deref(), Some("Plan ideas.\n\nNot the fix."));
+}
+
+#[test]
+fn an_empty_stage_prompt_is_a_mistake() {
+    let message = "prompt must be text that says what the arms do in this stage.";
+    for prompt in ["\"  \"", "[a]", "3"] {
+        let entry = format!("    - stage: test\n      arms: [tester]\n      prompt: {prompt}\n");
+        assert_eq!(
+            mistake_after_write(&entry),
+            (Some(7), message.to_string()),
+            "{prompt}"
+        );
+    }
+    let predict = "    - stage: predict\n      prompt: Guess.\n";
+    assert!(
+        mistake_after_write(predict)
+            .1
+            .contains("tako runs the predict stage itself")
+    );
+}

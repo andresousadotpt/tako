@@ -367,6 +367,7 @@ async fn start_new(
     let prompt = ArmPrompt {
         task: &run.prompt,
         role: &arm.prompt,
+        this_stage: stage.prompt.as_deref(),
         step: step.as_ref().map(|step| step.text.as_str()),
         handoffs: given(&handoffs),
         changes_files: Vec::new(),

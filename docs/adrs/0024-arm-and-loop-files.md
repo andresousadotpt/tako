@@ -89,6 +89,7 @@ stages:
     - stage: predict
     - stage: plan
       arms: [splitter]
+      prompt: Put each migration in a step of its own.
     - gate: plan
     - stage: write
       arms: [writer]
@@ -120,6 +121,7 @@ An entry has either `stage` or `gate`:
 | --------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `stage`   |           | Its name, in kebab-case. No two in one loop are the same                                                                |
 | `arms`    | `stage`   | The arms that run in it, at the same time                                                                               |
+| `prompt`  | `stage`   | What the arms do in this stage of this loop. Each arm gets it after its own prompt                                      |
 | `per`     | `stage`   | `repo`: each arm runs once per repo. `step`: once per plan step. Left out: once                                         |
 | `model`   | `stage`   | A model setting for its arms                                                                                            |
 | `on_fail` | `stage`   | `back_to`: an earlier stage. `max`: how many times, 1 to 5                                                              |
@@ -127,6 +129,7 @@ An entry has either `stage` or `gate`:
 | `text`    | `gate`    | Only with `check`. One line of up to 120 characters that says what to do, like "Write the change, then press Continue." |
 
 - **`predict`, `compare`, and `keep`** are stages that tako runs itself. They take no other field. Every other stage needs `arms`.
+- **`prompt` gives one arm different work in each loop.** The Splitter plans code changes in the feature loop, and ideas to test in the debug loop. Trials with a real agent showed that it planned a code change in every loop without it. @andresousadotpt added this field on 2026-12-27.
 - **A gate holds everything after it.** So the arms that only read go before `gate: plan`, and the arms that write go after it.
 - **No `gate: plan`:** nothing waits for **Go**. That fits a loop with no arm that writes, like research, and the urgent loop.
 

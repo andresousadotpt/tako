@@ -4458,6 +4458,7 @@ fn loops() -> LoopList {
     let stage = |name: &str, arms: &[&str]| LoopStage {
         name: name.to_string(),
         arms: arms.iter().map(|arm| arm.to_string()).collect(),
+        prompt: None,
         runs: StageRuns::Once,
         model: None,
         on_fail: None,
@@ -4472,6 +4473,7 @@ fn loops() -> LoopList {
             LoopEntry::Stage(stage("predict", &[])),
             LoopEntry::PlanGate,
             LoopEntry::Stage(LoopStage {
+                prompt: Some("Change only what the plan says.".to_string()),
                 runs: StageRuns::PerRepo,
                 ..stage("write", &["writer"])
             }),

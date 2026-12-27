@@ -27,7 +27,7 @@ const FIELDS: [&str; 6] = [
     "model",
     "stages",
 ];
-const STAGE_FIELDS: [&str; 5] = ["stage", "arms", "per", "model", "on_fail"];
+const STAGE_FIELDS: [&str; 6] = ["stage", "arms", "prompt", "per", "model", "on_fail"];
 const GATE_FIELDS: [&str; 2] = ["gate", "text"];
 const ON_FAIL_FIELDS: [&str; 2] = ["back_to", "max"];
 const INTENTS: [&str; 7] = [
@@ -174,6 +174,7 @@ fn read_stage(entry: &Entry, before: &[LoopEntry]) -> Result<LoopStage, Wrong> {
     check_names(entry, &STAGE_FIELDS, "a stage")?;
     Ok(LoopStage {
         arms: arms_of(entry, &name)?,
+        prompt: entry.get("prompt").map(stage_prompt).transpose()?,
         runs: entry.get("per").map_or(Ok(StageRuns::Once), runs)?,
         model: entry.get("model").map(model).transpose()?,
         on_fail: entry
@@ -213,6 +214,7 @@ fn stage_tako_runs(entry: &Entry, name: String) -> Result<LoopStage, Wrong> {
     Ok(LoopStage {
         name,
         arms: Vec::new(),
+        prompt: None,
         runs: StageRuns::Once,
         model: None,
         on_fail: None,
@@ -238,6 +240,16 @@ fn arms_of(entry: &Entry, stage: &str) -> Result<Vec<String>, Wrong> {
         }
     }
     Ok(arms)
+}
+
+fn stage_prompt(prompt: &Value) -> Result<String, Wrong> {
+    match prompt.as_str().map(str::trim) {
+        Some(text) if !text.is_empty() => Ok(text.to_string()),
+        _ => Err(wrong(
+            "prompt",
+            "prompt must be text that says what the arms do in this stage.",
+        )),
+    }
 }
 
 fn runs(per: &Value) -> Result<StageRuns, Wrong> {

@@ -25,6 +25,7 @@ The path of each large output, like a plan or a test log, one per line. Save it 
 const TASK: &str = "\n\n# The task\n\n";
 const ROLE: &str = "\n\n# Your role\n\n";
 const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
+const THIS_STAGE: &str = "# Your part in this loop\n\n";
 const HANDOFFS: &str = "# What the arms before you handed over\n\nThis is what they wrote. Check what matters before you rely on it.";
 const CHANGES: &str = "# The changes so far\n\nThe diff of this task is in ";
 const ADD_STEPS: &str = "# Write the plan\n\nCall tako's `step_add` tool once for each step, in order. The user sees each step at once. Only the steps you add are the plan.";
@@ -44,6 +45,7 @@ pub struct Given<'a> {
 pub struct ArmPrompt<'a> {
     pub task: &'a str,
     pub role: &'a str,
+    pub this_stage: Option<&'a str>,
     pub step: Option<&'a str>,
     pub handoffs: Vec<Given<'a>>,
     pub changes_files: Vec<String>,
@@ -54,6 +56,7 @@ pub struct ArmPrompt<'a> {
 impl ArmPrompt<'_> {
     pub fn text(&self) -> String {
         let mut parts = vec![self.role.trim().to_string()];
+        parts.extend(self.this_stage.map(|part| format!("{THIS_STAGE}{part}")));
         parts.extend(self.step.map(|step| format!("{STEP}{step}")));
         parts.extend(self.handed_over());
         parts.extend(self.changes());
@@ -208,11 +211,12 @@ mod tests {
     #[test]
     fn an_arm_gets_only_the_parts_it_needs() {
         let plain = for_the_writer(Vec::new()).text();
-        for part in [STEP, HANDOFFS, CHANGES, ADD_STEPS, SET_RESULT] {
+        for part in [THIS_STAGE, STEP, HANDOFFS, CHANGES, ADD_STEPS, SET_RESULT] {
             assert!(!plain.contains(part), "{part}");
         }
 
         let every_part = ArmPrompt {
+            this_stage: Some("Fix only what the evidence proves."),
             step: Some("Wrap push() in withRetry()"),
             changes_files: vec![".tako/handoffs/changes.diff".to_string()],
             writes_the_plan: true,
@@ -220,7 +224,7 @@ mod tests {
             ..for_the_writer(Vec::new())
         }
         .text();
-        for part in [STEP, CHANGES, ADD_STEPS, SET_RESULT] {
+        for part in [THIS_STAGE, STEP, CHANGES, ADD_STEPS, SET_RESULT] {
             assert!(every_part.contains(part), "{part}");
         }
     }

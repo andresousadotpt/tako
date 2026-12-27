@@ -8,5 +8,7 @@ stages:
       text: Write the change, then press Continue.
     - stage: review
       arms: [reviewer]
+      prompt: |
+          The user wrote this change, not an arm. A refactor must keep the behavior, so look first for what works differently now.
     - stage: compare
     - stage: keep

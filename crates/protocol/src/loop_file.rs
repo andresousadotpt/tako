@@ -37,6 +37,8 @@ pub struct BackTo {
 pub struct LoopStage {
     pub name: String,
     pub arms: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
     pub runs: StageRuns,
     pub model: Option<ModelSetting>,
     pub on_fail: Option<BackTo>,

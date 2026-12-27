@@ -5,7 +5,20 @@ stages:
     - stage: predict
     - stage: read
       arms: [reader]
+      prompt: |
+          The user is new in this codebase. Make a map that fits on one page, for the goal in the task.
+
+          - Name the entry points, the main modules, the services outside the repo, and the tests.
+          - Show how the data flows from the start to the end.
+          - Explain each word that has a special meaning in this codebase.
     - stage: compare
     - stage: plan
       arms: [splitter]
+      prompt: |
+          Don't plan a code change. Plan a learning path for the user, who does each step.
+
+          - Write 3 to 6 steps, only for what their goal needs. Each one takes 15 to 30 minutes.
+          - Name the files to read, or the one path to follow through the code.
+          - End each step with a small check, like a question to answer or a test to write. Don't give the answer.
+          - Make the last step a first small change near their goal, with a low risk.
     - stage: keep

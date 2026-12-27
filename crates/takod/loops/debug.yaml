@@ -5,14 +5,31 @@ stages:
     - stage: predict
     - stage: plan
       arms: [splitter]
+      prompt: |
+          Don't plan the fix. Each step is one idea about the cause of the bug.
+
+          - Write 2 to 4 ideas that are really different.
+          - When the user wrote an idea of their own, make it the first step.
+          - Say in each step how to test the idea, and what you expect to see if it's right.
     - stage: try
       arms: [tester]
       per: step
+      prompt: |
+          Test only the idea in your step. Don't fix the bug.
+
+          - Show the evidence: the command, and what it printed.
+          - Say if the idea is right, wrong, or still open.
+          - When the idea is right, put the test that shows the bug in your handoff.
+          - Take out what you added to the code, so the next arm starts clean.
     - stage: compare
     - gate: check
       text: Read what the arms found, then press Continue.
     - stage: write
       arms: [writer]
+      prompt: |
+          Read the evidence of each idea first. Fix only the cause that it proves, and add the test that shows the bug.
+
+          When no idea is proven, change nothing, and say what to test next.
     - stage: test
       arms: [tester]
     - stage: keep
