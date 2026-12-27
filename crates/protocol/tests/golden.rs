@@ -4416,6 +4416,7 @@ fn arm_files() -> ArmFileList {
                 },
             },
         ],
+        not_trusted: vec![PathBuf::from("/Users/example/repos/web")],
     }
 }
 

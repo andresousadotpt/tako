@@ -28,9 +28,15 @@ pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmFileL
             Err(error) => ArmFileContent::Error(error),
         },
     });
+    let not_trusted = folders
+        .iter()
+        .filter(|folder| needs_your_trust(&daemon, folder))
+        .cloned()
+        .collect();
     let off = arm_off_methods::arms_off(&daemon, session.as_ref(), folders).await?;
     Ok(ArmFileList {
         off,
+        not_trusted,
         files: shipped_arms()
             .into_iter()
             .map(shipped_file)
@@ -81,6 +87,11 @@ pub async fn arm_for(
         .for_name(name)
         .cloned()
         .ok_or_else(|| RpcError::not_found("arm file", name))
+}
+
+fn needs_your_trust(daemon: &Daemon, folder: &Path) -> bool {
+    let known = daemon.trust().known(folder);
+    known.is_some_and(|known| known.state.needs_an_answer())
 }
 
 pub fn notify_changed(daemon: &Daemon) {

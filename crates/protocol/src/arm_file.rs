@@ -75,6 +75,7 @@ pub struct ArmSetOffParams {
 pub struct ArmFileList {
     pub files: Vec<ArmFile>,
     pub off: Vec<ArmIsOff>,
+    pub not_trusted: Vec<PathBuf>,
 }
 
 impl Client {

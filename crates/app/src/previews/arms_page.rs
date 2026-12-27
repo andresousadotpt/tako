@@ -7,6 +7,7 @@ use crate::pages::Page;
 
 const ARMS: &str = "build-your-own/13-arms.png";
 const STATES: &str = "build-your-own/227-arms-and-loops-states.png";
+const NOT_TRUSTED: &str = "build-your-own/228-arms-not-trusted.png";
 const NARROW: f32 = 1164.;
 
 type Change = fn(&mut ArmsPage, &mut Window, &mut Context<ArmsPage>);
@@ -18,6 +19,7 @@ struct Look {
     width: f32,
     files: fn() -> Vec<Value>,
     off: fn() -> Value,
+    trusts_api: bool,
     mouse: Option<(f32, f32)>,
     change: Change,
 }
@@ -30,8 +32,18 @@ impl Look {
             width: SCREEN_WIDTH,
             files: arms,
             off: || json!([]),
+            trusts_api: true,
             mouse: None,
             change: |_, _, _| {},
+        }
+    }
+
+    fn not_trusted(name: &'static str, change: Change) -> Look {
+        Look {
+            mockup: NOT_TRUSTED,
+            trusts_api: false,
+            change,
+            ..Look::of(name)
         }
     }
 
@@ -247,11 +259,19 @@ fn takod_with(look: &Look, mode: ThemeMode) -> Arc<FakeTakod> {
             agent("gemini-cli", "Gemini CLI", json!({}), json!(["edit"])),
         ]}),
     );
+    let shows = |file: &Value| look.trusts_api || file["place"]["source"] != "repo";
+    let files: Vec<Value> = (look.files)().into_iter().filter(shows).collect();
+    let loops: Vec<Value> = loops().into_iter().filter(shows).collect();
+    let not_trusted = if look.trusts_api {
+        json!([])
+    } else {
+        json!([api()])
+    };
     takod.set_reply(
         method::ARM_FILE_LIST,
-        json!({"files": (look.files)(), "off": (look.off)()}),
+        json!({"files": files, "off": (look.off)(), "not_trusted": not_trusted}),
     );
-    takod.set_reply(method::LOOP_LIST, json!({"files": loops()}));
+    takod.set_reply(method::LOOP_LIST, json!({"files": loops}));
     takod
 }
 
@@ -389,4 +409,20 @@ fn arms_and_loops_state_screens() {
         },
         ..Look::state("227-loop-to-copy")
     });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn arms_not_trusted_screens() {
+    preview(Look::not_trusted("228-this-repo", |_, _, _| {}));
+    preview(Look::not_trusted("228-loops", |page, _, cx| {
+        page.pick_tab(Tab::Loops, cx)
+    }));
+    preview(Look::not_trusted("228-all-repos", |page, _, cx| {
+        page.show(Show::AllRepos, cx)
+    }));
+    preview(Look::not_trusted("228-new-arm", |page, window, cx| {
+        page.open_an_empty_form(window, cx);
+        page.name_the_new_file("rollback-check", window, cx);
+    }));
 }

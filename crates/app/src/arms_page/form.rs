@@ -71,9 +71,13 @@ impl ArmsPage {
             NewDefinitionPlace::You,
         );
         let repo = form.repo.as_ref().map(|folder| {
+            let name = labels::in_a_repo(&self.name_of(folder, cx));
+            if self.is_off_until_you_trust_it(folder) {
+                return card_that_is_off("new-file-repo", name, cx);
+            }
             place_card(
                 "new-file-repo",
-                labels::in_a_repo(&self.name_of(folder, cx)),
+                name,
                 labels::SHARED_WITH_YOUR_TEAM.to_string(),
                 NewDefinitionPlace::Repo {
                     folder: folder.clone(),
@@ -172,6 +176,38 @@ fn card(id: &'static str, name: String, line: String, is_picked: bool, cx: &App)
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(line_color))
                 .child(line),
+        )
+}
+
+fn card_that_is_off(id: &'static str, name: String, cx: &App) -> Stateful<Div> {
+    let palette = cx.palette();
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(3.))
+        .px(px(11.))
+        .py(px(7.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.fill))
+        .child(
+            div()
+                .truncate()
+                .text_role(TextRole::Label, cx)
+                .text_color(hsla(palette.faint))
+                .child(name),
+        )
+        .child(
+            div()
+                .truncate()
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(palette.label))
+                .child(labels::OFF_UNTIL_YOU_TRUST_IT),
         )
 }
 

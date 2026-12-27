@@ -19,7 +19,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 | [TDD 0006](0006-gates.md#repo-trust)               | A repo's files run only after you trust the repo         |
 | [TDD 0014](0014-plan-compare.md#for-the-loops)     | The plan, its steps, and the functions the runner calls  |
 
-**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png), [226 A loop while it runs](../../design/previews/build-your-own/226-loop-running.png), and [227 Arms and loops, more states](../../design/previews/build-your-own/227-arms-and-loops-states.png).
+**Mockup screens:** [13 Arms](../../design/previews/build-your-own/13-arms.png), [14 Loop canvas](../../design/previews/build-your-own/14-loop-canvas.png), [10 Plan](../../design/previews/ship-a-feature/10-plan.png), [186 Loop tab](../../design/previews/ship-a-feature/186-loop-tab.png), [226 A loop while it runs](../../design/previews/build-your-own/226-loop-running.png), [227 Arms and loops, more states](../../design/previews/build-your-own/227-arms-and-loops-states.png), and [228 Arms of a repo you don't trust](../../design/previews/build-your-own/228-arms-not-trusted.png).
 
 ## Goals
 
@@ -230,7 +230,8 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 - **New arm** writes a short example that only reads. **New loop** copies the stages of a loop you pick. The file goes in `~/.tako` or in the repo, and opens in your editor.
 - **Copy** opens the same form. A copy with a new name leaves out `shown_name`, `replaces`, and `intent`, so it never takes the place of the first one.
 - **Edit** opens your file or the repo's. For a default, it first makes your own copy with the same name, in `~/.tako`.
-- **In a repo you trust, a new file needs no trust question.** `takod` wrote it, so it's in the trust record. In a repo you don't trust, or behind a link that leads out of the repo, `takod` refuses.
+- **In a repo you trust, a new file needs no trust question.** `takod` wrote it, so it's in the trust record. Behind a link that leads out of the repo, `takod` refuses.
+- **A repo you don't trust** has a yellow bar on both tabs, like [screen 228](../../design/previews/build-your-own/228-arms-not-trusted.png). **Review** goes to a session with that folder and opens the trust question there. **+ New arm** and **+ New loop** offer only Global, and `takod` refuses too.
 - **What the agent can't limit** is under the arm: from `hides_tools` and `has_sandbox` in `agent.list`.
 - **Your default loop** sets `default_loop` in `settings.yaml`. Its menu has Auto, the shipped loops, and yours. A repo's loop isn't there, because other repos don't have it.
 - **For this session** is in the menu when you came from a session. **In sync-service** is there when the page shows that repo.
@@ -268,6 +269,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error                                                 |
 | `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                                                                     |
+| `not_trusted` in `arm_file.list`   | Result       | The folders whose config is off until you trust it                                                                                                                 |
 | `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                                                                          |
 | `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                              |
 | `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                     |
@@ -349,7 +351,7 @@ So `takod` moves and removes a stage as whole lines, with the comments right abo
 
 Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also update [Arms](../product/arms.md), [Loops](../loops/README.md), the glossary, and TDDs 0003, 0006, and 0007.
 
-1. **Mockups.** Done: screens 226 and 227.
+1. **Mockups.** Done: screens 226 to 228.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
 4. **The Arms and loops page** (#42), like screens 13 and 227. Built. Importing, sharing, and building an arm by chat come after M4.
@@ -369,7 +371,10 @@ What @andresousadotpt decided on 2026-12-27:
 - **The urgent loop has no Go.** It starts to write at once, in its own worktree. It's the one exception to "Go holds the arms that write" ([TDD 0014](0014-plan-compare.md#open)).
 - **A loop with no arm that writes** shows no plan card and no **Go**.
 - **The Reviewer sends work back at most 2 times** in the feature loop. Then the loop stops and asks you.
-- **Screens 226 and 227** are approved, and so are the new texts on screens 13 and 14.
+- **Screens 226, 227, and 228** are approved, and so are the new texts on screens 13 and 14.
+- **Both rows of arm chips stay** while a loop runs: the strip's row says who works, and the thread's row switches between arms.
+- **Your default loop** is the dropdown of screen 227, on both tabs.
+- **The strip stays in view** in a long thread. It needs a mockup first.
 - **An agent profile lists the whole tools behind each word,** in `deny.tools` ([Tools](#tools)).
 
 ## Sources

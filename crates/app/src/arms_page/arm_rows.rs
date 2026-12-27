@@ -201,7 +201,15 @@ mod tests {
     }
 
     fn rows_in(folder: Option<&str>, files: Vec<ArmFile>, off: Vec<ArmIsOff>) -> Vec<ArmRow> {
-        arm_rows(&ArmFileList { files, off }, &[], folder.map(Path::new))
+        arm_rows(
+            &ArmFileList {
+                files,
+                off,
+                not_trusted: Vec::new(),
+            },
+            &[],
+            folder.map(Path::new),
+        )
     }
 
     fn read(rows: &[ArmRow], name: &str) -> ReadArm {
@@ -320,6 +328,7 @@ mod tests {
         let list = ArmFileList {
             files,
             off: Vec::new(),
+            not_trusted: Vec::new(),
         };
         let rows = arm_rows(&list, &loops, None);
         assert_eq!(read(&rows, "tester").stages, ["try"]);

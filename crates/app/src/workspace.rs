@@ -15,6 +15,7 @@ use tako_app::live_sessions::LiveSession;
 use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
+use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
@@ -23,10 +24,12 @@ use crate::actions::{
     StopSessionArms,
 };
 use crate::arms_page::ArmsPage;
+use crate::arms_page::not_trusted::ReviewTheRepo;
 use crate::connection::Connection;
 use crate::connection::folder_saves::Saved;
 use crate::crash_question::CrashQuestion;
 use crate::delete_session::{DeleteEvent, DeleteSession};
+use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::palette_actions::is_for_the_editor;
@@ -151,6 +154,9 @@ impl Workspace {
                     workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
+            cx.subscribe(&arms_page, |workspace, _, review: &ReviewTheRepo, cx| {
+                workspace.review_the_repo(review, cx)
+            }),
             cx.subscribe_in(
                 &arms_page,
                 window,
@@ -300,6 +306,13 @@ impl Workspace {
         self.show_or_leave_the_arms_page(&selection, cx);
         self.selection = selection;
         cx.notify();
+    }
+
+    fn review_the_repo(&mut self, review: &ReviewTheRepo, cx: &mut Context<Workspace>) {
+        self.select(Selection::Session(review.session.clone()), cx);
+        let place = ReviewRepoTrust(TrustPlace::Folder(review.folder.clone()));
+        self.session_view
+            .update(cx, |view, cx| view.review_the_repo(&place, cx));
     }
 
     fn show_or_leave_the_arms_page(&self, next: &Selection, cx: &mut Context<Workspace>) {

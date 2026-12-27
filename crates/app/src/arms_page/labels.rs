@@ -40,6 +40,8 @@ pub const CANCEL: &str = "Cancel";
 pub const CREATE_AND_OPEN: &str = "Create and open file";
 pub const COPY: &str = "Copy";
 pub const EDIT: &str = "Edit";
+pub const OWN_ARMS_ARE_LEFT_OUT: &str = "Its own arms and loops aren't in this list.";
+pub const OFF_UNTIL_YOU_TRUST_IT: &str = "Off until you trust its config";
 pub const OPEN_FILE: &str = "Open file";
 pub const ARM_COLUMNS: [&str; 6] = ["ARM", "AGENT", "MODEL · EFFORT", "TOOLS", "STAGE", "ON"];
 pub const LOOP_COLUMNS: [&str; 4] = ["LOOP", "STAGES", "AUTO PICKS IT FOR", "MODEL"];
@@ -61,6 +63,10 @@ pub fn what_you_see(kind: &str, place: Option<&str>, is_grouped: bool) -> String
 
 pub fn cant_save_your_default(why: &str) -> String {
     format!("tako couldn't save your default loop: {why}")
+}
+
+pub fn config_is_off(repo_name: &str) -> String {
+    format!("The config in {repo_name} is off until you trust it.")
 }
 
 pub fn this_repo(name: &str) -> String {

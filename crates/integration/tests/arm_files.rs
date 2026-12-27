@@ -65,14 +65,15 @@ fn a_repos_arms_wait_for_your_trust() {
     );
     let takod = TestTakod::start_in(TempHome::new(), |_| {});
     let arms = Arms::open(takod, &[repo.path()]);
-    let list = || {
+    let listed = || {
         arms.app
             .list_arm_files(&in_folders(vec![folder.clone()]))
             .unwrap()
-            .files
     };
+    let list = || listed().files;
 
     assert_eq!(list().len(), DEFAULT_ARMS);
+    assert_eq!(listed().not_trusted, std::slice::from_ref(&folder));
 
     let report = arms.app.get_repo_trust(repo.path()).unwrap();
     assert!(
@@ -85,6 +86,7 @@ fn a_repos_arms_wait_for_your_trust() {
     arms.app
         .set_repo_trust(repo.path(), &report.digest)
         .unwrap();
+    assert!(listed().not_trusted.is_empty());
     let files = list();
     let from_the_repo = named(&files, "rust-reviewer");
     assert!(matches!(
@@ -102,6 +104,7 @@ fn a_repos_arms_wait_for_your_trust() {
             && params::<RepoTrustNotice>(notification).state == TrustState::Changed
     });
     assert_eq!(list().len(), DEFAULT_ARMS);
+    assert_eq!(listed().not_trusted, std::slice::from_ref(&folder));
 }
 
 #[test]

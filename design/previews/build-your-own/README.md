@@ -8,3 +8,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 4. [226-loop-running-dark.png](226-loop-running-dark.png): the same in dark
 5. [227-arms-and-loops-states.png](227-arms-and-loops-states.png): the Loops tab, files with an error, limits on Codex, off everywhere, and New arm
 6. [227-arms-and-loops-states-dark.png](227-arms-and-loops-states-dark.png): the same in dark
+7. [228-arms-not-trusted.png](228-arms-not-trusted.png): the page when you don't trust a repo's config yet
+8. [228-arms-not-trusted-dark.png](228-arms-not-trusted-dark.png): the same in dark

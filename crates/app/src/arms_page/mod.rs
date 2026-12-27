@@ -33,6 +33,7 @@ mod labels;
 mod loop_rows;
 pub mod nearest;
 pub mod new_file;
+pub mod not_trusted;
 mod table;
 mod view;
 
@@ -339,7 +340,11 @@ impl ArmsPage {
                     group
                 });
                 std::iter::once(group(None))
-                    .chain(of_the_repos.filter(|group| !group.rows.is_empty()))
+                    .chain(of_the_repos.filter(|group| {
+                        let folder = group.folder.as_deref();
+                        !group.rows.is_empty()
+                            || folder.is_some_and(|folder| self.is_off_until_you_trust_it(folder))
+                    }))
                     .collect()
             }
         }

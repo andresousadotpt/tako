@@ -56,7 +56,7 @@ impl ArmsPage {
         for group in &mut groups {
             group.rows.retain(is_found);
         }
-        groups.retain(|group| !group.rows.is_empty());
+        groups.retain(|group| query.is_empty() || !group.rows.is_empty());
         if groups.is_empty() && !query.is_empty() {
             return div().child(
                 div()
@@ -68,12 +68,18 @@ impl ArmsPage {
         }
         let is_grouped = groups.len() > 1;
         let tables = groups.iter().map(|group| {
+            let has_rows = !group.rows.is_empty();
             let rows = group
                 .rows
                 .iter()
                 .map(|row| self.arm_row(row, group.folder.as_deref(), cx));
             let table = table(&labels::ARM_COLUMNS, &ARM_WIDTHS, rows, cx);
-            self.with_heading(is_grouped, group.folder.as_deref(), table, cx)
+            self.with_heading(
+                is_grouped,
+                group.folder.as_deref(),
+                has_rows.then_some(table),
+                cx,
+            )
         });
         div().flex().flex_col().gap(px(20.)).children(tables)
     }
@@ -82,9 +88,15 @@ impl ArmsPage {
         let groups = self.loop_groups(cx);
         let is_grouped = groups.len() > 1;
         let tables = groups.iter().map(|group| {
+            let has_rows = !group.rows.is_empty();
             let rows = group.rows.iter().map(|row| self.loop_row(row, cx));
             let table = table(&labels::LOOP_COLUMNS, &LOOP_WIDTHS, rows, cx);
-            self.with_heading(is_grouped, group.folder.as_deref(), table, cx)
+            self.with_heading(
+                is_grouped,
+                group.folder.as_deref(),
+                has_rows.then_some(table),
+                cx,
+            )
         });
         div().flex().flex_col().gap(px(20.)).children(tables)
     }
@@ -93,7 +105,7 @@ impl ArmsPage {
         &self,
         is_grouped: bool,
         folder: Option<&Path>,
-        table: Div,
+        table: Option<Div>,
         cx: &Context<ArmsPage>,
     ) -> Div {
         let heading = is_grouped.then(|| {
@@ -111,7 +123,8 @@ impl ArmsPage {
             .flex_col()
             .gap_2()
             .children(heading)
-            .child(table)
+            .children(self.trust_bar(folder, cx))
+            .children(table)
     }
 
     fn repo_of(&self, place: &DefinitionPlace, cx: &Context<ArmsPage>) -> String {

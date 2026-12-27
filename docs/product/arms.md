@@ -79,3 +79,7 @@ Every loop now uses `rust-reviewer` where it used the Reviewer. You don't edit t
 You can also turn an arm off for one session, for one repo, or everywhere. Use its switch on the [Arms and loops page](../../design/previews/build-your-own/13-arms.png). The plan still lists the arm and says where it's off. **Undo** there turns it on again for the session.
 
 When every arm of a loop is off, **Go** is off too. Turn one on, or pick another loop.
+
+## Arms from a repo
+
+A repo can have its own arms and loops, in `.tako/arms/` and `.tako/loops/`. They run only after you trust the repo. Until then, the Arms and loops page says that the repo's config is off, and **Review** [opens the question](../../design/previews/build-your-own/228-arms-not-trusted.png).

@@ -1504,7 +1504,7 @@ impl SessionView {
         cx.notify();
     }
 
-    fn review_the_repo(&mut self, review: &ReviewRepoTrust, cx: &mut Context<SessionView>) {
+    pub fn review_the_repo(&mut self, review: &ReviewRepoTrust, cx: &mut Context<SessionView>) {
         self.connection.update(cx, |connection, cx| {
             connection.load_trust(review.0.clone(), cx)
         });

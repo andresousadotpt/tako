@@ -1,9 +1,11 @@
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
+use tako_protocol::trust::TrustState;
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
 use super::buttons::press;
+use super::trust::trust_report;
 use super::{Harness, session};
 
 const API: &str = "/Users/example/repos/api";
@@ -46,7 +48,28 @@ fn list(off: Value) -> Value {
         arm("reviewer", json!({"source": "shipped"}), None),
         arm("rust-reviewer", in_api("rust-reviewer"), Some("reviewer")),
         broken(),
-    ], "off": off})
+    ], "off": off, "not_trusted": []})
+}
+
+fn not_trusted() -> Value {
+    json!({
+        "files": [arm("writer", json!({"source": "shipped"}), None)],
+        "off": [],
+        "not_trusted": [API],
+    })
+}
+
+fn open_a_repo_you_dont_trust(cx: &mut TestAppContext) -> Harness {
+    let harness = start(cx);
+    harness
+        .takod
+        .set_reply(method::ARM_FILE_LIST, not_trusted());
+    harness
+        .takod
+        .set_repo_trust_report(trust_report(TrustState::Untrusted));
+    harness.click("session-s1", cx);
+    harness.click("page-arms-and-loops", cx);
+    harness
 }
 
 fn start(cx: &mut TestAppContext) -> Harness {
@@ -237,6 +260,48 @@ fn ask_an_agent_sends_the_file_that_tako_cant_use(cx: &mut TestAppContext) {
     assert_eq!(
         asked["shown"]["output"],
         "Line 3: \"tool\" isn't a field of an arm."
+    );
+}
+
+#[gpui::test]
+fn a_repo_you_dont_trust_says_so_on_both_tabs_and_in_its_group(cx: &mut TestAppContext) {
+    let harness = open_a_repo_you_dont_trust(cx);
+    assert!(harness.is_on_screen("repo-not-trusted", cx));
+    assert!(harness.is_on_screen("arm-writer", cx));
+
+    harness.click("loops-tab", cx);
+    assert!(harness.is_on_screen("repo-not-trusted", cx));
+
+    harness.click("arms-tab", cx);
+    harness.click("show-all", cx);
+    assert!(harness.is_on_screen("repo-not-trusted", cx));
+
+    harness.click("show-global", cx);
+    assert!(!harness.is_on_screen("repo-not-trusted", cx));
+}
+
+#[gpui::test]
+fn review_opens_the_question_in_a_session_of_the_repo(cx: &mut TestAppContext) {
+    let harness = open_a_repo_you_dont_trust(cx);
+    harness.click("review-the-repo", cx);
+    assert!(!harness.is_on_screen("arms-page", cx));
+    assert!(harness.is_on_screen("trust-prompt", cx));
+}
+
+#[gpui::test]
+fn a_new_file_cant_go_into_a_repo_you_dont_trust(cx: &mut TestAppContext) {
+    let harness = open_a_repo_you_dont_trust(cx);
+    harness.click("new-definition", cx);
+    type_text(&harness, "rollback-check", cx);
+    harness.click("new-file-repo", cx);
+    harness.takod.set_reply(
+        method::DEFINITION_CREATE,
+        json!({"path": "/Users/example/.tako/arms/rollback-check.yaml"}),
+    );
+    harness.click("create-new-file", cx);
+    assert_eq!(
+        last(&harness, method::DEFINITION_CREATE)["place"],
+        json!({"in": "you"})
     );
 }
 
