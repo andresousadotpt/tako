@@ -26,6 +26,7 @@ pub struct SetupFor<'a> {
     pub arm: &'a ArmId,
     pub agent: &'a str,
     pub saved_context: Option<&'a str>,
+    pub rules: Option<&'a str>,
     pub pull_request: Option<PullRequestContext>,
 }
 
@@ -52,7 +53,8 @@ pub fn tako_setup(
     match daemon.mcp().tokens().issue(grant) {
         Ok(token) => TakoSetup {
             mcp_servers: vec![reach.entry(address, &token)],
-            system_prompt: takes_system_prompt(capabilities).then(|| append(text.clone())),
+            system_prompt: takes_system_prompt(capabilities)
+                .then(|| append(with_rules(&text, caller.rules))),
             context: Some(text),
         },
         Err(error) => {
@@ -117,6 +119,13 @@ fn takes_system_prompt(capabilities: &AgentCapabilities) -> bool {
     capabilities.session_capabilities.system_prompt.is_some()
 }
 
+fn with_rules(context: &str, rules: Option<&str>) -> String {
+    match rules {
+        Some(rules) => format!("{context}\n\n{rules}"),
+        None => context.to_string(),
+    }
+}
+
 fn append(text: String) -> SystemPrompt {
     SystemPrompt::new(vec![ContentBlock::from(text)])
 }
@@ -174,6 +183,7 @@ mod tests {
             agent: "fake",
             pull_request: None,
             saved_context: saved,
+            rules: None,
         };
         tako_setup(daemon, &caller, capabilities)
     }
@@ -203,6 +213,24 @@ mod tests {
             content,
             json!([{ "type": "text", "text": context::KEY_LINE }])
         );
+    }
+
+    #[test]
+    fn rules_come_after_the_context_and_only_in_the_system_prompt() {
+        let arm = arm();
+        let caller = SetupFor {
+            arm: &arm,
+            agent: "fake",
+            pull_request: None,
+            saved_context: Some("The context."),
+            rules: Some("The rules."),
+        };
+
+        let setup = tako_setup(&daemon(), &caller, &capabilities(true, true));
+
+        let content = serde_json::to_value(&setup.system_prompt.unwrap().content).unwrap();
+        assert_eq!(content[0]["text"], "The context.\n\nThe rules.");
+        assert_eq!(setup.context.as_deref(), Some("The context."));
     }
 
     #[test]

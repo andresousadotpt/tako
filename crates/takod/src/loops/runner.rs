@@ -411,6 +411,7 @@ async fn start_new(
         joins,
         models: levels(&arm, stage, run.model.clone()),
         definition: Some(arm.clone()),
+        rules: Some(prompt::RULES.to_string()),
     };
     arm_methods::start_arm(daemon, new, |id| {
         let text = ArmPrompt {

@@ -541,6 +541,7 @@ mod tests {
             attached: None,
             before_cli: None,
             limits: None,
+            rules: None,
         }
     }
 

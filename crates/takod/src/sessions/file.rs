@@ -137,6 +137,8 @@ pub struct ArmRecord {
     pub before_cli: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Limits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<String>,
 }
 
 impl ArmRecord {
@@ -377,6 +379,7 @@ mod tests {
             }),
             before_cli: Some("4c1d7aa".to_string()),
             limits: None,
+            rules: None,
         });
         file.model = Some(ModelSetting {
             agent: Some("claude-code".to_string()),

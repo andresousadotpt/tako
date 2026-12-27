@@ -113,11 +113,13 @@ tako writes its part of each arm's prompt in this order:
 | Part | What                                                                                               | Changes                  |
 | ---- | -------------------------------------------------------------------------------------------------- | ------------------------ |
 | 1    | The [writing rule](../product/arms.md#the-writing-rule), the handoff rule, and tako's shared rules | Only with a tako release |
-| 2    | The task's shared context: `AGENTS.md` and the task                                                | Once per task            |
+| 2    | The task                                                                                           | Once per task            |
 | 3    | The arm's role, then the handoffs it gets                                                          | Per arm                  |
 
 - Parts 1 and 2 hold no time, ID, path to a temp file, or anything else that changes between arms.
-- Part 1 goes in the ACP `systemPrompt` append, after the text from [ADR 0010](../adrs/0010-agent-context.md). Parts 2 and 3 go in the first `session/prompt`. An agent without `systemPrompt` gets all three parts there, in the same order.
+- Part 1 goes in the ACP `systemPrompt` append, after the text from [ADR 0010](../adrs/0010-agent-context.md). Parts 2 and 3 go in the first `session/prompt`, under one line that says where the rules are. An agent without `systemPrompt` gets all three parts there, in the same order.
+- Part 1 is saved with the arm. So an arm that comes back gets the same bytes, even after a tako update.
+- tako doesn't send `AGENTS.md`, because the agent reads it on its own. Sending it again would cost its tokens twice. Codex always reads it. Claude Code 2.1.277 and later reads it when the repo has no `CLAUDE.md` ([Claude Code memory][claude-memory]).
 - The agent puts its own system prompt and tools in front. Arms share a cache only with the same agent, model, and tool list. `[AI INFERRED]` A different effort may also change the start of the call. The builder treats it as a different group.
 
 ### Launcher and cache warm
@@ -128,7 +130,7 @@ A cache entry exists only after the first reply starts ([Anthropic caching][cach
 2. In a group of two or more, start one arm. Wait for its first `session/update`, or 2 seconds at most `[AI INFERRED]`.
 3. Then start the rest of the group.
 
-The launcher staggers only while you predict, when the result is hidden anyway. With no Predict stage, every arm starts at once.
+The launcher staggers only while you predict, when the result is hidden anyway. With no Predict stage, every arm starts at once. So it comes with the Predict stage (#53).
 
 ### Handoffs
 
@@ -272,11 +274,11 @@ Each step ships on its own and leaves tako working.
 2. **Plan view.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
 3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals.
 4. **Pause queue.** Pause and start again an agent's arms.
-5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files.
-6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile.
-7. **Cache warm.** Stagger arms that share a group, only while you predict.
+5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files. Built (#49).
+6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile. Built (#48).
+7. **Cache warm.** Stagger arms that share a group, only while you predict. Comes with #53.
 8. **Arms the task needs.** The planner rules for Auto.
-9. **Short tool output.** tako's own MCP server returns at most 8,000 characters, the same limit as a handoff. A longer result is cut, and the cut says how many results were left out and how to get the next page.
+9. **Short tool output.** tako's own MCP server returns at most 8,000 characters, the same limit as a handoff. A longer result is cut, and the cut says how many results were left out and how to get the next page. Built (#48).
 
 ## Open
 
@@ -296,7 +298,9 @@ Read on 2026-12-18.
 - Anthropic prompt caching: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 - Code execution with MCP, short tool output: https://www.anthropic.com/engineering/code-execution-with-mcp
 - Zed compacts at 90% of the context: https://zed.dev/docs/ai/agent-panel
+- Claude Code memory, `AGENTS.md`, read on 2026-12-27: https://code.claude.com/docs/en/memory.md
 - Context window UI in other tools: [Design research](../../design/research.md#tokens-and-the-context-window)
 
+[claude-memory]: https://code.claude.com/docs/en/memory.md
 [caching]: https://platform.claude.com/docs/en/build-with-claude/prompt-caching
 [acp-schema]: https://github.com/agentclientprotocol/agent-client-protocol/releases/tag/schema-v1.39.0

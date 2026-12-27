@@ -254,6 +254,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         attached: None,
         before_cli: None,
         limits: None,
+        rules: None,
     }
 }
 

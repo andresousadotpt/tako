@@ -97,6 +97,7 @@ impl GoneAgent {
             .await
             .unwrap();
         Runner {
+            rules_in_system_prompt: None,
             daemon: Arc::clone(&self.daemon),
             gate: ArmGate::new(&spec, place.folder()),
             modes: ArmModes::start("Codex", None, session, spec.mode).unwrap(),
@@ -173,6 +174,7 @@ fn record(worktree: Worktree) -> ArmRecord {
         attached: None,
         before_cli: None,
         limits: None,
+        rules: None,
     }
 }
 
@@ -190,6 +192,7 @@ fn spec(folder: &Path) -> ArmSpec {
         requests: None,
         deny: None,
         limits: None,
+        rules: None,
         model: ModelPlan::default(),
         plan: StartPlan {
             program: PathBuf::from("/bin/sleep"),

@@ -1,6 +1,6 @@
 use super::handoff::Handoff;
 
-const RULES: &str = "\
+pub const RULES: &str = "\
 You are one arm of a loop in tako. Each arm does one part of the task, and the next arm gets your handoff, not your transcript.
 
 # How you write
@@ -22,6 +22,7 @@ Every choice that the next arm must keep, one per line. Leave it empty if you ma
 ## Files
 
 The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`. If that folder isn't there, don't create it: write the output above your handoff.";
+const RULES_ABOVE: &str = "You are one arm of a loop in tako. Your system prompt says how you write and how you hand over.";
 const TASK: &str = "\n\n# The task\n\n";
 const ROLE: &str = "\n\n# Your role\n\n";
 const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
@@ -143,9 +144,17 @@ pub fn sent_back(why: &str) -> String {
     format!("{SENT_BACK}\n\n<review>\n{why}\n</review>\n\n{HAND_OVER_AGAIN}")
 }
 
+pub fn without_the_rules(prompt: &str, rules: &str) -> String {
+    match prompt.strip_prefix(rules) {
+        Some(rest) => format!("{RULES_ABOVE}{rest}"),
+        None => prompt.to_string(),
+    }
+}
+
 pub fn your_words(prompt: &str) -> &str {
-    let task = prompt
-        .strip_prefix(RULES)
+    let task = [RULES, RULES_ABOVE]
+        .iter()
+        .find_map(|start| prompt.strip_prefix(start))
         .and_then(|rest| rest.strip_prefix(TASK));
     match task.and_then(|rest| rest.split_once(ROLE)) {
         Some((task, _)) => task,
@@ -210,6 +219,19 @@ mod tests {
         };
 
         assert_eq!(your_words(&step.text()), TASK_TEXT);
+    }
+
+    #[test]
+    fn rules_in_the_system_prompt_leave_the_first_prompt() {
+        let first = for_the_writer(Vec::new()).text();
+
+        let sent = without_the_rules(&first, RULES);
+
+        assert!(!sent.contains("# How you write"));
+        assert!(sent.ends_with("You are the Writer."));
+        assert_eq!(your_words(&sent), TASK_TEXT);
+        assert_eq!(without_the_rules(TASK_TEXT, RULES), TASK_TEXT);
+        assert_eq!(without_the_rules(&first, "Other rules."), first);
     }
 
     #[test]

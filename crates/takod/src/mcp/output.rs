@@ -1,15 +1,46 @@
 pub const MAX_CHARS: usize = 8_000;
-pub const SEARCH_REST: &str =
-    "Search with more exact words, or with a lower limit, to see the rest.";
 
-pub fn limit(text: &str, how_to_see_the_rest: &str) -> String {
-    let note = format!("\n\n[Cut at {MAX_CHARS} characters. {how_to_see_the_rest}]");
-    if text.chars().count() <= MAX_CHARS {
-        return text.to_string();
+pub struct Listing<'a> {
+    pub tool: &'a str,
+    pub above: &'a str,
+    pub between: &'a str,
+    pub below: &'a str,
+}
+
+impl Listing<'_> {
+    pub fn page(&self, entries: &[String], offset: usize) -> String {
+        let total = entries.len();
+        if offset > 0 && offset >= total {
+            return format!("[Offset {offset} is past the end of the {total} results.]");
+        }
+        let longest_note = self.left_out(total, total);
+        let room = MAX_CHARS - longest_note.chars().count();
+        let shown = self.how_many_fit(&entries[offset..], room).max(1);
+        let end = total.min(offset + shown);
+        let listed = entries[offset..end].join(self.between);
+        let page = format!("{}{listed}{}", self.above, self.below);
+        let kept: String = page.chars().take(room).collect();
+        match total - end {
+            0 => kept,
+            more => format!("{kept}{}", self.left_out(more, end)),
+        }
     }
-    let room = MAX_CHARS - note.chars().count();
-    let kept: String = text.chars().take(room).collect();
-    format!("{kept}{note}")
+
+    fn how_many_fit(&self, entries: &[String], room: usize) -> usize {
+        let mut used = self.above.chars().count() + self.below.chars().count();
+        let fits = |entry: &&String| {
+            used += entry.chars().count() + self.between.chars().count();
+            used <= room
+        };
+        entries.iter().take_while(fits).count()
+    }
+
+    fn left_out(&self, more: usize, next: usize) -> String {
+        let tool = self.tool;
+        format!(
+            "\n\n[{more} more left out. Call {tool} again with offset {next} for the next ones.]"
+        )
+    }
 }
 
 pub fn part(text: &str, offset: usize) -> String {
@@ -36,16 +67,49 @@ pub fn part(text: &str, offset: usize) -> String {
 mod tests {
     use super::*;
 
+    const HITS: Listing = Listing {
+        tool: "search",
+        above: "Found:\n",
+        between: "\n\n",
+        below: "\n\nStill indexing.",
+    };
+
     #[test]
-    fn short_text_stays_as_it_is() {
-        assert_eq!(limit("three hits", SEARCH_REST), "three hits");
+    fn a_short_list_comes_whole() {
+        let hits = ["one".to_string(), "two".to_string()];
+        assert_eq!(HITS.page(&hits, 0), "Found:\none\n\ntwo\n\nStill indexing.");
     }
 
     #[test]
-    fn long_text_is_cut_to_8000_characters_with_a_note() {
-        let cut = limit(&"é".repeat(20_000), SEARCH_REST);
-        assert_eq!(cut.chars().count(), MAX_CHARS);
-        assert!(cut.ends_with(&format!("{SEARCH_REST}]")), "{cut}");
+    fn a_long_list_comes_in_pages_of_whole_entries_that_join_up() {
+        let hits: Vec<String> = (0..60).map(|hit| format!("{hit:0>400}")).collect();
+        let mut seen = Vec::new();
+        while seen.len() < hits.len() {
+            let page = HITS.page(&hits, seen.len());
+            assert!(page.chars().count() <= MAX_CHARS);
+            seen.extend(hits.iter().filter(|hit| page.contains(*hit)).cloned());
+            let left = hits.len() - seen.len();
+            let note = format!(
+                "[{left} more left out. Call search again with offset {}",
+                seen.len()
+            );
+            assert_eq!(page.contains(&note), left > 0, "{page}");
+        }
+        assert_eq!(seen, hits);
+    }
+
+    #[test]
+    fn one_huge_entry_is_cut_and_the_next_one_still_comes() {
+        let hits = ["é".repeat(20_000), "two".to_string()];
+        let page = HITS.page(&hits, 0);
+        assert!(page.chars().count() <= MAX_CHARS);
+        assert!(page.contains("[1 more left out. Call search again with offset 1 "));
+        assert!(HITS.page(&hits, 1).contains("two"));
+    }
+
+    #[test]
+    fn an_offset_past_the_last_entry_says_so() {
+        assert!(HITS.page(&["one".to_string()], 3).contains("past the end"));
     }
 
     #[test]

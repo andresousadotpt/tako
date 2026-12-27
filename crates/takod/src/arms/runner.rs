@@ -53,6 +53,7 @@ use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
+use crate::loops::prompt::without_the_rules;
 use crate::loops::record::RunArmState;
 use crate::mcp;
 use crate::mcp::asked::{self, Asker};
@@ -84,6 +85,7 @@ pub struct ArmSpec {
     pub requests: Option<Requests>,
     pub deny: Option<Deny>,
     pub limits: Option<Limits>,
+    pub rules: Option<String>,
     pub model: ModelPlan,
     pub plan: StartPlan,
     pub temp: PathBuf,
@@ -96,6 +98,10 @@ impl ArmSpec {
             mode: spec.fit_mode(spec.mode),
             ..spec
         }
+    }
+
+    pub fn with_rules(self, rules: Option<String>) -> ArmSpec {
+        ArmSpec { rules, ..self }
     }
 
     fn may_change_files(&self) -> bool {
@@ -187,6 +193,7 @@ impl Turn {
 }
 
 struct SetUp {
+    rules_in_system_prompt: Option<String>,
     capabilities: AgentCapabilities,
     other_plain_folders: Vec<PathBuf>,
     session: SessionId,
@@ -204,6 +211,7 @@ enum Flow {
 struct Runner {
     daemon: Arc<Daemon>,
     spec: ArmSpec,
+    rules_in_system_prompt: Option<String>,
     client: AcpClient,
     driver: Option<Driver>,
     process: AgentProcess,
@@ -256,6 +264,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     };
     match set_up(&daemon, &client, &spec, place.folder()).await {
         Ok(SetUp {
+            rules_in_system_prompt,
             capabilities,
             other_plain_folders,
             session,
@@ -272,6 +281,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             let runner = Runner {
                 daemon,
                 spec,
+                rules_in_system_prompt,
                 client,
                 driver: Some(driver),
                 process,
@@ -405,6 +415,8 @@ async fn set_up(
     };
     let setup = session_setup(spec, worktree, &capabilities, &tako);
     let (session, opened) = open_agent_session(client, spec, &capabilities, &setup).await?;
+    let takes_rules = tako.system_prompt.is_some();
+    let rules_in_system_prompt = spec.rules.clone().filter(|_| takes_rules);
     if let Some(context) = tako.context {
         workplace::remember_context(daemon, &spec.arm, context);
     }
@@ -428,6 +440,7 @@ async fn set_up(
         .map(Path::to_path_buf)
         .collect();
     Ok(SetUp {
+        rules_in_system_prompt,
         capabilities,
         other_plain_folders,
         session: id,
@@ -477,6 +490,7 @@ fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities)
         arm: &spec.arm,
         agent: &spec.agent,
         saved_context,
+        rules: spec.rules.as_deref(),
         pull_request: pull_request_context(daemon, &spec.session),
     };
     mcp::entry::tako_setup(daemon, &setup_for, capabilities)
@@ -869,10 +883,7 @@ impl Runner {
         self.modes.turn_started();
         let client = self.client.clone();
         let session = self.session.clone();
-        let text = match &self.old_thread {
-            Some(thread) => old_thread::above(prompt.text(), thread, self.place.folder()),
-            None => prompt.text().to_string(),
-        };
+        let text = self.text_to_send(&prompt);
         let may_write = self.modes.may_write();
         let never_writes = !self.spec.may_change_files();
         let writing = self.writing_turn(may_write).filter(|_| !never_writes);
@@ -902,6 +913,17 @@ impl Runner {
             sent_update: false,
             is_canceled: false,
         });
+    }
+
+    fn text_to_send(&self, prompt: &QueuedPrompt) -> String {
+        let text = match &self.rules_in_system_prompt {
+            Some(rules) => without_the_rules(prompt.text(), rules),
+            None => prompt.text().to_string(),
+        };
+        match &self.old_thread {
+            Some(thread) => old_thread::above(&text, thread, self.place.folder()),
+            None => text,
+        }
     }
 
     fn writing_turn(&self, may_write: bool) -> Option<WritingTurn> {

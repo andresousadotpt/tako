@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::arm_file::ArmTool;
 
-use super::output;
+use super::output::Listing;
 use super::tools::schema_object;
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
@@ -19,13 +19,14 @@ pub const HISTORY: &str = "history";
 const ABOUT: &str = "Read the git history of a file or a folder in your repo: the people who changed it most, and its newest commits. Use it to find out why code is the way it is, and who to ask about it.";
 const DEFAULT_COMMITS: usize = 20;
 const MOST_PEOPLE: usize = 5;
-const SHOW_LESS: &str = "Ask for a smaller path, or a lower limit.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HistoryArgs {
     path: PathBuf,
     limit: Option<usize>,
+    #[serde(default)]
+    offset: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,7 +55,8 @@ fn tool() -> Tool {
         "type": "object",
         "properties": {
             "path": { "type": "string", "description": "A file or a folder in your repo. Use . for the whole repo" },
-            "limit": { "type": "integer", "minimum": 1, "description": "Most commits to list. Default 20" }
+            "limit": { "type": "integer", "minimum": 1, "description": "Most commits to list. Default 20" },
+            "offset": { "type": "integer", "minimum": 0, "description": "Commits to skip. A list that was cut says which offset comes next. Default 0" }
         },
         "required": ["path"]
     });
@@ -76,7 +78,7 @@ pub async fn read(daemon: Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
         let commits = history::of(&git, &place.folder, &place.path)
             .map_err(|_| format!("{} has no git history.", args.path.display()))?;
         let limit = args.limit.unwrap_or(DEFAULT_COMMITS);
-        Ok(output::limit(&shown(&commits, limit), SHOW_LESS))
+        Ok(shown(&commits, limit, args.offset))
     });
     reading.await.map_err(|error| error.to_string())?
 }
@@ -105,18 +107,24 @@ fn place_of(folders: &[PathBuf], asked: &Path) -> Result<Place, String> {
     found.ok_or_else(refused)
 }
 
-fn shown(commits: &[PastCommit], limit: usize) -> String {
+fn shown(commits: &[PastCommit], limit: usize, offset: usize) -> String {
     if commits.is_empty() {
         return "No commit changed this path yet.".to_string();
     }
     let people: Vec<String> = who_changed_it(commits).iter().map(person_line).collect();
     let newest: Vec<String> = commits.iter().take(limit).map(commit_line).collect();
-    format!(
-        "Who changed it most, in its last {}:\n{}\n\nNewest commits:\n{}",
+    let above = format!(
+        "Who changed it most, in its last {}:\n{}\n\nNewest commits:\n",
         counted(commits.len()),
         people.join("\n"),
-        newest.join("\n")
-    )
+    );
+    let listing = Listing {
+        tool: HISTORY,
+        above: &above,
+        between: "\n",
+        below: "",
+    };
+    listing.page(&newest, offset)
 }
 
 fn who_changed_it(commits: &[PastCommit]) -> Vec<Person<'_>> {
@@ -181,10 +189,10 @@ mod tests {
             commit("a1", "2026-10-01", "Kim", "Add the retry"),
         ];
         assert_eq!(
-            shown(&commits, 2),
+            shown(&commits, 2, 0),
             "Who changed it most, in its last 3 commits:\n- Kim: 2 commits, the last on 2026-11-02\n- Sam: 1 commit, the last on 2026-12-20\n\nNewest commits:\n- c3 2026-12-20 Sam: Fix a typo\n- b2 2026-11-02 Kim: Wait longer"
         );
-        assert_eq!(shown(&[], 2), "No commit changed this path yet.");
+        assert_eq!(shown(&[], 2, 0), "No commit changed this path yet.");
     }
 
     #[test]

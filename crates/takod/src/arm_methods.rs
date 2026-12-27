@@ -65,6 +65,7 @@ pub struct NewArm {
     pub joins: Option<Joined>,
     pub definition: Option<Arm>,
     pub models: Levels,
+    pub rules: Option<String>,
 }
 
 struct Target {
@@ -104,6 +105,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         worktree_of: params.worktree_of,
         joins: None,
         definition,
+        rules: None,
     };
     let arm = start_arm(&daemon, new, |_| prompt).await?;
     Ok(ArmStartResult { arm })
@@ -181,7 +183,8 @@ pub async fn start_arm(
         other_folders: target.other_folders,
     };
     let spec = arm_spec(daemon, &file, &arm, &new.agent, placement, plan, model)
-        .keeping_to(new.definition.as_ref().map(Limits::of));
+        .keeping_to(new.definition.as_ref().map(Limits::of))
+        .with_rules(new.rules);
     let prompt = write_prompt(&arm);
     daemon.keep_first_prompt(&new.session, loops::prompt::your_words(&prompt));
     arms::submit_yours(daemon, &arm, prompt)?;
@@ -300,6 +303,7 @@ pub fn arm_spec(
             .and_then(|profile| profile.requests.clone()),
         deny: profile.and_then(|profile| profile.deny),
         limits: None,
+        rules: None,
         model: ModelPlan {
             resolved: model,
             profile_models: daemon.agents().models(agent),

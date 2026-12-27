@@ -11,7 +11,7 @@ use tako_protocol::index::{
 
 use super::history;
 use super::loop_tools;
-use super::output;
+use super::output::{self, Listing};
 use super::token::Grant;
 use crate::daemon::Daemon;
 use crate::index;
@@ -40,6 +40,8 @@ pub struct SearchArgs {
     #[serde(default)]
     pub kind: SearchKind,
     pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,7 +65,8 @@ fn search_tool(grant: &Grant) -> Tool {
         "properties": {
             "query": { "type": "string", "description": "Words to look for" },
             "kind": { "type": "string", "enum": ["docs", "code"], "description": "docs: the knowledge library, notes, and knowledge files. code: your repos. Default docs" },
-            "limit": { "type": "integer", "minimum": 1, "description": "Most results to return. Default 20" }
+            "limit": { "type": "integer", "minimum": 1, "description": "Most results to return. Default 20" },
+            "offset": { "type": "integer", "minimum": 0, "description": "Results to skip. A list that was cut says which offset comes next. Default 0" }
         },
         "required": ["query"]
     });
@@ -124,17 +127,24 @@ pub async fn call(
 async fn search(daemon: Arc<Daemon>, arm: &ArmId, args: SearchArgs) -> Result<String, String> {
     let arm = arm.clone();
     let searcher = Arc::clone(&daemon);
-    let found = tokio::task::spawn_blocking(move || run_search(&searcher, &arm, &args))
+    let (query, offset) = (args.query.clone(), args.offset);
+    let hits = tokio::task::spawn_blocking(move || run_search(&searcher, &arm, &args))
         .await
         .map_err(|error| error.to_string())??;
-    let indexing = indexing_roots(&daemon);
-    Ok(output::limit(
-        &with_indexing(found, &indexing),
-        output::SEARCH_REST,
-    ))
+    let still_indexing = still_indexing(&indexing_roots(&daemon));
+    if hits.is_empty() {
+        return Ok(format!("No results for \"{query}\".{still_indexing}"));
+    }
+    let listing = Listing {
+        tool: SEARCH,
+        above: "",
+        between: "\n\n",
+        below: &still_indexing,
+    };
+    Ok(listing.page(&hits, offset))
 }
 
-fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<String, String> {
+fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Vec<String>, String> {
     let rules = ReadRules::of(daemon, arm);
     let index = daemon.storage().index();
     let failed = |error: index::StoreError| format!("The search failed: {error}");
@@ -148,7 +158,7 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<String,
             };
             let hits = index.search_docs(&params).map_err(failed)?.hits;
             let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
-            Ok(listed(&args.query, open.map(doc_hit_text)))
+            Ok(open.map(doc_hit_text).collect())
         }
         SearchKind::Code => {
             let params = CodeSearchParams {
@@ -159,17 +169,8 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<String,
             };
             let hits = daemon.find_code(&params).map_err(failed)?;
             let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
-            Ok(listed(&args.query, open.map(code_hit_text)))
+            Ok(open.map(code_hit_text).collect())
         }
-    }
-}
-
-fn listed(query: &str, hits: impl Iterator<Item = String>) -> String {
-    let hits: Vec<String> = hits.collect();
-    if hits.is_empty() {
-        format!("No results for \"{query}\".")
-    } else {
-        hits.join("\n\n")
     }
 }
 
@@ -205,16 +206,16 @@ fn indexing_roots(daemon: &Daemon) -> Vec<PathBuf> {
         .collect()
 }
 
-fn with_indexing(found: String, indexing: &[PathBuf]) -> String {
+fn still_indexing(indexing: &[PathBuf]) -> String {
     if indexing.is_empty() {
-        return found;
+        return String::new();
     }
     let names: Vec<String> = indexing
         .iter()
         .map(|root| root.display().to_string())
         .collect();
     format!(
-        "{found}\n\nStill indexing, so results may be missing: {}.",
+        "\n\nStill indexing, so results may be missing: {}.",
         names.join(", ")
     )
 }
@@ -387,7 +388,7 @@ mod tests {
 
     #[test]
     fn says_when_a_source_is_still_indexing() {
-        let text = with_indexing("No results.".to_string(), &[PathBuf::from("/docs/api")]);
+        let text = still_indexing(&[PathBuf::from("/docs/api")]);
         assert!(
             text.ends_with("results may be missing: /docs/api."),
             "{text}"

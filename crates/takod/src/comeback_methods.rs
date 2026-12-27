@@ -206,7 +206,8 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
         plan,
         won.record.model.clone(),
     )
-    .keeping_to(won.record.limits.clone());
+    .keeping_to(won.record.limits.clone())
+    .with_rules(won.record.rules.clone());
     tokio::spawn(runner::run(Arc::clone(daemon), spec, won.commands));
     Ok(Revived::Now(won.shown_prompt))
 }
