@@ -9,8 +9,9 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::rule::RuleScope;
 use tako_protocol::storage::FileError;
 
-use super::fields::Fields;
+use super::fields::{Fields, MODEL_FIELDS};
 use super::folder::Kind;
+use super::loop_file::STAGES_TAKO_RUNS;
 use super::name;
 use crate::rules::scope::{self, Source};
 use crate::yaml::{self, file_error};
@@ -23,8 +24,6 @@ pub const ARMS: Kind<Arm> = Kind {
 
 const MARKDOWN: &str = "md";
 const AN_ARM_FILE: &str = "an arm file";
-const MOST_NAME_CHARS: usize = 40;
-const STAGES_TAKO_RUNS: [&str; 3] = ["predict", "compare", "keep"];
 const DEFAULT_TOOLS: [ArmTool; 1] = [ArmTool::Read];
 
 const FIELDS: [&str; 10] = [
@@ -39,7 +38,6 @@ const FIELDS: [&str; 10] = [
     "output",
     "prompt",
 ];
-const MODEL_FIELDS: [&str; 3] = ["agent", "name", "effort"];
 const WHEN_FIELDS: [&str; 1] = ["changes"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -174,28 +172,20 @@ fn arm_of(arm: ArmYaml, prompt: &str) -> Arm {
 
 fn read_fields(path: &Path, fields: &Fields) -> Result<ArmYaml, FileError> {
     let values = fields.check_names(&FIELDS, AN_ARM_FILE)?;
-    check_shapes(path, fields, &values)?;
+    check_shapes(fields, &values)?;
     let arm: ArmYaml = fields.parse()?;
     check_values(path, &arm).map_err(|wrong| fields.error_at(None, wrong.field, wrong.message))?;
     check_permissions(fields, path, &arm.permissions)?;
     Ok(arm)
 }
 
-fn check_shapes(
-    path: &Path,
-    fields: &Fields,
-    values: &Map<String, Value>,
-) -> Result<(), FileError> {
-    if !values.contains_key("name") {
-        let name = name::of_file(path);
-        let message = format!("The arm needs a name, like name: {name}.");
-        return Err(file_error(path, message));
-    }
+fn check_shapes(fields: &Fields, values: &Map<String, Value>) -> Result<(), FileError> {
+    fields.check_has_name(values, "arm")?;
     if let Some(tools) = values.get("tools") {
         check_tools(tools).map_err(|message| fields.error_at(None, "tools", message))?;
     }
-    check_block(fields, values, "model", &MODEL_FIELDS, "a model setting")?;
-    check_block(fields, values, "when", &WHEN_FIELDS, "when")
+    fields.check_block(values, "model", &MODEL_FIELDS, "a model setting")?;
+    fields.check_block(values, "when", &WHEN_FIELDS, "when")
 }
 
 fn check_tools(tools: &Value) -> Result<(), String> {
@@ -211,35 +201,11 @@ fn check_tools(tools: &Value) -> Result<(), String> {
     }
 }
 
-fn check_block(
-    fields: &Fields,
-    values: &Map<String, Value>,
-    name: &str,
-    known: &[&str],
-    in_a: &str,
-) -> Result<(), FileError> {
-    match values.get(name) {
-        None => Ok(()),
-        Some(Value::Object(block)) => fields.check_names_in(block, Some(name), known, in_a),
-        Some(_) => {
-            let message = format!("{name} must be a block with {}.", one_of(known));
-            Err(fields.error_at(None, name, message))
-        }
-    }
-}
-
-fn one_of(words: &[&str]) -> String {
-    match words {
-        [rest @ .., last] if !rest.is_empty() => format!("{}, or {last}", rest.join(", ")),
-        _ => words.concat(),
-    }
-}
-
 fn check_values(path: &Path, arm: &ArmYaml) -> Result<(), WrongField> {
     let wrong = |field| move |message| WrongField { field, message };
     name::check_matches_file(&arm.name, path).map_err(wrong("name"))?;
     if let Some(shown_name) = &arm.shown_name {
-        check_shown_name(shown_name).map_err(wrong("shown_name"))?;
+        name::check_shown(shown_name).map_err(wrong("shown_name"))?;
     }
     if let Some(replaces) = &arm.replaces {
         check_replaces(&arm.name, replaces).map_err(wrong("replaces"))?;
@@ -249,21 +215,6 @@ fn check_values(path: &Path, arm: &ArmYaml) -> Result<(), WrongField> {
     }
     if let Some(when) = &arm.when {
         check_changes(&when.changes).map_err(wrong("when"))?;
-    }
-    Ok(())
-}
-
-fn check_shown_name(shown_name: &str) -> Result<(), String> {
-    if shown_name.trim().is_empty() {
-        return Err("shown_name is empty. Write a name, or remove the field.".to_string());
-    }
-    if shown_name.chars().count() > MOST_NAME_CHARS {
-        return Err(format!(
-            "shown_name is over {MOST_NAME_CHARS} characters. Make it shorter."
-        ));
-    }
-    if tako_terminal::visible(shown_name) != shown_name || shown_name.contains('\n') {
-        return Err("shown_name has a character that you can't see. Remove it.".to_string());
     }
     Ok(())
 }

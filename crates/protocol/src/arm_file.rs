@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
+use crate::definition::DefinitionPlace;
 use crate::method;
 use crate::model::ModelSetting;
 use crate::storage::FileError;
@@ -15,14 +16,6 @@ pub enum ArmTool {
     Run,
     Fetch,
     Mcp,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "source")]
-pub enum ArmFilePlace {
-    Shipped,
-    Yours { path: PathBuf },
-    Repo { folder: PathBuf, path: PathBuf },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +39,7 @@ pub enum ArmFileContent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArmFile {
     pub name: String,
-    pub place: ArmFilePlace,
+    pub place: DefinitionPlace,
     pub content: ArmFileContent,
 }
 

@@ -1,0 +1,10 @@
+name: urgent
+shown_name: Urgent
+intent: urgent
+learning: none
+stages:
+    - stage: write
+      arms: [writer]
+      per: repo
+    - stage: test
+      arms: [tester]

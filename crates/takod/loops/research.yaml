@@ -1,0 +1,11 @@
+name: research
+shown_name: Research
+intent: research
+stages:
+    - stage: read
+      arms: [researcher]
+    - gate: check
+      text: Write a short summary, then press Continue.
+    - stage: review
+      arms: [reviewer]
+    - stage: keep

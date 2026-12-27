@@ -1,0 +1,18 @@
+name: debug
+shown_name: Debug
+intent: debug
+stages:
+    - stage: predict
+    - stage: plan
+      arms: [splitter]
+    - stage: try
+      arms: [tester]
+      per: step
+    - stage: compare
+    - gate: check
+      text: Read what the arms found, then press Continue.
+    - stage: write
+      arms: [writer]
+    - stage: test
+      arms: [tester]
+    - stage: keep

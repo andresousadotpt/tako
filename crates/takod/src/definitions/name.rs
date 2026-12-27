@@ -1,5 +1,7 @@
 use std::path::Path;
 
+const MOST_SHOWN_CHARS: usize = 40;
+
 pub fn check(name: &str) -> Result<(), String> {
     if is_kebab_case(name) {
         return Ok(());
@@ -18,6 +20,27 @@ pub fn check_matches_file(name: &str, path: &Path) -> Result<(), String> {
     Err(format!(
         "The name is {name}, but the file is named {stem}. They must match."
     ))
+}
+
+pub fn check_shown(shown_name: &str) -> Result<(), String> {
+    check_line(shown_name, "shown_name", MOST_SHOWN_CHARS)
+}
+
+pub fn check_line(text: &str, field: &str, most_chars: usize) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err(format!("{field} is empty. Write it, or remove the field."));
+    }
+    if text.chars().count() > most_chars {
+        return Err(format!(
+            "{field} is over {most_chars} characters. Make it shorter."
+        ));
+    }
+    if tako_terminal::visible(text) != text || text.contains('\n') {
+        return Err(format!(
+            "{field} has a character that you can't see. Remove it."
+        ));
+    }
+    Ok(())
 }
 
 pub fn of_file(path: &Path) -> String {

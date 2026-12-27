@@ -69,7 +69,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 - **A repo's files count only after you trust the repo.** `takod` reads them from your folder, never from an arm's worktree. So an arm can't change its own limits.
 - **The trust question** shows an arm's `model`, `tools`, `permissions`, `replaces`, and `stage`, and a loop's `stages`.
 - **A broken file** is left out. Its row on the Arms and loops page shows the error, and `tako check` prints it. The next nearest file with that name takes its place.
-- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. The loop line says "No arm is named reveiwer".
+- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. A repo's loop can name the shipped arms, yours, and the repo's own. The loop line says "No arm is named reveiwer".
 
 ### The default arms
 
@@ -191,14 +191,14 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 
 A first version. #45 and #46 write the prompts and try them.
 
-| Loop       | Stages, with gates in bold                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------------- |
-| `feature`  | read, predict, plan, **plan**, write (per repo), test, review (back to write, 2 times), compare, keep |
-| `debug`    | predict, plan, try (per step), compare, **check**, write, test, keep                                  |
-| `refactor` | read, **check** ("Write the change, then press Continue."), review, compare, keep                     |
-| `urgent`   | write (per repo), test                                                                                |
-| `research` | read, **check** ("Write a short summary."), review, keep                                              |
-| `explore`  | predict, read, compare, plan, keep                                                                    |
+| Loop       | Stages, with gates in bold                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `feature`  | read, predict, plan, **plan**, write (per repo), test, review (back to write, 2 times), compare, keep                   |
+| `debug`    | predict, plan, try (per step), compare, **check** ("Read what the arms found, then press Continue."), write, test, keep |
+| `refactor` | read, **check** ("Write the change, then press Continue."), review, compare, keep                                       |
+| `urgent`   | write (per repo), test                                                                                                  |
+| `research` | read, **check** ("Write a short summary, then press Continue."), review, keep                                           |
+| `explore`  | predict, read, compare, plan, keep                                                                                      |
 
 - **The debug loop's steps are ideas.** The Splitter writes your hypothesis and the others as steps, and `per: step` tries each one.
 - **Socratic mode** is a loop file of its own, with the Coach in place of the arms that investigate.

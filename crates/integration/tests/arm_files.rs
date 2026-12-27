@@ -4,7 +4,8 @@ use std::path::Path;
 use tako_integration::arms::{Arms, params};
 use tako_integration::git::repo_with_readme;
 use tako_integration::{TestTakod, next_notification_named};
-use tako_protocol::arm_file::{ArmFile, ArmFileContent, ArmFilePlace, ArmTool};
+use tako_protocol::arm_file::{ArmFile, ArmFileContent, ArmTool};
+use tako_protocol::definition::DefinitionPlace;
 use tako_protocol::method;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
 use tako_protocol::types::ClientKind;
@@ -39,7 +40,7 @@ fn a_saved_arm_shows_with_no_restart() {
     let after = app.list_arm_files(Vec::new()).unwrap().files;
     let reviewers = named(&after, "reviewer");
     assert_eq!(reviewers.len(), 2);
-    assert_eq!(reviewers[0].place, ArmFilePlace::Shipped);
+    assert_eq!(reviewers[0].place, DefinitionPlace::Shipped);
     let ArmFileContent::Arm(yours) = &reviewers[1].content else {
         panic!("your arm has an error: {:?}", reviewers[1]);
     };
@@ -76,7 +77,7 @@ fn a_repos_arms_wait_for_your_trust() {
     let from_the_repo = named(&files, "rust-reviewer");
     assert!(matches!(
         &from_the_repo[0].place,
-        ArmFilePlace::Repo { folder: listed, .. } if *listed == folder
+        DefinitionPlace::Repo { folder: listed, .. } if *listed == folder
     ));
 
     write_arm(

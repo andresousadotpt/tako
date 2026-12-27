@@ -1,0 +1,12 @@
+name: refactor
+shown_name: Refactor
+intent: refactor
+stages:
+    - stage: read
+      arms: [reader]
+    - gate: check
+      text: Write the change, then press Continue.
+    - stage: review
+      arms: [reviewer]
+    - stage: compare
+    - stage: keep

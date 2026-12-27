@@ -4,7 +4,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tako_protocol::storage::FileError;
 
+use super::name;
 use crate::yaml::{self, file_error};
+
+pub const MODEL_FIELDS: [&str; 3] = ["agent", "name", "effort"];
+
+const ITEM: &str = "- ";
 
 pub struct Fields<'a> {
     path: &'a Path,
@@ -54,6 +59,47 @@ impl<'a> Fields<'a> {
         }
     }
 
+    pub fn check_has_name(&self, values: &Map<String, Value>, what: &str) -> Result<(), FileError> {
+        if values.contains_key("name") {
+            return Ok(());
+        }
+        let name = name::of_file(self.path);
+        let message = format!("The {what} needs a name, like name: {name}.");
+        Err(file_error(self.path, message))
+    }
+
+    pub fn check_block(
+        &self,
+        values: &Map<String, Value>,
+        name: &str,
+        known: &[&str],
+        in_a: &str,
+    ) -> Result<(), FileError> {
+        match values.get(name) {
+            None => Ok(()),
+            Some(Value::Object(block)) => self.check_names_in(block, Some(name), known, in_a),
+            Some(_) => {
+                let message = format!("{name} must be a block with {}.", one_of(known));
+                Err(self.error_at(None, name, message))
+            }
+        }
+    }
+
+    pub fn error_in_item(
+        &self,
+        list: &str,
+        index: usize,
+        field: &str,
+        message: String,
+    ) -> FileError {
+        FileError {
+            line: self
+                .line_in_item(list, index, field)
+                .or_else(|| self.line_of(None, list)),
+            ..file_error(self.path, message)
+        }
+    }
+
     pub fn error_at(&self, parent: Option<&str>, field: &str, message: String) -> FileError {
         FileError {
             line: self.line_of(parent, field),
@@ -82,6 +128,41 @@ impl<'a> Fields<'a> {
             .find(|(_, line)| starts_field(line, field))
             .map(|(index, _)| line_number(index))
     }
+
+    fn line_in_item(&self, list: &str, index: usize, field: &str) -> Option<u64> {
+        let lines: Vec<&str> = self.yaml.lines().collect();
+        let start = lines.iter().position(|line| starts_field(line, list))? + 1;
+        let is_item = |line: &str| line.trim_start().starts_with(ITEM);
+        let indent = indent_of(lines[start..].iter().find(|line| is_item(line))?);
+        let mut items = (start..lines.len())
+            .filter(|at| is_item(lines[*at]) && indent_of(lines[*at]) == indent)
+            .skip(index);
+        let first = items.next()?;
+        let end = items.next().unwrap_or(lines.len());
+        let own_line = |line: &&str| {
+            let line = line.trim_start();
+            starts_field(line.strip_prefix(ITEM).unwrap_or(line).trim_start(), field)
+        };
+        let inside = |line: &&str| !field.is_empty() && line.contains(&format!("{field}:"));
+        let own = &lines[first..end];
+        let at = own
+            .iter()
+            .position(own_line)
+            .or_else(|| own.iter().position(inside))
+            .unwrap_or_default();
+        Some(line_number(first + at))
+    }
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+pub fn one_of(words: &[&str]) -> String {
+    match words {
+        [rest @ .., last] if !rest.is_empty() => format!("{}, or {last}", rest.join(", ")),
+        _ => words.concat(),
+    }
 }
 
 fn with_a_line_for_the_opening_marker(frontmatter: &str) -> String {
@@ -97,10 +178,19 @@ fn starts_field(line: &str, field: &str) -> bool {
         .is_some_and(|rest| rest.trim_start().starts_with(':'))
 }
 
-fn unknown_field(field: &str, known: &[&str], in_a: &str) -> String {
+pub fn unknown_field(field: &str, known: &[&str], in_a: &str) -> String {
     let says = format!("{field:?} isn't a field of {in_a}.");
-    match tako_search::rank(field, known, 1).first() {
-        Some(close) => format!("{says} Did you mean {:?}?", known[close.index]),
+    match closest(field, known) {
+        Some(close) => format!("{says} Did you mean {close:?}?"),
         None => format!("{says} If the file needs a newer tako, update tako."),
+    }
+}
+
+fn closest<'a>(field: &str, known: &[&'a str]) -> Option<&'a str> {
+    let with_letters_missing = tako_search::rank(field, known, 1);
+    let with_letters_added = |name: &&&str| !tako_search::rank(name, &[field], 1).is_empty();
+    match with_letters_missing.first() {
+        Some(close) => Some(known[close.index]),
+        None => known.iter().find(with_letters_added).copied(),
     }
 }

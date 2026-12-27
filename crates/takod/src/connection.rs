@@ -33,6 +33,7 @@ use crate::git_host_methods;
 use crate::index_methods;
 use crate::language_server_methods;
 use crate::language_servers::NewestSymbolSearch;
+use crate::loop_methods;
 use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
@@ -326,6 +327,10 @@ impl Connection {
             method::ARM_FILE_LIST => self.reply_later(
                 id,
                 arm_file_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LOOP_LIST => self.reply_later(
+                id,
+                loop_methods::list(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::AGENT_LIST => {
                 self.reply_later(id, agent_methods::list(Arc::clone(&self.daemon)))

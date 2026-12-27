@@ -1,0 +1,22 @@
+name: feature
+shown_name: Feature
+intent: feature
+stages:
+    - stage: read
+      arms: [reader, researcher]
+    - stage: predict
+    - stage: plan
+      arms: [splitter]
+    - gate: plan
+    - stage: write
+      arms: [writer]
+      per: repo
+    - stage: test
+      arms: [tester]
+    - stage: review
+      arms: [reviewer, skeptic]
+      on_fail:
+          back_to: write
+          max: 2
+    - stage: compare
+    - stage: keep

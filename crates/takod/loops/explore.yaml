@@ -1,0 +1,11 @@
+name: explore
+shown_name: Explore
+intent: explore
+stages:
+    - stage: predict
+    - stage: read
+      arms: [reader]
+    - stage: compare
+    - stage: plan
+      arms: [splitter]
+    - stage: keep

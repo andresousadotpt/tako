@@ -14,4 +14,4 @@ The nine [default arms](../../../docs/product/arms.md#default-arms) that tako sh
 | [coach.yaml](coach.yaml)           | Asks the learning questions                             |
 | [scribe.yaml](scribe.yaml)         | Writes practice items and changes for the learner model |
 
-Each file needs a row in `SHIPPED`, in `src/definitions/shipped.rs`. The prompts are a first version. #45 and #46 try them on real agents.
+Each file needs a row in `ARM_FILES`, in `src/definitions/shipped.rs`. The prompts are a first version. #45 and #46 try them on real agents.

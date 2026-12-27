@@ -14,10 +14,11 @@ use tako_protocol::arm::{
     SessionStopParams, SessionStopResult, WritesInYourFolderUpdate,
 };
 use tako_protocol::arm_file::{
-    ArmFields, ArmFile, ArmFileContent, ArmFileList, ArmFileListParams, ArmFilePlace, ArmTool,
+    ArmFields, ArmFile, ArmFileContent, ArmFileList, ArmFileListParams, ArmTool,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
+use tako_protocol::definition::DefinitionPlace;
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
@@ -57,6 +58,10 @@ use tako_protocol::language_server::{
     LineSpan, NameKind, OffReason, PlaceKind, Problem, ProgramFile, RepoProgram, RepoSymbol, RunIn,
     SearchedServer, ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace,
     TextSpan,
+};
+use tako_protocol::loop_file::{
+    BackTo, LoopEntry, LoopFields, LoopFile, LoopFileContent, LoopLearning, LoopList,
+    LoopListParams, LoopStage, StageRuns,
 };
 use tako_protocol::mcp_server::{
     AgentDelivery, DeliveryState, FoundServer, McpScope, McpServerAddParams,
@@ -485,6 +490,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(rule_messages());
     all.extend(model_messages());
     all.extend(arm_file_messages());
+    all.extend(loop_messages());
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
@@ -4275,7 +4281,7 @@ fn arm_files() -> ArmFileList {
         files: vec![
             ArmFile {
                 name: "splitter".to_string(),
-                place: ArmFilePlace::Shipped,
+                place: DefinitionPlace::Shipped,
                 content: ArmFileContent::Arm(ArmFields {
                     shown_name: Some("Splitter".to_string()),
                     tools: vec![ArmTool::Read],
@@ -4288,7 +4294,7 @@ fn arm_files() -> ArmFileList {
             },
             ArmFile {
                 name: "sql-reviewer".to_string(),
-                place: ArmFilePlace::Yours {
+                place: DefinitionPlace::Yours {
                     path: PathBuf::from("/Users/example/.tako/arms/sql-reviewer.md"),
                 },
                 content: ArmFileContent::Arm(ArmFields {
@@ -4307,7 +4313,7 @@ fn arm_files() -> ArmFileList {
             },
             ArmFile {
                 name: "rollback-check".to_string(),
-                place: ArmFilePlace::Repo {
+                place: DefinitionPlace::Repo {
                     folder: api,
                     path: broken.clone(),
                 },
@@ -4337,6 +4343,84 @@ fn arm_file_messages() -> Vec<(&'static str, String)> {
             "arm-file-changed",
             notification(method::ARM_FILE_CHANGED, Empty {}),
         ),
+    ]
+}
+
+fn loops() -> LoopList {
+    let api = PathBuf::from("/Users/example/repos/api");
+    let broken = api.join(".tako/loops/careful.yaml");
+    let stage = |name: &str, arms: &[&str]| LoopStage {
+        name: name.to_string(),
+        arms: arms.iter().map(|arm| arm.to_string()).collect(),
+        runs: StageRuns::Once,
+        model: None,
+        on_fail: None,
+    };
+    let feature = LoopFields {
+        shown_name: Some("Feature".to_string()),
+        intent: Some(Intent::Feature),
+        learning: LoopLearning::Auto,
+        model: None,
+        entries: vec![
+            LoopEntry::Stage(stage("read", &["reader", "researcher"])),
+            LoopEntry::Stage(stage("predict", &[])),
+            LoopEntry::PlanGate,
+            LoopEntry::Stage(LoopStage {
+                runs: StageRuns::PerRepo,
+                ..stage("write", &["writer"])
+            }),
+            LoopEntry::Stage(LoopStage {
+                model: Some(ModelSetting {
+                    agent: None,
+                    name: Some("opus".to_string()),
+                    effort: Some("high".to_string()),
+                }),
+                on_fail: Some(BackTo {
+                    stage: "write".to_string(),
+                    most_times: 2,
+                }),
+                ..stage("review", &["reviewer"])
+            }),
+            LoopEntry::CheckGate {
+                text: Some("Write a short summary.".to_string()),
+            },
+        ],
+    };
+    LoopList {
+        files: vec![
+            LoopFile {
+                name: "feature".to_string(),
+                place: DefinitionPlace::Shipped,
+                content: LoopFileContent::Loop(feature),
+            },
+            LoopFile {
+                name: "careful".to_string(),
+                place: DefinitionPlace::Repo {
+                    folder: api,
+                    path: broken.clone(),
+                },
+                content: LoopFileContent::Error(FileError {
+                    path: broken,
+                    line: Some(14),
+                    column: Some(15),
+                    message: "No arm is named reveiwer.".to_string(),
+                }),
+            },
+        ],
+    }
+}
+
+fn loop_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "loop-list-request",
+            request(
+                method::LOOP_LIST,
+                Some(value(LoopListParams { folders: folders() })),
+            ),
+        ),
+        ("loop-list-result", result(loops())),
+        ("loop-changed", notification(method::LOOP_CHANGED, Empty {})),
     ]
 }
 

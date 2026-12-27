@@ -2,8 +2,10 @@ pub mod arm;
 pub mod check;
 mod fields;
 mod folder;
+pub mod loop_file;
 mod name;
 mod nearest;
+mod places;
 mod shipped;
 
 use std::path::{Path, PathBuf};
@@ -12,7 +14,8 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 
 pub use folder::{DefinitionFile, Kind};
 pub use nearest::Arms;
-pub use shipped::shipped_arms;
+pub use places::{Folder, Places};
+pub use shipped::{shipped_arms, shipped_loops};
 
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;

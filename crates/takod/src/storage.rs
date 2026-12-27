@@ -21,6 +21,7 @@ use crate::error::without_code;
 use crate::filevault;
 use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
 use crate::layout;
+use crate::loop_methods;
 use crate::mcp;
 use crate::meaning::{self, MeaningSetup, Nudge, SEARCH_BY_MEANING_KEY, SearchByMeaning};
 use crate::params::field;
@@ -134,6 +135,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
     let (agents_changed, agent_changes) = mpsc::unbounded_channel();
     let (arms_changed, arm_changes) = mpsc::unbounded_channel();
+    let (loops_changed, loop_changes) = mpsc::unbounded_channel();
     let (mcp_changed, mcp_changes) = mpsc::unbounded_channel();
     let (themes_changed, theme_changes) = mpsc::unbounded_channel();
     let (repos_changed, repo_changes) = mpsc::unbounded_channel();
@@ -152,6 +154,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         settings: settings_changed,
         agents: agents_changed,
         arms: arms_changed,
+        loops: loops_changed,
         mcp: mcp_changed,
         syntax_themes: themes_changed,
         repos: repos_changed,
@@ -160,7 +163,8 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
     reload_agents_on_change(daemon, agent_changes);
-    notify_arms_on_change(daemon, arm_changes);
+    notify_on_change(daemon, arm_changes, arm_file_methods::notify_changed);
+    notify_on_change(daemon, loop_changes, loop_methods::notify_changed);
     notify_mcp_on_change(daemon, mcp_changes);
     notify_theme_on_change(daemon, theme_changes);
     check_language_servers_on_change(daemon, repo_changes);
@@ -182,11 +186,15 @@ fn reload_agents_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedRec
     });
 }
 
-fn notify_arms_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiver<()>) {
+fn notify_on_change(
+    daemon: &Arc<Daemon>,
+    mut changes: mpsc::UnboundedReceiver<()>,
+    notify: fn(&Daemon),
+) {
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
-            arm_file_methods::notify_changed(&daemon);
+            notify(&daemon);
         }
     });
 }

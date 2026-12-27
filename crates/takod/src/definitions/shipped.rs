@@ -1,8 +1,11 @@
 use std::path::Path;
 
-use super::arm::{self, Arm};
+use tako_protocol::storage::FileError;
 
-const SHIPPED: [(&str, &str); 9] = [
+use super::arm::{self, Arm};
+use super::loop_file::{self, Loop};
+
+const ARM_FILES: [(&str, &str); 9] = [
     ("splitter.yaml", include_str!("../../arms/splitter.yaml")),
     ("reader.yaml", include_str!("../../arms/reader.yaml")),
     (
@@ -17,12 +20,29 @@ const SHIPPED: [(&str, &str); 9] = [
     ("scribe.yaml", include_str!("../../arms/scribe.yaml")),
 ];
 
+const LOOP_FILES: [(&str, &str); 6] = [
+    ("feature.yaml", include_str!("../../loops/feature.yaml")),
+    ("debug.yaml", include_str!("../../loops/debug.yaml")),
+    ("refactor.yaml", include_str!("../../loops/refactor.yaml")),
+    ("urgent.yaml", include_str!("../../loops/urgent.yaml")),
+    ("research.yaml", include_str!("../../loops/research.yaml")),
+    ("explore.yaml", include_str!("../../loops/explore.yaml")),
+];
+
 pub fn shipped_arms() -> Vec<Arm> {
-    SHIPPED
+    parse_all(&ARM_FILES, arm::parse)
+}
+
+pub fn shipped_loops() -> Vec<Loop> {
+    parse_all(&LOOP_FILES, loop_file::parse)
+}
+
+fn parse_all<T>(files: &[(&str, &str)], parse: fn(&Path, &str) -> Result<T, FileError>) -> Vec<T> {
+    files
         .iter()
         .filter_map(|(file, text)| {
-            arm::parse(Path::new(file), text)
-                .inspect_err(|error| tracing::error!(?error, "a shipped arm doesn't parse"))
+            parse(Path::new(file), text)
+                .inspect_err(|error| tracing::error!(?error, "a shipped file doesn't parse"))
                 .ok()
         })
         .collect()
@@ -65,5 +85,25 @@ mod tests {
             .map(|arm| arm.name)
             .collect();
         assert_eq!(planners, ["splitter"]);
+    }
+
+    #[test]
+    fn every_shipped_loop_names_arms_that_are_there() {
+        let arms: Vec<String> = shipped_arms().into_iter().map(|arm| arm.name).collect();
+        let loops = shipped_loops();
+        assert_eq!(loops.len(), LOOP_FILES.len());
+        for shipped in &loops {
+            for arm in shipped.fields.stages().flat_map(|stage| &stage.arms) {
+                assert!(arms.contains(arm), "{}: {arm}", shipped.name);
+            }
+        }
+    }
+
+    #[test]
+    fn each_shipped_loop_has_its_own_intent() {
+        for shipped in shipped_loops() {
+            let intent = serde_json::to_value(shipped.fields.intent).unwrap();
+            assert_eq!(intent, shipped.name.as_str());
+        }
     }
 }

@@ -116,15 +116,15 @@ stages:
 
 An entry has either `stage` or `gate`:
 
-| Field     | Goes with | What it holds                                                                                   |
-| --------- | --------- | ----------------------------------------------------------------------------------------------- |
-| `stage`   |           | Its name, in kebab-case. No two in one loop are the same                                        |
-| `arms`    | `stage`   | The arms that run in it, at the same time                                                       |
-| `per`     | `stage`   | `repo`: each arm runs once per repo. `step`: once per plan step. Left out: once                 |
-| `model`   | `stage`   | A model setting for its arms                                                                    |
-| `on_fail` | `stage`   | `back_to`: an earlier stage. `max`: how many times, 1 to 5                                      |
-| `gate`    |           | `plan`: waits until you press **Go**. `check`: waits until you press **Continue**               |
-| `text`    | `gate`    | Only with `check`. One line that says what to do, like "Write the change, then press Continue." |
+| Field     | Goes with | What it holds                                                                                                           |
+| --------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `stage`   |           | Its name, in kebab-case. No two in one loop are the same                                                                |
+| `arms`    | `stage`   | The arms that run in it, at the same time                                                                               |
+| `per`     | `stage`   | `repo`: each arm runs once per repo. `step`: once per plan step. Left out: once                                         |
+| `model`   | `stage`   | A model setting for its arms                                                                                            |
+| `on_fail` | `stage`   | `back_to`: an earlier stage. `max`: how many times, 1 to 5                                                              |
+| `gate`    |           | `plan`: waits until you press **Go**. `check`: waits until you press **Continue**                                       |
+| `text`    | `gate`    | Only with `check`. One line of up to 120 characters that says what to do, like "Write the change, then press Continue." |
 
 - **`predict`, `compare`, and `keep`** are stages that tako runs itself. They take no other field. Every other stage needs `arms`.
 - **A gate holds everything after it.** So the arms that only read go before `gate: plan`, and the arms that write go after it.

@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::{FileCheckResult, FileError};
 
 use super::arm::{ARMS, Arm};
-use super::{DefinitionFile, repo_files, repo_folder, shipped_arms, your_files};
+use super::loop_file::LOOPS;
+use super::places::names;
+use super::{DefinitionFile, Folder, Places, repo_folder, shipped_arms};
 use crate::file_methods::error_at;
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;
@@ -13,33 +15,45 @@ use crate::yaml::file_error;
 
 const REPLACES_FIELD: &str = "replaces:";
 
-pub fn check(home: &Path, folders: &[(PathBuf, RepoOrFolder)], found: &mut FileCheckResult) {
-    let yours = your_files(home, &ARMS);
+pub fn check(home: &Path, folders: &[Folder], found: &mut FileCheckResult) {
+    let arms = Places::read(home, folders, &ARMS);
     let shipped = shipped_arms().into_iter().map(|arm| arm.name);
-    let everywhere: BTreeSet<String> = shipped
-        .chain(yours.iter().map(|file| file.name.clone()))
-        .collect();
-    check_place(&yours, &everywhere, found);
+    let everywhere: BTreeSet<String> = shipped.chain(names(&arms.yours)).collect();
+    check_arms(&arms.yours, &everywhere, found);
+    for repo in &arms.repos {
+        let here = names(&repo.files);
+        check_arms(
+            &repo.files,
+            &everywhere.iter().cloned().chain(here).collect(),
+            found,
+        );
+    }
+    let loops = Places::read_loops(home, folders);
+    check_files(&loops.yours, found);
+    for repo in &loops.repos {
+        check_files(&repo.files, found);
+    }
     for (folder, own) in folders {
-        check_link(folder, *own, found);
-        let files = repo_files(folder, *own, &ARMS);
-        let here = files.iter().map(|file| file.name.clone());
-        let names = everywhere.iter().cloned().chain(here).collect();
-        check_place(&files, &names, found);
+        check_link(folder, *own, &repo_folder(folder, &ARMS), found);
+        check_link(folder, *own, &repo_folder(folder, &LOOPS), found);
     }
 }
 
-fn check_place(
-    files: &[DefinitionFile<Arm>],
-    names: &BTreeSet<String>,
-    found: &mut FileCheckResult,
-) {
+fn check_files<T>(files: &[DefinitionFile<T>], found: &mut FileCheckResult) {
     for file in files {
         found.checked.push(file.path.clone());
         if let Err(error) = &file.read {
             found.errors.push(error.clone());
         }
     }
+}
+
+fn check_arms(
+    files: &[DefinitionFile<Arm>],
+    names: &BTreeSet<String>,
+    found: &mut FileCheckResult,
+) {
+    check_files(files, found);
     for (replaced, by) in replacements(files) {
         if by.len() > 1 {
             found.errors.extend(replace_the_same(&replaced, &by));
@@ -50,15 +64,14 @@ fn check_place(
     }
 }
 
-fn check_link(folder: &Path, own: RepoOrFolder, found: &mut FileCheckResult) {
+fn check_link(folder: &Path, own: RepoOrFolder, linked: &Path, found: &mut FileCheckResult) {
     let is_already_shown = why_tako_ignores(folder, &folder.join(TAKO_FOLDER), own).is_some();
     if is_already_shown {
         return;
     }
-    let arms = repo_folder(folder, &ARMS);
-    if let Some(why) = why_tako_ignores(folder, &arms, own) {
-        found.errors.push(file_error(&arms, why));
-        found.checked.push(arms);
+    if let Some(why) = why_tako_ignores(folder, linked, own) {
+        found.errors.push(file_error(linked, why));
+        found.checked.push(linked.to_path_buf());
     }
 }
 
