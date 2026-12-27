@@ -16,7 +16,7 @@ pub struct YourPath {
 #[derive(Debug, Clone)]
 struct Known {
     env: AgentEnv,
-    read_at: Option<Instant>,
+    read_from: Option<Instant>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,9 +27,9 @@ pub struct Read {
 
 impl Known {
     fn answers(&self, asked_at: Instant) -> bool {
-        self.read_at.is_some_and(|read_at| {
-            let is_fresh = !self.env.lacks_your_shells_path && read_at.elapsed() < STAYS_FRESH;
-            read_at >= asked_at || is_fresh
+        self.read_from.is_some_and(|read_from| {
+            let is_fresh = !self.env.lacks_your_shells_path && read_from.elapsed() < STAYS_FRESH;
+            read_from >= asked_at || is_fresh
         })
     }
 }
@@ -56,15 +56,22 @@ impl YourPath {
     }
 
     pub fn set(&self, env: AgentEnv) {
-        let read_at = Some(Instant::now());
-        self.known.send_replace(Some(Known { env, read_at }));
+        self.set_read_from(Instant::now(), env);
+    }
+
+    fn set_read_from(&self, started_at: Instant, env: AgentEnv) {
+        let read_from = Some(started_at);
+        self.known.send_replace(Some(Known { env, read_from }));
     }
 
     pub fn use_until_the_first_read(&self, env: AgentEnv) {
         self.known.send_if_modified(|known| {
             let is_first = known.is_none();
             if is_first {
-                *known = Some(Known { env, read_at: None });
+                *known = Some(Known {
+                    env,
+                    read_from: None,
+                });
             }
             is_first
         });
@@ -79,6 +86,7 @@ impl YourPath {
                 has_changed: false,
             };
         }
+        let started_at = Instant::now();
         let read = on_its_own_thread(move || AgentEnv::read(&setup)).await;
         let before = self.known().map(|known| known.env);
         let env = match &before {
@@ -87,7 +95,7 @@ impl YourPath {
             }
             _ => read,
         };
-        self.set(env.clone());
+        self.set_read_from(started_at, env.clone());
         Read {
             has_changed: before.is_some_and(|before| before != env),
             env,
@@ -128,8 +136,10 @@ mod tests {
         fn now(&self, body: &str) {
             let path = self.folder.path().join("shell");
             let counts = self.folder.path().join("reads").display().to_string();
-            fs::write(&path, format!("#!/bin/sh\necho read >> {counts}\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            let next = self.folder.path().join("next-shell");
+            fs::write(&next, format!("#!/bin/sh\necho read >> {counts}\n{body}\n")).unwrap();
+            fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(next, path).unwrap();
         }
 
         fn setup(&self) -> AgentEnvSetup {
@@ -171,14 +181,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn readers_at_the_same_time_share_one_read() {
+    async fn readers_who_ask_during_a_read_share_the_next_one() {
         let shell = Shell::new("/bin/sleep 0.3\nexit 1");
         let your_path = YourPath::default();
         let read = || your_path.read(shell.setup());
         let (one, two, three) = tokio::join!(read(), read(), read());
         assert_eq!(one.env, two.env);
         assert_eq!(two.env, three.env);
-        assert_eq!(shell.reads(), 1);
+        assert_eq!(shell.reads(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_read_from_before_the_question_is_no_answer() {
+        let shell = Shell::new("/bin/sleep 0.3\nexit 1");
+        let your_path = YourPath::default();
+        let ask_later = async {
+            while shell.reads() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            shell.now("printf /login/bin");
+            your_path.read(shell.setup()).await
+        };
+        let (before, after) = tokio::join!(your_path.read(shell.setup()), ask_later);
+        assert!(before.env.lacks_your_shells_path);
+        assert_eq!(after.env.path, "/login/bin");
+        assert!(after.has_changed);
     }
 
     #[tokio::test]
@@ -204,7 +231,7 @@ mod tests {
         let long_ago = Instant::now().checked_sub(STAYS_FRESH);
         your_path.known.send_replace(Some(Known {
             env: worked.clone(),
-            read_at: long_ago,
+            read_from: long_ago,
         }));
         let read = your_path.read(shell.setup()).await;
         assert_eq!(shell.reads(), 1);
