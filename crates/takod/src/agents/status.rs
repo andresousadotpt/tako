@@ -63,6 +63,8 @@ fn describe_with(
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, probe);
@@ -99,6 +101,12 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
         attach: profile.attach.as_ref().map(|attach| cli(attach, probe.env)),
+        hides_tools: profile
+            .deny
+            .as_ref()
+            .map(|deny| deny.tools.hidden())
+            .unwrap_or_default(),
+        has_sandbox: profile.sandbox.is_some(),
     }
 }
 

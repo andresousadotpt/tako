@@ -19,7 +19,10 @@ use tako_protocol::arm_file::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
-use tako_protocol::definition::DefinitionPlace;
+use tako_protocol::definition::{
+    CopyOf, DefinitionCreateParams, DefinitionCreated, DefinitionKind, DefinitionPlace,
+    NewDefinitionPlace,
+};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
@@ -492,6 +495,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(model_messages());
     all.extend(arm_file_messages());
     all.extend(loop_messages());
+    all.extend(definition_messages());
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
@@ -2559,6 +2563,8 @@ fn claude_code() -> Agent {
                 "Claude Code may ask once per repo whether you trust it. Pick Yes.".to_string(),
             ),
         }),
+        hides_tools: vec![ArmTool::Edit, ArmTool::Run],
+        has_sandbox: true,
     }
 }
 
@@ -2576,6 +2582,8 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         grayed_out_models: Vec::new(),
         efforts: Vec::new(),
         attach: None,
+        hides_tools: Vec::new(),
+        has_sandbox: false,
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -4436,6 +4444,46 @@ fn loops() -> LoopList {
             },
         ],
     }
+}
+
+fn definition_messages() -> Vec<(&'static str, String)> {
+    let api = PathBuf::from("/Users/example/repos/api");
+    let new_arm = DefinitionCreateParams {
+        kind: DefinitionKind::Arm,
+        name: "rollback-check".to_string(),
+        place: NewDefinitionPlace::Repo {
+            folder: api.clone(),
+        },
+        copy_of: None,
+    };
+    let new_loop = DefinitionCreateParams {
+        kind: DefinitionKind::Loop,
+        name: "careful".to_string(),
+        place: NewDefinitionPlace::You,
+        copy_of: Some(CopyOf {
+            name: "feature".to_string(),
+            place: DefinitionPlace::Shipped,
+        }),
+    };
+    let path = api.join(".tako/arms/rollback-check.md");
+    vec![
+        (
+            "definition-create-arm-request",
+            request(method::DEFINITION_CREATE, Some(value(new_arm))),
+        ),
+        (
+            "definition-create-loop-request",
+            request(method::DEFINITION_CREATE, Some(value(new_loop))),
+        ),
+        (
+            "definition-create-result",
+            result(DefinitionCreated { path: path.clone() }),
+        ),
+        (
+            "error-definition-taken",
+            error(RpcError::definition_taken("rollback-check", path)),
+        ),
+    ]
 }
 
 fn loop_messages() -> Vec<(&'static str, String)> {

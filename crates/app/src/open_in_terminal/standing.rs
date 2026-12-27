@@ -230,6 +230,8 @@ mod tests {
                 on_path,
                 note: None,
             }),
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         }]
     }
 

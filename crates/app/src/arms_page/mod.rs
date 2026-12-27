@@ -11,12 +11,14 @@ use jiff::tz::TimeZone;
 use tako_protocol::CallError;
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmOffPlace, ArmSetOffParams};
 use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::definition::DefinitionKind;
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 
 use self::arm_rows::{ArmRow, arm_rows};
 use self::loop_rows::{LoopRow, loop_rows};
+use self::new_file::{NewFile, Original};
 use crate::connection::{Connection, ConnectionEvent};
 use crate::labels::in_your_time;
 use crate::link_state::LinkState;
@@ -25,13 +27,15 @@ use crate::session_view::AskAnAgent;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 mod arm_rows;
+mod form;
 mod labels;
 mod loop_rows;
 mod nearest;
+pub mod new_file;
 mod table;
 mod view;
 
-const OFF_MENU_WIDTH: f32 = 208.;
+const MENU_WIDTH: f32 = 208.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -49,6 +53,7 @@ pub enum Show {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum MenuOf {
     Repos,
+    Loops,
     Arm {
         name: String,
         folder: Option<PathBuf>,
@@ -58,6 +63,7 @@ enum MenuOf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pick {
     Show(PathBuf),
+    CopyTheStagesOf(Original),
     Turn { is_off: bool, place: ArmOffPlace },
 }
 
@@ -97,10 +103,12 @@ pub struct ArmsPage {
     is_open: bool,
     menu: Option<OpenMenu>,
     cant_list: Option<String>,
-    cant_turn: Option<(String, String)>,
+    trouble: Option<(DefinitionKind, String, String)>,
+    form: Option<NewFile>,
     ask_error: Option<(PathBuf, String)>,
     reading: Task<()>,
     turning: Task<()>,
+    creating: Task<()>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -141,10 +149,12 @@ impl ArmsPage {
             is_open: false,
             menu: None,
             cant_list: None,
-            cant_turn: None,
+            trouble: None,
+            form: None,
             ask_error: None,
             reading: Task::ready(()),
             turning: Task::ready(()),
+            creating: Task::ready(()),
             _subscriptions: subscriptions,
         }
     }
@@ -167,7 +177,8 @@ impl ArmsPage {
     pub fn close(&mut self) {
         self.is_open = false;
         self.menu = None;
-        self.cant_turn = None;
+        self.form = None;
+        self.trouble = None;
         self.ask_error = None;
     }
 
@@ -358,6 +369,23 @@ impl ArmsPage {
         self.open_menu(MenuOf::Repos, menu, picks, window, cx);
     }
 
+    pub fn open_loops_menu(&mut self, window: &mut Window, cx: &mut Context<ArmsPage>) {
+        let loops = self.loops_to_copy(cx);
+        let copied = self.form.as_ref().and_then(|form| form.original.as_ref());
+        let picked = loops.iter().position(|original| Some(original) == copied);
+        let (names, picks): (Vec<SharedString>, Vec<Pick>) = loops
+            .into_iter()
+            .map(|original| {
+                let name = tako_terminal::visible(&original.shown_name);
+                (SharedString::from(name), Pick::CopyTheStagesOf(original))
+            })
+            .unzip();
+        let menu = cx.new(|cx| {
+            ChoiceMenu::new(names, picked, MenuKind::Plain, window, cx).with_width(MENU_WIDTH)
+        });
+        self.open_menu(MenuOf::Loops, menu, picks, window, cx);
+    }
+
     pub fn open_off_menu(
         &mut self,
         arm: &str,
@@ -389,7 +417,7 @@ impl ArmsPage {
         let menu = cx.new(|cx| {
             ChoiceMenu::new(names, picked, MenuKind::Plain, window, cx)
                 .with_heading(heading)
-                .with_width(OFF_MENU_WIDTH)
+                .with_width(MENU_WIDTH)
         });
         let of = MenuOf::Arm {
             name: arm.to_string(),
@@ -466,12 +494,13 @@ impl ArmsPage {
                 };
                 self.turn(params, cx)
             }
-            Some((MenuOf::Repos, Pick::Turn { .. })) | None => {}
+            Some((_, Pick::CopyTheStagesOf(original))) => self.copy_the_stages_of(original, cx),
+            Some((MenuOf::Repos | MenuOf::Loops, Pick::Turn { .. })) | None => {}
         }
     }
 
     fn turn(&mut self, params: ArmSetOffParams, cx: &mut Context<ArmsPage>) {
-        self.cant_turn = None;
+        self.trouble = None;
         let name = params.name.clone();
         let turning = self
             .connection
@@ -482,7 +511,8 @@ impl ArmsPage {
                 match turned {
                     Ok(_) => page.read_again(cx),
                     Err(error) => {
-                        page.cant_turn = Some((name, labels::cant_turn(&error.to_string())));
+                        let reason = labels::cant_turn(&error.to_string());
+                        page.trouble = Some((DefinitionKind::Arm, name, reason));
                     }
                 }
                 cx.notify();
@@ -503,6 +533,20 @@ impl ArmsPage {
             },
             folder: None,
         });
+    }
+
+    #[cfg(test)]
+    pub fn name_the_new_file(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<ArmsPage>,
+    ) {
+        if let Some(form) = &self.form {
+            let name = name.to_string();
+            form.name
+                .update(cx, |field, cx| field.set_value(name, window, cx));
+        }
     }
 
     #[cfg(test)]

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"definition.create","params":{"copy_of":{"name":"feature","place":{"source":"shipped"}},"kind":"loop","name":"careful","place":{"in":"you"}}}

@@ -18,6 +18,7 @@ mod config;
 mod connection;
 pub mod copies;
 mod daemon;
+mod definition_methods;
 mod definitions;
 pub mod diff;
 mod diff_methods;

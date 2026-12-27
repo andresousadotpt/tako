@@ -1,11 +1,13 @@
 use std::path::Path;
 
+use tako_protocol::definition::DefinitionKind;
 use tako_protocol::storage::FileError;
 
 use super::arm::{self, Arm};
 use super::loop_file::{self, Loop};
+use super::name;
 
-const ARM_FILES: [(&str, &str); 9] = [
+pub const ARM_FILES: [(&str, &str); 9] = [
     ("splitter.yaml", include_str!("../../arms/splitter.yaml")),
     ("reader.yaml", include_str!("../../arms/reader.yaml")),
     (
@@ -20,7 +22,7 @@ const ARM_FILES: [(&str, &str); 9] = [
     ("scribe.yaml", include_str!("../../arms/scribe.yaml")),
 ];
 
-const LOOP_FILES: [(&str, &str); 6] = [
+pub const LOOP_FILES: [(&str, &str); 6] = [
     ("feature.yaml", include_str!("../../loops/feature.yaml")),
     ("debug.yaml", include_str!("../../loops/debug.yaml")),
     ("refactor.yaml", include_str!("../../loops/refactor.yaml")),
@@ -35,6 +37,17 @@ pub fn shipped_arms() -> Vec<Arm> {
 
 pub fn shipped_loops() -> Vec<Loop> {
     parse_all(&LOOP_FILES, loop_file::parse)
+}
+
+pub fn shipped_file(kind: DefinitionKind, name: &str) -> Option<(&'static str, &'static str)> {
+    let files: &[(&str, &str)] = match kind {
+        DefinitionKind::Arm => &ARM_FILES,
+        DefinitionKind::Loop => &LOOP_FILES,
+    };
+    files
+        .iter()
+        .find(|(file, _)| name::of_file(Path::new(file)) == name)
+        .copied()
 }
 
 fn parse_all<T>(files: &[(&str, &str)], parse: fn(&Path, &str) -> Result<T, FileError>) -> Vec<T> {

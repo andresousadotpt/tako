@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use tako_protocol::agent::{Agent, model_name, shown_name};
+use tako_protocol::CallError;
+use tako_protocol::agent::{Agent, AgentState, model_name, shown_name};
 use tako_protocol::arm_file::{ArmOffPlace, ArmTool};
 use tako_protocol::definition::DefinitionPlace;
 use tako_protocol::model::{ModelSetting, ModelSource};
@@ -25,6 +26,18 @@ pub const FOR_THIS_SESSION: &str = "For this session";
 pub const EVERYWHERE: &str = "Everywhere";
 pub const YOU: &str = "You";
 pub const NONE: &str = "–";
+pub const PLUS_NEW_ARM: &str = "+ New arm";
+pub const PLUS_NEW_LOOP: &str = "+ New loop";
+pub const NEW_ARM: &str = "New arm";
+pub const NEW_LOOP: &str = "New loop";
+pub const NAME: &str = "Name";
+pub const SHARED_WITH_YOUR_TEAM: &str = "Shared with your team, committed";
+pub const STARTS_WITH_AN_EXAMPLE: &str = "It starts with a short example that only reads.";
+pub const COPY_THE_STAGES_OF: &str = "Copy the stages of";
+pub const CANCEL: &str = "Cancel";
+pub const CREATE_AND_OPEN: &str = "Create and open file";
+pub const COPY: &str = "Copy";
+pub const EDIT: &str = "Edit";
 pub const OPEN_FILE: &str = "Open file";
 pub const ARM_COLUMNS: [&str; 6] = ["ARM", "AGENT", "MODEL · EFFORT", "TOOLS", "STAGE", "ON"];
 pub const LOOP_COLUMNS: [&str; 4] = ["LOOP", "STAGES", "AUTO PICKS IT FOR", "MODEL"];
@@ -161,6 +174,63 @@ pub fn cant_turn(reason: &str) -> String {
     format!("tako couldn't change this: {reason}")
 }
 
+pub fn yours_in(folder: &str) -> String {
+    format!("Yours, in ~/.tako/{folder}")
+}
+
+pub fn in_a_repo(name: &str) -> String {
+    format!("Repo: {name}")
+}
+
+pub fn picked(name: &str) -> String {
+    format!("✓ {name}")
+}
+
+pub fn starts_as(arm: &str) -> String {
+    format!("It starts as a copy of {}.", visible(arm))
+}
+
+pub fn cant_create(error: &CallError) -> String {
+    match error {
+        CallError::Rpc(error) => visible(&error.message),
+        other => format!("tako couldn't create the file: {other}."),
+    }
+}
+
+pub fn cant_edit(error: &CallError) -> String {
+    format!(
+        "tako couldn't copy the file: {}",
+        visible(&error.to_string())
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Limit {
+    ReadOnlyMode(String),
+    RunsCommands(String),
+}
+
+pub fn limit(tools: &[ArmTool], agent: &Agent) -> Option<Limit> {
+    let name = visible(&agent.shown_name);
+    let hides = |tool| agent.hides_tools.contains(&tool);
+    let cant_edit = !tools.contains(&ArmTool::Edit);
+    if agent.state == AgentState::Broken {
+        None
+    } else if cant_edit {
+        (!hides(ArmTool::Edit)).then(|| {
+            Limit::ReadOnlyMode(format!(
+                "Runs in Read only mode, because {name} has no other limit."
+            ))
+        })
+    } else if tools.contains(&ArmTool::Run) || hides(ArmTool::Run) || !agent.has_sandbox {
+        None
+    } else {
+        Some(Limit::RunsCommands(format!(
+            "{name} can still run commands in its sandbox without asking."
+        )))
+    }
+}
+
 pub fn cant_list(reason: &str) -> String {
     format!("tako can't list your arms and loops: {reason}")
 }
@@ -183,6 +253,7 @@ pub fn cant_use(path: &Path) -> String {
 }
 
 pub struct ShownModel {
+    pub agent_id: Option<String>,
     pub agent: String,
     pub model: String,
     pub source: String,
@@ -208,6 +279,7 @@ pub fn shown_model(
         .and_then(|model| model.effort.as_deref())
         .map(visible);
     ShownModel {
+        agent_id: agent,
         agent: agent_name.unwrap_or_else(|| NONE.to_string()),
         model: [Some(model), effort]
             .into_iter()
@@ -324,6 +396,34 @@ mod tests {
             (unset.agent.as_str(), unset.source.as_str()),
             (NONE, SET_BY_THE_AGENT)
         );
+    }
+
+    #[test]
+    fn a_limit_shows_only_when_the_agent_cant_do_better() {
+        let agent = |hides: serde_json::Value, state: &str| -> Agent {
+            serde_json::from_value(json!({
+                "name": "codex", "shown_name": "Codex", "source": "shipped", "state": state,
+                "reason": null, "version": null, "modes": [], "models": [],
+                "grayed_out_models": [], "efforts": [], "attach": null,
+                "hides_tools": hides, "has_sandbox": true,
+            }))
+            .unwrap()
+        };
+        let codex = agent(json!([]), "ready");
+        let claude = agent(json!(["edit", "run"]), "ready");
+        assert!(matches!(
+            limit(&[ArmTool::Read], &codex),
+            Some(Limit::ReadOnlyMode(_))
+        ));
+        assert!(matches!(
+            limit(&[ArmTool::Read, ArmTool::Edit], &codex),
+            Some(Limit::RunsCommands(_))
+        ));
+        assert_eq!(limit(&[ArmTool::Edit, ArmTool::Run], &codex), None);
+        assert_eq!(limit(&[ArmTool::Read], &claude), None);
+        assert_eq!(limit(&[ArmTool::Edit], &claude), None);
+        let broken = agent(json!([]), "broken");
+        assert_eq!(limit(&[ArmTool::Read], &broken), None);
     }
 
     #[test]

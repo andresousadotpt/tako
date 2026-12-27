@@ -12,6 +12,7 @@ use tako_protocol::arm::{
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
+use tako_protocol::definition::{DefinitionCreateParams, DefinitionCreated};
 use tako_protocol::diff::FileDiff;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
@@ -513,6 +514,17 @@ impl Takod for FakeTakod {
 
     fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError> {
         self.answer(method::ARM_FILE_SET_OFF, json!(params), || Ok(Empty {}))
+    }
+
+    fn create_definition(
+        &self,
+        params: &DefinitionCreateParams,
+    ) -> Result<DefinitionCreated, CallError> {
+        self.answer(method::DEFINITION_CREATE, json!(params), || {
+            Ok(DefinitionCreated {
+                path: PathBuf::from(format!("/Users/example/.tako/arms/{}.md", params.name)),
+            })
+        })
     }
 
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {

@@ -1,6 +1,7 @@
 use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
+use tako_protocol::definition::{DefinitionCreateParams, DefinitionCreated};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::types::Empty;
 
@@ -25,5 +26,13 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.set_arm_off(&params))
+    }
+
+    pub fn create_definition(
+        &self,
+        params: DefinitionCreateParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<DefinitionCreated, CallError>> {
+        self.call(cx, move |takod| takod.create_definition(&params))
     }
 }

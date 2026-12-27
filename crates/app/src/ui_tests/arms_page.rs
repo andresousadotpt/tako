@@ -239,3 +239,108 @@ fn ask_an_agent_sends_the_file_that_tako_cant_use(cx: &mut TestAppContext) {
         "Line 3: \"tool\" isn't a field of an arm."
     );
 }
+
+fn opened(cx: &TestAppContext) -> Option<String> {
+    cx.opened_path().map(|path| path.display().to_string())
+}
+
+#[gpui::test]
+fn a_new_arm_is_created_in_the_place_you_pick_and_its_file_opens(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    harness.click("new-definition", cx);
+    press(&harness, "enter", cx);
+    assert_eq!(harness.calls_to(method::DEFINITION_CREATE), 0);
+    type_text(&harness, "rollback-check", cx);
+    harness.click("new-file-repo", cx);
+    harness.click("create-new-file", cx);
+    assert_eq!(
+        last(&harness, method::DEFINITION_CREATE),
+        json!({
+            "kind": "arm", "name": "rollback-check", "copy_of": null,
+            "place": {"in": "repo", "folder": API},
+        })
+    );
+    assert!(!harness.is_on_screen("new-file", cx));
+    assert_eq!(
+        opened(cx).as_deref(),
+        Some("/Users/example/.tako/arms/rollback-check.md")
+    );
+}
+
+#[gpui::test]
+fn a_refused_name_stays_in_the_form_with_the_reason(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    harness.takod.fail_with(
+        method::DEFINITION_CREATE,
+        RpcError::definition_taken("mine", "/Users/example/.tako/arms/mine.md".into()),
+    );
+    harness.click("new-definition", cx);
+    type_text(&harness, "mine", cx);
+    press(&harness, "enter", cx);
+    assert!(harness.is_on_screen("cant-create-the-file", cx));
+    assert_eq!(opened(cx), None);
+    type_text(&harness, "2", cx);
+    assert!(!harness.is_on_screen("cant-create-the-file", cx));
+    press(&harness, "escape", cx);
+    assert!(!harness.is_on_screen("new-file", cx));
+}
+
+#[gpui::test]
+fn a_new_loop_copies_the_stages_of_the_loop_you_pick(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    harness.click("loops-tab", cx);
+    harness.click("new-definition", cx);
+    type_text(&harness, "careful", cx);
+    harness.click("loop-to-copy", cx);
+    assert!(harness.is_on_screen("choice-menu", cx));
+    press(&harness, "escape", cx);
+    assert!(!harness.is_on_screen("choice-menu", cx));
+    assert!(harness.is_on_screen("new-file", cx));
+    harness.click("loop-to-copy", cx);
+    harness.click("choice-Feature", cx);
+    harness.click("create-new-file", cx);
+    assert_eq!(
+        last(&harness, method::DEFINITION_CREATE),
+        json!({
+            "kind": "loop", "name": "careful", "place": {"in": "you"},
+            "copy_of": {"name": "feature", "place": {"source": "shipped"}},
+        })
+    );
+}
+
+#[gpui::test]
+fn copy_opens_the_form_with_a_name(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    harness.hover("arm-rust-reviewer", cx);
+    harness.click("copy-rust-reviewer", cx);
+    press(&harness, "enter", cx);
+    let sent = last(&harness, method::DEFINITION_CREATE);
+    assert_eq!(sent["name"], "rust-reviewer-copy");
+    assert_eq!(sent["copy_of"]["place"], in_api("rust-reviewer"));
+}
+
+#[gpui::test]
+fn edit_opens_a_file_and_makes_your_own_copy_of_a_default(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    assert!(!harness.is_on_screen("edit-rust-reviewer", cx));
+    harness.hover("arm-rust-reviewer", cx);
+    harness.click("edit-rust-reviewer", cx);
+    assert_eq!(harness.calls_to(method::DEFINITION_CREATE), 0);
+    assert_eq!(
+        opened(cx),
+        Some(format!("{API}/.tako/arms/rust-reviewer.yaml"))
+    );
+    harness.hover("arm-writer", cx);
+    harness.click("edit-writer", cx);
+    assert_eq!(
+        last(&harness, method::DEFINITION_CREATE),
+        json!({
+            "kind": "arm", "name": "writer", "place": {"in": "you"},
+            "copy_of": {"name": "writer", "place": {"source": "shipped"}},
+        })
+    );
+    assert_eq!(
+        opened(cx).as_deref(),
+        Some("/Users/example/.tako/arms/writer.md")
+    );
+}

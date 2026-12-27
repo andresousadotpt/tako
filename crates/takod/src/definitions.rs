@@ -5,6 +5,7 @@ mod folder;
 pub mod loop_file;
 pub mod name;
 mod nearest;
+pub mod new_file;
 mod places;
 mod shipped;
 
@@ -15,7 +16,7 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 pub use folder::{DefinitionFile, Kind};
 pub use nearest::Arms;
 pub use places::{Folder, Places};
-pub use shipped::{shipped_arms, shipped_loops};
+pub use shipped::{shipped_arms, shipped_file, shipped_loops};
 
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;
@@ -32,6 +33,6 @@ pub fn repo_files<T>(repo: &Path, own: RepoOrFolder, kind: &Kind<T>) -> Vec<Defi
     folder::read(&folder, kind, |file| why_tako_ignores(repo, file, own))
 }
 
-fn repo_folder<T>(repo: &Path, kind: &Kind<T>) -> PathBuf {
+pub fn repo_folder<T>(repo: &Path, kind: &Kind<T>) -> PathBuf {
     repo.join(TAKO_FOLDER).join(kind.folder)
 }

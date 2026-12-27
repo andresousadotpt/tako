@@ -195,6 +195,11 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 - **One row per name.** The nearest file hides the others with its name, as in a loop. A file with an error always has its own row.
 - **Stage** comes from the arm's `stage`. Without one, it's each stage that names the arm, or the arm it replaces.
 - **Agent and model** are the arm's or the loop's own. Without one, they're yours, with "from you".
+- **New arm** writes a short example that only reads. **New loop** copies the stages of a loop you pick. The file goes in `~/.tako` or in the repo, and opens in your editor.
+- **Copy** opens the same form. A copy with a new name leaves out `shown_name`, `replaces`, and `intent`, so it never takes the place of the first one.
+- **Edit** opens your file or the repo's. For a default, it first makes your own copy with the same name, in `~/.tako`.
+- **In a repo you trust, a new file needs no trust question.** `takod` wrote it, so it's in the trust record. In a repo you don't trust, or behind a link that leads out of the repo, `takod` refuses.
+- **What the agent can't limit** is under the arm: from `hides_tools` and `has_sandbox` in `agent.list`.
 - **For this session** is in the menu when you came from a session. **In sync-service** is there when the page shows that repo.
 
 ### The default loops
@@ -226,16 +231,17 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 ### Interfaces
 
-| Name                               | Kind         | What                                                                                                               |
-| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error |
-| `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                     |
-| `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                          |
-| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                              |
-| `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                     |
-| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                               |
-| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                  |
-| `file.check`                       | Request      | Now checks arm and loop files too                                                                                  |
+| Name                               | Kind         | What                                                                                                                                                               |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error                                                 |
+| `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                                                                     |
+| `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                                                                          |
+| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                              |
+| `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                     |
+| `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016` |
+| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                                                                               |
+| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                  |
+| `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                  |
 
 - **`Task` gets `run`:** its state (`running`, `waiting`, `stopped`, or `done`), its stage, how often it went back, and why it stopped. `PROTOCOL` goes up.
 - **`task.change_plan`** gets the kind `loop`, for **Change** in the loop line. Its arms stop, and the new loop starts from its first stage.
@@ -255,13 +261,14 @@ So `takod` moves and removes a stage as whole lines, with the comments right abo
 
 ### Errors
 
-| What fails                                      | What you see                                                      |
-| ----------------------------------------------- | ----------------------------------------------------------------- |
-| A file doesn't parse, or has an unknown field   | Its row has the line and the reason, with **Ask an agent**        |
-| A loop names an arm that doesn't exist          | The loop line: "No arm is named reveiwer". The loop doesn't start |
-| Two arms in one place replace the same arm      | Both rows say so. The arm they replace runs                       |
-| Every arm of the loop is off                    | **Go** is off, with "Every arm in this loop is off."              |
-| The canvas saves over a change you made by hand | The canvas shows your change, and asks you to do yours again      |
+| What fails                                       | What you see                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| A file doesn't parse, or has an unknown field    | Its row has the line and the reason, with **Ask an agent**        |
+| The name of a new file is taken, or isn't a name | The form stays open, with the reason under the name               |
+| A loop names an arm that doesn't exist           | The loop line: "No arm is named reveiwer". The loop doesn't start |
+| Two arms in one place replace the same arm       | Both rows say so. The arm they replace runs                       |
+| Every arm of the loop is off                     | **Go** is off, with "Every arm in this loop is off."              |
+| The canvas saves over a change you made by hand  | The canvas shows your change, and asks you to do yours again      |
 
 ## Options
 
@@ -295,7 +302,7 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 1. **Mockups.** Done: screens 226 and 227.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
-4. **The Arms and loops page** (#42), like screens 13 and 227. Built: both lists, **Show**, the search, and the switch. Next: **New arm**, **New loop**, **Edit**, **Copy**, and the limits of each agent.
+4. **The Arms and loops page** (#42), like screens 13 and 227. Built. **Your default loop** comes with step 5. Importing, sharing, and building an arm by chat come after M4.
 5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels.
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts.
 7. **The default loops** (#45, #46), tried on real agents (#75).

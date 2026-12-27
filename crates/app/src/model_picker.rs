@@ -421,6 +421,8 @@ mod tests {
                 },
             ],
             attach: None,
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         }
     }
 

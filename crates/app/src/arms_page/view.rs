@@ -11,7 +11,8 @@ use super::labels;
 use super::{ArmsPage, Group, MenuOf, Show, Tab};
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
-use crate::parts::menu::under_the_control;
+use crate::parts::menu::{under_a_control_in_a_dialog, under_the_control};
+use crate::pull_requests::draw::main_button;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -54,17 +55,28 @@ impl ArmsPage {
     fn tabs(&self, cx: &Context<ArmsPage>) -> Div {
         let arms = rows_in(&self.arm_groups(cx));
         let loops = rows_in(&self.loop_groups(cx));
-        div().flex().child(
-            div()
-                .flex()
-                .flex_none()
-                .gap(px(2.))
-                .p(px(3.))
-                .rounded(px(8.))
-                .bg(hsla(cx.palette().fill))
-                .child(self.tab_button(Tab::Arms, "arms-tab", labels::ARMS, arms, cx))
-                .child(self.tab_button(Tab::Loops, "loops-tab", labels::LOOPS, loops, cx)),
-        )
+        let new = match self.tab {
+            Tab::Arms => labels::PLUS_NEW_ARM,
+            Tab::Loops => labels::PLUS_NEW_LOOP,
+        };
+        let new = main_button("new-definition", new, cx)
+            .on_click(cx.listener(|page, _, window, cx| page.open_an_empty_form(window, cx)));
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(2.))
+                    .p(px(3.))
+                    .rounded(px(8.))
+                    .bg(hsla(cx.palette().fill))
+                    .child(self.tab_button(Tab::Arms, "arms-tab", labels::ARMS, arms, cx))
+                    .child(self.tab_button(Tab::Loops, "loops-tab", labels::LOOPS, loops, cx)),
+            )
+            .child(new)
     }
 
     fn tab_button(
@@ -160,6 +172,11 @@ impl ArmsPage {
         Some(under_the_control(menu.view.clone(), anchor))
     }
 
+    pub(super) fn menu_over_the_form(&self, of: &MenuOf, anchor: Anchor) -> Option<Div> {
+        let menu = self.menu.as_ref().filter(|menu| menu.of == *of)?;
+        Some(under_a_control_in_a_dialog(menu.view.clone(), anchor))
+    }
+
     fn search_field(&self, cx: &App) -> Div {
         let icon = Icon::new(IconName::Search)
             .size(px(12.))
@@ -210,7 +227,7 @@ fn scope(id: &'static str, name: String, is_picked: bool, cx: &App) -> Stateful<
 }
 
 impl Render for ArmsPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<ArmsPage>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<ArmsPage>) -> impl IntoElement {
         let error = self.cant_list.clone().map(|error| {
             div()
                 .debug_selector(|| "cant-list-arms".to_string())
@@ -242,5 +259,6 @@ impl Render for ArmsPage {
                 .flex_none()
                 .mt(px(12.)),
             )
+            .children(self.form(window, cx))
     }
 }

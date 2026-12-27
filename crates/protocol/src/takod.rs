@@ -6,6 +6,7 @@ use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, Sessio
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
+use crate::definition::{DefinitionCreateParams, DefinitionCreated};
 use crate::diff::FileDiff;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
@@ -75,6 +76,10 @@ pub trait Takod: Send + Sync {
     fn list_arm_files(&self, params: &ArmFileListParams) -> Result<ArmFileList, CallError>;
     fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError>;
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError>;
+    fn create_definition(
+        &self,
+        params: &DefinitionCreateParams,
+    ) -> Result<DefinitionCreated, CallError>;
     fn index_status(&self) -> Result<IndexStatusResult, CallError>;
     fn rebuild_index(&self) -> Result<Empty, CallError>;
     fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
@@ -304,6 +309,13 @@ impl Takod for Client {
 
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {
         Client::list_loops(self, folders)
+    }
+
+    fn create_definition(
+        &self,
+        params: &DefinitionCreateParams,
+    ) -> Result<DefinitionCreated, CallError> {
+        Client::create_definition(self, params)
     }
 
     fn index_status(&self) -> Result<IndexStatusResult, CallError> {

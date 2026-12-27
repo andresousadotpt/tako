@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"definition.create","params":{"copy_of":null,"kind":"arm","name":"rollback-check","place":{"folder":"/Users/example/repos/api","in":"repo"}}}

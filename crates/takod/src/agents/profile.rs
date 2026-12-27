@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
+use tako_protocol::arm_file::ArmTool;
 use tako_protocol::storage::FileError;
 
 use super::requests::{self, Requests};
@@ -151,6 +152,21 @@ pub struct WholeTools {
     pub read: Vec<String>,
     #[serde(default)]
     pub fetch: Vec<String>,
+}
+
+impl WholeTools {
+    pub fn hidden(&self) -> Vec<ArmTool> {
+        [
+            (ArmTool::Read, &self.read),
+            (ArmTool::Edit, &self.edit),
+            (ArmTool::Run, &self.run),
+            (ArmTool::Fetch, &self.fetch),
+        ]
+        .into_iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(tool, _)| tool)
+        .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

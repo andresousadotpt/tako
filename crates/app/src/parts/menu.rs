@@ -13,8 +13,17 @@ use crate::theme::{TakoTheme, hsla};
 const GAP_UNDER_THE_CONTROL: f32 = 3.;
 const WINDOW_MARGIN: f32 = 8.;
 const PRIORITY: usize = 200;
+const PRIORITY_OVER_A_DIALOG: usize = 400;
 
 pub fn under_the_control(menu: impl IntoElement, anchor: Anchor) -> Div {
+    under(menu, anchor, PRIORITY)
+}
+
+pub fn under_a_control_in_a_dialog(menu: impl IntoElement, anchor: Anchor) -> Div {
+    under(menu, anchor, PRIORITY_OVER_A_DIALOG)
+}
+
+fn under(menu: impl IntoElement, anchor: Anchor, priority: usize) -> Div {
     let menu = anchored()
         .anchor(anchor)
         .snap_to_window_with_margin(px(WINDOW_MARGIN))
@@ -22,7 +31,7 @@ pub fn under_the_control(menu: impl IntoElement, anchor: Anchor) -> Div {
     let place = div()
         .absolute()
         .bottom(px(-GAP_UNDER_THE_CONTROL))
-        .child(deferred(menu).with_priority(PRIORITY));
+        .child(deferred(menu).with_priority(priority));
     match anchor {
         Anchor::TopLeft => place.left_0(),
         _ => place.right_0(),

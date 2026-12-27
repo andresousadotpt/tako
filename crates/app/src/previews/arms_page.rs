@@ -1,4 +1,5 @@
 use gpui::{InputEvent, MouseMoveEvent};
+use tako_protocol::definition::NewDefinitionPlace;
 
 use super::*;
 use crate::arms_page::{ArmsPage, Show, Tab};
@@ -146,6 +147,26 @@ fn arms_with_problems() -> Vec<Value> {
     files
 }
 
+fn arms_on_codex() -> Vec<Value> {
+    let codex = || json!({"agent": "codex"});
+    vec![
+        arm(
+            "reader",
+            "Reader",
+            yours("reader"),
+            json!(["read"]),
+            codex(),
+        ),
+        arm(
+            "doc-writer",
+            "Doc writer",
+            yours("doc-writer"),
+            json!(["read", "edit"]),
+            codex(),
+        ),
+    ]
+}
+
 fn stage(name: &str, arm: &str) -> Value {
     json!({
         "kind": "stage", "name": name, "arms": [arm], "runs": "once",
@@ -191,11 +212,12 @@ fn loops() -> Vec<Value> {
     ]
 }
 
-fn agent(name: &str, shown_name: &str, models: Value) -> Value {
+fn agent(name: &str, shown_name: &str, models: Value, hides_tools: Value) -> Value {
     json!({
         "name": name, "shown_name": shown_name, "source": "shipped", "state": "ready",
         "reason": null, "version": "1.0.0", "modes": ["ask"], "models": [],
         "model_names": models, "grayed_out_models": [], "efforts": [], "attach": null,
+        "hides_tools": hides_tools, "has_sandbox": true,
     })
 }
 
@@ -220,9 +242,9 @@ fn takod_with(look: &Look, mode: ThemeMode) -> Arc<FakeTakod> {
     takod.set_reply(
         method::AGENT_LIST,
         json!({"agents": [
-            agent("claude-code", "Claude Code", json!({"sonnet": "Sonnet 5.5", "opus": "Opus 5.5"})),
-            agent("codex", "Codex", json!({})),
-            agent("gemini-cli", "Gemini CLI", json!({})),
+            agent("claude-code", "Claude Code", json!({"sonnet": "Sonnet 5.5", "opus": "Opus 5.5"}), json!(["edit", "run"])),
+            agent("codex", "Codex", json!({}), json!([])),
+            agent("gemini-cli", "Gemini CLI", json!({}), json!(["edit"])),
         ]}),
     );
     takod.set_reply(
@@ -330,5 +352,34 @@ fn arms_and_loops_state_screens() {
     preview(Look {
         change: |page, window, cx| page.search_for("sql", window, cx),
         ..Look::state("227-search")
+    });
+    preview(Look {
+        files: arms_on_codex,
+        ..Look::state("227-limits")
+    });
+    preview(Look {
+        change: |page, window, cx| {
+            page.open_an_empty_form(window, cx);
+            page.name_the_new_file("rollback-check", window, cx);
+            let folder = sample_folder("api");
+            page.put_it_in(NewDefinitionPlace::Repo { folder }, cx);
+        },
+        ..Look::state("227-new-arm")
+    });
+    preview(Look {
+        change: |page, window, cx| {
+            page.pick_tab(Tab::Loops, cx);
+            page.open_an_empty_form(window, cx);
+            page.name_the_new_file("careful", window, cx);
+        },
+        ..Look::state("227-new-loop")
+    });
+    preview(Look {
+        change: |page, window, cx| {
+            page.pick_tab(Tab::Loops, cx);
+            page.open_an_empty_form(window, cx);
+            page.open_loops_menu(window, cx);
+        },
+        ..Look::state("227-loop-to-copy")
     });
 }

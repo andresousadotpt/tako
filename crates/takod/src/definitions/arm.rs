@@ -22,7 +22,7 @@ pub const ARMS: Kind<Arm> = Kind {
     parse,
 };
 
-const MARKDOWN: &str = "md";
+pub const MARKDOWN: &str = "md";
 const AN_ARM_FILE: &str = "an arm file";
 const DEFAULT_TOOLS: [ArmTool; 1] = [ArmTool::Read];
 

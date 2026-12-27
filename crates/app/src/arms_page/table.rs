@@ -2,22 +2,24 @@ use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, App, Context, Div, ElementId, InteractiveElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px, relative,
+    Anchor, App, Context, Div, ElementId, FontWeight, InteractiveElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, div, px, relative,
 };
-use tako_protocol::definition::DefinitionPlace;
+use tako_protocol::definition::{CopyOf, DefinitionKind, DefinitionPlace};
 use tako_protocol::model::ModelSource;
 use tako_protocol::storage::FileError;
 use tako_terminal::visible;
 
 use super::arm_rows::{ArmRow, ReadArm};
-use super::labels::{self, ShownModel, shown_model};
+use super::labels::{self, Limit, ShownModel, shown_model};
 use super::loop_rows::{LoopRow, ReadLoop, Stop};
+use super::new_file::Original;
 use super::{ArmsPage, MenuOf};
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::model_cell::model_cell;
 use crate::parts::toggle::toggle;
+use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -28,6 +30,7 @@ const HEAD_HEIGHT: f32 = 29.;
 const ROW_HEIGHT: f32 = 52.;
 const LOOP_ROW_HEIGHT: f32 = 56.;
 const CELL_GAP: f32 = 8.;
+const ROW: &str = "definition";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tone {
@@ -155,8 +158,20 @@ impl ArmsPage {
         } else {
             palette.faint
         });
+        let limit = connection
+            .agents()
+            .iter()
+            .find(|agent| Some(&agent.name) == model.agent_id.as_ref())
+            .and_then(|agent| labels::limit(&read.fields.tools, agent))
+            .filter(|_| read.is_on())
+            .map(|limit| match limit {
+                Limit::ReadOnlyMode(text) => note(text, cx).text_color(hsla(palette.muted)),
+                Limit::RunsCommands(text) => note(text, cx).text_color(hsla(palette.soon)),
+            });
+        let original = original(&row.name, &row.place, &row.shown_name);
+        let links = self.links(DefinitionKind::Arm, original, cx);
         let cells = [
-            name_cell(&row.shown_name, under, tone, cx),
+            name_cell(&row.shown_name, under, tone, Some(links), cx),
             text_cell(model.agent.clone(), cx).text_color(text),
             shown_model_cell(model, read.is_on(), cx),
             div()
@@ -173,21 +188,56 @@ impl ArmsPage {
             .filter(|_| read.is_on())
             .map(|text| note(text, cx).text_color(hsla(palette.soon)));
         let failure = self
-            .cant_turn
-            .as_ref()
-            .filter(|(name, _)| *name == row.name)
-            .map(|(_, reason)| {
-                note(reason.clone(), cx)
-                    .debug_selector(|| "cant-turn-the-arm".to_string())
-                    .text_color(hsla(palette.error))
-            });
+            .trouble_with(DefinitionKind::Arm, &row.name, cx)
+            .map(|note| note.debug_selector(|| "cant-turn-the-arm".to_string()));
         let name = row.name.clone();
         with_notes(
             row_of(cells, &ARM_WIDTHS, ROW_HEIGHT),
-            [conflict, failure],
+            [limit, conflict, failure],
             cx,
         )
         .debug_selector(move || format!("arm-{name}"))
+    }
+
+    fn trouble_with(
+        &self,
+        kind: DefinitionKind,
+        name: &str,
+        cx: &Context<ArmsPage>,
+    ) -> Option<Div> {
+        let red = hsla(cx.palette().error);
+        self.trouble
+            .as_ref()
+            .filter(|(of, broken, _)| *of == kind && broken == name)
+            .map(|(_, _, reason)| note(reason.clone(), cx).text_color(red))
+    }
+
+    fn links(&self, kind: DefinitionKind, original: Original, cx: &Context<ArmsPage>) -> Div {
+        let CopyOf { name, place } = original.copy.clone();
+        let link = |what: &'static str| {
+            let id = format!("{what}-{name}-{place:?}").to_lowercase();
+            let selector = format!("{what}-{name}").to_lowercase();
+            text_button(div().id(ElementId::Name(id.into())), cx)
+                .debug_selector(move || selector)
+                .child(what)
+        };
+        let copy = link(labels::COPY).on_click(cx.listener(move |page, _, window, cx| {
+            page.copy(kind, original.clone(), window, cx);
+        }));
+        let edited = name.clone();
+        let from = place.clone();
+        let edit = link(labels::EDIT).on_click(cx.listener(move |page, _, _, cx| {
+            page.edit(kind, &edited, &from, cx);
+        }));
+        div()
+            .flex()
+            .gap(px(4.))
+            .text_role(TextRole::Small, cx)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(hsla(cx.palette().tako_blue_text))
+            .child(copy)
+            .child("·")
+            .child(edit)
     }
 
     fn on_cell(
@@ -240,8 +290,11 @@ impl ArmsPage {
             connection.your_model(),
             connection.agents(),
         );
+        let original = original(&row.name, &row.place, &row.shown_name);
+        let links = self.links(DefinitionKind::Loop, original, cx);
+        let failure = self.trouble_with(DefinitionKind::Loop, &row.name, cx);
         let cells = [
-            name_cell(&row.shown_name, from, Tone::Quiet, cx),
+            name_cell(&row.shown_name, from, Tone::Quiet, Some(links), cx),
             stops(&read.stops, cx),
             div()
                 .text_role(TextRole::Detail, cx)
@@ -250,12 +303,8 @@ impl ArmsPage {
             shown_model_cell(model, true, cx),
         ];
         let name = row.name.clone();
-        with_notes(
-            row_of(cells, &LOOP_WIDTHS, LOOP_ROW_HEIGHT),
-            [None, None],
-            cx,
-        )
-        .debug_selector(move || format!("loop-{name}"))
+        with_notes(row_of(cells, &LOOP_WIDTHS, LOOP_ROW_HEIGHT), [failure], cx)
+            .debug_selector(move || format!("loop-{name}"))
     }
 
     fn broken_row(
@@ -299,7 +348,11 @@ impl ArmsPage {
             .gap(px(CELL_GAP))
             .min_h(px(ROW_HEIGHT))
             .px(px(SIDE))
-            .child(name_cell(name, from, Tone::Quiet, cx).flex_1().min_w_0())
+            .child(
+                name_cell(name, from, Tone::Quiet, None, cx)
+                    .flex_1()
+                    .min_w_0(),
+            )
             .child(ask)
             .child(open);
         let selector = format!("broken-{name}");
@@ -353,6 +406,7 @@ fn with_notes<const N: usize>(row: Div, notes: [Option<Div>; N], cx: &App) -> Di
     let hover = hsla(cx.palette().subtle);
     let notes: Vec<Div> = notes.into_iter().flatten().collect();
     div()
+        .group(ROW)
         .flex()
         .flex_col()
         .hover(move |style| style.bg(hover))
@@ -381,7 +435,17 @@ fn text_cell(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-fn name_cell(name: &str, under: String, tone: Tone, cx: &App) -> Div {
+fn original(name: &str, place: &DefinitionPlace, shown_name: &str) -> Original {
+    Original {
+        copy: CopyOf {
+            name: name.to_string(),
+            place: place.clone(),
+        },
+        shown_name: shown_name.to_string(),
+    }
+}
+
+fn name_cell(name: &str, under: String, tone: Tone, links: Option<Div>, cx: &App) -> Div {
     let palette = cx.palette();
     let (name_color, under_color) = match tone {
         Tone::Quiet => (palette.text, palette.muted),
@@ -399,13 +463,28 @@ fn name_cell(name: &str, under: String, tone: Tone, cx: &App) -> Div {
                 .text_color(hsla(name_color))
                 .child(visible(name)),
         )
-        .child(
-            div()
-                .truncate()
-                .text_role(TextRole::Small, cx)
-                .text_color(hsla(under_color))
-                .child(under),
-        )
+        .child(under_the_name(under, under_color, links, cx))
+}
+
+fn under_the_name(text: String, color: Color, links: Option<Div>, cx: &App) -> Div {
+    let has_links = links.is_some();
+    let text = div()
+        .truncate()
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(color))
+        .when(has_links, |text| {
+            text.group_hover(ROW, |text| text.invisible())
+        })
+        .child(text);
+    let links = links.map(|links| {
+        links
+            .absolute()
+            .top_0()
+            .left_0()
+            .invisible()
+            .group_hover(ROW, |links| links.visible())
+    });
+    div().relative().child(text).children(links)
 }
 
 fn shown_model_cell(model: ShownModel, is_on: bool, cx: &App) -> Div {

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arm_file::ArmTool;
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::model::{GrayedOutModel, ModelEfforts};
@@ -70,6 +71,10 @@ pub struct Agent {
     pub grayed_out_models: Vec<GrayedOutModel>,
     pub efforts: Vec<ModelEfforts>,
     pub attach: Option<AgentCli>,
+    #[serde(default)]
+    pub hides_tools: Vec<ArmTool>,
+    #[serde(default)]
+    pub has_sandbox: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +141,8 @@ mod tests {
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         }
     }
 

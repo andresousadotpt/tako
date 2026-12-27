@@ -1185,6 +1185,8 @@ mod tests {
                 on_path: true,
                 note: None,
             }),
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         }
     }
 

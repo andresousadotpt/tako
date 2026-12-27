@@ -2633,6 +2633,8 @@ mod tests {
             grayed_out_models: Vec::new(),
             efforts: Vec::new(),
             attach: None,
+            hides_tools: Vec::new(),
+            has_sandbox: false,
         }
     }
 
