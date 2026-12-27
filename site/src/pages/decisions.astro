@@ -1,0 +1,76 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { listRecords } from "../repo-docs/records";
+import "../styles/decisions.css";
+
+const records = listRecords();
+const kinds = [
+    { kind: "ADR", title: "Architecture decisions" },
+    { kind: "RFC", title: "Requests for comments" },
+    { kind: "TDD", title: "Technical designs" },
+].map((group) => ({ ...group, id: group.kind.toLowerCase(), records: records.filter(({ kind }) => kind === group.kind) }));
+const statuses = [...new Set(records.map(({ status }) => status))].sort();
+const headings = kinds.map(({ id, title }) => ({ depth: 2, slug: id, text: title }));
+const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+---
+
+<StarlightPage
+    frontmatter={{ title: "Decisions", description: "Every decision behind tako: what we chose, and why." }}
+    headings={headings}
+>
+    <div class="decisions not-content">
+        <p>Every decision behind tako: what we chose, and why.</p>
+        <form class="decision-filter" hidden data-pagefind-ignore>
+            <input type="search" name="words" placeholder="Filter decisions" aria-label="Filter decisions" autocomplete="off" />
+            <fieldset>
+                <legend class="sr-only">Kind</legend>
+                <label><input type="radio" name="kind" value="" checked /><span>All</span></label>
+                {
+                    kinds.map(({ kind }) => (
+                        <label>
+                            <input type="radio" name="kind" value={kind} />
+                            <span>{kind}s</span>
+                        </label>
+                    ))
+                }
+            </fieldset>
+            <select name="status" aria-label="Status">
+                <option value="">Any status</option>
+                {statuses.map((status) => <option>{status}</option>)}
+            </select>
+            <output aria-live="polite"></output>
+        </form>
+        {
+            kinds.map((group) => (
+                <section class="decision-section">
+                    <h2 id={group.id}>{group.title}</h2>
+                    <ul>
+                        {group.records.map((record) => (
+                            <li class="decision" data-kind={record.kind} data-status={record.status}>
+                                <span class="decision-number">
+                                    {record.kind} {record.number}
+                                </span>
+                                <div>
+                                    <a href={record.url}>{record.title}</a>
+                                    <p>{record.summary}</p>
+                                </div>
+                                <span class="decision-state">
+                                    <span class="decision-status">{record.status}</span>
+                                    <time datetime={record.date}>{dateFormat.format(new Date(record.date))}</time>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ))
+        }
+        <p class="decision-empty" hidden>No decision matches.</p>
+    </div>
+</StarlightPage>
+
+<script>
+    import { startDecisionFilter } from "../components/decision-filter";
+
+    const page = document.querySelector<HTMLElement>(".decisions");
+    if (page) startDecisionFilter(page);
+</script>

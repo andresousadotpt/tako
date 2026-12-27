@@ -1,0 +1,61 @@
+name: pages
+
+on:
+    push:
+        branches: [main]
+        paths:
+            - "**/*.md"
+            - design/previews/**
+            - assets/fonts/**
+            - assets/logo/**
+            - site/**
+            - .github/workflows/pages.yml
+    workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+                  filter: blob:none
+
+            - uses: actions/setup-node@v7.2.0
+              with:
+                  node-version: "26"
+                  package-manager-cache: false
+
+            - name: Test and build the docs site
+              run: make check-site
+
+            - uses: actions/upload-pages-artifact@v5.0.1
+              with:
+                  path: site/dist
+                  retention-days: 1
+
+    deploy:
+        needs: build
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        permissions:
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deploy.outputs.page_url }}
+        steps:
+            - name: Deploy to GitHub Pages
+              id: deploy
+              uses: actions/deploy-pages@v5.0.1

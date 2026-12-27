@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::comment::Comment;
-use crate::{grammar, plain};
+use crate::{astro, grammar, plain};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -10,6 +10,10 @@ pub enum Kind {
     Toml,
     Yaml,
     Markdown,
+    TypeScript,
+    JavaScript,
+    Astro,
+    Css,
     Json,
     Xml,
     Sql,
@@ -45,6 +49,10 @@ impl Kind {
             "toml" => Some(Kind::Toml),
             "yaml" | "yml" => Some(Kind::Yaml),
             "md" => Some(Kind::Markdown),
+            "ts" => Some(Kind::TypeScript),
+            "js" | "mjs" => Some(Kind::JavaScript),
+            "astro" => Some(Kind::Astro),
+            "css" => Some(Kind::Css),
             "json" => Some(Kind::Json),
             "svg" | "plist" => Some(Kind::Xml),
             "sql" => Some(Kind::Sql),
@@ -61,6 +69,10 @@ impl Kind {
             Kind::Toml => grammar::toml(source),
             Kind::Yaml => grammar::yaml(source),
             Kind::Markdown => grammar::markdown(source),
+            Kind::TypeScript => grammar::typescript(source),
+            Kind::JavaScript => grammar::javascript(source),
+            Kind::Astro => astro::comments(source),
+            Kind::Css => Ok(plain::css(source)),
             Kind::Json => Ok(plain::json(source)),
             Kind::Xml => Ok(plain::xml(source)),
             Kind::Sql => Ok(plain::sql(source)),

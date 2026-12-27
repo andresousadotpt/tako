@@ -573,7 +573,7 @@ The app knows the last two only after its first question. Until then the status 
 - While it answers, only your newest line waits. An older one gets no prediction.
 - The arm's conversation doesn't change, and the arm can be in a turn.
 
-**What it gets:** the path, 60 lines above, 20 lines below, and "write the one line that goes here". Your line isn't in the prompt, so the answer is the agent's own. The text goes through `tako-redact` first. When the arm wrote a [handoff](0017-handoffs.md), its summary goes in too, since it says what the code is for. That part comes with the loops (#43).
+**What it gets:** the path, 60 lines above, 20 lines below, and "write the one line that goes here". Your line isn't in the prompt, so the answer is the agent's own. The text goes through `tako-redact` first. When the arm wrote a [handoff](../adrs/0017-handoffs.md), its summary goes in too, since it says what the code is for. That part comes with the loops (#43).
 
 **What it gives back:** one line, at most 400 characters. `takod` drops anything else, and a line with a hidden character or a removed secret. The app gives it the indentation of your line.
 

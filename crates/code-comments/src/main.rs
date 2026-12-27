@@ -1,3 +1,4 @@
+mod astro;
 mod check;
 mod comment;
 mod exceptions;

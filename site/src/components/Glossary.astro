@@ -1,0 +1,26 @@
+---
+import { linkTerms } from "./glossary-rows";
+
+const { html, letters } = linkTerms(await Astro.slots.render("default"));
+---
+
+<div class="glossary">
+    <div class="glossary-tools" data-pagefind-ignore>
+        <div class="glossary-filter" hidden>
+            <input type="search" placeholder="Filter terms" aria-label="Filter terms" autocomplete="off" />
+            <output aria-live="polite"></output>
+        </div>
+        <nav class="glossary-letters" aria-label="A to Z">
+            {letters.map(({ name, href }) => <a href={href}>{name}</a>)}
+        </nav>
+    </div>
+    <Fragment set:html={html} />
+    <p class="glossary-empty" hidden>No term matches.</p>
+</div>
+
+<script>
+    import { startGlossaryFilter } from "./glossary-filter";
+
+    const glossary = document.querySelector<HTMLElement>(".glossary");
+    if (glossary) startGlossaryFilter(glossary);
+</script>

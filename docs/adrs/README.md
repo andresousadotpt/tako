@@ -36,6 +36,7 @@ Every decision serves three goals, in this order:
 | [0020](0020-profile-delivery.md) | An agent profile passes deny rules and isolation through `_meta`, start flags, env, or a file tako writes                                    | Accepted |
 | [0021](0021-fuzzy-search.md)     | Fuzzy search with `frizbee`, inside the `tako-search` crate only                                                                             | Accepted |
 | [0022](0022-model-engine.md)     | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
+| [0023](0023-docs-site.md)        | Publish every doc in the repo as one site, built with Starlight, on GitHub Pages                                                             | Accepted |
 
 ## Speed budget
 

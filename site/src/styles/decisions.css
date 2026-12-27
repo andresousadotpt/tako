@@ -1,0 +1,165 @@
+.decisions {
+    display: grid;
+    gap: 2.5rem;
+}
+
+.decision-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    position: sticky;
+    top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height));
+    z-index: 2;
+    margin-top: -1rem;
+    padding-block: 0.75rem;
+    background-color: var(--sl-color-bg);
+    border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+.decision-filter > input {
+    flex: 1 1 12rem;
+}
+
+.decision-filter fieldset {
+    display: flex;
+    border: 1px solid var(--tako-border-strong);
+    border-radius: 0.5rem;
+    padding: 0.1875rem;
+}
+
+.decision-filter fieldset input {
+    position: absolute;
+    opacity: 0;
+}
+
+.decision-filter fieldset span {
+    display: block;
+    border-radius: 0.3125rem;
+    padding: 0.25rem 0.75rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+    cursor: pointer;
+}
+
+.decision-filter fieldset input:checked + span {
+    background-color: var(--tako-highlight);
+    color: var(--sl-color-white);
+    font-weight: 600;
+}
+
+.decision-filter fieldset input:focus-visible + span {
+    outline: 2px solid var(--tako-focus);
+}
+
+.decision-section h2 {
+    margin-bottom: 0.5rem;
+    font-size: var(--sl-text-h3);
+    color: var(--sl-color-white);
+    scroll-margin-top: 9rem;
+}
+
+.decision-section ul {
+    padding: 0;
+    list-style: none;
+}
+
+.decision {
+    position: relative;
+    display: grid;
+    grid-template-columns: 5.5rem 1fr 7rem;
+    gap: 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+    padding: 0.875rem 0.5rem;
+}
+
+.decision[hidden] {
+    display: none;
+}
+
+.decision:hover {
+    background-color: color-mix(in srgb, var(--tako-highlight) 45%, transparent);
+}
+
+.decision a {
+    font-weight: 600;
+    color: var(--sl-color-white);
+    text-decoration: none;
+}
+
+.decision a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.decision:hover a {
+    color: var(--sl-color-text-accent);
+}
+
+.decision p {
+    margin-top: 0.125rem;
+    font-size: var(--sl-text-sm);
+    line-height: 1.55;
+    color: var(--sl-color-gray-3);
+}
+
+.decision-number {
+    padding-top: 0.1875rem;
+    font-family: var(--__sl-font-mono);
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+}
+
+.decision-state {
+    display: grid;
+    align-content: start;
+    justify-items: end;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+}
+
+.decision-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.decision-status::before {
+    content: "";
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background-color: var(--sl-color-gray-4);
+}
+
+[data-status="Accepted"] .decision-status::before {
+    background-color: var(--tako-success);
+}
+
+:is([data-status="Draft"], [data-status="Proposed"]) .decision-status::before {
+    background-color: var(--tako-soon);
+}
+
+@media (max-width: 49.99rem) {
+    .decision-filter {
+        position: static;
+    }
+
+    .decision {
+        grid-template-columns: 1fr auto;
+        gap: 0.25rem 1rem;
+        padding-inline: 0;
+    }
+
+    .decision > div {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+
+    .decision-state {
+        display: flex;
+        gap: 0.75rem;
+        align-items: center;
+    }
+}

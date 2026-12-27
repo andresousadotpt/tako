@@ -30,7 +30,7 @@ fn is_doc_attribute(node: Node, source: &str) -> bool {
 
 pub fn shell(source: &str) -> Result<Vec<Comment>, String> {
     let tree = parse(tree_sitter_bash::LANGUAGE, source)?;
-    let mut comments = hash_comments(&tree, source);
+    let mut comments = node_comments(&tree, source);
     comments.retain(|comment| !is_shebang(comment));
     Ok(comments)
 }
@@ -41,18 +41,39 @@ fn is_shebang(comment: &Comment) -> bool {
 
 pub fn toml(source: &str) -> Result<Vec<Comment>, String> {
     let tree = parse(tree_sitter_toml_ng::LANGUAGE, source)?;
-    Ok(hash_comments(&tree, source))
+    Ok(node_comments(&tree, source))
 }
 
 pub fn yaml(source: &str) -> Result<Vec<Comment>, String> {
     let tree = parse(tree_sitter_yaml::LANGUAGE, source)?;
-    let mut comments = hash_comments(&tree, source);
+    let mut comments = node_comments(&tree, source);
     for script in scripts(&tree, source) {
         let tree = parse_part(tree_sitter_bash::LANGUAGE, source, script)?;
-        comments.extend(hash_comments(&tree, source));
+        comments.extend(node_comments(&tree, source));
     }
     comments.sort_by_key(|comment| comment.start);
     Ok(comments)
+}
+
+pub fn typescript(source: &str) -> Result<Vec<Comment>, String> {
+    typescript_part(source, 0..source.len())
+}
+
+pub fn typescript_part(source: &str, part: Range<usize>) -> Result<Vec<Comment>, String> {
+    script_comments(tree_sitter_typescript::LANGUAGE_TYPESCRIPT, source, part)
+}
+
+pub fn javascript(source: &str) -> Result<Vec<Comment>, String> {
+    script_comments(tree_sitter_javascript::LANGUAGE, source, 0..source.len())
+}
+
+fn script_comments(
+    language: impl Into<Language>,
+    source: &str,
+    part: Range<usize>,
+) -> Result<Vec<Comment>, String> {
+    let tree = without_errors(parse_part(language, source, part)?)?;
+    Ok(node_comments(&tree, source))
 }
 
 fn scripts(tree: &Tree, source: &str) -> Vec<Range<usize>> {
@@ -73,7 +94,7 @@ fn key_of<'source>(value: Node, source: &'source str) -> Option<&'source str> {
     Some(&source[pair.child_by_field_name("key")?.byte_range()])
 }
 
-fn hash_comments(tree: &Tree, source: &str) -> Vec<Comment> {
+fn node_comments(tree: &Tree, source: &str) -> Vec<Comment> {
     ranges_of(tree, "comment")
         .into_iter()
         .map(|range| Comment::at(source, range))
@@ -111,18 +132,22 @@ fn html_comments(source: &str, part: Range<usize>) -> impl Iterator<Item = Comme
     let start = part.start;
     plain::xml(&source[part])
         .into_iter()
-        .map(move |comment| Comment {
-            start: start + comment.start,
-            ..comment
-        })
+        .map(move |comment| comment.moved_by(start))
 }
 
 fn parse(language: impl Into<Language>, source: &str) -> Result<Tree, String> {
-    let tree = parse_part(language, source, 0..source.len())?;
+    without_errors(parse_part(language, source, 0..source.len())?)
+}
+
+fn without_errors(tree: Tree) -> Result<Tree, String> {
     match first_error(&tree) {
-        Some(line) => Err(format!("the check can't read line {line}")),
+        Some(line) => Err(cant_read(line)),
         None => Ok(tree),
     }
+}
+
+pub fn cant_read(line: usize) -> String {
+    format!("the check can't read line {line}")
 }
 
 fn first_error(tree: &Tree) -> Option<usize> {
@@ -279,6 +304,28 @@ fn a<'a>(b: &'a str) -> String { format!("//{b}/*") }
             .collect();
         assert_eq!(lines, [2, 4, 5, 6]);
         assert_eq!(texts(Ok(found)), ["# one", "# two", "# three", "# four"]);
+    }
+
+    #[test]
+    fn typescript_comments_are_found_outside_strings() {
+        let source = r#"// one
+import a from "https://a.b//c";
+/** two */
+export const b = `https://${a /* three */}/* no */`;
+const c = /\/\/ no [/*]/g;
+const d = <T,>(e: T): T => e; // @ts-expect-error
+const f = 8 / 2 / 2;
+"#;
+        assert_eq!(
+            texts(typescript(source)),
+            ["// one", "/** two */", "/* three */", "// @ts-expect-error"]
+        );
+    }
+
+    #[test]
+    fn javascript_comments_are_found_outside_strings() {
+        let source = "export default { url: 'https://a.b', glob: \"src/**/*.js\" }; // one\n";
+        assert_eq!(texts(javascript(source)), ["// one"]);
     }
 
     #[test]

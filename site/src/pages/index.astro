@@ -1,0 +1,63 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { readContents } from "../repo-docs/contents";
+import { urlOf } from "../repo-docs/site-url";
+import "../styles/home.css";
+
+const [use, build] = readContents();
+---
+
+<StarlightPage
+    frontmatter={{
+        title: "Eight arms, one brain: yours.",
+        description: "A desktop agent workspace that helps you ship more while you keep learning.",
+        template: "splash",
+        hero: { tagline: "A desktop agent workspace that helps you ship more while you keep learning." },
+    }}
+>
+    <div class="home not-content">
+        <section>
+            <h2>{use.label}</h2>
+            <p class="home-intro">{use.intro}</p>
+            <ol class="home-steps">
+                {
+                    use.groups.map((group) => (
+                        <li>
+                            <h3>{group.label}</h3>
+                            <ul>
+                                {group.rows.map((row) => (
+                                    <li>
+                                        <a href={row.url}>{row.label}</a>
+                                        <p>{row.whatYouLearn}</p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </li>
+                    ))
+                }
+            </ol>
+        </section>
+        <section>
+            <h2>{build.label}</h2>
+            <p class="home-intro">{build.intro}</p>
+            <a class="home-decisions" href={urlOf("decisions")}>All decisions in one list</a>
+            <ul class="home-groups">
+                {
+                    build.groups.map((group) => (
+                        <li>
+                            <h3>{group.label}</h3>
+                            <ul>
+                                {group.rows.map((row) => (
+                                    <li>
+                                        <a href={row.url}>{row.label}</a>
+                                        <p>{row.whatYouLearn}</p>
+                                    </li>
+                                ))}
+                            </ul>
+                        </li>
+                    ))
+                }
+            </ul>
+        </section>
+    </div>
+</StarlightPage>

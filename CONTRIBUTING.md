@@ -6,7 +6,7 @@ How to build tako and get a PR merged. The rules for the repo are in [AGENTS.md]
 
 - A Mac with Apple Silicon, macOS 15 or later, and the Xcode Command Line Tools.
 - [rustup](https://rustup.rs). It installs the pinned Rust from `rust-toolchain.toml` the first time you run `cargo`.
-- [Node](https://nodejs.org), for Prettier. `make` installs the pinned version with `npm ci`.
+- [Node](https://nodejs.org), for Prettier and the docs site. `make` installs the pinned version with `npm ci`.
 - cargo-deny: `cargo install --locked cargo-deny`.
 
 ## Build and check
@@ -22,6 +22,7 @@ make fmt
 - `make check` runs the Markdown check, the [comment check](crates/README.md#code-comments), `cargo fmt --check`, `cargo clippy`, `cargo test`, and `cargo deny check`. Run it before you push.
 - `make test-e2e` builds `takod`, then runs one whole session through it on the fake agent, and checks who gets terminals. See [TDD 0004](docs/tdds/0004-tests.md#end-to-end-test).
 - `make fmt` formats the Markdown and the Rust code.
+- `make site` opens the docs site on your Mac, and `make check-site` checks its links. See [ADR 0023](docs/adrs/0023-docs-site.md).
 
 ## Run
 

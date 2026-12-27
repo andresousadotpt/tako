@@ -36,7 +36,7 @@ tako does both. It runs several agents in parallel, so you deliver **faster and 
 - **Practice that builds understanding.** Quizzes, code tracing, coding exercises, and flashcards, made from what you got wrong or didn't know, with sources. → [Practice](docs/learning/practice.md)
 - **Bring your own agents.** Works with Claude Code, Codex, and others. Reads skills and rules in open formats, like `AGENTS.md` and `SKILL.md`. → [Workspace](docs/product/workspace.md)
 
-Everything is in the [docs](docs/README.md), including the [learning science](docs/learning/science.md) behind the design. The [glossary](GLOSSARY.md) explains every tako term.
+Read more on the [docs site](https://andresousadotpt.github.io/tako/): what tako does, the [learning science](docs/learning/science.md) behind it, and [every decision](https://andresousadotpt.github.io/tako/decisions/) with its reasons. The [glossary](GLOSSARY.md) explains every tako term.
 
 ## Preview
 

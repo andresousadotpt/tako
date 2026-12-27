@@ -1,0 +1,120 @@
+.sl-markdown-content ol:has(> .screen) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+    gap: 1.75rem 1.25rem;
+    max-width: none;
+    padding: 0;
+    list-style: none;
+}
+
+.sl-markdown-content .screen {
+    margin: 0;
+    font-size: var(--sl-text-sm);
+    line-height: 1.5;
+    color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content .screen a {
+    overflow-wrap: anywhere;
+}
+
+.sl-markdown-content .screen img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1520 / 980;
+    object-fit: cover;
+    object-position: top;
+    margin-bottom: 0.625rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    background-color: var(--sl-color-gray-6);
+}
+
+.sl-markdown-content .screen a:hover img {
+    border-color: var(--tako-focus);
+}
+
+.lightbox {
+    width: min(96vw, 100rem);
+    max-width: none;
+    max-height: 96dvh;
+    margin: auto;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.75rem;
+    padding: 0;
+    background-color: var(--sl-color-bg);
+    color: var(--sl-color-text);
+}
+
+.lightbox::backdrop {
+    background-color: rgb(0 0 0 / 65%);
+}
+
+.lightbox-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    font-size: var(--sl-text-sm);
+}
+
+.lightbox-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--sl-color-white);
+}
+
+.lightbox-position {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--sl-color-gray-3);
+}
+
+.lightbox-original {
+    white-space: nowrap;
+    color: var(--sl-color-text-accent);
+}
+
+.lightbox button {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 0;
+    border-radius: 0.375rem;
+    background: none;
+    color: var(--sl-color-white);
+    cursor: pointer;
+}
+
+.lightbox button[hidden] {
+    display: none;
+}
+
+.lightbox button:hover {
+    background-color: var(--tako-highlight);
+}
+
+.lightbox > img {
+    display: block;
+    width: 100%;
+    height: calc(96dvh - 3.5rem);
+    object-fit: contain;
+    border-top: 1px solid var(--sl-color-hairline);
+    background-color: var(--tako-subtle);
+}
+
+@media (max-width: 49.99rem) {
+    .lightbox-position {
+        display: none;
+    }
+
+    .lightbox > img {
+        height: auto;
+        max-height: calc(96dvh - 3.5rem);
+    }
+}

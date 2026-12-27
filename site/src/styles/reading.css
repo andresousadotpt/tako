@@ -1,0 +1,160 @@
+main h1 {
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+}
+
+.content-panel + .content-panel {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.content-panel:first-child {
+    padding-top: 2.25rem;
+    padding-bottom: 1.25rem;
+}
+
+.sl-markdown-content {
+    overflow-wrap: break-word;
+}
+
+.sl-markdown-content :is(h2, h3, h4) {
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+}
+
+.sl-markdown-content > :is(p, ul, ol, blockquote, details) {
+    max-width: var(--tako-prose-width);
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h2:not(:first-child) {
+    margin-top: 3rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h3:not(:first-child) {
+    margin-top: 2.25rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper + * {
+    margin-top: 0.75rem;
+}
+
+.sl-markdown-content li + li {
+    margin-top: 0.4rem;
+}
+
+.sl-markdown-content li::marker {
+    color: var(--sl-color-gray-4);
+}
+
+.sl-markdown-content strong {
+    font-weight: 600;
+    color: var(--sl-color-white);
+}
+
+.sl-markdown-content a {
+    text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:hover {
+    text-decoration-color: currentColor;
+}
+
+.sl-markdown-content code {
+    border-radius: 0.3rem;
+    padding: 0.125rem 0.3rem;
+    font-size: 0.875em;
+    overflow-wrap: break-word;
+}
+
+.sl-markdown-content td:not(:last-child) code {
+    white-space: nowrap;
+}
+
+.sl-markdown-content blockquote {
+    border-inline-start: 3px solid var(--tako-link-line);
+    color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content table {
+    max-width: 100%;
+    width: fit-content;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.625rem;
+    font-size: var(--sl-text-sm);
+    line-height: 1.55;
+    background:
+        linear-gradient(to right, var(--sl-color-bg) 40%, transparent) left / 2.5rem 100% no-repeat local,
+        linear-gradient(to left, var(--sl-color-bg) 40%, transparent) right / 2.5rem 100% no-repeat local,
+        linear-gradient(to right, rgb(0 0 0 / 14%), transparent) left / 0.75rem 100% no-repeat scroll,
+        linear-gradient(to left, rgb(0 0 0 / 14%), transparent) right / 0.75rem 100% no-repeat scroll;
+}
+
+.sl-markdown-content :is(th, td),
+.sl-markdown-content :is(th, td):first-child,
+.sl-markdown-content :is(th, td):last-child {
+    padding: 0.625rem 0.875rem;
+    border-bottom-color: var(--sl-color-hairline);
+    min-width: 6.5rem;
+}
+
+.sl-markdown-content tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.sl-markdown-content th {
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+    white-space: nowrap;
+}
+
+.sl-markdown-content tbody tr:hover td {
+    background-color: color-mix(in srgb, var(--tako-highlight) 35%, transparent);
+}
+
+@media (max-width: 49.99rem) {
+    .sl-markdown-content :is(th, td),
+    .sl-markdown-content :is(th, td):first-child,
+    .sl-markdown-content :is(th, td):last-child {
+        min-width: 8.5rem;
+    }
+
+    .sl-markdown-content :is(th, td):nth-last-child(n + 2):not(:first-child),
+    .sl-markdown-content :is(th, td):last-child {
+        min-width: 13rem;
+    }
+}
+
+[data-status] > p:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    width: fit-content;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 99rem;
+    padding: 0.2rem 0.8rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+}
+
+[data-status] > p:first-child strong {
+    font-size: 0;
+}
+
+[data-status] > p:first-child strong::before {
+    content: "";
+    display: block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background-color: var(--sl-color-gray-4);
+}
+
+[data-status="accepted"] > p:first-child strong::before {
+    background-color: var(--tako-success);
+}
+
+:is([data-status="draft"], [data-status="proposed"]) > p:first-child strong::before {
+    background-color: var(--tako-soon);
+}

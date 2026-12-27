@@ -1,0 +1,30 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import { groupOfLink } from "./sidebar-group";
+
+const { pagination, sidebar } = Astro.locals.starlightRoute;
+const steps = [
+    { link: pagination.prev, rel: "prev", name: "Previous", icon: "left-arrow" as const },
+    { link: pagination.next, rel: "next", name: "Next", icon: "right-arrow" as const },
+];
+---
+
+<nav class="page-steps print:hidden" aria-label="Previous and next page">
+    {
+        steps.map(({ link, rel, name, icon }) =>
+            link ? (
+                <a href={link.href} rel={rel}>
+                    <Icon name={icon} size="1.25rem" />
+                    <span>
+                        <span class="page-step-group">
+                            {[name, groupOfLink(sidebar, link.href)].filter(Boolean).join(" · ")}
+                        </span>
+                        <span class="page-step-title">{link.label}</span>
+                    </span>
+                </a>
+            ) : (
+                <span />
+            ),
+        )
+    }
+</nav>

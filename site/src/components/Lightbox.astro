@@ -1,0 +1,22 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+---
+
+<dialog class="lightbox not-content" aria-label="Screen">
+    <div class="lightbox-bar">
+        <p class="lightbox-name" aria-live="polite"></p>
+        <span class="lightbox-position"></span>
+        <a class="lightbox-original" target="_blank" rel="noopener">Full size</a>
+        <button type="button" data-step="-1" aria-label="Previous screen"><Icon name="left-arrow" /></button>
+        <button type="button" data-step="1" aria-label="Next screen"><Icon name="right-arrow" /></button>
+        <form method="dialog"><button aria-label="Close" autofocus><Icon name="close" /></button></form>
+    </div>
+    <img alt="" />
+</dialog>
+
+<script>
+    import { startLightbox } from "./lightbox";
+
+    const dialog = document.querySelector<HTMLDialogElement>(".lightbox");
+    if (dialog) startLightbox(dialog);
+</script>

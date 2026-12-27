@@ -1,0 +1,40 @@
+---
+import { Image } from "astro:assets";
+import { Icon } from "@astrojs/starlight/components";
+import logo from "../../../assets/logo/tako.svg?url";
+import lightScreen from "../../../design/previews/ship-a-feature/11-diff-story.png";
+import darkScreen from "../../../design/previews/ship-a-feature/11-diff-story-dark.png";
+import { urlOf } from "../repo-docs/site-url";
+
+const { title, hero } = Astro.locals.starlightRoute.entry.data;
+const screen = { widths: [760, 1080, 1520], sizes: "(min-width: 72rem) 67rem, 100vw", loading: "eager" as const };
+---
+
+<div class="home-hero">
+    <img class="home-logo" src={logo} alt="" width="72" height="72" />
+    <h1 id="_top">{title}</h1>
+    <p class="home-tagline">{hero?.tagline}</p>
+    <div class="home-actions">
+        <a class="home-action primary" href={urlOf("overview")}>Read the overview</a>
+        <a class="home-action" href={urlOf("decisions")}>See the decisions</a>
+        <a class="home-action" href={urlOf("glossary")}>Glossary</a>
+        <button class="home-action" type="button" data-search hidden><Icon name="magnifier" />Search</button>
+    </div>
+    <div class="home-screen">
+        <Image {...screen} src={lightScreen} class="dark:sl-hidden" alt="A tako session: the arms, the thread, and the diff as a story." />
+        <Image {...screen} src={darkScreen} class="light:sl-hidden" alt="A tako session: the arms, the thread, and the diff as a story." />
+        <p>A mockup. tako is in early development, and there is nothing to install yet.</p>
+    </div>
+</div>
+
+<script>
+    const search = document.querySelector<HTMLButtonElement>("[data-search]");
+    const header = document.querySelector<HTMLButtonElement>("button[data-open-modal]");
+    if (search && header) {
+        search.hidden = false;
+        search.addEventListener("click", (event) => {
+            event.stopPropagation();
+            header.click();
+        });
+    }
+</script>

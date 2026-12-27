@@ -14,6 +14,13 @@ impl Comment {
         }
     }
 
+    pub fn moved_by(self, bytes: usize) -> Comment {
+        Comment {
+            start: self.start + bytes,
+            ..self
+        }
+    }
+
     pub fn line_in(&self, source: &str) -> usize {
         source[..self.start].matches('\n').count() + 1
     }

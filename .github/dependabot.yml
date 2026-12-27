@@ -18,7 +18,9 @@ updates:
           - dependency-name: "tree-sitter-*"
 
     - package-ecosystem: npm
-      directory: /
+      directories:
+          - /
+          - /site
       schedule:
           interval: weekly
       cooldown:

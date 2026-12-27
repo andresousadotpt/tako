@@ -23,7 +23,7 @@ jobs:
                   fetch-depth: 0
                   filter: blob:none
 
-            - name: Look for changes to more than docs and designs
+            - name: Look for changes to more than docs, designs, and the docs site
               id: changes
               env:
                   BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
@@ -47,6 +47,23 @@ jobs:
 
             - name: Check the Markdown and the comments
               run: make check-md check-comments
+
+    site:
+        if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v7.2.0
+              with:
+                  node-version: "26"
+                  package-manager-cache: false
+
+            - name: Test and build the docs site
+              run: make check-site
 
     rust:
         needs: changes

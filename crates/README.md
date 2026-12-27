@@ -903,14 +903,15 @@ If a message changes and `PROTOCOL` doesn't, the test fails.
 
 `make check-comments` fails on every comment that isn't approved, and prints its path, line, and text. The rule is in [AGENTS.md](../AGENTS.md#code-comments). It reads every file git tracks, and new files that git doesn't ignore.
 
-| Module       | Job                                                                                                  |
-| ------------ | ---------------------------------------------------------------------------------------------------- |
-| `repo`       | List the repo's files with `git ls-files`                                                            |
-| `kind`       | Pick how to read a file from its name. A kind it doesn't know fails, so a new language can't slip in |
-| `grammar`    | Find comments in Rust, shell, TOML, YAML, and Markdown with tree-sitter. A file it can't parse fails |
-| `plain`      | Find comments in Makefiles, SQL, JSON, XML, tree-sitter queries, `.gitignore`, and `CODEOWNERS`      |
-| `exceptions` | Read `exceptions.toml`                                                                               |
-| `check`      | Compare the comments with the exceptions                                                             |
+| Module       | Job                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`       | List the repo's files with `git ls-files`                                                                                                |
+| `kind`       | Pick how to read a file from its name. A kind it doesn't know fails, so a new language can't slip in                                     |
+| `grammar`    | Find comments in Rust, TypeScript, JavaScript, shell, TOML, YAML, and Markdown with tree-sitter. A file it can't parse fails             |
+| `astro`      | Find comments in Astro components: the frontmatter, the markup, the expressions, the styles, and the scripts. A file it can't read fails |
+| `plain`      | Find comments in CSS, Makefiles, SQL, JSON, XML, tree-sitter queries, `.gitignore`, and `CODEOWNERS`                                     |
+| `exceptions` | Read `exceptions.toml`                                                                                                                   |
+| `check`      | Compare the comments with the exceptions                                                                                                 |
 
 - **Rust:** `#[doc = "…"]` counts as a comment.
 - **YAML:** a `run: |` script is read as shell.

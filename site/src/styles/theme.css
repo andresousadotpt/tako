@@ -1,0 +1,110 @@
+:root {
+    --sl-font: "Inter";
+    --sl-font-mono: "JetBrains Mono";
+
+    --sl-color-white: #f4f4f5;
+    --sl-color-gray-1: #e4e4e7;
+    --sl-color-gray-2: #d4d4d8;
+    --sl-color-gray-3: #a1a1aa;
+    --sl-color-gray-4: #71717a;
+    --sl-color-gray-5: #2e2e33;
+    --sl-color-gray-6: #1f1f23;
+    --sl-color-black: #18181b;
+    --sl-color-accent-low: #15202b;
+    --sl-color-accent: #2f64b0;
+    --sl-color-accent-high: #8db8ee;
+
+    --sl-color-text: #d4d4d8;
+    --sl-color-bg-nav: #18181b;
+    --sl-color-bg-sidebar: #111113;
+    --sl-color-bg-inline-code: #27272a;
+    --sl-color-hairline: #2e2e33;
+    --sl-color-hairline-light: #2e2e33;
+    --sl-color-hairline-shade: #2e2e33;
+    --sl-color-backdrop-overlay: rgb(0 0 0 / 50%);
+
+    --tako-highlight: #2c2c31;
+    --tako-focus: #6a9fda;
+    --tako-subtle: #1e1e22;
+    --tako-border-strong: #3f3f46;
+    --tako-link-line: #1f3d57;
+    --tako-success: #4ade80;
+    --tako-success-box: #0f2a1a;
+    --tako-soon: #fbbf24;
+    --tako-soon-box: #3a2a0c;
+
+    --sl-sidebar-width: 17rem;
+    --sl-content-width: 50rem;
+    --tako-prose-width: 44rem;
+    --sl-line-height: 1.7;
+
+    --sl-text-h1: 1.875rem;
+    --sl-text-h2: 1.5rem;
+    --sl-text-h3: 1.1875rem;
+    --sl-text-h4: 1.0625rem;
+    --sl-text-h5: 1rem;
+    --sl-text-h6: 0.9375rem;
+}
+
+:root[data-theme="light"] {
+    --sl-color-white: #18181b;
+    --sl-color-gray-1: #27272a;
+    --sl-color-gray-2: #3f3f46;
+    --sl-color-gray-3: #52525b;
+    --sl-color-gray-4: #71717a;
+    --sl-color-gray-5: #e4e4e7;
+    --sl-color-gray-6: #f4f4f5;
+    --sl-color-gray-7: #fafafa;
+    --sl-color-black: #ffffff;
+    --sl-color-accent-low: #f3f9fc;
+    --sl-color-accent: #1c4d8d;
+    --sl-color-accent-high: #1c4d8d;
+
+    --sl-color-text: #27272a;
+    --sl-color-bg-nav: #ffffff;
+    --sl-color-bg-sidebar: #f7f7f8;
+    --sl-color-bg-inline-code: #f4f4f5;
+    --sl-color-hairline: #e4e4e7;
+    --sl-color-hairline-light: #e4e4e7;
+    --sl-color-hairline-shade: #e4e4e7;
+    --sl-color-backdrop-overlay: rgb(24 24 27 / 25%);
+
+    --tako-highlight: #e9e9ec;
+    --tako-focus: #4988c4;
+    --tako-subtle: #fafafa;
+    --tako-border-strong: #d4d4d8;
+    --tako-link-line: #bde8f5;
+    --tako-success: #15803d;
+    --tako-success-box: #f0fdf4;
+    --tako-soon: #b45309;
+    --tako-soon-box: #fef3c7;
+}
+
+@media (min-width: 50rem) {
+    :root {
+        --sl-text-h1: 2.25rem;
+        --sl-text-h2: 1.625rem;
+        --sl-text-h3: 1.25rem;
+        --sl-text-h4: 1.0625rem;
+    }
+}
+
+::selection {
+    background-color: var(--tako-link-line);
+}
+
+:focus-visible {
+    outline: 2px solid var(--tako-focus);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms;
+        transition-duration: 0.01ms;
+        scroll-behavior: auto;
+    }
+}

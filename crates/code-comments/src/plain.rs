@@ -22,6 +22,13 @@ const JSON: Syntax = Syntax {
     backslash_escapes: true,
 };
 
+const CSS: Syntax = Syntax {
+    line: None,
+    block: Some(("/*", "*/")),
+    quotes: &['\'', '"'],
+    backslash_escapes: true,
+};
+
 const XML: Syntax = Syntax {
     line: None,
     block: Some(("<!--", "-->")),
@@ -75,6 +82,10 @@ pub fn json(source: &str) -> Vec<Comment> {
     scan(source, JSON)
 }
 
+pub fn css(source: &str) -> Vec<Comment> {
+    scan(source, CSS)
+}
+
 pub fn xml(source: &str) -> Vec<Comment> {
     scan(source, XML)
 }
@@ -104,10 +115,11 @@ pub fn makefile(source: &str) -> Vec<Comment> {
         } else {
             MAKE_RULE
         };
-        comments.extend(scan(line, syntax).into_iter().map(|comment| Comment {
-            start: line_start + comment.start,
-            ..comment
-        }));
+        comments.extend(
+            scan(line, syntax)
+                .into_iter()
+                .map(|comment| comment.moved_by(line_start)),
+        );
         line_start += line.len();
     }
     comments
@@ -178,6 +190,12 @@ mod tests {
         let source =
             "{\n  // one\n  \"url\": \"https://a.b/*\", /* two */\n  \"q\": \"\\\" // no\"\n}";
         assert_eq!(texts(json(source)), ["// one", "/* two */"]);
+    }
+
+    #[test]
+    fn css_comments_are_found_outside_strings() {
+        let source = "/* one */\na::before { content: \"/* no */\\\"\"; background: url(https://a.b//c); } /* two\n*/";
+        assert_eq!(texts(css(source)), ["/* one */", "/* two\n*/"]);
     }
 
     #[test]

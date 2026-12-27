@@ -1,0 +1,24 @@
+---
+import "@astrojs/starlight/style/markdown.css";
+import Glossary from "./Glossary.astro";
+import Lightbox from "./Lightbox.astro";
+import { withThumbnails } from "./screens";
+
+const { entry } = Astro.locals.starlightRoute;
+const status = entry.body?.match(/^\s*\*\*Status:\*\* (\w+)/)?.[1]?.toLowerCase();
+const isGlossary = entry.id === "glossary";
+const isScreenList = entry.id.startsWith("design/previews/");
+---
+
+<div class="sl-markdown-content" data-status={status}>
+    {isGlossary && <Glossary><slot /></Glossary>}
+    {isScreenList && <Fragment set:html={withThumbnails(await Astro.slots.render("default"))} />}
+    {!isGlossary && !isScreenList && <slot />}
+</div>
+<Lightbox />
+
+<script>
+    import { showCurrentPage } from "./sidebar-position";
+
+    showCurrentPage();
+</script>

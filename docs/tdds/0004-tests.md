@@ -289,15 +289,16 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 ### CI
 
-Three jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
+Four jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
 
 | Job   | Runner         | Steps                                                                                                                                                                                                                       |
 | ----- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | macOS | `macos-15`     | `make check` ([no code comments](../../crates/README.md#code-comments), format, clippy, `cargo test --workspace --locked --no-fail-fast`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test |
 | Speed | `macos-15`     | `make check-speed` on a release build                                                                                                                                                                                       |
 | Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                                                    |
+| Site  | `ubuntu-24.04` | `make check-site`: the docs site's tests, then a build that fails on a broken link ([ADR 0023](../adrs/0023-docs-site.md))                                                                                                  |
 
-- **A change to only docs or designs skips both Mac jobs.** A job on Linux checks the Markdown and the comments instead. `scripts/has-code-changes.sh` decides. [ADR 0006](../adrs/0006-system.md) counts as code, because a test of `tako-redact` reads it. @andresousadotpt decided this on 2026-12-25.
+- **A change to only docs, designs, or the docs site skips both Mac jobs.** A job on Linux checks the Markdown and the comments instead. `scripts/has-code-changes.sh` decides. [ADR 0006](../adrs/0006-system.md) counts as code, because a test of `tako-redact` reads it. @andresousadotpt decided this on 2026-12-25.
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
 - **The end-to-end test** runs as its own step, `make test-e2e`, so its failure shows apart from the other tests. It runs only on macOS: the Linux job only checks the build until the Linux port starts ([Non-goals](#non-goals)). It needs no secret and no network, so it fits [ADR 0011](../adrs/0011-ci-security.md).
 - **The other-user test.** GitHub's macOS runners have passwordless sudo. The step runs the protocol client as `nobody` with `sudo -u nobody` and checks that the connection fails (#4). The `0700` folder refuses it before the peer check can, so a unit test covers the peer check itself. It's an ignored test that only this step runs.
