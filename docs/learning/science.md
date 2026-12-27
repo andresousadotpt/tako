@@ -4,11 +4,35 @@ The research behind tako's design. Each entry: what the research says, then what
 
 ## Evidence: how you use AI decides whether you learn
 
-- **[Anthropic, 2026](https://www.anthropic.com/research/AI-assistance-coding-skills)**: engineers learning a new library scored about 50% on a quiz with AI, and about 67% by hand. AI didn't make them significantly faster. People who fully delegated scored about 39%. People who asked "why" questions stayed above 65%. Debugging showed the biggest gap.
+- **[Shen and Tamkin, 2026](https://arxiv.org/abs/2601.20245)**: developers who learned a new library with AI scored about 15 points lower on a quiz than those without it. AI didn't make them significantly faster. Debugging showed the biggest gap. See [How people used the AI](#how-people-used-the-ai).
 - **[Bastani et al., PNAS, 2025](https://knowledge.wharton.upenn.edu/article/without-guardrails-generative-ai-can-harm-education/)**: plain GPT-4 helped students practice, but they did about 17% worse on the exam without it. A tutor version with guardrails removed the harm.
 - **METR, 2025**: experienced developers were about 19% slower with AI, but believed they were about 20% faster. People can't judge their own speed or understanding, so tako measures instead of asking.
 
 **So:** learning must be part of the work, not a tax added after it.
+
+### How people used the AI
+
+[Shen and Tamkin](https://arxiv.org/abs/2601.20245) watched how each person in the AI group worked, and compared it with their quiz score:
+
+| What they did                                       | People | Score |
+| --------------------------------------------------- | ------ | ----- |
+| Got code from the AI, then asked questions about it | 2      | 86%   |
+| Asked for code and an explanation together          | 3      | 68%   |
+| Asked only about concepts, and fixed errors alone   | 7      | 65%   |
+| Handed over all the code                            | 4      | 39%   |
+| Began with questions, then handed over the code     | 4      | 35%   |
+| Asked the AI to debug or check, again and again     | 4      | 24%   |
+
+- **Errors teach.** People without AI hit 3 errors, and people with AI hit 1 (medians). The authors think that solving those errors is what taught them.
+  → tako turns some of the arms' errors into [practice items](practice.md#errors-that-arms-fix).
+- **People drift.** Some asked questions at first, then stopped thinking about the code.
+  → When you skip a question type, tako tries a faster one before it asks less. See [Friction](model.md#friction).
+- **Debugging is its own ability.** It had the biggest gap.
+  → The learner model tracks [debugging apart from understanding and reading code](model.md#three-abilities).
+- **Typing isn't thinking.** People who typed the AI's code by hand scored about the same as people who pasted it.
+  → A [blank](model.md#the-skill-dial) needs a decision from you.
+
+**Limits:** 52 people, one Python library, about an hour, and a chat assistant, not agents. The groups in the table are small, and people chose how they worked. So the table gives hints, not proof.
 
 ## How people learn
 

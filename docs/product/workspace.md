@@ -111,6 +111,7 @@ Every error in tako has an **Ask an agent** button: a failed schedule, a bot tha
     - the steps that ran just before
     - the tako, agent, and OS versions
 4. You read it, add what you know, and send it.
+5. While arms look for the cause, you write your [hypothesis](../loops/debug.md).
 
 tako removes secrets (tokens, passwords, keys) from the message before you see it.
 

@@ -8,12 +8,20 @@ Per area (a concept or a code area):
 
 - when you last proved you know it
 - how often your predictions are right
+- your results in each of the [three abilities](#three-abilities)
 - how well your confidence matches your results (calibration)
 - your level, from "the agent shows you" to "you do it alone" (see [cognitive apprenticeship](science.md#cognitive-apprenticeship))
 
 Everything else reads from it: the skill dial, practice items, and the [dose grid](../loops/README.md#how-much-learning-the-dose-grid).
 
 It's plain local files (Markdown or JSON) in `~/.tako`. You own them and can read them.
+
+## Three abilities
+
+You can know how `auth` works and still not find a bug in it. So tako keeps your results in each area for three abilities: **understanding** the ideas, **reading** code, and **debugging**. @andresousadotpt decided this on 2026-12-27.
+
+- When tako makes a new practice item or suggests a learning session, it favors your weakest ability in that area. It doesn't change when items come back.
+- An area still has one level and one skill dial.
 
 ## Confidence
 
@@ -29,6 +37,7 @@ Per area, not global. It sets how much of the code the Writer leaves for you, an
 
 - In areas you know well, the Writer does the whole task.
 - In areas you're learning, the Writer leaves a **blank**: code for you to write, marked in the diff. It starts small, like one function or one test, and grows as you improve.
+- A blank needs a decision from you, like what to do when a call fails. Code you can type without thinking isn't a blank.
 - You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt.
 - In a blank, the editor's completion opens only with ⌃Space, so you try to recall the name first. See [TDD 0015](../tdds/0015-code-intelligence.md#completion).
 - A blank you fill moves the dial up. One you hand back or get wrong moves it down.
@@ -62,7 +71,10 @@ tako measures what learning costs you, like a performance bug ([Risks](../planni
 What it does with them:
 
 - **Shows the cost.** At the end of a task: "Learning took 40 seconds of this 12-minute task."
-- **Cuts what doesn't help.** If you skip a type more than half the time, and your predictions in those areas don't get better, tako asks it less.
+- **Makes it easier first.** If you skip a type more than half the time, tako tries a faster one, like a pick from a list in place of a typed answer.
+- **Then cuts what doesn't help.** If you skip that too, and your predictions in those areas don't get better, tako asks less.
+
+The easier question comes first because a skip can mean two things: the question doesn't help, or you're starting to hand everything over. @andresousadotpt decided this on 2026-12-27.
 
 ## Brain map
 

@@ -7,8 +7,9 @@ The goal is **understanding, not memorizing**. Flashcards are one format of many
 Only for things that aren't obvious **to you**. "Not obvious" is the gap between what you predicted and what happened, not a property of the code. tako makes an item when:
 
 - your prediction was wrong (always when you were confident and wrong),
-- the concept is new to you, or
-- a high-stakes change shipped without your review.
+- the concept is new to you,
+- a high-stakes change shipped without your review, or
+- an arm hit [an error that teaches something](#errors-that-arms-fix).
 
 Your confidence decides what happens:
 
@@ -18,6 +19,16 @@ Your confidence decides what happens:
 | **Unsure**    | Shaky. A light item, back soon.                     | New area. Teach first, item later.   |
 
 This filters out boilerplate on its own. It's also personal: what's obvious to you may not be to someone else.
+
+## Errors that arms fix
+
+Arms hit errors and fix them, and you never see it. But solving errors is one way people learn ([Learning science](science.md#how-people-used-the-ai)). So tako keeps the useful ones: "The Writer hit this error. What caused it?" @andresousadotpt decided this on 2026-12-27.
+
+- **Only errors that teach a concept,** like a call that was never awaited. Not a typo or a missing import.
+- **Only in an area that's new to you,** or that you're still learning.
+- **Only when the fix worked:** the command that failed passes after it.
+- **At most one per task.**
+- The item shows the error and hides the fix. tako removes secrets from the error first.
 
 ## Formats
 
@@ -32,6 +43,7 @@ The format depends on the kind of knowledge:
 | Judgment ("which fix is safer?")                        | Multiple choice, then "why?"                                           |
 | A skill ("write the retry logic")                       | Coding exercise: fill a blank, fix a planted bug, extend a function    |
 | A side effect ("what breaks if we remove this line?")   | "Break it": predict, then run the tests                                |
+| The cause of an error ("why did this fail?")            | Multiple choice, then "why?"                                           |
 | Your own code                                           | No-AI drill: rebuild a small function without help. Rare and optional. |
 
 Prefer items about reasons and concepts ("why does it reuse sessions?") over locations ("which file has X?"). Locations aren't worth remembering, and they go stale.
@@ -57,7 +69,7 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 
 **Practice** in the sidebar opens a page with every item that's ready now. The sidebar shows how many: "3 ready".
 
-- **Ready** means due today in [FSRS](#scheduling), or new from a surprise you saw at Compare.
+- **Ready** means due today in [FSRS](#scheduling), or new from a surprise you saw at Compare or an [error that an arm fixed](#errors-that-arms-fix).
 - **At most 20 a day.** After a break, the rest wait. tako shows the ones you're most likely to forget first.
 - **One card per item,** in its [format](#formats). The card's footer shows the repo, the source, **Read this**, and **Flag**.
 - **Answer in any order.** A flashcard flips with Space, and you rate it: **Forgot**, **Recalled with effort**, or **Recalled easily**. For other formats, tako checks your answer, and runs the code or tests when it can.
@@ -74,6 +86,7 @@ A wrong item teaches a wrong fact, and you trust it because it came from your ow
 - **Every item stores its source.** One of:
     - the code: file, lines, and commit
     - a test that proves the answer
+    - an arm's error: its output, the change that fixed it, and the command that then passed
     - a doc link, with its tier and the version or date it describes
 - **Source tiers.**
     - Tier 1: official docs, specs, changelogs, the code at a release tag, design proposals (PEPs, RFCs, KEPs, ADRs).

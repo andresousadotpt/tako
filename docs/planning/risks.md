@@ -14,7 +14,7 @@ Every second of learning feels like a tax. There's no single fix, but there are 
 - **Flash rounds** are short and review-only. See [Practice](../learning/practice.md#flash-rounds).
 - **Cheapest input first.** Tap, then pick from a list, then dictate, then type. Typing is only for the one-line explain back.
 - **A budget per task.** One prediction and one compare per task by default. Fewer in areas you know.
-- **Measure friction like a performance bug.** Track the time and skip rate of each question type. If people skip a type and it doesn't improve predictions, tako shows it less or removes it. See [Learner model › Friction](../learning/model.md#friction).
+- **Measure friction like a performance bug.** Track the time and skip rate of each question type. If people skip a type, tako tries a faster one first. If they skip that too, and predictions don't get better, tako asks less. See [Learner model › Friction](../learning/model.md#friction).
 - **Show the cost.** "Learning took 40 seconds of this 12-minute task."
 
 ## People skip everything
