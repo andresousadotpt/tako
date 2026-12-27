@@ -12,31 +12,32 @@ Every decision serves three goals, in this order:
 
 ## Records
 
-| ADR                              | Decision                                                                                                                                     | Status   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| [0001](0001-app-shell.md)        | Build the app in Rust with GPUI, a UI framework that draws on the GPU                                                                        | Accepted |
-| [0002](0002-process-model.md)    | A background daemon, `takod`, runs the work and keeps running after you quit. The app and the `tako` CLI talk to it                          | Accepted |
-| [0003](0003-agents.md)           | Talk to every agent through ACP. An agent profile holds what differs per agent. No agent gets special treatment                              | Accepted |
-| [0004](0004-code-views.md)       | Terminal: libghostty-vt. Editor: gpui-component. Git: the `git` CLI, so any git repo works                                                   | Accepted |
-| [0005](0005-storage-search.md)   | Files in `~/.tako` stay the source of truth. SQLite and tantivy are indexes. Embeddings are optional                                         | Accepted |
-| [0006](0006-system.md)           | Secrets in the Keychain, held by `takod`. Notifications from a helper app that `takod` opens. Local crash reports. The right ⌘ dictation key | Accepted |
-| [0007](0007-dictation.md)        | Dictation with Parakeet, an open model that runs on your computer                                                                            | Accepted |
-| [0008](0008-release.md)          | Ship a notarized `.dmg` on GitHub releases, and a cask in our Homebrew tap. Sparkle updates                                                  | Accepted |
-| [0009](0009-git-hosts.md)        | Pull requests and issues on GitHub and GitLab, through `gh` and `glab`                                                                       | Accepted |
-| [0010](0010-agent-context.md)    | Tell agents about tako's data through MCP server instructions and an ACP system prompt, never through repo files                             | Accepted |
-| [0011](0011-ci-security.md)      | CI never runs untrusted code near secrets. Actions are locked. Release secrets wait for the owner's approval                                 | Accepted |
-| [0012](0012-mcp-servers.md)      | Your MCP servers live in one tako list, global or repo, and reach every agent over ACP. Agent configs only when you ask                      | Accepted |
-| [0013](0013-permission-modes.md) | Sessions and bots use five permission modes and one list of allow, ask, and deny rules, answered by tako                                     | Accepted |
-| [0014](0014-trust-sandbox.md)    | A repo's config runs only after you trust the repo. Bots run in an OS sandbox. Only `takod` pushes                                           | Accepted |
-| [0015](0015-license.md)          | tako's code is under the MIT License                                                                                                         | Accepted |
-| [0016](0016-model-settings.md)   | A model setting is an agent, a model, and an effort. One default, and an arm, loop, or session can set its own. The first one set wins       | Accepted |
-| [0017](0017-handoffs.md)         | An arm hands the next arm a short summary, its decisions, and file paths, never its transcript                                               | Accepted |
-| [0018](0018-bot-files.md)        | A bot is a Markdown file: its goal in the body, the rest in frontmatter. A schedule is a YAML file that runs a script, not a bot             | Accepted |
-| [0019](0019-shipped-agents.md)   | tako ships profiles for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, Grok Build    | Accepted |
-| [0020](0020-profile-delivery.md) | An agent profile passes deny rules and isolation through `_meta`, start flags, env, or a file tako writes                                    | Accepted |
-| [0021](0021-fuzzy-search.md)     | Fuzzy search with `frizbee`, inside the `tako-search` crate only                                                                             | Accepted |
-| [0022](0022-model-engine.md)     | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
-| [0023](0023-docs-site.md)        | Publish every doc in the repo as one site, built with Starlight, on GitHub Pages                                                             | Accepted |
+| ADR                                | Decision                                                                                                                                     | Status   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| [0001](0001-app-shell.md)          | Build the app in Rust with GPUI, a UI framework that draws on the GPU                                                                        | Accepted |
+| [0002](0002-process-model.md)      | A background daemon, `takod`, runs the work and keeps running after you quit. The app and the `tako` CLI talk to it                          | Accepted |
+| [0003](0003-agents.md)             | Talk to every agent through ACP. An agent profile holds what differs per agent. No agent gets special treatment                              | Accepted |
+| [0004](0004-code-views.md)         | Terminal: libghostty-vt. Editor: gpui-component. Git: the `git` CLI, so any git repo works                                                   | Accepted |
+| [0005](0005-storage-search.md)     | Files in `~/.tako` stay the source of truth. SQLite and tantivy are indexes. Embeddings are optional                                         | Accepted |
+| [0006](0006-system.md)             | Secrets in the Keychain, held by `takod`. Notifications from a helper app that `takod` opens. Local crash reports. The right ⌘ dictation key | Accepted |
+| [0007](0007-dictation.md)          | Dictation with Parakeet, an open model that runs on your computer                                                                            | Accepted |
+| [0008](0008-release.md)            | Ship a notarized `.dmg` on GitHub releases, and a cask in our Homebrew tap. Sparkle updates                                                  | Accepted |
+| [0009](0009-git-hosts.md)          | Pull requests and issues on GitHub and GitLab, through `gh` and `glab`                                                                       | Accepted |
+| [0010](0010-agent-context.md)      | Tell agents about tako's data through MCP server instructions and an ACP system prompt, never through repo files                             | Accepted |
+| [0011](0011-ci-security.md)        | CI never runs untrusted code near secrets. Actions are locked. Release secrets wait for the owner's approval                                 | Accepted |
+| [0012](0012-mcp-servers.md)        | Your MCP servers live in one tako list, global or repo, and reach every agent over ACP. Agent configs only when you ask                      | Accepted |
+| [0013](0013-permission-modes.md)   | Sessions and bots use five permission modes and one list of allow, ask, and deny rules, answered by tako                                     | Accepted |
+| [0014](0014-trust-sandbox.md)      | A repo's config runs only after you trust the repo. Bots run in an OS sandbox. Only `takod` pushes                                           | Accepted |
+| [0015](0015-license.md)            | tako's code is under the MIT License                                                                                                         | Accepted |
+| [0016](0016-model-settings.md)     | A model setting is an agent, a model, and an effort. One default, and an arm, loop, or session can set its own. The first one set wins       | Accepted |
+| [0017](0017-handoffs.md)           | An arm hands the next arm a short summary, its decisions, and file paths, never its transcript                                               | Accepted |
+| [0018](0018-bot-files.md)          | A bot is a Markdown file: its goal in the body, the rest in frontmatter. A schedule is a YAML file that runs a script, not a bot             | Accepted |
+| [0019](0019-shipped-agents.md)     | tako ships profiles for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, Grok Build    | Accepted |
+| [0020](0020-profile-delivery.md)   | An agent profile passes deny rules and isolation through `_meta`, start flags, env, or a file tako writes                                    | Accepted |
+| [0021](0021-fuzzy-search.md)       | Fuzzy search with `frizbee`, inside the `tako-search` crate only                                                                             | Accepted |
+| [0022](0022-model-engine.md)       | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
+| [0023](0023-docs-site.md)          | Publish every doc in the repo as one site, built with Starlight, on GitHub Pages                                                             | Accepted |
+| [0024](0024-arm-and-loop-files.md) | Arm files with one job and five tool words, and loop files with one list of stages and gates                                                 | Proposed |
 
 ## Speed budget
 

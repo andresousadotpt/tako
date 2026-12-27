@@ -136,6 +136,11 @@ A choice with a few values shows each one as a picture card, and a click picks i
 4. Search shows keyword hits first, then up to 5 more files under "By meaning".
 5. When the download or the model fails, you see why, with **Try again** and **Ask an agent**.
 
+@andresousadotpt approved two looks on 2026-12-27 that screen 225 doesn't draw:
+
+- **When the download fails,** the red box shows above the panel. The folder's row stays, with "waits for the model" and **Stop**.
+- **In a narrow window,** the text under "Search by meaning" takes two lines.
+
 **How it works:**
 
 | Part           | Choice                                                                                                                                                                                                      |
