@@ -29,7 +29,7 @@ If the screen has no mockup yet, draw it first.
 
 ## Steps
 
-1. Load the `research` skill and research the design.
+1. Load the `docs` skill, then the `research` skill. Research the design.
 2. Read [docs/tdds/README.md](../../../docs/tdds/README.md), the related ADRs, the RFC if there is one, and the product docs for the feature.
 3. Take the next free number. Create `docs/tdds/NNNN-short-name.md` from the template below, with status **Draft**.
 4. Add a row to the table in [docs/tdds/README.md](../../../docs/tdds/README.md).
@@ -112,4 +112,5 @@ Only the user sets Accepted.
 - [ ] Every plan step leaves tako working.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The table in `docs/tdds/README.md` has the new row.
+- [ ] The TDD shows on the Decisions page, and `make check-site` passes.
 - [ ] A UI TDD names its mockup screens and ends its Plan with a side-by-side check.

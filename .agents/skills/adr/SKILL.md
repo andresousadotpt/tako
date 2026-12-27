@@ -19,7 +19,7 @@ If you still need feedback to choose, write an [RFC](../rfc/SKILL.md) first. If 
 
 ## Steps
 
-1. Load the `research` skill and research the question.
+1. Load the `docs` skill, then the `research` skill. Research the question.
 2. Read [docs/adrs/README.md](../../../docs/adrs/README.md). Check the goals there, and that no ADR covers it already.
 3. Take the next free number. Create `docs/adrs/NNNN-short-name.md` from the template below.
 4. Set the status to **Proposed**. Only the user accepts an ADR.
@@ -87,3 +87,4 @@ Never delete or rewrite an old decision. Write a new ADR, and mark the old one *
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The status is Proposed, with today's date.
 - [ ] The table in `docs/adrs/README.md` has the new row.
+- [ ] The ADR shows on the Decisions page, and `make check-site` passes.

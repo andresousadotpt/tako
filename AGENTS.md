@@ -30,10 +30,14 @@ Always keep the repo organized. No loose files.
 
 ### Docs
 
-Always keep the docs up to date. They're the source of truth for what tako does.
+Always keep the docs up to date. They're the source of truth for what tako does. Anyone can read them on the [docs site](https://andresousadotpt.github.io/tako/), which is built from the files in this repo.
 
+- **Load the `docs` skill** before you write, change, move, or remove a doc.
 - **Same change.** When a decision changes how tako works, update every doc it touches in the same change.
 - **One answer.** No two docs may say different things. Fix or remove what's out of date.
+- **Two readers.** People who use tako, and people who build it. Pick one per page.
+- **Reading order.** What to read first comes first. [docs/README.md](docs/README.md) sets the order.
+- **Every doc is on the site.** Run `make check-site` before you say the work is done. It fails on a broken link.
 - **Open points.** When a question is decided, remove it from the page's "Open" list and write the decision in.
 
 ### Who decided

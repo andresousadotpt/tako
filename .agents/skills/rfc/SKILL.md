@@ -19,7 +19,7 @@ If the answer is clear and only needs writing down, write an [ADR](../adr/SKILL.
 
 ## Steps
 
-1. Load the `research` skill and research the problem.
+1. Load the `docs` skill, then the `research` skill. Research the problem.
 2. Read [docs/rfcs/README.md](../../../docs/rfcs/README.md). Check that no RFC covers it already.
 3. Take the next free number. Create `docs/rfcs/NNNN-short-name.md` from the template below, with status **Draft**.
 4. Add a row to the table in [docs/rfcs/README.md](../../../docs/rfcs/README.md).
@@ -93,3 +93,4 @@ Only the user sets Accepted or Rejected.
 - [ ] Each decision names who made it, by GitHub username, with the date.
 - [ ] Every fact has a source, or `[AI INFERRED]`.
 - [ ] The table in `docs/rfcs/README.md` has the new row.
+- [ ] The RFC shows on the Decisions page, and `make check-site` passes.
