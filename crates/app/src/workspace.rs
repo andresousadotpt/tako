@@ -22,6 +22,7 @@ use crate::actions::{
     AddFolder, CloseWindow, DeleteShownSession, NewSession, OpenInTerminal, SetMode,
     StopSessionArms,
 };
+use crate::arms_page::ArmsPage;
 use crate::connection::Connection;
 use crate::connection::folder_saves::Saved;
 use crate::crash_question::CrashQuestion;
@@ -77,6 +78,7 @@ pub struct Workspace {
     session_view: Entity<SessionView>,
     new_session_view: Entity<NewSessionView>,
     settings_page: Entity<SettingsPage>,
+    arms_page: Entity<ArmsPage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
@@ -104,6 +106,7 @@ impl Workspace {
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
+        let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
@@ -143,6 +146,13 @@ impl Workspace {
             ),
             cx.subscribe_in(
                 &settings_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &arms_page,
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
@@ -214,6 +224,7 @@ impl Workspace {
             session_view,
             new_session_view,
             settings_page,
+            arms_page,
             session_menu,
             rename_session,
             delete_session,
@@ -260,6 +271,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn arms_page(&self) -> &Entity<ArmsPage> {
+        &self.arms_page
+    }
+
+    #[cfg(test)]
     pub fn new_session_view(&self) -> &Entity<NewSessionView> {
         &self.new_session_view
     }
@@ -281,8 +297,20 @@ impl Workspace {
         if selection != Selection::Settings {
             self.settings_page.update(cx, |page, cx| page.leave(cx));
         }
+        self.show_or_leave_the_arms_page(&selection, cx);
         self.selection = selection;
         cx.notify();
+    }
+
+    fn show_or_leave_the_arms_page(&self, next: &Selection, cx: &mut Context<Workspace>) {
+        self.arms_page.update(cx, |page, cx| match next {
+            Selection::Page(Page::ArmsAndLoops) => page.open(cx),
+            Selection::Session(session) => {
+                page.close();
+                page.came_from(session.clone());
+            }
+            Selection::Home | Selection::Page(_) | Selection::Settings => page.close(),
+        });
     }
 
     fn show_or_leave_the_new_session_page(&self, next: &Selection, cx: &mut Context<Workspace>) {
@@ -740,6 +768,8 @@ impl Workspace {
             .update(cx, |delete, cx| delete.set_ask_error(error.as_ref(), cx));
         self.settings_page
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
+        self.arms_page
+            .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
@@ -980,6 +1010,7 @@ impl Render for Workspace {
                 &self.session_view,
                 &self.new_session_view,
                 &self.settings_page,
+                &self.arms_page,
                 banner,
                 cx,
             ))

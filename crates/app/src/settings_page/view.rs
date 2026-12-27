@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Anchor, AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
-    Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme, Icon, Sizable};
@@ -13,6 +13,7 @@ use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
 use crate::parts::key_cap::key_to_press;
+use crate::parts::menu::under_the_control;
 use crate::parts::picture_cards::{PictureCard, PictureCards};
 use crate::settings_page::parts::{
     Note, RowLook, block_heading, card, detail_text, picture_row, quiet_text, row, section_row,
@@ -29,9 +30,6 @@ use crate::theme::{TakoTheme, hsla};
 
 const SECTIONS_WIDTH: f32 = 200.;
 const WIDEST_CARD: f32 = 892.;
-const MENU_GAP: f32 = 3.;
-const WINDOW_MARGIN: f32 = 8.;
-const MENU_PRIORITY: usize = 200;
 const COMMAND_WIDTH: f32 = 114.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,7 +318,7 @@ impl SettingsPage {
             (true, Some(_)) => dropdown(id, now, cx),
             (true, None) => dropdown(id, now, cx).on_click(open),
         };
-        let menu = menu.map(|menu| under_the_control(menu.view.clone()));
+        let menu = menu.map(|menu| under_the_control(menu.view.clone(), Anchor::TopRight));
         div()
             .relative()
             .flex_none()
@@ -436,18 +434,6 @@ fn commands(cx: &App) -> Div {
             .child(detail_text(what_it_starts, false, cx))
     });
     div().mt(px(2.)).children(lines)
-}
-
-fn under_the_control(menu: impl IntoElement) -> Div {
-    let menu = anchored()
-        .anchor(Anchor::TopRight)
-        .snap_to_window_with_margin(px(WINDOW_MARGIN))
-        .child(menu);
-    div()
-        .absolute()
-        .right_0()
-        .bottom(px(-MENU_GAP))
-        .child(deferred(menu).with_priority(MENU_PRIORITY))
 }
 
 fn settings_file_lines(cx: &App) -> Div {

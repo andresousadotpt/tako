@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
+use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::client::{CallError, Client};
 use crate::diff::FileDiff;
@@ -26,6 +27,7 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
+use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
@@ -70,6 +72,9 @@ pub trait Takod: Send + Sync {
     fn list_sessions(&self) -> Result<SessionListResult, CallError>;
     fn list_repos(&self) -> Result<RepoListResult, CallError>;
     fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError>;
+    fn list_arm_files(&self, params: &ArmFileListParams) -> Result<ArmFileList, CallError>;
+    fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError>;
+    fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError>;
     fn index_status(&self) -> Result<IndexStatusResult, CallError>;
     fn rebuild_index(&self) -> Result<Empty, CallError>;
     fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
@@ -287,6 +292,18 @@ impl Takod for Client {
 
     fn check_filevault(&self) -> Result<FileVaultCheckResult, CallError> {
         Client::check_filevault(self)
+    }
+
+    fn list_arm_files(&self, params: &ArmFileListParams) -> Result<ArmFileList, CallError> {
+        Client::list_arm_files(self, params)
+    }
+
+    fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError> {
+        Client::set_arm_off(self, params)
+    }
+
+    fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {
+        Client::list_loops(self, folders)
     }
 
     fn index_status(&self) -> Result<IndexStatusResult, CallError> {

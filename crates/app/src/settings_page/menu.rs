@@ -59,7 +59,9 @@ struct Search {
 
 pub struct ChoiceMenu {
     choices: Vec<SharedString>,
-    picked: Option<usize>,
+    picked: Vec<usize>,
+    heading: Option<SharedString>,
+    width: f32,
     kind: MenuKind,
     search: Option<Search>,
     found: Vec<usize>,
@@ -71,7 +73,7 @@ pub struct ChoiceMenu {
 impl ChoiceMenu {
     pub fn new(
         choices: Vec<SharedString>,
-        picked: Option<usize>,
+        picked: impl IntoIterator<Item = usize>,
         kind: MenuKind,
         window: &mut Window,
         cx: &mut Context<ChoiceMenu>,
@@ -88,19 +90,35 @@ impl ChoiceMenu {
                 _changes: changes,
             }
         });
+        let picked: Vec<usize> = picked.into_iter().collect();
         let menu = ChoiceMenu {
             found: (0..choices.len()).collect(),
             choices,
+            selected: picked.first().copied().unwrap_or_default(),
             picked,
+            heading: None,
+            width: match kind {
+                MenuKind::Plain => WIDTH,
+                MenuKind::Fonts => WIDTH_WITH_SEARCH,
+            },
             kind,
             search,
-            selected: picked.unwrap_or_default(),
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
         };
         menu.scroll
             .scroll_to_item(menu.selected, ScrollStrategy::Center);
         menu
+    }
+
+    pub fn with_heading(mut self, heading: Option<String>) -> ChoiceMenu {
+        self.heading = heading.map(SharedString::from);
+        self
+    }
+
+    pub fn with_width(mut self, width: f32) -> ChoiceMenu {
+        self.width = width;
+        self
     }
 
     fn query(&self, cx: &App) -> String {
@@ -143,7 +161,7 @@ impl ChoiceMenu {
         let label = self.choices.get(choice)?.clone();
         let palette = cx.palette();
         let selector = format!("choice-{label}");
-        let is_picked = self.picked == Some(choice);
+        let is_picked = self.picked.contains(&choice);
         let is_in_its_own_font = self.kind == MenuKind::Fonts && can_write_its_name(&label);
         let line = div()
             .id(("choice", choice))
@@ -257,12 +275,17 @@ impl Focusable for ChoiceMenu {
 
 impl Render for ChoiceMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<ChoiceMenu>) -> impl IntoElement {
-        let width = if self.search.is_some() {
-            WIDTH_WITH_SEARCH
-        } else {
-            WIDTH
-        };
-        menu_box("choice-menu", width, cx)
+        let heading = self.heading.clone().map(|heading| {
+            div()
+                .flex_none()
+                .px_2()
+                .py(px(6.))
+                .truncate()
+                .text_role(TextRole::Section, cx)
+                .text_color(hsla(cx.palette().muted))
+                .child(heading)
+        });
+        menu_box("choice-menu", self.width, cx)
             .role(Role::ListBox)
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -271,6 +294,7 @@ impl Render for ChoiceMenu {
             .on_action(cx.listener(|menu, _: &PickChoice, _, cx| menu.pick(menu.selected, cx)))
             .on_action(cx.listener(|_, _: &CloseMenu, _, cx| cx.emit(MenuEvent::Closed)))
             .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(MenuEvent::Closed)))
+            .children(heading)
             .children(
                 self.search
                     .as_ref()

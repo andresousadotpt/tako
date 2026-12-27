@@ -1,3 +1,4 @@
+mod definitions;
 pub mod folder_saves;
 mod indexes;
 mod language_servers;
@@ -81,6 +82,7 @@ pub enum ConnectionEvent {
     LineDetailsChanged(LineDetail, ServerKey),
     TextFound(Box<TextFound>),
     IndexProgress(IndexProgress),
+    DefinitionsChanged,
 }
 
 enum Attempt {
@@ -132,13 +134,15 @@ impl EventEmitter<ConnectionEvent> for Connection {}
 fn can_change_a_session(method: &str) -> bool {
     !matches!(
         method,
-        method::ARM_UPDATE
+        method::ARM_FILE_CHANGED
+            | method::ARM_UPDATE
             | method::FILE_TEXT_FOUND
             | method::INDEX_PROGRESS
             | method::LANGUAGE_SERVER_CHANGED
             | method::LANGUAGE_SERVER_PROBLEMS
             | method::LANGUAGE_SERVER_HINTS_CHANGED
             | method::LANGUAGE_SERVER_COLORS_CHANGED
+            | method::LOOP_CHANGED
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
@@ -1172,6 +1176,7 @@ impl Connection {
                 }
             }
             method::REPO_TRUST_CHANGED => {
+                cx.emit(ConnectionEvent::DefinitionsChanged);
                 if let Some(notice) = read_params::<RepoTrustNotice>(notification.params) {
                     self.note_trust_changed(notice, cx);
                 }
@@ -1200,6 +1205,9 @@ impl Connection {
                 if let Some(progress) = read_params(notification.params) {
                     cx.emit(ConnectionEvent::IndexProgress(progress));
                 }
+            }
+            method::ARM_FILE_CHANGED | method::LOOP_CHANGED => {
+                cx.emit(ConnectionEvent::DefinitionsChanged)
             }
             method::PULL_REQUEST_CHANGED => {
                 if let Some(changed) = read_params::<PullRequests>(notification.params) {

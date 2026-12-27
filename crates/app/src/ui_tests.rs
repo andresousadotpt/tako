@@ -34,6 +34,7 @@ use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
 mod appearance;
+mod arms_page;
 mod ask_an_agent;
 mod attach;
 mod buttons;

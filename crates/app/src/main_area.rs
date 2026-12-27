@@ -6,6 +6,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme;
 
+use crate::arms_page::ArmsPage;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
 use crate::pages::EmptyState;
@@ -27,6 +28,7 @@ pub fn render(
     session_view: &Entity<SessionView>,
     new_session_view: &Entity<NewSessionView>,
     settings_page: &Entity<SettingsPage>,
+    arms_page: &Entity<ArmsPage>,
     banner: Option<Banner>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -44,6 +46,7 @@ pub fn render(
             session_view,
             new_session_view,
             settings_page,
+            arms_page,
             cx,
         ))
 }
@@ -53,14 +56,17 @@ fn content(
     session_view: &Entity<SessionView>,
     new_session_view: &Entity<NewSessionView>,
     settings_page: &Entity<SettingsPage>,
+    arms_page: &Entity<ArmsPage>,
     cx: &Context<Workspace>,
 ) -> gpui::AnyElement {
     match selection {
         Selection::Home => new_session_view.clone().into_any_element(),
-        Selection::Page(page) => {
-            let EmptyState { title, body } = page.empty_state();
-            empty_state(title, body.to_string(), cx).into_any_element()
-        }
+        Selection::Page(page) => match page.empty_state() {
+            Some(EmptyState { title, body }) => {
+                empty_state(title, body.to_string(), cx).into_any_element()
+            }
+            None => arms_page.clone().into_any_element(),
+        },
         Selection::Settings => settings_page.clone().into_any_element(),
         Selection::Session(_) => session_view.clone().into_any_element(),
     }

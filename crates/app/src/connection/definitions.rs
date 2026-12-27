@@ -1,0 +1,29 @@
+use gpui::{Context, Task};
+use tako_protocol::CallError;
+use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
+use tako_protocol::loop_file::LoopList;
+use tako_protocol::types::Empty;
+
+use super::Connection;
+
+impl Connection {
+    pub fn list_definitions(
+        &self,
+        params: ArmFileListParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<(ArmFileList, LoopList), CallError>> {
+        self.call(cx, move |takod| {
+            let arms = takod.list_arm_files(&params)?;
+            let loops = takod.list_loops(params.folders)?;
+            Ok((arms, loops))
+        })
+    }
+
+    pub fn set_arm_off(
+        &self,
+        params: ArmSetOffParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.set_arm_off(&params))
+    }
+}

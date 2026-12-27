@@ -374,7 +374,7 @@ pub fn what_stakes_mean(stakes: Stakes) -> &'static str {
     }
 }
 
-fn capitalized(name: &str) -> String {
+pub fn capitalized(name: &str) -> String {
     let mut letters = name.chars();
     letters
         .next()

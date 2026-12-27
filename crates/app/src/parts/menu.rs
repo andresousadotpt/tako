@@ -1,11 +1,33 @@
 use gpui::prelude::FluentBuilder;
-use gpui::{App, Div, InteractiveElement, ParentElement, SharedString, Stateful, Styled, div, px};
+use gpui::{
+    Anchor, App, Div, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
+    Styled, anchored, deferred, div, px,
+};
 use gpui_component::{Disableable, Sizable};
 
 use crate::parts::raised::raised;
 use crate::parts::toggle::toggle;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+const GAP_UNDER_THE_CONTROL: f32 = 3.;
+const WINDOW_MARGIN: f32 = 8.;
+const PRIORITY: usize = 200;
+
+pub fn under_the_control(menu: impl IntoElement, anchor: Anchor) -> Div {
+    let menu = anchored()
+        .anchor(anchor)
+        .snap_to_window_with_margin(px(WINDOW_MARGIN))
+        .child(menu);
+    let place = div()
+        .absolute()
+        .bottom(px(-GAP_UNDER_THE_CONTROL))
+        .child(deferred(menu).with_priority(PRIORITY));
+    match anchor {
+        Anchor::TopLeft => place.left_0(),
+        _ => place.right_0(),
+    }
+}
 
 pub struct MenuRow {
     pub id: &'static str,

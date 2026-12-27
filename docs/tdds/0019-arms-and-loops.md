@@ -187,6 +187,16 @@ The other arms of the stage finish first. A stopped loop puts the session under 
 
 An arm that replaces another has its own switch. When it's off, the arm it replaced runs again.
 
+### The Arms and loops page
+
+`arms_page` in the app draws both tabs from `arm_file.list` and `loop.list`. It asks again when a file, a switch, or a repo's trust changes.
+
+- **Show** starts on the repo of the session you came from. With no session, it's the repo you used last.
+- **One row per name.** The nearest file hides the others with its name, as in a loop. A file with an error always has its own row.
+- **Stage** comes from the arm's `stage`. Without one, it's each stage that names the arm, or the arm it replaces.
+- **Agent and model** are the arm's or the loop's own. Without one, they're yours, with "from you".
+- **For this session** is in the menu when you came from a session. **In sync-service** is there when the page shows that repo.
+
 ### The default loops
 
 A first version. #45 and #46 write the prompts and try them.
@@ -285,7 +295,7 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 1. **Mockups.** Done: screens 226 and 227.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
-4. **The Arms tab** (#42), like screen 13.
+4. **The Arms and loops page** (#42), like screens 13 and 227. Built: both lists, **Show**, the search, and the switch. Next: **New arm**, **New loop**, **Edit**, **Copy**, and the limits of each agent.
 5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels.
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts.
 7. **The default loops** (#45, #46), tried on real agents (#75).

@@ -9,6 +9,7 @@ use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
 };
+use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::diff::FileDiff;
@@ -36,6 +37,7 @@ use tako_protocol::language_server::{
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
+use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
@@ -500,6 +502,22 @@ impl Takod for FakeTakod {
                 state: FileVaultState::On,
                 warn: false,
             })
+        })
+    }
+
+    fn list_arm_files(&self, params: &ArmFileListParams) -> Result<ArmFileList, CallError> {
+        self.answer(method::ARM_FILE_LIST, json!(params), || {
+            Ok(ArmFileList::default())
+        })
+    }
+
+    fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError> {
+        self.answer(method::ARM_FILE_SET_OFF, json!(params), || Ok(Empty {}))
+    }
+
+    fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {
+        self.answer(method::LOOP_LIST, json!({"folders": folders}), || {
+            Ok(LoopList::default())
         })
     }
 

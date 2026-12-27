@@ -68,12 +68,9 @@ impl Page {
         }
     }
 
-    pub fn empty_state(self) -> EmptyState {
-        match self {
-            Page::ArmsAndLoops => EmptyState {
-                title: "No custom arms yet",
-                body: "The default arms run every loop. Build your own, global or for this repo, when you need one.",
-            },
+    pub fn empty_state(self) -> Option<EmptyState> {
+        let empty_state = match self {
+            Page::ArmsAndLoops => return None,
             Page::Bots => EmptyState {
                 title: "No bots yet",
                 body: "Give a bot a goal, and it works until it's done.",
@@ -98,7 +95,8 @@ impl Page {
                 title: "No repos yet",
                 body: "A repo shows up here the first time a session opens one of its folders.",
             },
-        }
+        };
+        Some(empty_state)
     }
 }
 
@@ -114,10 +112,11 @@ mod tests {
         let labels: HashSet<_> = Page::ALL.iter().map(|page| page.label()).collect();
         let titles: HashSet<_> = Page::ALL
             .iter()
-            .map(|page| page.empty_state().title)
+            .filter_map(|page| page.empty_state())
+            .map(|empty_state| empty_state.title)
             .collect();
         assert_eq!(ids.len(), Page::ALL.len());
         assert_eq!(labels.len(), Page::ALL.len());
-        assert_eq!(titles.len(), Page::ALL.len());
+        assert_eq!(titles.len(), Page::ALL.len() - 1);
     }
 }
