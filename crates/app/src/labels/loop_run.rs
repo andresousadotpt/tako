@@ -9,6 +9,8 @@ pub const GO_ON_WITHOUT_IT: &str = "Go on without it";
 pub const WHAT_IT_CHANGED_STAYS: &str = "What it changed stays. You can also send it a prompt.";
 pub const THE_LOOP_STOPPED: &str = "The loop stopped";
 pub const NO_RESULT: &str = "No result";
+pub const NO_DECISIONS: &str = "No decisions";
+pub const HANDED_OVER_NO_DECISIONS: &str = "It handed over no decisions.";
 pub const COUNTS_AS_YES: &str = "This counts as yes. Read what it wrote, and review the diff.";
 pub const YOUR_TURN_IN_THE_LOOP: &str = "Your turn in the loop";
 const LOOP_STOPPED: &str = "Loop stopped";
@@ -124,6 +126,7 @@ mod tests {
             repo: RepoId("github.com/example/sync-service".to_string()),
             step: Some(StepId(step.to_string())),
             state: RunStageArmState::Working,
+            handed_over_no_decisions: false,
         }
     }
 

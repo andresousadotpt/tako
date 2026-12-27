@@ -3327,6 +3327,7 @@ fn loop_run() -> LoopRun {
         repo: RepoId("github.com/acme/api".to_string()),
         step: Some(StepId("s2".to_string())),
         state: RunStageArmState::Working,
+        handed_over_no_decisions: false,
     };
     LoopRun {
         state: LoopRunState::Running,

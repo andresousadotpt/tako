@@ -127,6 +127,12 @@ impl TaskRun {
         })
     }
 
+    pub fn hands_over_to_a_later_stage(&self, arm: &RunArm) -> bool {
+        let own = self.place_of_stage(&arm.stage);
+        let mut entries = self.run.entries.iter().enumerate();
+        entries.any(|(at, entry)| Some(at) > own && matches!(entry, LoopEntry::Stage(_)))
+    }
+
     pub fn waits_for_go_somewhere(&self) -> bool {
         self.run.entries.contains(&LoopEntry::PlanGate)
     }

@@ -37,6 +37,8 @@ An arm hands the next arm a short handoff, not its whole transcript:
 - **Decisions**: every choice the next arm must keep.
 - **Files**: paths to large output, like a plan or a test log. The next arm reads them only when it needs them.
 
+When an arm names no decision, its chip says "No decisions". Often there was nothing to decide, but you can check what it wrote.
+
 A handoff is at most 8,000 characters. You can still read an arm's full transcript. See [ADR 0017](../adrs/0017-handoffs.md).
 
 ## Custom arms

@@ -26,6 +26,10 @@ pub fn waits_for_id(arm: &SessionArm) -> String {
     format!("waits-for-{}", arm.arm)
 }
 
+pub fn no_decisions_id(arm: &SessionArm) -> String {
+    format!("no-decisions-{}", arm.arm)
+}
+
 pub fn config_off_id(arm: &SessionArm) -> String {
     format!("config-off-{}", arm.arm)
 }
@@ -35,6 +39,7 @@ pub struct ChipState {
     pub agent: String,
     pub mode_note: Option<String>,
     pub model: Option<String>,
+    pub handed_over_no_decisions: bool,
     pub selected: bool,
     pub asking: bool,
     pub stopping: bool,
@@ -96,6 +101,11 @@ fn arm_chip(
                 .child(arm.arm.to_string()),
         )
         .children(badge_unless_scratch(&arm.repo.0, BadgeSize::Small, cx))
+        .children(
+            state
+                .handed_over_no_decisions
+                .then(|| no_decisions(arm, cx)),
+        )
         .children((arm.state == ArmState::Attached).then(|| in_its_cli(cx)))
         .children(
             arm.waits_for
@@ -143,6 +153,14 @@ fn config_off(arm: &SessionArm, cx: &App) -> impl IntoElement {
         .text_role(TextRole::Small, cx)
         .text_color(hsla(cx.palette().muted))
         .child(labels::CONFIG_OFF)
+}
+
+fn no_decisions(arm: &SessionArm, cx: &App) -> impl IntoElement {
+    let selector = no_decisions_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .text_color(hsla(cx.palette().muted))
+        .child(labels::loop_run::NO_DECISIONS)
 }
 
 pub fn dot(color: Hsla) -> impl IntoElement {

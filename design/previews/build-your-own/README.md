@@ -18,3 +18,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 14. [231-gate-your-words-dark.png](231-gate-your-words-dark.png): the same in dark
 15. [232-edit-on-the-canvas.png](232-edit-on-the-canvas.png): change a loop on the canvas
 16. [232-edit-on-the-canvas-dark.png](232-edit-on-the-canvas-dark.png): the same in dark
+17. [233-no-decisions.png](233-no-decisions.png): an arm that handed over no decisions
+18. [233-no-decisions-dark.png](233-no-decisions-dark.png): the same in dark

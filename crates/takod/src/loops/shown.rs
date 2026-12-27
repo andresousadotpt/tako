@@ -4,6 +4,7 @@ use tako_protocol::task::{
     RunStageKind, RunStageState, SentBack, YourWords,
 };
 
+use super::handoff::Handoff;
 use super::record::{RunArm, RunArmState, TaskRun};
 use super::run::{RunState, Stopped};
 use super::start::capitalized;
@@ -76,6 +77,9 @@ fn shown_arm(run: &TaskRun, arm: &RunArm) -> RunStageArm {
         repo: arm.repo.clone(),
         step: arm.step.clone(),
         state,
+        handed_over_no_decisions: state == RunStageArmState::Done
+            && run.hands_over_to_a_later_stage(arm)
+            && arm.handoff.as_ref().is_some_and(Handoff::has_no_decisions),
     }
 }
 

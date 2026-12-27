@@ -130,3 +130,24 @@ fn your_words_at_a_gate_screens() {
         preview_next_to(name, WORDS_MOCKUP, &scene);
     }
 }
+
+const NO_DECISIONS_MOCKUP: &str = "build-your-own/233-no-decisions.png";
+const READERS_CHIP: Act = Act::Click(348., 418.);
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn no_decisions_screens() {
+    let moment = LoopMoment::NoDecisions;
+    let arms = json!([
+        sample_arm("reader-1", "claude-code", false),
+        sample_arm("splitter-1", "claude-code", false),
+        sample_arm("writer-1", "codex", true),
+    ]);
+    let chips = || Scene {
+        arms: arms.clone(),
+        ..scene(moment)
+    };
+    preview_next_to("233-chip", NO_DECISIONS_MOCKUP, &chips());
+    let card = chips().with(&[READERS_CHIP, Act::Wait]);
+    preview_next_to("233-card", NO_DECISIONS_MOCKUP, &card);
+}

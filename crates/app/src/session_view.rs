@@ -2103,6 +2103,7 @@ impl SessionView {
         }
         let target = self.target(cx);
         let asking = self.connection.read(cx).trust_reports().waiting_arms(info);
+        let run = info.task.as_ref().and_then(|task| task.run.as_ref());
         let palette = cx.palette();
         let row = div()
             .debug_selector(|| "arm-chips".to_string())
@@ -2129,6 +2130,8 @@ impl SessionView {
                     asks_for_trust: asking.contains(&arm.arm),
                     can_attach: labels::can_attach(arm, &self.agents),
                     in_the_terminal_tab: self.terminal_box.read(cx).has_a_terminal(&arm.arm, cx),
+                    handed_over_no_decisions: run
+                        .is_some_and(|run| run.handed_over_no_decisions(&arm.arm)),
                     card_open: self.card.is_open(&arm.arm),
                     model: arm
                         .model

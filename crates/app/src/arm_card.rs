@@ -58,6 +58,10 @@ pub fn mode_id(arm: &SessionArm) -> String {
     format!("chip-mode-{}", arm.arm)
 }
 
+pub fn no_decisions_note_id(arm: &SessionArm) -> String {
+    format!("no-decisions-note-{}", arm.arm)
+}
+
 pub fn model_id(arm: &SessionArm) -> String {
     format!("chip-model-{}", arm.arm)
 }
@@ -218,6 +222,11 @@ fn arm_card(
         ))
         .child(state_line(arm, state, cx))
         .children(state.mode_note.clone().map(|note| mode_note(arm, note, cx)))
+        .children(
+            state
+                .handed_over_no_decisions
+                .then(|| no_decisions_note(arm, cx)),
+        )
         .children(has_buttons.then(|| {
             div()
                 .flex()
@@ -282,6 +291,12 @@ fn state_text(arm: &SessionArm, state: &ChipState) -> String {
 fn mode_note(arm: &SessionArm, note: String, cx: &App) -> impl IntoElement {
     let selector = mode_id(arm);
     small_note(note, cx.palette().muted, cx).debug_selector(move || selector)
+}
+
+fn no_decisions_note(arm: &SessionArm, cx: &App) -> impl IntoElement {
+    let selector = no_decisions_note_id(arm);
+    let note = labels::loop_run::HANDED_OVER_NO_DECISIONS;
+    small_note(note.to_string(), cx.palette().muted, cx).debug_selector(move || selector)
 }
 
 fn can_stop(arm: &SessionArm, stopping: bool) -> bool {

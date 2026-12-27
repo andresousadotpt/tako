@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_integration::loops::{Actor, LoopTest};
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmStarted};
 use tako_protocol::definition::DefinitionPlace;
@@ -261,4 +262,44 @@ fn your_default_loop_is_in_the_list_and_auto_goes_past_it_for_one_task() {
     let got = setup.arms.app.get_session(&setup.arms.session).unwrap();
     assert!(got.task.is_none_or(|task| task.run.is_none()));
     assert_eq!(setup.prompts(), [TASK]);
+}
+
+#[test]
+fn only_an_arm_that_hands_over_no_decisions_to_a_later_stage_is_marked() {
+    let ship = "name: ship\nstages:\n    - stage: read\n      arms: [reader]\n    - stage: write\n      arms: [maker]\n    - stage: review\n      arms: [judge]\n";
+    let hands_over = |decisions: &str| {
+        format!(
+            "    - expect: session/prompt\n    - handoff: {{ summary: Done., decisions: [{decisions}], files: [] }}\n    - end_turn\n"
+        )
+    };
+    let (none, one, empty) = (
+        hands_over("None."),
+        hands_over("Retry on 429."),
+        hands_over(""),
+    );
+    let actor = |name, turns| Actor {
+        name,
+        fields: "tools: [read]",
+        turns,
+    };
+    let test = LoopTest::start(
+        FAKE_AGENT,
+        ship,
+        &[
+            actor("reader", &none),
+            actor("maker", &one),
+            actor("judge", &empty),
+        ],
+    );
+
+    test.until_run_has("is: done");
+
+    let run = test.task().run.unwrap();
+    let marks: Vec<bool> = run
+        .stages
+        .iter()
+        .flat_map(|stage| &stage.arms)
+        .map(|arm| arm.handed_over_no_decisions)
+        .collect();
+    assert_eq!(marks, [true, false, false]);
 }

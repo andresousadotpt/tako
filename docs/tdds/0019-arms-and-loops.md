@@ -174,6 +174,8 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 **Handoffs.** An arm gets the full handoffs of the stage before it. From earlier stages, it gets only Decisions and Files. So the choices stay, and the prompt stays short. After a stage that writes, tako also saves the diff to `.tako/handoffs/changes.diff` and names it, because a Reviewer with only `read` can't run `git diff`.
 
+**No decisions.** `takod` marks an arm in `task.changed` when it's done, a later stage comes after it, and its Decisions are empty or say "None". Its chip then says "No decisions", and its card says "It handed over no decisions.", like [screen 233](../../design/previews/build-your-own/233-no-decisions.png).
+
 **The diff story.** An arm with `edit` also writes `.tako/handoffs/story.yaml`, which says which files to read first ([TDD 0011](0011-git.md#the-diff-story)). tako doesn't ask for it in a [plain folder](0017-no-repo.md), in a stage with `on_fail`, or when each step has its own worktree.
 
 ### Your words at a gate

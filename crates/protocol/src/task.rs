@@ -105,6 +105,11 @@ impl Task {
 }
 
 impl LoopRun {
+    pub fn handed_over_no_decisions(&self, arm: &ArmId) -> bool {
+        let mut arms = self.stages.iter().flat_map(|stage| &stage.arms);
+        arms.any(|listed| listed.arm == *arm && listed.handed_over_no_decisions)
+    }
+
     pub fn waits_for_you(&self) -> bool {
         matches!(
             self.state,
@@ -135,6 +140,8 @@ pub struct RunStageArm {
     pub repo: RepoId,
     pub step: Option<StepId>,
     pub state: RunStageArmState,
+    #[serde(default)]
+    pub handed_over_no_decisions: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,6 +8,8 @@ use tako_protocol::task::{
 use crate::sample_task;
 
 const STAGES: [&str; 6] = ["Read", "Plan", "You", "Write", "Test", "Review"];
+const READ: usize = 0;
+const PLAN: usize = 1;
 const WRITE: usize = 3;
 const TEST: usize = 4;
 const REVIEW: usize = 5;
@@ -27,6 +29,7 @@ pub enum LoopMoment {
     YouStoppedAnArm,
     Crashed,
     NoResult,
+    NoDecisions,
 }
 
 pub fn sample_loop(moment: LoopMoment) -> Task {
@@ -114,6 +117,15 @@ fn run(moment: LoopMoment) -> LoopRun {
             let state = stopped(LoopStopped::TakodCrashed);
             at(WRITE, state, vec![writer(Stopped)])
         }
+        LoopMoment::NoDecisions => {
+            let mut run = at(WRITE, LoopRunState::Running, vec![writer(Working)]);
+            let mut reader = arm("reader-1", "Reader", RunStageArmState::Done, None);
+            reader.handed_over_no_decisions = true;
+            run.stages[READ].arms = vec![reader];
+            run.stages[PLAN].arms =
+                vec![arm("splitter-1", "Splitter", RunStageArmState::Done, None)];
+            run
+        }
         LoopMoment::NoResult => {
             let mut run = at(REVIEW, LoopRunState::Done, reviewer(GaveNoResult));
             run.stages[REVIEW].state = RunStageState::Done;
@@ -133,6 +145,7 @@ fn arm(id: &str, name: &str, state: RunStageArmState, step: Option<&str>) -> Run
         repo: RepoId("github.com/example/sync-service".to_string()),
         step: step.map(|step| StepId(step.to_string())),
         state,
+        handed_over_no_decisions: false,
     }
 }
 

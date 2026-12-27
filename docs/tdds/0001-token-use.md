@@ -1,6 +1,6 @@
 # 0001 Use fewer tokens
 
-**Status:** Draft · 2026-12-18
+**Status:** Accepted · 2026-12-27
 
 ## Context
 
@@ -234,7 +234,7 @@ A usage log line holds no prompt text:
 | The agent lists no `model` option        | "Model set by the agent" on the chip                          |
 | No `usage_update` from the agent         | No ring. The hover card says the agent doesn't report usage   |
 | No per-turn `usage` from the agent       | The hover card shows the context only. Totals leave it out    |
-| A handoff has no Decisions               | The chip marks it, so you can check the handoff               |
+| A handoff has no Decisions               | "No decisions" on the chip, so you can check the handoff      |
 | A rate limit                             | The arm pauses and shows when it goes on                      |
 
 ## Options

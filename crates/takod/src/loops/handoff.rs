@@ -7,6 +7,7 @@ const DECISIONS: &str = "Decisions";
 const FILES: &str = "Files";
 const FENCE: &str = "```";
 const CUT: &str = "…";
+const NONE: &str = "none";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handoff {
@@ -101,6 +102,13 @@ impl Handoff {
 
     pub fn is_empty(&self) -> bool {
         self.summary.is_empty() && self.decisions.is_empty() && self.files.is_empty()
+    }
+
+    pub fn has_no_decisions(&self) -> bool {
+        self.decisions
+            .lines()
+            .map(|line| line.trim_matches(|sign: char| !sign.is_alphanumeric()))
+            .all(|line| line.is_empty() || line.eq_ignore_ascii_case(NONE))
     }
 
     pub fn text(&self) -> String {
@@ -237,6 +245,18 @@ mod tests {
 
         assert_eq!(cut.decisions, handoff.decisions);
         assert_eq!(cut.summary, CUT);
+    }
+
+    #[test]
+    fn a_handoff_that_says_none_has_no_decisions() {
+        for decisions in ["", "- None.", "None", "*none*"] {
+            let handoff = Handoff::read(&format!("## Summary\nDone.\n## Decisions\n{decisions}"));
+            assert!(handoff.has_no_decisions(), "{decisions}");
+        }
+        for decisions in ["- None of the calls may retry.", "- Retry only on 429."] {
+            let handoff = Handoff::read(&format!("## Decisions\n{decisions}"));
+            assert!(!handoff.has_no_decisions(), "{decisions}");
+        }
     }
 
     #[test]

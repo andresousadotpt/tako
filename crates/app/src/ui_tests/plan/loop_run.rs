@@ -117,6 +117,21 @@ fn done_stages_fold_when_the_window_is_narrow(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("stage-Read", cx));
 }
 
+#[gpui::test]
+fn an_arm_that_handed_over_no_decisions_says_so(cx: &mut TestAppContext) {
+    let arms = ["reader-1", "splitter-1", "writer-1"].map(|arm| listed_arm(arm, "codex", false));
+    let task = sample_loop(LoopMoment::NoDecisions);
+    let harness = open_task(&task, arms.to_vec(), cx);
+    assert!(harness.is_on_screen("no-decisions-reader-1", cx));
+    assert!(!harness.is_on_screen("no-decisions-splitter-1", cx));
+    assert!(!harness.is_on_screen("no-decisions-note-reader-1", cx));
+    harness.click("arm-chip-reader-1", cx);
+    assert!(harness.is_on_screen("no-decisions-note-reader-1", cx));
+    harness.click("arm-chip-splitter-1", cx);
+    assert!(harness.is_on_screen("arm-card-splitter-1", cx));
+    assert!(!harness.is_on_screen("no-decisions-note-splitter-1", cx));
+}
+
 fn scroll_the_thread(harness: &Harness, distance: f32, cx: &mut TestAppContext) {
     let middle = bounds(harness, "transcript", cx).center();
     scroll_at(harness, middle, distance, cx);
