@@ -88,7 +88,7 @@ A loop with a mistake in its file doesn't start. tako says which line to fix, an
 
 ## While a loop runs
 
-A strip shows the loop's stages: what's done, who works now, and what comes next. [Here's how it looks](../../design/previews/build-your-own/226-loop-running.png).
+A strip shows the loop's stages: what's done, who works now, and what comes next. [Here's how it looks](../../design/previews/build-your-own/226-loop-running.png). In a long thread, the strip [stays at the top](../../design/previews/build-your-own/229-loop-strip-in-view.png) while you scroll.
 
 | What happens                     | What you do                                                |
 | -------------------------------- | ---------------------------------------------------------- |

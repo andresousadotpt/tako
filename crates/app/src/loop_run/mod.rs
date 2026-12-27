@@ -8,6 +8,7 @@ use crate::connection::Connection;
 use crate::labels;
 use crate::session_view::SessionView;
 
+pub mod in_view;
 mod look;
 mod view;
 

@@ -43,6 +43,7 @@ use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
 use crate::loop_run::LoopRunCard;
+use crate::loop_run::in_view::{self, StripInView};
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::Picker;
@@ -142,6 +143,7 @@ pub struct SessionView {
     editor: Entity<EditorView>,
     plan_card: Entity<PlanCard>,
     loop_run: Entity<LoopRunCard>,
+    strip_in_view: Entity<StripInView>,
     compare_cards: Entity<CompareCards>,
     summary: Entity<SummaryView>,
     after_merge: Entity<AfterMergeView>,
@@ -220,7 +222,8 @@ impl SessionView {
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
         let this = cx.weak_entity();
-        let loop_run = cx.new(|_| LoopRunCard::new(connection.clone(), this));
+        let loop_run = cx.new(|_| LoopRunCard::new(connection.clone(), this.clone()));
+        let strip_in_view = cx.new(|cx| StripInView::new(loop_run.clone(), this, cx));
         let loop_menu = cx.new(|_| LoopMenu::new(connection.clone()));
         let task_controls = controls_of(&loop_menu, cx);
         side_pane.update(cx, |pane, cx| pane.connect(task_controls.clone(), cx));
@@ -299,6 +302,7 @@ impl SessionView {
             editor,
             plan_card,
             loop_run,
+            strip_in_view,
             compare_cards,
             summary,
             after_merge,
@@ -476,6 +480,14 @@ impl SessionView {
     fn plan_waits(&self, cx: &App) -> bool {
         self.plan(cx)
             .is_some_and(|plan| plan.state == PlanState::Waiting)
+    }
+
+    pub fn scroll_to_the_strip(&mut self, cx: &mut Context<SessionView>) {
+        if let Some(row) = self.task_rows(cx).strip_row() {
+            self.scroller
+                .update(cx, |scroller, cx| scroller.scroll_to_item(row, cx));
+            cx.notify();
+        }
     }
 
     fn remeasure_the_task(&mut self, cx: &mut Context<SessionView>) {
@@ -2171,13 +2183,15 @@ impl SessionView {
     }
 
     fn scrolling_thread(&self, arm: Option<Rows>, cx: &Context<SessionView>) -> AnyElement {
+        let task = self.task_rows(cx);
+        let strip_row = task.strip_row();
         let rows = Rc::new(ThreadRows {
             view: cx.entity().downgrade(),
             arm_rows: self
                 .shown
                 .as_ref()
                 .map_or(0, |shown| shown.rows - shown.task_rows.count()),
-            task: self.task_rows(cx),
+            task,
             arm,
         });
         div()
@@ -2193,6 +2207,11 @@ impl SessionView {
                 .with_row_style(StyleRefinement::default().pb_0())
                 .size_full(),
             )
+            .child(in_view::follow_the_scroll(
+                self.strip_in_view.clone(),
+                strip_row,
+                self.scroller.clone(),
+            ))
             .contain_text_selection("transcript-text")
             .into_any_element()
     }
@@ -2359,7 +2378,9 @@ impl SessionView {
             return self.with_the_editor(thread, place, cx);
         }
         match place {
-            Place::NextToTheThread => next_to(thread, self.side_pane.clone(), cx),
+            Place::NextToTheThread => {
+                next_to(self.under_the_strip(thread), self.side_pane.clone(), cx)
+            }
             Place::InOneColumn => self.under_the_tabs(thread, cx),
         }
     }
@@ -2384,13 +2405,36 @@ impl SessionView {
                 .child(self.editor.clone())
                 .into_any_element();
         }
-        next_to(thread, self.editor.clone(), cx)
+        next_to(self.under_the_strip(thread), self.editor.clone(), cx)
+    }
+
+    fn under_the_strip(&self, thread: AnyElement) -> AnyElement {
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(thread)
+            .child(self.strip_in_view.clone())
+            .into_any_element()
+    }
+
+    fn scrolls_a_thread(&self, info: Option<&SessionInfo>, target: &Target) -> bool {
+        match target {
+            Target::Arm(arm) => self.scrolls(arm),
+            Target::NewArm => info.is_some_and(|info| info.arms.is_empty() && info.task.is_some()),
+        }
     }
 
     fn under_the_editor_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
         let shows_the_thread = self.editor.read(cx).is_behind_the_thread();
         let body = if shows_the_thread {
-            in_the_middle(thread)
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(self.under_the_strip(in_the_middle(thread).into_any_element()))
         } else {
             div().flex_1().min_h_0().child(self.editor.clone())
         };
@@ -2433,7 +2477,7 @@ impl SessionView {
         }
         column
             .child(div().flex_none().child(self.side_pane.clone()))
-            .child(in_the_middle(thread))
+            .child(self.under_the_strip(in_the_middle(thread).into_any_element()))
             .into_any_element()
     }
 
@@ -2527,6 +2571,10 @@ impl Render for SessionView {
             Stage::ShowsTheThread(notice) => (None, notice, false),
         };
         let asks = question.is_some();
+        if asks || !self.scrolls_a_thread(info.as_ref(), &target) {
+            self.strip_in_view
+                .update(cx, |strip, cx| strip.scrolled(false, cx));
+        }
         self.trust_prompt
             .update(cx, |prompt, cx| prompt.ask(question, cx));
         let thread = if asks {
@@ -2537,7 +2585,7 @@ impl Render for SessionView {
         let main = if self.shows_the_side_pane(cx) {
             self.with_the_side_pane(thread, window, cx)
         } else {
-            thread
+            self.under_the_strip(thread)
         };
         div()
             .id("session-view")

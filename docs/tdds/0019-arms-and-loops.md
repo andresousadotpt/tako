@@ -302,6 +302,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 - **Left out of `stages`:** a stage with no arm to run, and the learning stages.
 - **`why`** is `arm_failed`, `by_you`, `said_no_too_often`, or `takod_crashed`, each with the names the text needs.
 - **The strip** is a row under your prompt, in place of the loop line after **Go**. In a narrow window, the stages that are done fold into one.
+- **The strip stays in view.** When you scroll past the row, a bar at the top of the thread shows the same strip, like [screen 229](../../design/previews/build-your-own/229-loop-strip-in-view.png). At a gate, **Continue** is at its right. When the work goes back, the round is there. When the loop stops, **Show** scrolls back up to why. The strip of a loop that's done scrolls away.
 - **⌘↵** in an empty composer is **Continue** at a gate. It never goes past a loop that stopped.
 
 ### The canvas and the file
@@ -356,7 +357,7 @@ So `takod` moves and removes a stage as whole lines, with the comments right abo
 
 Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also update [Arms](../product/arms.md), [Loops](../loops/README.md), the glossary, and TDDs 0003, 0006, and 0007.
 
-1. **Mockups.** Done: screens 226 to 228.
+1. **Mockups.** Done: screens 226 to 230.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
 4. **The Arms and loops page** (#42), like screens 13 and 227. Built. Importing, sharing, and building an arm by chat come after M4.
@@ -379,7 +380,8 @@ What @andresousadotpt decided on 2026-12-27:
 - **Screens 226, 227, and 228** are approved, and so are the new texts on screens 13 and 14.
 - **Both rows of arm chips stay** while a loop runs: the strip's row says who works, and the thread's row switches between arms.
 - **Your default loop** is the dropdown of screen 227, on both tabs.
-- **The strip stays in view** in a long thread. It needs a mockup first.
+- **The strip stays in view** in a long thread, like screen 229.
+- **Screens 229 and 230** are approved.
 - **An agent profile lists the whole tools behind each word,** in `deny.tools` ([Tools](#tools)).
 
 ## Sources

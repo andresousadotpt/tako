@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, PlatformInput, Point, point,
+    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, point,
 };
 use tako_protocol::RpcError;
 use tako_protocol::storage::RepoId;
@@ -235,6 +235,7 @@ enum Act {
     Hold(f32, f32),
     DragTo(f32, f32),
     Press(&'static str),
+    Scroll(f32, f32, f32),
     Wait,
 }
 
@@ -259,6 +260,11 @@ impl Act {
                 ]
             }
             Act::Press(key) => vec![key_down(key)],
+            Act::Scroll(x, y, distance) => vec![PlatformInput::Scroll(ScrollEvent {
+                position: point(px(x), px(y)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(distance))),
+                ..ScrollEvent::default()
+            })],
             Act::Wait => Vec::new(),
             Act::DragTo(x, y) => vec![move_to(x, y, Some(MouseButton::Left))],
         }

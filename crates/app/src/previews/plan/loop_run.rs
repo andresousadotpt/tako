@@ -59,6 +59,28 @@ fn loop_run_screens() {
     }
 }
 
+const IN_VIEW_MOCKUP: &str = "build-your-own/229-loop-strip-in-view.png";
+const LOW: f32 = 480.;
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn strip_in_view_screens() {
+    for (name, moment, width) in [
+        ("229-running", LoopMoment::Running, SCREEN_WIDTH),
+        ("229-gate", LoopMoment::AtAGate, SCREEN_WIDTH),
+        ("229-sent-back", LoopMoment::SentBack, SCREEN_WIDTH),
+        ("229-stopped", LoopMoment::SaidNoTooOften, SCREEN_WIDTH),
+        ("229-narrow", LoopMoment::Running, NARROW),
+    ] {
+        let scrolled = Scene {
+            window: (width, LOW),
+            ..scene(moment)
+        }
+        .with(&[Act::Scroll(500., 250., -140.), Act::Wait]);
+        preview_next_to(name, IN_VIEW_MOCKUP, &scrolled);
+    }
+}
+
 const CHANGE: Act = Act::Click(804., 141.);
 
 fn careful_cant_start() -> RpcError {

@@ -21,6 +21,13 @@ pub fn strip(run: &LoopRun, plan: Option<&Plan>) -> StageStrip {
     }
 }
 
+pub fn in_one_line(strip: StageStrip) -> StageStrip {
+    StageStrip {
+        way_back: None,
+        ..strip
+    }
+}
+
 fn folded(strip: StageStrip) -> StageStrip {
     let StageStrip {
         name,

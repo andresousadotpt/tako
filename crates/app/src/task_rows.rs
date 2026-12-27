@@ -80,6 +80,10 @@ impl TaskRows {
         self
     }
 
+    pub fn strip_row(&self) -> Option<usize> {
+        self.first.iter().position(|row| *row == TaskRow::LoopRun)
+    }
+
     pub fn count(&self) -> usize {
         self.first.len() + self.last.len()
     }

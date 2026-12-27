@@ -202,7 +202,11 @@ fn read_files_a_to_z(harness: &Harness) -> Vec<String> {
     read
 }
 
-fn bounds(harness: &Harness, selector: &'static str, cx: &mut TestAppContext) -> Bounds<Pixels> {
+pub(super) fn bounds(
+    harness: &Harness,
+    selector: &'static str,
+    cx: &mut TestAppContext,
+) -> Bounds<Pixels> {
     VisualTestContext::from_window(harness.window(cx).into(), cx)
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("nothing on screen is named {selector}"))
@@ -213,7 +217,12 @@ pub(super) fn scroll(harness: &Harness, distance: f32, cx: &mut TestAppContext) 
     scroll_at(harness, pane.center(), distance, cx);
 }
 
-fn scroll_at(harness: &Harness, position: Point<Pixels>, distance: f32, cx: &mut TestAppContext) {
+pub(super) fn scroll_at(
+    harness: &Harness,
+    position: Point<Pixels>,
+    distance: f32,
+    cx: &mut TestAppContext,
+) {
     VisualTestContext::from_window(harness.window(cx).into(), cx).simulate_event(ScrollEvent {
         position,
         delta: ScrollDelta::Pixels(point(px(0.), px(distance))),

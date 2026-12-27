@@ -4,6 +4,7 @@ use tako_terminal::visible;
 pub const YOUR_TURN: &str = "Your turn";
 pub const CONTINUE: &str = "Continue  ⌘↵";
 pub const GO_ON: &str = "Go on";
+pub const SHOW: &str = "Show";
 pub const GO_ON_WITHOUT_IT: &str = "Go on without it";
 pub const WHAT_IT_CHANGED_STAYS: &str = "What it changed stays. You can also send it a prompt.";
 pub const THE_LOOP_STOPPED: &str = "The loop stopped";

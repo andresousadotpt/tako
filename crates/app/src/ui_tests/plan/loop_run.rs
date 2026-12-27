@@ -1,7 +1,9 @@
+use gpui::{px, size};
 use tako_testkit::{LoopMoment, sample_loop};
 
 use super::*;
 use crate::ui_tests::side_pane::narrow::resize;
+use crate::ui_tests::side_pane::{bounds, scroll_at};
 
 fn arms() -> Vec<Value> {
     ["writer-1", "writer-2", "tester-1", "reviewer-1"]
@@ -113,4 +115,57 @@ fn done_stages_fold_when_the_window_is_narrow(cx: &mut TestAppContext) {
     assert!(harness.is_on_screen("stage-Write", cx));
     resize(&harness, 1_600., cx);
     assert!(harness.is_on_screen("stage-Read", cx));
+}
+
+fn scroll_the_thread(harness: &Harness, distance: f32, cx: &mut TestAppContext) {
+    let middle = bounds(harness, "transcript", cx).center();
+    scroll_at(harness, middle, distance, cx);
+}
+
+fn open_a_long_thread(moment: LoopMoment, cx: &mut TestAppContext) -> Harness {
+    let harness = open_at(moment, cx);
+    let window = harness.window(cx).into();
+    VisualTestContext::from_window(window, cx).simulate_resize(size(px(900.), px(420.)));
+    cx.run_until_parked();
+    scroll_the_thread(&harness, 2000., cx);
+    harness
+}
+
+#[gpui::test]
+fn the_strip_stays_in_view_when_you_scroll_past_it(cx: &mut TestAppContext) {
+    let harness = open_a_long_thread(LoopMoment::Running, cx);
+    assert!(!harness.is_on_screen("strip-in-view", cx));
+    scroll_the_thread(&harness, -300., cx);
+    assert!(harness.is_on_screen("strip-in-view", cx));
+    let thread = bounds(&harness, "transcript", cx);
+    let strip = bounds(&harness, "strip-in-view", cx);
+    assert_eq!(strip.top(), thread.top());
+    assert!(strip.left() < thread.left() && strip.right() > thread.right());
+    assert!(!harness.is_on_screen("strip-in-view-continue", cx));
+    scroll_the_thread(&harness, 2000., cx);
+    assert!(!harness.is_on_screen("strip-in-view", cx));
+}
+
+#[gpui::test]
+fn the_button_of_a_gate_comes_along(cx: &mut TestAppContext) {
+    let harness = open_a_long_thread(LoopMoment::AtAGate, cx);
+    scroll_the_thread(&harness, -300., cx);
+    harness.click("strip-in-view-continue", cx);
+    assert_eq!(went_on(&harness), 1);
+}
+
+#[gpui::test]
+fn show_goes_back_up_to_why_the_loop_stopped(cx: &mut TestAppContext) {
+    let harness = open_a_long_thread(LoopMoment::SaidNoTooOften, cx);
+    scroll_the_thread(&harness, -300., cx);
+    harness.click("strip-in-view-show", cx);
+    assert!(harness.is_on_screen("loop-go-on", cx));
+    assert!(!harness.is_on_screen("strip-in-view", cx));
+}
+
+#[gpui::test]
+fn the_strip_of_a_loop_that_is_done_scrolls_away(cx: &mut TestAppContext) {
+    let harness = open_a_long_thread(LoopMoment::NoResult, cx);
+    scroll_the_thread(&harness, -300., cx);
+    assert!(!harness.is_on_screen("strip-in-view", cx));
 }
