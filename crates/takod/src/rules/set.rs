@@ -143,7 +143,7 @@ impl RuleSet {
         }
     }
 
-    fn verdict_of_your_rules(&self, actions: &[Action], read_only: bool) -> Verdict {
+    pub fn verdict_of_your_rules(&self, actions: &[Action], read_only: bool) -> Verdict {
         if let Some(rule_type) = actions.iter().find_map(|action| self.denied_type(action)) {
             return Verdict::Deny(format!("the arm's tools have no {}", rule_type.name()));
         }

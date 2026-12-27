@@ -14,6 +14,7 @@ use super::output;
 use super::token::Grant;
 use crate::daemon::Daemon;
 use crate::index;
+use crate::rules::of_arm::ReadRules;
 
 pub const SEARCH: &str = "search";
 pub const READ: &str = "read";
@@ -99,11 +100,11 @@ pub async fn call(
     let arguments = Value::Object(arguments.unwrap_or_default());
     let outcome = match name {
         SEARCH => match serde_json::from_value(arguments) {
-            Ok(args) => search(daemon, args).await,
+            Ok(args) => search(daemon, arm, args).await,
             Err(error) => Err(format!("The search arguments are wrong: {error}.")),
         },
         READ => match serde_json::from_value(arguments) {
-            Ok(args) => read(daemon, args).await,
+            Ok(args) => read(daemon, arm, args).await,
             Err(error) => Err(format!("The read arguments are wrong: {error}.")),
         },
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
@@ -116,9 +117,10 @@ pub async fn call(
     }
 }
 
-async fn search(daemon: Arc<Daemon>, args: SearchArgs) -> Result<String, String> {
+async fn search(daemon: Arc<Daemon>, arm: &ArmId, args: SearchArgs) -> Result<String, String> {
+    let arm = arm.clone();
     let searcher = Arc::clone(&daemon);
-    let found = tokio::task::spawn_blocking(move || run_search(&searcher, &args))
+    let found = tokio::task::spawn_blocking(move || run_search(&searcher, &arm, &args))
         .await
         .map_err(|error| error.to_string())??;
     let indexing = indexing_roots(&daemon);
@@ -128,7 +130,8 @@ async fn search(daemon: Arc<Daemon>, args: SearchArgs) -> Result<String, String>
     ))
 }
 
-fn run_search(daemon: &Daemon, args: &SearchArgs) -> Result<String, String> {
+fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<String, String> {
+    let rules = ReadRules::of(daemon, arm);
     let index = daemon.storage().index();
     let failed = |error: index::StoreError| format!("The search failed: {error}");
     match args.kind {
@@ -140,7 +143,8 @@ fn run_search(daemon: &Daemon, args: &SearchArgs) -> Result<String, String> {
                 ..DocsSearchParams::default()
             };
             let hits = index.search_docs(&params).map_err(failed)?.hits;
-            Ok(listed(&args.query, hits.iter().map(doc_hit_text)))
+            let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
+            Ok(listed(&args.query, open.map(doc_hit_text)))
         }
         SearchKind::Code => {
             let params = CodeSearchParams {
@@ -150,7 +154,8 @@ fn run_search(daemon: &Daemon, args: &SearchArgs) -> Result<String, String> {
                 ..CodeSearchParams::default()
             };
             let hits = daemon.find_code(&params).map_err(failed)?;
-            Ok(listed(&args.query, hits.iter().map(code_hit_text)))
+            let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
+            Ok(listed(&args.query, open.map(code_hit_text)))
         }
     }
 }
@@ -210,7 +215,8 @@ fn with_indexing(found: String, indexing: &[PathBuf]) -> String {
     )
 }
 
-async fn read(daemon: Arc<Daemon>, args: ReadArgs) -> Result<String, String> {
+async fn read(daemon: Arc<Daemon>, arm: &ArmId, args: ReadArgs) -> Result<String, String> {
+    let arm = arm.clone();
     let home = daemon.config().home.clone();
     let roots: Vec<PathBuf> = daemon
         .index_status()
@@ -218,9 +224,13 @@ async fn read(daemon: Arc<Daemon>, args: ReadArgs) -> Result<String, String> {
         .into_iter()
         .map(|root| root.root)
         .collect();
-    tokio::task::spawn_blocking(move || read_file(&home, &roots, &args))
-        .await
-        .map_err(|error| error.to_string())?
+    tokio::task::spawn_blocking(move || {
+        ReadRules::of(&daemon, &arm)
+            .why_not(&args.path)
+            .map_or_else(|| read_file(&home, &roots, &args), Err)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn read_file(home: &Path, roots: &[PathBuf], args: &ReadArgs) -> Result<String, String> {

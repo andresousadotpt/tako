@@ -140,6 +140,17 @@ fn search(entry: &TakoEntry, query: &str) -> HttpReply {
     )
 }
 
+fn read(entry: &TakoEntry, path: &Path) -> HttpReply {
+    let bearer = format!("Bearer {}", entry.token);
+    let params = json!({ "name": "read", "arguments": { "path": path } });
+    mcp_call(
+        &entry.url,
+        &[("Authorization", &bearer)],
+        "tools/call",
+        params,
+    )
+}
+
 fn search_text(reply: &HttpReply) -> String {
     assert_eq!(reply.status, 200, "{}", reply.body);
     let result: Value = serde_json::from_str(&reply.body).unwrap();
@@ -176,6 +187,36 @@ fn an_arm_gets_takos_server_searches_it_and_loses_it_when_it_stops() {
     assert!(found.contains("OAuth refresh"), "{found}");
     running.arms.app.stop_arm(&arm).unwrap();
     assert_eq!(search(&entry, "refresh tokens").status, 401);
+}
+
+#[test]
+fn your_read_rules_count_for_takos_own_tools_too() {
+    let home = new_home();
+    let notes = home.path().canonicalize().unwrap().join("notes");
+    let (private, ask) = (notes.join("private.md"), notes.join("ask.md"));
+    for (path, name) in [(&private, "Private"), (&ask, "Ask first")] {
+        fs::write(path, format!("# {name}\n\nThe refresh tokens of {name}.\n")).unwrap();
+    }
+    let rules = format!(
+        "permissions:\n    deny: [\"read({})\"]\n    ask: [\"read({})\"]\n",
+        private.display(),
+        ask.display()
+    );
+    fs::write(home.path().join("settings.yaml"), rules).unwrap();
+    let text = script(&log_path(home.path()), TAKES_HTTP_AND_PROMPTS, ONE_TURN);
+    let running = start_in(&home, repo_with_readme("# api\n"), &text);
+    running.run_one_turn();
+    let entry = running.tako_entry("session/new");
+
+    let found = search_until_found(&entry, "refresh tokens", "OAuth refresh");
+    assert!(!found.contains("Private"), "{found}");
+    assert!(!found.contains("Ask first"), "{found}");
+    let refused = search_text(&read(&entry, &private));
+    assert!(refused.contains("keeps you out of this file"), "{refused}");
+    let asks = search_text(&read(&entry, &ask));
+    assert!(asks.contains("asks the user first"), "{asks}");
+    let allowed = search_text(&read(&entry, &notes.join("oauth.md")));
+    assert!(allowed.contains("thirty days"), "{allowed}");
 }
 
 #[test]

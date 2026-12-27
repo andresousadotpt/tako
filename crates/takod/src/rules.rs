@@ -3,6 +3,7 @@ pub mod check;
 pub mod git;
 pub mod load;
 pub mod nested;
+pub mod of_arm;
 pub mod paths;
 pub mod repo;
 pub mod rule;
