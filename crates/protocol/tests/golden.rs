@@ -120,10 +120,11 @@ use tako_protocol::storage::{
 use tako_protocol::story::{DiffStory, StoryChanged, StoryEntry, StoryGetParams, Why, WhyFrom};
 use tako_protocol::task::{
     ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
-    GuessPart, Intent, LoopChoice, LoopLevel, LoopSource, Pin, PinKind, Plan, PlanArm, PlanChange,
-    PlanChangedReason, PlanState, ResultPart, Stakes, Step, StepChange, StepId, StepSize,
-    StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams, TaskId,
-    TaskStartParams,
+    GuessPart, Intent, LoopCantStartData, LoopChoice, LoopLevel, LoopRun, LoopRunState, LoopSource,
+    Pin, PinKind, Plan, PlanArm, PlanChange, PlanChangedReason, PlanState, ResultPart, RunStage,
+    RunStageArm, RunStageArmState, RunStageKind, RunStageState, SentBack, Stakes, Step, StepChange,
+    StepId, StepSize, StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams,
+    TaskId, TaskStartParams, WhyNoLoop,
 };
 use tako_protocol::terminal::{
     AppCheckCode, AppCheckStartParams, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION,
@@ -3230,6 +3231,7 @@ fn plan() -> Plan {
         arms: vec![
             PlanArm {
                 stage: "Review".to_string(),
+                arm_file: "reviewer".to_string(),
                 name: "Reviewer".to_string(),
                 repos: vec![api_repo()],
                 swaps: vec![ArmSwap {
@@ -3246,6 +3248,7 @@ fn plan() -> Plan {
             },
             PlanArm {
                 stage: "Review".to_string(),
+                arm_file: "skeptic".to_string(),
                 name: "Skeptic".to_string(),
                 repos: vec![api_repo()],
                 swaps: Vec::new(),
@@ -3308,6 +3311,48 @@ fn compare() -> Compare {
     }
 }
 
+fn loop_run() -> LoopRun {
+    let stage = |kind, name: &str, state, arms| RunStage {
+        kind,
+        name: name.to_string(),
+        state,
+        arms,
+    };
+    let writer = RunStageArm {
+        arm: ArmId("writer-2".to_string()),
+        name: "Writer".to_string(),
+        repo: RepoId("github.com/acme/api".to_string()),
+        step: Some(StepId("s2".to_string())),
+        state: RunStageArmState::Working,
+    };
+    LoopRun {
+        state: LoopRunState::Running,
+        stages: vec![
+            stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
+            stage(
+                RunStageKind::Arms,
+                "Write",
+                RunStageState::Now,
+                vec![writer],
+            ),
+            stage(
+                RunStageKind::Arms,
+                "Review",
+                RunStageState::Next,
+                Vec::new(),
+            ),
+        ],
+        sent_back: Some(SentBack {
+            from: 2,
+            to: 1,
+            round: 1,
+            most_rounds: 2,
+            name: "Reviewer".to_string(),
+            why: "The retry has no limit.".to_string(),
+        }),
+    }
+}
+
 fn task() -> Task {
     Task {
         task: task_id(),
@@ -3315,6 +3360,7 @@ fn task() -> Task {
         prompt: "Add retry with backoff to the sync client.".to_string(),
         plan: Some(plan()),
         compares: vec![compare()],
+        run: Some(loop_run()),
     }
 }
 
@@ -3378,7 +3424,30 @@ fn task_messages() -> Vec<(&'static str, String)> {
             "task-change-plan-use-steps-request",
             change_plan(PlanChange::UseSteps),
         ),
+        (
+            "task-change-plan-loop-request",
+            change_plan(PlanChange::Loop {
+                name: "debug".to_string(),
+            }),
+        ),
         ("task-change-plan-result", result(Empty {})),
+        (
+            "error-loop-cant-start",
+            error(RpcError::loop_cant_start(
+                "No arm is named reveiwer.",
+                LoopCantStartData {
+                    loop_choice: plan().loop_choice,
+                    why: WhyNoLoop::BrokenFile {
+                        error: FileError {
+                            path: PathBuf::from("/repos/api/.tako/loops/careful.yaml"),
+                            line: Some(14),
+                            column: Some(12),
+                            message: "No arm is named reveiwer.".to_string(),
+                        },
+                    },
+                },
+            )),
+        ),
         (
             "task-start-request",
             request(

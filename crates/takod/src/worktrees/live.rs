@@ -338,6 +338,15 @@ pub async fn changed_file(
     }))
 }
 
+pub async fn changed_paths(daemon: &Daemon, target: &Target) -> Result<Vec<String>, GitError> {
+    read(daemon, target, None).await?;
+    let known = daemon.worktrees().known(target.shown());
+    let known = known.lock().await;
+    let good = known.good.as_deref();
+    let files = good.map(|good| good.snapshot.reading.files.keys().cloned());
+    Ok(files.into_iter().flatten().collect())
+}
+
 pub async fn files_digest(daemon: &Daemon, target: &Target) -> Option<String> {
     let known = daemon.worktrees().known(target.shown());
     let known = known.lock().await;

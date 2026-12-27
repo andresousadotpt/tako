@@ -143,6 +143,15 @@ pub fn badge_code(repo_or_folder: &str, cx: &App) -> String {
     code(folder_with_no_name(&repo, cx).unwrap_or(repo_or_folder))
 }
 
+pub fn name_of_folder(folder: &Path, cx: &App) -> String {
+    let shown = folder.display().to_string();
+    let known = cx.try_global::<KnownRepos>();
+    match known.and_then(|known| known.repo_now(&shown)) {
+        Some(repo) => name_of_repo(repo, cx),
+        None => visible(repo_name(&shown)),
+    }
+}
+
 pub fn name_of_repo(repo: &RepoId, cx: &App) -> String {
     if is_scratch(&repo.0, cx) {
         return THE_SCRATCH_FOLDER.to_string();

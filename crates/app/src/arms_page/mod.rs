@@ -27,10 +27,11 @@ use crate::session_view::AskAnAgent;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 mod arm_rows;
+mod default_loop;
 mod form;
 mod labels;
 mod loop_rows;
-mod nearest;
+pub mod nearest;
 pub mod new_file;
 mod table;
 mod view;
@@ -54,6 +55,7 @@ pub enum Show {
 enum MenuOf {
     Repos,
     Loops,
+    DefaultLoop,
     Arm {
         name: String,
         folder: Option<PathBuf>,
@@ -64,6 +66,7 @@ enum MenuOf {
 enum Pick {
     Show(PathBuf),
     CopyTheStagesOf(Original),
+    DefaultLoop(String),
     Turn { is_off: bool, place: ArmOffPlace },
 }
 
@@ -495,7 +498,9 @@ impl ArmsPage {
                 self.turn(params, cx)
             }
             Some((_, Pick::CopyTheStagesOf(original))) => self.copy_the_stages_of(original, cx),
-            Some((MenuOf::Repos | MenuOf::Loops, Pick::Turn { .. })) | None => {}
+            Some((_, Pick::DefaultLoop(name))) => self.set_the_default_loop(name, cx),
+            Some((MenuOf::Repos | MenuOf::Loops | MenuOf::DefaultLoop, Pick::Turn { .. }))
+            | None => {}
         }
     }
 

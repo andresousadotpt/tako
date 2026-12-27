@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tako_protocol::arm::ArmId;
+use tako_protocol::types::SessionId;
 
 use super::agent_session::AgentSessionId;
 use super::place::Place;
@@ -93,14 +94,19 @@ async fn find_place(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<Place, Strin
     temp::create(&spec.temp)
         .map_err(|error| format!("Can't create the arm's temp folder: {error}."))?;
     match &spec.workplace {
-        Workplace::Create(new) => {
-            let worktree = create_worktree(daemon, new).await?;
-            trust_methods::arm::remember_new_worktree(daemon, &spec.session, &worktree.worktree)
-                .await;
-            Ok(Place::from(worktree))
-        }
+        Workplace::Create(new) => make_worktree(daemon, &spec.session, new).await,
         Workplace::Join(place) | Workplace::Restore { place, .. } => Ok(place.clone()),
     }
+}
+
+pub async fn make_worktree(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    new: &NewWorktree,
+) -> Result<Place, String> {
+    let worktree = create_worktree(daemon, new).await?;
+    trust_methods::arm::remember_new_worktree(daemon, session, &worktree.worktree).await;
+    Ok(Place::from(worktree))
 }
 
 async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree, String> {

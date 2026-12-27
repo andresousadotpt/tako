@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::task::{LoopRun, LoopRunState, LoopStopped, RunStageArmState};
 use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 
 use crate::connection::Connection;
@@ -57,6 +58,7 @@ fn line(summary: &SessionSummary, connection: &Connection, cx: &App) -> Option<S
     let flow = connection.push_flow(&summary.session);
     task_line(summary, live, &|repo| name_of_repo(repo, cx))
         .or_else(|| sidebar_line::of_the_card(flow?))
+        .or_else(|| loop_line(live?))
         .or_else(|| arms_line(live?))
         .or_else(|| {
             let worktrees = connection.live_sessions().worktrees(&summary.session);
@@ -74,14 +76,65 @@ fn task_line(
     live: Option<&LiveSession>,
     name_of: NameOfRepo<'_>,
 ) -> Option<StatusLine> {
+    let task = live.and_then(|live| live.info().task.as_ref());
+    let run = task.and_then(|task| task.run.as_ref());
     let text = match summary.waits_for? {
+        WaitsFor::Loop => {
+            return Some(StatusLine {
+                tone: if has_a_failed_arm(run) {
+                    Tone::Failed
+                } else {
+                    Tone::Asking
+                },
+                text: labels::loop_run::waits_in_the_sidebar(run),
+            });
+        }
         WaitsFor::Plan => labels::task::PLAN_WAITING.to_string(),
-        WaitsFor::Compare => live.and_then(|live| live.info().task.as_ref()).map_or_else(
+        WaitsFor::Compare => task.map_or_else(
             || labels::task::COMPARE_READY.to_string(),
             |task| labels::task::compare_ready(task, name_of),
         ),
         WaitsFor::Permission | WaitsFor::Failed => return None,
     };
+    Some(StatusLine {
+        tone: Tone::Working,
+        text,
+    })
+}
+
+fn has_a_failed_arm(run: Option<&LoopRun>) -> bool {
+    run.is_some_and(|run| {
+        matches!(
+            run.state,
+            LoopRunState::Stopped {
+                why: LoopStopped::ArmFailed { .. }
+            }
+        )
+    })
+}
+
+fn loop_line(live: &LiveSession) -> Option<StatusLine> {
+    let task = live.info().task.as_ref()?;
+    let run = task.run.as_ref()?;
+    if has_a_failed_arm(Some(run)) {
+        return Some(StatusLine {
+            tone: Tone::Failed,
+            text: labels::loop_run::waits_in_the_sidebar(Some(run)),
+        });
+    }
+    let has_trouble = live
+        .info()
+        .arms
+        .iter()
+        .any(|arm| arm.state == ArmState::Failed || live.starting(&arm.arm).is_some());
+    if run.state != LoopRunState::Running || has_trouble {
+        return None;
+    }
+    let mut working = run.stages.iter().flat_map(|stage| &stage.arms);
+    let text = working.find_map(|arm| {
+        let works = arm.state == RunStageArmState::Working;
+        works.then(|| labels::loop_run::works_on(arm, task.plan.as_ref()))?
+    })?;
     Some(StatusLine {
         tone: Tone::Working,
         text,
@@ -133,7 +186,7 @@ mod tests {
     use tako_protocol::storage::RepoId;
     use tako_protocol::trust::ArmConfig;
     use tako_protocol::types::{SessionState, SessionTitle};
-    use tako_testkit::sample_task;
+    use tako_testkit::{LoopMoment, sample_loop, sample_task};
 
     use super::*;
     use crate::parts::repo_badge::repo_name;
@@ -192,6 +245,14 @@ mod tests {
         Some((line.tone, line.text))
     }
 
+    fn in_a_loop(moment: LoopMoment, arms: Vec<SessionArm>) -> LiveSessions {
+        let mut live = session_with(arms);
+        let mut info = live.session(&api()).unwrap().info().clone();
+        info.task = Some(sample_loop(moment));
+        live.apply_session(info);
+        live
+    }
+
     fn waiting_for(waits_for: WaitsFor) -> SessionSummary {
         SessionSummary {
             session: api(),
@@ -229,6 +290,44 @@ mod tests {
             task_line(&summary, live.session(&api()), &name_of),
             blue("Compare ready · Writer on web")
         );
+    }
+
+    #[test]
+    fn a_loop_that_waits_says_what_for() {
+        let summary = waiting_for(WaitsFor::Loop);
+        let line = |live: Option<&LiveSession>| {
+            let line = task_line(&summary, live, &name_of).unwrap();
+            (line.tone, line.text)
+        };
+        let turn = (Tone::Asking, "Your turn in the loop".to_string());
+        assert_eq!(line(None), turn);
+        for (moment, tone, text) in [
+            (LoopMoment::AtAGate, Tone::Asking, "Your turn in the loop"),
+            (
+                LoopMoment::SaidNoTooOften,
+                Tone::Asking,
+                "Loop stopped: Reviewer said no",
+            ),
+            (LoopMoment::ArmFailed, Tone::Failed, "Tester failed"),
+            (LoopMoment::Crashed, Tone::Asking, "Loop stopped"),
+        ] {
+            let live = in_a_loop(moment, Vec::new());
+            let line = line(live.session(&api()));
+            assert_eq!(line, (tone, text.to_string()), "{moment:?}");
+        }
+    }
+
+    #[test]
+    fn a_loop_that_runs_says_who_is_on_which_step() {
+        let text = |state: ArmState| {
+            let live = in_a_loop(LoopMoment::Running, vec![arm("writer-1", state, true)]);
+            loop_line(live.session(&api()).unwrap()).map(|line| line.text)
+        };
+        assert_eq!(
+            text(ArmState::Running).as_deref(),
+            Some("Writer · step 2 of 3")
+        );
+        assert_eq!(text(ArmState::Failed), None);
     }
 
     #[test]

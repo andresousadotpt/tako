@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui::{Context, Task};
 use tako_protocol::CallError;
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
@@ -18,6 +20,14 @@ impl Connection {
             let loops = takod.list_loops(params.folders)?;
             Ok((arms, loops))
         })
+    }
+
+    pub fn list_loops(
+        &self,
+        folders: Vec<PathBuf>,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LoopList, CallError>> {
+        self.call(cx, move |takod| takod.list_loops(folders))
     }
 
     pub fn set_arm_off(

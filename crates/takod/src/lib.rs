@@ -42,6 +42,7 @@ mod language_server_methods;
 pub mod language_servers;
 mod layout;
 mod loop_methods;
+mod loops;
 mod marker;
 mod mcp;
 mod mcp_methods;

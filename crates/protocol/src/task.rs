@@ -4,7 +4,7 @@ use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::model::{ModelSetting, ModelSource};
-use crate::storage::RepoId;
+use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, InvalidParamsData, SessionId};
 use crate::{code, method};
 
@@ -27,6 +27,121 @@ pub struct Task {
     pub prompt: String,
     pub plan: Option<Plan>,
     pub compares: Vec<Compare>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<LoopRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopRun {
+    pub state: LoopRunState,
+    pub stages: Vec<RunStage>,
+    pub sent_back: Option<SentBack>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "is")]
+pub enum LoopRunState {
+    Running,
+    WaitsForGo,
+    WaitsForYou { text: Option<String> },
+    Stopped { why: LoopStopped },
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum LoopStopped {
+    ArmFailed {
+        name: String,
+        error: Option<String>,
+    },
+    ByYou {
+        name: String,
+    },
+    SaidNoTooOften {
+        name: String,
+        times: u32,
+        why: String,
+        back_to: Option<String>,
+    },
+    TakodCrashed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunStage {
+    pub kind: RunStageKind,
+    pub name: String,
+    pub state: RunStageState,
+    pub arms: Vec<RunStageArm>,
+}
+
+impl Task {
+    pub fn has_every_arm_off(&self) -> bool {
+        let (Some(plan), Some(run)) = (&self.plan, &self.run) else {
+            return false;
+        };
+        let has_arms_to_come = run
+            .stages
+            .iter()
+            .any(|stage| stage.kind == RunStageKind::Arms && stage.state == RunStageState::Next);
+        plan.state == PlanState::Waiting
+            && !has_arms_to_come
+            && plan.arms.iter().any(|arm| arm.off.is_some())
+    }
+}
+
+impl LoopRun {
+    pub fn waits_for_you(&self) -> bool {
+        matches!(
+            self.state,
+            LoopRunState::WaitsForYou { .. } | LoopRunState::Stopped { .. }
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStageKind {
+    Arms,
+    You,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStageState {
+    Done,
+    Now,
+    Next,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunStageArm {
+    pub arm: ArmId,
+    pub name: String,
+    pub repo: RepoId,
+    pub step: Option<StepId>,
+    pub state: RunStageArmState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunStageArmState {
+    Working,
+    Done,
+    GaveNoResult,
+    SaidNo,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentBack {
+    pub from: usize,
+    pub to: usize,
+    pub round: u32,
+    pub most_rounds: u32,
+    pub name: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +224,7 @@ pub enum LoopSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanArm {
     pub stage: String,
+    pub arm_file: String,
     pub name: String,
     pub repos: Vec<RepoId>,
     pub swaps: Vec<ArmSwap>,
@@ -128,6 +244,7 @@ pub struct ArmSwap {
 pub enum ArmOff {
     Session,
     Repos(Vec<RepoId>),
+    You,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +395,24 @@ pub enum PlanChange {
         step: StepId,
     },
     UseSteps,
+    Loop {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopCantStartData {
+    #[serde(rename = "loop")]
+    pub loop_choice: LoopChoice,
+    pub why: WhyNoLoop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum WhyNoLoop {
+    EveryArmIsOff,
+    BrokenFile { error: FileError },
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +420,12 @@ pub struct TaskStartParams {
     pub session: SessionId,
     pub task: TaskId,
     pub revision: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskGoOnParams {
+    pub session: SessionId,
+    pub task: TaskId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +516,10 @@ impl RpcError {
         RpcError::new(code::PLAN_CHANGED, reason.message()).with_data(PlanChangedData { reason })
     }
 
+    pub fn loop_cant_start(message: impl Into<String>, data: LoopCantStartData) -> RpcError {
+        RpcError::new(code::LOOP_CANT_START, message).with_data(data)
+    }
+
     pub fn step_needs_text() -> RpcError {
         refused_field("text", "A step needs some text.".to_string())
     }
@@ -414,6 +559,14 @@ impl Client {
             change: change.clone(),
         };
         self.call_with(method::TASK_CHANGE_PLAN, &params)
+    }
+
+    pub fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError> {
+        let params = TaskGoOnParams {
+            session: session.clone(),
+            task: task.clone(),
+        };
+        self.call_with(method::TASK_GO_ON, &params)
     }
 
     pub fn start_task(

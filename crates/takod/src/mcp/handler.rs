@@ -73,7 +73,10 @@ impl ServerHandler for TakoServer {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let grant = caller(&context)?;
-        Ok(ListToolsResult::with_all_items(tools::list(&grant)))
+        Ok(ListToolsResult::with_all_items(tools::list(
+            &self.daemon,
+            &grant,
+        )))
     }
 
     async fn call_tool(
@@ -81,9 +84,9 @@ impl ServerHandler for TakoServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        caller(&context)?;
+        let grant = caller(&context)?;
         let daemon = Arc::clone(&self.daemon);
-        let result = tools::call(daemon, &request.name, request.arguments).await;
+        let result = tools::call(daemon, &grant.arm, &request.name, request.arguments).await;
         Ok(result.into())
     }
 }

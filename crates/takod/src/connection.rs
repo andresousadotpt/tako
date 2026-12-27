@@ -349,10 +349,18 @@ impl Connection {
                 id,
                 agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
             ),
-            method::TASK_CHANGE_PLAN => {
-                self.reply(id, task_methods::change_plan(&self.daemon, params))
-            }
-            method::TASK_START => self.reply(id, task_methods::start(&self.daemon, params)),
+            method::TASK_CHANGE_PLAN => self.reply_later(
+                id,
+                task_methods::change_plan(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::TASK_START => self.reply_later(
+                id,
+                task_methods::start(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::TASK_GO_ON => self.reply_later(
+                id,
+                task_methods::go_on(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::TASK_CLOSE_COMPARE => {
                 self.reply(id, task_methods::close_compare(&self.daemon, params))
             }

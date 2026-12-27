@@ -10,6 +10,7 @@ use tako_protocol::types::{Empty, SessionId};
 use crate::arm_file_methods;
 use crate::daemon::Daemon;
 use crate::definitions::name;
+use crate::loops::before_go;
 use crate::params::field;
 use crate::storage::set_error;
 use crate::{folder_id, repo_settings};
@@ -33,6 +34,7 @@ pub async fn set_off(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty
         })?,
     }
     arm_file_methods::notify_changed(&daemon);
+    before_go::show_which_arms_are_off(&daemon).await;
     Ok(Empty {})
 }
 

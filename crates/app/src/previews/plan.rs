@@ -20,6 +20,7 @@ use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
 mod compare;
+mod loop_run;
 mod top_bar;
 
 const SYNC: &str = "sync-service";
@@ -94,6 +95,10 @@ fn with_repos_of_acme(mut task: Task) -> Task {
     }
     for level in &mut plan.loop_choice.levels {
         level.repo.iter_mut().for_each(to_acme);
+    }
+    let stages = task.run.iter_mut().flat_map(|run| &mut run.stages);
+    for arm in stages.flat_map(|stage| &mut stage.arms) {
+        to_acme(&mut arm.repo);
     }
     for compare in &mut task.compares {
         for pin in &mut compare.pins {
@@ -215,12 +220,11 @@ fn splitter() -> Value {
     json!([sample_arm("splitter-1", "claude-code", false)])
 }
 
-fn all_controls() -> TaskControls {
+fn with_every_control(controls: &TaskControls) -> TaskControls {
     TaskControls {
-        pick_another_loop: Some(Rc::new(|_, _, _| {})),
         pick_stakes: Some(Rc::new(|_, _, _| {})),
         try_again: Some(Rc::new(|_, _, _| {})),
-        undo_arm_off: Some(Rc::new(|_, _, _| {})),
+        ..controls.clone()
     }
 }
 
@@ -303,6 +307,7 @@ struct Scene {
     refusal: Option<(&'static str, RpcError)>,
     acts: Vec<Act>,
     said: Option<&'static str>,
+    prompt: Option<&'static str>,
     tab_next_to_terminals: Option<Tab>,
     session: &'static str,
     folders: Option<Vec<&'static str>>,
@@ -318,6 +323,7 @@ impl Scene {
             refusal: None,
             acts: Vec::new(),
             said: None,
+            prompt: None,
             tab_next_to_terminals: None,
             session: PLAN_SESSION,
             folders: None,
@@ -378,6 +384,7 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
         show_the_compared_files(&takod);
     }
     takod.set_settings_file(appearance_setting(mode));
+    takod.set_reply(method::LOOP_LIST, json!({"files": sample_loops()}));
     if let Some((method, error)) = &scene.refusal {
         takod.fail_with(method, error.clone());
     }
@@ -401,15 +408,19 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     cx.update(|cx| {
         window.update(cx, |workspace, _, cx| {
             workspace.select(Selection::Session(SessionId(scene.session.to_string())), cx);
-            workspace
-                .session_view()
-                .update(cx, |view, cx| view.connect_the_task(all_controls(), cx));
+            workspace.session_view().update(cx, |view, cx| {
+                let controls = with_every_control(view.task_controls());
+                view.connect_the_task(controls, cx)
+            });
         })
     })
     .expect("can't select in the window");
     cx.run_until_parked();
     if let Some(tab) = scene.tab_next_to_terminals {
         show_the_tab(tab, window, &mut cx);
+    }
+    if let Some(prompt) = scene.prompt {
+        send(prompt, scene.session, window, &mut cx);
     }
     for act in &scene.acts {
         for event in act.events() {
@@ -429,6 +440,41 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
         settle(window, &mut cx);
     }
     picture_of(window, &mut cx)
+}
+
+fn send(prompt: &str, session: &str, window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) {
+    let session = SessionId(session.to_string());
+    cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| {
+            let view = workspace.session_view().clone();
+            view.update(cx, |view, cx| {
+                view.start_task(session, prompt.to_string(), None, window, cx)
+            });
+        })
+    })
+    .expect("can't send the prompt");
+    cx.run_until_parked();
+}
+
+fn sample_loops() -> Vec<Value> {
+    let place = |name: &str| {
+        if name == "careful" {
+            json!({"source": "repo", "folder": sample_folder(WEB), "path": "careful.yaml"})
+        } else {
+            json!({"source": "shipped"})
+        }
+    };
+    ["feature", "debug", "refactor", "urgent", "careful"]
+        .map(|name| {
+            json!({
+                "name": name, "place": place(name),
+                "content": {"loop": {
+                    "shown_name": null, "intent": null, "learning": "auto", "model": null,
+                    "entries": [],
+                }},
+            })
+        })
+        .to_vec()
 }
 
 fn two_terminals() -> Value {
@@ -451,14 +497,18 @@ fn show_the_tab(tab: Tab, window: WindowHandle<Workspace>, cx: &mut HeadlessAppC
 }
 
 fn preview_scene(name: &str, mockup: &str, scene: Scene) {
+    preview_next_to(name, &format!("ship-a-feature/{mockup}.png"), &scene);
+}
+
+fn preview_next_to(name: &str, mockup: &str, scene: &Scene) {
     let folder = output_folder();
-    let light = render_scene(ThemeMode::Light, &scene);
-    let dark = render_scene(ThemeMode::Dark, &scene);
+    let light = render_scene(ThemeMode::Light, scene);
+    let dark = render_scene(ThemeMode::Dark, scene);
     write_png(&light, &folder.join(format!("{name}-light.png")));
     write_png(&dark, &folder.join(format!("{name}-dark.png")));
     let mockup = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(MOCKUPS)
-        .join(format!("ship-a-feature/{mockup}.png"));
+        .join(mockup);
     if mockup.exists() {
         write_png(
             &side_by_side(&read_png(&mockup), &half_size(&light)),

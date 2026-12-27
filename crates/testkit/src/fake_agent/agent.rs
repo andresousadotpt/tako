@@ -23,9 +23,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::script::{
-    Answer, ElicitAnswer, ElicitUrl, Expect, Method, OFFERED_ANSWERS, Permission, Script,
+    Answer, CallTool, ElicitAnswer, ElicitUrl, Expect, Method, OFFERED_ANSWERS, Permission, Script,
     ScriptedError, Step, WriteFile,
 };
+use super::tako_tools::TakoServer;
 
 pub const SESSION_ID: &str = "fake-session";
 
@@ -38,6 +39,7 @@ struct State {
     failure: Option<Error>,
     crash: Option<oneshot::Sender<usize>>,
     cwd: Option<PathBuf>,
+    tako: Option<TakoServer>,
 }
 
 struct Run {
@@ -107,6 +109,7 @@ impl Run {
                 failure: None,
                 crash: Some(crash),
                 cwd: None,
+                tako: None,
             }),
             cancels: futures::lock::Mutex::new(cancels),
             cancel,
@@ -126,7 +129,8 @@ impl Run {
             .append(true)
             .open(log)
             .map_err(Error::into_internal_error)?;
-        writeln!(file, "{line}").map_err(Error::into_internal_error)
+        file.write_all(format!("{line}\n").as_bytes())
+            .map_err(Error::into_internal_error)
     }
 
     fn env_values(&self) -> Value {
@@ -167,14 +171,17 @@ impl Run {
         }
     }
 
-    fn remember_cwd(&self, request: &ClientRequest) {
+    fn remember_session(&self, request: &ClientRequest) {
         let cwd = match request {
             ClientRequest::NewSessionRequest(new) => &new.cwd,
             ClientRequest::LoadSessionRequest(load) => &load.cwd,
             ClientRequest::ResumeSessionRequest(resume) => &resume.cwd,
             _ => return,
         };
-        self.state().cwd = Some(cwd.clone());
+        let params = serde_json::to_value(request).unwrap_or(Value::Null);
+        let mut state = self.state();
+        state.cwd = Some(cwd.clone());
+        state.tako = TakoServer::read(&params);
     }
 
     fn write(&self, number: usize, write: &WriteFile) -> Result<(), Error> {
@@ -190,6 +197,16 @@ impl Run {
                 path.display()
             ))
         })
+    }
+
+    async fn call_tool(&self, number: usize, call: CallTool) -> Result<(), Error> {
+        let tako = self.state().tako.clone().ok_or_else(|| {
+            script_failed(format!(
+                "Step {number} calls a tool, but no session has tako's server"
+            ))
+        })?;
+        let called = tako.call(call).await;
+        called.map_err(|error| script_failed(format!("Step {number}: {error}")))
     }
 
     async fn wait_for_cancel(&self) {
@@ -239,7 +256,7 @@ fn exchange(
     if let Some(error) = params_mismatch(number, expect, &request) {
         return run.fail(responder, error);
     }
-    run.remember_cwd(&request);
+    run.remember_session(&request);
     for update in &expect.updates {
         notify(&connection, &SessionId::new(SESSION_ID), update.clone())?;
     }
@@ -324,6 +341,7 @@ async fn play_turn(
             Step::Send(update) => notify(connection, session, update)?,
             Step::Handoff(handoff) => notify(connection, session, agent_text(handoff.markdown()))?,
             Step::Write(write) => run.write(number, &write)?,
+            Step::CallTool(call) => run.call_tool(number, call).await?,
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
             Step::ElicitUrl(elicit) => elicit_url(connection, session, number, elicit).await?,
             Step::Error(error) => return Ok(TurnEnd::Error(error.into_error())),

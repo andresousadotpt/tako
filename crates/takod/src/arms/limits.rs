@@ -33,6 +33,10 @@ impl Limits {
             .collect()
     }
 
+    pub fn may_change_files(&self) -> bool {
+        self.tools.contains(&ArmTool::Edit) || self.tools.contains(&ArmTool::Run)
+    }
+
     pub fn takes_your_servers(&self) -> bool {
         self.tools.contains(&ArmTool::Mcp)
     }

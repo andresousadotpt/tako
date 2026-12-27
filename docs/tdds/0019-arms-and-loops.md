@@ -53,14 +53,16 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 
 ### Parts
 
-| Part          | Where in `takod`               | Job                                                             |
-| ------------- | ------------------------------ | --------------------------------------------------------------- |
-| Definitions   | `definitions/`                 | Reads arm and loop files, checks them, and finds one by name    |
-| Shipped files | `crates/takod/arms/`, `loops/` | The nine default arms and the default loops, built into `takod` |
-| Arm rules     | `rules/`                       | Turns an arm's `tools` and `permissions` into rules             |
-| Loop choice   | `loops/choice.rs`              | Finds the loop for a prompt. Pure                               |
-| Runner state  | `loops/run.rs`                 | Decides what runs next, from what just ended. Pure              |
-| Runner        | `loops/runner.rs`              | Starts arms, passes handoffs, and saves the run                 |
+| Part          | Where in `takod`               | Job                                                                 |
+| ------------- | ------------------------------ | ------------------------------------------------------------------- |
+| Definitions   | `definitions/`                 | Reads arm and loop files, checks them, and finds one by name        |
+| Shipped files | `crates/takod/arms/`, `loops/` | The nine default arms and the default loops, built into `takod`     |
+| Arm rules     | `rules/`                       | Turns an arm's `tools` and `permissions` into rules                 |
+| Loop choice   | `loops/choice.rs`              | Finds the loop for a prompt. Pure                                   |
+| Runner state  | `loops/run.rs`                 | Decides what runs next, from what just ended. Pure                  |
+| Runner        | `loops/runner.rs`              | Starts arms, passes handoffs, and saves the run                     |
+| Before Go     | `loops/before_go.rs`           | Changes the loop while the plan waits, and shows which arms are off |
+| Loop tools    | `mcp/loop_tools.rs`            | `step_add` and `result_set`                                         |
 
 ### Definitions
 
@@ -69,7 +71,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 - **A repo's files count only after you trust the repo.** `takod` reads them from your folder, never from an arm's worktree. So an arm can't change its own limits.
 - **The trust question** shows an arm's `model`, `tools`, `permissions`, `replaces`, and `stage`, and a loop's `stages`.
 - **A broken file** is left out. Its row on the Arms and loops page shows the error, and `tako check` prints it. The next nearest file with that name takes its place.
-- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. A repo's loop can name the shipped arms, yours, and the repo's own. The loop line says "No arm is named reveiwer".
+- **A name nobody has:** a loop with `arms: [reveiwer]` doesn't start. A repo's loop can name the shipped arms, yours, and the repo's own. A red box over the composer says why, and at which line.
 
 ### The default arms
 
@@ -121,6 +123,34 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 **Auto** takes the loop whose `intent` is the one tako read. The nearest file wins: the repo's, yours, then the shipped one. #47 builds the reading. Until then, Auto starts one arm with no loop, as today.
 
+### Start a loop
+
+`arm.start` stays the one entry point ([TDD 0005](0005-agents.md#interfaces)). The app calls it for each new prompt, and `takod` picks the loop.
+
+1. **No loop runs in the session.** `takod` picks one for the prompt. With a loop, it makes the task and the run, and starts the first stage. The reply names the first arm of that stage.
+2. **A loop runs already.** The prompt starts one arm with no loop, next to the run. A prompt that names a loop is refused, because one session runs one loop at a time.
+3. **`arm_file` or `worktree_of` is set.** You asked for one arm, so no loop starts.
+4. **The loop can't start.** `takod` answers with `-32038` and makes nothing: no task, no worktree. See [A loop that can't start](#a-loop-that-cant-start).
+5. **A loop that starts with a gate** can't start either, because nobody would have worked yet.
+
+**What the thread shows.** An arm's prompt also holds tako's rules, its role, and the handoffs. The thread shows only your words. An agent that loads an old session sends the whole prompt back, so `takod` finds your words in it then too.
+
+### Change the loop
+
+**Change** in the loop line and **Pick another loop** open the same menu: the loops from `loop.list` that can run, with the repo's name after a repo's own. The menu marks the one that runs.
+
+- **Before Go,** the app sends `task.change_plan` with `{kind: loop, name}`. `takod` first checks that the new loop can start. If it can't, the old loop and its plan stay.
+- **Then** it saves a new plan and a new run, stops the old loop's arms, and starts the first stage. The new arms work in the same worktrees. The old steps go.
+- **After Go,** it's refused with `-32023`.
+
+### A loop that can't start
+
+`-32038` holds `loop`, the loop choice, and `why`: `every_arm_is_off`, `broken_file` with the file's error, or `other`.
+
+- **Your prompt stays in the composer.** Over it, the app shows which loop it was, why, **Pick another loop**, and **Open file**.
+- **Pick another loop** there sends the same prompt with the new loop's name in front.
+- **Every arm is off while the plan waits:** a card takes the plan card's place, and **Go** is off. `takod` refuses `task.start` too. Turn an arm on, and the plan is back.
+
 ### The runner
 
 `takod` copies the loop into the run when it starts. An edit to the file changes the next run, not this one.
@@ -134,11 +164,11 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 **Worktrees.** A loop uses one worktree per repo. The first arm that starts there makes it, and every later arm works in the same one. It's named after the loop's first arm with `edit`, like `tako/retry/writer-1`.
 
-- **Only one arm writes at a time** ([TDD 0005](0005-agents.md#worktrees)). An arm with `edit` or `run` waits for its turn. Arms that have neither run at the same time.
+- **Only one arm writes at a time** ([TDD 0005](0005-agents.md#worktrees)). An arm with `edit` or `run` waits for its turn. Arms that have neither take no write lock, so they run at the same time.
 - **`per: step`** gives each arm its own worktree, so arms can test several ideas at once.
 - **With no repo,** arms work in the folder or the scratch folder, and take turns there ([TDD 0017](0017-no-repo.md#where-an-arm-works)). With `per: step`, they take turns too.
 
-**Steps.** An arm with `edit` takes the next waiting step, does it in one turn, and takes the next. With `per: repo`, it takes the steps of its repo. A step for every repo is done when each repo's arm has done it. With no step waiting, the arm gets the whole task in one turn.
+**Steps.** An arm with `edit` takes the next waiting step, does it in one turn, and takes the next. With `per: repo`, it takes the steps of its repo. A step for every repo is done when each repo's arm has done it. With no step waiting, the arm gets the whole task in one turn. With `per: step`, each arm keeps its own step.
 
 **Handoffs.** An arm gets the full handoffs of the stage before it. From earlier stages, it gets only Decisions and Files. So the choices stay, and the prompt stays short. After a stage that writes, tako also saves the diff to `.tako/handoffs/changes.diff` and names it, because a Reviewer with only `read` can't run `git diff`.
 
@@ -165,15 +195,15 @@ When any arm of a stage says it didn't pass, the run goes back to `back_to`.
 
 ### When a loop stops
 
-| Why                             | What you do                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| An arm failed                   | **Start again** on the arm ([TDD 0005](0005-agents.md#start-again)). The loop goes on |
-| You stopped an arm              | **Go on** without it, or send it a prompt                                             |
-| It went back `max` times        | **Go on** to the next stage, or tell the Writer what to change                        |
-| `takod` restarted for an update | Nothing. The loop goes on when the session opens                                      |
-| `takod` crashed during a turn   | **Go on** runs the stage's unfinished arms again                                      |
+| Why                                                  | What you do                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| An arm failed                                        | **Start again** on the arm ([TDD 0005](0005-agents.md#start-again)). The loop goes on |
+| You stopped an arm                                   | **Go on** without it, or send it a prompt                                             |
+| It went back `max` times                             | **Go on** to the next stage, or tell the Writer what to change                        |
+| `takod` restarted for an update                      | Nothing. The loop goes on when the session opens                                      |
+| `takod` crashed during a turn, or between two stages | **Go on** runs the stage's unfinished arms again                                      |
 
-The other arms of the stage finish first. A stopped loop puts the session under Needs you. **Stop** in the top bar ends the arms and the loop.
+The other arms of the stage finish first. A stopped loop puts the session under Needs you. **Stop all** in the top bar stops the arms, and the loop waits for **Go on**.
 
 ### Turn an arm off
 
@@ -184,6 +214,8 @@ The other arms of the stage finish first. A stopped loop puts the session under 
 | The session file           | **For this session** |
 | The repo's settings (#180) | **In sync-service**  |
 | `~/.tako/settings.yaml`    | **Everywhere**       |
+
+The plan lists an arm that's off, with where: `off` is `session`, `repos`, or `you`. **Undo** in the loop panel turns one on again for the session. For the other two, use the switch on the page.
 
 An arm that replaces another has its own switch. When it's off, the arm it replaced runs again.
 
@@ -200,6 +232,7 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 - **Edit** opens your file or the repo's. For a default, it first makes your own copy with the same name, in `~/.tako`.
 - **In a repo you trust, a new file needs no trust question.** `takod` wrote it, so it's in the trust record. In a repo you don't trust, or behind a link that leads out of the repo, `takod` refuses.
 - **What the agent can't limit** is under the arm: from `hides_tools` and `has_sandbox` in `agent.list`.
+- **Your default loop** sets `default_loop` in `settings.yaml`. Its menu has Auto, the shipped loops, and yours. A repo's loop isn't there, because other repos don't have it.
 - **For this session** is in the menu when you came from a session. **In sync-service** is there when the page shows that repo.
 
 ### The default loops
@@ -243,9 +276,26 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                  |
 | `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                  |
 
-- **`Task` gets `run`:** its state (`running`, `waiting`, `stopped`, or `done`), its stage, how often it went back, and why it stopped. `PROTOCOL` goes up.
-- **`task.change_plan`** gets the kind `loop`, for **Change** in the loop line. Its arms stop, and the new loop starts from its first stage.
-- **`ArmOff`** gets `you`, for an arm that's off everywhere.
+- **`Task` gets `run`** ([The run in the app](#the-run-in-the-app)). `PROTOCOL` goes up to 106.
+- **`task.change_plan`** gets the kind `loop`, for **Change** in the loop line. See [Change the loop](#change-the-loop).
+- **`ArmOff`** gets `you`, for an arm that's off everywhere. `PlanArm` gets `arm_file`, the name **Undo** sends.
+- **`waits_for`** in `session.list` gets `loop`: a gate, or a loop that stopped.
+
+### The run in the app
+
+`run` is what the strip on [screen 226](../../design/previews/build-your-own/226-loop-running.png) draws. `null` for a task with no loop.
+
+| Field       | What                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `state`     | `is`: `running`, `waits_for_go`, `waits_for_you` with `text`, `stopped` with `why`, or `done`               |
+| `stages`    | In order: `kind` (`arms` or `you`), `name`, `state` (`done`, `now`, or `next`), and `arms`                  |
+| `arms`      | In a stage: the arm's ID, name, `repo`, `step`, and `state`, like `working`, `said_no`, or `gave_no_result` |
+| `sent_back` | While work is sent back: `from` and `to` as places in `stages`, `round`, `most_rounds`, `name`, and `why`   |
+
+- **Left out of `stages`:** a stage with no arm to run, and the learning stages.
+- **`why`** is `arm_failed`, `by_you`, `said_no_too_often`, or `takod_crashed`, each with the names the text needs.
+- **The strip** is a row under your prompt, in place of the loop line after **Go**. In a narrow window, the stages that are done fold into one.
+- **⌘↵** in an empty composer is **Continue** at a gate. It never goes past a loop that stopped.
 
 ### The canvas and the file
 
@@ -261,14 +311,14 @@ So `takod` moves and removes a stage as whole lines, with the comments right abo
 
 ### Errors
 
-| What fails                                       | What you see                                                      |
-| ------------------------------------------------ | ----------------------------------------------------------------- |
-| A file doesn't parse, or has an unknown field    | Its row has the line and the reason, with **Ask an agent**        |
-| The name of a new file is taken, or isn't a name | The form stays open, with the reason under the name               |
-| A loop names an arm that doesn't exist           | The loop line: "No arm is named reveiwer". The loop doesn't start |
-| Two arms in one place replace the same arm       | Both rows say so. The arm they replace runs                       |
-| Every arm of the loop is off                     | **Go** is off, with "Every arm in this loop is off."              |
-| The canvas saves over a change you made by hand  | The canvas shows your change, and asks you to do yours again      |
+| What fails                                       | What you see                                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| A file doesn't parse, or has an unknown field    | Its row has the line and the reason, with **Ask an agent**                                          |
+| The name of a new file is taken, or isn't a name | The form stays open, with the reason under the name                                                 |
+| A loop names an arm that doesn't exist           | The loop doesn't start. A red box says "No arm is named reveiwer. Look at line 14 of careful.yaml." |
+| Two arms in one place replace the same arm       | Both rows say so. The arm they replace runs                                                         |
+| Every arm of the loop is off                     | **Go** is off, with "Every arm in this loop is off"                                                 |
+| The canvas saves over a change you made by hand  | The canvas shows your change, and asks you to do yours again                                        |
 
 ## Options
 
@@ -302,9 +352,9 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 1. **Mockups.** Done: screens 226 and 227.
 2. **Arm files** (#42): the parser, the shipped arms, `tako check`, the trust question, and `arm_file.list`.
 3. **Arm rules** (#42): `tools` and `permissions` for one arm, `replaces`, and `arms_off`.
-4. **The Arms and loops page** (#42), like screens 13 and 227. Built. **Your default loop** comes with step 5. Importing, sharing, and building an arm by chat come after M4.
-5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels.
-6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts.
+4. **The Arms and loops page** (#42), like screens 13 and 227. Built. Importing, sharing, and building an arm by chat come after M4.
+5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels. Built.
+6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts. Built, with **Change** and **Your default loop**.
 7. **The default loops** (#45, #46), tried on real agents (#75).
 8. **The canvas** (#44), like screen 14.
 9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`.

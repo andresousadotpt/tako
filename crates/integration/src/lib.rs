@@ -3,6 +3,7 @@ pub mod arms;
 pub mod development_build;
 pub mod git;
 pub mod language_servers;
+pub mod loops;
 pub mod one_agent;
 pub mod program;
 pub mod remote_mcp;

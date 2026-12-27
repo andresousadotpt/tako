@@ -19,7 +19,7 @@ use crate::arms::workplace::Workplace;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::marker;
-use crate::model_settings;
+use crate::model_settings::{self, Levels};
 use crate::pull_requests::draft::{self, RepoRead};
 use crate::pull_requests::send;
 use crate::sessions::file::SessionFile;
@@ -48,9 +48,7 @@ pub async fn spec(
         .ok_or_else(no_arm)?;
     let model = model_settings::for_arm(
         agent,
-        None,
-        file.model.clone(),
-        model_settings::your_default(daemon),
+        Levels::default().with_session(daemon, file),
         |agent| daemon.agents().shown_name(agent),
     )
     .unwrap_or_else(|_| first_arm.model.clone());

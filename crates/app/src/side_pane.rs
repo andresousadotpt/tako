@@ -128,7 +128,6 @@ impl SidePane {
         cx.notify();
     }
 
-    #[cfg(test)]
     pub fn connect(&mut self, controls: TaskControls, cx: &mut Context<SidePane>) {
         self.task_controls = controls;
         cx.notify();

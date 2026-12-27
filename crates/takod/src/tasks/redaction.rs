@@ -1,4 +1,4 @@
-use tako_protocol::task::{Compare, Found, Plan, Step, Task};
+use tako_protocol::task::{Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, Step, Task};
 use tako_redact::redact;
 
 pub fn redact_task(task: &mut Task, known_values: &[String]) {
@@ -7,15 +7,52 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
     if let Some(Plan {
         found: Found { area, .. },
         steps,
+        by,
+        arms,
         ..
     }) = &mut task.plan
     {
+        by.iter_mut().for_each(|by| hide(&mut by.name));
+        arms.iter_mut().for_each(|arm| hide(&mut arm.name));
         area.iter_mut().for_each(hide);
         steps.iter_mut().for_each(|Step { text, .. }| hide(text));
     }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
     }
+    if let Some(run) = &mut task.run {
+        texts_in(run).into_iter().for_each(hide);
+    }
+}
+
+fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
+    let mut texts: Vec<&mut String> = Vec::new();
+    match &mut run.state {
+        LoopRunState::WaitsForYou { text } => texts.extend(text),
+        LoopRunState::Stopped { why } => match why {
+            LoopStopped::ArmFailed { name, error } => {
+                texts.push(name);
+                texts.extend(error);
+            }
+            LoopStopped::ByYou { name } => texts.push(name),
+            LoopStopped::SaidNoTooOften {
+                name, why, back_to, ..
+            } => {
+                texts.extend([name, why]);
+                texts.extend(back_to);
+            }
+            LoopStopped::TakodCrashed => {}
+        },
+        LoopRunState::Running | LoopRunState::WaitsForGo | LoopRunState::Done => {}
+    }
+    for stage in &mut run.stages {
+        texts.push(&mut stage.name);
+        texts.extend(stage.arms.iter_mut().map(|arm| &mut arm.name));
+    }
+    if let Some(back) = &mut run.sent_back {
+        texts.extend([&mut back.name, &mut back.why]);
+    }
+    texts
 }
 
 fn texts_of(compare: &mut Compare) -> impl Iterator<Item = &mut String> {
@@ -25,12 +62,16 @@ fn texts_of(compare: &mut Compare) -> impl Iterator<Item = &mut String> {
         .pins
         .iter_mut()
         .flat_map(|pin| [&mut pin.path, &mut pin.text]);
-    [&mut compare.question, &mut compare.why]
-        .into_iter()
-        .chain(&mut compare.follow_up)
-        .chain(guess)
-        .chain(result)
-        .chain(pins)
+    [
+        &mut compare.question,
+        &mut compare.why,
+        &mut compare.by.name,
+    ]
+    .into_iter()
+    .chain(&mut compare.follow_up)
+    .chain(guess)
+    .chain(result)
+    .chain(pins)
 }
 
 #[cfg(test)]
@@ -49,6 +90,8 @@ mod tests {
         let plan = task.plan.as_mut().unwrap();
         plan.found.area = Some(secret.clone());
         plan.steps[0].text = secret.clone();
+        plan.arms[0].name = secret.clone();
+        plan.by.as_mut().unwrap().name = secret.clone();
         task.prompt = secret.clone();
         let compare = &mut task.compares[0];
         texts_of(compare).for_each(|text| *text = secret.clone());
@@ -63,10 +106,10 @@ mod tests {
     }
 
     #[test]
-    fn names_and_ids_stay() {
+    fn ids_stay() {
         let mut task = sample_task("compare-open");
         let before = task.clone();
-        redact_task(&mut task, &["Writer".to_string(), "s3".to_string()]);
+        redact_task(&mut task, &["s3".to_string()]);
         assert_eq!(task.compares[0].by, before.compares[0].by);
         assert_eq!(task.compares[0].step, before.compares[0].step);
     }

@@ -1,7 +1,7 @@
 mod copies_of;
 pub mod file_diff;
 pub mod follow;
-mod handoffs;
+pub mod handoffs;
 pub mod live;
 pub mod loss;
 pub mod merged;

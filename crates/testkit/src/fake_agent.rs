@@ -3,6 +3,7 @@ mod client;
 mod handoff;
 mod profile;
 mod script;
+mod tako_tools;
 
 pub use agent::{SESSION_ID, serve};
 pub use client::{Turn, one_turn};

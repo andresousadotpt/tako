@@ -1,0 +1,621 @@
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use tako_protocol::RpcError;
+use tako_protocol::arm::ArmId;
+use tako_protocol::loop_file::{LoopStage, StageRuns};
+use tako_protocol::model::{ModelSetting, ModelSource};
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{Step, StepId, StepState, TaskId};
+use tako_protocol::types::SessionId;
+
+use super::cast::{Cast, Part};
+use super::changes::{self, Diff, names_for};
+use super::handoff::Handoff;
+use super::prompt::{self, ArmPrompt, Given};
+use super::record::{RunArm, RunArmState, TaskRun};
+use super::run::{Next, RunState, Stopped};
+use crate::arm_methods::{self, Joined, NewArm};
+use crate::arms;
+use crate::arms::other_folder::OtherFolder;
+use crate::attach_methods::arm_record;
+use crate::comeback_methods;
+use crate::daemon::Daemon;
+use crate::definitions::arm::Arm;
+use crate::model_settings::Levels;
+use crate::tasks;
+use crate::worktrees::handoffs;
+
+const AGENT_MESSAGE: &str = "agent_message_chunk";
+
+pub async fn begin_again(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    cast: &Cast,
+) -> Result<(), RpcError> {
+    let next = change(daemon, session, |run| {
+        run.run.start(|stage| cast.plays(stage))
+    });
+    advance(daemon, session, cast, next).await
+}
+
+pub async fn begin(daemon: &Arc<Daemon>, run: TaskRun, cast: Cast) -> Result<ArmId, RpcError> {
+    let session = run.session.clone();
+    daemon.runs().put(run, &daemon.secret_values());
+    let next = change(daemon, &session, |run| {
+        run.run.start(|stage| cast.plays(stage))
+    });
+    let started = advance(daemon, &session, &cast, next).await;
+    let first = daemon
+        .runs()
+        .get(&session)
+        .and_then(|run| Some(run.arms.first()?.arm.clone()));
+    match (first, started) {
+        (Some(first), _) => Ok(first),
+        (None, Err(error)) => {
+            daemon.runs().forget(&session);
+            Err(error)
+        }
+        (None, Ok(())) => Err(RpcError::internal("The loop started no arm.")),
+    }
+}
+
+pub fn waits_for_go(daemon: &Daemon, session: &SessionId, task: &TaskId) -> bool {
+    let run = daemon.runs().get(session).filter(|run| run.task == *task);
+    run.is_some_and(|run| run.run.state == RunState::WaitsForGo)
+}
+
+pub async fn go_on(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    task: &TaskId,
+) -> Result<(), RpcError> {
+    let run = daemon.runs().get(session).filter(|run| run.task == *task);
+    let run = run.ok_or_else(|| RpcError::not_found("task", &task.0))?;
+    if matches!(run.run.state, RunState::Running | RunState::Done) {
+        return Err(RpcError::invalid_request("This loop doesn't wait for you."));
+    }
+    let cast = cast_of(daemon, &run).await?;
+    let next = change(daemon, session, |run| {
+        run.run.go_on(|stage| cast.plays(stage))
+    });
+    advance(daemon, session, &cast, next).await
+}
+
+pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
+    let Some(session) = daemon.runs().session_of(arm) else {
+        return;
+    };
+    if how == RunArmState::Done && daemon.arms().has_a_prompt(arm) {
+        return;
+    }
+    let was_working = daemon
+        .runs()
+        .get(&session)
+        .and_then(|run| Some(run.arm(arm)?.state == RunArmState::Working));
+    if was_working != Some(true) {
+        return;
+    }
+    let handoff = (how == RunArmState::Done).then(|| read_handoff(daemon, &session, arm));
+    let (daemon, arm) = (Arc::clone(daemon), arm.clone());
+    tokio::spawn(async move {
+        let takes_another = how == RunArmState::Done && end_step(&daemon, &session, &arm);
+        daemon.change_run(&session, |run| {
+            if let Some(ended) = run.arm_mut(&arm) {
+                ended.ended(how, handoff);
+            }
+        });
+        if takes_another && give_next_step(&daemon, &session, &arm).await {
+            return;
+        }
+        if let Err(error) = after_an_arm(&daemon, &session).await {
+            tracing::warn!(error = error.message, %session, "a loop can't go on");
+        }
+    });
+}
+
+async fn after_an_arm(daemon: &Arc<Daemon>, session: &SessionId) -> Result<(), RpcError> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    let cast = cast_of(daemon, &run).await?;
+    match after_the_stage(daemon, session, &cast) {
+        Some(next) => advance(daemon, session, &cast, next).await,
+        None => Ok(()),
+    }
+}
+
+async fn cast_of(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<Cast, RpcError> {
+    let cast = cast_with_every_file(daemon, run).await?;
+    Ok(cast.after(changes::changed_files(daemon, run).await))
+}
+
+pub(super) async fn cast_with_every_file(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+) -> Result<Cast, RpcError> {
+    let file = daemon.session_file(&run.session)?;
+    let folders: Vec<_> = run
+        .places
+        .iter()
+        .filter_map(|(repo, _)| Some((file.folder_of(repo)?.to_path_buf(), repo.clone())))
+        .collect();
+    Cast::read(daemon, &run.session, &folders).await
+}
+
+fn change(daemon: &Daemon, session: &SessionId, change: impl FnOnce(&mut TaskRun) -> Next) -> Next {
+    let next = daemon.change_run(session, |run| {
+        let next = change(run);
+        run.goes_to(&next);
+        next
+    });
+    next.unwrap_or(Next::Wait)
+}
+
+fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<Next> {
+    daemon
+        .change_run(session, |run| {
+            if run.run.state != RunState::Running {
+                return None;
+            }
+            let end = run.stage_end()?;
+            let next = run.run.stage_ended(end, |stage| cast.plays(stage));
+            run.goes_to(&next);
+            Some(next)
+        })
+        .flatten()
+}
+
+async fn advance(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    first_cast: &Cast,
+    mut next: Next,
+) -> Result<(), RpcError> {
+    let mut newer_cast = None;
+    loop {
+        let cast = newer_cast.as_ref().unwrap_or(first_cast);
+        let started = match next {
+            Next::Wait => return wait_for_you(daemon, session),
+            Next::Start(stage) => start_stage(daemon, session, cast, &stage).await,
+            Next::SendBack { to, why } => send_back(daemon, session, &to, &why).await,
+        };
+        daemon.change_run(session, |run| {
+            run.is_starting = false;
+            if let Err(failed) = &started {
+                let arm = failed.arm.clone();
+                let error = Some(failed.error.message.clone());
+                let why = Stopped::ArmFailed { arm, error };
+                run.run.state = RunState::Stopped { why };
+            }
+        });
+        started.map_err(|failed| *failed.error)?;
+        let Some(run) = daemon.runs().get(session) else {
+            return Ok(());
+        };
+        let cast = newer_cast.insert(cast_of(daemon, &run).await?);
+        match after_the_stage(daemon, session, cast) {
+            Some(then) => next = then,
+            None => return Ok(()),
+        }
+    }
+}
+
+fn wait_for_you(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    if run.run.state != RunState::WaitsForGo {
+        return Ok(());
+    }
+    let was_to_have_steps = run.arms.iter().any(|arm| arm.writes_the_plan);
+    tasks::plan_is_written(daemon, session, &run.task, was_to_have_steps)
+}
+
+struct CantStart {
+    arm: String,
+    error: Box<RpcError>,
+}
+
+async fn start_stage(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    cast: &Cast,
+    stage: &LoopStage,
+) -> Result<(), CantStart> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    let diffs = changes::diffs(daemon, &run).await;
+    for role in roles(daemon, &run, stage, cast.parts(stage)) {
+        let name = role.arm.shown();
+        start_role(daemon, session, stage, role, &diffs)
+            .await
+            .map_err(|error| CantStart {
+                arm: name,
+                error: Box::new(error),
+            })?;
+    }
+    daemon.change_run(session, |run| run.leave_out_who_plays_no_more(&stage.name));
+    Ok(())
+}
+
+struct Role {
+    arm: Arm,
+    repo: RepoId,
+    own_step: Option<Step>,
+}
+
+fn roles(daemon: &Daemon, run: &TaskRun, stage: &LoopStage, parts: Vec<Part>) -> Vec<Role> {
+    let steps = match stage.runs {
+        StageRuns::PerStep => steps_to_try(daemon, run, stage),
+        StageRuns::Once | StageRuns::PerRepo => Vec::new(),
+    };
+    if steps.is_empty() {
+        let whole = |Part { arm, repo }| Role {
+            arm,
+            repo,
+            own_step: None,
+        };
+        return parts.into_iter().map(whole).collect();
+    }
+    let of_a_step = |step: &Step| {
+        let in_the_task = |repo: &RepoId| run.place_in(repo).is_some();
+        let repo = step.repo.clone().filter(in_the_task);
+        let role = |part: &Part| Role {
+            arm: part.arm.clone(),
+            repo: repo.clone().unwrap_or_else(|| part.repo.clone()),
+            own_step: Some(step.clone()),
+        };
+        parts.iter().map(role).collect::<Vec<_>>()
+    };
+    steps.iter().flat_map(of_a_step).collect()
+}
+
+fn steps_to_try(daemon: &Daemon, run: &TaskRun, stage: &LoopStage) -> Vec<Step> {
+    let plan = daemon.task(&run.session).and_then(|task| task.plan);
+    let steps = plan.map(|plan| plan.steps).unwrap_or_default();
+    let is_tried = |step: &Step| {
+        run.arms_of(&stage.name)
+            .any(|arm| arm.own_step.as_ref() == Some(&step.step))
+    };
+    let is_open = |step: &Step| match step.state {
+        StepState::Waiting | StepState::Running => true,
+        StepState::Done => is_tried(step),
+        StepState::Skipped => false,
+    };
+    steps.into_iter().filter(is_open).collect()
+}
+
+async fn start_role(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    stage: &LoopStage,
+    role: Role,
+    diffs: &[Diff],
+) -> Result<(), RpcError> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    let known = run
+        .arms_of(&stage.name)
+        .find(|arm| {
+            let is_same_step = arm.own_step.as_ref() == role.own_step.as_ref().map(|own| &own.step);
+            arm.name == role.arm.name && arm.repo == role.repo && is_same_step
+        })
+        .map(|arm| (arm.arm.clone(), arm.state));
+    match known {
+        Some((_, RunArmState::Working | RunArmState::Done)) => Ok(()),
+        Some((arm, RunArmState::RunsAgain)) => {
+            let handoffs = run.handoffs_before(&stage.name);
+            let text = prompt::runs_again(&ArmPrompt {
+                handoffs: given(&handoffs),
+                says_if_it_passed: stage.on_fail.is_some(),
+                changes_files: names_for(daemon, diffs, &arm, role.works_in(&run)),
+                ..ArmPrompt::default()
+            });
+            tell(daemon, session, &arm, text).await
+        }
+        Some((arm, RunArmState::Failed | RunArmState::Stopped)) => {
+            start_again(daemon, &run, &arm).await
+        }
+        None => start_new(daemon, &run, stage, role, diffs).await,
+    }
+}
+
+async fn start_again(daemon: &Arc<Daemon>, run: &TaskRun, arm: &ArmId) -> Result<(), RpcError> {
+    daemon.arms().until_saved(arm).await;
+    let (_, record) = arm_record(daemon, arm)?;
+    works(daemon, &run.session, arm);
+    let params = json!({ "arm": arm });
+    comeback_methods::start_again(Arc::clone(daemon), Some(params)).await?;
+    if !record.queue.is_empty() {
+        return Ok(());
+    }
+    let step = run.arm(arm).and_then(|arm| arm.step.as_ref());
+    let step = step.and_then(|id| step_of(daemon, &run.session, id));
+    let text = prompt::goes_on(step.as_ref().map(|step| step.text.as_str()));
+    submit(daemon, &run.session, arm, text)
+}
+
+async fn start_new(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    stage: &LoopStage,
+    role: Role,
+    diffs: &[Diff],
+) -> Result<(), RpcError> {
+    let joins = role.works_in(run).and_then(|repo| joined(run, repo));
+    let works_in = role.works_in(run).cloned();
+    let Role {
+        arm,
+        repo,
+        own_step,
+    } = role;
+    if run.place_in(&repo).is_none() {
+        return Err(RpcError::not_found("repo", &repo.0));
+    }
+    let step = match &own_step {
+        Some(step) => {
+            set_step(daemon, run, &step.step, StepState::Running);
+            Some(step.clone())
+        }
+        None if arm.may_edit() => take_step(daemon, run, &[], own_steps(stage, &repo)),
+        None => None,
+    };
+    let handoffs = run.handoffs_before(&stage.name);
+    let prompt = ArmPrompt {
+        task: &run.prompt,
+        role: &arm.prompt,
+        step: step.as_ref().map(|step| step.text.as_str()),
+        handoffs: given(&handoffs),
+        changes_files: Vec::new(),
+        writes_the_plan: arm.writes_the_plan(),
+        says_if_it_passed: stage.on_fail.is_some(),
+    };
+    let new = NewArm {
+        session: run.session.clone(),
+        repo: Some(repo.clone()),
+        agent: agent_of(&arm, stage, run),
+        worktree_of: None,
+        joins,
+        models: levels(&arm, stage, run.model.clone()),
+        definition: Some(arm.clone()),
+    };
+    arm_methods::start_arm(daemon, new, |id| {
+        let text = ArmPrompt {
+            changes_files: names_for(daemon, diffs, id, works_in.as_ref()),
+            ..prompt
+        }
+        .text();
+        daemon.change_run(&run.session, |run| {
+            run.arms.push(RunArm {
+                arm: id.clone(),
+                name: arm.name.clone(),
+                shown_name: arm.shown(),
+                stage: stage.name.clone(),
+                repo,
+                own_step: own_step.map(|step| step.step),
+                step: step.as_ref().map(|step| step.step.clone()),
+                steps_done: Vec::new(),
+                writes_the_plan: arm.writes_the_plan(),
+                prompt: text.clone(),
+                state: RunArmState::Working,
+                result: None,
+                handoff: None,
+            });
+        });
+        text
+    })
+    .await?;
+    Ok(())
+}
+
+impl Role {
+    fn works_in(&self, run: &TaskRun) -> Option<&RepoId> {
+        let place = run.place_in(&self.repo)?;
+        let is_apart = self.own_step.is_some() && place.worktree().is_some();
+        (!is_apart).then_some(&self.repo)
+    }
+}
+
+fn joined(run: &TaskRun, repo: &RepoId) -> Option<Joined> {
+    let others = run.places.iter().filter(|(own, _)| own != repo);
+    Some(Joined {
+        place: run.place_in(repo)?.clone(),
+        other_folders: others
+            .map(|(_, place)| match place.your_folder() {
+                Some(folder) => OtherFolder::Plain(folder.to_path_buf()),
+                None => OtherFolder::Repo(place.folder().to_path_buf()),
+            })
+            .collect(),
+    })
+}
+
+pub fn levels(arm: &Arm, stage: &LoopStage, of_the_loop: Option<ModelSetting>) -> Levels {
+    Levels::default()
+        .with(ModelSource::Arm, arm.model.clone())
+        .with(ModelSource::LoopStage, stage.model.clone())
+        .with(ModelSource::Loop, of_the_loop)
+}
+
+fn agent_of(arm: &Arm, stage: &LoopStage, run: &TaskRun) -> String {
+    let nearest = levels(arm, stage, run.model.clone()).resolve();
+    nearest
+        .and_then(|model| model.setting.agent)
+        .unwrap_or_else(|| run.agent.clone())
+}
+
+async fn send_back(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    to: &LoopStage,
+    why: &str,
+) -> Result<(), CantStart> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    for arm in run.arms_of(&to.name) {
+        tell(daemon, session, &arm.arm, prompt::sent_back(why))
+            .await
+            .map_err(|error| CantStart {
+                arm: arm.shown_name.clone(),
+                error: Box::new(error),
+            })?;
+    }
+    Ok(())
+}
+
+async fn tell(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    arm: &ArmId,
+    text: String,
+) -> Result<(), RpcError> {
+    comeback_methods::bring_back(daemon, arm).await;
+    works(daemon, session, arm);
+    submit(daemon, session, arm, text)
+}
+
+fn submit(daemon: &Daemon, session: &SessionId, arm: &ArmId, text: String) -> Result<(), RpcError> {
+    let run = daemon.runs().get(session);
+    let first = run.and_then(|run| Some(run.arm(arm)?.prompt.clone()));
+    let in_full = prompt::for_a_new_agent_session(&first.unwrap_or_default(), &text);
+    arms::submit_takos(daemon, arm, text, in_full)
+}
+
+fn works(daemon: &Daemon, session: &SessionId, arm: &ArmId) {
+    daemon.change_run(session, |run| {
+        if let Some(arm) = run.arm_mut(arm) {
+            arm.state = RunArmState::Working;
+            arm.result = None;
+        }
+    });
+}
+
+fn given(handoffs: &[(String, Handoff)]) -> Vec<Given<'_>> {
+    let given = |(from, handoff)| Given { from, handoff };
+    handoffs
+        .iter()
+        .map(|(from, handoff)| given((from.as_str(), handoff)))
+        .collect()
+}
+
+fn own_steps<'a>(stage: &LoopStage, repo: &'a RepoId) -> Option<&'a RepoId> {
+    (stage.runs == StageRuns::PerRepo).then_some(repo)
+}
+
+fn take_step(
+    daemon: &Daemon,
+    run: &TaskRun,
+    done: &[StepId],
+    only_in: Option<&RepoId>,
+) -> Option<Step> {
+    let plan = daemon.task(&run.session)?.plan?;
+    let step = plan.steps.into_iter().find(|step| {
+        let is_open = match step.state {
+            StepState::Waiting => true,
+            StepState::Running => step.repo.is_none() && only_in.is_some(),
+            StepState::Done | StepState::Skipped => false,
+        };
+        let is_mine = step.repo.is_none() || only_in.is_none() || step.repo.as_ref() == only_in;
+        is_open && is_mine && !done.contains(&step.step)
+    })?;
+    set_step(daemon, run, &step.step, StepState::Running);
+    Some(step)
+}
+
+fn step_of(daemon: &Daemon, session: &SessionId, id: &StepId) -> Option<Step> {
+    let plan = daemon.task(session)?.plan?;
+    plan.steps.into_iter().find(|step| step.step == *id)
+}
+
+fn set_step(daemon: &Daemon, run: &TaskRun, step: &StepId, state: StepState) {
+    if let Err(error) = tasks::set_step(daemon, &run.session, &run.task, step, state) {
+        tracing::warn!(error = error.message, "can't change a plan step");
+    }
+}
+
+fn end_step(daemon: &Daemon, session: &SessionId, arm: &ArmId) -> bool {
+    let ended = daemon.change_run(session, |run| {
+        let ended = run.arm_mut(arm)?;
+        let step = ended.step.take()?;
+        ended.steps_done.push(step.clone());
+        let stage = ended.stage.clone();
+        let every_arm_did_it = run
+            .arms_of(&stage)
+            .filter(|other| other.own_step.as_ref().is_none_or(|own| *own == step))
+            .all(|other| other.steps_done.contains(&step));
+        let is_apart = run.arm(arm)?.own_step.is_some();
+        Some((run.clone(), step, every_arm_did_it, is_apart))
+    });
+    let Some((run, step, every_arm_did_it, is_apart)) = ended.flatten() else {
+        return false;
+    };
+    let is_for_one_repo = step_of(daemon, session, &step).is_some_and(|step| step.repo.is_some());
+    if every_arm_did_it || (is_for_one_repo && !is_apart) {
+        set_step(daemon, &run, &step, StepState::Done);
+    }
+    true
+}
+
+async fn give_next_step(daemon: &Arc<Daemon>, session: &SessionId, arm: &ArmId) -> bool {
+    let Some(run) = daemon.runs().get(session) else {
+        return false;
+    };
+    let (Some(stage), Some(own)) = (run.run.stage(), run.arm(arm)) else {
+        return false;
+    };
+    if own.own_step.is_some() {
+        return false;
+    }
+    let Some(step) = take_step(daemon, &run, &own.steps_done, own_steps(stage, &own.repo)) else {
+        return false;
+    };
+    daemon.change_run(session, |run| {
+        if let Some(arm) = run.arm_mut(arm) {
+            arm.step = Some(step.step.clone());
+        }
+    });
+    let told = tell(daemon, session, arm, prompt::next_step(&step.text)).await;
+    if told.is_err() {
+        set_step(daemon, &run, &step.step, StepState::Waiting);
+    }
+    told.is_ok()
+}
+
+fn read_handoff(daemon: &Daemon, session: &SessionId, arm: &ArmId) -> Handoff {
+    let history = daemon.arms().history(arm).unwrap_or_default();
+    let message = last_message(&history);
+    let handoff = Handoff::read(&message);
+    if !handoff.is_too_long() {
+        return handoff;
+    }
+    let run = daemon.runs().get(session);
+    let place = run.and_then(|run| run.place_in(&run.arm(arm)?.repo).cloned());
+    let worktree = place.as_ref().and_then(|place| place.worktree());
+    let saved = match worktree {
+        Some(worktree) => handoffs::save(&worktree.worktree, &arm.0, &message),
+        None => handoffs::save_in_temp(&daemon.config().arm_temp.join(&arm.0), &message),
+    };
+    match saved {
+        Ok(file) => handoff.cut_to_fit(file),
+        Err(error) => {
+            tracing::warn!(%error, arm = arm.0, "can't save a long handoff");
+            handoff
+        }
+    }
+}
+
+fn last_message(history: &[Value]) -> String {
+    let is_said = |update: &&Value| update["sessionUpdate"] == AGENT_MESSAGE;
+    let mut newest_first: Vec<&str> = history
+        .iter()
+        .rev()
+        .skip_while(|update| !is_said(update))
+        .take_while(is_said)
+        .filter_map(|update| update["content"]["text"].as_str())
+        .collect();
+    newest_first.reverse();
+    newest_first.concat()
+}

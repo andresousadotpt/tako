@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    Anchor, AnyElement, App, Div, Entity, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::Selectable;
 use gpui_component::popover::Popover;
@@ -14,7 +14,8 @@ use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::raised::raised;
 use crate::parts::repo_badge::name_of_repo;
-use crate::task_controls::{OnClick, OnPickStakes, TaskControls};
+use crate::pick_a_loop::{LoopMenu, MenuPlace, opens_the_menu};
+use crate::task_controls::{OnPickStakes, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -24,7 +25,7 @@ pub fn render(plan: &Plan, controls: &TaskControls, cx: &App) -> AnyElement {
         .flex()
         .flex_col()
         .gap_2()
-        .child(which_loop(plan, controls.pick_another_loop.as_ref(), cx))
+        .child(which_loop(plan, controls.loop_menu.as_ref(), cx))
         .child(what_tako_found(
             &plan.found,
             controls.pick_stakes.as_ref(),
@@ -33,7 +34,21 @@ pub fn render(plan: &Plan, controls: &TaskControls, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn which_loop(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
+fn which_loop(plan: &Plan, menu: Option<&Entity<LoopMenu>>, cx: &App) -> Div {
+    let choice = &plan.loop_choice;
+    let why = labels::task::why_this_loop(choice, &|repo| name_of_repo(repo, cx));
+    name_and_why(&choice.runs, why, cx).children(menu.map(|menu| {
+        let change = text_button(div().id("change-loop"), cx)
+            .debug_selector(|| "change-loop".to_string())
+            .flex_none()
+            .text_role(TextRole::Button, cx)
+            .text_color(hsla(cx.palette().tako_blue_text))
+            .child(labels::task::CHANGE);
+        opens_the_menu(change, menu, MenuPlace::LoopLine, &choice.runs, cx)
+    }))
+}
+
+pub fn name_and_why(runs: &str, why: String, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .flex()
@@ -44,7 +59,7 @@ fn which_loop(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
                 .flex_none()
                 .text_role(TextRole::Label, cx)
                 .text_color(hsla(palette.text))
-                .child(labels::task::loop_name(&plan.loop_choice.runs)),
+                .child(labels::task::loop_name(runs)),
         )
         .child(
             div()
@@ -53,19 +68,8 @@ fn which_loop(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
                 .truncate()
                 .text_role(TextRole::Body, cx)
                 .text_color(hsla(palette.muted))
-                .child(labels::task::why_this_loop(&plan.loop_choice, &|repo| {
-                    name_of_repo(repo, cx)
-                })),
+                .child(why),
         )
-        .children(pick_another.cloned().map(|pick_another| {
-            text_button(div().id("change-loop"), cx)
-                .debug_selector(|| "change-loop".to_string())
-                .flex_none()
-                .text_role(TextRole::Button, cx)
-                .text_color(hsla(palette.tako_blue_text))
-                .child(labels::task::CHANGE)
-                .on_click(move |event, window, cx| pick_another(event, window, cx))
-        }))
 }
 
 fn what_tako_found(found: &Found, pick_stakes: Option<&OnPickStakes>, cx: &App) -> Div {

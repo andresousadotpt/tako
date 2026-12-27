@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -19,11 +19,9 @@ use crate::daemon::Daemon;
 use crate::ghost_prediction::{self, Around, line_of};
 use crate::language_servers::place::Place;
 use crate::marker;
-use crate::model_settings::{self, Resolved};
+use crate::model_settings::{self, Levels, Resolved};
 use crate::params::field;
-use crate::rules::action::Action;
-use crate::rules::load;
-use crate::rules::set::Verdict;
+use crate::rule_methods::agent_may_read;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::trust_methods;
 
@@ -54,7 +52,7 @@ pub async fn ask(daemon: Arc<Daemon>, params: Option<Value>) -> Result<GhostPred
         .ok_or_else(|| RpcError::not_found("file", &params.path.display().to_string()))?;
     let paths = [&params.path, &real];
     let holds_secrets = paths.iter().any(|path| often_holds_secrets(path));
-    if holds_secrets || !an_agent_may_read(&daemon, &place, paths) {
+    if holds_secrets || !agent_may_read(&daemon, &place.folder, &place.session_folders, paths) {
         return Ok(GhostPrediction::NotInThisFile);
     }
     let around = Around {
@@ -95,20 +93,6 @@ pub fn connection_ended(daemon: &Arc<Daemon>) {
     });
 }
 
-fn an_agent_may_read(daemon: &Daemon, place: &Place, paths: [&PathBuf; 2]) -> bool {
-    let folders = &place.session_folders;
-    let mut roots = vec![place.folder.clone()];
-    roots.extend(folders.iter().cloned());
-    let bases = load::bases(daemon, &roots);
-    let rules = daemon
-        .ghost_predictions()
-        .rules
-        .rules(daemon, folders, bases);
-    let reads = paths.map(|path| Action::Read(path.clone()));
-    let verdict = rules.verdict(&reads, true);
-    matches!(verdict, Verdict::Allow | Verdict::NotCovered)
-}
-
 fn author(daemon: &Daemon, file: &SessionFile, place: &Place) -> Result<Author, RpcError> {
     if let Some(arm) = arm_in(file, &place.folder) {
         return Ok(Author {
@@ -125,7 +109,11 @@ fn author(daemon: &Daemon, file: &SessionFile, place: &Place) -> Result<Author, 
         .or_else(|| file.arms.first().map(|arm| arm.agent.clone()))
         .ok_or_else(|| RpcError::invalid_request("this session has no agent yet"))?;
     let shown_name = |agent: &str| daemon.agents().shown_name(agent);
-    let model = model_settings::for_arm(&agent, None, file.model.clone(), yours, shown_name);
+    let model = model_settings::for_arm(
+        &agent,
+        Levels::default().with_session(daemon, file),
+        shown_name,
+    );
     Ok(Author {
         from: Predictor::Agent(shown_name(&agent)),
         model: model.unwrap_or_default(),

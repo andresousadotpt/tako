@@ -28,6 +28,7 @@ use crate::story_order::Section;
 
 pub mod compare;
 pub mod first_commit;
+pub mod loop_run;
 pub mod plain_folder;
 pub mod pull_request_story;
 pub mod push;
@@ -86,6 +87,7 @@ pub const LOADING_DIFF: &str = "Loading…";
 pub const TOO_BIG: &str = "Too big to show.";
 pub const OPEN_IT_IN_THE_EDITOR: &str = "Open it in the editor";
 pub const DIFF_FAILED: &str = "tako couldn't load this diff";
+pub const OPEN_FILE: &str = "Open file";
 pub const CHANGES_FAILED: &str = "tako couldn't load the changes";
 pub const NO_ANSWER_IN_TIME: &str = "takod didn't answer in time.";
 pub const TRY_AGAIN: &str = "Try again";

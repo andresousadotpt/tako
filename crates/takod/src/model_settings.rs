@@ -7,6 +7,7 @@ use tako_protocol::RpcError;
 use tako_protocol::model::{ModelSetting, ModelSource};
 
 use crate::daemon::Daemon;
+use crate::sessions::file::SessionFile;
 
 pub const MODEL_KEY: &str = "model";
 
@@ -27,6 +28,19 @@ impl Levels {
         self
     }
 
+    pub fn or(self, source: ModelSource, setting: Option<ModelSetting>) -> Levels {
+        if self.0.contains_key(&source) {
+            self
+        } else {
+            self.with(source, setting)
+        }
+    }
+
+    pub fn with_session(self, daemon: &Daemon, file: &SessionFile) -> Levels {
+        self.with(ModelSource::Session, file.model.clone())
+            .with(ModelSource::You, your_default(daemon))
+    }
+
     pub fn resolve(self) -> Option<Resolved> {
         self.0
             .into_iter()
@@ -45,16 +59,10 @@ pub fn your_default(daemon: &Daemon) -> Option<ModelSetting> {
 
 pub fn for_arm(
     agent: &str,
-    arm: Option<ModelSetting>,
-    session: Option<ModelSetting>,
-    you: Option<ModelSetting>,
+    levels: Levels,
     shown_name: impl Fn(&str) -> String,
 ) -> Result<Option<Resolved>, RpcError> {
-    let resolved = Levels::default()
-        .with(ModelSource::Arm, arm)
-        .with(ModelSource::Session, session)
-        .with(ModelSource::You, you)
-        .resolve();
+    let resolved = levels.resolve();
     match &resolved {
         Some(Resolved {
             setting: ModelSetting {
@@ -124,9 +132,15 @@ mod tests {
             name: Some("big".to_string()),
             effort: Some("high".to_string()),
         });
-        let resolved = for_arm("fake", Some(arm.clone()), session, None, str::to_string)
-            .unwrap()
-            .unwrap();
+        let resolved = for_arm(
+            "fake",
+            Levels::default()
+                .with(ModelSource::Arm, Some(arm.clone()))
+                .with(ModelSource::Session, session),
+            str::to_string,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(resolved.setting, arm);
         assert_eq!(resolved.from, ModelSource::Arm);
     }
@@ -134,7 +148,7 @@ mod tests {
     #[test]
     fn no_level_means_the_agent_picks() {
         assert_eq!(
-            for_arm("fake", None, None, None, str::to_string).unwrap(),
+            for_arm("fake", Levels::default(), str::to_string).unwrap(),
             None
         );
     }
@@ -150,7 +164,12 @@ mod tests {
             name: None,
             effort: None,
         });
-        let error = for_arm("fake", None, session, None, shown).unwrap_err();
+        let error = for_arm(
+            "fake",
+            Levels::default().with(ModelSource::Session, session),
+            shown,
+        )
+        .unwrap_err();
         assert_eq!(error.code, code::MODEL_NOT_OFFERED);
         assert_eq!(
             error.message,
@@ -165,9 +184,13 @@ mod tests {
             name: Some("small".to_string()),
             effort: None,
         });
-        let resolved = for_arm("fake", None, None, you, str::to_string)
-            .unwrap()
-            .unwrap();
+        let resolved = for_arm(
+            "fake",
+            Levels::default().with(ModelSource::You, you),
+            str::to_string,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(resolved.from, ModelSource::You);
     }
 }

@@ -10,12 +10,14 @@ use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Compare, CompareId, CompareOutcome, CompareState, Plan, PlanChange, PlanChangedReason,
-    PlanState, StepId, StepState, Task, TaskId,
+    Author, Compare, CompareId, CompareOutcome, CompareState, LoopRun, Plan, PlanArm, PlanChange,
+    PlanChangedReason, PlanState, Step, StepId, StepState, Task, TaskId,
 };
 use tako_protocol::types::{SessionId, WaitsFor};
 
 use crate::daemon::Daemon;
+use crate::loops::record::TaskRun;
+use crate::loops::shown::shown;
 use crate::sessions::SESSIONS;
 
 pub(crate) use redaction::redact_task;
@@ -94,12 +96,24 @@ impl Tasks {
             prompt: prompt.to_string(),
             plan: None,
             compares: Vec::new(),
+            run: None,
         };
         redact_task(&mut task, known_values);
         file::write(&self.folder, &task, newest.number);
         let id = task.task.clone();
         newest.task = Some(task);
         id
+    }
+
+    pub(crate) fn show(&mut self, run: &TaskRun, known_values: &[String]) -> Result<(), RpcError> {
+        self.change(&run.session, &run.task, known_values, |task| {
+            let newer = shown(&run.redacted(known_values), task.plan.as_ref());
+            if task.run.as_ref() == Some(&newer) {
+                return Err(RpcError::plan_changed(PlanChangedReason::State));
+            }
+            task.run = Some(newer);
+            Ok(())
+        })
     }
 
     fn change<T>(
@@ -131,6 +145,72 @@ pub fn add_task(daemon: &Daemon, session: &SessionId, prompt: &str) -> Result<Ta
     })
 }
 
+pub(crate) fn next_number(daemon: &Daemon, session: &SessionId) -> u32 {
+    daemon.with_tasks(|tasks| tasks.newest.get(session).map_or(0, |newest| newest.number)) + 1
+}
+
+pub(crate) fn show_run(daemon: &Daemon, session: &SessionId) {
+    let shown = daemon.change_tasks(session, |tasks, known_values| {
+        let run = daemon.runs().get(session);
+        let run = run.ok_or_else(|| RpcError::not_found("run", &session.0))?;
+        tasks.show(&run, known_values)
+    });
+    shown.ok();
+}
+
+pub(crate) fn plan_is_written(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    was_to_have_steps: bool,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        let plan = change::plan_of(task)?;
+        if plan.state == PlanState::Writing {
+            let has_none = was_to_have_steps && plan.steps.is_empty();
+            plan.state = if has_none {
+                PlanState::Stopped
+            } else {
+                PlanState::Waiting
+            };
+            plan.revision += 1;
+        }
+        Ok(())
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TakesSteps {
+    UntilYouPressGo,
+    Always,
+}
+
+pub(crate) fn add_step(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    takes: TakesSteps,
+    by: Author,
+    step: Step,
+) -> Result<StepId, RpcError> {
+    change_task(daemon, session, task, |task| {
+        let plan = change::plan_of(task)?;
+        plan.state = match (plan.state, takes) {
+            (PlanState::Writing | PlanState::Stopped, _) => PlanState::Writing,
+            (PlanState::Approved, TakesSteps::Always) => PlanState::Approved,
+            _ => return Err(RpcError::plan_changed(PlanChangedReason::State)),
+        };
+        let id = change::free_id(&plan.steps);
+        plan.by = Some(by);
+        plan.steps.push(Step {
+            step: id.clone(),
+            ..step
+        });
+        plan.revision += 1;
+        Ok(id)
+    })
+}
+
 pub fn set_plan(
     daemon: &Daemon,
     session: &SessionId,
@@ -145,6 +225,18 @@ pub fn set_plan(
         let revision = last_revision + 1;
         task.plan = Some(Plan { revision, ..plan });
         Ok(revision)
+    })
+}
+
+pub(crate) fn set_plan_arms(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    arms: Vec<PlanArm>,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        change::plan_of(task)?.arms = arms;
+        Ok(())
     })
 }
 
@@ -264,6 +356,8 @@ fn waits_for(task: &Task) -> Option<WaitsFor> {
         .is_some_and(|plan| matches!(plan.state, PlanState::Waiting | PlanState::Stopped));
     if plan_waits {
         Some(WaitsFor::Plan)
+    } else if task.run.as_ref().is_some_and(LoopRun::waits_for_you) {
+        Some(WaitsFor::Loop)
     } else if task.compares.iter().any(needs_reading) {
         Some(WaitsFor::Compare)
     } else {

@@ -27,6 +27,8 @@ pub const EVERYWHERE: &str = "Everywhere";
 pub const YOU: &str = "You";
 pub const NONE: &str = "–";
 pub const PLUS_NEW_ARM: &str = "+ New arm";
+pub const YOUR_DEFAULT_LOOP: &str = "Your default loop:";
+pub const AUTO: &str = "Auto";
 pub const PLUS_NEW_LOOP: &str = "+ New loop";
 pub const NEW_ARM: &str = "New arm";
 pub const NEW_LOOP: &str = "New loop";
@@ -55,6 +57,10 @@ pub fn what_you_see(kind: &str, place: Option<&str>, is_grouped: bool) -> String
         }
         None => format!("{kind} that run in every repo: the defaults and yours (global)."),
     }
+}
+
+pub fn cant_save_your_default(why: &str) -> String {
+    format!("tako couldn't save your default loop: {why}")
 }
 
 pub fn this_repo(name: &str) -> String {

@@ -1,10 +1,6 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use tako_protocol::task::ArmOff;
 
 use super::*;
-use crate::task_controls::TaskControls;
 use crate::ui_tests::side_pane::narrow::resize;
 
 const USUAL_TABS: [&str; 3] = ["diff-tab", "terminal-tab-button", "files-tab"];
@@ -44,9 +40,6 @@ fn the_loop_panel_is_there_while_the_plan_waits(cx: &mut TestAppContext) {
     let used = top_of(&harness, "used-level", cx);
     assert!(top_of(&harness, "which-loop", cx) < used);
     assert!(used < top_of(&harness, "loop-arms", cx));
-    for control in ["pick-another-loop", "undo-off-Skeptic"] {
-        assert!(!harness.is_on_screen(control, cx), "{control}");
-    }
     send_task(&harness, &sample_task("plan-running"), cx);
     assert!(!harness.is_on_screen("loop-panel", cx));
     assert_eq!(shown_tabs(&harness, cx), USUAL_TABS);
@@ -61,39 +54,34 @@ fn the_usual_tabs_show_while_an_arm_writes_the_plan(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_controls_of_the_loop_panel_call_back(cx: &mut TestAppContext) {
+fn undo_turns_an_arm_on_again_for_the_session(cx: &mut TestAppContext) {
     let harness = waiting_plan(cx);
-    let calls = Rc::new(RefCell::new(Vec::new()));
-    let (picking, undoing) = (calls.clone(), calls.clone());
-    let controls = TaskControls {
-        pick_another_loop: Some(Rc::new(move |_, _, _| {
-            picking.borrow_mut().push("pick".to_string());
-        })),
-        undo_arm_off: Some(Rc::new(move |arm, _, _| {
-            undoing.borrow_mut().push(format!("undo {arm}"));
-        })),
-        ..TaskControls::default()
-    };
-    update_view(&harness, cx, |view, cx| view.connect_the_task(controls, cx));
-    harness.click("pick-another-loop", cx);
     harness.click("undo-off-Skeptic", cx);
-    assert_eq!(*calls.borrow(), ["pick", "undo Skeptic"]);
+    let place = json!({"in": "session", "session": "retry"});
+    assert_eq!(
+        harness.takod.sent(method::ARM_FILE_SET_OFF),
+        [json!({"name": "skeptic", "is_off": false, "place": place})]
+    );
+    assert!(!harness.is_on_screen("composer-error", cx));
+    harness.takod.close_on(method::ARM_FILE_SET_OFF);
+    harness.click("undo-off-Skeptic", cx);
+    assert!(harness.is_on_screen("composer-error", cx));
 }
 
 #[gpui::test]
 fn an_arm_that_a_repo_turned_off_has_no_undo(cx: &mut TestAppContext) {
     let harness = waiting_plan(cx);
-    let controls = TaskControls {
-        undo_arm_off: Some(Rc::new(|_, _, _| {})),
-        ..TaskControls::default()
-    };
-    update_view(&harness, cx, |view, cx| view.connect_the_task(controls, cx));
     assert!(harness.is_on_screen("undo-off-Skeptic", cx));
     let task = plan_in(PlanState::Waiting, |plan| {
         let skeptic = &mut plan.arms[5];
         skeptic.off = Some(ArmOff::Repos(skeptic.repos.clone()));
     });
     send_task(&harness, &task, cx);
+    assert!(!harness.is_on_screen("undo-off-Skeptic", cx));
+    let everywhere = plan_in(PlanState::Waiting, |plan| {
+        plan.arms[5].off = Some(ArmOff::You);
+    });
+    send_task(&harness, &everywhere, cx);
     assert!(!harness.is_on_screen("undo-off-Skeptic", cx));
 }
 

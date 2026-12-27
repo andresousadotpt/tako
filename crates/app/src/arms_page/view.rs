@@ -76,7 +76,15 @@ impl ArmsPage {
                     .child(self.tab_button(Tab::Arms, "arms-tab", labels::ARMS, arms, cx))
                     .child(self.tab_button(Tab::Loops, "loops-tab", labels::LOOPS, loops, cx)),
             )
-            .child(new)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(self.default_loop(cx))
+                    .child(new),
+            )
     }
 
     fn tab_button(
@@ -250,6 +258,10 @@ impl Render for ArmsPage {
             .child(self.head(cx))
             .child(self.tabs(cx).flex_none().mt(px(23.)))
             .children((self.tab == Tab::Arms).then(|| self.filters(cx).mt(px(12.))))
+            .children(
+                self.default_loop_not_saved(cx)
+                    .map(|error| error.mt(px(12.))),
+            )
             .children(error.map(|error| error.mt(px(12.))))
             .child(
                 match self.tab {

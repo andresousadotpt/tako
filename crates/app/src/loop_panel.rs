@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, Bounds, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, Bounds, Div, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_base::ElementExt;
 use tako_protocol::agent::Agent;
@@ -10,7 +10,8 @@ use crate::labels;
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::repo_badge::name_of_repo;
-use crate::task_controls::{OnClick, OnUndoArmOff, TaskControls};
+use crate::pick_a_loop::{LoopMenu, MenuPlace, opens_the_menu};
+use crate::task_controls::{OnUndoArmOff, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -78,7 +79,7 @@ pub fn render(
                 .flex_col()
                 .gap(px(14.))
                 .p(px(28.))
-                .child(title(plan, controls.pick_another_loop.as_ref(), cx))
+                .child(title(plan, controls.loop_menu.as_ref(), cx))
                 .child(which_loop(&plan.loop_choice, room, cx))
                 .child(heading(labels::task::ARMS_THIS_LOOP_RUNS, cx))
                 .child(arms(plan, agents, controls, room, cx))
@@ -107,7 +108,7 @@ fn room_in(width: Pixels) -> Room {
     }
 }
 
-fn title(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
+fn title(plan: &Plan, menu: Option<&Entity<LoopMenu>>, cx: &App) -> Div {
     let palette = cx.palette();
     let hover = hsla(palette.fill);
     div()
@@ -126,8 +127,8 @@ fn title(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
                 .text_color(hsla(palette.text))
                 .child(labels::task::loop_name(&plan.loop_choice.runs)),
         )
-        .children(pick_another.cloned().map(|pick_another| {
-            div()
+        .children(menu.map(|menu| {
+            let pick = div()
                 .id("pick-another-loop")
                 .debug_selector(|| "pick-another-loop".to_string())
                 .flex()
@@ -142,8 +143,9 @@ fn title(plan: &Plan, pick_another: Option<&OnClick>, cx: &App) -> Div {
                 .hover(move |style| style.bg(hover))
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(palette.text))
-                .child(format!("{} {CHEVRON}", labels::task::PICK_ANOTHER_LOOP))
-                .on_click(move |event, window, cx| pick_another(event, window, cx))
+                .child(format!("{} {CHEVRON}", labels::task::PICK_ANOTHER_LOOP));
+            let runs = &plan.loop_choice.runs;
+            opens_the_menu(pick, menu, MenuPlace::LoopPanel, runs, cx)
         }))
 }
 
@@ -338,8 +340,8 @@ fn arm_name(arm: &PlanArm, cx: &App) -> Div {
 }
 
 fn undo_button(arm: &PlanArm, undo: OnUndoArmOff, cx: &App) -> impl IntoElement {
-    let name = arm.name.clone();
-    let id = SharedString::from(format!("undo-off-{name}"));
+    let arm_file = arm.arm_file.clone();
+    let id = SharedString::from(format!("undo-off-{}", arm.name));
     let selector = id.to_string();
     text_button(div().id(id), cx)
         .debug_selector(move || selector)
@@ -347,7 +349,7 @@ fn undo_button(arm: &PlanArm, undo: OnUndoArmOff, cx: &App) -> impl IntoElement 
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
         .child(labels::task::UNDO)
-        .on_click(move |_, window, cx| undo(&name, window, cx))
+        .on_click(move |_, window, cx| undo(&arm_file, window, cx))
 }
 
 #[cfg(test)]

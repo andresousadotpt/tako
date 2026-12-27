@@ -28,6 +28,7 @@ pub enum Step {
     ElicitUrl(ElicitUrl),
     Handoff(Handoff),
     Write(WriteFile),
+    CallTool(CallTool),
     Error(ScriptedError),
     EndTurn,
     WaitForCancel,
@@ -168,6 +169,15 @@ pub struct WriteFile {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CallTool {
+    pub name: String,
+    pub arguments: Value,
+    #[serde(default)]
+    pub says: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScriptedError {
     pub code: i32,
     pub message: String,
@@ -203,6 +213,7 @@ impl Step {
             Step::ElicitUrl(_) => "elicit_url".to_string(),
             Step::Handoff(_) => "handoff".to_string(),
             Step::Write(_) => "write".to_string(),
+            Step::CallTool(_) => "call_tool".to_string(),
             Step::Error(_) => "error".to_string(),
             Step::EndTurn => "end_turn".to_string(),
             Step::WaitForCancel => "wait_for_cancel".to_string(),

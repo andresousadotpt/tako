@@ -205,6 +205,7 @@ pub enum SessionState {
 pub enum WaitsFor {
     Permission,
     Plan,
+    Loop,
     Compare,
     Failed,
 }

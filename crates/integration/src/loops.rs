@@ -1,0 +1,207 @@
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tako_protocol::arm::ArmId;
+use tako_protocol::task::{StepState, Task};
+use tako_testkit::TempHome;
+
+use crate::arms::{Arms, FakeAgent, script_path, write_agents};
+use crate::git::repo_with_readme;
+use crate::{TestTakod, WAIT};
+
+pub const TASK: &str = "Add retry to the sync client.";
+
+const POLL: Duration = Duration::from_millis(20);
+const OPENS: &str = "    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } }\n    - expect: session/";
+
+pub struct Actor<'a> {
+    pub name: &'a str,
+    pub fields: &'a str,
+    pub turns: &'a str,
+}
+
+pub struct LoopTest {
+    pub arms: Arms,
+    pub home: Arc<TempHome>,
+    pub repo: tempfile::TempDir,
+}
+
+pub fn turn(inside: &str, summary: &str) -> String {
+    format!(
+        "    - expect: session/prompt\n{inside}    - handoff: {{ summary: {summary}, decisions: [], files: [] }}\n    - end_turn\n"
+    )
+}
+
+pub fn call(name: &str, arguments: Value) -> String {
+    format!("    - call_tool: {{ name: {name}, arguments: {arguments} }}\n")
+}
+
+pub fn two_steps() -> String {
+    let add = |text: &str| call("step_add", json!({ "text": text, "size": "small" }));
+    turn(
+        &(add("Wrap push in a retry") + &add("Test the retry")),
+        "Two steps.",
+    )
+}
+
+pub fn verdict(passed: bool, why: &str) -> String {
+    let result = call("result_set", json!({ "passed": passed, "why": why }));
+    turn(&result, "I read the diff.")
+}
+
+fn script(home: &Path, agent: &str, opens: &str, turns: &str) -> String {
+    let log = json!(home.join(format!("{agent}.jsonl")).display().to_string());
+    format!("log: {log}\nsteps:\n{OPENS}{opens}\n{turns}")
+}
+
+fn open(home: &Arc<TempHome>, repo: &Path) -> Arms {
+    let takod = TestTakod::start_shared(Arc::clone(home), |config| {
+        config.shipped_agents = Vec::new();
+    });
+    Arms::open(takod, &[repo])
+}
+
+impl LoopTest {
+    pub fn start(fake_agent: &str, loop_file: &str, actors: &[Actor]) -> LoopTest {
+        let home = Arc::new(TempHome::new());
+        let scripts: Vec<String> = actors
+            .iter()
+            .map(|actor| script(home.path(), actor.name, "new", actor.turns))
+            .collect();
+        let agents: Vec<FakeAgent> = actors
+            .iter()
+            .zip(&scripts)
+            .map(|(actor, script)| FakeAgent {
+                name: actor.name,
+                script,
+                extra: "",
+            })
+            .collect();
+        write_agents(home.path(), Path::new(fake_agent), &agents);
+        for folder in ["arms", "loops"] {
+            fs::create_dir_all(home.path().join(folder)).unwrap();
+        }
+        for Actor { name, fields, .. } in actors {
+            let file = format!(
+                "name: {name}\n{fields}\nmodel: {{ agent: {name} }}\nprompt: You are the {name}.\n"
+            );
+            fs::write(home.path().join(format!("arms/{name}.yaml")), file).unwrap();
+        }
+        fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
+        let repo = repo_with_readme("# api\n");
+        let test = LoopTest {
+            arms: open(&home, repo.path()),
+            home,
+            repo,
+        };
+        test.arms.start(actors[0].name, &format!("/ship {TASK}"));
+        test
+    }
+
+    pub fn restart_takod(self, agent: &str, turns: &str) -> LoopTest {
+        self.set_script(agent, "load", turns);
+        let LoopTest { arms, home, repo } = self;
+        drop(arms);
+        LoopTest {
+            arms: open(&home, repo.path()),
+            home,
+            repo,
+        }
+    }
+
+    pub fn set_turns(&self, agent: &str, turns: &str) {
+        self.set_script(agent, "new", turns);
+    }
+
+    fn set_script(&self, agent: &str, opens: &str, turns: &str) {
+        let home = self.home.path();
+        fs::write(script_path(home, agent), script(home, agent, opens, turns)).unwrap();
+    }
+
+    pub fn task(&self) -> Task {
+        let got = self.arms.app.get_session(&self.arms.session).unwrap();
+        got.task.expect("the session has no task")
+    }
+
+    pub fn press_go(&self) {
+        self.until_run_has("waits_for_go");
+        let task = self.task();
+        let revision = task.plan.unwrap().revision;
+        let app = &self.arms.app;
+        app.start_task(&self.arms.session, &task.task, revision)
+            .unwrap();
+    }
+
+    pub fn go_on(&self) {
+        let task = self.task().task;
+        self.arms.app.go_on(&self.arms.session, &task).unwrap();
+    }
+
+    pub fn step_states(&self) -> Vec<StepState> {
+        let plan = self.task().plan.unwrap();
+        plan.steps.iter().map(|step| step.state).collect()
+    }
+
+    pub fn run_file(&self) -> String {
+        let session = self.home.path().join("sessions").join(&self.arms.session.0);
+        fs::read_to_string(session.join("task-1-run.yaml")).unwrap_or_default()
+    }
+
+    pub fn until_run_has(&self, wanted: &str) {
+        let started = Instant::now();
+        while !self.run_file().contains(wanted) {
+            assert!(
+                started.elapsed() < WAIT,
+                "the run never had {wanted}:\n{}",
+                self.run_file()
+            );
+            thread::sleep(POLL);
+        }
+    }
+
+    pub fn until_task(&self, is_so: impl Fn(&Task) -> bool) -> Task {
+        let started = Instant::now();
+        loop {
+            let task = self.task();
+            if is_so(&task) {
+                return task;
+            }
+            assert!(
+                started.elapsed() < WAIT,
+                "the task never got there: {task:?}"
+            );
+            thread::sleep(POLL);
+        }
+    }
+
+    pub fn prompts(&self, agent: &str) -> Vec<String> {
+        let log = fs::read_to_string(self.home.path().join(format!("{agent}.jsonl")));
+        log.unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|request| request["method"] == "session/prompt")
+            .map(|request| {
+                let text = &request["params"]["prompt"][0]["text"];
+                text.as_str().unwrap().to_string()
+            })
+            .collect()
+    }
+
+    pub fn until_prompted(&self, agent: &str) {
+        let started = Instant::now();
+        while self.prompts(agent).is_empty() {
+            assert!(started.elapsed() < WAIT, "{agent} never got a prompt");
+            thread::sleep(POLL);
+        }
+    }
+
+    pub fn arm_of(&self, agent: &str) -> ArmId {
+        let got = self.arms.app.get_session(&self.arms.session).unwrap();
+        let arm = got.arms.into_iter().find(|arm| arm.agent == agent);
+        arm.expect("no arm of this agent").arm
+    }
+}

@@ -845,6 +845,11 @@ impl Takod for FakeTakod {
         self.answer(method::TASK_START, params, || Ok(Empty {}))
     }
 
+    fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError> {
+        let params = json!({"session": session, "task": task});
+        self.answer(method::TASK_GO_ON, params, || Ok(Empty {}))
+    }
+
     fn close_compare(
         &self,
         session: &SessionId,

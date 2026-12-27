@@ -3,14 +3,17 @@ use std::sync::Arc;
 use gpui::{Context, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
+use tako_protocol::arm::ArmId;
 use tako_protocol::method;
 use tako_protocol::task::{Plan, PlanChangedReason, PlanState, StepState, Task};
 use tako_testkit::{FakeTakod, sample_task};
 
 use super::{Harness, listed_arm, ready_agent, session, type_in_composer};
-use crate::session_view::SessionView;
+use crate::session_view::{SessionView, Target};
 
 mod loop_panel;
+mod loop_run;
+mod pick_a_loop;
 
 const FOLDER: &str = "/w/sync-service";
 const REPOS: [&str; 3] = ["sync-service", "web", "api"];

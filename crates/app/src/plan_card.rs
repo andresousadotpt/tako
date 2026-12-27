@@ -93,7 +93,6 @@ impl PlanCard {
         cx.notify();
     }
 
-    #[cfg(test)]
     pub fn connect(&mut self, controls: TaskControls, cx: &mut Context<PlanCard>) {
         self.controls = controls;
         cx.notify();
@@ -109,6 +108,7 @@ impl PlanCard {
 
     pub fn has_something_to_run(&self, cx: &App) -> bool {
         self.plan(cx).is_some_and(order::can_go)
+            && !self.task(cx).is_some_and(Task::has_every_arm_off)
     }
 
     pub fn go(&mut self, cx: &mut Context<PlanCard>) {

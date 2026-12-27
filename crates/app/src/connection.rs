@@ -583,6 +583,15 @@ impl Connection {
         self.call(cx, move |takod| takod.start_task(&session, &task, revision))
     }
 
+    pub fn go_on(
+        &mut self,
+        session: SessionId,
+        task: TaskId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.go_on(&session, &task))
+    }
+
     pub fn close_compare(
         &mut self,
         session: SessionId,

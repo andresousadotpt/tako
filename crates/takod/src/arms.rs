@@ -57,6 +57,7 @@ use self::redaction::redact_shown;
 use self::write_lock::WriteLocks;
 use crate::ask::steps;
 use crate::daemon::Daemon;
+use crate::loops::prompt::your_words;
 use crate::sessions::file::SessionFile;
 use crate::sessions::state::{self, States};
 
@@ -396,6 +397,15 @@ impl Arms {
         Ok(())
     }
 
+    fn submit_unseen(&self, arm: &ArmId, prompt: QueuedPrompt) -> Result<(), RpcError> {
+        let mut registry = self.registry();
+        registry.refuse_attached(arm)?;
+        let entry = registry.arms.get(arm).ok_or_else(|| arm_not_found(arm))?;
+        let agent = entry.agent.clone();
+        registry.submit(&agent, arm, prompt);
+        Ok(())
+    }
+
     pub fn in_turn(&self) -> Vec<ArmId> {
         self.select(|entry| entry.in_turn)
     }
@@ -628,7 +638,7 @@ enum Release {
 pub fn shown_prompt(daemon: &Daemon, prompt: &str) -> Value {
     let shown = json!({
         "sessionUpdate": YOUR_MESSAGE,
-        "content": {"type": "text", "text": prompt},
+        "content": {"type": "text", "text": your_words(prompt)},
     });
     redact_shown(shown, &daemon.secret_values())
 }
@@ -640,6 +650,21 @@ pub fn queued(daemon: &Daemon, prompt: QueuedPrompt) -> Queued {
 
 pub fn arm_not_found(arm: &ArmId) -> RpcError {
     RpcError::not_found("arm", &arm.0)
+}
+
+pub fn submit_takos(
+    daemon: &Daemon,
+    arm: &ArmId,
+    text: String,
+    for_a_new_agent_session: String,
+) -> Result<(), RpcError> {
+    let prompt = QueuedPrompt::Tako {
+        tako: text,
+        prompt: Some(for_a_new_agent_session),
+    };
+    daemon.arms().submit_unseen(arm, prompt)?;
+    daemon.save_arm_queue(arm);
+    Ok(())
 }
 
 pub fn submit_yours(daemon: &Daemon, arm: &ArmId, prompt: String) -> Result<Value, RpcError> {

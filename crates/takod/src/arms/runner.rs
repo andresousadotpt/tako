@@ -6,7 +6,7 @@ use std::time::Duration;
 use agent_client_protocol::v1::schema::{
     AgentCapabilities, PermissionOptionId, PermissionOptionKind, PromptResponse,
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-    SelectedPermissionOutcome, SessionConfigOption, SessionId,
+    SelectedPermissionOutcome, SessionConfigOption, SessionId, StopReason,
 };
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
@@ -52,6 +52,8 @@ use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
+use crate::loops;
+use crate::loops::record::RunArmState;
 use crate::mcp;
 use crate::mcp::asked::{self, Asker};
 use crate::mcp::context::PullRequestContext;
@@ -94,6 +96,10 @@ impl ArmSpec {
             mode: spec.fit_mode(spec.mode),
             ..spec
         }
+    }
+
+    fn may_change_files(&self) -> bool {
+        self.limits.as_ref().is_none_or(Limits::may_change_files)
     }
 
     fn fit_mode(&self, mode: PermissionMode) -> PermissionMode {
@@ -868,9 +874,11 @@ impl Runner {
             None => prompt.text().to_string(),
         };
         let may_write = self.modes.may_write();
+        let never_writes = !self.spec.may_change_files();
+        let writing = self.writing_turn(may_write).filter(|_| !never_writes);
+        let takes_no_lock = never_writes || !may_write;
         self.modes
-            .set_turn_lacks_a_lock(!may_write && self.reaches_a_plain_folder());
-        let writing = self.writing_turn(may_write);
+            .set_turn_lacks_a_lock(takes_no_lock && self.reaches_a_plain_folder());
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
         let task = tokio::spawn(async move {
@@ -1100,6 +1108,7 @@ impl Runner {
                 self.knows_the_old_thread();
                 self.went_on();
                 self.notify_turn_ended(&response);
+                loops::runner::arm_ended(&self.daemon, &self.spec.arm, how_it_ended(&response));
                 Flow::Go
             }
             Err(error) => {
@@ -1142,6 +1151,7 @@ impl Runner {
         let Some(limit) = pause::rate_limit(i32::from(error.code), error.data.as_ref()) else {
             self.show_turn_failure(&agent_failure(error));
             self.went_on();
+            loops::runner::arm_ended(&self.daemon, &self.spec.arm, RunArmState::Failed);
             return;
         };
         let failed = Waiting {
@@ -1176,6 +1186,7 @@ impl Runner {
         if let Some(turn) = self.take_turn() {
             turn.task.abort();
             self.notify_stop_reason(CANCELLED.to_string());
+            loops::runner::arm_ended(&self.daemon, &self.spec.arm, RunArmState::Stopped);
         }
     }
 
@@ -1200,6 +1211,7 @@ impl Runner {
         }
         if kind == StopKind::Arm {
             workplace::forget_agent_session(&self.daemon, &self.spec.arm);
+            loops::runner::arm_ended(&self.daemon, &self.spec.arm, RunArmState::Stopped);
         }
         temp::remove(&self.spec.temp);
         self.daemon.notify_apps(
@@ -1297,6 +1309,13 @@ impl Runner {
         if was_in_turn {
             self.daemon.failed_arms_turn_ended(&self.spec.arm);
         }
+    }
+}
+
+fn how_it_ended(response: &PromptResponse) -> RunArmState {
+    match response.stop_reason {
+        StopReason::Cancelled => RunArmState::Stopped,
+        _ => RunArmState::Done,
     }
 }
 

@@ -4,10 +4,12 @@ use std::sync::Arc;
 use rmcp::model::{CallToolResult, ContentBlock, JsonObject, MetaObject, Tool};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tako_protocol::arm::ArmId;
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, RootKind, RootState,
 };
 
+use super::loop_tools;
 use super::output;
 use super::token::Grant;
 use crate::daemon::Daemon;
@@ -45,8 +47,10 @@ pub struct ReadArgs {
     pub offset: usize,
 }
 
-pub fn list(grant: &Grant) -> Vec<Tool> {
-    vec![search_tool(grant), read_tool()]
+pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
+    let mut tools = vec![search_tool(grant), read_tool()];
+    tools.extend(loop_tools::list(daemon, &grant.arm));
+    tools
 }
 
 fn search_tool(grant: &Grant) -> Tool {
@@ -79,7 +83,7 @@ fn read_tool() -> Tool {
     Tool::new(READ, READ_ABOUT, schema_object(schema))
 }
 
-fn schema_object(schema: Value) -> Arc<JsonObject> {
+pub fn schema_object(schema: Value) -> Arc<JsonObject> {
     match schema {
         Value::Object(object) => Arc::new(object),
         _ => Arc::new(JsonObject::new()),
@@ -88,6 +92,7 @@ fn schema_object(schema: Value) -> Arc<JsonObject> {
 
 pub async fn call(
     daemon: Arc<Daemon>,
+    arm: &ArmId,
     name: &str,
     arguments: Option<JsonObject>,
 ) -> CallToolResult {
@@ -101,6 +106,8 @@ pub async fn call(
             Ok(args) => read(daemon, args).await,
             Err(error) => Err(format!("The read arguments are wrong: {error}.")),
         },
+        loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
+        loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
         _ => Err(format!("tako has no tool named {name}.")),
     };
     match outcome {
@@ -254,6 +261,7 @@ mod tests {
     use std::fs;
 
     use super::*;
+    use crate::config::Config;
     use crate::mcp::token::grant_for;
 
     struct Folders {
@@ -344,15 +352,19 @@ mod tests {
         grant
             .search_tool_meta
             .insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
-        let tools = list(&grant);
+        let home = tempfile::tempdir().unwrap();
+        let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
+        let tools = list(&daemon, &grant);
         let meta = tools[0].meta.as_ref().unwrap();
         assert_eq!(meta.0["anthropic/alwaysLoad"], Value::Bool(true));
         assert!(tools[1].meta.is_none());
     }
 
     #[test]
-    fn an_arm_gets_search_and_read_only() {
-        let names: Vec<String> = list(&grant_for("fake-1"))
+    fn an_arm_with_no_loop_gets_search_and_read_only() {
+        let home = tempfile::tempdir().unwrap();
+        let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
+        let names: Vec<String> = list(&daemon, &grant_for("fake-1"))
             .iter()
             .map(|tool| tool.name.to_string())
             .collect();

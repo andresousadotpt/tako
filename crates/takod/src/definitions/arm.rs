@@ -88,6 +88,18 @@ struct WrongField {
 }
 
 impl Arm {
+    pub fn shown(&self) -> String {
+        self.shown_name.clone().unwrap_or_else(|| self.name.clone())
+    }
+
+    pub fn may_edit(&self) -> bool {
+        self.tools.contains(&ArmTool::Edit)
+    }
+
+    pub fn writes_the_plan(&self) -> bool {
+        self.output == Some(Output::Plan)
+    }
+
     pub fn fields(&self) -> ArmFields {
         ArmFields {
             shown_name: self.shown_name.clone(),
@@ -96,7 +108,7 @@ impl Arm {
             replaces: self.replaces.clone(),
             stage: self.stage.clone(),
             changes: self.changes.clone(),
-            writes_plan: self.output == Some(Output::Plan),
+            writes_plan: self.writes_the_plan(),
         }
     }
 }

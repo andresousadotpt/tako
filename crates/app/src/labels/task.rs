@@ -1,6 +1,6 @@
 use tako_protocol::agent::{Agent, model_name, shown_name};
 use tako_protocol::model::ModelSetting;
-use tako_protocol::storage::RepoId;
+use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::task::{
     ArmOff, ArmSwap, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
     StepChange, StepSize, StepState, Task,
@@ -38,6 +38,8 @@ pub const CHANGE: &str = "Change";
 pub const TAKO_FOUND: &str = "tako found";
 pub const CHANGE_THE_PLAN: &str = "Tell tako what to change in the plan…";
 pub const THE_LOOP: &str = "Loop";
+pub const EVERY_ARM_IS_OFF: &str = "Every arm in this loop is off";
+pub const TURN_ONE_ON: &str = "Turn one on, or pick another loop.";
 pub const PICK_ANOTHER_LOOP: &str = "Pick another loop";
 pub const WHICH_LOOP_RUNS: &str = "WHICH LOOP RUNS";
 pub const ARMS_THIS_LOOP_RUNS: &str = "ARMS THIS LOOP RUNS";
@@ -197,8 +199,13 @@ pub fn loop_name(name: &str) -> String {
 }
 
 pub fn why_this_loop(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
+    let from = where_the_loop_comes_from(choice, name_of);
+    format!("{from} /{} changes it for this task.", another_loop(choice))
+}
+
+pub fn where_the_loop_comes_from(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
     let used = used_level(choice);
-    let from = match used.map(|level| (level.from, level.repo.as_ref())) {
+    match used.map(|level| (level.from, level.repo.as_ref())) {
         Some((LoopSource::Repo, Some(repo))) => {
             format!("from {}'s settings.", name_of(repo))
         }
@@ -207,8 +214,22 @@ pub fn why_this_loop(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
         Some((LoopSource::Session, _)) => "picked for this session.".to_string(),
         Some((LoopSource::You, _)) if is_auto(used) => "picked by Auto.".to_string(),
         Some((LoopSource::You, _)) | None => "from your settings.".to_string(),
-    };
-    format!("{from} /{} changes it for this task.", another_loop(choice))
+    }
+}
+
+pub fn loop_cant_start(name: &str) -> String {
+    format!("The {} can't start", loop_name(name))
+}
+
+pub fn why_the_file_is_broken(error: &FileError) -> String {
+    let why = visible(&error.message);
+    let file = error.path.file_name().unwrap_or_default();
+    let file = visible(&file.to_string_lossy());
+    let ending = if why.ends_with('.') { "" } else { "." };
+    match error.line {
+        Some(line) => format!("{why}{ending} Look at line {line} of {file}."),
+        None => format!("{why}{ending} Look at {file}."),
+    }
 }
 
 fn is_auto(level: Option<&LoopLevel>) -> bool {
@@ -310,6 +331,7 @@ pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> St
     match &arm.off {
         Some(ArmOff::Session) => "off for this session".to_string(),
         Some(ArmOff::Repos(repos)) => off_in(repos, name_of),
+        Some(ArmOff::You) => "off everywhere".to_string(),
         None => super::model_and_source(
             visible(&planned_model(&arm.model, agents)),
             arm.model.effort.as_deref().map(visible),
@@ -608,6 +630,27 @@ mod tests {
             why_this_loop(&choice, &name_of),
             "picked for this task. /feature changes it for this task."
         );
+    }
+
+    #[test]
+    fn a_broken_loop_file_says_where_to_look() {
+        let mut error = FileError {
+            path: "/repos/api/.tako/loops/careful.yaml".into(),
+            line: Some(14),
+            column: None,
+            message: "No arm is named reveiwer.".to_string(),
+        };
+        assert_eq!(
+            why_the_file_is_broken(&error),
+            "No arm is named reveiwer. Look at line 14 of careful.yaml."
+        );
+        error.line = None;
+        error.message = "It has no stage".to_string();
+        assert_eq!(
+            why_the_file_is_broken(&error),
+            "It has no stage. Look at careful.yaml."
+        );
+        assert_eq!(loop_cant_start("careful"), "The Careful loop can't start");
     }
 
     #[test]

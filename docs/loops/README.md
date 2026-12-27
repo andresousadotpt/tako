@@ -78,9 +78,28 @@ tako uses the first of these that is set:
 1. **Task**: you name a loop in the prompt or the palette (`/debug`).
 2. **Session**: the default you picked when you started the session.
 3. **Repo**: the repo's default, for example "payments always uses our custom `careful` loop".
-4. **You**: your default. Until you change it, it's **Auto**: tako picks a loop from the prompt's [intent](#read-the-prompt).
+4. **You**: your default, on the [Arms and loops page](../../design/previews/build-your-own/227-arms-and-loops-states.png). Until you change it, it's **Auto**: tako picks a loop from the prompt's [intent](#read-the-prompt).
 
 Before an arm writes, tako shows the loop and its arms. You can change them, then press **Go**. The arms that only read start at once. The [urgent loop](urgent.md) doesn't wait for **Go**. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
+
+**Change** next to the loop's name picks another one, until you press **Go**. The new loop starts from its first stage, and the old steps go.
+
+A loop with a mistake in its file doesn't start. tako says which line to fix, and your prompt stays in the composer. Fix the file, or pick another loop.
+
+## While a loop runs
+
+A strip shows the loop's stages: what's done, who works now, and what comes next. [Here's how it looks](../../design/previews/build-your-own/226-loop-running.png).
+
+| What happens                     | What you do                                                |
+| -------------------------------- | ---------------------------------------------------------- |
+| A gate waits for you             | Do your part, then press **Continue**                      |
+| The Reviewer sends the work back | Nothing. You see what's wrong, and which round it is       |
+| It said no too often             | **Go on** without a fix, or tell the Writer what to change |
+| An arm failed                    | **Start again**. The loop goes on when the arm is done     |
+| You stopped an arm               | **Go on without it**, or send it a prompt                  |
+| tako stopped by accident         | **Go on**. The arms that weren't done run again            |
+
+You can talk to an arm at any time. The loop waits until the arm has answered.
 
 ## Custom loops
 

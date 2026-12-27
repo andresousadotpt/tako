@@ -15,6 +15,7 @@ plan:
             - { from: you, name: auto }
     arms:
         - stage: Read
+          arm_file: reader
           name: Reader
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []
@@ -22,6 +23,7 @@ plan:
           model_from: arm
           off: null
         - stage: Plan
+          arm_file: splitter
           name: Splitter
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []
@@ -29,6 +31,7 @@ plan:
           model_from: arm
           off: null
         - stage: Write
+          arm_file: writer
           name: Writer
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []
@@ -36,6 +39,7 @@ plan:
           model_from: arm
           off: null
         - stage: Test
+          arm_file: tester
           name: Tester
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []
@@ -43,6 +47,7 @@ plan:
           model_from: loop
           off: null
         - stage: Review
+          arm_file: reviewer
           name: Reviewer
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []
@@ -50,6 +55,7 @@ plan:
           model_from: arm
           off: null
         - stage: Review
+          arm_file: skeptic
           name: Skeptic
           repos: [github.com/example/sync-service, github.com/example/web]
           swaps: []

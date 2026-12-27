@@ -3,6 +3,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::YOUR_MESSAGE;
+use crate::loops::prompt::your_words;
 
 const MAX_CHARS: usize = 8_000;
 const INTRO: &str = "This session's files moved to another folder, so this is a new agent session.";
@@ -43,14 +44,18 @@ pub fn left_out(mut update: Value) -> Value {
         return update;
     }
     let text = update["content"]["text"].as_str();
-    let yours = text
-        .filter(|text| text.starts_with(INTRO))
-        .and_then(|text| text.split_once(END))
-        .map(|(_, yours)| yours.trim_start().to_string());
-    if let Some(yours) = yours {
+    if let Some(text) = text {
+        let yours = your_words(below_the_thread(text)).to_string();
         update["content"]["text"] = Value::String(yours);
     }
     update
+}
+
+fn below_the_thread(text: &str) -> &str {
+    let after_the_thread = text
+        .strip_prefix(INTRO)
+        .and_then(|rest| rest.split_once(END));
+    after_the_thread.map_or(text, |(_, prompt)| prompt.trim_start())
 }
 
 fn line(update: &Value) -> Option<String> {
@@ -74,6 +79,7 @@ fn last_part(said: &str, room: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::loops::prompt::ArmPrompt;
     use serde_json::json;
 
     use super::*;
@@ -126,5 +132,25 @@ mod tests {
         let answer = said("agent_message_chunk", &sent);
         assert_eq!(left_out(answer.clone()), answer);
         assert_eq!(above("Add a test", "", Path::new("/code")), "Add a test");
+    }
+
+    #[test]
+    fn a_replayed_prompt_of_a_loop_shows_only_your_words() {
+        let sent = ArmPrompt {
+            task: "Add retry.",
+            role: "You are the Writer.",
+            ..ArmPrompt::default()
+        }
+        .text();
+        for replayed in [
+            sent.clone(),
+            above(&sent, "You: Hi", Path::new("/Users/example/api")),
+        ] {
+            let update = json!({
+                "sessionUpdate": YOUR_MESSAGE,
+                "content": {"type": "text", "text": replayed},
+            });
+            assert_eq!(left_out(update)["content"]["text"], "Add retry.");
+        }
     }
 }

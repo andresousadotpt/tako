@@ -76,4 +76,6 @@ replaces: reviewer
 
 Every loop now uses `rust-reviewer` where it used the Reviewer. You don't edit the loops.
 
-You can also turn an arm off for one session, for one repo, or everywhere. Use its switch on the [Arms and loops page](../../design/previews/build-your-own/13-arms.png).
+You can also turn an arm off for one session, for one repo, or everywhere. Use its switch on the [Arms and loops page](../../design/previews/build-your-own/13-arms.png). The plan still lists the arm and says where it's off. **Undo** there turns it on again for the session.
+
+When every arm of a loop is off, **Go** is off too. Turn one on, or pick another loop.

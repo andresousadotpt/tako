@@ -24,6 +24,7 @@ pub fn apply(plan: &mut Plan, change: PlanChange, repos: &[RepoId]) -> Result<()
         PlanChange::Skip { step } => set_state(&mut plan.steps, &step, StepState::Skipped),
         PlanChange::Restore { step } => set_state(&mut plan.steps, &step, StepState::Waiting),
         PlanChange::UseSteps => check_has_steps(&plan.steps),
+        PlanChange::Loop { .. } => Err(RpcError::plan_changed(PlanChangedReason::State)),
     }?;
     if plan.state == PlanState::Stopped {
         plan.state = PlanState::Waiting;
@@ -185,7 +186,7 @@ fn position_after(steps: &[Step], after: Option<&StepId>) -> Result<usize, RpcEr
     Ok(position)
 }
 
-fn free_id(steps: &[Step]) -> StepId {
+pub fn free_id(steps: &[Step]) -> StepId {
     let highest = steps
         .iter()
         .filter_map(|step| step.step.0.strip_prefix(STEP_PREFIX)?.parse::<u32>().ok())

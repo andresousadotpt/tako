@@ -1,5 +1,5 @@
 use gpui::{Pixels, px};
-use tako_protocol::task::{PlanState, Task};
+use tako_protocol::task::{LoopRun, LoopRunState, PlanState, Task};
 
 use crate::transcript_view::ROW_GAP;
 
@@ -10,6 +10,8 @@ pub enum TaskRow {
     OnlyReads(String),
     Prompt(String),
     Loop,
+    LoopRun,
+    EveryArmIsOff,
     Plan,
     Compares,
     Summary,
@@ -31,14 +33,24 @@ impl TaskRows {
         let prompt = TaskRow::Prompt(task.prompt.clone());
         let state = task.plan.as_ref().map(|plan| plan.state);
         let has_no_steps = task.plan.as_ref().is_some_and(|plan| plan.steps.is_empty());
-        let first = match state {
+        let mut first = match state {
             None => vec![prompt],
             Some(PlanState::Approved) if has_no_steps => vec![prompt],
+            Some(PlanState::Waiting) if task.has_every_arm_off() => {
+                vec![prompt, TaskRow::Loop, TaskRow::EveryArmIsOff]
+            }
             Some(PlanState::Waiting) => vec![prompt, TaskRow::Loop, TaskRow::Plan],
             Some(PlanState::Writing | PlanState::Stopped | PlanState::Approved) => {
                 vec![prompt, TaskRow::Plan]
             }
         };
+        if task
+            .run
+            .as_ref()
+            .is_some_and(|run| shows_the_run(run, state))
+        {
+            first.insert(1, TaskRow::LoopRun);
+        }
         let last = if task.compares.is_empty() {
             Vec::new()
         } else {
@@ -81,9 +93,17 @@ impl TaskRows {
     }
 }
 
+fn shows_the_run(run: &LoopRun, plan: Option<PlanState>) -> bool {
+    match plan {
+        None | Some(PlanState::Approved) => run.state != LoopRunState::WaitsForGo,
+        Some(PlanState::Writing | PlanState::Stopped) => run.waits_for_you(),
+        Some(PlanState::Waiting) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use tako_testkit::sample_task;
+    use tako_testkit::{LoopMoment, sample_loop, sample_task};
 
     use super::*;
 
@@ -121,6 +141,36 @@ mod tests {
         let rows = TaskRows::of(Some(&task));
         assert_eq!(rows.first, [prompt, TaskRow::Plan]);
         assert_eq!(rows.gap(), ROW_GAP);
+    }
+
+    #[test]
+    fn after_go_the_strip_takes_the_place_of_the_loop_line() {
+        let task = sample_loop(LoopMoment::Running);
+        let prompt = TaskRow::Prompt(task.prompt.clone());
+        let rows = TaskRows::of(Some(&task));
+        assert_eq!(rows.first, [prompt, TaskRow::LoopRun, TaskRow::Plan]);
+    }
+
+    #[test]
+    fn before_go_the_strip_shows_only_when_the_loop_stopped() {
+        let shows = |plan: PlanState, moment: LoopMoment| {
+            let mut task = sample_loop(moment);
+            task.plan.as_mut().unwrap().state = plan;
+            TaskRows::of(Some(&task)).first.contains(&TaskRow::LoopRun)
+        };
+        for plan in [PlanState::Writing, PlanState::Stopped] {
+            assert!(!shows(plan, LoopMoment::Running));
+            assert!(shows(plan, LoopMoment::Crashed));
+        }
+        assert!(!shows(PlanState::Waiting, LoopMoment::Running));
+    }
+
+    #[test]
+    fn a_loop_with_no_plan_shows_its_strip() {
+        let mut task = sample_loop(LoopMoment::Running);
+        task.plan = None;
+        let rows = TaskRows::of(Some(&task)).first;
+        assert_eq!(rows[1..], [TaskRow::LoopRun]);
     }
 
     #[test]

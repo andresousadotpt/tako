@@ -1,0 +1,169 @@
+use std::sync::Arc;
+
+use rmcp::model::{JsonObject, Tool};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tako_protocol::arm::ArmId;
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{Author, Step, StepId, StepSize, StepState};
+use tako_redact::redact;
+
+use super::tools::schema_object;
+use crate::daemon::Daemon;
+use crate::loops::record::{RunArm, StageResult, TaskRun};
+use crate::tasks::{self, TakesSteps};
+
+pub const STEP_ADD: &str = "step_add";
+pub const RESULT_SET: &str = "result_set";
+
+const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
+const RESULT_SET_ABOUT: &str = "Say if the work you checked passed. When it didn't, say what is wrong and where, so the arm before you can fix it.";
+const NOT_YOURS: &str = "This tool isn't for your part of the loop.";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StepArgs {
+    text: String,
+    repo: Option<String>,
+    size: Option<StepSize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResultArgs {
+    passed: bool,
+    #[serde(default)]
+    why: String,
+}
+
+pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
+    let Some((run, own)) = part_of(daemon, arm) else {
+        return Vec::new();
+    };
+    let step_add = own.writes_the_plan.then(|| step_add_tool(&run));
+    let result_set = run.says_if_it_passed(&own).then(result_set_tool);
+    step_add.into_iter().chain(result_set).collect()
+}
+
+pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
+    let args: StepArgs = read(arguments, STEP_ADD)?;
+    let (run, own) = part_of(daemon, arm)
+        .filter(|(_, own)| own.writes_the_plan)
+        .ok_or(NOT_YOURS)?;
+    let text = args.text.trim();
+    if text.is_empty() {
+        return Err("A step needs a text.".to_string());
+    }
+    let by = Author {
+        name: own.shown_name,
+        arm: arm.clone(),
+    };
+    let step = Step {
+        step: StepId(String::new()),
+        text: text.to_string(),
+        repo: args
+            .repo
+            .map(|named| repo_named(&run, &named))
+            .transpose()?,
+        size: args.size,
+        state: StepState::Waiting,
+        changed: None,
+    };
+    let takes = if run.waits_for_go_somewhere() {
+        TakesSteps::UntilYouPressGo
+    } else {
+        TakesSteps::Always
+    };
+    let added = tasks::add_step(daemon, &run.session, &run.task, takes, by, step);
+    let id = added.map_err(|error| error.message)?;
+    Ok(format!("Added step {}.", id.0))
+}
+
+pub fn set_result(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
+    let args: ResultArgs = read(arguments, RESULT_SET)?;
+    let (run, _) = part_of(daemon, arm)
+        .filter(|(run, own)| run.says_if_it_passed(own))
+        .ok_or(NOT_YOURS)?;
+    let why = args.why.trim();
+    if !args.passed && why.is_empty() {
+        return Err("Say in why what is wrong, and where.".to_string());
+    }
+    let result = StageResult {
+        passed: args.passed,
+        why: redact(why, &daemon.secret_values()),
+    };
+    daemon.change_run(&run.session, |run| {
+        if let Some(own) = run.arm_mut(arm) {
+            own.result = Some(result);
+        }
+    });
+    Ok("Saved. End your turn with your handoff.".to_string())
+}
+
+fn part_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, RunArm)> {
+    let session = daemon.runs().session_of(arm)?;
+    let run = daemon.runs().get(&session)?;
+    let own = run.arm(arm)?.clone();
+    Some((run, own))
+}
+
+fn read<T: DeserializeOwned>(arguments: Value, tool: &str) -> Result<T, String> {
+    serde_json::from_value(arguments)
+        .map_err(|error| format!("The {tool} arguments are wrong: {error}."))
+}
+
+fn repo_named(run: &TaskRun, named: &str) -> Result<RepoId, String> {
+    let repos: Vec<&RepoId> = run.places.iter().map(|(repo, _)| repo).collect();
+    let found = repos
+        .iter()
+        .find(|repo| repo.0 == named || last_part(repo) == named);
+    found.map(|repo| (*repo).clone()).ok_or_else(|| {
+        let names: Vec<&str> = repos.iter().map(|repo| repo.0.as_str()).collect();
+        format!(
+            "No repo is named {named}. Use one of: {}.",
+            names.join(", ")
+        )
+    })
+}
+
+fn last_part(repo: &RepoId) -> &str {
+    repo.0.rsplit('/').next().unwrap_or_default()
+}
+
+fn step_add_tool(run: &TaskRun) -> Tool {
+    let repos: Vec<&str> = run.places.iter().map(|(repo, _)| repo.0.as_str()).collect();
+    tool(
+        STEP_ADD,
+        STEP_ADD_ABOUT,
+        json!({
+            "type": "object",
+            "properties": {
+                "text": { "type": "string", "description": "The step in one line, like: Wrap push() in withRetry()" },
+                "repo": { "type": "string", "enum": repos, "description": "The repo the step changes. Leave it out when the step is for every repo" },
+                "size": { "type": "string", "enum": ["small", "medium", "large"], "description": "How much work the step is" }
+            },
+            "required": ["text"]
+        }),
+    )
+}
+
+fn result_set_tool() -> Tool {
+    tool(
+        RESULT_SET,
+        RESULT_SET_ABOUT,
+        json!({
+            "type": "object",
+            "properties": {
+                "passed": { "type": "boolean", "description": "false only when something must be fixed first" },
+                "why": { "type": "string", "description": "What is wrong and where. Needed when passed is false" }
+            },
+            "required": ["passed"]
+        }),
+    )
+}
+
+fn tool(name: &'static str, about: &'static str, schema: Value) -> Tool {
+    let schema: Arc<JsonObject> = schema_object(schema);
+    Tool::new(name, about, schema)
+}

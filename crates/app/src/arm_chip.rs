@@ -106,7 +106,7 @@ fn arm_chip(
         .children(state.asking.then(|| prompt_dot(arm, cx)))
 }
 
-fn chip(id: String, selected: bool, cx: &App) -> Stateful<Div> {
+pub fn chip(id: String, selected: bool, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let hover = hsla(palette.fill);
     let border = if selected {
@@ -145,7 +145,7 @@ fn config_off(arm: &SessionArm, cx: &App) -> impl IntoElement {
         .child(labels::CONFIG_OFF)
 }
 
-fn dot(color: Hsla) -> impl IntoElement {
+pub fn dot(color: Hsla) -> impl IntoElement {
     div().flex_none().size(px(7.)).rounded_full().bg(color)
 }
 

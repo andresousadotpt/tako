@@ -1,0 +1,338 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::loop_file::{LoopEntry, LoopStage};
+use tako_protocol::model::ModelSetting;
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{
+    ArmOff, Found, Intent, LoopCantStartData, LoopChoice, Plan, PlanArm, PlanState, Stakes, TaskId,
+    WhyNoLoop,
+};
+use tako_protocol::types::SessionId;
+
+use super::cast::{Cast, LeftOut, Part, find_loop, folders_of};
+use super::choice::{self, Defaults};
+use super::record::TaskRun;
+use super::run::{Run, RunState};
+use super::runner;
+use crate::arm_file_methods::read_definitions;
+use crate::arm_methods::your_folder;
+use crate::arms::place::Place;
+use crate::arms::workplace;
+use crate::daemon::Daemon;
+use crate::definitions::Places;
+use crate::definitions::arm::Arm;
+use crate::definitions::loop_file::Loop;
+use crate::session_methods::{Identified, identify_folders_of};
+use crate::sessions::file::SessionFile;
+use crate::worktrees::NewWorktree;
+use crate::{repo_settings, tasks};
+
+const DEFAULT_LOOP: &str = "default_loop";
+pub(super) const EVERY_ARM_IS_OFF: &str = "Every arm in this loop is off.";
+const STARTS_WITH_A_GATE: &str = "This loop starts with a gate. Put a stage before it.";
+const ONE_LOOP_AT_A_TIME: &str =
+    "A loop already runs in this session. Stop it, or start a new session.";
+
+pub async fn start(
+    daemon: &Arc<Daemon>,
+    params: &ArmStartParams,
+) -> Result<Option<ArmId>, RpcError> {
+    if params.arm_file.is_some() || params.worktree_of.is_some() {
+        return Ok(None);
+    }
+    let file = daemon.session_file(&params.session)?;
+    let identified = identify_folders_of(daemon, &file).await?;
+    let folders = folders_of(&identified, params.repo.as_ref());
+    let paths = folders.iter().map(|(folder, _)| folder.clone()).collect();
+    let loops = read_definitions(daemon, paths, Places::read_loops).await?;
+    let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();
+    let defaults = defaults(daemon, &file, &repos).await?;
+    let choice = choice::choose(&params.prompt, defaults, |name| {
+        find_loop(&loops, name).is_some()
+    });
+    if has_a_loop_running(daemon, &params.session) {
+        return if choice.is_for_this_task() {
+            Err(RpcError::invalid_request(ONE_LOOP_AT_A_TIME))
+        } else {
+            Ok(None)
+        };
+    }
+    if choice.is_auto() {
+        return Ok(None);
+    }
+    if choice.prompt.is_empty() {
+        let message = format!("Say what to do after /{}.", choice.runs);
+        return Err(RpcError::invalid_request(message));
+    }
+    let cast = Cast::read(daemon, &params.session, &folders).await?;
+    let picked = pick(&loops, &cast, choice.shown())?;
+    daemon.add_repos(&params.session, &identified.repos);
+    let beginning = Beginning {
+        session: &params.session,
+        agent: &params.agent,
+        file: &file,
+        folders: &folders,
+        cast: &cast,
+        picked: &picked,
+    };
+    let places = beginning.places(daemon, &identified).await?;
+    let task = tasks::add_task(daemon, &params.session, &choice.prompt)?;
+    tasks::set_plan(
+        daemon,
+        &params.session,
+        &task,
+        beginning.plan(daemon, &choice.shown()),
+    )?;
+    let run = beginning.run(task, choice.prompt, places);
+    let first = runner::begin(daemon, run, cast).await?;
+    Ok(Some(first))
+}
+
+pub(super) struct Beginning<'a> {
+    pub(super) session: &'a SessionId,
+    pub(super) agent: &'a str,
+    pub(super) file: &'a SessionFile,
+    pub(super) folders: &'a [(PathBuf, RepoId)],
+    pub(super) cast: &'a Cast,
+    pub(super) picked: &'a Loop,
+}
+
+impl Beginning<'_> {
+    async fn places(
+        &self,
+        daemon: &Arc<Daemon>,
+        identified: &Identified,
+    ) -> Result<Vec<(RepoId, Place)>, RpcError> {
+        let named_after = self.names_the_worktrees(daemon);
+        let mut places = Vec::new();
+        for (folder, repo) in self.folders {
+            let place = match your_folder(identified, repo, folder) {
+                Some(place) => place,
+                None => {
+                    let home = &daemon.config().home;
+                    let session = self.session;
+                    let new = NewWorktree::for_arm(home, folder, repo, session, &named_after);
+                    workplace::make_worktree(daemon, session, &new)
+                        .await
+                        .map_err(RpcError::internal)?
+                }
+            };
+            places.push((repo.clone(), place));
+        }
+        Ok(places)
+    }
+
+    fn names_the_worktrees(&self, daemon: &Daemon) -> ArmId {
+        let stages = self.picked.fields.stages();
+        let parts: Vec<Part> = stages.flat_map(|stage| self.cast.parts(stage)).collect();
+        let writer = parts.iter().find(|part| part.arm.may_edit());
+        let writer = writer.or(parts.first());
+        let name = writer.map_or_else(|| self.picked.name.clone(), |part| part.arm.name.clone());
+        ArmId(format!(
+            "{name}-{}",
+            tasks::next_number(daemon, self.session)
+        ))
+    }
+
+    pub(super) fn plan(&self, daemon: &Daemon, choice: &LoopChoice) -> Plan {
+        let has_a_gate = self.picked.fields.entries.contains(&LoopEntry::PlanGate);
+        Plan {
+            state: if has_a_gate {
+                PlanState::Writing
+            } else {
+                PlanState::Approved
+            },
+            revision: 0,
+            by: None,
+            found: Found {
+                intent: self.picked.fields.intent.unwrap_or(Intent::Feature),
+                area: None,
+                known: false,
+                stakes: Stakes::Low,
+            },
+            loop_choice: choice.clone(),
+            arms: PlanRows {
+                file: self.file,
+                cast: self.cast,
+                model: self.picked.fields.model.clone(),
+            }
+            .of(daemon, self.picked.fields.stages()),
+            steps: Vec::new(),
+        }
+    }
+
+    pub(super) fn run(
+        &self,
+        task: TaskId,
+        prompt: String,
+        places: Vec<(RepoId, Place)>,
+    ) -> TaskRun {
+        TaskRun {
+            task,
+            session: self.session.clone(),
+            agent: self.agent.to_string(),
+            prompt,
+            model: self.picked.fields.model.clone(),
+            places,
+            is_starting: true,
+            run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
+            arms: Vec::new(),
+        }
+    }
+}
+
+pub(super) struct PlanRows<'a> {
+    pub file: &'a SessionFile,
+    pub cast: &'a Cast,
+    pub model: Option<ModelSetting>,
+}
+
+impl PlanRows<'_> {
+    pub fn of<'a>(
+        &self,
+        daemon: &Daemon,
+        stages: impl Iterator<Item = &'a LoopStage>,
+    ) -> Vec<PlanArm> {
+        stages
+            .flat_map(|stage| self.of_stage(daemon, stage))
+            .collect()
+    }
+
+    fn of_stage(&self, daemon: &Daemon, stage: &LoopStage) -> Vec<PlanArm> {
+        let mut rows: Vec<PlanArm> = Vec::new();
+        for Part { arm, repo } in self.cast.parts(stage) {
+            match rows.iter_mut().find(|row| row.arm_file == arm.name) {
+                Some(row) => row.repos.push(repo),
+                None => rows.push(self.row(daemon, stage, &arm, repo, None)),
+            }
+        }
+        for LeftOut { arm, repo, off } in self.cast.left_out(stage) {
+            match rows.iter_mut().find(|row| row.arm_file == arm.name) {
+                Some(row) if row.off.is_some() => {
+                    row.repos.push(repo);
+                    row.off = row.off.take().map(|before| off_in_both(before, off));
+                }
+                Some(_) => {}
+                None => rows.push(self.row(daemon, stage, &arm, repo, Some(off))),
+            }
+        }
+        rows
+    }
+
+    fn row(
+        &self,
+        daemon: &Daemon,
+        stage: &LoopStage,
+        arm: &Arm,
+        repo: RepoId,
+        off: Option<ArmOff>,
+    ) -> PlanArm {
+        let model = runner::levels(arm, stage, self.model.clone())
+            .with_session(daemon, self.file)
+            .resolve();
+        PlanArm {
+            stage: capitalized(&stage.name),
+            arm_file: arm.name.clone(),
+            name: arm.shown(),
+            repos: vec![repo],
+            swaps: Vec::new(),
+            model: model
+                .as_ref()
+                .map(|model| model.setting.clone())
+                .unwrap_or_default(),
+            model_from: model.map(|model| model.from),
+            off,
+        }
+    }
+}
+
+fn off_in_both(before: ArmOff, now: ArmOff) -> ArmOff {
+    match (before, now) {
+        (ArmOff::Repos(mut repos), ArmOff::Repos(more)) => {
+            repos.extend(more);
+            ArmOff::Repos(repos)
+        }
+        (ArmOff::Repos(_), wider) => wider,
+        (wider, _) => wider,
+    }
+}
+
+pub(super) fn pick(
+    loops: &Places<Loop>,
+    cast: &Cast,
+    choice: LoopChoice,
+) -> Result<Loop, RpcError> {
+    let cant_start = |message: String, why: WhyNoLoop| {
+        let loop_choice = choice.clone();
+        RpcError::loop_cant_start(message, LoopCantStartData { loop_choice, why })
+    };
+    let picked = match find_loop(loops, &choice.runs) {
+        Some(Ok(picked)) => picked,
+        Some(Err(error)) => {
+            return Err(cant_start(
+                error.message.clone(),
+                WhyNoLoop::BrokenFile { error },
+            ));
+        }
+        None => {
+            let message = format!("No loop is named {}.", choice.runs);
+            return Err(cant_start(message, WhyNoLoop::Other));
+        }
+    };
+    if !matches!(picked.fields.entries.first(), Some(LoopEntry::Stage(_))) {
+        let message = STARTS_WITH_A_GATE.to_string();
+        return Err(cant_start(message, WhyNoLoop::Other));
+    }
+    if !picked.fields.stages().any(|stage| cast.plays(stage)) {
+        let message = EVERY_ARM_IS_OFF.to_string();
+        return Err(cant_start(message, WhyNoLoop::EveryArmIsOff));
+    }
+    Ok(picked)
+}
+
+pub fn capitalized(name: &str) -> String {
+    let mut letters = name.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
+fn has_a_loop_running(daemon: &Daemon, session: &SessionId) -> bool {
+    let run = daemon.runs().get(session);
+    run.is_some_and(|run| run.run.state != RunState::Done)
+}
+
+async fn defaults(
+    daemon: &Arc<Daemon>,
+    file: &SessionFile,
+    repos: &[RepoId],
+) -> Result<Defaults, RpcError> {
+    let home = daemon.config().home.clone();
+    let repos = repos.to_vec();
+    let read = move || {
+        let named = |repo: RepoId| {
+            let settings = repo_settings::read(&home, &repo)
+                .inspect_err(|error| tracing::warn!(?error, "can't read a repo's default loop"));
+            let name = settings.ok().and_then(|(_, values)| name_in(&values));
+            (repo, name)
+        };
+        repos.into_iter().map(named).collect()
+    };
+    let repos = tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))?;
+    Ok(Defaults {
+        session: file.loop_name.clone(),
+        repos,
+        you: name_in(&daemon.settings().values),
+    })
+}
+
+fn name_in(settings: &Value) -> Option<String> {
+    settings[DEFAULT_LOOP].as_str().map(str::to_string)
+}

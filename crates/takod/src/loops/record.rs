@@ -1,0 +1,311 @@
+use serde::{Deserialize, Serialize};
+use tako_protocol::arm::ArmId;
+use tako_protocol::loop_file::LoopEntry;
+use tako_protocol::model::ModelSetting;
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{StepId, TaskId};
+use tako_protocol::types::SessionId;
+use tako_redact::redact;
+
+use super::handoff::Handoff;
+use super::run::{Next, Run, RunState, StageEnd, Stopped};
+use crate::arms::place::Place;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskRun {
+    pub task: TaskId,
+    pub session: SessionId,
+    pub agent: String,
+    pub prompt: String,
+    pub model: Option<ModelSetting>,
+    pub places: Vec<(RepoId, Place)>,
+    #[serde(skip)]
+    pub is_starting: bool,
+    pub run: Run,
+    pub arms: Vec<RunArm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunArm {
+    pub arm: ArmId,
+    pub name: String,
+    pub shown_name: String,
+    pub stage: String,
+    pub repo: RepoId,
+    pub own_step: Option<StepId>,
+    pub step: Option<StepId>,
+    pub steps_done: Vec<StepId>,
+    pub writes_the_plan: bool,
+    pub prompt: String,
+    pub state: RunArmState,
+    pub result: Option<StageResult>,
+    pub handoff: Option<Handoff>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunArmState {
+    Working,
+    RunsAgain,
+    Done,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageResult {
+    pub passed: bool,
+    pub why: String,
+}
+
+impl RunArm {
+    pub fn ended(&mut self, state: RunArmState, handoff: Option<Handoff>) {
+        self.state = state;
+        if let Some(new) = handoff {
+            self.handoff = Some(match self.handoff.take() {
+                Some(earlier) if !self.steps_done.is_empty() => earlier.and(new),
+                _ => new,
+            });
+        }
+    }
+}
+
+impl TaskRun {
+    pub fn redacted(&self, known_values: &[String]) -> TaskRun {
+        let mut run = self.clone();
+        let hide = |text: &mut String| *text = redact(text, known_values);
+        hide(&mut run.prompt);
+        for arm in &mut run.arms {
+            hide(&mut arm.prompt);
+            if let Some(result) = &mut arm.result {
+                hide(&mut result.why);
+            }
+            if let Some(handoff) = &mut arm.handoff {
+                hide(&mut handoff.summary);
+                hide(&mut handoff.decisions);
+                handoff.files.iter_mut().for_each(hide);
+            }
+        }
+        if let Some(no) = &mut run.run.last_no {
+            hide(&mut no.why);
+        }
+        match &mut run.run.state {
+            RunState::Stopped {
+                why: Stopped::SaidNoTooOften { why: text, .. },
+            }
+            | RunState::Stopped {
+                why:
+                    Stopped::ArmFailed {
+                        error: Some(text), ..
+                    },
+            } => hide(text),
+            _ => {}
+        }
+        run
+    }
+
+    pub fn arm(&self, arm: &ArmId) -> Option<&RunArm> {
+        self.arms.iter().find(|listed| listed.arm == *arm)
+    }
+
+    pub fn says_if_it_passed(&self, arm: &RunArm) -> bool {
+        self.run.entries.iter().any(|entry| match entry {
+            LoopEntry::Stage(stage) => stage.name == arm.stage && stage.on_fail.is_some(),
+            LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => false,
+        })
+    }
+
+    pub fn waits_for_go_somewhere(&self) -> bool {
+        self.run.entries.contains(&LoopEntry::PlanGate)
+    }
+
+    pub fn place_in(&self, repo: &RepoId) -> Option<&Place> {
+        let place = self.places.iter().find(|(own, _)| own == repo);
+        place.map(|(_, place)| place)
+    }
+
+    pub fn stop_after_a_crash(&mut self, goes_on: impl Fn(&ArmId) -> bool) -> bool {
+        let mut lost = false;
+        for arm in &mut self.arms {
+            if arm.state == RunArmState::Working && !goes_on(&arm.arm) {
+                arm.state = RunArmState::Failed;
+                lost = true;
+            }
+        }
+        let someone_works = self
+            .arms
+            .iter()
+            .any(|arm| arm.state == RunArmState::Working);
+        let stops = self.run.state == RunState::Running && (lost || !someone_works);
+        if stops {
+            let why = Stopped::TakodCrashed;
+            self.run.state = RunState::Stopped { why };
+        }
+        lost || stops
+    }
+
+    pub fn arm_mut(&mut self, arm: &ArmId) -> Option<&mut RunArm> {
+        self.arms.iter_mut().find(|listed| listed.arm == *arm)
+    }
+
+    pub fn arms_of<'a>(&'a self, stage: &'a str) -> impl Iterator<Item = &'a RunArm> {
+        self.arms.iter().filter(move |arm| arm.stage == stage)
+    }
+
+    pub fn stage_end(&self) -> Option<StageEnd> {
+        let stage = &self.run.stage()?.name;
+        if self.is_starting {
+            return None;
+        }
+        if self
+            .arms_of(stage)
+            .any(|arm| matches!(arm.state, RunArmState::Working | RunArmState::RunsAgain))
+        {
+            return None;
+        }
+        let first = |state| self.arms_of(stage).find(|arm| arm.state == state);
+        if let Some(failed) = first(RunArmState::Failed) {
+            return Some(StageEnd::Failed {
+                arm: failed.shown_name.clone(),
+            });
+        }
+        if let Some(stopped) = first(RunArmState::Stopped) {
+            return Some(StageEnd::YouStopped {
+                arm: stopped.shown_name.clone(),
+            });
+        }
+        let said_no: Vec<(&str, &str)> = self
+            .arms_of(stage)
+            .filter_map(|arm| {
+                let result = arm.result.as_ref().filter(|result| !result.passed)?;
+                Some((arm.shown_name.as_str(), result.why.as_str()))
+            })
+            .collect();
+        Some(match said_no.as_slice() {
+            [] => StageEnd::Passed,
+            [(arm, why)] => StageEnd::SaidNo {
+                arm: arm.to_string(),
+                why: why.to_string(),
+            },
+            [(first, _), ..] => StageEnd::SaidNo {
+                arm: first.to_string(),
+                why: said_no
+                    .iter()
+                    .map(|(arm, why)| format!("{arm}: {why}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            },
+        })
+    }
+
+    pub fn goes_to(&mut self, next: &Next) {
+        self.is_starting = *next != Next::Wait;
+        let Next::SendBack { to, .. } = next else {
+            return;
+        };
+        let from = self.place_of_stage(&to.name);
+        let later: Vec<bool> = self
+            .arms
+            .iter()
+            .map(|arm| self.place_of_stage(&arm.stage) > from)
+            .collect();
+        for (arm, is_later) in self.arms.iter_mut().zip(later) {
+            if is_later && arm.state == RunArmState::Done {
+                arm.state = RunArmState::RunsAgain;
+            }
+        }
+    }
+
+    pub fn handoffs_before(&self, stage: &str) -> Vec<(String, Handoff)> {
+        let here = self.place_of_stage(stage);
+        let mut earlier: Vec<(usize, &RunArm, &Handoff)> = self
+            .arms
+            .iter()
+            .filter_map(|arm| Some((self.place_of_stage(&arm.stage)?, arm, arm.handoff.as_ref()?)))
+            .filter(|(at, ..)| Some(*at) < here)
+            .collect();
+        earlier.sort_by_key(|(at, ..)| *at);
+        let last = earlier.last().map(|(at, ..)| *at);
+        earlier
+            .into_iter()
+            .map(|(at, arm, handoff)| {
+                let given = if Some(at) == last {
+                    handoff.clone()
+                } else {
+                    handoff.without_summary()
+                };
+                (arm.shown_name.clone(), given)
+            })
+            .collect()
+    }
+
+    pub fn leave_out_who_plays_no_more(&mut self, stage: &str) {
+        self.arms
+            .retain(|arm| arm.stage != stage || arm.state != RunArmState::RunsAgain);
+    }
+
+    fn place_of_stage(&self, name: &str) -> Option<usize> {
+        let is_it =
+            |entry: &LoopEntry| matches!(entry, LoopEntry::Stage(stage) if stage.name == name);
+        self.run.entries.iter().position(is_it)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn run_with(arm_states: &[&str]) -> TaskRun {
+        let arms: Vec<_> = arm_states
+            .iter()
+            .enumerate()
+            .map(|(number, state)| {
+                json!({
+                    "arm": format!("maker-{number}"), "name": "maker", "shown_name": "maker",
+                    "stage": "write", "repo": "github.com/example/api", "state": state,
+                    "step": null, "steps_done": [], "own_step": null, "handoff": null,
+                    "result": null, "writes_the_plan": false, "prompt": "",
+                })
+            })
+            .collect();
+        let stage = json!({
+            "kind": "stage", "name": "write", "arms": ["maker"], "runs": "once",
+            "model": null, "on_fail": null,
+        });
+        let run = json!({
+            "task": "task-1", "session": "retry", "agent": "codex", "prompt": "Add retry.",
+            "model": null, "places": [], "arms": arms,
+            "run": {
+                "loop_name": "quick", "entries": [stage], "at": 0, "times_back": {},
+                "last_no": null, "state": { "is": "running" },
+            },
+        });
+        serde_json::from_value(run).unwrap()
+    }
+
+    fn after_a_crash(arm_states: &[&str], goes_on: bool) -> RunState {
+        let mut run = run_with(arm_states);
+        run.stop_after_a_crash(|_| goes_on);
+        run.run.state
+    }
+
+    #[test]
+    fn a_crash_stops_the_loop_unless_an_arm_goes_on() {
+        let stopped = RunState::Stopped {
+            why: Stopped::TakodCrashed,
+        };
+        assert_eq!(after_a_crash(&["working"], true), RunState::Running);
+        assert_eq!(after_a_crash(&["working", "done"], true), RunState::Running);
+        assert_eq!(after_a_crash(&["working"], false), stopped);
+    }
+
+    #[test]
+    fn a_crash_between_two_stages_stops_the_loop_too() {
+        for arms in [&["done"][..], &[]] {
+            let state = after_a_crash(arms, true);
+            assert!(matches!(state, RunState::Stopped { .. }), "{arms:?}");
+        }
+    }
+}

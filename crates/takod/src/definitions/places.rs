@@ -12,11 +12,13 @@ use crate::file_methods::error_at;
 
 pub type Folder = (PathBuf, RepoOrFolder);
 
+#[derive(Debug)]
 pub struct Places<T> {
     pub yours: Vec<DefinitionFile<T>>,
     pub repos: Vec<RepoFiles<T>>,
 }
 
+#[derive(Debug)]
 pub struct RepoFiles<T> {
     pub folder: PathBuf,
     pub files: Vec<DefinitionFile<T>>,

@@ -344,3 +344,28 @@ fn edit_opens_a_file_and_makes_your_own_copy_of_a_default(cx: &mut TestAppContex
         Some("/Users/example/.tako/arms/writer.md")
     );
 }
+
+#[gpui::test]
+fn your_default_loop_is_auto_until_you_pick_one(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    harness.click("default-loop", cx);
+    harness.click("choice-Auto", cx);
+    assert!(harness.takod.settings_writes().is_empty());
+    harness.click("default-loop", cx);
+    harness.click("choice-Feature", cx);
+    let writes = harness.takod.settings_writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].key, ["default_loop"]);
+    assert_eq!(writes[0].value, json!("feature"));
+    assert!(!harness.is_on_screen("default-loop-not-saved", cx));
+}
+
+#[gpui::test]
+fn a_default_loop_that_isnt_saved_says_why(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    let error = RpcError::invalid_request("The disk is full.");
+    harness.takod.fail_next_setting_with(error);
+    harness.click("default-loop", cx);
+    harness.click("choice-Feature", cx);
+    assert!(harness.is_on_screen("default-loop-not-saved", cx));
+}

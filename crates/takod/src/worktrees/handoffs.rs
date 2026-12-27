@@ -5,14 +5,19 @@ use std::path::Path;
 
 use tako_platform::files::{Access, Folder};
 
+use crate::arms::temp;
 use crate::story::file::MAX_BYTES;
 
 pub const STORY_FILE: &str = ".tako/handoffs/story.yaml";
 
+pub const CHANGES_FILE: &str = ".tako/handoffs/changes.diff";
+
+const CHANGES_FILE_NAME: &str = "changes.diff";
 const FOLDERS: [&str; 2] = [".tako", "handoffs"];
 const INSIDE_THE_FOLDER: &str = ".tako/handoffs/";
 const GITIGNORE: &str = ".gitignore";
 const STORY_FILE_NAME: &str = "story.yaml";
+const WHOLE_HANDOFF: &str = "handoff.md";
 const EVERY_FILE: &[u8] = b"*\n";
 
 pub fn keep_out_of_git(worktree: &Path) -> io::Result<()> {
@@ -22,6 +27,45 @@ pub fn keep_out_of_git(worktree: &Path) -> io::Result<()> {
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+pub fn save(worktree: &Path, arm: &str, text: &str) -> io::Result<String> {
+    let handoffs = open_or_create_all(worktree)?;
+    let mut numbered = (1_u32..).map(|number| format!("{arm}-{number}.md"));
+    loop {
+        let name = numbered.next().unwrap_or_default();
+        match handoffs.create_file(OsStr::new(&name)) {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes())?;
+                return Ok(format!("{INSIDE_THE_FOLDER}{name}"));
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+pub fn save_changes(worktree: &Path, diff: &str) -> io::Result<()> {
+    let handoffs = open_or_create_all(worktree)?;
+    let name = OsStr::new(CHANGES_FILE_NAME);
+    match handoffs.remove(name) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    handoffs.create_file(name)?.write_all(diff.as_bytes())
+}
+
+pub fn save_changes_in_temp(folder: &Path, diff: &str) -> io::Result<String> {
+    temp::create(folder)?;
+    let file = folder.join(CHANGES_FILE_NAME);
+    fs::write(&file, diff)?;
+    Ok(file.display().to_string())
+}
+
+pub fn save_in_temp(folder: &Path, text: &str) -> io::Result<String> {
+    let file = folder.join(WHOLE_HANDOFF);
+    fs::write(&file, text)?;
+    Ok(file.display().to_string())
 }
 
 pub fn read_story_file(worktree: &Path) -> io::Result<Option<Vec<u8>>> {

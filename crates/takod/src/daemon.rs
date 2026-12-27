@@ -38,6 +38,8 @@ use crate::files::FileLists;
 use crate::ghost_prediction::GhostPredictions;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
+use crate::loops::record::TaskRun;
+use crate::loops::store::Runs;
 use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::plain_folders;
@@ -51,7 +53,7 @@ use crate::sessions::state::{self, States};
 use crate::sessions::{self, Opened, Sessions, TakenOut, title};
 use crate::storage::Storage;
 use crate::story;
-use crate::tasks::{Tasks, redact_task};
+use crate::tasks::{self, Tasks, redact_task};
 use crate::terminals::Terminals;
 use crate::trust::Trust;
 use crate::worktrees::live::LiveWorktrees;
@@ -131,6 +133,7 @@ pub struct Daemon {
     storage: Storage,
     agents: Agents,
     arms: Arms,
+    runs: Runs,
     mcp: Mcp,
     trust: Trust,
     git: Git,
@@ -157,6 +160,7 @@ impl Daemon {
             storage: Storage::new(&config),
             agents: Agents::new(&config.home, config.shipped_agents.clone()),
             arms: Arms::default(),
+            runs: Runs::new(&config.home),
             mcp: Mcp::default(),
             trust: Trust::default(),
             git: Git::new(&config.git).with_ceiling(ceiling::above_scratch_folders(&config.home)),
@@ -202,6 +206,20 @@ impl Daemon {
 
     pub fn arms(&self) -> &Arms {
         &self.arms
+    }
+
+    pub fn runs(&self) -> &Runs {
+        &self.runs
+    }
+
+    pub fn change_run<T>(
+        &self,
+        session: &SessionId,
+        change: impl FnOnce(&mut TaskRun) -> T,
+    ) -> Option<T> {
+        let changed = self.runs.change(session, &self.secret_values(), change);
+        tasks::show_run(self, session);
+        changed
     }
 
     pub fn mcp(&self) -> &Mcp {
@@ -307,6 +325,18 @@ impl Daemon {
         self.arms.number_after(shared.sessions.arm_ids());
         let sessions = shared.sessions.ids();
         shared.tasks.load(&sessions);
+        let tasks = sessions.iter().filter_map(|session| {
+            let task = shared.tasks.get(session)?;
+            Some((session.clone(), task.task.clone()))
+        });
+        let has_a_prompt = |arm: &ArmId| {
+            let record = shared.sessions.record(arm);
+            record.is_some_and(|(_, record)| !record.queue.is_empty())
+        };
+        self.runs.load(tasks, has_a_prompt);
+        for run in sessions.iter().filter_map(|session| self.runs.get(session)) {
+            shared.tasks.show(&run, &self.secret_values()).ok();
+        }
         self.pull_requests.load(&sessions);
         shared.sent_states = self.session_states(&shared);
     }
@@ -452,6 +482,7 @@ impl Daemon {
     }
 
     pub fn session_deleted(&self, session: &SessionId) {
+        self.runs.forget(session);
         self.worktrees.stop_every_view_of(session);
         self.arms.forget_histories_of(session);
         self.pull_requests.forget(session);
@@ -521,6 +552,9 @@ impl Daemon {
 
     pub fn turn_started(&self, arm: &ArmId) {
         self.arms.set_in_turn(arm, true);
+        if let Some(session) = self.runs.arm_works(arm, &self.secret_values()) {
+            tasks::show_run(self, &session);
+        }
         self.worktrees.plan_again();
         let mut shared = self.shared();
         shared.work.arms += 1;

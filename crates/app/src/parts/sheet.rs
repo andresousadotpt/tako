@@ -34,6 +34,7 @@ use crate::parts::key_cap::key_cap;
 use crate::parts::link_box::{Place, link_box};
 use crate::parts::menu::{MenuRow, MenuSwitch, menu_box, menu_row, menu_switch};
 use crate::parts::model_cell::model_cell;
+use crate::parts::notice::{Notice, notice};
 use crate::parts::pin::{PinText, pin};
 use crate::parts::place_list::{self, Head, PlaceLine};
 use crate::parts::problem_card::problem_card;
@@ -43,6 +44,7 @@ use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::reason_card::reason_card;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
 use crate::parts::signature_card::{Piece, signature_card};
+use crate::parts::stage_strip::{StageLook, StagePill, StageStrip, WayBack};
 use crate::parts::status_line::{StatusNote, StatusTone, status_button, status_line};
 use crate::parts::step_mark::{StepMark, step_mark};
 use crate::parts::story_row::{heading_row, side_effect_file_row, side_effect_row};
@@ -59,7 +61,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 3060.0;
+pub const HEIGHT: f32 = 3290.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -67,7 +69,7 @@ const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 pub struct PartsSheet;
 
 impl Render for PartsSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<PartsSheet>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<PartsSheet>) -> impl IntoElement {
         let palette = cx.palette();
         div()
             .size_full()
@@ -92,6 +94,8 @@ impl Render for PartsSheet {
                     .child(badges_and_ring(cx))
                     .child(tags_step_marks_and_pins(cx)),
             )
+            .child(stages(window, cx))
+            .child(notices(cx))
             .child(
                 row()
                     .items_start()
@@ -284,6 +288,46 @@ fn tags_step_marks_and_pins(cx: &App) -> Div {
                 PinText::NameAndLineGone,
                 cx,
             )),
+        cx,
+    )
+}
+
+fn stages(window: &Window, cx: &App) -> Div {
+    let pills = [
+        ("Read", StageLook::Done),
+        ("You", StageLook::Done),
+        ("Write", StageLook::Now),
+        ("Test", StageLook::Failed),
+        ("Review", StageLook::NeedsYou),
+        ("Keep", StageLook::Next),
+    ];
+    let strip = StageStrip {
+        name: Some("Feature loop".into()),
+        pills: pills
+            .map(|(label, look)| StagePill {
+                label: label.into(),
+                look,
+            })
+            .to_vec(),
+        way_back: Some(WayBack {
+            from: 4,
+            to: 2,
+            label: "Round 1 of 2".into(),
+        }),
+    };
+    section("Stage strip", strip.render(window, cx), cx)
+}
+
+fn notices(cx: &App) -> Div {
+    let shown = Notice {
+        dot: cx.palette().soon,
+        title: "Your turn".into(),
+        lines: vec!["Write the change, then press Continue.".into()],
+    };
+    let go_on = button("sheet-notice", "Continue", ButtonKind::Primary, cx);
+    section(
+        "Notice",
+        notice(shown, vec![go_on.into_any_element()], cx),
         cx,
     )
 }

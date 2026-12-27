@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, InteractiveElement, ParentElement, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, App, ClickEvent, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::parts::button::{ButtonKind, button};
@@ -27,6 +27,11 @@ pub fn error_line(
 }
 
 pub fn error_box(text: Div, buttons: Vec<Stateful<Div>>, cx: &App) -> Div {
+    let buttons = buttons.into_iter().map(IntoElement::into_any_element);
+    error_box_with(text, buttons.collect(), cx)
+}
+
+pub fn error_box_with(text: Div, buttons: Vec<AnyElement>, cx: &App) -> Div {
     let palette = cx.palette();
     div()
         .flex()

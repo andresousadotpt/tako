@@ -12,10 +12,12 @@ use tako_protocol::types::Empty;
 use crate::daemon::Daemon;
 use crate::file_methods::place_of;
 use crate::params::field;
+use crate::rules::action::Action;
 use crate::rules::load::{self, PERMISSIONS_KEY};
 use crate::rules::repo;
 use crate::rules::rule::{self, Rule};
 use crate::rules::scope::{Broken, Listed};
+use crate::rules::set::Verdict;
 use crate::rules::write::{self, Change, RepoEdit, WriteError};
 use crate::trust::links::why_tako_ignores;
 use crate::trust_methods;
@@ -163,4 +165,22 @@ fn line_of(file: Option<&Path>, text: &str) -> Option<u32> {
     let contents = fs::read_to_string(file?).ok()?;
     let (line, _) = place_of(&contents, text)?;
     u32::try_from(line).ok()
+}
+
+pub fn agent_may_read<const N: usize>(
+    daemon: &Daemon,
+    folder: &Path,
+    session_folders: &[PathBuf],
+    paths: [&PathBuf; N],
+) -> bool {
+    let mut roots = vec![folder.to_path_buf()];
+    roots.extend(session_folders.iter().cloned());
+    let bases = load::bases(daemon, &roots);
+    let rules = daemon
+        .ghost_predictions()
+        .rules
+        .rules(daemon, session_folders, bases);
+    let reads = paths.map(|path| Action::Read(path.clone()));
+    let verdict = rules.verdict(&reads, true);
+    matches!(verdict, Verdict::Allow | Verdict::NotCovered)
 }

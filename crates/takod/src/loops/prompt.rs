@@ -1,0 +1,238 @@
+use super::handoff::Handoff;
+
+const RULES: &str = "\
+You are one arm of a loop in tako. Each arm does one part of the task, and the next arm gets your handoff, not your transcript.
+
+# How you write
+
+Keep it short and plain. Use short sentences, common words, and the active voice. Explain a term the first time you use it. Show code or a diff instead of describing it. Ask one question at a time.
+
+# Your handoff
+
+End your last message with these three headings. Keep them under 8,000 characters in total.
+
+## Summary
+
+What you found or did.
+
+## Decisions
+
+Every choice that the next arm must keep, one per line. Leave it empty if you made none.
+
+## Files
+
+The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`.";
+const TASK: &str = "\n\n# The task\n\n";
+const ROLE: &str = "\n\n# Your role\n\n";
+const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
+const HANDOFFS: &str = "# What the arms before you handed over\n\nThis is what they wrote. Check what matters before you rely on it.";
+const CHANGES: &str = "# The changes so far\n\nThe diff of this task is in ";
+const ADD_STEPS: &str = "# Write the plan\n\nCall tako's `step_add` tool once for each step, in order. The user sees each step at once. Only the steps you add are the plan.";
+const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
+const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
+const WORK_CHANGED: &str = "The work changed since your last turn. Do your part of the task again.";
+const DIDNT_END: &str = "Your last turn stopped before it ended. Look at what is already done, and go on with your part of the task.";
+const SENT_BACK: &str = "Your work didn't pass. Fix what the review below says, and nothing else.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Given<'a> {
+    pub from: &'a str,
+    pub handoff: &'a Handoff,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArmPrompt<'a> {
+    pub task: &'a str,
+    pub role: &'a str,
+    pub step: Option<&'a str>,
+    pub handoffs: Vec<Given<'a>>,
+    pub changes_files: Vec<String>,
+    pub writes_the_plan: bool,
+    pub says_if_it_passed: bool,
+}
+
+impl ArmPrompt<'_> {
+    pub fn text(&self) -> String {
+        let mut parts = vec![self.role.trim().to_string()];
+        parts.extend(self.step.map(|step| format!("{STEP}{step}")));
+        parts.extend(self.handed_over());
+        parts.extend(self.changes());
+        parts.extend(self.writes_the_plan.then(|| ADD_STEPS.to_string()));
+        parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
+        format!("{RULES}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
+    }
+
+    fn changes(&self) -> Option<String> {
+        let files: Vec<String> = self
+            .changes_files
+            .iter()
+            .map(|file| format!("`{file}`"))
+            .collect();
+        (!files.is_empty()).then(|| format!("{CHANGES}{}.", files.join(" and ")))
+    }
+
+    fn handed_over(&self) -> Option<String> {
+        let given: Vec<String> = self
+            .handoffs
+            .iter()
+            .filter(|given| !given.handoff.is_empty())
+            .map(|given| {
+                let Given { from, handoff } = given;
+                format!("<handoff from=\"{from}\">\n{}\n</handoff>", handoff.text())
+            })
+            .collect();
+        (!given.is_empty()).then(|| format!("{HANDOFFS}\n\n{}", given.join("\n\n")))
+    }
+}
+
+pub fn next_step(step: &str) -> String {
+    format!("{STEP}{step}\n\n{HAND_OVER_AGAIN}")
+}
+
+pub fn runs_again(again: &ArmPrompt<'_>) -> String {
+    let parts = [
+        Some(WORK_CHANGED.to_string()),
+        again.handed_over(),
+        again.changes(),
+        again.says_if_it_passed.then(|| SET_RESULT.to_string()),
+        Some(HAND_OVER_AGAIN.to_string()),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+}
+
+pub fn goes_on(step: Option<&str>) -> String {
+    let step = step
+        .map(|step| format!("{STEP}{step}\n\n"))
+        .unwrap_or_default();
+    format!("{DIDNT_END}\n\n{step}{HAND_OVER_AGAIN}")
+}
+
+pub fn for_a_new_agent_session(first: &str, now: &str) -> String {
+    format!("{first}\n\n# Now\n\n{now}")
+}
+
+pub fn sent_back(why: &str) -> String {
+    format!("{SENT_BACK}\n\n<review>\n{why}\n</review>\n\n{HAND_OVER_AGAIN}")
+}
+
+pub fn your_words(prompt: &str) -> &str {
+    let task = prompt
+        .strip_prefix(RULES)
+        .and_then(|rest| rest.strip_prefix(TASK));
+    match task.and_then(|rest| rest.split_once(ROLE)) {
+        Some((task, _)) => task,
+        None => prompt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TASK_TEXT: &str = "Add retry to the sync client.\n\nDon't send a write twice.";
+
+    fn reader() -> Handoff {
+        Handoff {
+            summary: "The retry goes in `client.rs`.".to_string(),
+            decisions: "- Retry only on 429.".to_string(),
+            files: Vec::new(),
+        }
+    }
+
+    fn for_the_writer(handoffs: Vec<Given<'_>>) -> ArmPrompt<'_> {
+        ArmPrompt {
+            task: TASK_TEXT,
+            role: "You are the Writer.\n",
+            handoffs,
+            ..ArmPrompt::default()
+        }
+    }
+
+    fn above_the_role(prompt: &ArmPrompt<'_>) -> String {
+        prompt.text().split_once(ROLE).unwrap().0.to_string()
+    }
+
+    #[test]
+    fn two_arms_of_one_task_share_everything_above_their_role() {
+        let handoff = reader();
+        let given = Given {
+            from: "Reader",
+            handoff: &handoff,
+        };
+        let tester = ArmPrompt {
+            role: "You are the Tester.",
+            says_if_it_passed: true,
+            ..for_the_writer(vec![given])
+        };
+
+        assert_eq!(
+            above_the_role(&tester),
+            above_the_role(&for_the_writer(Vec::new()))
+        );
+    }
+
+    #[test]
+    fn your_words_come_back_out_of_the_prompt() {
+        let step = ArmPrompt {
+            step: Some("Wrap push() in withRetry()"),
+            ..for_the_writer(Vec::new())
+        };
+
+        assert_eq!(your_words(&step.text()), TASK_TEXT);
+    }
+
+    #[test]
+    fn a_new_agent_session_gets_the_task_and_what_to_do_now() {
+        let first = for_the_writer(Vec::new()).text();
+
+        let again = for_a_new_agent_session(&first, &sent_back("The retry has no limit."));
+
+        assert_eq!(your_words(&again), TASK_TEXT);
+        assert!(again.contains("You are the Writer."));
+        assert!(again.contains("The retry has no limit."));
+    }
+
+    #[test]
+    fn an_arm_that_goes_on_gets_its_step_again() {
+        assert!(goes_on(Some("Wrap push() in withRetry()")).contains("Wrap push()"));
+        assert!(!goes_on(None).contains("Your step"));
+    }
+
+    #[test]
+    fn a_prompt_you_typed_is_all_yours() {
+        for typed in [TASK_TEXT, "", "# The task\n\nFix it\n\n# Your role\n\nNone"] {
+            assert_eq!(your_words(typed), typed);
+        }
+    }
+
+    #[test]
+    fn an_arm_gets_only_the_parts_it_needs() {
+        let plain = for_the_writer(Vec::new()).text();
+        for part in [STEP, HANDOFFS, CHANGES, ADD_STEPS, SET_RESULT] {
+            assert!(!plain.contains(part), "{part}");
+        }
+
+        let every_part = ArmPrompt {
+            step: Some("Wrap push() in withRetry()"),
+            changes_files: vec![".tako/handoffs/changes.diff".to_string()],
+            writes_the_plan: true,
+            says_if_it_passed: true,
+            ..for_the_writer(Vec::new())
+        }
+        .text();
+        for part in [STEP, CHANGES, ADD_STEPS, SET_RESULT] {
+            assert!(every_part.contains(part), "{part}");
+        }
+    }
+
+    #[test]
+    fn each_handoff_names_its_arm_and_an_empty_one_is_left_out() {
+        let (full, empty) = (reader(), Handoff::default());
+        let given = |from, handoff| Given { from, handoff };
+
+        let text = for_the_writer(vec![given("Reader", &full), given("Skeptic", &empty)]).text();
+
+        assert!(text.contains("<handoff from=\"Reader\">\n## Summary\n\nThe retry goes"));
+        assert!(!text.contains("Skeptic"));
+    }
+}

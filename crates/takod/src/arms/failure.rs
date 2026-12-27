@@ -8,6 +8,8 @@ use super::signed_out::{self, Said};
 use crate::acp::process::AgentProcess;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
+use crate::loops;
+use crate::loops::record::RunArmState;
 use crate::timestamp;
 
 pub struct Failure {
@@ -36,6 +38,7 @@ impl Failing<'_> {
         if daemon.arm_failed(self.shown(daemon, failure), way_back) {
             super::drain(daemon, self.agent);
         }
+        loops::runner::arm_ended(daemon, self.arm, RunArmState::Failed);
     }
 
     pub fn arm_didnt_come_back(&self, daemon: &Daemon, failure: &Failure) {

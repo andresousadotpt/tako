@@ -43,6 +43,8 @@ impl ThreadRows {
             TaskRow::OnlyReads(why) => Some(named_line("only-reads", why.clone(), cx)),
             TaskRow::Prompt(text) => Some(you(text.clone(), cx)),
             TaskRow::Loop => view.read(cx).loop_line(cx),
+            TaskRow::EveryArmIsOff => view.read(cx).every_arm_is_off(cx),
+            TaskRow::LoopRun => Some(view.read(cx).loop_run().clone().into_any_element()),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),
             TaskRow::Summary => Some(view.read(cx).summary().clone().into_any_element()),
             TaskRow::AfterMerge => Some(view.read(cx).after_merge().clone().into_any_element()),

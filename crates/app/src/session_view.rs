@@ -42,6 +42,7 @@ use crate::editor::view::{EditorView, OpenInEditor};
 use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
+use crate::loop_run::LoopRunCard;
 use crate::message_card::{self, MessageCardState};
 use crate::mode_picker::{self, ModeOption};
 use crate::model_picker::Picker;
@@ -51,6 +52,8 @@ use crate::parts::tabs::{tab, tab_bar};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::permission_prompt::PromptState;
 use crate::permission_prompt::{self, Choices, Prompt, RuleEditor};
+use crate::pick_a_loop::LoopMenu;
+use crate::pick_a_loop::cant_start::CantStart;
 use crate::plan_card::PlanCard;
 use crate::pull_requests::Offer;
 use crate::pull_requests::after_merge_view::AfterMergeView;
@@ -70,7 +73,10 @@ use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
 use crate::{editor, loop_line, terminal_tab};
 
+use self::loops::{NotStarted, controls_of};
+
 mod composer_card;
+mod loops;
 mod new_arm;
 mod top_bar;
 
@@ -135,11 +141,14 @@ pub struct SessionView {
     terminal_box: Entity<TerminalBox>,
     editor: Entity<EditorView>,
     plan_card: Entity<PlanCard>,
+    loop_run: Entity<LoopRunCard>,
     compare_cards: Entity<CompareCards>,
     summary: Entity<SummaryView>,
     after_merge: Entity<AfterMergeView>,
     review_card: Entity<ReviewCard>,
     task_controls: TaskControls,
+    loop_menu: Entity<LoopMenu>,
+    cant_start: Option<CantStart>,
     session: Option<SessionId>,
     loaded: Option<(SessionId, u64)>,
     load_error: Option<String>,
@@ -210,6 +219,12 @@ impl SessionView {
         let terminal_box = cx.new(|cx| TerminalBox::new(connection.clone(), terminal.clone(), cx));
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
+        let this = cx.weak_entity();
+        let loop_run = cx.new(|_| LoopRunCard::new(connection.clone(), this));
+        let loop_menu = cx.new(|_| LoopMenu::new(connection.clone()));
+        let task_controls = controls_of(&loop_menu, cx);
+        side_pane.update(cx, |pane, cx| pane.connect(task_controls.clone(), cx));
+        plan_card.update(cx, |card, cx| card.connect(task_controls.clone(), cx));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
         let after_merge = cx.new(|cx| AfterMergeView::new(connection.clone(), cx));
@@ -221,6 +236,12 @@ impl SessionView {
                 cx.emit(ask.clone())
             }),
             cx.observe(&plan_card, |view, _, cx| view.remeasure_the_task(cx)),
+            cx.observe(&loop_menu, |view, _, cx| {
+                view.side_pane.update(cx, |_, cx| cx.notify());
+                cx.notify();
+            }),
+            cx.subscribe_in(&loop_menu, window, SessionView::loop_menu_did),
+            cx.observe(&loop_run, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&compare_cards, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&compare_cards, |view, _, asked: &AskedTheArm, cx| {
                 view.pick(Target::Arm(asked.0.clone()), cx);
@@ -277,11 +298,14 @@ impl SessionView {
             terminal_box,
             editor,
             plan_card,
+            loop_run,
             compare_cards,
             summary,
             after_merge,
             review_card,
-            task_controls: TaskControls::default(),
+            task_controls,
+            loop_menu,
+            cant_start: None,
             session: None,
             loaded: None,
             load_error: None,
@@ -327,6 +351,8 @@ impl SessionView {
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
+        self.loop_run.update(cx, |card, cx| card.show(None, cx));
+        self.loop_menu.update(cx, |menu, cx| menu.show(None, cx));
         self.compare_cards
             .update(cx, |cards, cx| cards.show(None, cx));
         self.summary
@@ -389,6 +415,10 @@ impl SessionView {
         asked
             .map(|(_, error)| error.clone())
             .or_else(|| flow.trouble().map(str::to_string))
+    }
+
+    pub fn loop_run(&self) -> &Entity<LoopRunCard> {
+        &self.loop_run
     }
 
     pub fn plan_card(&self) -> &Entity<PlanCard> {
@@ -471,6 +501,8 @@ impl SessionView {
         let nothing_to_send = is_empty || self.composer_target(cx).is_none();
         if with_command && nothing_to_send && self.plan_waits(cx) {
             self.plan_card.update(cx, |card, cx| card.go(cx));
+        } else if with_command && is_empty && self.loop_run.read(cx).waits_at_a_gate(cx) {
+            self.loop_run.update(cx, |card, cx| card.go_on(cx));
         } else {
             self.send(window, cx);
         }
@@ -544,6 +576,10 @@ impl SessionView {
             .update(cx, |editor, cx| editor.show(Some(session.clone()), cx));
         self.plan_card
             .update(cx, |card, cx| card.show(Some(session.clone()), cx));
+        self.loop_run
+            .update(cx, |card, cx| card.show(Some(session.clone()), cx));
+        self.loop_menu
+            .update(cx, |menu, cx| menu.show(Some(session.clone()), cx));
         self.compare_cards
             .update(cx, |cards, cx| cards.show(Some(session.clone()), cx));
         self.summary
@@ -563,6 +599,7 @@ impl SessionView {
         self.load_error = None;
         self.picked = None;
         self.composer_error = None;
+        self.cant_start = None;
         self.history_error = None;
         self.editors.clear();
         self.prompt_states.clear();
@@ -589,6 +626,7 @@ impl SessionView {
     pub fn pick(&mut self, target: Target, cx: &mut Context<SessionView>) {
         self.picked = Some(target);
         self.composer_error = None;
+        self.cant_start = None;
         self.sync(cx);
         cx.notify();
     }
@@ -1786,14 +1824,14 @@ impl SessionView {
         });
         cx.spawn_in(window, async move |view, cx| {
             let started = async {
-                loading.await.map_err(|error| error.to_string())?;
-                let agents = listing.await.map_err(|error| error.to_string())?.agents;
+                loading.await?;
+                let agents = listing.await?.agents;
                 let starting = view
                     .update(cx, |view, cx| {
                         view.call_start_arm(&session, &prompt, agent, &agents, cx)
                     })
-                    .map_err(|error| error.to_string())??;
-                starting.await.map_err(|error| error.to_string())
+                    .map_err(|error| NotStarted::from(error.to_string()))??;
+                starting.await.map_err(NotStarted::from)
             }
             .await;
             view.update_in(cx, |view, window, cx| match started {
@@ -1845,7 +1883,7 @@ impl SessionView {
         &mut self,
         session: SessionId,
         prompt: String,
-        error: String,
+        error: NotStarted,
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
@@ -1860,7 +1898,7 @@ impl SessionView {
         self.composer.update(cx, |composer, cx| {
             composer.set_value(add_paragraph(typed, prompt), window, cx)
         });
-        self.composer_error = Some(error);
+        self.show_not_started(error);
         cx.notify();
     }
 
@@ -1883,13 +1921,14 @@ impl SessionView {
         match result {
             Ok(started) => {
                 self.composer_error = None;
+                self.cant_start = None;
                 self.composer
                     .update(cx, |composer, cx| composer.set_value("", window, cx));
                 if let Some(arm) = started {
                     self.pick(Target::Arm(arm), cx);
                 }
             }
-            Err(error) => self.composer_error = Some(error.to_string()),
+            Err(error) => self.show_not_started(NotStarted::from(error)),
         }
         cx.notify();
     }
@@ -2030,7 +2069,7 @@ impl SessionView {
         self.live(cx)?.arm(arm).map(|live| live.history())
     }
 
-    fn target(&self, cx: &App) -> Target {
+    pub fn target(&self, cx: &App) -> Target {
         let live = self.live(cx);
         let known = |arm: &ArmId| {
             live.is_some_and(|live| live.arm_info(arm).is_some() || live.arm(arm).is_some())

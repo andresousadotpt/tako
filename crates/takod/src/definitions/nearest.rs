@@ -40,6 +40,11 @@ impl Arms {
         Some(self.replacement_of(name).unwrap_or(named))
     }
 
+    pub fn running_for(&self, name: &str) -> Option<&Arm> {
+        let arm = self.for_name(name)?;
+        (!self.off.contains(&arm.name)).then_some(arm)
+    }
+
     fn replacement_of(&self, name: &str) -> Option<&Arm> {
         let replaces = |(_, arm): &&(Place, Arm)| {
             arm.replaces.as_deref() == Some(name) && !self.off.contains(&arm.name)

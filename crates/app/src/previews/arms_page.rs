@@ -336,6 +336,13 @@ fn arms_and_loops_state_screens() {
         ..loops("227-loops-narrow")
     });
     preview(Look {
+        change: |page, window, cx| {
+            page.pick_tab(Tab::Loops, cx);
+            page.open_default_menu(window, cx);
+        },
+        ..Look::state("227-default-loop")
+    });
+    preview(Look {
         files: arms_with_problems,
         ..Look::state("227-problems")
     });

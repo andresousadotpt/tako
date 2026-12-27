@@ -49,6 +49,7 @@ impl SessionView {
             .gap_1()
             .w_full()
             .when(can_shrink, |composer| composer.min_h_0())
+            .children(self.loop_cant_start(cx))
             .child(card)
             .children(self.composer_errors(cx))
     }

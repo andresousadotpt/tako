@@ -1,0 +1,90 @@
+use tako_protocol::storage::FileError;
+use tako_protocol::task::{LoopCantStartData, WhyNoLoop};
+use tako_testkit::{LoopMoment, sample_loop, sample_loop_with_every_arm_off};
+
+use super::*;
+
+const MOCKUP: &str = "build-your-own/226-loop-running.png";
+const NARROW: f32 = 900.;
+
+fn arms(moment: LoopMoment) -> Value {
+    let mut tester = sample_arm("tester-1", "claude-code", false);
+    if moment == LoopMoment::ArmFailed {
+        tester["state"] = json!("failed");
+        tester["failure"] = json!({
+            "arm": "tester-1", "code": 9, "message": "The agent quit.", "stderr": "exit 9",
+            "at": "2026-12-27T10:00:00Z",
+        });
+    }
+    let is_working = matches!(moment, LoopMoment::Running | LoopMoment::SentBack);
+    json!([
+        sample_arm("writer-1", "codex", is_working),
+        tester,
+        sample_arm("reviewer-1", "claude-code", false),
+    ])
+}
+
+fn scene(moment: LoopMoment) -> Scene {
+    Scene {
+        task: with_repos_of_acme(sample_loop(moment)),
+        arms: arms(moment),
+        ..Scene::of(after_go(|_| {}))
+    }
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn loop_run_screens() {
+    for (name, moment) in [
+        ("226-running", LoopMoment::Running),
+        ("226-gate", LoopMoment::AtAGate),
+        ("226-sent-back", LoopMoment::SentBack),
+        ("226-said-no", LoopMoment::SaidNoTooOften),
+        ("226-arm-failed", LoopMoment::ArmFailed),
+        ("226-arm-stopped", LoopMoment::YouStoppedAnArm),
+        ("226-crashed", LoopMoment::Crashed),
+        ("226-no-result", LoopMoment::NoResult),
+    ] {
+        preview_next_to(name, MOCKUP, &scene(moment));
+    }
+    for (name, moment) in [
+        ("226-running-narrow", LoopMoment::Running),
+        ("226-sent-back-narrow", LoopMoment::SentBack),
+    ] {
+        let narrow = Scene {
+            window: (NARROW, SCREEN_HEIGHT),
+            ..scene(moment)
+        };
+        preview_next_to(name, MOCKUP, &narrow);
+    }
+}
+
+const CHANGE: Act = Act::Click(804., 141.);
+
+fn careful_cant_start() -> RpcError {
+    let mut loop_choice = waiting(five_steps()).plan.expect("a plan").loop_choice;
+    loop_choice.runs = "careful".to_string();
+    let error = FileError {
+        path: sample_folder(API).join(".tako/loops/careful.yaml"),
+        line: Some(14),
+        column: Some(16),
+        message: "No arm is named reveiwer.".to_string(),
+    };
+    let why = WhyNoLoop::BrokenFile { error };
+    RpcError::loop_cant_start("", LoopCantStartData { loop_choice, why })
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn pick_a_loop_screens() {
+    let every_arm_is_off = Scene::of(with_repos_of_acme(sample_loop_with_every_arm_off()));
+    preview_next_to("226-every-arm-off", MOCKUP, &every_arm_is_off);
+    let menu = Scene::of(waiting(five_steps())).with(&[CHANGE]);
+    preview_next_to("226-loop-menu", MOCKUP, &menu);
+    let cant_start = Scene {
+        prompt: Some("/careful Add retry to the sync client."),
+        ..scene(LoopMoment::Running)
+    }
+    .refusing(method::ARM_START, careful_cant_start());
+    preview_next_to("226-cant-start", MOCKUP, &cant_start);
+}
