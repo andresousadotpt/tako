@@ -4,6 +4,7 @@ use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
+use gpui_component::button::Button;
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable};
 use tako_protocol::agent::{Agent, AgentState, model_name};
@@ -12,7 +13,7 @@ use tako_protocol::session::SessionArm;
 
 use crate::composer;
 use crate::labels;
-use crate::parts::dropdown::CHEVRON;
+use crate::parts::dropdown::{CHEVRON, dropdown_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -59,6 +60,19 @@ impl Picker {
             is_off: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Texts {
+    note: &'static str,
+    clear: &'static str,
+}
+
+pub struct InAFile {
+    pub id: &'static str,
+    pub note: &'static str,
+    pub clear: &'static str,
+    pub width: Option<f32>,
 }
 
 type OnPick = Rc<dyn Fn(Option<ModelSetting>, &mut App)>;
@@ -225,9 +239,34 @@ fn setting(agent: &str, name: Option<&str>, effort: Option<&str>) -> ModelSettin
 }
 
 pub fn render(picker: Picker, anchor: Anchor, picks: ModelPicks, cx: &App) -> impl IntoElement {
-    let ModelPicks { on_open, on_pick } = picks;
     let label = format!("{} {CHEVRON}", picker.label);
     let button = composer::chip(BUTTON_ID, BUTTON_ID, cx).label(label);
+    let texts = Texts {
+        note: labels::NEW_ARMS_USE_THIS_MODEL,
+        clear: labels::CLEAR_SESSION_MODEL,
+    };
+    opened_by(button, picker, texts, anchor, picks, cx)
+}
+
+pub fn render_in_a_file(picker: Picker, look: InAFile, picks: ModelPicks, cx: &App) -> AnyElement {
+    let label = picker.label.clone();
+    let button = dropdown_button(look.id, label, look.width, cx);
+    let texts = Texts {
+        note: look.note,
+        clear: look.clear,
+    };
+    opened_by(button, picker, texts, Anchor::TopRight, picks, cx)
+}
+
+fn opened_by(
+    button: Button,
+    picker: Picker,
+    texts: Texts,
+    anchor: Anchor,
+    picks: ModelPicks,
+    cx: &App,
+) -> AnyElement {
+    let ModelPicks { on_open, on_pick } = picks;
     if picker.is_off {
         let color = hsla(cx.palette().faint);
         return button.disabled(true).text_color(color).into_any_element();
@@ -241,11 +280,11 @@ pub fn render(picker: Picker, anchor: Anchor, picks: ModelPicks, cx: &App) -> im
                 on_open(cx);
             }
         })
-        .content(move |_, _, cx| panel(&picker, &on_pick, cx))
+        .content(move |_, _, cx| panel(&picker, texts, &on_pick, cx))
         .into_any_element()
 }
 
-fn panel(picker: &Picker, on_pick: &OnPick, cx: &App) -> AnyElement {
+fn panel(picker: &Picker, texts: Texts, on_pick: &OnPick, cx: &App) -> AnyElement {
     let choices = &picker.choices;
     div()
         .debug_selector(|| "model-picker".to_string())
@@ -280,9 +319,13 @@ fn panel(picker: &Picker, on_pick: &OnPick, cx: &App) -> AnyElement {
                 .pt_2()
                 .text_role(TextRole::Detail, cx)
                 .text_color(cx.theme().muted_foreground)
-                .child(labels::NEW_ARMS_USE_THIS_MODEL),
+                .child(texts.note),
         )
-        .children(picker.can_clear.then(|| clear_row(picker, on_pick, cx)))
+        .children(
+            picker
+                .can_clear
+                .then(|| clear_row(picker, texts.clear, on_pick, cx)),
+        )
         .into_any_element()
 }
 
@@ -350,7 +393,7 @@ fn choice_row(choice: &Choice, busy: bool, on_pick: &OnPick, cx: &App) -> impl I
         .on_click(move |_, _, cx| on_pick(Some(setting.clone()), cx))
 }
 
-fn clear_row(picker: &Picker, on_pick: &OnPick, cx: &App) -> impl IntoElement {
+fn clear_row(picker: &Picker, text: &'static str, on_pick: &OnPick, cx: &App) -> impl IntoElement {
     let row = div()
         .id("model-clear")
         .debug_selector(|| "model-clear".to_string())
@@ -360,7 +403,7 @@ fn clear_row(picker: &Picker, on_pick: &OnPick, cx: &App) -> impl IntoElement {
         .rounded(px(4.))
         .border_t_1()
         .border_color(cx.theme().border)
-        .child(labels::CLEAR_SESSION_MODEL);
+        .child(text);
     if picker.busy {
         return row;
     }

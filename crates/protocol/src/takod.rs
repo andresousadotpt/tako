@@ -28,6 +28,7 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
+use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
 use crate::message::{Notification, Outcome, Request};
@@ -76,6 +77,8 @@ pub trait Takod: Send + Sync {
     fn list_arm_files(&self, params: &ArmFileListParams) -> Result<ArmFileList, CallError>;
     fn set_arm_off(&self, params: &ArmSetOffParams) -> Result<Empty, CallError>;
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError>;
+    fn read_loop(&self, params: &LoopReadParams) -> Result<LoopText, CallError>;
+    fn change_loop(&self, params: &LoopChangeParams) -> Result<LoopText, CallError>;
     fn create_definition(
         &self,
         params: &DefinitionCreateParams,
@@ -315,6 +318,14 @@ impl Takod for Client {
 
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {
         Client::list_loops(self, folders)
+    }
+
+    fn read_loop(&self, params: &LoopReadParams) -> Result<LoopText, CallError> {
+        Client::read_loop(self, params)
+    }
+
+    fn change_loop(&self, params: &LoopChangeParams) -> Result<LoopText, CallError> {
+        Client::change_loop(self, params)
     }
 
     fn create_definition(

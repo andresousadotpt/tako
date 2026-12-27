@@ -229,7 +229,7 @@ fn with_every_control(controls: &TaskControls) -> TaskControls {
 }
 
 #[derive(Clone, Copy)]
-enum Act {
+pub(super) enum Act {
     Click(f32, f32),
     Point(f32, f32),
     Hold(f32, f32),
@@ -240,7 +240,7 @@ enum Act {
 }
 
 impl Act {
-    fn events(self) -> Vec<PlatformInput> {
+    pub(super) fn events(self) -> Vec<PlatformInput> {
         match self {
             Act::Click(x, y) => {
                 let position = point(px(x), px(y));

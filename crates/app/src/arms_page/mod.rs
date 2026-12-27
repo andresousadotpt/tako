@@ -17,16 +17,19 @@ use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 
 use self::arm_rows::{ArmRow, arm_rows};
+use self::canvas::OpenCanvas;
 use self::loop_rows::{LoopRow, loop_rows};
 use self::new_file::{NewFile, Original};
 use crate::connection::{Connection, ConnectionEvent};
 use crate::labels::in_your_time;
 use crate::link_state::LinkState;
+use crate::loop_canvas::LoopCanvas;
 use crate::parts::repo_badge::{name_of_repo, repo_name};
 use crate::session_view::AskAnAgent;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 mod arm_rows;
+mod canvas;
 mod default_loop;
 mod form;
 pub mod labels;
@@ -109,6 +112,8 @@ pub struct ArmsPage {
     cant_list: Option<String>,
     trouble: Option<(DefinitionKind, String, String)>,
     form: Option<NewFile>,
+    canvas: Option<OpenCanvas>,
+    canvas_you_left: Option<Entity<LoopCanvas>>,
     ask_error: Option<(PathBuf, String)>,
     reading: Task<()>,
     turning: Task<()>,
@@ -155,6 +160,8 @@ impl ArmsPage {
             cant_list: None,
             trouble: None,
             form: None,
+            canvas: None,
+            canvas_you_left: None,
             ask_error: None,
             reading: Task::ready(()),
             turning: Task::ready(()),
@@ -178,8 +185,9 @@ impl ArmsPage {
         cx.notify();
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&mut self, cx: &mut Context<ArmsPage>) {
         self.is_open = false;
+        self.close_the_canvas(cx);
         self.menu = None;
         self.form = None;
         self.trouble = None;
@@ -310,6 +318,7 @@ impl ArmsPage {
     ) {
         match listed {
             Ok((arms, loops)) => {
+                self.give_the_canvas(&arms, cx);
                 self.arms = arms;
                 self.loops = loops;
                 self.cant_list = None;

@@ -111,7 +111,25 @@ You can talk to an arm at any time. The loop waits until the arm has answered.
 - A stage can say what its arms do there. So the Splitter plans steps to build in one loop, and ideas to test in another.
 - A gate between two stages waits for you: for **Go** on the plan, or for **Continue**.
 - A stage can send the work back, like the Reviewer to the Writer, a set number of times. Then the loop stops and asks you.
-- Loops are YAML files. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) lists every field. tako runs the loop from the YAML. The **loop canvas**, a visual editor like n8n, edits the same file.
+- Loops are YAML files. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) lists every field. tako runs the loop from the YAML. You can also change them on the [loop canvas](#the-loop-canvas).
 - A loop can set a model for all its arms, or for one stage, never for one arm. An arm's own setting wins over the loop's. See [ADR 0016](../adrs/0016-model-settings.md).
 - When you create a loop, tako asks: global (`~/.tako/loops/`) or repo (`.tako/loops/`)?
 - Share loops with a team or publicly.
+
+### The loop canvas
+
+The **loop canvas** is a visual editor for a loop, like n8n. In **Arms and loops**, open **Loops** and press **Edit** on a loop. [Here's how it looks](../../design/previews/build-your-own/14-loop-canvas.png).
+
+| To                         | Do this                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| Add an arm                 | Drag it onto a stage                                                                        |
+| Add a stage                | Press **+ Stage**, name it, then drag an arm onto it                                        |
+| Add a stop for you         | Press **+ Gate: you check**. Click the gate to write what you do there                      |
+| Change a stage             | Click it: its model, how often it runs, where the work goes when it fails, and what arms do |
+| Move or remove a part      | Click it, then **Move** or **Remove**                                                       |
+| See which model an arm has | Click the arm. The panel also says why                                                      |
+
+- **Each change is saved at once.** The file is next to the canvas. You can type in it too, and the canvas follows.
+- **A loop that tako ships** can't change. Press **Copy** and change your copy.
+- **A mistake in the file** has a red line. The canvas keeps the last good version, and **Ask an agent** helps you fix it.
+- **You changed the file somewhere else?** That version wins. **Do it again** repeats your last change on top of it.

@@ -250,9 +250,9 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 - **One row per name.** The nearest file hides the others with its name, as in a loop. A file with an error always has its own row.
 - **Stage** comes from the arm's `stage`. Without one, it's each stage that names the arm, or the arm it replaces.
 - **Agent and model** are the arm's or the loop's own. Without one, they're yours, with "from you".
-- **New arm** writes a short example that only reads. **New loop** copies the stages of a loop you pick. The file goes in `~/.tako` or in the repo, and opens in your editor.
+- **New arm** writes a short example that only reads. **New loop** copies the stages of a loop you pick. The file goes in `~/.tako` or in the repo. An arm opens in your editor, and a loop on the canvas.
 - **Copy** opens the same form. A copy with a new name leaves out `shown_name`, `replaces`, and `intent`, so it never takes the place of the first one.
-- **Edit** opens your file or the repo's. For a default, it first makes your own copy with the same name, in `~/.tako`.
+- **Edit** on an arm opens your file or the repo's. For a default, it first makes your own copy with the same name, in `~/.tako`. **Edit** on a loop opens the [canvas](#the-canvas-page).
 - **In a repo you trust, a new file needs no trust question.** `takod` wrote it, so it's in the trust record. Behind a link that leads out of the repo, `takod` refuses.
 - **A repo you don't trust** has a yellow bar on both tabs, like [screen 228](../../design/previews/build-your-own/228-arms-not-trusted.png). **Review** goes to a session with that folder and opens the trust question there. **+ New arm** and **+ New loop** offer only Global, and `takod` refuses too.
 - **What the agent can't limit** is under the arm: from `hides_tools` and `has_sandbox` in `agent.list`.
@@ -349,6 +349,18 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 - **In a repo you trust,** a change from the canvas asks for no trust again. `takod` writes it in the trust record first.
 - **A loop that tako ships** can be read, not changed.
 
+### The canvas page
+
+`loop_canvas` in the app draws the loop and its file, like screens 14 and 232.
+
+- **Changes wait in a line.** The canvas shows each one at once, and sends the next when `takod` has answered the last. So every change has the hash of the text before it.
+- **When `takod` refuses,** the canvas shows the file again, and a notice says why.
+- **What you type in the file** is saved half a second after you stop, and when you leave the page.
+- **When the file changed somewhere else,** the canvas shows that version. **Do it again** is there when the part you changed is still the same.
+- **An arm with no file** is a mistake too. The app finds it, because `takod` reads one loop at a time. It says nothing for a repo you don't trust, because it can't see that repo's arms.
+- **A new stage is only on the canvas** until you give it an arm. The canvas hides stages with no arm, like Predict, and new parts go before the ones at the end.
+- **Fit** makes the loop smaller until it fits, never bigger than 100%.
+
 ### Errors
 
 | What fails                                       | What you see                                                                                        |
@@ -396,7 +408,7 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels. Built.
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts. Built, with **Change** and **Your default loop**.
 7. **The default loops** (#45, #46), tried on real agents (#75).
-8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, which are built. Then the page.
+8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, then the page. Built.
 9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`.
 
 ## Open

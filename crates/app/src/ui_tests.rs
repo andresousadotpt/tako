@@ -46,6 +46,7 @@ mod editor;
 mod failed_arm;
 mod library;
 mod long_log;
+mod loop_canvas;
 mod messages;
 mod new_session;
 mod no_folder;

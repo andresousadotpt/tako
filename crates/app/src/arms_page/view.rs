@@ -1,6 +1,6 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, App, Context, Div, InteractiveElement, IntoElement, ParentElement, Render,
+    Anchor, App, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::Input;
@@ -9,6 +9,7 @@ use gpui_kit_assets::IconName;
 
 use super::labels;
 use super::{ArmsPage, Group, MenuOf, Show, Tab};
+use crate::loop_canvas::LoopCanvas;
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::menu::{under_a_control_in_a_dialog, under_the_control};
@@ -236,6 +237,33 @@ fn scope(id: &'static str, name: String, is_picked: bool, cx: &App) -> Stateful<
 
 impl Render for ArmsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<ArmsPage>) -> impl IntoElement {
+        match &self.canvas {
+            Some(canvas) => {
+                let canvas = canvas.view.clone();
+                self.page_of(canvas, window, cx).into_any_element()
+            }
+            None => self.list(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl ArmsPage {
+    fn page_of(&self, canvas: Entity<LoopCanvas>, window: &Window, cx: &Context<ArmsPage>) -> Div {
+        div()
+            .debug_selector(|| "arms-page".to_string())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .pt(px(28.))
+            .px(px(PADDING))
+            .pb(px(PADDING))
+            .child(canvas)
+            .children(self.form(window, cx))
+    }
+
+    fn list(&self, window: &Window, cx: &Context<ArmsPage>) -> Stateful<Div> {
         let error = self.cant_list.clone().map(|error| {
             div()
                 .debug_selector(|| "cant-list-arms".to_string())

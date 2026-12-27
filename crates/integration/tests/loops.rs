@@ -10,6 +10,9 @@ use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmStarted};
+use tako_protocol::definition::DefinitionPlace;
+use tako_protocol::loop_change::{LoopChange, LoopChangeParams, LoopEdit, LoopReadParams};
+use tako_protocol::loop_file::{LoopEntry, LoopFileContent};
 use tako_protocol::task::{LoopSource, PlanState, Task, TaskId};
 use tako_protocol::{Notification, code, method};
 use tako_testkit::TempHome;
@@ -152,6 +155,42 @@ fn go_on_when_it_waits(setup: &Setup, task: &TaskId) {
         .app
         .go_on(&setup.arms.session, task, None)
         .unwrap();
+}
+
+#[test]
+fn a_loop_you_change_on_the_canvas_runs_like_one_you_wrote() {
+    let setup = setup(TWO_TURNS);
+    let app = &setup.arms.app;
+    let path = setup.home.path().join("loops/careful.yaml");
+    let (name, place) = ("careful".to_string(), DefinitionPlace::Yours { path });
+    let params = LoopReadParams {
+        name: name.clone(),
+        place: place.clone(),
+    };
+    let read = app.read_loop(&params).unwrap();
+    let LoopFileContent::Loop(fields) = read.content else {
+        panic!("the loop has no mistake");
+    };
+    let LoopEntry::Stage(mut stage) = fields.entries[0].clone() else {
+        panic!("the loop starts with a stage");
+    };
+    stage.arms.push("splitter".to_string());
+    let entry = LoopEntry::Stage(stage);
+    let change = LoopChange::Set { at: 0, entry };
+    let saved = app
+        .change_loop(&LoopChangeParams {
+            name,
+            place,
+            hash: read.hash,
+            edit: LoopEdit::Change { change },
+        })
+        .unwrap();
+    let by_hand = CAREFUL.replace("[reader, researcher]", "[reader, researcher, splitter]");
+    assert_eq!(saved.text, by_hand);
+
+    setup.arms.start("fake", &format!("/careful {TASK}"));
+    assert_eq!(setup.until(3, 3).len(), 3);
+    wait_until(|| setup.run_file().contains("waits_for_you"));
 }
 
 #[test]

@@ -20,6 +20,7 @@ mod install_cli;
 mod labels;
 mod launch;
 mod link_state;
+mod loop_canvas;
 mod loop_line;
 mod loop_panel;
 mod loop_run;

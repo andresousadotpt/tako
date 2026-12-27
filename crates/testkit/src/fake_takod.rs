@@ -38,6 +38,7 @@ use tako_protocol::language_server::{
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
+use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
@@ -530,6 +531,18 @@ impl Takod for FakeTakod {
     fn list_loops(&self, folders: Vec<PathBuf>) -> Result<LoopList, CallError> {
         self.answer(method::LOOP_LIST, json!({"folders": folders}), || {
             Ok(LoopList::default())
+        })
+    }
+
+    fn read_loop(&self, params: &LoopReadParams) -> Result<LoopText, CallError> {
+        self.answer(method::LOOP_READ, json!(params), || {
+            Err(CallError::Rpc(RpcError::not_found("loop", &params.name)))
+        })
+    }
+
+    fn change_loop(&self, params: &LoopChangeParams) -> Result<LoopText, CallError> {
+        self.answer(method::LOOP_CHANGE, json!(params), || {
+            Err(CallError::Rpc(RpcError::not_found("loop", &params.name)))
         })
     }
 

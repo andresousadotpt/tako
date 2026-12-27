@@ -135,9 +135,10 @@ impl ArmsPage {
         form.is_creating = true;
         form.trouble = None;
         let field = form.name.entity_id();
+        let name = form.typed(cx);
         let params = DefinitionCreateParams {
             kind: form.kind,
-            name: form.typed(cx),
+            name: name.clone(),
             place: form.place.clone(),
             copy_of: form.original.as_ref().map(|original| original.copy.clone()),
         };
@@ -156,8 +157,14 @@ impl ArmsPage {
                 }
                 match created {
                     Ok(created) => {
+                        let (kind, place) = (form.kind, form.place.clone());
                         page.close_form(window, cx);
-                        cx.open_with_system(&created.path);
+                        match kind {
+                            DefinitionKind::Arm => cx.open_with_system(&created.path),
+                            DefinitionKind::Loop => {
+                                page.open_the_new_loop(&name, &place, created.path, window, cx);
+                            }
+                        }
                     }
                     Err(error) => {
                         form.is_creating = false;
@@ -176,8 +183,13 @@ impl ArmsPage {
         kind: DefinitionKind,
         name: &str,
         place: &DefinitionPlace,
+        window: &mut Window,
         cx: &mut Context<ArmsPage>,
     ) {
+        if kind == DefinitionKind::Loop {
+            self.open_the_canvas(name, place, window, cx);
+            return;
+        }
         match place {
             DefinitionPlace::Yours { path } | DefinitionPlace::Repo { path, .. } => {
                 cx.open_with_system(path);

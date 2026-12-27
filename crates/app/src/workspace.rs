@@ -319,10 +319,10 @@ impl Workspace {
         self.arms_page.update(cx, |page, cx| match next {
             Selection::Page(Page::ArmsAndLoops) => page.open(cx),
             Selection::Session(session) => {
-                page.close();
+                page.close(cx);
                 page.came_from(session.clone());
             }
-            Selection::Home | Selection::Page(_) | Selection::Settings => page.close(),
+            Selection::Home | Selection::Page(_) | Selection::Settings => page.close(cx),
         });
     }
 

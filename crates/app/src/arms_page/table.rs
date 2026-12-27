@@ -239,8 +239,8 @@ impl ArmsPage {
         }));
         let edited = name.clone();
         let from = place.clone();
-        let edit = link(labels::EDIT).on_click(cx.listener(move |page, _, _, cx| {
-            page.edit(kind, &edited, &from, cx);
+        let edit = link(labels::EDIT).on_click(cx.listener(move |page, _, window, cx| {
+            page.edit(kind, &edited, &from, window, cx);
         }));
         div()
             .flex()

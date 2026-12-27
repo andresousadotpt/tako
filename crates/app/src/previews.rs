@@ -43,6 +43,7 @@ mod copy_text;
 mod delete_session;
 mod diff_story;
 mod editor;
+mod loop_canvas;
 mod message_links;
 mod model_names;
 mod no_folder;

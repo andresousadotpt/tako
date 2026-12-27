@@ -22,7 +22,7 @@ use crate::parts::context_card::{ContextCard, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::diff_line::diff_line;
-use crate::parts::dropdown::dropdown;
+use crate::parts::dropdown::{dropdown, dropdown_button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_band::{ErrorBand, PATH_INDENT, error_band};
 use crate::parts::error_line::{ASK_AN_AGENT, ask_button, error_line};
@@ -235,6 +235,12 @@ fn controls(cx: &App) -> Div {
                     .child(toggle("sheet-toggle-on", true, cx))
                     .child(toggle("sheet-toggle-off", false, cx))
                     .child(dropdown("sheet-dropdown", "Auto", cx))
+                    .child(dropdown_button(
+                        "sheet-dropdown-button",
+                        "Sonnet 5.5",
+                        None,
+                        cx,
+                    ))
                     .child(key_cap("esc", cx)),
             )
             .child(model_cell("Sonnet 5.5 · low", "from the arm", cx)),
