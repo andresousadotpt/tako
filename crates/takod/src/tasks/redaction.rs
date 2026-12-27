@@ -28,7 +28,10 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
 fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
     let mut texts: Vec<&mut String> = Vec::new();
     match &mut run.state {
-        LoopRunState::WaitsForYou { text } => texts.extend(text),
+        LoopRunState::WaitsForYou { text, write_to } => {
+            texts.extend(text);
+            texts.extend(write_to);
+        }
         LoopRunState::Stopped { why } => match why {
             LoopStopped::ArmFailed { name, error } => {
                 texts.push(name);
@@ -48,6 +51,10 @@ fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
     for stage in &mut run.stages {
         texts.push(&mut stage.name);
         texts.extend(stage.arms.iter_mut().map(|arm| &mut arm.name));
+    }
+    for words in &mut run.your_words {
+        texts.extend(&mut words.to);
+        texts.push(&mut words.text);
     }
     if let Some(back) = &mut run.sent_back {
         texts.extend([&mut back.name, &mut back.why]);

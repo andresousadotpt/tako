@@ -38,7 +38,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, 
     }
     tasks::approve_plan(&daemon, &params.session, &params.task, params.revision)?;
     if starts_the_loop {
-        runner::go_on(&daemon, &params.session, &params.task).await?;
+        runner::go_on(&daemon, &params.session, &params.task, None).await?;
     }
     Ok(Empty {})
 }
@@ -47,11 +47,13 @@ pub async fn go_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, 
     let params = TaskGoOnParams {
         session: field(params.as_ref(), "session")?,
         task: field(params.as_ref(), "task")?,
+        words: field(params.as_ref(), "words")?,
     };
     if runner::waits_for_go(&daemon, &params.session, &params.task) {
         return Err(RpcError::invalid_request("Press Go on the plan first."));
     }
-    runner::go_on(&daemon, &params.session, &params.task).await?;
+    let words = params.words.as_deref();
+    runner::go_on(&daemon, &params.session, &params.task, words).await?;
     Ok(Empty {})
 }
 

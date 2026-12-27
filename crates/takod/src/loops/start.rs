@@ -206,6 +206,7 @@ impl Beginning<'_> {
             is_starting: true,
             run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
             arms: Vec::new(),
+            words: Vec::new(),
         }
     }
 }

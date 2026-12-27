@@ -845,8 +845,16 @@ impl Takod for FakeTakod {
         self.answer(method::TASK_START, params, || Ok(Empty {}))
     }
 
-    fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError> {
-        let params = json!({"session": session, "task": task});
+    fn go_on(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        words: Option<String>,
+    ) -> Result<Empty, CallError> {
+        let mut params = json!({"session": session, "task": task});
+        if let Some(words) = words {
+            params["words"] = json!(words);
+        }
         self.answer(method::TASK_GO_ON, params, || Ok(Empty {}))
     }
 

@@ -14,3 +14,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 10. [229-loop-strip-in-view-dark.png](229-loop-strip-in-view-dark.png): the same in dark
 11. [230-palette-loops.png](230-palette-loops.png): loops in the command palette
 12. [230-palette-loops-dark.png](230-palette-loops-dark.png): the same in dark
+13. [231-gate-your-words.png](231-gate-your-words.png): what you write at a gate goes along with **Continue**
+14. [231-gate-your-words-dark.png](231-gate-your-words-dark.png): the same in dark

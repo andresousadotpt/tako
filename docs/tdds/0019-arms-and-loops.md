@@ -174,6 +174,16 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 **Handoffs.** An arm gets the full handoffs of the stage before it. From earlier stages, it gets only Decisions and Files. So the choices stay, and the prompt stays short. After a stage that writes, tako also saves the diff to `.tako/handoffs/changes.diff` and names it, because a Reviewer with only `read` can't run `git diff`.
 
+### Your words at a gate
+
+At a **check** gate, the card has a field when an arm works after it, like in [screen 231](../../design/previews/build-your-own/231-gate-your-words.png). What you write goes along with **Continue**.
+
+- **Who reads it:** the arms of the next stage. `write_to` names them, from the plan. With no arm before the next gate or the end, there's no field.
+- **In the prompt,** your words come right after the handoffs. An arm that runs again gets only what's new.
+- **It's saved** in the run as `words`, so an arm still gets it after a crash.
+- **In the thread,** your words stay under the strip, with the names of the arms that got them.
+- **When the loop can't go on,** your text stays in the field. `takod` refuses words that nobody would read.
+
 ### What arms tell tako
 
 tako's MCP server gets two tools. An arm's token decides which ones it sees ([TDD 0007](0007-mcp.md)).
@@ -292,7 +302,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                                                                                    |
 | `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                                                                           |
 | `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016`                                                       |
-| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                                                                                                                                     |
+| `task.go_on`                       | Request      | `session`, `task`, and `words`: what you wrote at the gate, for the arms of the next stage. **Continue** at a gate, or **Go on** after a stop                                                                            |
 | `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                                                                                                                        |
 | `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                                                                        |
 
@@ -305,12 +315,13 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 `run` is what the strip on [screen 226](../../design/previews/build-your-own/226-loop-running.png) draws. `null` for a task with no loop.
 
-| Field       | What                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `state`     | `is`: `running`, `waits_for_go`, `waits_for_you` with `text`, `stopped` with `why`, or `done`               |
-| `stages`    | In order: `kind` (`arms` or `you`), `name`, `state` (`done`, `now`, or `next`), and `arms`                  |
-| `arms`      | In a stage: the arm's ID, name, `repo`, `step`, and `state`, like `working`, `said_no`, or `gave_no_result` |
-| `sent_back` | While work is sent back: `from` and `to` as places in `stages`, `round`, `most_rounds`, `name`, and `why`   |
+| Field        | What                                                                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`      | `is`: `running`, `waits_for_go`, `waits_for_you` with `text` and `write_to` (the arms that read your words), `stopped` with `why`, or `done` |
+| `your_words` | What you wrote at each gate: `to`, the names of the arms, and `text`                                                                         |
+| `stages`     | In order: `kind` (`arms` or `you`), `name`, `state` (`done`, `now`, or `next`), and `arms`                                                   |
+| `arms`       | In a stage: the arm's ID, name, `repo`, `step`, and `state`, like `working`, `said_no`, or `gave_no_result`                                  |
+| `sent_back`  | While work is sent back: `from` and `to` as places in `stages`, `round`, `most_rounds`, `name`, and `why`                                    |
 
 - **Left out of `stages`:** a stage with no arm to run, and the learning stages.
 - **`why`** is `arm_failed`, `by_you`, `said_no_too_often`, or `takod_crashed`, each with the names the text needs.
@@ -394,7 +405,9 @@ What @andresousadotpt decided on 2026-12-27:
 - **Both rows of arm chips stay** while a loop runs: the strip's row says who works, and the thread's row switches between arms.
 - **Your default loop** is the dropdown of screen 227, on both tabs.
 - **The strip stays in view** in a long thread, like screen 229.
-- **Screens 229 and 230** are approved.
+- **Screens 229, 230, and 231** are approved, and so are the texts of the command palette that screen 230 doesn't show, like "Reading your loops…".
+- **What you write at a gate goes along with Continue,** so the Reviewer can check your summary in the research loop.
+- **tako's `search`, `read`, and `history` never ask for permission.** They only read, and your rules still win.
 - **An agent profile lists the whole tools behind each word,** in `deny.tools` ([Tools](#tools)).
 
 ## Sources

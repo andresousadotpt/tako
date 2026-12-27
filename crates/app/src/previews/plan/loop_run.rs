@@ -1,6 +1,6 @@
 use tako_protocol::storage::FileError;
 use tako_protocol::task::{LoopCantStartData, WhyNoLoop};
-use tako_testkit::{LoopMoment, sample_loop, sample_loop_with_every_arm_off};
+use tako_testkit::{LoopMoment, YOUR_SUMMARY, sample_loop, sample_loop_with_every_arm_off};
 
 use super::*;
 
@@ -109,4 +109,24 @@ fn pick_a_loop_screens() {
     }
     .refusing(method::ARM_START, careful_cant_start());
     preview_next_to("226-cant-start", MOCKUP, &cant_start);
+}
+
+const WORDS_MOCKUP: &str = "build-your-own/231-gate-your-words.png";
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn your_words_at_a_gate_screens() {
+    let writing = Scene {
+        words_at_the_gate: Some(YOUR_SUMMARY),
+        ..scene(LoopMoment::AtAGate)
+    };
+    let scenes = [
+        ("231-gate", scene(LoopMoment::AtAGate)),
+        ("231-writing", writing),
+        ("231-after", scene(LoopMoment::AfterYourWords)),
+        ("231-no-arm", scene(LoopMoment::AtTheLastGate)),
+    ];
+    for (name, scene) in scenes {
+        preview_next_to(name, WORDS_MOCKUP, &scene);
+    }
 }

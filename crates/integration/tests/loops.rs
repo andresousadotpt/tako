@@ -147,7 +147,11 @@ fn a_loop_named_in_the_prompt_runs_its_stages_and_waits_at_its_gate() {
 
 fn go_on_when_it_waits(setup: &Setup, task: &TaskId) {
     wait_until(|| setup.run_file().contains("waits_for_you"));
-    setup.arms.app.go_on(&setup.arms.session, task).unwrap();
+    setup
+        .arms
+        .app
+        .go_on(&setup.arms.session, task, None)
+        .unwrap();
 }
 
 #[test]

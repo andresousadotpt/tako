@@ -262,7 +262,7 @@ New messages:
 | `task.changed`       | Notification |                               | `session`, `task`: the whole task                                                                   | #41      |
 | `task.change_plan`   | Request      | `session`, `task`, `change`   | `{}`. `task.changed` follows                                                                        | #41      |
 | `task.start`         | Request      | `session`, `task`, `revision` | `{}`. Approves the plan. The loop goes on from here ([TDD 0019](0019-arms-and-loops.md#the-runner)) | #41      |
-| `task.go_on`         | Request      | `session`, `task`             | `{}`. **Continue** at a gate, or **Go on** after a stop                                             | #43      |
+| `task.go_on`         | Request      | `session`, `task`, `words`    | `{}`. **Continue** at a gate, or **Go on** after a stop                                             | #43      |
 | `task.close_compare` | Request      | `session`, `task`, `compare`  | `{}`. **Got it**                                                                                    | #41      |
 | `task.plan`          | Request      | #47 decides                   | The task, with its plan                                                                             | #47      |
 

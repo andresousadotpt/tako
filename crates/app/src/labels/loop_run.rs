@@ -14,6 +14,22 @@ pub const YOUR_TURN_IN_THE_LOOP: &str = "Your turn in the loop";
 const LOOP_STOPPED: &str = "Loop stopped";
 const GO_ON_WITH_THE_LOOP: &str = "go on with the loop";
 
+pub fn write_to(names: &[String]) -> String {
+    format!("Write to {} (optional)", each_with_the(names))
+}
+
+pub fn to(names: &[String]) -> String {
+    format!("To {}", each_with_the(names))
+}
+
+fn each_with_the(names: &[String]) -> String {
+    let names: Vec<String> = names
+        .iter()
+        .map(|name| format!("the {}", visible(name)))
+        .collect();
+    super::all_of(&names)
+}
+
 pub fn stages_done(count: usize) -> String {
     format!("{count} done")
 }
@@ -152,5 +168,12 @@ mod tests {
             you_stopped("Te\u{202e}ster"),
             "You stopped the Te\u{202e}ster"
         );
+    }
+
+    #[test]
+    fn your_words_name_who_reads_them() {
+        let names = ["Reviewer", "Skeptic"].map(str::to_string);
+        assert_eq!(write_to(&names[..1]), "Write to the Reviewer (optional)");
+        assert_eq!(to(&names), "To the Reviewer and the Skeptic");
     }
 }

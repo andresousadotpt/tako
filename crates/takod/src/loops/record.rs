@@ -23,6 +23,15 @@ pub struct TaskRun {
     pub is_starting: bool,
     pub run: Run,
     pub arms: Vec<RunArm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<WordsAtAGate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordsAtAGate {
+    pub stage: String,
+    pub text: String,
+    pub is_read: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +94,9 @@ impl TaskRun {
                 hide(&mut handoff.decisions);
                 handoff.files.iter_mut().for_each(hide);
             }
+        }
+        for words in &mut run.words {
+            hide(&mut words.text);
         }
         if let Some(no) = &mut run.run.last_no {
             hide(&mut no.why);
@@ -237,6 +249,37 @@ impl TaskRun {
                 (arm.shown_name.clone(), given)
             })
             .collect()
+    }
+
+    pub fn takes_words(&mut self, stage: &str, text: &str) {
+        self.words.push(WordsAtAGate {
+            stage: stage.to_string(),
+            text: text.to_string(),
+            is_read: false,
+        });
+    }
+
+    pub fn words_for(&self, stage: &str) -> Option<String> {
+        self.joined_words(stage, |_| true)
+    }
+
+    pub fn new_words_for(&self, stage: &str) -> Option<String> {
+        self.joined_words(stage, |words| !words.is_read)
+    }
+
+    fn joined_words(&self, stage: &str, counts: fn(&WordsAtAGate) -> bool) -> Option<String> {
+        let own = self.words.iter().filter(|words| words.stage == stage);
+        let texts: Vec<&str> = own
+            .filter(|words| counts(words))
+            .map(|words| words.text.as_str())
+            .collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
+    }
+
+    pub fn words_are_read(&mut self, stage: &str) {
+        for words in self.words.iter_mut().filter(|words| words.stage == stage) {
+            words.is_read = true;
+        }
     }
 
     pub fn leave_out_who_plays_no_more(&mut self, stage: &str) {

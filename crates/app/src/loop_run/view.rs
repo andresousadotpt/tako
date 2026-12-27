@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement, IntoElement, ParentElement, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, div, px,
+    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::task::{
@@ -10,12 +10,13 @@ use tako_protocol::task::{
 };
 use tako_terminal::visible;
 
+use super::words::what_you_wrote;
 use super::{LoopRunCard, look};
 use crate::arm_chip::{chip, dot};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::{ask_button, error_box};
-use crate::parts::notice::{Notice, notice};
+use crate::parts::notice::{Notice, notice_with_a_field};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_view::Target;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -32,21 +33,23 @@ impl LoopRunCard {
         &self,
         run: &LoopRun,
         plan: Option<&Plan>,
+        window: &Window,
         cx: &Context<LoopRunCard>,
     ) -> Vec<AnyElement> {
         let mut below = match &run.state {
             LoopRunState::Running | LoopRunState::Done => self.who_works(run, plan, cx),
             LoopRunState::WaitsForGo => Vec::new(),
-            LoopRunState::WaitsForYou { text } => {
+            LoopRunState::WaitsForYou { text, .. } => {
                 let gate = Ask {
                     title: labels::loop_run::YOUR_TURN.to_string(),
                     lines: text.iter().map(|text| visible(text)).collect(),
                     button: labels::loop_run::CONTINUE,
                 };
-                vec![self.ask(gate, cx)]
+                vec![self.ask(gate, self.field_of_the_gate(window, cx), cx)]
             }
             LoopRunState::Stopped { why } => self.stopped(run, plan, why, cx),
         };
+        below.extend(what_you_wrote(run, cx));
         below.extend(self.error.clone().map(|error| {
             div()
                 .debug_selector(|| "loop-error".to_string())
@@ -183,7 +186,7 @@ impl LoopRunCard {
                 }
             }
         };
-        vec![self.ask(ask, cx)]
+        vec![self.ask(ask, None, cx)]
     }
 
     fn arm_failed(
@@ -250,14 +253,14 @@ impl LoopRunCard {
             .debug_selector(|| "loop-ask-an-agent".to_string())
     }
 
-    fn ask(&self, ask: Ask, cx: &Context<LoopRunCard>) -> AnyElement {
+    fn ask(&self, ask: Ask, field: Option<AnyElement>, cx: &Context<LoopRunCard>) -> AnyElement {
         let shown = Notice {
             dot: cx.palette().soon,
             title: ask.title.into(),
             lines: ask.lines.into_iter().map(SharedString::from).collect(),
         };
         let go_on = self.go_on_button(ask.button, ButtonKind::Primary, cx);
-        notice(shown, vec![go_on.into_any_element()], cx)
+        notice_with_a_field(shown, vec![go_on.into_any_element()], field, cx)
             .debug_selector(|| "loop-waits".to_string())
             .into_any_element()
     }

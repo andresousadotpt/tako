@@ -27,6 +27,7 @@ const ROLE: &str = "\n\n# Your role\n\n";
 const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
 const THIS_STAGE: &str = "# Your part in this loop\n\n";
 const HANDOFFS: &str = "# What the arms before you handed over\n\nThis is what they wrote. Check what matters before you rely on it.";
+const WORDS_AT_THE_GATE: &str = "# What the user wrote for you\n\nThe loop waited for the user before your turn. They wrote this:\n\n";
 const CHANGES: &str = "# The changes so far\n\nThe diff of this task is in ";
 const ADD_STEPS: &str = "# Write the plan\n\nCall tako's `step_add` tool once for each step, in order. The user sees each step at once. Only the steps you add are the plan.";
 const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
@@ -48,6 +49,7 @@ pub struct ArmPrompt<'a> {
     pub this_stage: Option<&'a str>,
     pub step: Option<&'a str>,
     pub handoffs: Vec<Given<'a>>,
+    pub words_at_the_gate: Option<&'a str>,
     pub changes_files: Vec<String>,
     pub writes_the_plan: bool,
     pub says_if_it_passed: bool,
@@ -59,6 +61,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.this_stage.map(|part| format!("{THIS_STAGE}{part}")));
         parts.extend(self.step.map(|step| format!("{STEP}{step}")));
         parts.extend(self.handed_over());
+        parts.extend(self.what_the_user_wrote());
         parts.extend(self.changes());
         parts.extend(self.writes_the_plan.then(|| ADD_STEPS.to_string()));
         parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
@@ -72,6 +75,11 @@ impl ArmPrompt<'_> {
             .map(|file| format!("`{file}`"))
             .collect();
         (!files.is_empty()).then(|| format!("{CHANGES}{}.", files.join(" and ")))
+    }
+
+    fn what_the_user_wrote(&self) -> Option<String> {
+        self.words_at_the_gate
+            .map(|words| format!("{WORDS_AT_THE_GATE}{words}"))
     }
 
     fn handed_over(&self) -> Option<String> {
@@ -96,6 +104,7 @@ pub fn runs_again(again: &ArmPrompt<'_>) -> String {
     let parts = [
         Some(WORK_CHANGED.to_string()),
         again.handed_over(),
+        again.what_the_user_wrote(),
         again.changes(),
         again.says_if_it_passed.then(|| SET_RESULT.to_string()),
         Some(HAND_OVER_AGAIN.to_string()),

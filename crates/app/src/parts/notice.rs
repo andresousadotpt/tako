@@ -11,6 +11,15 @@ pub struct Notice {
 }
 
 pub fn notice(shown: Notice, buttons: Vec<AnyElement>, cx: &App) -> Div {
+    notice_with_a_field(shown, buttons, None, cx)
+}
+
+pub fn notice_with_a_field(
+    shown: Notice,
+    buttons: Vec<AnyElement>,
+    field: Option<AnyElement>,
+    cx: &App,
+) -> Div {
     let palette = cx.palette();
     let lines = shown.lines.into_iter().map(|line| {
         div()
@@ -36,16 +45,10 @@ pub fn notice(shown: Notice, buttons: Vec<AnyElement>, cx: &App) -> Div {
         .gap(px(2.))
         .child(title)
         .children(lines);
-    div()
+    let row = div()
         .flex()
         .items_center()
         .gap_3()
-        .px(px(14.))
-        .py_3()
-        .rounded(px(10.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.raised))
         .child(
             div()
                 .flex()
@@ -56,5 +59,17 @@ pub fn notice(shown: Notice, buttons: Vec<AnyElement>, cx: &App) -> Div {
                 .child(dot)
                 .child(text),
         )
-        .child(div().flex().flex_none().gap_2().children(buttons))
+        .child(div().flex().flex_none().gap_2().children(buttons));
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .px(px(14.))
+        .py_3()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.raised))
+        .child(row)
+        .children(field)
 }

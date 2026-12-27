@@ -138,7 +138,10 @@ impl LoopTest {
 
     pub fn go_on(&self) {
         let task = self.task().task;
-        self.arms.app.go_on(&self.arms.session, &task).unwrap();
+        self.arms
+            .app
+            .go_on(&self.arms.session, &task, None)
+            .unwrap();
     }
 
     pub fn step_states(&self) -> Vec<StepState> {

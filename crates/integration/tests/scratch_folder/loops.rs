@@ -41,7 +41,7 @@ fn research_runs_to_its_end_with_no_folder() {
     });
     assert_eq!(task.prompt, "How do B-trees work?");
 
-    arms.app.go_on(&arms.session, &task.task).unwrap();
+    arms.app.go_on(&arms.session, &task.task, None).unwrap();
     task_once(&arms, |state| *state == LoopRunState::Done);
     let scratch = folder_of(&agent, &arms.session);
     assert_eq!(folders_of_arms(&arms), [scratch.clone(), scratch]);

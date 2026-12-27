@@ -132,7 +132,12 @@ pub trait Takod: Send + Sync {
         task: &TaskId,
         revision: u32,
     ) -> Result<Empty, CallError>;
-    fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError>;
+    fn go_on(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        words: Option<String>,
+    ) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -447,8 +452,13 @@ impl Takod for Client {
         Client::start_task(self, session, task, revision)
     }
 
-    fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError> {
-        Client::go_on(self, session, task)
+    fn go_on(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        words: Option<String>,
+    ) -> Result<Empty, CallError> {
+        Client::go_on(self, session, task, words)
     }
 
     fn close_compare(

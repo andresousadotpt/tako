@@ -314,6 +314,7 @@ struct Scene {
     acts: Vec<Act>,
     said: Option<&'static str>,
     prompt: Option<&'static str>,
+    words_at_the_gate: Option<&'static str>,
     tab_next_to_terminals: Option<Tab>,
     session: &'static str,
     folders: Option<Vec<&'static str>>,
@@ -330,6 +331,7 @@ impl Scene {
             acts: Vec::new(),
             said: None,
             prompt: None,
+            words_at_the_gate: None,
             tab_next_to_terminals: None,
             session: PLAN_SESSION,
             folders: None,
@@ -428,6 +430,9 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     if let Some(prompt) = scene.prompt {
         send(prompt, scene.session, window, &mut cx);
     }
+    if let Some(words) = scene.words_at_the_gate {
+        write_at_the_gate(words, window, &mut cx);
+    }
     for act in &scene.acts {
         for event in act.events() {
             picture_of(window, &mut cx);
@@ -459,6 +464,18 @@ fn send(prompt: &str, session: &str, window: WindowHandle<Workspace>, cx: &mut H
         })
     })
     .expect("can't send the prompt");
+    cx.run_until_parked();
+}
+
+fn write_at_the_gate(words: &str, window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) {
+    picture_of(window, cx);
+    cx.update(|cx| {
+        window.update(cx, |workspace, window, cx| {
+            let card = workspace.session_view().read(cx).loop_run().clone();
+            card.update(cx, |card, cx| card.write(words, window, cx));
+        })
+    })
+    .expect("can't write at the gate");
     cx.run_until_parked();
 }
 

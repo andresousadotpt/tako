@@ -124,11 +124,15 @@ fn scroll_the_thread(harness: &Harness, distance: f32, cx: &mut TestAppContext) 
 
 fn open_a_long_thread(moment: LoopMoment, cx: &mut TestAppContext) -> Harness {
     let harness = open_at(moment, cx);
+    make_the_thread_long(&harness, cx);
+    harness
+}
+
+fn make_the_thread_long(harness: &Harness, cx: &mut TestAppContext) {
     let window = harness.window(cx).into();
     VisualTestContext::from_window(window, cx).simulate_resize(size(px(900.), px(420.)));
     cx.run_until_parked();
-    scroll_the_thread(&harness, 2000., cx);
-    harness
+    scroll_the_thread(harness, 2000., cx);
 }
 
 #[gpui::test]
@@ -168,4 +172,68 @@ fn the_strip_of_a_loop_that_is_done_scrolls_away(cx: &mut TestAppContext) {
     let harness = open_a_long_thread(LoopMoment::NoResult, cx);
     scroll_the_thread(&harness, -300., cx);
     assert!(!harness.is_on_screen("strip-in-view", cx));
+}
+
+fn write_at_the_gate(harness: &Harness, text: &str, cx: &mut TestAppContext) {
+    harness.click("loop-your-words", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), text);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn what_you_write_at_a_gate_goes_along_with_continue(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AtAGate, cx);
+    write_at_the_gate(&harness, "A full node splits in two.", cx);
+    harness.click("loop-go-on", cx);
+    let sent = harness.takod.sent(method::TASK_GO_ON);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["words"], "A full node splits in two.");
+}
+
+#[gpui::test]
+fn the_keys_continue_from_the_field(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AtAGate, cx);
+    write_at_the_gate(&harness, "One.", cx);
+    press(&harness, "enter", cx);
+    assert_eq!(went_on(&harness), 0);
+    press(&harness, "cmd-enter", cx);
+    assert_eq!(harness.takod.sent(method::TASK_GO_ON)[0]["words"], "One.");
+}
+
+#[gpui::test]
+fn continue_in_the_strip_far_below_sends_what_you_wrote(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AtAGate, cx);
+    write_at_the_gate(&harness, "Two.", cx);
+    make_the_thread_long(&harness, cx);
+    scroll_the_thread(&harness, -300., cx);
+    harness.click("strip-in-view-continue", cx);
+    assert_eq!(harness.takod.sent(method::TASK_GO_ON)[0]["words"], "Two.");
+}
+
+#[gpui::test]
+fn your_words_stay_when_the_loop_cant_go_on(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AtAGate, cx);
+    write_at_the_gate(&harness, "Keep this.", cx);
+    let refusal = RpcError::invalid_request("Not now.");
+    harness.takod.fail_with(method::TASK_GO_ON, refusal);
+    harness.click("loop-go-on", cx);
+    harness.click("loop-go-on", cx);
+    let sent = harness.takod.sent(method::TASK_GO_ON);
+    assert_eq!(sent.last().unwrap()["words"], "Keep this.");
+}
+
+#[gpui::test]
+fn a_gate_with_no_arm_after_it_has_no_field(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AtTheLastGate, cx);
+    assert!(harness.is_on_screen("loop-go-on", cx));
+    assert!(!harness.is_on_screen("loop-your-words", cx));
+}
+
+#[gpui::test]
+fn after_continue_your_words_stay_under_the_arms(cx: &mut TestAppContext) {
+    let harness = open_at(LoopMoment::AfterYourWords, cx);
+    let arms = top_of(&harness, "loop-arms-now", cx);
+    assert!(arms < top_of(&harness, "loop-what-you-wrote", cx));
+    assert!(!harness.is_on_screen("loop-your-words", cx));
 }

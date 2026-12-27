@@ -36,6 +36,14 @@ pub struct LoopRun {
     pub state: LoopRunState,
     pub stages: Vec<RunStage>,
     pub sent_back: Option<SentBack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub your_words: Vec<YourWords>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YourWords {
+    pub to: Vec<String>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,8 +51,14 @@ pub struct LoopRun {
 pub enum LoopRunState {
     Running,
     WaitsForGo,
-    WaitsForYou { text: Option<String> },
-    Stopped { why: LoopStopped },
+    WaitsForYou {
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        write_to: Vec<String>,
+    },
+    Stopped {
+        why: LoopStopped,
+    },
     Done,
 }
 
@@ -426,6 +440,8 @@ pub struct TaskStartParams {
 pub struct TaskGoOnParams {
     pub session: SessionId,
     pub task: TaskId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -561,10 +577,16 @@ impl Client {
         self.call_with(method::TASK_CHANGE_PLAN, &params)
     }
 
-    pub fn go_on(&self, session: &SessionId, task: &TaskId) -> Result<Empty, CallError> {
+    pub fn go_on(
+        &self,
+        session: &SessionId,
+        task: &TaskId,
+        words: Option<String>,
+    ) -> Result<Empty, CallError> {
         let params = TaskGoOnParams {
             session: session.clone(),
             task: task.clone(),
+            words,
         };
         self.call_with(method::TASK_GO_ON, &params)
     }

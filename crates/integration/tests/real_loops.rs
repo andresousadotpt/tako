@@ -250,12 +250,12 @@ impl Try {
                     if let Some(write) = case.your_part {
                         write(&folder);
                     }
-                    self.arms.app.go_on(session, &task.task).unwrap();
+                    self.arms.app.go_on(session, &task.task, None).unwrap();
                 }
                 LoopRunState::Stopped { why } => {
                     times_on += 1;
                     assert!(times_on <= MOST_TIMES_ON, "the loop stopped: {why:?}");
-                    self.arms.app.go_on(session, &task.task).unwrap();
+                    self.arms.app.go_on(session, &task.task, None).unwrap();
                 }
             }
             thread::sleep(POLL);

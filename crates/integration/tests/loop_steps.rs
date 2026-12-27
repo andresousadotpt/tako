@@ -41,7 +41,10 @@ fn a_loop_plans_works_each_step_and_fixes_what_the_review_found() {
     assert_eq!(plan.by.unwrap().name, "planner");
     assert_eq!(ship.step_states(), [StepState::Waiting; 2]);
     assert!(ship.prompts("maker").is_empty());
-    let too_early = ship.arms.app.go_on(&ship.arms.session, &ship.task().task);
+    let too_early = ship
+        .arms
+        .app
+        .go_on(&ship.arms.session, &ship.task().task, None);
     assert_eq!(rpc_error(too_early).message, "Press Go on the plan first.");
 
     ship.press_go();
@@ -224,4 +227,61 @@ fn an_arm_that_cant_run_git_reads_the_history_with_takos_tool() {
 
     ship.until_run_has("waits_for_go");
     assert!(ship.run_file().contains("I read the history."));
+}
+
+const WAITS: &str = "name: ship\nstages:\n    - stage: write\n      arms: [maker]\n    - gate: check\n      text: Write a summary.\n    - stage: review\n      arms: [judge]\n    - gate: check\n";
+
+#[test]
+fn what_you_write_at_a_gate_goes_to_the_arms_of_the_next_stage() {
+    let turns = turn("", "One.");
+    let actors = [
+        Actor {
+            name: "maker",
+            fields: "tools: [read, edit]",
+            turns: &turns,
+        },
+        Actor {
+            name: "judge",
+            fields: "tools: [read]",
+            turns: &turns,
+        },
+    ];
+    let ship = LoopTest::start(FAKE_AGENT, WAITS, &actors);
+    let say = |words: &str| {
+        let task = ship.task().task;
+        let app = &ship.arms.app;
+        app.go_on(&ship.arms.session, &task, Some(words.to_string()))
+    };
+    let waits_for = |arms: &[&str]| {
+        let task = ship.until_task(|task| {
+            let run = task.run.as_ref();
+            run.is_some_and(|run| match &run.state {
+                LoopRunState::WaitsForYou { write_to, .. } => write_to == arms,
+                _ => false,
+            })
+        });
+        task.run.unwrap()
+    };
+
+    assert!(waits_for(&["judge"]).your_words.is_empty());
+    say(" A full node splits in two. \n").unwrap();
+    let run = waits_for(&[]);
+
+    let judged = ship.prompts("judge").remove(0);
+    assert!(
+        judged.contains("They wrote this:\n\nA full node splits in two."),
+        "{judged}"
+    );
+    assert_eq!(run.your_words.len(), 1);
+    assert_eq!(run.your_words[0].to, ["judge"]);
+    assert_eq!(run.your_words[0].text, "A full node splits in two.");
+
+    let refused = rpc_error(say("Is anybody there?"));
+    assert!(
+        refused.message.starts_with("No arm comes next"),
+        "{}",
+        refused.message
+    );
+    say("").unwrap();
+    ship.until_run_has("is: done");
 }

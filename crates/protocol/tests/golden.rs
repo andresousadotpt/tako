@@ -124,7 +124,7 @@ use tako_protocol::task::{
     Pin, PinKind, Plan, PlanArm, PlanChange, PlanChangedReason, PlanState, ResultPart, RunStage,
     RunStageArm, RunStageArmState, RunStageKind, RunStageState, SentBack, Stakes, Step, StepChange,
     StepId, StepSize, StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams,
-    TaskId, TaskStartParams, WhyNoLoop,
+    TaskGoOnParams, TaskId, TaskStartParams, WhyNoLoop, YourWords,
 };
 use tako_protocol::terminal::{
     AppCheckCode, AppCheckStartParams, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION,
@@ -3350,6 +3350,10 @@ fn loop_run() -> LoopRun {
             name: "Reviewer".to_string(),
             why: "The retry has no limit.".to_string(),
         }),
+        your_words: vec![YourWords {
+            to: vec!["Writer".to_string()],
+            text: "Keep the old header.".to_string(),
+        }],
     }
 }
 
@@ -3460,6 +3464,17 @@ fn task_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("task-start-result", result(Empty {})),
+        (
+            "task-go-on-request",
+            request(
+                method::TASK_GO_ON,
+                Some(value(TaskGoOnParams {
+                    session: session(),
+                    task: task_id(),
+                    words: Some("Keep the old header.".to_string()),
+                })),
+            ),
+        ),
         (
             "task-close-compare-request",
             request(

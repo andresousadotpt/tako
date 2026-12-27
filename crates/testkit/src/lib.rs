@@ -26,7 +26,7 @@ pub use fixed_power_mode::FixedPowerMode;
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_edits::{places_of, rename_in};
-pub use sample_loop::{LoopMoment, sample_loop, sample_loop_with_every_arm_off};
+pub use sample_loop::{LoopMoment, YOUR_SUMMARY, sample_loop, sample_loop_with_every_arm_off};
 pub use sample_pull_requests::{
     SAMPLE_SUMMARY, sample_failed_step, sample_opened, sample_pull_requests, sample_secret,
 };

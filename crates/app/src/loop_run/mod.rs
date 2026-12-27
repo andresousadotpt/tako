@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use gpui::{App, Bounds, Context, Entity, Pixels, WeakEntity};
 use gpui::{IntoElement, ParentElement, Render, Styled, Window, div, px};
 use gpui_component::ElementExt;
+use gpui_component::input::TextareaState;
 use tako_protocol::task::{LoopRunState, Task};
 use tako_protocol::types::SessionId;
 
@@ -8,9 +11,12 @@ use crate::connection::Connection;
 use crate::labels;
 use crate::session_view::SessionView;
 
+use self::words::Gate;
+
 pub mod in_view;
 mod look;
 mod view;
+mod words;
 
 pub struct LoopRunCard {
     connection: Entity<Connection>,
@@ -19,6 +25,7 @@ pub struct LoopRunCard {
     is_going_on: bool,
     room: Option<Pixels>,
     error: Option<String>,
+    fields: BTreeMap<Gate, Entity<TextareaState>>,
 }
 
 impl LoopRunCard {
@@ -30,6 +37,7 @@ impl LoopRunCard {
             is_going_on: false,
             room: None,
             error: None,
+            fields: BTreeMap::new(),
         }
     }
 
@@ -56,15 +64,19 @@ impl LoopRunCard {
             return;
         };
         let (session, id) = (task.session.clone(), task.task.clone());
+        let words = self.your_words(cx);
         self.is_going_on = true;
         self.error = None;
         let going_on = self.connection.update(cx, |connection, cx| {
-            connection.go_on(session.clone(), id, cx)
+            connection.go_on(session.clone(), id.clone(), words, cx)
         });
         cx.notify();
         cx.spawn(async move |card, cx| {
             let went_on = going_on.await;
             card.update(cx, |card, cx| {
+                if went_on.is_ok() {
+                    card.fields.remove(&(session.clone(), id));
+                }
                 if card.session.as_ref() != Some(&session) {
                     return;
                 }
@@ -88,6 +100,7 @@ impl LoopRunCard {
 
 impl Render for LoopRunCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<LoopRunCard>) -> impl IntoElement {
+        self.make_the_field(window, cx);
         let Some((run, plan)) = self
             .task(cx)
             .and_then(|task| Some((task.run.clone()?, task.plan.clone())))
@@ -106,7 +119,7 @@ impl Render for LoopRunCard {
             .flex_col()
             .gap(px(12.))
             .child(strip.render(window, cx))
-            .children(self.below_the_strip(&run, plan.as_ref(), cx))
+            .children(self.below_the_strip(&run, plan.as_ref(), window, cx))
             .on_prepaint(move |bounds: Bounds<Pixels>, window, cx| {
                 let width = bounds.size.width;
                 if room != Some(width) {

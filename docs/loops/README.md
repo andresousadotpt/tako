@@ -93,14 +93,14 @@ A loop with a mistake in its file doesn't start. tako says which line to fix, an
 
 A strip shows the loop's stages: what's done, who works now, and what comes next. [Here's how it looks](../../design/previews/build-your-own/226-loop-running.png). In a long thread, the strip [stays at the top](../../design/previews/build-your-own/229-loop-strip-in-view.png) while you scroll.
 
-| What happens                     | What you do                                                |
-| -------------------------------- | ---------------------------------------------------------- |
-| A gate waits for you             | Do your part, then press **Continue**                      |
-| The Reviewer sends the work back | Nothing. You see what's wrong, and which round it is       |
-| It said no too often             | **Go on** without a fix, or tell the Writer what to change |
-| An arm failed                    | **Start again**. The loop goes on when the arm is done     |
-| You stopped an arm               | **Go on without it**, or send it a prompt                  |
-| tako stopped by accident         | **Go on**. The arms that weren't done run again            |
+| What happens                     | What you do                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| A gate waits for you             | Do your part, then press **Continue**. You can [write to the next arms](../../design/previews/build-your-own/231-gate-your-words.png) first |
+| The Reviewer sends the work back | Nothing. You see what's wrong, and which round it is                                                                                        |
+| It said no too often             | **Go on** without a fix, or tell the Writer what to change                                                                                  |
+| An arm failed                    | **Start again**. The loop goes on when the arm is done                                                                                      |
+| You stopped an arm               | **Go on without it**, or send it a prompt                                                                                                   |
+| tako stopped by accident         | **Go on**. The arms that weren't done run again                                                                                             |
 
 You can talk to an arm at any time. The loop waits until the arm has answered.
 

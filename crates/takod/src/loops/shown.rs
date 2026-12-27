@@ -1,7 +1,7 @@
 use tako_protocol::loop_file::LoopEntry;
 use tako_protocol::task::{
     LoopRun, LoopRunState, LoopStopped, Plan, RunStage, RunStageArm, RunStageArmState,
-    RunStageKind, RunStageState, SentBack,
+    RunStageKind, RunStageState, SentBack, YourWords,
 };
 
 use super::record::{RunArm, RunArmState, TaskRun};
@@ -16,8 +16,9 @@ pub fn shown(run: &TaskRun, plan: Option<&Plan>) -> LoopRun {
         .filter_map(|(at, entry)| Some((at, stage(run, plan, at, entry)?)))
         .collect();
     LoopRun {
-        state: state(run),
+        state: state(run, plan),
         sent_back: sent_back(run, &shown),
+        your_words: your_words(run),
         stages: shown.into_iter().map(|(_, stage)| stage).collect(),
     }
 }
@@ -78,11 +79,53 @@ fn shown_arm(run: &TaskRun, arm: &RunArm) -> RunStageArm {
     }
 }
 
-fn state(run: &TaskRun) -> LoopRunState {
+fn your_words(run: &TaskRun) -> Vec<YourWords> {
+    let with_who_reads_them = run.words.iter().map(|words| YourWords {
+        to: no_name_twice(run.arms_of(&words.stage).map(|arm| &arm.shown_name)),
+        text: words.text.clone(),
+    });
+    with_who_reads_them
+        .filter(|words| !words.to.is_empty())
+        .collect()
+}
+
+fn who_comes_after_the_gate(run: &TaskRun, plan: Option<&Plan>) -> Vec<String> {
+    let entries = run.run.entries.iter().skip(run.run.at + 1);
+    let stages = entries.map_while(|entry| match entry {
+        LoopEntry::Stage(stage) => Some(capitalized(&stage.name)),
+        LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => None,
+    });
+    let arms = plan.map_or(&[][..], |plan| &plan.arms);
+    let who = |stage: String| {
+        let own = arms
+            .iter()
+            .filter(|arm| arm.stage == stage && arm.off.is_none());
+        no_name_twice(own.map(|arm| &arm.name))
+    };
+    stages
+        .map(who)
+        .find(|names| !names.is_empty())
+        .unwrap_or_default()
+}
+
+fn no_name_twice<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut once: Vec<String> = Vec::new();
+    for name in names {
+        if !once.contains(name) {
+            once.push(name.clone());
+        }
+    }
+    once
+}
+
+fn state(run: &TaskRun, plan: Option<&Plan>) -> LoopRunState {
     match &run.run.state {
         RunState::Running => LoopRunState::Running,
         RunState::WaitsForGo => LoopRunState::WaitsForGo,
-        RunState::WaitsForYou { text } => LoopRunState::WaitsForYou { text: text.clone() },
+        RunState::WaitsForYou { text } => LoopRunState::WaitsForYou {
+            text: text.clone(),
+            write_to: who_comes_after_the_gate(run, plan),
+        },
         RunState::Stopped { why } => LoopRunState::Stopped {
             why: stopped(run, why),
         },

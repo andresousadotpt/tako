@@ -27,6 +27,8 @@ use crate::tasks;
 use crate::worktrees::handoffs;
 
 const AGENT_MESSAGE: &str = "agent_message_chunk";
+const NOBODY_READS_IT: &str =
+    "No arm comes next, so nobody reads what you wrote. Clear it, then continue.";
 
 pub async fn begin_again(
     daemon: &Arc<Daemon>,
@@ -69,6 +71,7 @@ pub async fn go_on(
     daemon: &Arc<Daemon>,
     session: &SessionId,
     task: &TaskId,
+    words: Option<&str>,
 ) -> Result<(), RpcError> {
     let run = daemon.runs().get(session).filter(|run| run.task == *task);
     let run = run.ok_or_else(|| RpcError::not_found("task", &task.0))?;
@@ -76,10 +79,24 @@ pub async fn go_on(
         return Err(RpcError::invalid_request("This loop doesn't wait for you."));
     }
     let cast = cast_of(daemon, &run).await?;
+    let words = words.map(str::trim).filter(|words| !words.is_empty());
+    if words.is_some() && !an_arm_comes_after_the_gate(&run, &cast) {
+        return Err(RpcError::invalid_request(NOBODY_READS_IT));
+    }
     let next = change(daemon, session, |run| {
-        run.run.go_on(|stage| cast.plays(stage))
+        let next = run.run.go_on(|stage| cast.plays(stage));
+        if let (Next::Start(stage), Some(words)) = (&next, words) {
+            run.takes_words(&stage.name, words);
+        }
+        next
     });
     advance(daemon, session, &cast, next).await
+}
+
+fn an_arm_comes_after_the_gate(run: &TaskRun, cast: &Cast) -> bool {
+    let is_at_a_gate = matches!(run.run.state, RunState::WaitsForYou { .. });
+    let next = run.run.clone().go_on(|stage| cast.plays(stage));
+    is_at_a_gate && matches!(next, Next::Start(_))
 }
 
 pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
@@ -236,7 +253,10 @@ async fn start_stage(
                 error: Box::new(error),
             })?;
     }
-    daemon.change_run(session, |run| run.leave_out_who_plays_no_more(&stage.name));
+    daemon.change_run(session, |run| {
+        run.leave_out_who_plays_no_more(&stage.name);
+        run.words_are_read(&stage.name);
+    });
     Ok(())
 }
 
@@ -308,8 +328,10 @@ async fn start_role(
         Some((_, RunArmState::Working | RunArmState::Done)) => Ok(()),
         Some((arm, RunArmState::RunsAgain)) => {
             let handoffs = run.handoffs_before(&stage.name);
+            let words = run.new_words_for(&stage.name);
             let text = prompt::runs_again(&ArmPrompt {
                 handoffs: given(&handoffs),
+                words_at_the_gate: words.as_deref(),
                 says_if_it_passed: stage.on_fail.is_some(),
                 changes_files: names_for(daemon, diffs, &arm, role.works_in(&run)),
                 ..ArmPrompt::default()
@@ -364,8 +386,10 @@ async fn start_new(
         None => None,
     };
     let handoffs = run.handoffs_before(&stage.name);
+    let words = run.words_for(&stage.name);
     let prompt = ArmPrompt {
         task: &run.prompt,
+        words_at_the_gate: words.as_deref(),
         role: &arm.prompt,
         this_stage: stage.prompt.as_deref(),
         step: step.as_ref().map(|step| step.text.as_str()),

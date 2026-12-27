@@ -2,7 +2,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     ArmOff, LoopRun, LoopRunState, LoopStopped, RunStage, RunStageArm, RunStageArmState,
-    RunStageKind, RunStageState, SentBack, StepId, Task,
+    RunStageKind, RunStageState, SentBack, StepId, Task, YourWords,
 };
 
 use crate::sample_task;
@@ -11,6 +11,7 @@ const STAGES: [&str; 6] = ["Read", "Plan", "You", "Write", "Test", "Review"];
 const WRITE: usize = 3;
 const TEST: usize = 4;
 const REVIEW: usize = 5;
+pub const YOUR_SUMMARY: &str = "A B-tree keeps its keys sorted in wide nodes, so a search reads few pages. A full node splits in two.";
 const NO_LIMIT: &str = "The retry has no limit. When the server is down, it calls forever.";
 const NO_TEST: &str = "The limit is there now, but no test covers it.";
 
@@ -18,6 +19,8 @@ const NO_TEST: &str = "The limit is there now, but no test covers it.";
 pub enum LoopMoment {
     Running,
     AtAGate,
+    AtTheLastGate,
+    AfterYourWords,
     SentBack,
     SaidNoTooOften,
     ArmFailed,
@@ -64,6 +67,8 @@ fn run(moment: LoopMoment) -> LoopRun {
             at(WRITE, LoopRunState::Running, vec![writer(Working), other])
         }
         LoopMoment::AtAGate => at_a_gate(),
+        LoopMoment::AtTheLastGate => at_the_last_gate(),
+        LoopMoment::AfterYourWords => after_your_words(),
         LoopMoment::SentBack => {
             let mut run = at(WRITE, LoopRunState::Running, vec![writer(Working)]);
             for (place, arms) in [
@@ -157,8 +162,37 @@ fn at(now: usize, state: LoopRunState, arms: Vec<RunStageArm>) -> LoopRun {
         state,
         stages: stages.collect(),
         sent_back: None,
+        your_words: Vec::new(),
     };
     run.stages[now].arms = arms;
+    run
+}
+
+fn at_the_last_gate() -> LoopRun {
+    let mut run = at_a_gate();
+    run.state = LoopRunState::WaitsForYou {
+        text: Some("Read the map, then press Continue.".to_string()),
+        write_to: Vec::new(),
+    };
+    run.stages.truncate(2);
+    run
+}
+
+fn after_your_words() -> LoopRun {
+    let mut run = at_a_gate();
+    run.state = LoopRunState::Running;
+    run.stages[1].state = RunStageState::Done;
+    run.stages[2].state = RunStageState::Now;
+    run.stages[2].arms = vec![arm(
+        "reviewer-1",
+        "Reviewer",
+        RunStageArmState::Working,
+        None,
+    )];
+    run.your_words = vec![YourWords {
+        to: vec!["Reviewer".to_string()],
+        text: YOUR_SUMMARY.to_string(),
+    }];
     run
 }
 
@@ -166,6 +200,7 @@ fn at_a_gate() -> LoopRun {
     LoopRun {
         state: LoopRunState::WaitsForYou {
             text: Some("Write the change, then press Continue.".to_string()),
+            write_to: vec!["Reviewer".to_string()],
         },
         stages: vec![
             stage("Read", RunStageState::Done),
@@ -173,5 +208,6 @@ fn at_a_gate() -> LoopRun {
             stage("Review", RunStageState::Next),
         ],
         sent_back: None,
+        your_words: Vec::new(),
     }
 }
