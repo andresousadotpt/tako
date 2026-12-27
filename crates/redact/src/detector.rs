@@ -1,10 +1,8 @@
 use std::ops::Range;
 
 use aho_corasick::AhoCorasick;
-use regex::bytes::RegexSet;
 
 use crate::allowlist::Allowlist;
-use crate::pattern;
 use crate::rule::Rule;
 use crate::rule_file::{self, RuleFile};
 
@@ -12,7 +10,6 @@ pub struct Detector {
     keywords: AhoCorasick,
     rules_by_keyword: Vec<usize>,
     rules_without_keywords: Vec<usize>,
-    patterns: RegexSet,
     rules: Vec<Rule>,
     global_allowlists: Vec<Allowlist>,
 }
@@ -31,7 +28,6 @@ impl Detector {
             .filter(|(_, rule)| rule.keywords.is_empty())
             .map(|(index, _)| index)
             .collect();
-        let patterns = pattern::set(rules.iter().map(|rule| rule.pattern.as_str()))?;
         let global_allowlists = Allowlist::compile(&file.allowlist)?.into_iter().collect();
         Ok(Detector {
             keywords: AhoCorasick::builder()
@@ -40,22 +36,17 @@ impl Detector {
                 .expect("the keywords must build"),
             rules_by_keyword,
             rules_without_keywords,
-            patterns,
             rules,
             global_allowlists,
         })
     }
 
     pub fn find(&self, text: &str) -> Vec<Range<usize>> {
-        let candidates = self.candidate_rules(text);
-        if !candidates.contains(&true) {
-            return Vec::new();
-        }
-        self.patterns
-            .matches(text.as_bytes())
+        self.candidate_rules(text)
             .into_iter()
-            .filter(|index| candidates[*index])
-            .flat_map(|index| self.rules[index].find(text, &self.global_allowlists))
+            .zip(&self.rules)
+            .filter(|(is_candidate, _)| *is_candidate)
+            .flat_map(|(_, rule)| rule.find(text, &self.global_allowlists))
             .collect()
     }
 
@@ -88,6 +79,7 @@ fn keyword_index(rules: &[Rule]) -> (Vec<&str>, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pattern;
 
     #[test]
     fn every_rule_compiles() {

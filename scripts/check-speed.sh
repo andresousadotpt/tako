@@ -9,6 +9,8 @@ readonly START_LIMIT_MS=${START_LIMIT_MS:-300}
 readonly CLI_LIMIT_MS=100
 readonly MEMORY_LIMIT_MB=200
 readonly REDACT_LIMIT_MS=2
+readonly REDACT_LONG_LIMIT_MS=20
+readonly LONG_FILE=docs/tdds/0011-git.md
 readonly PALETTE_ROWS_LIMIT_MS=2
 readonly FILE_PATHS_LIMIT_MS=${FILE_PATHS_LIMIT_MS:-16}
 readonly DIFF_LIMIT_MS=20
@@ -202,6 +204,8 @@ palette_times() {
 
 redaction=$(with_timeout "$BIN/examples/speed")
 check "Redact a 16 KB tool call output, 20 values in the secret store" ms "$REDACT_LIMIT_MS" "$redaction"
+redaction=$(with_timeout "$BIN/examples/speed" "$LONG_FILE")
+check "Redact a long Markdown file" ms "$REDACT_LONG_LIMIT_MS" "$redaction"
 palette=$(with_timeout "$BIN/examples/palette-speed")
 check "Rank 1,000 command palette rows" ms "$PALETTE_ROWS_LIMIT_MS" "$(palette_times rows)"
 check "Search 256,000 file paths" ms "$FILE_PATHS_LIMIT_MS" "$(palette_times paths)"

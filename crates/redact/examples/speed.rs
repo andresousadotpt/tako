@@ -1,5 +1,6 @@
 use std::hint::black_box;
 use std::time::Instant;
+use std::{env, fs};
 
 use tako_testkit::sample;
 
@@ -9,7 +10,10 @@ const STORE_VALUES: usize = 20;
 
 fn main() {
     let known_values = store_values();
-    let output = tool_call_output(&known_values);
+    let output = match env::args().nth(1) {
+        Some(file) => fs::read_to_string(file).expect("the file must be readable"),
+        None => tool_call_output(&known_values),
+    };
     tako_redact::redact(&output, &known_values);
     for _ in 0..RUNS {
         let started = Instant::now();

@@ -506,7 +506,7 @@ No test touches the real Keychain. A signed build checks that no access prompt s
 `redact_last_lines` redacts the text, then keeps its last lines. Use it for a program's output: a cut before the redaction can leave half of a secret.
 
 1. **Keywords.** An `aho-corasick` search finds each rule's keywords. Text with none skips the regexes.
-2. **Regexes.** A `RegexSet` finds the rules that match.
+2. **Regexes.** Only the rules whose keywords are in the text run.
 3. **Entropy.** A match below the rule's entropy, or on an allowlist, stays.
 4. **Store values.** Every known value is replaced, rule or not.
 
@@ -517,7 +517,7 @@ The rules come from gitleaks, and a few are tako's own, for short passwords. See
 - **`arm.failed` and `arm.turn_failed`.** `arms/failure.rs` redacts the `message` and the last stderr lines. The session file keeps the redacted text of a failed arm.
 - **Other errors.** Mode changes, **Sign in again**, **Add to an agent**, and adapter installs redact the agent's or program's own text before it goes into the error.
 - **Store values in `takod`.** `secrets::cache` reads the values once, and again after `takod` sets or deletes a secret. A store error gives no values, and the next update tries again.
-- **Speed.** `make check-speed` runs [redact/examples/speed.rs](redact/examples/speed.rs): the median time to redact one 16 KB tool call output with 20 values in the secret store.
+- **Speed.** `make check-speed` runs [redact/examples/speed.rs](redact/examples/speed.rs): the median time to redact one 16 KB tool call output with 20 values in the secret store, and to redact one long Markdown file.
 
 ## App
 
