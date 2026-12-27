@@ -219,9 +219,10 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | Name                               | Kind         | What                                                                                                               |
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error |
+| `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                     |
 | `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                          |
 | `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                              |
-| `arm_file.set_off`                 | Request      | `name`, `off`, and where: `session`, `repo`, or `you`                                                              |
+| `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                     |
 | `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                               |
 | `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                  |
 | `file.check`                       | Request      | Now checks arm and loop files too                                                                                  |

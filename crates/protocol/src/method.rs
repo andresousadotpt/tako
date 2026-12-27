@@ -50,6 +50,7 @@ pub const TASK_START: &str = "task.start";
 pub const TASK_CLOSE_COMPARE: &str = "task.close_compare";
 pub const ERROR_ASK: &str = "error.ask";
 pub const ARM_FILE_LIST: &str = "arm_file.list";
+pub const ARM_FILE_SET_OFF: &str = "arm_file.set_off";
 pub const ARM_FILE_CHANGED: &str = "arm_file.changed";
 pub const LOOP_LIST: &str = "loop.list";
 pub const LOOP_CHANGED: &str = "loop.changed";

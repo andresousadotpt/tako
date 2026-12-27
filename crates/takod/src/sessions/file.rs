@@ -58,6 +58,8 @@ pub struct SessionFile {
     pub pull_request: Option<PullRequestRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub first_writes: Vec<FirstWrite>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arms_off: Vec<String>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
 }
@@ -168,6 +170,7 @@ impl SessionFile {
             first_prompt: None,
             pull_request: None,
             first_writes: Vec::new(),
+            arms_off: Vec::new(),
             arms: Vec::new(),
         }
     }

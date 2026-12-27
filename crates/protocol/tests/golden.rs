@@ -14,7 +14,8 @@ use tako_protocol::arm::{
     SessionStopParams, SessionStopResult, WritesInYourFolderUpdate,
 };
 use tako_protocol::arm_file::{
-    ArmFields, ArmFile, ArmFileContent, ArmFileList, ArmFileListParams, ArmTool,
+    ArmFields, ArmFile, ArmFileContent, ArmFileList, ArmFileListParams, ArmIsOff, ArmOffPlace,
+    ArmSetOffParams, ArmTool,
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
@@ -4326,6 +4327,18 @@ fn arm_files() -> ArmFileList {
                 }),
             },
         ],
+        off: vec![
+            ArmIsOff {
+                name: "skeptic".to_string(),
+                place: ArmOffPlace::You,
+            },
+            ArmIsOff {
+                name: "tester".to_string(),
+                place: ArmOffPlace::Repo {
+                    folder: PathBuf::from("/Users/example/repos/api"),
+                },
+            },
+        ],
     }
 }
 
@@ -4335,10 +4348,25 @@ fn arm_file_messages() -> Vec<(&'static str, String)> {
             "arm-file-list-request",
             request(
                 method::ARM_FILE_LIST,
-                Some(value(ArmFileListParams { folders: folders() })),
+                Some(value(ArmFileListParams {
+                    folders: folders(),
+                    session: Some(session()),
+                })),
             ),
         ),
         ("arm-file-list-result", result(arm_files())),
+        (
+            "arm-file-set-off-request",
+            request(
+                method::ARM_FILE_SET_OFF,
+                Some(value(ArmSetOffParams {
+                    name: "skeptic".to_string(),
+                    is_off: true,
+                    place: ArmOffPlace::Session { session: session() },
+                })),
+            ),
+        ),
+        ("arm-file-set-off-result", result(Empty {})),
         (
             "arm-file-changed",
             notification(method::ARM_FILE_CHANGED, Empty {}),

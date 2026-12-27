@@ -76,7 +76,9 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     let scratch = scratch::own_folder(&daemon.config().home, &file);
     let target = target(&file, &params, &identified, scratch.as_deref())?;
     let definition = match &params.arm_file {
-        Some(name) => Some(arm_file_methods::arm_for(&daemon, &target.folder, name).await?),
+        Some(name) => {
+            Some(arm_file_methods::arm_for(&daemon, &params.session, &target.folder, name).await?)
+        }
         None => None,
     };
     let own_model = definition.as_ref().and_then(|arm| arm.model.clone());

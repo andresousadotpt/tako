@@ -3,7 +3,7 @@ pub mod check;
 mod fields;
 mod folder;
 pub mod loop_file;
-mod name;
+pub mod name;
 mod nearest;
 mod places;
 mod shipped;

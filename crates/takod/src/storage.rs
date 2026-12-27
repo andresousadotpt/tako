@@ -167,7 +167,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     notify_on_change(daemon, loop_changes, loop_methods::notify_changed);
     notify_mcp_on_change(daemon, mcp_changes);
     notify_theme_on_change(daemon, theme_changes);
-    check_language_servers_on_change(daemon, repo_changes);
+    look_at_repo_settings_on_change(daemon, repo_changes);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
@@ -217,14 +217,12 @@ fn notify_theme_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedRece
     });
 }
 
-fn check_language_servers_on_change(
-    daemon: &Arc<Daemon>,
-    mut changes: mpsc::UnboundedReceiver<()>,
-) {
+fn look_at_repo_settings_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiver<()>) {
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
             daemon.language_servers().check_all();
+            arm_file_methods::notify_changed(&daemon);
         }
     });
 }
@@ -250,14 +248,36 @@ impl Daemon {
         if change.key.is_empty() {
             return Err(RpcError::invalid_params("key"));
         }
+        self.write_setting(change.key.clone(), |_| change)?;
+        Ok(Empty {})
+    }
+
+    pub fn change_setting(
+        &self,
+        key: KeyPath,
+        change: impl FnOnce(&Value) -> Value,
+    ) -> Result<(), RpcError> {
+        self.write_setting(key.clone(), |now| SettingsSetParams {
+            value: change(&now),
+            shown: now,
+            key,
+        })
+    }
+
+    fn write_setting(
+        &self,
+        key: KeyPath,
+        change: impl FnOnce(Value) -> SettingsSetParams,
+    ) -> Result<(), RpcError> {
         let mut store = self.storage().settings();
         let reload = store.reload();
-        let written = store.write(&change);
+        let now = settings::file_value(&store.snapshot().values, &key);
+        let written = store.write(&change(now));
         drop(store);
         let reloaded_keys = self.announce(reload).unwrap_or_default();
-        let written_keys = written.map_err(|error| set_error(change.key, error))?;
+        let written_keys = written.map_err(|error| set_error(key, error))?;
         self.notify_settings_changed(settings::merge_keys(reloaded_keys, written_keys));
-        Ok(Empty {})
+        Ok(())
     }
 
     fn announce(&self, reload: Reload) -> Option<Vec<KeyPath>> {

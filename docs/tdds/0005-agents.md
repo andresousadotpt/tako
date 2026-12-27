@@ -415,6 +415,7 @@ A session holds folders, a repo for each folder, a mode, and arms. Today's `sess
 - **Each arm's `queue`** holds every prompt the agent hasn't started on, not only those of a paused agent. `takod` takes a prompt out of the file when it sends it. So a start that fails, or a restart, never loses your prompt.
 - **Agent session ID:** `agent_session` starts with a letter or digit. It holds only letters, digits, `-`, `_`, `.`, and `:`, and has 200 characters at most. `takod` checks the rule before it saves an ID, and again before it loads the agent session or [attaches](#attach) the arm. An agent that sends any other ID fails to start. An arm whose saved ID breaks the rule keeps its record, worktree, and `queue`. It gets a new agent session when it comes back, and the transcript says so.
 - **A stopped arm** keeps its entry, with no `agent_session` and an empty `queue`. Only an arm with an `agent_session` can come back after a restart.
+- **Arms that are off:** `arms_off`, the names of the arms you turned off for this session ([TDD 0019](0019-arms-and-loops.md#turn-an-arm-off)).
 - **An arm from a file** has `limits`: the file's name, its `tools`, and its `permissions` ([TDD 0019](0019-arms-and-loops.md#tools)).
 - **An attached arm** has `attached`: who holds [the lock](#attach), as process IDs with their start times in microseconds. In a plain folder, `before_cli` is the save from before its CLI opened.
 - **Arm IDs** go on past the arms in the session files, so a new arm never gets an old arm's branch.

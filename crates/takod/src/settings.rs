@@ -12,7 +12,7 @@ use crate::atomic;
 use crate::yaml;
 
 pub use edit::{EditError, set_value};
-pub use keys::merge_keys;
+pub use keys::{file_value, merge_keys};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reload {

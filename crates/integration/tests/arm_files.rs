@@ -1,10 +1,10 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tako_integration::arms::{Arms, params};
 use tako_integration::git::repo_with_readme;
 use tako_integration::{TestTakod, next_notification_named};
-use tako_protocol::arm_file::{ArmFile, ArmFileContent, ArmTool};
+use tako_protocol::arm_file::{ArmFile, ArmFileContent, ArmFileListParams, ArmTool};
 use tako_protocol::definition::DefinitionPlace;
 use tako_protocol::method;
 use tako_protocol::trust::{RepoTrustNotice, TrustState};
@@ -19,6 +19,13 @@ fn write_arm(folder: &Path, name: &str, fields: &str) {
     fs::write(folder.join(format!("{name}.md")), text).unwrap();
 }
 
+fn in_folders(folders: Vec<PathBuf>) -> ArmFileListParams {
+    ArmFileListParams {
+        folders,
+        session: None,
+    }
+}
+
 fn named<'a>(files: &'a [ArmFile], name: &str) -> Vec<&'a ArmFile> {
     files.iter().filter(|file| file.name == name).collect()
 }
@@ -27,7 +34,7 @@ fn named<'a>(files: &'a [ArmFile], name: &str) -> Vec<&'a ArmFile> {
 fn a_saved_arm_shows_with_no_restart() {
     let takod = TestTakod::start_in(TempHome::new(), |_| {});
     let app = takod.connect_as(ClientKind::App);
-    let before = app.list_arm_files(Vec::new()).unwrap().files;
+    let before = app.list_arm_files(&in_folders(Vec::new())).unwrap().files;
     assert_eq!(before.len(), DEFAULT_ARMS);
 
     write_arm(
@@ -37,7 +44,7 @@ fn a_saved_arm_shows_with_no_restart() {
     );
     next_notification_named(&app, method::ARM_FILE_CHANGED);
 
-    let after = app.list_arm_files(Vec::new()).unwrap().files;
+    let after = app.list_arm_files(&in_folders(Vec::new())).unwrap().files;
     let reviewers = named(&after, "reviewer");
     assert_eq!(reviewers.len(), 2);
     assert_eq!(reviewers[0].place, DefinitionPlace::Shipped);
@@ -58,7 +65,12 @@ fn a_repos_arms_wait_for_your_trust() {
     );
     let takod = TestTakod::start_in(TempHome::new(), |_| {});
     let arms = Arms::open(takod, &[repo.path()]);
-    let list = || arms.app.list_arm_files(vec![folder.clone()]).unwrap().files;
+    let list = || {
+        arms.app
+            .list_arm_files(&in_folders(vec![folder.clone()]))
+            .unwrap()
+            .files
+    };
 
     assert_eq!(list().len(), DEFAULT_ARMS);
 

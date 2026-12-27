@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::arm::Arm;
 use super::{DefinitionFile, shipped_arms};
@@ -12,6 +12,7 @@ enum Place {
 
 pub struct Arms {
     nearest: BTreeMap<String, (Place, Arm)>,
+    off: BTreeSet<String>,
 }
 
 impl Arms {
@@ -24,7 +25,14 @@ impl Arms {
         {
             nearest.insert(arm.name.clone(), (place, arm));
         }
-        Arms { nearest }
+        Arms {
+            nearest,
+            off: BTreeSet::new(),
+        }
+    }
+
+    pub fn without(self, off: BTreeSet<String>) -> Arms {
+        Arms { off, ..self }
     }
 
     pub fn for_name(&self, name: &str) -> Option<&Arm> {
@@ -33,7 +41,9 @@ impl Arms {
     }
 
     fn replacement_of(&self, name: &str) -> Option<&Arm> {
-        let replaces = |(_, arm): &&(Place, Arm)| arm.replaces.as_deref() == Some(name);
+        let replaces = |(_, arm): &&(Place, Arm)| {
+            arm.replaces.as_deref() == Some(name) && !self.off.contains(&arm.name)
+        };
         let nearest_place = self
             .nearest
             .values()
@@ -134,6 +144,13 @@ mod tests {
             ],
             vec![file("my-reviewer", replaces)],
         );
+        assert_eq!(named(&arms, "reviewer"), "reviewer");
+    }
+
+    #[test]
+    fn the_arm_it_replaced_runs_while_an_arm_is_off() {
+        let repo = vec![file("rust-reviewer", "replaces: reviewer\n")];
+        let arms = Arms::new(repo, vec![]).without(BTreeSet::from(["rust-reviewer".to_string()]));
         assert_eq!(named(&arms, "reviewer"), "reviewer");
     }
 }

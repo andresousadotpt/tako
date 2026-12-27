@@ -4,6 +4,7 @@ pub mod agents;
 pub mod app_check;
 mod arm_file_methods;
 mod arm_methods;
+mod arm_off_methods;
 mod arm_terminal;
 mod arms;
 mod ask;

@@ -18,6 +18,7 @@ use crate::agent_methods;
 use crate::app_check::{AppGate, SentBefore};
 use crate::arm_file_methods;
 use crate::arm_methods;
+use crate::arm_off_methods;
 use crate::ask_methods;
 use crate::attach_methods::{self, Caller};
 use crate::clients::{self, ConnectionId, Outbox};
@@ -327,6 +328,10 @@ impl Connection {
             method::ARM_FILE_LIST => self.reply_later(
                 id,
                 arm_file_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::ARM_FILE_SET_OFF => self.reply_later(
+                id,
+                arm_off_methods::set_off(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::LOOP_LIST => self.reply_later(
                 id,
