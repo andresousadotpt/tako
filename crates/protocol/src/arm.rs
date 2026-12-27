@@ -127,6 +127,8 @@ pub struct ArmStartParams {
     pub worktree_of: Option<ArmId>,
     pub model: Option<ModelSetting>,
     pub arm_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

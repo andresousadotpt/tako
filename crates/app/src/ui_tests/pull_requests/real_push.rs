@@ -220,6 +220,7 @@ fn start_an_arm_in(repos: [&Repo; 2], takod: &RealTakod) -> SessionId {
             worktree_of: None,
             model: None,
             arm_file: None,
+            open_file: None,
         };
         client.start_arm(&params).unwrap();
     }

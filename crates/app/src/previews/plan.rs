@@ -20,6 +20,7 @@ use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
 mod compare;
+mod found;
 mod loop_run;
 mod top_bar;
 
@@ -221,11 +222,7 @@ fn splitter() -> Value {
 }
 
 fn with_every_control(controls: &TaskControls) -> TaskControls {
-    TaskControls {
-        pick_stakes: Some(Rc::new(|_, _, _| {})),
-        try_again: Some(Rc::new(|_, _, _| {})),
-        ..controls.clone()
-    }
+    TaskControls { ..controls.clone() }
 }
 
 #[derive(Clone, Copy)]

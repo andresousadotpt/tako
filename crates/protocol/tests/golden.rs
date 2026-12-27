@@ -125,9 +125,9 @@ use tako_protocol::task::{
     ArmOff, ArmSwap, Author, Compare, CompareId, CompareState, Confidence, DiffSide, Found,
     GuessPart, Intent, LoopCantStartData, LoopChoice, LoopLevel, LoopRun, LoopRunState, LoopSource,
     Pin, PinKind, Plan, PlanArm, PlanChange, PlanChangedReason, PlanState, ResultPart, RunStage,
-    RunStageArm, RunStageArmState, RunStageKind, RunStageState, SentBack, Stakes, Step, StepChange,
-    StepId, StepSize, StepState, Task, TaskChangePlanParams, TaskChanged, TaskCloseCompareParams,
-    TaskGoOnParams, TaskId, TaskStartParams, WhyNoLoop, YourWords,
+    RunStageArm, RunStageArmState, RunStageKind, RunStageState, SentBack, Stakes, StakesWentUp,
+    Step, StepChange, StepId, StepSize, StepState, Task, TaskChangePlanParams, TaskChanged,
+    TaskCloseCompareParams, TaskGoOnParams, TaskId, TaskStartParams, WhyNoLoop, YourWords,
 };
 use tako_protocol::terminal::{
     AppCheckCode, AppCheckStartParams, CantStartShellData, GridSize, Rgb, SNAPSHOT_VERSION,
@@ -2650,6 +2650,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                         effort: Some("low".to_string()),
                     }),
                     arm_file: Some("rust-reviewer".to_string()),
+                    open_file: Some(PathBuf::from("src/sync/client.ts")),
                 })),
             ),
         ),
@@ -3259,6 +3260,16 @@ fn plan() -> Plan {
                 model_from: None,
                 off: Some(ArmOff::Repos(vec![api_repo()])),
             },
+            PlanArm {
+                stage: "Test".to_string(),
+                arm_file: "tester".to_string(),
+                name: "Tester".to_string(),
+                repos: vec![api_repo()],
+                swaps: Vec::new(),
+                model: ModelSetting::default(),
+                model_from: Some(ModelSource::Task),
+                off: Some(ArmOff::NotNeeded),
+            },
         ],
         steps: vec![
             Step {
@@ -3278,6 +3289,10 @@ fn plan() -> Plan {
                 changed: None,
             },
         ],
+        stakes_went_up: Some(StakesWentUp {
+            name: "Writer".to_string(),
+            path: "src/auth/login.ts".to_string(),
+        }),
     }
 }
 
@@ -3433,9 +3448,55 @@ fn task_messages() -> Vec<(&'static str, String)> {
             change_plan(PlanChange::UseSteps),
         ),
         (
+            "task-change-plan-try-again-request",
+            change_plan(PlanChange::TryAgain),
+        ),
+        (
             "task-change-plan-loop-request",
             change_plan(PlanChange::Loop {
                 name: "debug".to_string(),
+            }),
+        ),
+        (
+            "task-change-plan-intent-request",
+            change_plan(PlanChange::Intent {
+                intent: Intent::Debug,
+            }),
+        ),
+        (
+            "task-change-plan-known-request",
+            change_plan(PlanChange::Known { known: true }),
+        ),
+        (
+            "task-change-plan-stakes-request",
+            change_plan(PlanChange::Stakes {
+                stakes: Stakes::High,
+            }),
+        ),
+        (
+            "task-change-plan-add-arm-request",
+            change_plan(PlanChange::AddArm {
+                stage: "Test".to_string(),
+                arm_file: "tester".to_string(),
+            }),
+        ),
+        (
+            "task-change-plan-leave-out-arm-request",
+            change_plan(PlanChange::LeaveOutArm {
+                stage: "Test".to_string(),
+                arm_file: "tester".to_string(),
+            }),
+        ),
+        (
+            "task-change-plan-arm-model-request",
+            change_plan(PlanChange::ArmModel {
+                stage: "Write".to_string(),
+                arm_file: "writer".to_string(),
+                model: Some(ModelSetting {
+                    agent: Some("claude-code".to_string()),
+                    name: Some("opus".to_string()),
+                    effort: Some("high".to_string()),
+                }),
             }),
         ),
         ("task-change-plan-result", result(Empty {})),

@@ -28,10 +28,8 @@ impl PlanCard {
         } else {
             self.add_step_button(cx)
         };
-        let try_again = self.controls.try_again.clone().map(|try_again| {
-            primary("try-again", labels::task::TRY_AGAIN, cx)
-                .on_click(move |event, window, cx| try_again(event, window, cx))
-        });
+        let try_again = primary("try-again", labels::task::TRY_AGAIN, cx)
+            .on_click(cx.listener(|card, _, _, cx| card.try_again(cx)));
         frame::foot(cx)
             .child(line(
                 labels::task::stopped_early(plan),
@@ -39,7 +37,7 @@ impl PlanCard {
                 cx,
             ))
             .child(way_out)
-            .children(try_again)
+            .child(try_again)
     }
 
     fn waiting(&self, plan: &Plan, cx: &Context<PlanCard>) -> Div {

@@ -221,6 +221,10 @@ impl PlanCard {
         self.change(PlanChange::UseSteps, Tried::UseSteps, cx);
     }
 
+    fn try_again(&mut self, cx: &mut Context<PlanCard>) {
+        self.change(PlanChange::TryAgain, Tried::TryAgain, cx);
+    }
+
     fn move_step(&mut self, change: Option<Move>, cx: &mut Context<PlanCard>) {
         let (Some(change), Some(plan)) = (change, self.plan(cx)) else {
             return;

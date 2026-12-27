@@ -1,4 +1,6 @@
-use tako_protocol::task::{Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, Step, Task};
+use tako_protocol::task::{
+    Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
+};
 use tako_redact::redact;
 
 pub fn redact_task(task: &mut Task, known_values: &[String]) {
@@ -9,12 +11,17 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
         steps,
         by,
         arms,
+        stakes_went_up,
         ..
     }) = &mut task.plan
     {
         by.iter_mut().for_each(|by| hide(&mut by.name));
         arms.iter_mut().for_each(|arm| hide(&mut arm.name));
         area.iter_mut().for_each(hide);
+        if let Some(StakesWentUp { name, path }) = stakes_went_up {
+            hide(name);
+            hide(path);
+        }
         steps.iter_mut().for_each(|Step { text, .. }| hide(text));
     }
     for compare in &mut task.compares {

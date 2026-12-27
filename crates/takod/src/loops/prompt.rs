@@ -44,7 +44,7 @@ side_effects:
       paths: [src/sync/client.test.ts, src/sync/mock.ts]
 ```
 
-`main` has the files that make the change, the most important one first. `side_effects` has the files that only follow from it. If every file here only follows from a change in another repo, leave out `main`.";
+`main` has the files that make the change, the most important one first. `side_effects` has the files that only follow from it. If every file here only follows from a change in another repo, leave out `main`. Don't name this file in your handoff.";
 const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
 const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
 const WORK_CHANGED: &str = "The work changed since your last turn. Do your part of the task again.";

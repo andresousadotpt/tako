@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme, Disableable};
+use gpui_component::{ActiveTheme, Disableable, Selectable};
 use tako_protocol::agent::{Agent, AgentState, model_name};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
@@ -75,7 +75,7 @@ pub struct InAFile {
     pub width: Option<f32>,
 }
 
-type OnPick = Rc<dyn Fn(Option<ModelSetting>, &mut App)>;
+pub type OnPick = Rc<dyn Fn(Option<ModelSetting>, &mut App)>;
 
 pub struct ModelPicks {
     on_open: Box<dyn Fn(&mut App)>,
@@ -256,6 +256,75 @@ pub fn render_in_a_file(picker: Picker, look: InAFile, picks: ModelPicks, cx: &A
         clear: look.clear,
     };
     opened_by(button, picker, texts, Anchor::TopRight, picks, cx)
+}
+
+pub fn render_in_a_row(id: String, picker: Picker, pick: OnPick) -> AnyElement {
+    let texts = Texts {
+        note: labels::task::FOR_THIS_TASK_ONLY,
+        clear: labels::CLEAR_SESSION_MODEL,
+    };
+    let trigger = RowTrigger {
+        id: id.clone().into(),
+        label: format!("{} {CHEVRON}", picker.label).into(),
+        is_open: false,
+    };
+    let picker = Rc::new(picker);
+    Popover::new(SharedString::from(format!("{id}-menu")))
+        .anchor(Anchor::TopRight)
+        .trigger(trigger)
+        .content(move |_, _, cx| panel(&picker, texts, &pick, cx))
+        .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct RowTrigger {
+    id: SharedString,
+    label: SharedString,
+    is_open: bool,
+}
+
+impl Selectable for RowTrigger {
+    fn selected(mut self, selected: bool) -> Self {
+        self.is_open = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.is_open
+    }
+}
+
+impl RenderOnce for RowTrigger {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = cx.palette();
+        let selector = self.id.to_string();
+        let hover = hsla(palette.fill);
+        let trigger = div()
+            .id(self.id)
+            .debug_selector(move || selector)
+            .min_w_0()
+            .px_2()
+            .py(px(3.))
+            .mr(px(-8.))
+            .my(px(-4.))
+            .rounded(px(6.))
+            .border_1()
+            .cursor_pointer()
+            .truncate()
+            .text_role(TextRole::Detail, cx)
+            .child(self.label);
+        if self.is_open {
+            trigger
+                .border_color(hsla(palette.active))
+                .bg(hsla(palette.background))
+                .text_color(hsla(palette.text))
+        } else {
+            trigger
+                .border_color(gpui::transparent_black())
+                .text_color(hsla(palette.muted))
+                .hover(move |style| style.bg(hover))
+        }
+    }
 }
 
 fn opened_by(

@@ -59,6 +59,7 @@ impl TestTakod {
     pub fn start_shared(home: Arc<TempHome>, change: impl FnOnce(&mut Config)) -> TestTakod {
         let arm_temp = tempfile::tempdir().expect("can't make a temp folder for arms");
         let mut config = Config::new(home.path().to_path_buf());
+        config.auto_picks_from = Vec::new();
         config.arm_temp = arm_temp.path().to_path_buf();
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
         config.system_protection = Arc::new(FixedSystemProtection::On);

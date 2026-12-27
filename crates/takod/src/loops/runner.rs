@@ -11,10 +11,12 @@ use tako_protocol::types::SessionId;
 
 use super::cast::{Cast, Part};
 use super::changes::{self, Diff, names_for};
+use super::for_task::ForThisTask;
 use super::handoff::Handoff;
 use super::prompt::{self, ArmPrompt, Given};
 use super::record::{RunArm, RunArmState, TaskRun};
 use super::run::{Next, RunState, Stopped};
+use super::stakes;
 use crate::arm_methods::{self, Joined, NewArm};
 use crate::arms;
 use crate::arms::other_folder::OtherFolder;
@@ -39,6 +41,26 @@ pub async fn begin_again(
         run.run.start(|stage| cast.plays(stage))
     });
     advance(daemon, session, cast, next).await
+}
+
+pub async fn plan_again(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
+    let session = &run.session;
+    let cast = cast_with_every_file(daemon, run).await?;
+    tasks::write_the_plan_again(daemon, session, &run.task)?;
+    let next = change(daemon, session, TaskRun::plan_again);
+    let started = advance(daemon, session, &cast, next).await;
+    if started.is_err() {
+        tasks::stop_the_plan(daemon, session, &run.task);
+    }
+    started
+}
+
+pub async fn go_on_with_your_steps(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
+    let cast = cast_with_every_file(daemon, run).await?;
+    let next = change(daemon, &run.session, |run| {
+        run.run.leave_the_stage(|stage| cast.plays(stage))
+    });
+    advance(daemon, &run.session, &cast, next).await
 }
 
 pub async fn begin(daemon: &Arc<Daemon>, run: TaskRun, cast: Cast) -> Result<ArmId, RpcError> {
@@ -143,8 +165,10 @@ async fn after_an_arm(daemon: &Arc<Daemon>, session: &SessionId) -> Result<(), R
 }
 
 async fn cast_of(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<Cast, RpcError> {
+    let changed = changes::changed_files(daemon, run).await;
+    let run = &stakes::go_up_with(daemon, run, &changed).await;
     let cast = cast_with_every_file(daemon, run).await?;
-    Ok(cast.after(changes::changed_files(daemon, run).await))
+    Ok(cast.after(changed))
 }
 
 pub(super) async fn cast_with_every_file(
@@ -157,7 +181,8 @@ pub(super) async fn cast_with_every_file(
         .iter()
         .filter_map(|(repo, _)| Some((file.folder_of(repo)?.to_path_buf(), repo.clone())))
         .collect();
-    Cast::read(daemon, &run.session, &folders).await
+    let cast = Cast::read(daemon, &run.session, &folders).await?;
+    Ok(cast.in_run(run))
 }
 
 fn change(daemon: &Daemon, session: &SessionId, change: impl FnOnce(&mut TaskRun) -> Next) -> Next {
@@ -222,6 +247,9 @@ fn wait_for_you(daemon: &Daemon, session: &SessionId) -> Result<(), RpcError> {
     let Some(run) = daemon.runs().get(session) else {
         return Ok(());
     };
+    if run.has_stopped_in_the_plan() {
+        tasks::stop_the_plan(daemon, session, &run.task);
+    }
     if run.run.state != RunState::WaitsForGo {
         return Ok(());
     }
@@ -409,7 +437,7 @@ async fn start_new(
         agent: agent_of(&arm, stage, run),
         worktree_of: None,
         joins,
-        models: levels(&arm, stage, run.model.clone()),
+        models: levels(&arm, stage, run.model.clone(), &run.for_task),
         definition: Some(arm.clone()),
         rules: Some(prompt::RULES.to_string()),
     };
@@ -463,15 +491,21 @@ fn joined(run: &TaskRun, repo: &RepoId) -> Option<Joined> {
     })
 }
 
-pub fn levels(arm: &Arm, stage: &LoopStage, of_the_loop: Option<ModelSetting>) -> Levels {
+pub fn levels(
+    arm: &Arm,
+    stage: &LoopStage,
+    of_the_loop: Option<ModelSetting>,
+    for_task: &ForThisTask,
+) -> Levels {
     Levels::default()
+        .with(ModelSource::Task, for_task.model_of(stage, &arm.name))
         .with(ModelSource::Arm, arm.model.clone())
         .with(ModelSource::LoopStage, stage.model.clone())
         .with(ModelSource::Loop, of_the_loop)
 }
 
 fn agent_of(arm: &Arm, stage: &LoopStage, run: &TaskRun) -> String {
-    let nearest = levels(arm, stage, run.model.clone()).resolve();
+    let nearest = levels(arm, stage, run.model.clone(), &run.for_task).resolve();
     nearest
         .and_then(|model| model.setting.agent)
         .unwrap_or_else(|| run.agent.clone())

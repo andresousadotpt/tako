@@ -77,16 +77,22 @@ It follows these ADRs:
 2. Read the prompt with the rules in [Read the prompt](../loops/README.md#read-the-prompt): the intent, the area, whether you know it, and the stakes. No model call.
 3. In Auto, start with the Writer, then add arms only for a reason the rules found:
 
-    | Add           | When                                                                       |
-    | ------------- | -------------------------------------------------------------------------- |
-    | Reader        | A new area, or two or more repos in the session                            |
-    | Splitter      | Two or more repos, or the dose grid asks for a prediction ("which files?") |
-    | Skeptic       | High stakes                                                                |
-    | Researcher    | The research intent                                                        |
-    | Coach, Scribe | The dose grid says anything but "Just ship"                                |
+    | Add              | When                                                                                  |
+    | ---------------- | ------------------------------------------------------------------------------------- |
+    | Reader           | A new area, or two or more repos in the session                                       |
+    | Splitter         | Two or more repos. Or a new area or high stakes, when the prompt names more than docs |
+    | Tester, Reviewer | Always, except when the prompt names nothing but docs                                 |
+    | Skeptic          | High stakes                                                                           |
+    | Researcher       | The research intent                                                                   |
+    | Coach, Scribe    | The dose grid says anything but "Just ship". Comes with #53                           |
+    - An arm of your own always starts. So does an arm in a stage with its own `prompt`, because the stage gives it a job.
+    - A loop you pick starts all of its arms.
+    - Until the learner model exists, every area is new.
 
 4. Send the plan to the app, with each arm's model and what the rules found. You change arms, models, or the stakes, then go.
 5. While arms run, check each diff against the stakes list. A match turns the task high stakes: add explain back before approval.
+
+A change of yours goes through [`task.change_plan`](0014-plan-compare.md#interfaces).
 
 tako doesn't measure a task's size. A small task is one where none of the rules above adds an arm.
 
@@ -277,12 +283,16 @@ Each step ships on its own and leaves tako working.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files. Built (#49).
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile. Built (#48).
 7. **Cache warm.** Stagger arms that share a group, only while you predict. Comes with #53.
-8. **Arms the task needs.** The planner rules for Auto.
+8. **Arms the task needs.** The planner rules for Auto. Built (#47).
 9. **Short tool output.** tako's own MCP server returns at most 8,000 characters, the same limit as a handoff. A longer result is cut, and the cut says how many results were left out and how to get the next page. Built (#48).
 
 ## Open
 
 - **Rate limits, live.** The spike got the error shapes from the adapters' source, not from a real limit ([ADR 0003](../adrs/0003-agents.md#spike-results)). Step 4 of the plan checks them on the first real limit. Until then, a fake agent tests both errors.
+
+What @andresousadotpt decided on 2026-12-27:
+
+- **In Auto, the Tester and the Reviewer stay out** only when the prompt names nothing but docs.
 
 ## Sources
 

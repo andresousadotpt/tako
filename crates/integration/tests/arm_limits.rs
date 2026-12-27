@@ -79,6 +79,7 @@ impl Setup {
     fn params(&self, arm_file: &str) -> ArmStartParams {
         ArmStartParams {
             arm_file: Some(arm_file.to_string()),
+            open_file: None,
             ..self.arms.params(None, "fake", "Look")
         }
     }

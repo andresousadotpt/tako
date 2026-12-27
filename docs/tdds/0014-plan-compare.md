@@ -204,15 +204,16 @@ compares:
 
 **Plan.** `null` until `set_plan` brings the first one.
 
-| Field      | What                                                                                                                                                                                                                                                                                                                                                            |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`    | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                                                                                                                              |
-| `revision` | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                                                                                                                                                                                             |
-| `by`       | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                                                                                                                                                                                          |
-| `found`    | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                                                                                                                                                                                          |
-| `loop`     | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                                                                                                                                                                                       |
-| `arms`     | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `arm_file` is the name of its file. `off` is `null`, `session`, `you` for everywhere, or `repos`, with the IDs of the repos whose settings turned it off. See [An arm that's off](#an-arm-thats-off) |
-| `steps`    | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                                                                                                                                                                                      |
+| Field            | What                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`          | `writing`: an arm still writes it. `stopped`: that arm ended before the plan was done. `waiting`: it waits for you. `approved`: you pressed **Go**                                                                                                                                                                                                                                                  |
+| `revision`       | Goes up by 1 when you or an arm change the plan. **Go** sends the one you saw. A step that starts or ends doesn't raise it, and neither does **Go**                                                                                                                                                                                                                                                 |
+| `by`             | The arm that wrote the steps: the name to show, and its arm ID. `null` when no arm did                                                                                                                                                                                                                                                                                                              |
+| `found`          | What tako read from the prompt. `area` is `null` for the whole repo. `known` says if you know the area                                                                                                                                                                                                                                                                                              |
+| `loop`           | `runs`: the loop that runs. `levels`: what each level sets, in order. The first one with a `name` is used                                                                                                                                                                                                                                                                                           |
+| `arms`           | One row per arm: its stage, name, repos, model, and the level the model came from. `swaps` lists each `repo` that runs its own arm, with the arm's `name`. `arm_file` is the name of its file. `off` is `null`, `session`, `you` for everywhere, `not_needed` when Auto left it out, or `repos`, with the IDs of the repos whose settings turned it off. See [An arm that's off](#an-arm-thats-off) |
+| `stakes_went_up` | `null`, or the `name` of the arm and the `path` of the file that turned the task high stakes                                                                                                                                                                                                                                                                                                        |
+| `steps`          | In order. Empty when the loop has no Splitter: the plan is then only the loop and its arms                                                                                                                                                                                                                                                                                                          |
 
 **Step**
 
@@ -268,28 +269,36 @@ New messages:
 
 `change` has a `kind`:
 
-| `kind`      | Fields                  | What it does                                                                                |
-| ----------- | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `add`       | `text`, `repo`, `after` | Adds a step after the step `after`, or first when it's `null`                               |
-| `edit`      | `step`, `text`, `repo`  | Changes its text and its repo                                                               |
-| `move`      | `step`, `after`         | Moves it                                                                                    |
-| `skip`      | `step`                  | Leaves it in the plan, marked. No arm runs it                                               |
-| `restore`   | `step`                  | Brings back a step you skipped                                                              |
-| `use_steps` |                         | Makes a [stopped plan](#a-stopped-plan) wait for you with the steps it has                  |
-| `loop`      | `name`                  | Runs another loop in place of this one ([TDD 0019](0019-arms-and-loops.md#change-the-loop)) |
+| `kind`          | Fields                       | What it does                                                                                |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `add`           | `text`, `repo`, `after`      | Adds a step after the step `after`, or first when it's `null`                               |
+| `edit`          | `step`, `text`, `repo`       | Changes its text and its repo                                                               |
+| `move`          | `step`, `after`              | Moves it                                                                                    |
+| `skip`          | `step`                       | Leaves it in the plan, marked. No arm runs it                                               |
+| `restore`       | `step`                       | Brings back a step you skipped                                                              |
+| `use_steps`     |                              | Makes a [stopped plan](#a-stopped-plan) wait for you with the steps it has                  |
+| `loop`          | `name`                       | Runs another loop in place of this one ([TDD 0019](0019-arms-and-loops.md#change-the-loop)) |
+| `try_again`     |                              | Starts a new arm that writes the plan, for a [stopped plan](#a-stopped-plan)                |
+| `intent`        | `intent`                     | Changes the intent. In Auto, it picks the loop again                                        |
+| `known`         | `known`                      | Says if you know the area                                                                   |
+| `stakes`        | `stakes`                     | Sets the stakes                                                                             |
+| `add_arm`       | `stage`, `arm_file`          | Starts an arm Auto left out                                                                 |
+| `leave_out_arm` | `stage`, `arm_file`          | Leaves an arm out                                                                           |
+| `arm_model`     | `stage`, `arm_file`, `model` | Sets the arm's model. `null` takes yours away                                               |
 
-- **You can change a step until it starts,** before **Go** and after. While an arm still writes the plan, you can't: the arm's next steps would replace your change. A [stopped plan](#a-stopped-plan) takes only `add` and `use_steps`.
+- **You can change a step until it starts,** before **Go** and after. While an arm still writes the plan, you can't: the arm's next steps would replace your change. A [stopped plan](#a-stopped-plan) takes only `add`, `use_steps`, and `try_again`, and the kinds for the loop and its arms.
 - **No step moves above one that has started,** and none is added there. A skipped step that comes back keeps its place, even above one that has started. It runs next.
 - **`changed` stays** when you skip or restore a step, or drop it where it was.
-- **#47 adds its own kinds** here for the intent, the area, the stakes, the arms, and the models. So every change to a plan goes one way, and `task.start` carries none.
+- **The kinds from `loop` on, except `try_again`,** work until **Go**. They hold for this task, and never change a file. An arm that has started can't change: `-32023` with `arm_started`.
+- **Every change to a plan goes one way,** so `task.start` carries none.
 
-| Code     | Name             | When                                                                                                                                                                                                                             | `data`                                                                    |
-| -------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `-32004` | Not found        | The session, task, step, or compare doesn't exist                                                                                                                                                                                | `kind`, `id`                                                              |
-| `-32602` | Invalid params   | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step to run                                                                                                                       | `field`: `text`, `repo`, `after`, or `steps`                              |
-| `-32023` | Plan changed     | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, `use_steps` needs `stopped`, `add` needs any state but `writing`, and the other changes need `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state`                          |
-| `-32038` | Loop can't start | `arm.start` or a change to `loop` names a loop that can't start                                                                                                                                                                  | `loop`, `why` ([TDD 0019](0019-arms-and-loops.md#a-loop-that-cant-start)) |
-| `-32039` | Loop changed     | `loop.change` has the hash of an older text                                                                                                                                                                                      |
+| Code     | Name             | When                                                                                                                                                                                                                                            | `data`                                                                    |
+| -------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `-32004` | Not found        | The session, task, step, or compare doesn't exist                                                                                                                                                                                               | `kind`, `id`                                                              |
+| `-32602` | Invalid params   | An empty `text`, a `repo` that isn't in the session, an `after` that is the step itself, or no step to run                                                                                                                                      | `field`: `text`, `repo`, `after`, or `steps`                              |
+| `-32023` | Plan changed     | New. The step has started, `revision` is old, or the plan's state doesn't allow it: **Go** needs `waiting`, `use_steps` and `try_again` need `stopped`, `add` needs any state but `writing`, and the other changes need `waiting` or `approved` | `reason`: `step_started`, `revision`, or `state`                          |
+| `-32038` | Loop can't start | `arm.start` or a change to `loop` names a loop that can't start                                                                                                                                                                                 | `loop`, `why` ([TDD 0019](0019-arms-and-loops.md#a-loop-that-cant-start)) |
+| `-32039` | Loop changed     | `loop.change` has the hash of an older text                                                                                                                                                                                                     |
 
 `-32022` isn't used anymore. If another TDD takes `-32023` first, this one takes the next free code.
 
@@ -316,13 +325,14 @@ A plan is `stopped` when the arm in `by` ended before the plan was done. `takod`
 
 There are three ways out:
 
-| You press           | What happens                                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Use these steps** | `task.change_plan` with `use_steps`. The plan waits for you with the steps it has                                                               |
-| **+ Step**          | `task.change_plan` with `add`. The plan waits for you, with your step in it. If the arm wrote no step, `by` becomes `null`: the steps are yours |
-| **Try again**       | #47 starts a new Splitter. The old steps stay until its first `set_plan` replaces them. If it can't start, you lose nothing                     |
+| You press           | What happens                                                                                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Use these steps** | `task.change_plan` with `use_steps`. The plan waits for you with the steps it has                                                                      |
+| **+ Step**          | `task.change_plan` with `add`. The plan waits for you, with your step in it. If the arm wrote no step, `by` becomes `null`: the steps are yours        |
+| **Try again**       | `task.change_plan` with `try_again`. A new Splitter starts. The old steps stay until its first step replaces them. If it can't start, you lose nothing |
 
 - **While an arm still writes,** `takod` refuses all of them.
+- **Go then starts the loop** at the stage after the plan, even when the Splitter failed.
 - **A late step** from the arm that ended never lands: it comes with an old `revision`, so `set_plan` refuses it.
 
 The diff story needs the order of the repos ([TDD 0011](0011-git.md#across-repos)). `Plan::repo_order` returns it: each repo once, in the order of the steps that aren't skipped. A step for every repo names none, so it adds none.
@@ -333,15 +343,15 @@ The task's rows come first in the thread: your prompt, the loop line, and the pl
 
 **The loop line,** like screen 10: "**Feature loop** from sync-service's settings. /debug changes it for this task." It names the level that chose the loop:
 
-| Level   | Text                            |
-| ------- | ------------------------------- |
-| Task    | "picked for this task."         |
-| Session | "picked for this session."      |
-| Repo    | "from sync-service's settings." |
-| You     | "from your settings."           |
-| Auto    | "picked by Auto."               |
+| Level   | Text                               |
+| ------- | ---------------------------------- |
+| Task    | "picked for this task."            |
+| Session | "picked for this session."         |
+| Repo    | "from sync-service's settings."    |
+| You     | "from your settings."              |
+| Auto    | "picked by Auto from your prompt." |
 
-Under it, "tako found" and three chips, like [screen 58](../../design/previews/ship-a-feature/58-plan-found.png): the intent, the area with "new area" or "you know it", and the stakes. The loop line shows only while the plan waits for you.
+Under it, "tako found" and three chips, like [screen 58](../../design/previews/ship-a-feature/58-plan-found.png): the intent, the area with "new area" or "you know it", and the stakes. Each chip is a menu until **Go**, like [screen 234](../../design/previews/build-your-own/234-change-what-tako-found.png). The loop line shows only while the plan waits for you.
 
 **The card while the plan waits:**
 
@@ -381,6 +391,13 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 
 - **Which loop runs:** the four levels, each with its loop and who set it. The used one is marked "← used".
 - **The arms this loop runs:** each with its stage, its name, and its model label from [TDD 0008](0008-session-view.md#model-label-and-picker). A model with no name says "Codex default".
+
+**Each arm's row has its controls,** like [screen 234](../../design/previews/build-your-own/234-change-what-tako-found.png):
+
+- **The model** opens the model picker, for this task only. Then the row says "for this task", and **Undo** takes it away.
+- **Remove** leaves the arm out. **Add** starts one that says "not needed". The Writer has no **Remove**, and an arm that has started has no controls.
+
+**When the stakes go up** while arms work, a card under the strip says "High stakes now", and which arm changed which file.
 
 **When a repo swaps an arm,** the row names both, and says "api swaps in its own reviewer." When two do, it says "Reviewer · 2 repos use their own", and below it "rust-reviewer in api, ui-reviewer in web". From three on, that line is "rust-reviewer in api, and 2 more" ([screen 186](../../design/previews/ship-a-feature/186-loop-tab.png)).
 
@@ -465,12 +482,7 @@ The build also works on sample data that goes the real way, through `takod`:
 - **UI tests and `make previews`** give the same samples to `FakeTakod`.
 - **By hand:** put a session file and a sample in a `TAKO_HOME` folder, and run `takod` and the app on it. **Go** approves the plan, and nothing starts.
 
-#43 connected **Change**, **Pick another loop**, and **Undo**. Some controls need a call that no issue has built yet. Until then, the app shows their text without the control, or leaves the button out. The previews give them a callback, so they match the mockups.
-
-| Control                              | In the app until then                       | Connected by |
-| ------------------------------------ | ------------------------------------------- | ------------ |
-| The intent, the area, and the stakes | Chips with no menu                          | #47          |
-| **Try again** in a stopped plan      | Not there. You can use the steps or add one | #47          |
+#43 connected **Change**, **Pick another loop**, and **Undo**. #47 connected the menus of what tako found, the controls of each arm, and **Try again**.
 
 ### Look
 
@@ -510,6 +522,7 @@ These text pairs are new on `contrast::TEXT_PAIRS`. All pass AA:
 
 | What fails                             | What you see                                                                                                                                                                        |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-32023`, `arm_started`                | "This arm already started." It shows in the composer                                                                                                                                |
 | `-32023`, `step_started`               | "That step already started. You can still change the steps after it." The card shows the plan as it is now                                                                          |
 | `-32023`, `revision` or `state`        | "The plan changed after you looked at it. Look again, then press Go."                                                                                                               |
 | `-32004`, `-32602`, or any other error | "tako couldn't save step 4: api isn't in this session anymore. Pick another repo." Other errors show their own message after the colon. A field you edit stays open, with your text |
@@ -578,6 +591,7 @@ Nothing.
 
 What @andresousadotpt decided on 2026-12-27:
 
+- **Screen 234:** the menus of what tako found, and **Add**, **Remove**, and **Undo** on each arm.
 - **A loop with no arm that writes,** like research, shows no plan card and no **Go**. Nothing waits for you there.
 - **The urgent loop has no Go,** though its Writer writes ([TDD 0019](0019-arms-and-loops.md#the-default-loops)).
 

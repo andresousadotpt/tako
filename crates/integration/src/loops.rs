@@ -67,6 +67,12 @@ fn open(home: &Arc<TempHome>, repo: &Path) -> Arms {
 
 impl LoopTest {
     pub fn start(fake_agent: &str, loop_file: &str, actors: &[Actor]) -> LoopTest {
+        let test = LoopTest::prepare(fake_agent, loop_file, actors);
+        test.arms.start(actors[0].name, &format!("/ship {TASK}"));
+        test
+    }
+
+    pub fn prepare(fake_agent: &str, loop_file: &str, actors: &[Actor]) -> LoopTest {
         let home = Arc::new(TempHome::new());
         let scripts: Vec<String> = actors
             .iter()
@@ -93,13 +99,11 @@ impl LoopTest {
         }
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
         let repo = repo_with_readme("# api\n");
-        let test = LoopTest {
+        LoopTest {
             arms: open(&home, repo.path()),
             home,
             repo,
-        };
-        test.arms.start(actors[0].name, &format!("/ship {TASK}"));
-        test
+        }
     }
 
     pub fn restart_takod(self, agent: &str, turns: &str) -> LoopTest {

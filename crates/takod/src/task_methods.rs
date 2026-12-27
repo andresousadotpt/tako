@@ -8,6 +8,7 @@ use tako_protocol::task::{
 use tako_protocol::types::Empty;
 
 use crate::daemon::Daemon;
+use crate::loops::for_task::ForThisTask;
 use crate::loops::{before_go, runner};
 use crate::params::field;
 use crate::tasks;
@@ -18,11 +19,42 @@ pub async fn change_plan(daemon: Arc<Daemon>, params: Option<Value>) -> Result<E
         task: field(params.as_ref(), "task")?,
         change: field(params.as_ref(), "change")?,
     };
-    if let PlanChange::Loop { name } = &params.change {
-        before_go::change_loop(&daemon, &params.session, &params.task, name).await?;
-        return Ok(Empty {});
+    let (session, task) = (&params.session, &params.task);
+    match params.change {
+        PlanChange::Loop { name } => {
+            before_go::change_loop(&daemon, session, task, &name).await?;
+        }
+        PlanChange::Intent { intent } => {
+            before_go::change_intent(&daemon, session, task, intent).await?;
+        }
+        PlanChange::Known { known } => {
+            let change = |own: &mut ForThisTask| own.you_know_it(known);
+            before_go::change_task(&daemon, session, task, change).await?;
+        }
+        PlanChange::Stakes { stakes } => {
+            let change = |own: &mut ForThisTask| own.you_set_the_stakes(stakes);
+            before_go::change_task(&daemon, session, task, change).await?;
+        }
+        PlanChange::AddArm { stage, arm_file } => {
+            let spot = before_go::spot(&daemon, session, task, &stage, arm_file)?;
+            before_go::change_task(&daemon, session, task, |own| own.add(spot)).await?;
+        }
+        PlanChange::LeaveOutArm { stage, arm_file } => {
+            let spot = before_go::spot(&daemon, session, task, &stage, arm_file)?;
+            before_go::change_task(&daemon, session, task, |own| own.leave_out(spot)).await?;
+        }
+        PlanChange::ArmModel {
+            stage,
+            arm_file,
+            model,
+        } => {
+            let spot = before_go::spot(&daemon, session, task, &stage, arm_file)?;
+            before_go::change_task(&daemon, session, task, |own| own.set_model(spot, model))
+                .await?;
+        }
+        PlanChange::TryAgain => before_go::try_again(&daemon, session, task).await?,
+        steps => before_go::change_steps(&daemon, session, task, steps).await?,
     }
-    tasks::change_plan(&daemon, &params.session, &params.task, params.change)?;
     Ok(Empty {})
 }
 

@@ -19,6 +19,7 @@ pub struct ModelSetting {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelSource {
+    Task,
     Arm,
     LoopStage,
     Loop,
@@ -29,6 +30,7 @@ pub enum ModelSource {
 impl ModelSource {
     pub fn name(self) -> &'static str {
         match self {
+            ModelSource::Task => "this task",
             ModelSource::Arm => "the arm",
             ModelSource::LoopStage => "the loop stage",
             ModelSource::Loop => "the loop",
@@ -112,18 +114,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_arm_comes_first_and_your_default_last() {
+    fn this_task_comes_first_and_your_default_last() {
         let mut sources = [
             ModelSource::You,
             ModelSource::Session,
             ModelSource::Loop,
             ModelSource::LoopStage,
             ModelSource::Arm,
+            ModelSource::Task,
         ];
         sources.sort();
         assert_eq!(
             sources,
             [
+                ModelSource::Task,
                 ModelSource::Arm,
                 ModelSource::LoopStage,
                 ModelSource::Loop,

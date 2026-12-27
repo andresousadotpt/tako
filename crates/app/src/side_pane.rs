@@ -19,7 +19,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::session::SessionInfo;
-use tako_protocol::task::{Pin, Plan, PlanState};
+use tako_protocol::task::{Pin, Plan, PlanState, RunStageState};
 use tako_protocol::types::SessionId;
 
 use crate::connection::Connection;
@@ -152,6 +152,19 @@ impl SidePane {
     fn waiting_plan<'a>(&self, cx: &'a App) -> Option<&'a Plan> {
         let plan = self.info(cx)?.task.as_ref()?.plan.as_ref()?;
         (plan.state == PlanState::Waiting).then_some(plan)
+    }
+
+    fn stages_that_started(&self, cx: &App) -> Vec<String> {
+        let task = self.info(cx).and_then(|info| info.task.as_ref());
+        let stages = task
+            .and_then(|task| task.run.as_ref())
+            .map(|run| run.stages.as_slice())
+            .unwrap_or_default();
+        stages
+            .iter()
+            .filter(|stage| stage.state != RunStageState::Next)
+            .map(|stage| stage.name.clone())
+            .collect()
     }
 
     fn shows_the_usual_tabs(&self, cx: &App) -> bool {
@@ -363,9 +376,11 @@ impl SidePane {
         let Some(plan) = self.waiting_plan(cx).cloned() else {
             return div().into_any_element();
         };
+        let started = self.stages_that_started(cx);
         let controls = &self.task_controls;
         filling(loop_panel::render(
             &plan,
+            &started,
             &self.agents,
             controls,
             window,

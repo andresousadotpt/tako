@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.change_plan","params":{"change":{"arm_file":"writer","kind":"arm_model","model":{"agent":"claude-code","effort":"high","name":"opus"},"stage":"Write"},"session":"api","task":"task-1"}}

@@ -5,10 +5,12 @@ use tako_protocol::RpcError;
 use tako_protocol::arm_file::{ArmIsOff, ArmOffPlace};
 use tako_protocol::loop_file::{LoopStage, StageRuns};
 use tako_protocol::storage::{FileError, RepoId};
-use tako_protocol::task::ArmOff;
+use tako_protocol::task::{ArmOff, Intent};
 use tako_protocol::types::SessionId;
 
 use super::changes::{self, ChangedFiles};
+use super::for_task::{ForThisTask, Spot};
+use super::record::{RunArm, TaskRun};
 use crate::arm_file_methods::read_definitions;
 use crate::arm_off_methods::arms_off;
 use crate::daemon::Daemon;
@@ -20,6 +22,8 @@ use crate::session_methods::Identified;
 pub struct Cast {
     repos: Vec<RepoCast>,
     changed: Option<ChangedFiles>,
+    for_task: Option<ForThisTask>,
+    started: Vec<Spot>,
 }
 
 struct RepoCast {
@@ -66,7 +70,35 @@ impl Cast {
         Ok(Cast {
             repos,
             changed: None,
+            for_task: None,
+            started: Vec::new(),
         })
+    }
+
+    pub fn for_task(self, for_task: ForThisTask) -> Cast {
+        Cast {
+            for_task: Some(for_task),
+            ..self
+        }
+    }
+
+    pub fn in_run(self, run: &TaskRun) -> Cast {
+        let spot = |arm: &RunArm| Spot {
+            stage: arm.stage.clone(),
+            arm: arm.name.clone(),
+        };
+        Cast {
+            started: run.arms.iter().map(spot).collect(),
+            ..self.for_task(run.for_task.clone())
+        }
+    }
+
+    fn needs(&self, stage: &LoopStage, arm: &str) -> bool {
+        self.started.contains(&Spot::of(stage, arm))
+            || self
+                .for_task
+                .as_ref()
+                .is_none_or(|task| task.needs(stage, arm))
     }
 
     pub fn after(self, changed: ChangedFiles) -> Cast {
@@ -87,8 +119,12 @@ impl Cast {
         let left_out = self.repos_of(stage).iter().flat_map(|cast| {
             let names = stage.arms.iter();
             names.filter_map(|name| {
-                if cast.arms.running_for(name).is_some() {
-                    return None;
+                if let Some(arm) = cast.arms.running_for(name) {
+                    return (!self.needs(stage, &arm.name)).then(|| LeftOut {
+                        arm: arm.clone(),
+                        repo: cast.repo.clone(),
+                        off: ArmOff::NotNeeded,
+                    });
                 }
                 let arm = cast.arms.for_name(name)?;
                 Some(LeftOut {
@@ -106,7 +142,8 @@ impl Cast {
             let arms = stage.arms.iter();
             arms.filter_map(|name| {
                 let arm = cast.arms.running_for(name)?;
-                self.is_wanted(arm, stage, &cast.repo).then(|| Part {
+                let plays = self.needs(stage, &arm.name) && self.is_wanted(arm, stage, &cast.repo);
+                plays.then(|| Part {
                     arm: arm.clone(),
                     repo: cast.repo.clone(),
                 })
@@ -168,6 +205,17 @@ pub fn folders_of(identified: &Identified, first: Option<&RepoId>) -> Vec<(PathB
     }
     folders.sort_by_key(|(_, repo)| Some(repo) != first);
     folders
+}
+
+pub fn loop_for(loops: &Places<Loop>, shipped: &[Loop], intent: Intent) -> Option<Loop> {
+    let of_repos = loops.repos.iter().flat_map(|repo| &repo.files);
+    let files = of_repos.chain(&loops.yours);
+    let is_for = |found: &&Loop| found.fields.intent == Some(intent);
+    files
+        .filter_map(|file| file.read.as_ref().ok())
+        .chain(shipped)
+        .find(is_for)
+        .cloned()
 }
 
 pub fn find_loop(loops: &Places<Loop>, name: &str) -> Option<Result<Loop, FileError>> {

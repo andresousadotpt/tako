@@ -24,6 +24,17 @@ fn with_an_open_file(cx: &mut TestAppContext) -> Repo {
     repo
 }
 
+#[gpui::test]
+fn a_new_task_says_which_file_is_open(cx: &mut TestAppContext) {
+    let repo = with_an_open_file(cx);
+    repo.click("new-arm-chip", cx);
+    super::super::type_in_composer(&repo.harness, "Make it faster", cx);
+    repo.click("send-button", cx);
+    let sent = repo.harness.takod.sent(method::ARM_START);
+    assert_eq!(sent[0]["prompt"], "Make it faster");
+    assert_eq!(sent[0]["open_file"], NET);
+}
+
 fn asking_about_unsaved_text(cx: &mut TestAppContext) -> Repo {
     let repo = with_an_open_file(cx);
     repo.type_text("mine ", cx);

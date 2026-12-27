@@ -76,6 +76,11 @@ pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String
     } else {
         TakesSteps::Always
     };
+    if run.plans_again {
+        daemon.change_run(&run.session, |run| run.plans_again = false);
+        let forgotten = tasks::forget_the_steps(daemon, &run.session, &run.task);
+        forgotten.map_err(|error| error.message)?;
+    }
     let added = tasks::add_step(daemon, &run.session, &run.task, takes, by, step);
     let id = added.map_err(|error| error.message)?;
     Ok(format!("Added step {}.", id.0))

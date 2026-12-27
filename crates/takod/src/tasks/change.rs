@@ -24,7 +24,14 @@ pub fn apply(plan: &mut Plan, change: PlanChange, repos: &[RepoId]) -> Result<()
         PlanChange::Skip { step } => set_state(&mut plan.steps, &step, StepState::Skipped),
         PlanChange::Restore { step } => set_state(&mut plan.steps, &step, StepState::Waiting),
         PlanChange::UseSteps => check_has_steps(&plan.steps),
-        PlanChange::Loop { .. } => Err(RpcError::plan_changed(PlanChangedReason::State)),
+        PlanChange::TryAgain
+        | PlanChange::Loop { .. }
+        | PlanChange::Intent { .. }
+        | PlanChange::Known { .. }
+        | PlanChange::Stakes { .. }
+        | PlanChange::AddArm { .. }
+        | PlanChange::LeaveOutArm { .. }
+        | PlanChange::ArmModel { .. } => Err(RpcError::plan_changed(PlanChangedReason::State)),
     }?;
     if plan.state == PlanState::Stopped {
         plan.state = PlanState::Waiting;
@@ -51,6 +58,15 @@ pub fn stop_writing(plan: &mut Plan) -> bool {
     plan.state = PlanState::Stopped;
     plan.revision += 1;
     true
+}
+
+pub fn write_again(plan: &mut Plan) -> Result<(), RpcError> {
+    if plan.state != PlanState::Stopped {
+        return Err(RpcError::plan_changed(PlanChangedReason::State));
+    }
+    plan.state = PlanState::Writing;
+    plan.revision += 1;
+    Ok(())
 }
 
 pub fn approve(plan: &mut Plan, revision: u32) -> Result<(), RpcError> {

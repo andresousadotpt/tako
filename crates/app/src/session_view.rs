@@ -1871,6 +1871,7 @@ impl SessionView {
         let agent = picked_agent
             .or_else(|| agent_for_new_arm(session_model, connection.your_model(), agents))
             .ok_or_else(|| labels::NO_AGENT_READY.to_string())?;
+        let open_file = self.open_file_in(session, cx);
         let params = ArmStartParams {
             session: session.clone(),
             repo: None,
@@ -1879,10 +1880,17 @@ impl SessionView {
             worktree_of: None,
             model: None,
             arm_file: None,
+            open_file,
         };
         Ok(self
             .connection
             .update(cx, |connection, cx| connection.start_arm(params, cx)))
+    }
+
+    fn open_file_in(&self, session: &SessionId, cx: &App) -> Option<PathBuf> {
+        let file = self.editor.read(cx).shown_file()?;
+        let place = file.disk.place.as_ref()?;
+        (file.key.session == *session).then(|| place.path.clone())
     }
 
     fn task_started(&mut self, session: &SessionId, arm: ArmId, cx: &mut Context<SessionView>) {

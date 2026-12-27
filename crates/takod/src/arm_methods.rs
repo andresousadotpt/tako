@@ -84,6 +84,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         worktree_of: field(params.as_ref(), "worktree_of")?,
         model: field(params.as_ref(), "model")?,
         arm_file: field(params.as_ref(), "arm_file")?,
+        open_file: field(params.as_ref(), "open_file")?,
     };
     daemon.refuse_new_work()?;
     let prompt = match loops::start::start(&daemon, &params).await? {

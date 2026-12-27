@@ -39,13 +39,40 @@ tako reads each prompt with fixed rules, in `takod`. It doesn't ask a model, so 
 | **Intent**                   | Words in the prompt, like "error" or a stack trace for debug, "why" for research, "teach me" or "learn" for learning, "rename" for refactor, "hotfix" for urgent. Nothing matches: feature |
 | **Area**                     | The paths the prompt names, or the file open in the editor. With none, the repo. With no repo, the topic in the prompt                                                                     |
 | **You know it, or it's new** | The area's level in the [learner model](../learning/model.md). No data yet: new                                                                                                            |
-| **Stakes**                   | High when the prompt or the area matches the stakes list: auth, payments, migrations, concurrency, deleting data. A repo can add its own paths                                             |
-| **How many arms** (in Auto)  | From the intent, the stakes, and how many repos the session has. See [TDD 0001](../tdds/0001-token-use.md#planner)                                                                         |
+| **Stakes**                   | High when the prompt or the area matches the stakes list: auth, payments, migrations, concurrency, deleting data. A repo can add [its own paths](#high-stakes-paths)                       |
+| **How many arms** (in Auto)  | See [Arms in Auto](#arms-in-auto)                                                                                                                                                          |
 
-- **Stakes only go up.** When an arm's diff touches a path on the stakes list, the task turns high stakes, and explain back comes before approval.
+- **Each chip is a menu** until you press **Go**, like [screen 234](../../design/previews/build-your-own/234-change-what-tako-found.png). In Auto, another intent picks another loop.
+- **Stakes only go up** once arms work. When an arm's diff touches a path on the stakes list, the task turns high stakes, and a card says which file did it. Explain back then comes before approval.
 - **Your change wins.** A loop you name (`/debug`) skips the intent rules. A change in the plan holds for the rest of the task.
 - **Why rules:** they're instant and give the same answer every time. Asking the agent would cost tokens and make you wait before arms start.
 - tako counts how often you change what it found. If you change it often, the rules need work.
+
+### Arms in Auto
+
+In Auto, the Writer always starts. The other arms of the loop start only for a reason:
+
+| Arm                 | Starts when                                                                           |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| Reader              | The area is new, or the session has two or more repos                                 |
+| Splitter            | Two or more repos. Or a new area or high stakes, when the prompt names more than docs |
+| Tester and Reviewer | Always, except when the prompt names nothing but docs, like "Fix a typo in README.md" |
+| Skeptic             | High stakes                                                                           |
+| Researcher          | The research intent                                                                   |
+
+- **The others say "not needed"** in the plan. **Add** starts one for this task only, and **Remove** leaves one out.
+- **Your own arms always start.** So does an arm with a job of its own in a stage, like the Splitter that lists ideas in the debug loop.
+- **When you pick the loop,** all of its arms start.
+
+### High-stakes paths
+
+A repo can add files and folders to the stakes list, in its own `settings.yaml`:
+
+```yaml
+high_stakes:
+    - src/ledger
+    - infra/prod.tf
+```
 
 ## The retro
 

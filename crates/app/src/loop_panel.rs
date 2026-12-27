@@ -1,17 +1,22 @@
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Bounds, Div, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Pixels, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
+    px,
 };
 use gpui_base::ElementExt;
 use tako_protocol::agent::Agent;
-use tako_protocol::task::{ArmOff, LoopChoice, LoopLevel, Plan, PlanArm};
+use tako_protocol::model::ModelSource;
+use tako_protocol::task::{ArmOff, LoopChoice, LoopLevel, Plan, PlanArm, PlanChange};
 
 use crate::labels;
+use crate::model_picker::{Picker, choices, render_in_a_row};
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::repo_badge::name_of_repo;
 use crate::pick_a_loop::{LoopMenu, MenuPlace, opens_the_menu};
-use crate::task_controls::{OnUndoArmOff, TaskControls};
+use crate::task_controls::{OnChangePlan, OnUndoArmOff, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -55,6 +60,7 @@ impl Place {
 
 pub fn render(
     plan: &Plan,
+    started: &[String],
     agents: &[Agent],
     controls: &TaskControls,
     window: &mut Window,
@@ -66,6 +72,7 @@ pub fn render(
         div()
             .text_role(TextRole::Detail, cx)
             .text_color(hsla(cx.palette().muted))
+            .debug_selector(move || text.to_string())
             .child(text)
     };
     div()
@@ -82,7 +89,8 @@ pub fn render(
                 .child(title(plan, controls.loop_menu.as_ref(), cx))
                 .child(which_loop(&plan.loop_choice, room, cx))
                 .child(heading(labels::task::ARMS_THIS_LOOP_RUNS, cx))
-                .child(arms(plan, agents, controls, room, cx))
+                .child(arms(plan, started, agents, controls, room, cx))
+                .children(what_a_change_does(plan).map(note))
                 .child(note(labels::task::NO_ARM_LIMIT))
                 .child(note(labels::task::FIRST_MODEL_THAT_IS_SET)),
         )
@@ -98,6 +106,18 @@ pub fn render(
             }
         })
         .into_any_element()
+}
+
+fn what_a_change_does(plan: &Plan) -> impl Iterator<Item = &'static str> {
+    let has = |is_so: fn(&PlanArm) -> bool| plan.arms.iter().any(is_so);
+    let can_add = has(|arm| arm.off == Some(ArmOff::NotNeeded));
+    let has_your_model = has(|arm| arm.model_from == Some(ModelSource::Task));
+    [
+        can_add.then_some(labels::task::ADD_IS_FOR_THIS_TASK),
+        has_your_model.then_some(labels::task::HOLDS_FOR_THIS_TASK),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 fn room_in(width: Pixels) -> Room {
@@ -250,11 +270,22 @@ fn level_row(
     }
 }
 
-fn arms(plan: &Plan, agents: &[Agent], controls: &TaskControls, room: Room, cx: &App) -> Div {
+fn arms(
+    plan: &Plan,
+    started: &[String],
+    agents: &[Agent],
+    controls: &TaskControls,
+    room: Room,
+    cx: &App,
+) -> Div {
     let count = plan.arms.len();
     let undo = controls.undo_arm_off.as_ref();
+    let change = controls.change_plan.as_ref();
     let rows = plan.arms.iter().enumerate().map(|(index, arm)| {
-        let row = Place::of(index, count).round(arm_row(arm, agents, undo, room, cx));
+        let row = Place::of(index, count).round({
+            let change = change.filter(|_| !started.contains(&arm.stage));
+            arm_row(arm, agents, undo, change, room, cx)
+        });
         if index % 2 == 1 {
             row.bg(hsla(cx.palette().subtle))
         } else {
@@ -270,11 +301,12 @@ fn arm_row(
     arm: &PlanArm,
     agents: &[Agent],
     undo: Option<&OnUndoArmOff>,
+    change: Option<&OnChangePlan>,
     room: Room,
     cx: &App,
 ) -> Div {
     let palette = cx.palette();
-    let model = || {
+    let words = || {
         div()
             .min_w_0()
             .truncate()
@@ -283,6 +315,11 @@ fn arm_row(
             .child(labels::task::arm_model(arm, agents, &|repo| {
                 name_of_repo(repo, cx)
             }))
+    };
+    let picks = change.filter(|_| arm.off.is_none());
+    let model = || match picks {
+        Some(change) => model_menu(arm, agents, change, cx),
+        None => words(),
     };
     let is_tight = room == Room::Tight;
     let names_several = matches!(&arm.off, Some(ArmOff::Repos(repos)) if repos.len() > 1);
@@ -308,6 +345,72 @@ fn arm_row(
         .child(arm_name(arm, cx).children(goes_under_the_name.then(model)))
         .children((!goes_under_the_name).then(|| model().flex_none()))
         .children(undo.map(|undo| undo_button(arm, undo.clone(), cx)))
+        .children(change.and_then(|change| change_button(arm, change, cx)))
+}
+
+fn model_menu(arm: &PlanArm, agents: &[Agent], change: &OnChangePlan, cx: &App) -> Div {
+    let agent = arm.model.agent.as_deref().or_else(|| only_one(agents));
+    let picker = Picker {
+        choices: choices(Some(&arm.model), agent, agents, &[]),
+        label: labels::task::arm_model(arm, agents, &|repo| name_of_repo(repo, cx)),
+        can_clear: false,
+        busy: false,
+        is_off: false,
+    };
+    let (change, stage, arm_file) = (Rc::clone(change), arm.stage.clone(), arm.arm_file.clone());
+    let pick = Rc::new(move |model, cx: &mut App| {
+        let change_model = PlanChange::ArmModel {
+            stage: stage.clone(),
+            arm_file: arm_file.clone(),
+            model,
+        };
+        change(change_model, cx);
+    });
+    let id = format!("arm-model-{}-{}", arm.stage, arm.arm_file);
+    div().min_w_0().child(render_in_a_row(id, picker, pick))
+}
+
+fn only_one(agents: &[Agent]) -> Option<&str> {
+    match agents {
+        [only] => Some(only.name.as_str()),
+        _ => None,
+    }
+}
+
+fn change_button(arm: &PlanArm, change: &OnChangePlan, cx: &App) -> Option<Stateful<Div>> {
+    let (stage, arm_file) = (arm.stage.clone(), arm.arm_file.clone());
+    let (label, picked) = match (&arm.off, arm.model_from) {
+        (Some(ArmOff::NotNeeded), _) => (
+            labels::task::ADD_ARM,
+            PlanChange::AddArm { stage, arm_file },
+        ),
+        (Some(_), _) => return None,
+        (None, Some(ModelSource::Task)) => {
+            let model = None;
+            let undo = PlanChange::ArmModel {
+                stage,
+                arm_file,
+                model,
+            };
+            (labels::task::UNDO, undo)
+        }
+        (None, _) if arm.stage == labels::task::WRITE_STAGE => return None,
+        (None, _) => {
+            let leave_out = PlanChange::LeaveOutArm { stage, arm_file };
+            (labels::task::REMOVE_ARM, leave_out)
+        }
+    };
+    let change = Rc::clone(change);
+    let id = format!("change-arm-{}-{}", arm.stage, arm.arm_file);
+    let selector = id.clone();
+    let button = text_button(div().id(SharedString::from(id)), cx)
+        .debug_selector(move || selector)
+        .flex_none()
+        .text_role(TextRole::Button, cx)
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .child(label)
+        .on_click(move |_, _, cx| change(picked.clone(), cx));
+    Some(button)
 }
 
 fn arm_name(arm: &PlanArm, cx: &App) -> Div {

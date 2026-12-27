@@ -4,7 +4,7 @@ use tako_integration::loops::{Actor, LoopTest, TASK, call, turn, two_steps, verd
 use tako_protocol::arm::ArmTurnEnded;
 use tako_protocol::method;
 use tako_protocol::task::{
-    LoopRun, LoopRunState, LoopStopped, PlanState, RunStageState, StepState, Task,
+    LoopRun, LoopRunState, LoopStopped, Plan, PlanChange, PlanState, RunStageState, StepState, Task,
 };
 use tako_redact::REDACTED;
 use tako_testkit::sample;
@@ -321,4 +321,99 @@ fn you_can_talk_to_an_arm_while_the_gate_after_it_waits() {
     ship.until_task(|task| !ship.prompts("judge").is_empty() && task.run.is_some());
     let judged = ship.prompts("judge").remove(0);
     assert!(judged.contains("The count is wrong."), "{judged}");
+}
+
+fn change(ship: &LoopTest, change: PlanChange) {
+    let task = ship.task().task;
+    let app = &ship.arms.app;
+    app.change_plan(&ship.arms.session, &task, &change).unwrap();
+}
+
+fn plan_that_has(ship: &LoopTest, state: PlanState) -> Plan {
+    let is_so = |task: &Task| task.plan.as_ref().is_some_and(|plan| plan.state == state);
+    ship.until_task(is_so).plan.unwrap()
+}
+
+fn texts(plan: &Plan) -> Vec<&str> {
+    plan.steps.iter().map(|step| step.text.as_str()).collect()
+}
+
+fn one_step_then_fails() -> String {
+    let step = call(
+        "step_add",
+        json!({ "text": "Half a plan", "size": "small" }),
+    );
+    format!(
+        "    - expect: session/prompt\n{step}    - error: {{ code: -32603, message: The model is down }}\n"
+    )
+}
+
+#[test]
+fn a_new_planner_replaces_the_steps_of_the_one_that_failed() {
+    let ship = start(
+        &one_step_then_fails(),
+        &(turn("", "One.") + &turn("", "Two.")),
+        &verdict(true, ""),
+    );
+    let stopped = plan_that_has(&ship, PlanState::Stopped);
+    assert_eq!(texts(&stopped), ["Half a plan"]);
+    ship.until_run_has("arm_failed");
+
+    ship.set_turns("planner", &two_steps());
+    change(&ship, PlanChange::TryAgain);
+
+    let plan = plan_that_has(&ship, PlanState::Waiting);
+    assert_eq!(texts(&plan), ["Wrap push in a retry", "Test the retry"]);
+    assert_ne!(plan.by.unwrap().arm, stopped.by.unwrap().arm);
+    ship.press_go();
+    ship.until_run_has("is: done");
+}
+
+#[test]
+fn a_planner_that_fails_again_leaves_the_old_steps() {
+    let ship = start(&one_step_then_fails(), "", "");
+    plan_that_has(&ship, PlanState::Stopped);
+    ship.until_run_has("arm_failed");
+
+    ship.set_turns("planner", FAILS);
+    change(&ship, PlanChange::TryAgain);
+
+    ship.until_task(|_| ship.prompts("planner").len() == 2);
+    let plan = plan_that_has(&ship, PlanState::Stopped);
+    assert_eq!(texts(&plan), ["Half a plan"]);
+}
+
+#[test]
+fn a_planner_that_fails_before_its_first_step_stops_the_plan() {
+    let ship = start(FAILS, &turn("", "Did it."), &verdict(true, ""));
+    assert!(plan_that_has(&ship, PlanState::Stopped).steps.is_empty());
+
+    let step = PlanChange::Add {
+        text: "Wrap push".to_string(),
+        repo: None,
+        after: None,
+    };
+    change(&ship, step);
+    ship.press_go();
+
+    ship.until_run_has("is: done");
+    assert_eq!(ship.step_states(), [StepState::Done]);
+}
+
+#[test]
+fn go_starts_the_loop_with_the_steps_of_a_planner_that_failed() {
+    let ship = start(
+        &one_step_then_fails(),
+        &turn("", "Did it."),
+        &verdict(true, ""),
+    );
+    plan_that_has(&ship, PlanState::Stopped);
+    ship.until_run_has("arm_failed");
+
+    change(&ship, PlanChange::UseSteps);
+    ship.press_go();
+
+    ship.until_run_has("is: done");
+    assert_eq!(ship.step_states(), [StepState::Done]);
+    assert_eq!(ship.prompts("planner").len(), 1);
 }

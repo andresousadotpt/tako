@@ -11,6 +11,7 @@ use tako_testkit::{FakeTakod, sample_task};
 use super::{Harness, listed_arm, ready_agent, session, type_in_composer};
 use crate::session_view::{SessionView, Target};
 
+mod found;
 mod loop_panel;
 mod loop_run;
 mod pick_a_loop;
@@ -455,12 +456,22 @@ fn you_cant_change_a_plan_that_is_being_written(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_stopped_plan_goes_on_with_its_steps(cx: &mut TestAppContext) {
     let harness = open_task(&plan_in(PlanState::Stopped, |_| {}), Vec::new(), cx);
-    for gone in ["step-s1", "add-step", "go", "try-again"] {
+    for gone in ["step-s1", "add-step", "go"] {
         assert!(!harness.is_on_screen(gone, cx), "{gone}");
     }
     no_go(&harness, cx);
     harness.click("use-steps", cx);
     assert_eq!(changes(&harness), [json!({"kind": "use_steps"})]);
+}
+
+#[gpui::test]
+fn try_again_in_a_stopped_plan_asks_for_a_new_one(cx: &mut TestAppContext) {
+    let no_steps = plan_in(PlanState::Stopped, |plan| plan.steps.clear());
+    for task in [plan_in(PlanState::Stopped, |_| {}), no_steps] {
+        let harness = open_task(&task, Vec::new(), cx);
+        harness.click("try-again", cx);
+        assert_eq!(changes(&harness), [json!({"kind": "try_again"})]);
+    }
 }
 
 #[gpui::test]

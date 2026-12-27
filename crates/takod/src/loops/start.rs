@@ -8,16 +8,17 @@ use tako_protocol::loop_file::{LoopEntry, LoopStage};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    ArmOff, Found, Intent, LoopCantStartData, LoopChoice, Plan, PlanArm, PlanState, Stakes, TaskId,
-    WhyNoLoop,
+    ArmOff, Intent, LoopCantStartData, LoopChoice, Plan, PlanArm, PlanState, TaskId, WhyNoLoop,
 };
 use tako_protocol::types::SessionId;
 
-use super::cast::{Cast, LeftOut, Part, find_loop, folders_of, without_scratch};
+use super::cast::{Cast, LeftOut, Part, find_loop, folders_of, loop_for, without_scratch};
 use super::choice::{self, Defaults};
+use super::for_task::{ForThisTask, PickedBy};
+use super::read_prompt::{self, Reading, Sources};
 use super::record::TaskRun;
 use super::run::{Run, RunState};
-use super::runner;
+use super::{runner, stakes};
 use crate::arm_file_methods::read_definitions;
 use crate::arm_methods::your_folder;
 use crate::arms::place::Place;
@@ -74,12 +75,26 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let choice = choice::choose(&params.prompt, defaults, |name| {
         find_loop(&loops, name).is_some()
     });
-    let says_nothing_after_the_name = choice.prompt.is_empty() && choice.is_for_this_task();
-    if choice.is_auto() && !says_nothing_after_the_name {
-        return Ok(Started::NoLoop {
-            prompt: choice.prompt,
-        });
-    }
+    let picked_by = if choice.is_auto() {
+        PickedBy::Auto
+    } else {
+        PickedBy::You
+    };
+    let has_words = !choice.prompt.is_empty() || !choice.is_for_this_task();
+    let reading = reading(daemon, params, &choice.prompt, &folders).await?;
+    let choice = if choice.is_auto() && has_words {
+        let from = &daemon.config().auto_picks_from;
+        match loop_auto_picks(&loops, from, reading.found.intent) {
+            Some(picked) => choice.auto_picks(&picked.name),
+            None => {
+                return Ok(Started::NoLoop {
+                    prompt: choice.prompt,
+                });
+            }
+        }
+    } else {
+        choice
+    };
     if has_a_loop_running(daemon, &params.session) {
         return if choice.is_for_this_task() {
             Err(RpcError::invalid_request(ONE_LOOP_AT_A_TIME))
@@ -93,7 +108,9 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         let message = format!("Say what to do after /{}.", choice.runs);
         return Err(RpcError::invalid_request(message));
     }
+    let for_task = ForThisTask::new(reading, picked_by, folders.len());
     let cast = Cast::read(daemon, &params.session, &folders).await?;
+    let cast = cast.for_task(for_task.clone());
     let picked = pick(&loops, &cast, choice.shown())?;
     daemon.add_repos(&params.session, &identified.repos);
     let beginning = Beginning {
@@ -103,6 +120,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         folders: &folders,
         cast: &cast,
         picked: &picked,
+        for_task: &for_task,
     };
     let places = beginning.places(daemon, &identified).await?;
     let task = tasks::add_task(daemon, &params.session, &choice.prompt)?;
@@ -117,6 +135,45 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     Ok(Started::Loop(first))
 }
 
+async fn reading(
+    daemon: &Arc<Daemon>,
+    params: &ArmStartParams,
+    prompt: &str,
+    folders: &[(PathBuf, RepoId)],
+) -> Result<Reading, RpcError> {
+    let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();
+    let your_high_stakes = stakes::your_paths(daemon, repos).await?;
+    let folders: Vec<PathBuf> = folders.iter().map(|(folder, _)| folder.clone()).collect();
+    let (prompt, open_file) = (prompt.to_string(), params.open_file.clone());
+    let read = move || {
+        read_prompt::read(
+            &prompt,
+            &Sources {
+                folders: &folders,
+                open_file: open_file.as_deref(),
+                your_high_stakes: &your_high_stakes,
+            },
+        )
+    };
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))
+}
+
+pub(super) fn loop_auto_picks(
+    loops: &Places<Loop>,
+    shipped: &[Loop],
+    intent: Intent,
+) -> Option<Loop> {
+    let own = loop_for(loops, shipped, intent);
+    let without_a_learning_loop = || {
+        (intent == Intent::Learning)
+            .then(|| loop_for(loops, shipped, Intent::Research))
+            .flatten()
+    };
+    own.or_else(without_a_learning_loop)
+}
+
 pub(super) struct Beginning<'a> {
     pub(super) session: &'a SessionId,
     pub(super) agent: &'a str,
@@ -124,6 +181,7 @@ pub(super) struct Beginning<'a> {
     pub(super) folders: &'a [(PathBuf, RepoId)],
     pub(super) cast: &'a Cast,
     pub(super) picked: &'a Loop,
+    pub(super) for_task: &'a ForThisTask,
 }
 
 impl Beginning<'_> {
@@ -173,20 +231,17 @@ impl Beginning<'_> {
             },
             revision: 0,
             by: None,
-            found: Found {
-                intent: self.picked.fields.intent.unwrap_or(Intent::Feature),
-                area: None,
-                known: false,
-                stakes: Stakes::Low,
-            },
+            found: self.for_task.found.clone(),
             loop_choice: choice.clone(),
             arms: PlanRows {
                 file: self.file,
                 cast: self.cast,
                 model: self.picked.fields.model.clone(),
+                for_task: self.for_task,
             }
             .of(daemon, self.picked.fields.stages()),
             steps: Vec::new(),
+            stakes_went_up: None,
         }
     }
 
@@ -204,6 +259,8 @@ impl Beginning<'_> {
             model: self.picked.fields.model.clone(),
             places,
             is_starting: true,
+            plans_again: false,
+            for_task: self.for_task.clone(),
             run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
             arms: Vec::new(),
             words: Vec::new(),
@@ -215,6 +272,7 @@ pub(super) struct PlanRows<'a> {
     pub file: &'a SessionFile,
     pub cast: &'a Cast,
     pub model: Option<ModelSetting>,
+    pub for_task: &'a ForThisTask,
 }
 
 impl PlanRows<'_> {
@@ -257,7 +315,7 @@ impl PlanRows<'_> {
         repo: RepoId,
         off: Option<ArmOff>,
     ) -> PlanArm {
-        let model = runner::levels(arm, stage, self.model.clone())
+        let model = runner::levels(arm, stage, self.model.clone(), self.for_task)
             .with_session(daemon, self.file)
             .resolve();
         PlanArm {

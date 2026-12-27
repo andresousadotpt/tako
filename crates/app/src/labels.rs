@@ -530,6 +530,7 @@ pub fn model_label(model: &ArmModel, agents: &[Agent]) -> String {
 fn model_and_source(name: String, effort: Option<String>, from: Option<ModelSource>) -> String {
     let source = from.map(|from| match from {
         ModelSource::You => from.name().to_string(),
+        ModelSource::Task => format!("for {}", from.name()),
         _ => format!("from {}", from.name()),
     });
     [Some(name), effort, source]

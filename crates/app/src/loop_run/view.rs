@@ -6,7 +6,7 @@ use gpui::{
 };
 use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::task::{
-    LoopRun, LoopRunState, LoopStopped, Plan, RunStageArm, RunStageArmState, SentBack,
+    LoopRun, LoopRunState, LoopStopped, Plan, RunStageArm, RunStageArmState, SentBack, StakesWentUp,
 };
 use tako_terminal::visible;
 
@@ -16,11 +16,23 @@ use crate::arm_chip::{chip, dot};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::{ask_button, error_box};
-use crate::parts::notice::{Notice, notice_with_a_field};
+use crate::parts::notice::{Notice, notice, notice_with_a_field};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_view::Target;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+fn stakes_went_up(why: &StakesWentUp, cx: &App) -> AnyElement {
+    let shown = Notice {
+        dot: cx.palette().soon,
+        title: labels::task::HIGH_STAKES_NOW.into(),
+        lines: vec![labels::task::why_the_stakes_went_up(why).into()],
+    };
+    div()
+        .debug_selector(|| "stakes-went-up".to_string())
+        .child(notice(shown, Vec::new(), cx))
+        .into_any_element()
+}
 
 struct Ask {
     title: String,
@@ -49,6 +61,9 @@ impl LoopRunCard {
             }
             LoopRunState::Stopped { why } => self.stopped(run, plan, why, cx),
         };
+        let went_up = plan.and_then(|plan| plan.stakes_went_up.as_ref());
+        let went_up = went_up.filter(|_| run.state != LoopRunState::Done);
+        below.extend(went_up.map(|why| stakes_went_up(why, cx)));
         below.extend(what_you_wrote(run, cx));
         below.extend(self.error.clone().map(|error| {
             div()

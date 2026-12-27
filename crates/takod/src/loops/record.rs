@@ -7,6 +7,7 @@ use tako_protocol::task::{StepId, TaskId};
 use tako_protocol::types::SessionId;
 use tako_redact::redact;
 
+use super::for_task::ForThisTask;
 use super::handoff::Handoff;
 use super::run::{Next, Run, RunState, StageEnd, Stopped};
 use crate::arms::place::Place;
@@ -21,6 +22,9 @@ pub struct TaskRun {
     pub places: Vec<(RepoId, Place)>,
     #[serde(skip)]
     pub is_starting: bool,
+    #[serde(default)]
+    pub plans_again: bool,
+    pub for_task: ForThisTask,
     pub run: Run,
     pub arms: Vec<RunArm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -164,6 +168,26 @@ impl TaskRun {
 
     pub fn arm_mut(&mut self, arm: &ArmId) -> Option<&mut RunArm> {
         self.arms.iter_mut().find(|listed| listed.arm == *arm)
+    }
+
+    pub fn plan_stage(&self) -> Option<&str> {
+        let planner = self.arms.iter().find(|arm| arm.writes_the_plan)?;
+        Some(&planner.stage)
+    }
+
+    pub fn has_stopped_in_the_plan(&self) -> bool {
+        let is_stopped = matches!(self.run.state, RunState::Stopped { .. });
+        let here = self.run.stage().map(|stage| stage.name.as_str());
+        is_stopped && here.is_some() && here == self.plan_stage()
+    }
+
+    pub fn plan_again(&mut self) -> Next {
+        let Some(stage) = self.plan_stage().map(str::to_string) else {
+            return Next::Wait;
+        };
+        self.arms.retain(|arm| arm.stage != stage);
+        self.plans_again = true;
+        self.run.back_to(&stage)
     }
 
     pub fn arms_of<'a>(&'a self, stage: &'a str) -> impl Iterator<Item = &'a RunArm> {
@@ -326,6 +350,12 @@ mod tests {
         let run = json!({
             "task": "task-1", "session": "retry", "agent": "codex", "prompt": "Add retry.",
             "model": null, "places": [], "arms": arms,
+            "for_task": {
+                "picked_by": "you", "names_only_docs": false, "repos": 1,
+                "found": {
+                    "intent": "feature", "area": null, "known": false, "stakes": "low",
+                },
+            },
             "run": {
                 "loop_name": "quick", "entries": [stage], "at": 0, "times_back": {},
                 "last_no": null, "state": { "is": "running" },

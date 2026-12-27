@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_component::Selectable;
 use gpui_component::popover::Popover;
-use tako_protocol::task::{Found, Plan, Stakes};
+use tako_protocol::task::{Found, FoundPart, Intent, Plan, PlanChange, PlanState, Stakes};
 
 use crate::composer;
 use crate::labels;
@@ -15,22 +15,29 @@ use crate::parts::dropdown::CHEVRON;
 use crate::parts::raised::raised;
 use crate::parts::repo_badge::name_of_repo;
 use crate::pick_a_loop::{LoopMenu, MenuPlace, opens_the_menu};
-use crate::task_controls::{OnPickStakes, TaskControls};
+use crate::task_controls::{OnChangePlan, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
+const INTENTS: [Intent; 6] = [
+    Intent::Feature,
+    Intent::Debug,
+    Intent::Refactor,
+    Intent::Research,
+    Intent::Explore,
+    Intent::Urgent,
+];
+
 pub fn render(plan: &Plan, controls: &TaskControls, cx: &App) -> AnyElement {
+    let can_change = plan.state != PlanState::Approved;
+    let change = controls.change_plan.as_ref().filter(|_| can_change);
     div()
         .debug_selector(|| "loop-line".to_string())
         .flex()
         .flex_col()
         .gap_2()
         .child(which_loop(plan, controls.loop_menu.as_ref(), cx))
-        .child(what_tako_found(
-            &plan.found,
-            controls.pick_stakes.as_ref(),
-            cx,
-        ))
+        .child(what_tako_found(&plan.found, change, cx))
         .into_any_element()
 }
 
@@ -72,19 +79,8 @@ pub fn name_and_why(runs: &str, why: String, cx: &App) -> Div {
         )
 }
 
-fn what_tako_found(found: &Found, pick_stakes: Option<&OnPickStakes>, cx: &App) -> Div {
+fn what_tako_found(found: &Found, change: Option<&OnChangePlan>, cx: &App) -> Div {
     let palette = cx.palette();
-    let has_menus = pick_stakes.is_some();
-    let area = div()
-        .flex()
-        .gap_1p5()
-        .child(
-            div()
-                .text_role(TextRole::MonoSmall, cx)
-                .line_height(px(15.))
-                .child(labels::task::area(found)),
-        )
-        .child(with_chevron(labels::task::how_known(found), has_menus));
     div()
         .flex()
         .items_center()
@@ -98,68 +94,125 @@ fn what_tako_found(found: &Found, pick_stakes: Option<&OnPickStakes>, cx: &App) 
                 .text_color(hsla(palette.muted))
                 .child(labels::task::TAKO_FOUND),
         )
-        .child(chip(
-            with_chevron(labels::task::intent(found), has_menus),
-            cx,
-        ))
-        .child(chip(area, cx))
-        .child(stakes(found.stakes, pick_stakes, cx))
+        .child(chip(FoundPart::Intent, found, change, cx))
+        .child(chip(FoundPart::Area, found, change, cx))
+        .child(chip(FoundPart::Stakes, found, change, cx))
 }
 
-fn chip(content: impl IntoElement, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(px(23.))
-        .px_2()
-        .rounded(px(6.))
-        .bg(hsla(cx.palette().fill))
-        .child(content)
-}
-
-fn with_chevron(text: &str, has_menu: bool) -> SharedString {
-    if has_menu {
-        format!("{text} {CHEVRON}").into()
-    } else {
-        text.to_string().into()
-    }
-}
-
-fn stakes(picked: Stakes, pick: Option<&OnPickStakes>, cx: &App) -> AnyElement {
-    let label = with_chevron(labels::task::stakes(picked), pick.is_some());
-    let Some(pick) = pick.cloned() else {
-        return chip(label, cx).into_any_element();
+fn chip(part: FoundPart, found: &Found, change: Option<&OnChangePlan>, cx: &App) -> AnyElement {
+    let label = labels::task::found_part(part, found);
+    let area = (part == FoundPart::Area).then(|| labels::task::area(found).into());
+    let Some(change) = change.cloned() else {
+        return plain_chip(area, label, cx).into_any_element();
     };
-    Popover::new("stakes-menu")
+    let (chip_id, menu_id) = ids_of(part);
+    let choices = Rc::new(choices_of(part, found));
+    Popover::new(menu_id)
         .anchor(Anchor::TopLeft)
         .appearance(false)
-        .trigger(StakesChip {
-            label,
+        .trigger(MenuChip {
+            id: chip_id,
+            area,
+            label: format!("{label} {CHEVRON}").into(),
             is_open: false,
         })
         .content(move |_, _, cx| {
+            let popover = cx.entity();
+            let rows = choices.iter().map(|choice| {
+                let (change, popover) = (Rc::clone(&change), popover.clone());
+                let picked = choice.change.clone();
+                choice_row(part, choice, cx).on_click(move |_, window, cx| {
+                    popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                    change(picked.clone(), cx);
+                })
+            });
             raised(10., cx)
-                .debug_selector(|| "stakes-menu".to_string())
+                .debug_selector(move || menu_id.to_string())
                 .occlude()
                 .flex_col()
                 .p_1()
-                .children([Stakes::Low, Stakes::High].map(|stakes| {
-                    let pick = Rc::clone(&pick);
-                    stakes_row(stakes, stakes == picked, cx)
-                        .on_click(move |_, window, cx| pick(stakes, window, cx))
-                }))
+                .children(rows)
         })
         .into_any_element()
 }
 
+fn ids_of(part: FoundPart) -> (&'static str, &'static str) {
+    match part {
+        FoundPart::Intent => ("intent", "intent-menu"),
+        FoundPart::Area => ("area", "area-menu"),
+        FoundPart::Stakes => ("stakes", "stakes-menu"),
+    }
+}
+
+struct Choice {
+    title: &'static str,
+    detail: &'static str,
+    is_picked: bool,
+    change: PlanChange,
+}
+
+fn choices_of(part: FoundPart, found: &Found) -> Vec<Choice> {
+    match part {
+        FoundPart::Intent => INTENTS
+            .into_iter()
+            .map(|intent| Choice {
+                title: labels::task::intent(intent),
+                detail: labels::task::what_the_intent_is_for(intent),
+                is_picked: found.intent == intent,
+                change: PlanChange::Intent { intent },
+            })
+            .collect(),
+        FoundPart::Area => [false, true]
+            .into_iter()
+            .map(|known| Choice {
+                title: labels::task::do_you_know_it(known),
+                detail: labels::task::what_knowing_it_changes(known),
+                is_picked: found.known == known,
+                change: PlanChange::Known { known },
+            })
+            .collect(),
+        FoundPart::Stakes => [Stakes::Low, Stakes::High]
+            .into_iter()
+            .map(|stakes| Choice {
+                title: labels::task::stakes(stakes),
+                detail: labels::task::what_stakes_mean(stakes),
+                is_picked: found.stakes == stakes,
+                change: PlanChange::Stakes { stakes },
+            })
+            .collect(),
+    }
+}
+
+fn plain_chip(area: Option<SharedString>, label: &'static str, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .h(px(23.))
+        .px_2()
+        .rounded(px(6.))
+        .bg(hsla(cx.palette().fill))
+        .children(area.map(|area| name_of_the_area(area, cx)))
+        .child(label)
+}
+
+fn name_of_the_area(area: SharedString, cx: &App) -> Div {
+    div()
+        .text_role(TextRole::MonoSmall, cx)
+        .line_height(px(15.))
+        .child(area)
+}
+
 #[derive(IntoElement)]
-struct StakesChip {
+struct MenuChip {
+    id: &'static str,
+    area: Option<SharedString>,
     label: SharedString,
     is_open: bool,
 }
 
-impl Selectable for StakesChip {
+impl Selectable for MenuChip {
     fn selected(mut self, selected: bool) -> Self {
         self.is_open = selected;
         self
@@ -170,9 +223,20 @@ impl Selectable for StakesChip {
     }
 }
 
-impl RenderOnce for StakesChip {
+impl RenderOnce for MenuChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let chip = composer::chip("stakes", "stakes", cx).label(self.label);
+        let chip = composer::chip(self.id, self.id, cx);
+        let chip = match self.area {
+            Some(area) => chip.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(name_of_the_area(area, cx))
+                    .child(self.label),
+            ),
+            None => chip.label(self.label),
+        };
         if self.is_open {
             let palette = cx.palette();
             chip.open(true)
@@ -185,25 +249,25 @@ impl RenderOnce for StakesChip {
     }
 }
 
-fn stakes_row(stakes: Stakes, is_picked: bool, cx: &App) -> Stateful<Div> {
+fn choice_row(part: FoundPart, choice: &Choice, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let hover = hsla(palette.fill);
-    let title = labels::task::stakes(stakes);
-    let (title, detail) = if is_picked {
-        (format!("{title}  ✓"), palette.label)
+    let ticks_its_name = part == FoundPart::Stakes;
+    let detail = if choice.is_picked {
+        palette.label
     } else {
-        (title.to_string(), palette.muted)
+        palette.muted
     };
-    let row = div()
-        .id(labels::task::stakes(stakes))
+    let title = if choice.is_picked && ticks_its_name {
+        format!("{}  ✓", choice.title)
+    } else {
+        choice.title.to_string()
+    };
+    let words = div()
         .flex()
         .flex_col()
+        .flex_1()
         .gap_0p5()
-        .px(px(10.))
-        .py_2()
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover))
         .child(
             div()
                 .text_role(TextRole::Button, cx)
@@ -214,7 +278,32 @@ fn stakes_row(stakes: Stakes, is_picked: bool, cx: &App) -> Stateful<Div> {
             div()
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(detail))
-                .child(labels::task::what_stakes_mean(stakes)),
+                .child(choice.detail),
         );
-    if is_picked { row.bg(hover) } else { row }
+    let selector = format!("pick-{}", choice.title.to_lowercase().replace(' ', "-"));
+    let row = div()
+        .id(choice.title)
+        .debug_selector(move || selector)
+        .flex()
+        .items_center()
+        .px(px(10.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .child(words);
+    let row = if ticks_its_name {
+        row.py_2()
+    } else {
+        let tick = || {
+            div()
+                .flex_none()
+                .text_role(TextRole::Button, cx)
+                .text_color(hsla(palette.tako_blue_text))
+                .child("✓")
+        };
+        row.w(px(290.))
+            .py(px(5.))
+            .children(choice.is_picked.then(tick))
+    };
+    if choice.is_picked { row.bg(hover) } else { row }
 }

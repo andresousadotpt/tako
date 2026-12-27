@@ -34,7 +34,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 ## Non-goals
 
 - **The learning stages.** `predict`, `compare`, and `keep` pass straight through until M5 builds them (#53).
-- **Which arms Auto needs.** #47 builds the rules in [TDD 0001](0001-token-use.md#planner).
+- **Which arms Auto needs.** The rules are in [TDD 0001](0001-token-use.md#planner).
 - **Conditions and branches in a loop.** One way forward, and one way back with `on_fail`.
 - **A loop inside a loop.** The explore loop's last step starts a new task with the feature loop.
 - **Sharing by link** and **building an arm by chat** (screen 13). They come after M4.
@@ -122,7 +122,7 @@ An arm can use only what its `tools` list names. tako holds that in three places
 - **Repo:** `default_loop` in the repo's settings. With several repos, the first one that sets it.
 - **You:** `default_loop` in `settings.yaml`. It's `auto` until you change it.
 
-**Auto** takes the loop whose `intent` is the one tako read. The nearest file wins: the repo's, yours, then the shipped one. #47 builds the reading. Until then, Auto starts one arm with no loop, as today.
+**Auto** takes the loop whose `intent` is the one tako read. The nearest file wins: the repo's, yours, then the shipped one. [The rules](../loops/README.md#read-the-prompt) read the prompt in `crates/takod/src/loops/read_prompt.rs`. The learning intent takes the research loop until M5 ships a learning loop. When no loop fits, one arm starts with no loop.
 
 ### Start a loop
 
@@ -303,7 +303,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | `off` in `arm_file.list`           | Result       | Each arm that's off, with its place. `session` in the request adds the ones that are off there                                                                                                                           |
 | `not_trusted` in `arm_file.list`   | Result       | The folders whose config is off until you trust it                                                                                                                                                                       |
 | `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                                                                                                                                |
-| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                                                                                                                                    |
+| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`. `open_file` is the file open in the editor, as its path in the repo                                                               |
 | `arm_file.set_off`                 | Request      | `name`, `is_off`, and `place`: `in` is `session`, `repo`, or `you`. `arm_file.changed` follows                                                                                                                           |
 | `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016`                                                       |
 | `task.go_on`                       | Request      | `session`, `task`, and `words`: what you wrote at the gate, for the arms of the next stage. **Continue** at a gate, or **Go on** after a stop                                                                            |

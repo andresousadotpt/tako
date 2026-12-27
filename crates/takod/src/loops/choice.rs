@@ -33,6 +33,13 @@ impl Choice {
     pub fn is_auto(&self) -> bool {
         self.runs == AUTO
     }
+
+    pub fn auto_picks(self, name: &str) -> Choice {
+        Choice {
+            runs: name.to_string(),
+            ..self
+        }
+    }
 }
 
 pub fn picked_for_this_task(before: LoopChoice, name: &str) -> LoopChoice {

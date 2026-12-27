@@ -35,12 +35,17 @@ impl From<CallError> for NotStarted {
 
 pub fn controls_of(menu: &Entity<LoopMenu>, cx: &Context<SessionView>) -> TaskControls {
     let view = cx.weak_entity();
+    let changing = view.clone();
     TaskControls {
         loop_menu: Some(menu.clone()),
         undo_arm_off: Some(Rc::new(move |arm, _, cx| {
             view.update(cx, |view, cx| view.turn_on_again(arm, cx)).ok();
         })),
-        ..TaskControls::default()
+        change_plan: Some(Rc::new(move |change, cx| {
+            changing
+                .update(cx, |view, cx| view.change_the_plan(change, cx))
+                .ok();
+        })),
     }
 }
 
@@ -94,11 +99,18 @@ impl SessionView {
         if runs == Some(&name) {
             return;
         }
+        self.change_the_plan(PlanChange::Loop { name }, cx);
+    }
+
+    fn change_the_plan(&mut self, change: PlanChange, cx: &mut Context<SessionView>) {
+        let Some(task) = self.task(cx) else {
+            return;
+        };
         let (session, id) = (task.session.clone(), task.task.clone());
         self.composer_error = None;
         self.cant_start = None;
         let changing = self.connection.update(cx, |connection, cx| {
-            connection.change_plan(session.clone(), id, PlanChange::Loop { name }, cx)
+            connection.change_plan(session.clone(), id, change, cx)
         });
         cx.notify();
         cx.spawn(async move |view, cx| {

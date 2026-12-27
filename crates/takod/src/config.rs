@@ -11,6 +11,8 @@ use crate::agents::env::AgentEnvSetup;
 use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::app_check::AppRule;
+use crate::definitions::loop_file::Loop;
+use crate::definitions::shipped_loops;
 use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::ghost_prediction;
 use crate::language_servers::Limits;
@@ -42,6 +44,7 @@ pub struct Config {
     pub agent_env: AgentEnvSetup,
     pub installer: Arc<dyn Installer>,
     pub shipped_agents: Vec<ShippedProfile>,
+    pub auto_picks_from: Vec<Loop>,
     pub tako_cli: PathBuf,
     pub model_program: PathBuf,
     pub model_source: ModelSource,
@@ -73,6 +76,7 @@ impl Config {
             agent_env: AgentEnvSetup::default(),
             installer: Arc::new(NpmInstaller),
             shipped_agents: SHIPPED.to_vec(),
+            auto_picks_from: shipped_loops(),
             tako_cli: next_to_takod(relay::TAKO_CLI),
             model_program: next_to_takod(MODEL_PROGRAM),
             model_source: ModelSource::release(),

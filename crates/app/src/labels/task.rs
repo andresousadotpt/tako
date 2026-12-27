@@ -2,8 +2,8 @@ use tako_protocol::agent::{Agent, model_name, shown_name};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::task::{
-    ArmOff, ArmSwap, Found, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm, Stakes, Step,
-    StepChange, StepSize, StepState, Task,
+    ArmOff, ArmSwap, Found, FoundPart, Intent, LoopChoice, LoopLevel, LoopSource, Plan, PlanArm,
+    Stakes, StakesWentUp, Step, StepChange, StepSize, StepState, Task,
 };
 use tako_terminal::visible;
 
@@ -27,6 +27,7 @@ pub const ADD_YOUR_OWN: &str = "Want steps anyway? Add your own.";
 pub const STOPPED: &str = "Stopped";
 pub const USE_THESE_STEPS: &str = "Use these steps";
 pub const TRY_AGAIN: &str = "Try again";
+pub const PLAN_AGAIN: &str = "plan again";
 pub const STEP_STARTED: &str =
     "That step already started. You can still change the steps after it.";
 pub const PLAN_CHANGED: &str =
@@ -55,7 +56,7 @@ pub const HIGH_STAKES: &str = "High stakes";
 
 const SPLITTER: &str = "Splitter";
 const AUTO: &str = "auto";
-const WRITE_STAGE: &str = "Write";
+pub const WRITE_STAGE: &str = "Write";
 
 pub fn written_by(plan: &Plan, has_no_steps: bool) -> String {
     match &plan.by {
@@ -200,6 +201,9 @@ pub fn loop_name(name: &str) -> String {
 
 pub fn why_this_loop(choice: &LoopChoice, name_of: NameOfRepo<'_>) -> String {
     let from = where_the_loop_comes_from(choice, name_of);
+    if is_auto(used_level(choice)) {
+        return from;
+    }
     format!("{from} /{} changes it for this task.", another_loop(choice))
 }
 
@@ -212,7 +216,9 @@ pub fn where_the_loop_comes_from(choice: &LoopChoice, name_of: NameOfRepo<'_>) -
         Some((LoopSource::Repo, None)) => "from the repo's settings.".to_string(),
         Some((LoopSource::Task, _)) => "picked for this task.".to_string(),
         Some((LoopSource::Session, _)) => "picked for this session.".to_string(),
-        Some((LoopSource::You, _)) if is_auto(used) => "picked by Auto.".to_string(),
+        Some((LoopSource::You, _)) if is_auto(used) => {
+            "picked by Auto from your prompt.".to_string()
+        }
         Some((LoopSource::You, _)) | None => "from your settings.".to_string(),
     }
 }
@@ -332,6 +338,7 @@ pub fn arm_model(arm: &PlanArm, agents: &[Agent], name_of: NameOfRepo<'_>) -> St
         Some(ArmOff::Session) => "off for this session".to_string(),
         Some(ArmOff::Repos(repos)) => off_in(repos, name_of),
         Some(ArmOff::You) => "off everywhere".to_string(),
+        Some(ArmOff::NotNeeded) => "not needed".to_string(),
         None => super::model_and_source(
             visible(&planned_model(&arm.model, agents)),
             arm.model.effort.as_deref().map(visible),
@@ -358,8 +365,40 @@ fn another_loop(choice: &LoopChoice) -> &'static str {
     }
 }
 
-pub fn intent(found: &Found) -> &'static str {
-    match found.intent {
+pub fn found_part(part: FoundPart, found: &Found) -> &'static str {
+    match part {
+        FoundPart::Intent => intent(found.intent),
+        FoundPart::Area => how_known(found),
+        FoundPart::Stakes => stakes(found.stakes),
+    }
+}
+
+pub fn what_the_intent_is_for(intent: Intent) -> &'static str {
+    match intent {
+        Intent::Feature => "Building something new",
+        Intent::Debug => "An error or a bug",
+        Intent::Refactor => "An area you know well",
+        Intent::Research => "A question",
+        Intent::Learning => "A topic",
+        Intent::Explore => "A new codebase",
+        Intent::Urgent => "A hotfix",
+    }
+}
+
+pub fn do_you_know_it(known: bool) -> &'static str {
+    if known { "I know it" } else { "New to me" }
+}
+
+pub fn what_knowing_it_changes(known: bool) -> &'static str {
+    if known {
+        "No Reader, unless you have more repos"
+    } else {
+        "A Reader looks around first"
+    }
+}
+
+pub fn intent(intent: Intent) -> &'static str {
+    match intent {
         Intent::Feature => "Feature",
         Intent::Debug => "Debug",
         Intent::Research => "Research",
@@ -374,7 +413,7 @@ pub fn area(found: &Found) -> String {
     visible(found.area.as_deref().unwrap_or("whole repo"))
 }
 
-pub fn how_known(found: &Found) -> &'static str {
+fn how_known(found: &Found) -> &'static str {
     if found.known {
         "you know it"
     } else {
@@ -394,6 +433,19 @@ pub fn what_stakes_mean(stakes: Stakes) -> &'static str {
         Stakes::Low => "Nothing here is on the stakes list",
         Stakes::High => "Explain back comes before you approve",
     }
+}
+
+pub const HIGH_STAKES_NOW: &str = "High stakes now";
+pub const ADD_ARM: &str = "Add";
+pub const REMOVE_ARM: &str = "Remove";
+pub const ADD_IS_FOR_THIS_TASK: &str = "Add starts it for this task only.";
+pub const HOLDS_FOR_THIS_TASK: &str =
+    "It holds for the rest of this task. Your files stay as they are.";
+pub const FOR_THIS_TASK_ONLY: &str = "For this task only.";
+
+pub fn why_the_stakes_went_up(why: &StakesWentUp) -> String {
+    let (name, path) = (visible(&why.name), visible(&why.path));
+    format!("The {name} changed {path}. You explain it back before you approve.")
 }
 
 pub fn capitalized(name: &str) -> String {
@@ -664,7 +716,7 @@ mod tests {
                 .unwrap()
                 .to_string()
         };
-        assert_eq!(why(&choice), "picked by Auto");
+        assert_eq!(why(&choice), "picked by Auto from your prompt.");
         choice.levels[3].name = Some("feature".to_string());
         assert_eq!(why(&choice), "from your settings");
         choice.levels[1].name = Some("feature".to_string());

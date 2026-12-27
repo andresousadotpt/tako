@@ -175,6 +175,22 @@ pub struct Plan {
     pub loop_choice: LoopChoice,
     pub arms: Vec<PlanArm>,
     pub steps: Vec<Step>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stakes_went_up: Option<StakesWentUp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StakesWentUp {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundPart {
+    Intent,
+    Area,
+    Stakes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -266,6 +282,7 @@ pub enum ArmOff {
     Session,
     Repos(Vec<RepoId>),
     You,
+    NotNeeded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -416,8 +433,31 @@ pub enum PlanChange {
         step: StepId,
     },
     UseSteps,
+    TryAgain,
     Loop {
         name: String,
+    },
+    Intent {
+        intent: Intent,
+    },
+    Known {
+        known: bool,
+    },
+    Stakes {
+        stakes: Stakes,
+    },
+    AddArm {
+        stage: String,
+        arm_file: String,
+    },
+    LeaveOutArm {
+        stage: String,
+        arm_file: String,
+    },
+    ArmModel {
+        stage: String,
+        arm_file: String,
+        model: Option<ModelSetting>,
     },
 }
 
@@ -467,6 +507,7 @@ pub struct PlanChangedData {
 #[serde(rename_all = "snake_case")]
 pub enum PlanChangedReason {
     StepStarted,
+    ArmStarted,
     Revision,
     State,
 }
@@ -475,6 +516,7 @@ impl PlanChangedReason {
     fn message(self) -> &'static str {
         match self {
             PlanChangedReason::StepStarted => "This step already started.",
+            PlanChangedReason::ArmStarted => "This arm already started.",
             PlanChangedReason::Revision => "The plan changed. Look again, then press Go.",
             PlanChangedReason::State => "This plan doesn't wait for you.",
         }
@@ -745,6 +787,7 @@ mod tests {
                 step(Some("sync"), StepState::Waiting),
                 step(Some("web"), StepState::Waiting),
             ],
+            stakes_went_up: None,
         };
         let order: Vec<String> = plan.repo_order().into_iter().map(|repo| repo.0).collect();
         assert_eq!(order, ["web", "sync"]);

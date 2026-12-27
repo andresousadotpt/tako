@@ -101,6 +101,20 @@ impl Run {
         }
     }
 
+    pub fn back_to(&mut self, stage: &str) -> Next {
+        let Some((at, stage)) = self.stage_up_to_here(stage) else {
+            return Next::Wait;
+        };
+        let stage = stage.clone();
+        self.at = at;
+        self.state = RunState::Running;
+        Next::Start(stage)
+    }
+
+    pub fn leave_the_stage(&mut self, has_arms: impl Fn(&LoopStage) -> bool) -> Next {
+        self.go_past(has_arms)
+    }
+
     pub fn stage(&self) -> Option<&LoopStage> {
         as_stage(self.entries.get(self.at)?)
     }

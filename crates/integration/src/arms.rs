@@ -92,6 +92,7 @@ impl<D: Connect> Arms<D> {
             worktree_of: None,
             model: None,
             arm_file: None,
+            open_file: None,
         }
     }
 

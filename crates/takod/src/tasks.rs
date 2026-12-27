@@ -10,8 +10,9 @@ use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    Author, Compare, CompareId, CompareOutcome, CompareState, LoopRun, Plan, PlanArm, PlanChange,
-    PlanChangedReason, PlanState, Step, StepId, StepState, Task, TaskId,
+    Author, Compare, CompareId, CompareOutcome, CompareState, Found, LoopRun, Plan, PlanArm,
+    PlanChange, PlanChangedReason, PlanState, Stakes, StakesWentUp, Step, StepId, StepState, Task,
+    TaskId,
 };
 use tako_protocol::types::{SessionId, WaitsFor};
 
@@ -179,6 +180,37 @@ pub(crate) fn plan_is_written(
     })
 }
 
+pub(crate) fn write_the_plan_again(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        change::write_again(change::plan_of(task)?)
+    })
+}
+
+pub(crate) fn stop_the_plan(daemon: &Daemon, session: &SessionId, task: &TaskId) {
+    change_task(daemon, session, task, |task| {
+        let has_stopped = change::stop_writing(change::plan_of(task)?);
+        has_stopped
+            .then_some(())
+            .ok_or_else(|| RpcError::plan_changed(PlanChangedReason::State))
+    })
+    .ok();
+}
+
+pub(crate) fn forget_the_steps(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        change::plan_of(task)?.steps.clear();
+        Ok(())
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TakesSteps {
     UntilYouPressGo,
@@ -236,6 +268,32 @@ pub(crate) fn set_plan_arms(
 ) -> Result<(), RpcError> {
     change_task(daemon, session, task, |task| {
         change::plan_of(task)?.arms = arms;
+        Ok(())
+    })
+}
+
+pub(crate) fn stakes_went_up(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    why: StakesWentUp,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        let plan = change::plan_of(task)?;
+        plan.found.stakes = Stakes::High;
+        plan.stakes_went_up = Some(why);
+        Ok(())
+    })
+}
+
+pub(crate) fn set_found(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    found: Found,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        change::plan_of(task)?.found = found;
         Ok(())
     })
 }

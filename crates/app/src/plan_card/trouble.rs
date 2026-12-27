@@ -12,6 +12,7 @@ pub enum Tried {
     SkipStep(usize),
     RestoreStep(usize),
     UseSteps,
+    TryAgain,
     Go,
 }
 
@@ -24,7 +25,9 @@ pub struct Trouble {
 impl Trouble {
     pub fn of(tried: &Tried, error: &CallError) -> Trouble {
         match changed_meanwhile(error) {
-            Some(PlanChangedReason::StepStarted) => look_again(labels::task::STEP_STARTED),
+            Some(PlanChangedReason::StepStarted | PlanChangedReason::ArmStarted) => {
+                look_again(labels::task::STEP_STARTED)
+            }
             Some(PlanChangedReason::Revision | PlanChangedReason::State) => {
                 look_again(labels::task::PLAN_CHANGED)
             }
@@ -62,6 +65,7 @@ fn what(tried: &Tried) -> String {
         Tried::SkipStep(number) => labels::task::skip_step(*number),
         Tried::RestoreStep(number) => labels::task::bring_back_step(*number),
         Tried::UseSteps => labels::task::USE_THE_STEPS.to_string(),
+        Tried::TryAgain => labels::task::PLAN_AGAIN.to_string(),
         Tried::Go => labels::task::START_THE_PLAN.to_string(),
     }
 }
@@ -155,6 +159,7 @@ mod tests {
             (Tried::SkipStep(2), "skip step 2"),
             (Tried::RestoreStep(2), "bring back step 2"),
             (Tried::UseSteps, "use these steps"),
+            (Tried::TryAgain, "plan again"),
             (Tried::Go, "start the plan"),
         ] {
             assert_eq!(
