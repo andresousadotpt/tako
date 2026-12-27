@@ -15,6 +15,7 @@ use tako_protocol::types::SessionId;
 use super::pull_request::PullRequestRecord;
 use crate::arms::agent_session::AgentSessionId;
 use crate::arms::holder::Holder;
+use crate::arms::limits::Limits;
 use crate::arms::place::Place;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
@@ -130,6 +131,8 @@ pub struct ArmRecord {
     pub attached: Option<Holder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_cli: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Limits>,
 }
 
 impl ArmRecord {
@@ -367,6 +370,7 @@ mod tests {
                 terminal_cli: None,
             }),
             before_cli: Some("4c1d7aa".to_string()),
+            limits: None,
         });
         file.model = Some(ModelSetting {
             agent: Some("claude-code".to_string()),

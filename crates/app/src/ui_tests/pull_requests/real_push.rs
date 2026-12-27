@@ -219,6 +219,7 @@ fn start_an_arm_in(repos: [&Repo; 2], takod: &RealTakod) -> SessionId {
             prompt: "Retry failed uploads".to_string(),
             worktree_of: None,
             model: None,
+            arm_file: None,
         };
         client.start_arm(&params).unwrap();
     }

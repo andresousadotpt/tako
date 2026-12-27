@@ -32,6 +32,7 @@ pub struct Profile {
     pub deny: Option<Deny>,
     pub sandbox: Option<Sandbox>,
     pub untrusted: Option<Delivery>,
+    pub without_mcp: Option<Delivery>,
     pub repo_config: Vec<String>,
 }
 
@@ -135,6 +136,21 @@ pub struct Deny {
     pub read: Option<String>,
     pub fetch: Option<String>,
     pub mcp: Option<String>,
+    #[serde(default)]
+    pub tools: WholeTools,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WholeTools {
+    #[serde(default)]
+    pub run: Vec<String>,
+    #[serde(default)]
+    pub edit: Vec<String>,
+    #[serde(default)]
+    pub read: Vec<String>,
+    #[serde(default)]
+    pub fetch: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -218,6 +234,7 @@ struct ProfileFile {
     deny: Option<Deny>,
     sandbox: Option<Sandbox>,
     untrusted: Option<Delivery>,
+    without_mcp: Option<Delivery>,
     #[serde(default)]
     repo_config: Vec<String>,
 }
@@ -307,6 +324,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         deny: file.deny,
         sandbox: file.sandbox,
         untrusted: file.untrusted,
+        without_mcp: file.without_mcp,
         repo_config: file.repo_config,
     })
 }

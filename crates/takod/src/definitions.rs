@@ -3,6 +3,7 @@ pub mod check;
 mod fields;
 mod folder;
 mod name;
+mod nearest;
 mod shipped;
 
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::repo_or_folder::RepoOrFolder;
 
 pub use folder::{DefinitionFile, Kind};
+pub use nearest::Arms;
 pub use shipped::shipped_arms;
 
 use crate::trust::files::TAKO_FOLDER;

@@ -126,6 +126,7 @@ pub struct ArmStartParams {
     pub prompt: String,
     pub worktree_of: Option<ArmId>,
     pub model: Option<ModelSetting>,
+    pub arm_file: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

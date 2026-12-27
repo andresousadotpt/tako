@@ -157,6 +157,7 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | `deny`             | How tako's deny rules reach the agent at the start. See [Deny](#deny). Optional                                                                                                              |
 | `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional                                                                         |
 | `untrusted`        | What tells the agent not to trust a repo you haven't trusted in tako. See [Untrusted](#untrusted). Optional                                                                                  |
+| `without_mcp`      | What makes the agent load only the MCP servers tako sends: `meta`, `args`, or `env`. For an arm whose `tools` leave out `mcp`. Optional                                                      |
 | `repo_config`      | The repo files and folders the agent loads as its own config. Repo trust covers them. See [Repo config](#repo-config). Optional                                                              |
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
@@ -273,6 +274,16 @@ tako passes its deny rules to the agent at the start, in every mode ([0013](0013
 
 - `join` goes between rules in `{rules}`. The default is a new line.
 - `escape` is `json` or `toml`. tako escapes each value from a rule before it fills the template. With no `escape`, tako refuses a value with a new line.
+- `tools` lists the agent's whole tools behind each word of an arm file's [`tools`](0024-arm-and-loop-files.md#arm-file): `run`, `edit`, `read`, and `fetch`. When an arm's list leaves a word out, tako sends these names as they are, next to the rules. Optional. Claude Code's:
+
+    ```yaml
+    tools:
+        run: [Bash, PowerShell, Monitor]
+        edit: [Edit, Write, NotebookEdit]
+        read: [Read, Grep, Glob, LSP]
+        fetch: [WebFetch, WebSearch]
+    ```
+
 - A rule type with no template doesn't reach the agent. A profile with no `deny` gets none. tako warns on the mode picker in both cases.
 
 See [0020](0020-profile-delivery.md) for why, and for examples of each form.
@@ -413,6 +424,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-27:** @andresousadotpt decided that an agent profile lists the whole tools behind each word of an arm's `tools`, in [`deny.tools`](#deny). A rule like `run(*)` covers one tool, and an agent can have several that do the same job. `without_mcp` came with it, so an arm without `mcp` doesn't load the agent's own servers ([TDD 0019](../tdds/0019-arms-and-loops.md#tools)).
 - **2026-12-23:** @andresousadotpt decided how repo trust covers a link in `repo_config` that points outside the repo: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).
 - **2026-12-22:** @andresousadotpt decided that an agent with no [`untrusted`](#untrusted) doesn't start in a repo you haven't trusted either. So the session folder and the arm's worktree follow the same rule.
 - **2026-12-22:** @andresousadotpt decided that tako also checks an agent's `repo_config` in the arm's worktree when the agent starts or its CLI opens, and asks you first if it isn't what you trusted. Until you answer, the arm starts with [`untrusted`](#untrusted). An agent with no `untrusted` doesn't start. See [TDD 0006](../tdds/0006-gates.md#the-arms-worktree).

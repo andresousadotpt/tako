@@ -8,6 +8,7 @@ use super::paths::PathBases;
 use super::repo::{self, RepoRules};
 use super::scope::{self, Broken, Merged, Source};
 use super::set::RuleSet;
+use crate::arms::limits::Limits;
 use crate::daemon::Daemon;
 use crate::layout;
 
@@ -27,6 +28,16 @@ pub struct RuleCache {
 
 impl RuleCache {
     pub fn rules(&self, daemon: &Daemon, folders: &[PathBuf], bases: PathBases) -> Arc<RuleSet> {
+        self.rules_for_arm(daemon, folders, bases, None)
+    }
+
+    pub fn rules_for_arm(
+        &self,
+        daemon: &Daemon,
+        folders: &[PathBuf],
+        bases: PathBases,
+        limits: Option<&Limits>,
+    ) -> Arc<RuleSet> {
         let inputs = Inputs {
             global: global_lists(daemon),
             repos: repo::read(daemon, folders),
@@ -38,8 +49,9 @@ impl RuleCache {
         {
             return Arc::clone(rules);
         }
-        let merged = merge(daemon, &inputs.global, &inputs.repos);
-        let rules = Arc::new(RuleSet::compile(&merged, &inputs.bases));
+        let merged = merge(daemon, &inputs.global, &inputs.repos, limits);
+        let denied = limits.map(Limits::denied).unwrap_or_default();
+        let rules = Arc::new(RuleSet::compile(&merged, &inputs.bases).without(denied));
         *last = Some((inputs, Arc::clone(&rules)));
         rules
     }
@@ -50,10 +62,11 @@ pub fn bases(daemon: &Daemon, roots: &[PathBuf]) -> PathBases {
 }
 
 pub fn merged(daemon: &Daemon, folders: &[PathBuf]) -> Merged {
-    merge(daemon, &global_lists(daemon), &repo::read(daemon, folders))
+    let repos = repo::read(daemon, folders);
+    merge(daemon, &global_lists(daemon), &repos, None)
 }
 
-fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules]) -> Merged {
+fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules], limits: Option<&Limits>) -> Merged {
     let mut sources = vec![
         scope::shipped(),
         Source {
@@ -89,6 +102,11 @@ fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules]) -> Merged {
             }),
         }
     }
+    sources.extend(limits.map(|limits| Source {
+        scope: RuleScope::Repo,
+        file: None,
+        lists: limits.permissions.clone(),
+    }));
     let mut merged = scope::merge(&sources);
     merged.broken.extend(unreadable);
     merged

@@ -140,6 +140,7 @@ mod tests {
             failure: None,
             attached: None,
             before_cli: None,
+            limits: None,
         }
     }
 

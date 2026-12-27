@@ -253,6 +253,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         failure: None,
         attached: None,
         before_cli: None,
+        limits: None,
     }
 }
 

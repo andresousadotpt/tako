@@ -89,17 +89,26 @@ You edit a default arm by saving your own file with its name. **Edit** on screen
 
 ### Tools
 
-tako can't remove an agent's tools over ACP. So each word that `tools` leaves out becomes a deny rule for that arm, like `run(*)` or `edit(**)`.
+An arm can use only what its `tools` list names. tako holds that in three places:
 
-| The agent's profile          | How the limit holds                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------------------- |
-| Has `deny`, like Claude Code | tako passes the deny rules at the start ([deny hand-off](0006-gates.md#deny-hand-off))       |
-| Has no `deny`, like Codex    | An arm without `edit` runs in Read only mode. The agent's own sandbox then stops every write |
+1. **The agent's tools.** tako can't remove a tool over ACP. So for each word the list leaves out, it sends the names in the profile's [`deny.tools`](../adrs/0003-agents.md#deny) with the deny rules ([deny hand-off](0006-gates.md#deny-hand-off)).
+2. **The permission gate.** It refuses every request of a type the list leaves out, before it looks at any rule. An `allow` rule can't lift that.
+3. **The mode.** An arm without `edit`, on an agent whose profile has no `deny.tools.edit`, always runs in Read only. A switch of the session's mode doesn't change it.
+
+| Agent       | An arm without `edit`                                                  |
+| ----------- | ---------------------------------------------------------------------- |
+| Claude Code | Has no `Edit`, `Write`, or `NotebookEdit` tool                         |
+| Codex       | Runs in Read only mode. The agent's own sandbox then stops every write |
 
 - **Codex in Read only** also can't use the network. A Researcher on Codex has only the agent's own web search. Its chip says "Read only".
+- **An arm with `run` but no `edit`,** like the Reviewer, can still change a file with a command on Claude Code. Its commands go through the gate, like any other arm's.
 - **An arm with `edit` but no `run`** can still run a command in Codex's sandbox without asking ([ADR 0013](../adrs/0013-permission-modes.md#commands-in-the-agents-sandbox)). The Arms and loops page warns about it, next to the arm's tools.
-- **Without `mcp`,** the arm gets none of your MCP servers. tako refuses calls to the agent's own servers, and still allows tako's.
-- **`allow` rules** in an arm file count only for that arm. A deny rule from any file still wins.
+- **Without `mcp`,** the arm gets none of your MCP servers, only tako's. The profile's `without_mcp` keeps the agent from loading its own servers, and the gate refuses calls to them. Codex has no `without_mcp`, so there only the gate holds.
+- **`permissions`** in an arm file count only for that arm. A deny rule from any file still wins.
+- **In the agent's own CLI** (`tako attach`), the agent's own permissions count, not the arm's limits. You're the one who types there.
+- **Saved with the arm.** The session file keeps the arm's limits. A restart keeps them, and an edit to the arm file changes only the next arm.
+- **Which file.** The repo's comes first, if you trust the repo, then yours, then the shipped one. A file with an error is skipped. Then `replaces` counts once: the repo's wins over yours, and two in one place replace nobody.
+- **Not tried yet:** if a subagent of Claude Code keeps the arm's deny list. Its docs don't say.
 
 ### Pick a loop
 
@@ -211,6 +220,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
 | `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error |
 | `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                          |
+| `arm.start`                        | Request      | Takes `arm_file`, the name of an arm file, or `null`. A name nobody has gets `-32004`                              |
 | `arm_file.set_off`                 | Request      | `name`, `off`, and where: `session`, `repo`, or `you`                                                              |
 | `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                               |
 | `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                  |

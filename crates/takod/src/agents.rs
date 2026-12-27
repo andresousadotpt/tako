@@ -238,6 +238,13 @@ impl Agents {
         }
     }
 
+    pub fn without_mcp(&self, name: &str) -> Option<Delivery> {
+        match self.registry().profiles.get(name)? {
+            Loaded::Usable(definition) => definition.profile.without_mcp.clone(),
+            Loaded::Broken { .. } => None,
+        }
+    }
+
     pub fn repo_config(&self) -> Vec<AgentConfig> {
         self.registry()
             .profiles

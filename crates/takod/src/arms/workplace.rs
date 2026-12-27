@@ -141,6 +141,7 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmReco
         failure: None,
         attached: None,
         before_cli: None,
+        limits: spec.limits.clone(),
     }
 }
 

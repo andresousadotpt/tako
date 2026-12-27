@@ -10,6 +10,7 @@ use super::rule::{CommandPattern, HostPattern, Pattern, Rule, RuleType, ToolPatt
 use super::scope::Merged;
 use super::shell::{self, Split, program_name};
 use super::{git, nested};
+use crate::mcp::SERVER_NAME;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
@@ -26,6 +27,7 @@ pub struct RuleSet {
     deny: Compiled,
     broken_deny: BTreeSet<RuleType>,
     deny_rules: Vec<Rule>,
+    denied_types: BTreeSet<RuleType>,
 }
 
 #[derive(Debug, Default)]
@@ -96,7 +98,26 @@ impl RuleSet {
                 .filter(|listed| listed.list == RuleList::Deny)
                 .map(|listed| listed.rule.clone())
                 .collect(),
+            denied_types: BTreeSet::new(),
         }
+    }
+
+    pub fn without(self, denied_types: BTreeSet<RuleType>) -> RuleSet {
+        RuleSet {
+            denied_types,
+            ..self
+        }
+    }
+
+    pub fn denied_types(&self) -> &BTreeSet<RuleType> {
+        &self.denied_types
+    }
+
+    fn denied_type(&self, action: &Action) -> Option<RuleType> {
+        let is_takos_own = matches!(action, Action::Mcp { server, .. } if server == SERVER_NAME);
+        action
+            .rule_type()
+            .filter(|rule_type| !is_takos_own && self.denied_types.contains(rule_type))
     }
 
     pub fn deny_rules(&self) -> &[Rule] {
@@ -115,6 +136,9 @@ impl RuleSet {
     }
 
     pub fn verdict(&self, actions: &[Action], read_only: bool) -> Verdict {
+        if let Some(rule_type) = actions.iter().find_map(|action| self.denied_type(action)) {
+            return Verdict::Deny(format!("the arm's tools have no {}", rule_type.name()));
+        }
         if let Some(rule) = actions
             .iter()
             .find_map(|action| self.deny.matching(action, Reach::Anywhere))
@@ -366,6 +390,24 @@ mod tests {
 
     fn npm_test() -> RuleSet {
         set_of(json!({"allow": ["run(npm test *)"]}))
+    }
+
+    #[test]
+    fn a_denied_type_wins_over_every_allow_rule() {
+        let allowed = json!({"allow": ["run(npm test *)", "read(**)", "mcp(linear/*)"]});
+        let rules = set_of(allowed).without(BTreeSet::from([RuleType::Run, RuleType::Mcp]));
+        let mcp = |server: &str| {
+            vec![Action::Mcp {
+                server: server.to_string(),
+                tool: "search".to_string(),
+            }]
+        };
+        let no = |name| Verdict::Deny(format!("the arm's tools have no {name}"));
+        assert_eq!(rules.verdict(&run("npm test"), false), no("run"));
+        assert_eq!(rules.verdict(&mcp("linear"), false), no("mcp"));
+        assert_eq!(rules.verdict(&mcp(SERVER_NAME), false), Verdict::NotCovered);
+        let read = vec![Action::Read(PathBuf::from("/work/tree/README.md"))];
+        assert_eq!(rules.verdict(&read, false), Verdict::Allow);
     }
 
     #[test]

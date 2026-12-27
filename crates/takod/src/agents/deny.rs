@@ -24,10 +24,21 @@ pub struct Delivery {
     pub file: Option<(PathBuf, String)>,
 }
 
-pub fn deliver(deny: &Deny, rules: &[Rule], bases: &PathBases, temp: &Path) -> Delivery {
-    let filled: Vec<String> = rules
+pub struct Denied<'a> {
+    pub rules: &'a [Rule],
+    pub types: &'a BTreeSet<RuleType>,
+}
+
+pub fn deliver(deny: &Deny, denied: &Denied, bases: &PathBases, temp: &Path) -> Delivery {
+    let whole_tools = denied
+        .types
+        .iter()
+        .flat_map(|rule_type| tools_of(deny, *rule_type).iter().cloned());
+    let filled: Vec<String> = denied
+        .rules
         .iter()
         .flat_map(|rule| fill_rule(deny, rule, bases))
+        .chain(whole_tools)
         .collect();
     if filled.is_empty() {
         return Delivery::default();
@@ -97,6 +108,16 @@ pub fn warning(
             "Deny rules for {} don't reach {agent}.",
             many.join(", ")
         )),
+    }
+}
+
+fn tools_of(deny: &Deny, rule_type: RuleType) -> &[String] {
+    match rule_type {
+        RuleType::Run => &deny.tools.run,
+        RuleType::Edit => &deny.tools.edit,
+        RuleType::Read => &deny.tools.read,
+        RuleType::Fetch => &deny.tools.fetch,
+        RuleType::Mcp => &[],
     }
 }
 
@@ -201,9 +222,46 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agents::profile;
+    use crate::agents::profile::{self, WholeTools};
     use crate::agents::shipped::SHIPPED;
     use crate::rules::rule::parse;
+
+    fn deliver_rules(deny: &Deny, rules: &[Rule], bases: &PathBases, temp: &Path) -> Delivery {
+        let denied = Denied {
+            rules,
+            types: &BTreeSet::new(),
+        };
+        deliver(deny, &denied, bases, temp)
+    }
+
+    fn shipped(name: &str) -> Deny {
+        let files = SHIPPED.iter().map(|shipped| shipped.profile);
+        let file = files.into_iter().find(|file| file.name == name).unwrap();
+        let profile = profile::parse(Path::new(file.name), file.text).unwrap();
+        profile.deny.unwrap()
+    }
+
+    #[test]
+    fn a_denied_type_hides_every_tool_that_does_the_same_job() {
+        let denied = Denied {
+            rules: &rules(&["run(git push *)"]),
+            types: &BTreeSet::from([RuleType::Run, RuleType::Fetch, RuleType::Mcp]),
+        };
+        let delivery = deliver(
+            &shipped("claude-code.yaml"),
+            &denied,
+            &bases(),
+            Path::new("/tmp/arm"),
+        );
+        let sent = delivery.meta["claudeCode"]["options"]["disallowedTools"].clone();
+        let sent: Vec<String> = serde_json::from_value(sent).unwrap();
+        assert!(sent.contains(&"Bash(git push *)".to_string()));
+        for tool in ["Bash", "PowerShell", "Monitor", "WebFetch", "WebSearch"] {
+            assert!(sent.contains(&tool.to_string()), "{tool} still works");
+        }
+        assert!(!sent.contains(&"Read".to_string()));
+        assert!(!sent.iter().any(|rule| rule.starts_with("mcp__")));
+    }
 
     fn claude_code() -> Deny {
         Deny {
@@ -215,6 +273,7 @@ mod tests {
             edit: Some("Edit(/{path})".to_string()),
             read: Some("Read(/{path})".to_string()),
             fetch: Some("WebFetch(domain:{host})".to_string()),
+            tools: WholeTools::default(),
             mcp: Some("mcp__{srv}__{tool}".to_string()),
         }
     }
@@ -232,7 +291,7 @@ mod tests {
 
     #[test]
     fn claude_code_gets_its_rules_in_meta() {
-        let delivery = deliver(
+        let delivery = deliver_rules(
             &claude_code(),
             &rules(&[
                 "run(git push *)",
@@ -271,7 +330,7 @@ mod tests {
                 "run(git *)",
                 "run(gh *)",
             ]);
-            let delivery = deliver(&deny, &list, &bases(), Path::new("/tmp/arm"));
+            let delivery = deliver_rules(&deny, &list, &bases(), Path::new("/tmp/arm"));
             delivery.meta["claudeCode"]["options"]["disallowedTools"].clone()
         };
         assert_eq!(
@@ -303,7 +362,7 @@ mod tests {
     fn claude_codes_profile_catches_a_push_past_gits_options() {
         let shipped = SHIPPED[0].profile;
         let profile = profile::parse(Path::new(shipped.name), shipped.text).unwrap();
-        let delivery = deliver(
+        let delivery = deliver_rules(
             &profile.deny.unwrap(),
             &rules(&["run(git push *)"]),
             &bases(),
@@ -326,7 +385,7 @@ mod tests {
             ..claude_code()
         };
         let two = rules(&["run(git push *)", "run(gh *)"]);
-        let arg = deliver(
+        let arg = deliver_rules(
             &Deny {
                 pass: DenyPass::Arg("--deny-tool={rule}".to_string()),
                 ..base.clone()
@@ -339,7 +398,7 @@ mod tests {
             arg.args,
             ["--deny-tool=shell(git push *)", "--deny-tool=shell(gh *)"]
         );
-        let env = deliver(
+        let env = deliver_rules(
             &Deny {
                 pass: DenyPass::Env(BTreeMap::from([(
                     "RULES".to_string(),
@@ -359,7 +418,7 @@ mod tests {
                 "[shell(git push *),shell(gh *)]".to_string()
             )]
         );
-        let file = deliver(
+        let file = deliver_rules(
             &Deny {
                 pass: DenyPass::File {
                     text: "{rules}\n".to_string(),
@@ -388,7 +447,7 @@ mod tests {
             run: Some("{\"cmd\":\"{cmd}\"}".to_string()),
             ..claude_code()
         };
-        let delivery = deliver(
+        let delivery = deliver_rules(
             &deny,
             &rules(&["run(echo \"a\\\\b\" *)"]),
             &bases(),

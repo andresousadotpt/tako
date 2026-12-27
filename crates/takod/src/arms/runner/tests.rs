@@ -172,6 +172,7 @@ fn record(worktree: Worktree) -> ArmRecord {
         failure: None,
         attached: None,
         before_cli: None,
+        limits: None,
     }
 }
 
@@ -188,6 +189,7 @@ fn spec(folder: &Path) -> ArmSpec {
         modes: None,
         requests: None,
         deny: None,
+        limits: None,
         model: ModelPlan::default(),
         plan: StartPlan {
             program: PathBuf::from("/bin/sleep"),

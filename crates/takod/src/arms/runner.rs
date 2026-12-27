@@ -25,6 +25,7 @@ use super::batch::{BATCH_GAP, Batch};
 use super::comeback::Opened;
 use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
+use super::limits::Limits;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
 use super::modes::{ArmModes, Reaction, Switch};
 use super::old_thread;
@@ -44,6 +45,7 @@ use crate::acp::mode::{self, ModeChoice};
 use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess, AgentStreams};
 use crate::agent_methods;
+use crate::agents::delivery;
 use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::{Deny, Modes};
 use crate::agents::requests::Requests;
@@ -79,12 +81,31 @@ pub struct ArmSpec {
     pub modes: Option<Modes>,
     pub requests: Option<Requests>,
     pub deny: Option<Deny>,
+    pub limits: Option<Limits>,
     pub model: ModelPlan,
     pub plan: StartPlan,
     pub temp: PathBuf,
 }
 
 impl ArmSpec {
+    pub fn keeping_to(self, limits: Option<Limits>) -> ArmSpec {
+        let spec = ArmSpec { limits, ..self };
+        ArmSpec {
+            mode: spec.fit_mode(spec.mode),
+            ..spec
+        }
+    }
+
+    fn fit_mode(&self, mode: PermissionMode) -> PermissionMode {
+        self.limits
+            .as_ref()
+            .map_or(mode, |limits| limits.fit_mode(mode, self.deny.as_ref()))
+    }
+
+    fn takes_your_servers(&self) -> bool {
+        self.limits.as_ref().is_none_or(Limits::takes_your_servers)
+    }
+
     fn folders_it_gets(&self, capabilities: &AgentCapabilities) -> &[OtherFolder] {
         if client::takes_additional_directories(capabilities) {
             &self.other_folders
@@ -290,7 +311,8 @@ pub fn launch(
 ) -> Result<Launched, Failure> {
     let gate = ArmGate::new(spec, worktree);
     let delivery = gate.deny_delivery(daemon, &spec.temp);
-    spec.plan = with_push_guard(with_deny(plan, delivery).map_err(internal_failure)?);
+    let plan = without_your_servers(daemon, spec, plan);
+    spec.plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
     if let Ok(file) = daemon.session_file(&spec.session) {
         let ceiling = ceiling::for_programs_in(&daemon.config().home, &file);
         spec.plan.env.extend(ceiling);
@@ -314,6 +336,17 @@ fn fail_start(
     temp::remove(&spec.temp);
     spec.failing(process)
         .arm_failed(daemon, &failure, WayBack::default());
+}
+
+fn without_your_servers(daemon: &Daemon, spec: &ArmSpec, plan: &StartPlan) -> StartPlan {
+    let plan = plan.clone();
+    if spec.takes_your_servers() {
+        return plan;
+    }
+    match daemon.agents().without_mcp(&spec.agent) {
+        Some(without_mcp) => delivery::apply(plan, &without_mcp),
+        None => plan,
+    }
 }
 
 fn with_deny(plan: &StartPlan, delivery: Delivery) -> Result<StartPlan, String> {
@@ -358,14 +391,12 @@ async fn set_up(
         .await
         .map_err(|error| agent_failure(&error))?;
     let tako = tako_setup(daemon, spec, &capabilities);
-    let tako = mcp::yours::add_yours(
-        daemon,
-        Some(&spec.session),
-        &spec.agent,
-        &capabilities,
-        tako,
-    )
-    .await;
+    let tako = if spec.takes_your_servers() {
+        let session = Some(&spec.session);
+        mcp::yours::add_yours(daemon, session, &spec.agent, &capabilities, tako).await
+    } else {
+        tako
+    };
     let setup = session_setup(spec, worktree, &capabilities, &tako);
     let (session, opened) = open_agent_session(client, spec, &capabilities, &setup).await?;
     if let Some(context) = tako.context {
@@ -714,6 +745,7 @@ impl Runner {
     }
 
     async fn switch_mode(&mut self, mode: PermissionMode) -> ArmModeOutcome {
+        let mode = self.spec.fit_mode(mode);
         let (outcome, reason) = match self.modes.switch(mode) {
             Switch::Same => (ModeOutcome::Set, None),
             Switch::SetByAgent => (ModeOutcome::SetByAgent, None),

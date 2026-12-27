@@ -876,6 +876,7 @@ fn the_composer_starts_a_new_arm_in_a_session_with_none(cx: &mut TestAppContext)
             "prompt": "Add retry.",
             "worktree_of": null,
             "model": null,
+            "arm_file": null,
         })]
     );
     assert_eq!(harness.calls_to(method::ARM_PROMPT), 0);

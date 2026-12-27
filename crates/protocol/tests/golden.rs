@@ -2630,6 +2630,7 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                         name: Some("haiku".to_string()),
                         effort: Some("low".to_string()),
                     }),
+                    arm_file: Some("rust-reviewer".to_string()),
                 })),
             ),
         ),

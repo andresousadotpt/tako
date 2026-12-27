@@ -98,6 +98,7 @@ deny:
 The examples show one or two rule types each. [0019](0019-shipped-agents.md#deny-rules-and-isolation) holds every agent's syntax.
 
 - **The file** lives in the arm's temp folder, `$TMPDIR/tako/arms/<arm>/` ([TDD 0005](../tdds/0005-agents.md#start-plan)), never in an agent folder or a repo. tako deletes it when the arm stops.
+- **Whole tools.** `tools` came later, for arms that leave a tool out ([0003](0003-agents.md#deny)). Its names go the same way as the rules.
 - **No `pass`, no rules.** A profile with no `deny` gets none, and tako warns, like today ([0013](0013-permission-modes.md#how-tako-applies-rules)).
 
 ## Options

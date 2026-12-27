@@ -9,7 +9,7 @@ use tako_protocol::{RpcError, method};
 
 use crate::daemon::Daemon;
 use crate::definitions::arm::{ARMS, Arm};
-use crate::definitions::{DefinitionFile, repo_files, shipped_arms, your_files};
+use crate::definitions::{Arms, DefinitionFile, repo_files, shipped_arms, your_files};
 use crate::params::field;
 use crate::rules::repo::trusted_folders;
 use crate::trust_methods;
@@ -31,6 +31,24 @@ pub async fn list(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmFileL
     tokio::task::spawn_blocking(move || read_all(&home, &trusted))
         .await
         .map_err(|error| RpcError::internal(error.to_string()))
+}
+
+pub async fn arm_for(daemon: &Arc<Daemon>, folder: &Path, name: &str) -> Result<Arm, RpcError> {
+    trust_methods::check_folders_never_checked(daemon, &[folder.to_path_buf()]).await;
+    let trust = daemon.trust();
+    let trusted = trust
+        .is_trusted(folder)
+        .then(|| (folder.to_path_buf(), trust.repo_or_folder(folder)));
+    let home = daemon.config().home.clone();
+    let arms = tokio::task::spawn_blocking(move || {
+        let repo = trusted.map(|(folder, own)| repo_files(&folder, own, &ARMS));
+        Arms::new(repo.unwrap_or_default(), your_files(&home, &ARMS))
+    })
+    .await
+    .map_err(|error| RpcError::internal(error.to_string()))?;
+    arms.for_name(name)
+        .cloned()
+        .ok_or_else(|| RpcError::not_found("arm file", name))
 }
 
 pub fn notify_changed(daemon: &Daemon) {

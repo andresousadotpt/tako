@@ -46,6 +46,11 @@ deny:
     read: "Read(/{path})"
     fetch: "WebFetch(domain:{host})"
     mcp: "mcp__{srv}__{tool}"
+    tools:
+        run: [Bash, PowerShell, Monitor]
+        edit: [Edit, Write, NotebookEdit]
+        read: [Read, Grep, Glob, LSP]
+        fetch: [WebFetch, WebSearch]
 sandbox:
     on:
         meta:
@@ -94,6 +99,9 @@ sandbox:
 untrusted:
     meta:
         claudeCode.options.settingSources: [user]
+without_mcp:
+    meta:
+        claudeCode.options.strictMcpConfig: true
 repo_config:
     - .claude/settings.json
     - .claude/settings.local.json

@@ -45,7 +45,7 @@ An arm is a file (YAML or Markdown). When you create one, tako asks where it goe
 
 - its name and its role (the prompt)
 - its model setting: the agent, the model, and the effort, like Claude Code, Sonnet, and low. Without one, it uses your default. See [ADR 0016](../adrs/0016-model-settings.md)
-- which tools it may use: `read`, `edit`, `run`, `fetch`, and `mcp`. Without a list, it only reads
+- which tools it may use: `read`, `edit`, `run`, `fetch`, and `mcp`. Without a list, it only reads. It gets no other tool, in every permission mode
 - which stage it joins, and which changed files it waits for
 
 ```markdown

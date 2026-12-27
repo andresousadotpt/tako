@@ -21,6 +21,8 @@ use crate::agent_methods;
 use crate::agents::delivery;
 use crate::agents::env::AgentEnv;
 use crate::agents::start::{NotReady, StartPlan};
+use crate::arm_file_methods;
+use crate::arms::limits::Limits;
 use crate::arms::model::{EffortChoice, ModelPlan};
 use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
@@ -61,6 +63,7 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         prompt: field(params.as_ref(), "prompt")?,
         worktree_of: field(params.as_ref(), "worktree_of")?,
         model: field(params.as_ref(), "model")?,
+        arm_file: field(params.as_ref(), "arm_file")?,
     };
     daemon.refuse_new_work()?;
     if let Some(other) = &params.worktree_of {
@@ -72,9 +75,14 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
     let file = daemon.session_file(&params.session)?;
     let scratch = scratch::own_folder(&daemon.config().home, &file);
     let target = target(&file, &params, &identified, scratch.as_deref())?;
+    let definition = match &params.arm_file {
+        Some(name) => Some(arm_file_methods::arm_for(&daemon, &target.folder, name).await?),
+        None => None,
+    };
+    let own_model = definition.as_ref().and_then(|arm| arm.model.clone());
     let model = model_settings::for_arm(
         &params.agent,
-        params.model.clone(),
+        params.model.clone().or(own_model),
         file.model.clone(),
         model_settings::your_default(&daemon),
         |agent| daemon.agents().shown_name(agent),
@@ -101,7 +109,8 @@ pub async fn start(daemon: Arc<Daemon>, params: Option<Value>) -> Result<ArmStar
         workplace,
         other_folders: target.other_folders,
     };
-    let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model);
+    let spec = arm_spec(&daemon, &file, &arm, &params.agent, placement, plan, model)
+        .keeping_to(definition.as_ref().map(Limits::of));
     daemon.keep_first_prompt(&params.session, &params.prompt);
     arms::submit_yours(&daemon, &arm, params.prompt)?;
     daemon.forget_first_message(&params.session);
@@ -220,6 +229,7 @@ pub fn arm_spec(
             .as_ref()
             .and_then(|profile| profile.requests.clone()),
         deny: profile.and_then(|profile| profile.deny),
+        limits: None,
         model: ModelPlan {
             resolved: model,
             profile_models: daemon.agents().models(agent),

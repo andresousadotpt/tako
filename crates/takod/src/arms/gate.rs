@@ -7,12 +7,13 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
+use super::limits::Limits;
 use super::modes::ArmModes;
 use super::permissions::AlwaysAllow;
 use super::runner::ArmSpec;
 use crate::acp::permission::{ArmContext, Decision, PermissionGate, RuleGate};
 use crate::acp::request;
-use crate::agents::deny::{self, Delivery};
+use crate::agents::deny::{self, Delivery, Denied};
 use crate::agents::profile::Deny;
 use crate::agents::requests::Requests;
 use crate::daemon::Daemon;
@@ -29,6 +30,7 @@ pub struct ArmGate {
     worktree: PathBuf,
     requests: Option<Requests>,
     deny: Option<Deny>,
+    limits: Option<Limits>,
     cache: RuleCache,
     is_unattended: bool,
 }
@@ -43,6 +45,7 @@ impl ArmGate {
             worktree: worktree.to_path_buf(),
             requests: spec.requests.clone(),
             deny: spec.deny.clone(),
+            limits: spec.limits.clone(),
             cache: RuleCache::default(),
             is_unattended: false,
         }
@@ -93,7 +96,11 @@ impl ArmGate {
             return Delivery::default();
         };
         let rules = self.rules(daemon);
-        deny::deliver(deny, rules.deny_rules(), &self.bases(daemon), temp)
+        let denied = Denied {
+            rules: rules.deny_rules(),
+            types: rules.denied_types(),
+        };
+        deny::deliver(deny, &denied, &self.bases(daemon), temp)
     }
 
     pub fn deny_warning(&self, daemon: &Daemon, mode: Option<PermissionMode>) -> Option<String> {
@@ -108,7 +115,9 @@ impl ArmGate {
 
     fn rules(&self, daemon: &Daemon) -> Arc<RuleSet> {
         let folders = daemon.session_folders(&self.session).unwrap_or_default();
-        self.cache.rules(daemon, &folders, self.bases(daemon))
+        let limits = self.limits.as_ref();
+        self.cache
+            .rules_for_arm(daemon, &folders, self.bases(daemon), limits)
     }
 
     fn bases(&self, daemon: &Daemon) -> PathBases {

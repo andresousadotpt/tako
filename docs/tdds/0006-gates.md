@@ -246,7 +246,7 @@ The gate is [TDD 0005's `PermissionGate`](0005-agents.md#permission-gate), with 
 
 1. **`refuse_all`:** reject.
 2. **Read the request** into actions. One request can hold several: a compound command, or an edit of two files.
-3. **Deny:** if any action matches a deny rule, reject.
+3. **Deny:** if the arm's [`tools`](0019-arms-and-loops.md#tools) leave out an action's type, or if any action matches a deny rule, reject.
 4. **Mode change or unknown:** ask.
 5. **Ask:** if any action matches an ask rule, ask.
 6. **Allow:** if every action matches an allow rule, allow. In Read only, only `read` allow rules count.
@@ -306,7 +306,7 @@ TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. Th
 
 1. Take the arm's merged deny rules, with the bot's `sandbox.bot.network` hosts left out.
 2. Expand each path to absolute paths. A relative pattern becomes one rule per root. `.env` becomes `<root>/**/.env`. `~` becomes your home.
-3. Fill each rule type's template. A type with no template is left out.
+3. Fill each rule type's template. A type with no template is left out. Then add the names in `deny.tools` for each type the arm's `tools` leave out ([TDD 0019](0019-arms-and-loops.md#tools)).
 4. Hand the list to the start plan, which passes it as `meta`, `args`, `env`, or `file`.
 
 **Git's own options in the hand-off.** What each shipped agent does with `run(git push *)`:

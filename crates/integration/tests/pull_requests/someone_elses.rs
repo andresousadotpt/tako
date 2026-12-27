@@ -221,6 +221,7 @@ impl Reader {
             prompt: "Write an example".to_string(),
             worktree_of: None,
             model: None,
+            arm_file: None,
         };
         self.app.start_arm(&start).unwrap();
         wait_until("the arm wrote its file", || {

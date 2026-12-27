@@ -1828,6 +1828,7 @@ impl SessionView {
             prompt: prompt.to_string(),
             worktree_of: None,
             model: None,
+            arm_file: None,
         };
         Ok(self
             .connection
