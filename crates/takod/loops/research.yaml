@@ -7,9 +7,11 @@ stages:
       prompt: |
           Build a reading path, not a summary. The user reads it, and then writes the summary.
 
+          - Open each page or file before you list it. Never list one from memory.
           - Pick 3 to 5 files or docs, in the order to read them.
           - For each one, give the link, the part to read, and why it comes at this place.
-          - Add one question that each part answers. Don't give the answer.
+          - Add one question that each part answers. Don't give the answer, not in your handoff either.
+          - Your handoff's summary is the reading path.
     - gate: check
       text: Write a short summary, then press Continue.
     - stage: review
@@ -17,7 +19,8 @@ stages:
       prompt: |
           Nothing changes in the code. The user reads the sources and writes a short summary in their own words.
 
-          - Check their summary against the sources. Say what is wrong, with a link and the right fact.
+          - Check their summary against the reading path and the files you can open. Say what is wrong, with a link and the right fact.
+          - Say which facts you couldn't check yourself.
           - Name the most important thing that they left out.
           - With no summary, check only that the reading path is right, and don't answer the question for them.
     - stage: keep

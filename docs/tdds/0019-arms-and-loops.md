@@ -261,7 +261,7 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 
 ### The default loops
 
-Each but `socratic` ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)).
+Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)).
 
 | Loop       | Stages, with gates in bold                                                                                              |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -277,7 +277,7 @@ Each but `socratic` ran on a real agent on 2026-12-27, with `make test-loops` ([
 - **The explore loop's steps are a learning path.** You do them, not an arm.
 - **The research loop gives a reading path,** never the answer.
 - **These differences are in each stage's `prompt`,** so the arms stay the same in every loop.
-- **Socratic mode** is the `socratic` loop, with the Coach in place of the arms that investigate. You answer the Coach in its thread while the gate waits, and you write the fix. It has no `intent`, so only you pick it. It hasn't run on a real agent yet.
+- **Socratic mode** is the `socratic` loop, with the Coach in place of the arms that investigate. You answer the Coach in its thread while the gate waits, and you write the fix. It has no `intent`, so only you pick it.
 - **The explore loop's Reader names who knows the area best,** and why strange code is the way it is, from [`history`](#read-the-git-history).
 - **The learning loop** comes in M5.
 

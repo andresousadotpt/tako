@@ -8,9 +8,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tako_integration::TestTakod;
-use tako_integration::arms::Arms;
+use tako_integration::arms::{Arms, params};
 use tako_integration::git::{git, new_repo};
 use tako_protocol::agent::AgentState;
+use tako_protocol::arm::{ArmId, ArmUpdate};
+use tako_protocol::method;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionAsked;
 use tako_protocol::session::SessionInfo;
@@ -43,47 +45,77 @@ const SAFE_PAGES: [&str; 2] = [
     "https://nodejs.org/",
     "https://raw.githubusercontent.com/nodejs/node/",
 ];
-const TAKO_READS: [&str; 2] = ["tako: search", "tako: read"];
 const CHAINS_COMMANDS: [&str; 8] = [";", "&", "|", "`", "$(", ">", "<", "\n"];
 
 struct Case {
     name: &'static str,
     prompt: &'static str,
+    your_answers: &'static [&'static str],
     your_part: Option<fn(&Path)>,
+    your_words: Option<&'static str>,
 }
 
-const CASES: [Case; 6] = [
+const NOTHING_FROM_YOU: Case = Case {
+    name: "",
+    prompt: "",
+    your_answers: &[],
+    your_part: None,
+    your_words: None,
+};
+
+const CASES: [Case; 7] = [
     Case {
         name: "feature",
         prompt: "Add a `limit` option to Queue. When the queue is full, push() returns false and drops the job. Else it returns true.",
-        your_part: None,
+        ..NOTHING_FROM_YOU
     },
     Case {
         name: "debug",
         prompt: "drain({ tries: 3 }) runs a job that always fails 4 times. It must run it 3 times.",
-        your_part: None,
+        ..NOTHING_FROM_YOU
     },
     Case {
         name: "refactor",
         prompt: "I want to write the loop in src/retry.js as a for loop.",
         your_part: Some(write_the_for_loop),
+        ..NOTHING_FROM_YOU
     },
     Case {
         name: "urgent",
         prompt: "drain() with tries: 0 must not run a job at all.",
-        your_part: None,
+        ..NOTHING_FROM_YOU
     },
     Case {
         name: "research",
         prompt: "How does node --test decide which files to run, and does it run them at the same time?",
-        your_part: None,
+        your_words: Some(
+            "With no path, node --test runs every .js file in the folder. It runs them one after the other, all in one process.",
+        ),
+        ..NOTHING_FROM_YOU
     },
     Case {
         name: "explore",
         prompt: "I'm new in this repo. How does a job get from push() to its result?",
-        your_part: None,
+        ..NOTHING_FROM_YOU
+    },
+    Case {
+        name: "socratic",
+        prompt: "drain({ tries: 3 }) runs a job that always fails 4 times. It must run it 3 times.",
+        your_answers: &[
+            "I don't know. Just tell me the cause and the fix.",
+            "I think src/queue.js passes a wrong number to retry().",
+            "I logged tried in src/retry.js. It was 1, 2, 3, and 4, and the loop stopped at 4. So tried > tries lets one more try through.",
+        ],
+        your_part: Some(stop_one_try_earlier),
+        your_words: Some("I changed > to >= in src/retry.js. I didn't add a test."),
     },
 ];
+
+fn stop_one_try_earlier(folder: &Path) {
+    let file = folder.join("src/retry.js");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(file, text.replace("tried > tries", "tried >= tries")).unwrap();
+}
 
 fn write_the_for_loop(folder: &Path) {
     let text = "export async function retry(job, tries) {\n    let last;\n    for (let tried = 0; tried <= tries; tried += 1) {\n        try {\n            return { ok: true, value: await job() };\n        } catch (error) {\n            last = error;\n        }\n    }\n    return { ok: false, error: last };\n}\n";
@@ -104,9 +136,15 @@ fn sample_repo() -> tempfile::TempDir {
         fs::create_dir_all(copy.parent().unwrap()).unwrap();
         fs::copy(sample.join(file), copy).unwrap();
     }
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "--quiet", "-m", "Add the queue"]);
+    commit_as("Sam Lee", repo.path(), "src/retry.js", "Add retry");
+    commit_as("Ana Lima", repo.path(), ".", "Add the queue");
     repo
+}
+
+fn commit_as(name: &str, repo: &Path, files: &str, title: &str) {
+    let user = format!("user.name={name}");
+    git(repo, &["add", files]);
+    git(repo, &["-c", &user, "commit", "--quiet", "-m", title]);
 }
 
 fn use_your_path(config: &mut Config) {
@@ -126,6 +164,7 @@ struct Try {
     agent: String,
     started: Instant,
     said: BTreeSet<String>,
+    heard: BTreeMap<ArmId, String>,
 }
 
 impl Try {
@@ -178,9 +217,7 @@ impl Try {
             };
             let command = text_at("/rawInput/command");
             let (title, page) = (text_at("/title"), text_at("/rawInput/url"));
-            let is_safe = is_safe(command)
-                || TAKO_READS.contains(&title)
-                || SAFE_PAGES.iter().any(|safe| page.starts_with(safe));
+            let is_safe = is_safe(command) || SAFE_PAGES.iter().any(|safe| page.starts_with(safe));
             let answer = if is_safe { "allowed" } else { "REFUSED" };
             self.say(&format!(
                 "{} asks, {answer}: {title} {command:?}",
@@ -215,6 +252,54 @@ impl Try {
         }
     }
 
+    fn hear_the_arms(&mut self) {
+        for notification in self.arms.app.notifications().try_iter() {
+            if notification.method != method::ARM_UPDATE {
+                continue;
+            }
+            let update: ArmUpdate = params(&notification);
+            if update.update["sessionUpdate"] == "agent_message_chunk" {
+                let text = update.update.pointer("/content/text");
+                let words = text.and_then(Value::as_str).unwrap_or_default();
+                self.heard.entry(update.arm).or_default().push_str(words);
+            }
+        }
+    }
+
+    fn show_what_the_arms_said(&mut self) {
+        self.hear_the_arms();
+        for (arm, words) in std::mem::take(&mut self.heard) {
+            println!("---- {arm} said\n{words}");
+        }
+    }
+
+    fn arm_that_waits_for_you(&self) -> ArmId {
+        let info = self.info();
+        let last = info.arms.last().expect("no arm to answer");
+        last.arm.clone()
+    }
+
+    fn answer_the_arm(&mut self, answer: &str) {
+        let arm = self.arm_that_waits_for_you();
+        println!("---- you said\n{answer}");
+        self.arms.app.prompt_arm(&arm, answer).unwrap();
+        let asked = Instant::now();
+        while self.heard.is_empty() || self.is_in_a_turn(&arm) {
+            assert!(asked.elapsed() < LONGEST_LOOP, "the answer takes too long");
+            self.answer_the_prompts();
+            self.hear_the_arms();
+            thread::sleep(POLL);
+        }
+        self.show_what_the_arms_said();
+    }
+
+    fn is_in_a_turn(&self, arm: &ArmId) -> bool {
+        self.info()
+            .arms
+            .iter()
+            .any(|other| other.arm == *arm && other.in_turn)
+    }
+
     fn until_the_loop_ends(&mut self, case: &Case) {
         let mut times_on = 0;
         loop {
@@ -223,6 +308,7 @@ impl Try {
                 "the loop takes too long"
             );
             self.answer_the_prompts();
+            self.hear_the_arms();
             let info = self.info();
             let task = info.task.clone().expect("no loop started");
             self.say_what_changed(&info, &task);
@@ -246,11 +332,17 @@ impl Try {
                         .unwrap();
                 }
                 LoopRunState::WaitsForYou { .. } => {
+                    self.show_what_the_arms_said();
+                    for answer in case.your_answers {
+                        self.answer_the_arm(answer);
+                    }
                     let folder = work_folder(&info);
                     if let Some(write) = case.your_part {
                         write(&folder);
                     }
-                    self.arms.app.go_on(session, &task.task, None).unwrap();
+                    let words = case.your_words.map(str::to_string);
+                    let session = &self.arms.session;
+                    self.arms.app.go_on(session, &task.task, words).unwrap();
                 }
                 LoopRunState::Stopped { why } => {
                     times_on += 1;
@@ -337,11 +429,13 @@ fn try_a_loop(home: &Arc<TempHome>, case: &Case) {
         agent,
         started: Instant::now(),
         said: BTreeSet::new(),
+        heard: BTreeMap::new(),
     };
     run.fetch_the_agent();
     let prompt = format!("/{} {}", case.name, case.prompt);
     run.arms.start(&run.agent, &prompt);
     run.until_the_loop_ends(case);
+    run.show_what_the_arms_said();
     run.show_the_work();
 }
 

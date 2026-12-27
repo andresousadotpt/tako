@@ -285,3 +285,40 @@ fn what_you_write_at_a_gate_goes_to_the_arms_of_the_next_stage() {
     say("").unwrap();
     ship.until_run_has("is: done");
 }
+
+#[test]
+fn you_can_talk_to_an_arm_while_the_gate_after_it_waits() {
+    let maker = turn("", "What did you see?") + &turn("", "The count is wrong. Go fix it.");
+    let judge = turn("", "Fixed.");
+    let actors = [
+        Actor {
+            name: "maker",
+            fields: "tools: [read]",
+            turns: &maker,
+        },
+        Actor {
+            name: "judge",
+            fields: "tools: [read]",
+            turns: &judge,
+        },
+    ];
+    let ship = LoopTest::start(FAKE_AGENT, WAITS, &actors);
+    ship.until_run_has("waits_for_you");
+    let task = ship.task();
+    let maker = task.run.unwrap().stages[0].arms[0].arm.clone();
+
+    let turn_ends = || -> ArmTurnEnded { ship.arms.next_of(method::ARM_TURN_ENDED, &maker) };
+    turn_ends();
+    ship.arms.app.prompt_arm(&maker, "It ran 4 times.").unwrap();
+    turn_ends();
+    assert!(ship.prompts("maker")[1].contains("It ran 4 times."));
+    let run = ship.task().run.unwrap();
+    assert!(matches!(run.state, LoopRunState::WaitsForYou { .. }));
+    assert!(ship.prompts("judge").is_empty());
+
+    let app = &ship.arms.app;
+    app.go_on(&ship.arms.session, &task.task, None).unwrap();
+    ship.until_task(|task| !ship.prompts("judge").is_empty() && task.run.is_some());
+    let judged = ship.prompts("judge").remove(0);
+    assert!(judged.contains("The count is wrong."), "{judged}");
+}
