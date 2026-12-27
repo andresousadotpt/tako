@@ -21,7 +21,7 @@ const SHARE: f32 = 0.302;
 const HEAD: f32 = 36.;
 const LINE: f32 = 20.;
 const SIDE: f32 = 14.;
-const BEFORE_THE_TEXT: f32 = 8.;
+const EDITORS_OWN_PADDING: f32 = 6.;
 
 pub(super) struct LitLine {
     row: usize,
@@ -118,7 +118,7 @@ impl LoopCanvas {
             .readonly(self.is_shipped())
             .appearance(false)
             .bordered(false)
-            .gutter_style(GutterStyle::default().with_gap(px(0.)))
+            .gutter_style(GutterStyle::default().with_gap(px(SIDE)))
             .text_role(TextRole::MonoSmall, cx)
             .line_height(px(LINE))
             .size_full();
@@ -142,8 +142,8 @@ impl LoopCanvas {
                     .flex_1()
                     .min_h_0()
                     .py(px(4.))
-                    .ml(px(BEFORE_THE_TEXT))
-                    .mr(px(-BEFORE_THE_TEXT))
+                    .ml(px(-EDITORS_OWN_PADDING))
+                    .mr(px(-2. * EDITORS_OWN_PADDING))
                     .child(editor),
             )
             .children(self.file_foot(cx))

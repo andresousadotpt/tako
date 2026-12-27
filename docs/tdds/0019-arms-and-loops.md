@@ -409,7 +409,7 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts. Built, with **Change** and **Your default loop**.
 7. **The default loops** (#45, #46), tried on real agents (#75).
 8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, then the page. Built.
-9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`.
+9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`. Done.
 
 ## Open
 
