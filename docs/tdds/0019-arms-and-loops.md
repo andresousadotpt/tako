@@ -64,7 +64,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 
 ### Definitions
 
-`takod` reads the shipped files, `~/.tako`, and each session folder's `.tako/`. It keeps them in memory, and reads a file again when it changes.
+`takod` reads the shipped files, `~/.tako`, and each folder's `.tako/`. It reads the files again each time it needs them, so an answer is never out of date.
 
 - **A repo's files count only after you trust the repo.** `takod` reads them from your folder, never from an arm's worktree. So an arm can't change its own limits.
 - **The trust question** shows an arm's `model`, `tools`, `permissions`, `replaces`, and `stage`, and a loop's `stages`.
@@ -207,14 +207,14 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 ### Interfaces
 
-| Name                               | Kind         | What                                                                                  |
-| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
-| `arm_file.list`, `loop.list`       | Request      | `session` or none. Every file, with its place, its fields, its error, and if it's off |
-| `arm_file.changed`, `loop.changed` | Notification | The same shape                                                                        |
-| `arm_file.set_off`                 | Request      | `name`, `off`, and where: `session`, `repo`, or `you`                                 |
-| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                  |
-| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                     |
-| `file.check`                       | Request      | Now checks arm and loop files too                                                     |
+| Name                               | Kind         | What                                                                                                               |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `arm_file.list`, `loop.list`       | Request      | `folders`. Every shipped file, yours, and those of each folder you trust, with its place, its fields, or its error |
+| `arm_file.changed`, `loop.changed` | Notification | Empty. A file in `~/.tako` changed. For a repo's files, the app gets `repo_trust.changed`                          |
+| `arm_file.set_off`                 | Request      | `name`, `off`, and where: `session`, `repo`, or `you`                                                              |
+| `task.go_on`                       | Request      | `session`, `task`. **Continue** at a gate, or **Go on** after a stop                                               |
+| `loop.change`                      | Request      | #44: one change to a loop file, with the hash of the file you saw                                                  |
+| `file.check`                       | Request      | Now checks arm and loop files too                                                                                  |
 
 - **`Task` gets `run`:** its state (`running`, `waiting`, `stopped`, or `done`), its stage, how often it went back, and why it stopped. `PROTOCOL` goes up.
 - **`task.change_plan`** gets the kind `loop`, for **Change** in the loop line. Its arms stop, and the new loop starts from its first stage.
@@ -267,7 +267,7 @@ These have no mockup. Each is drawn and approved before its build:
 
 ## Checks
 
-- **Speed:** `takod` finds an arm or a loop in memory. The runner starts the next stage in under 50 ms after the last turn ends, without the agent's own start. `make check-speed` stays green.
+- **Speed:** arm and loop files are small, so reading them again is quick. The runner starts the next stage in under 50 ms after the last turn ends, without the agent's own start. `make check-speed` stays green.
 - **Security and privacy:** a repo's files wait for trust, and come from your folder only. `tools` only takes away. Nothing new leaves your Mac.
 - **Tests:**
     - Files: each field, each error with its line, and which file wins, for every mix of repo, you, and shipped.

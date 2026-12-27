@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::agent_methods;
 use crate::app_check::{AppGate, SentBefore};
+use crate::arm_file_methods;
 use crate::arm_methods;
 use crate::ask_methods;
 use crate::attach_methods::{self, Caller};
@@ -322,6 +323,10 @@ impl Connection {
             method::INDEX_STATUS => self.reply(id, Ok(self.daemon.index_status())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
             method::INDEX_READ_AGAIN => self.reply(id, self.daemon.read_again(params)),
+            method::ARM_FILE_LIST => self.reply_later(
+                id,
+                arm_file_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::AGENT_LIST => {
                 self.reply_later(id, agent_methods::list(Arc::clone(&self.daemon)))
             }

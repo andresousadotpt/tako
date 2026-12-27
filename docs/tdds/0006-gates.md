@@ -362,7 +362,7 @@ files:
     | `.agents/mcp.json`        | Each stdio server's full command, args, and env names. Each http server's URL |
     | `.tako/bots/`             | Each bot: trigger, mode, MCP servers, and rules                               |
     | `.tako/schedules/`        | Each schedule: when, and its command                                          |
-    | `.tako/arms/`             | Each arm: agent, tools, and rules                                             |
+    | `.tako/arms/`             | Each arm: model, tools, rules, the arm it replaces, and its stage             |
     | `.tako/loops/`            | Each loop and its stages                                                      |
     | `.tako/permissions.yaml`  | Every rule. Allow rules first                                                 |
     | Any other file            | Its path, and "tako will read this"                                           |

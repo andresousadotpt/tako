@@ -61,7 +61,7 @@ when:
 Every migration needs a down step. List any that don't.
 ```
 
-This arm runs in the Review stage of every loop, when a task changes a migration. [ADR 0024](../adrs/0024-arm-and-loop-files.md#arm-file) lists every field.
+This arm runs in the Review stage of every loop, when a task changes a migration. The file is named `rollback-check.md`, like its `name`. [ADR 0024](../adrs/0024-arm-and-loop-files.md#arm-file) lists every field.
 
 The default arms are the same kind of file. You can edit, copy, or turn them off. Every arm gets the writing rule by default. Share arms with a team or publicly, like [loops](../loops/README.md#custom-loops).
 

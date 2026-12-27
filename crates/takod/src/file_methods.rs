@@ -10,6 +10,7 @@ use tako_protocol::types::SessionId;
 
 use crate::agents;
 use crate::daemon::Daemon;
+use crate::definitions;
 use crate::files;
 use crate::mcp;
 use crate::params::field;
@@ -58,6 +59,7 @@ pub fn check_folders(daemon: &Daemon, folders: &[PathBuf]) -> FileCheckResult {
     let folders: Vec<_> = folders.iter().map(own).collect();
     let mut found = FileCheckResult::default();
     agents::load::check(home, &mut found);
+    definitions::check::check(home, &folders, &mut found);
     rules::check::check(home, &folders, &mut found);
     mcp::problems::check(home, &folders, &mut found);
     syntax_themes::check(home, &mut found);

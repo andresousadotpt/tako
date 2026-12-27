@@ -59,7 +59,7 @@ pub async fn check_unchecked(daemon: &Arc<Daemon>, repos: &FolderRepos) {
     check_all(Arc::clone(daemon), unchecked).await;
 }
 
-async fn check_folders_never_checked(daemon: &Arc<Daemon>, folders: &[PathBuf]) {
+pub async fn check_folders_never_checked(daemon: &Arc<Daemon>, folders: &[PathBuf]) {
     let never_checked: Vec<PathBuf> = folders
         .iter()
         .filter(|folder| daemon.trust().known(folder).is_none())

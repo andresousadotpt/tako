@@ -12,6 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::load::agents_folder;
+use crate::definitions::arm::ARMS;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
 use crate::scratch::SCRATCH;
@@ -43,6 +44,7 @@ pub enum Change {
 pub struct HomeChanged {
     pub settings: UnboundedSender<()>,
     pub agents: UnboundedSender<()>,
+    pub arms: UnboundedSender<()>,
     pub mcp: UnboundedSender<()>,
     pub syntax_themes: UnboundedSender<()>,
     pub repos: UnboundedSender<()>,
@@ -56,6 +58,7 @@ pub fn watch_home(
     let home = fs::canonicalize(home)?;
     let settings = layout::settings_path(&home);
     let agents = agents_folder(&home);
+    let arms = home.join(ARMS.folder);
     let mcp = home.join(layout::MCP_FILE);
     let syntax_themes = syntax_themes::folder(&home);
     let repos = home.join(REPOS_FOLDER);
@@ -70,6 +73,9 @@ pub fn watch_home(
         }
         if touches_folder(&change, &agents) {
             let _ = changed.agents.send(());
+        }
+        if touches_folder(&change, &arms) {
+            let _ = changed.arms.send(());
         }
         if touches_file(&change, &mcp) {
             let _ = changed.mcp.send(());

@@ -14,6 +14,7 @@ use tako_protocol::types::Empty;
 use tokio::sync::{mpsc, watch};
 
 use crate::agent_methods;
+use crate::arm_file_methods;
 use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::error::without_code;
@@ -132,6 +133,7 @@ fn start_meaning(daemon: &Arc<Daemon>) -> meaning::Running {
 fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeWatcher> {
     let (settings_changed, mut changes) = mpsc::unbounded_channel();
     let (agents_changed, agent_changes) = mpsc::unbounded_channel();
+    let (arms_changed, arm_changes) = mpsc::unbounded_channel();
     let (mcp_changed, mcp_changes) = mpsc::unbounded_channel();
     let (themes_changed, theme_changes) = mpsc::unbounded_channel();
     let (repos_changed, repo_changes) = mpsc::unbounded_channel();
@@ -149,6 +151,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let changed = HomeChanged {
         settings: settings_changed,
         agents: agents_changed,
+        arms: arms_changed,
         mcp: mcp_changed,
         syntax_themes: themes_changed,
         repos: repos_changed,
@@ -157,6 +160,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
         .ok()?;
     reload_agents_on_change(daemon, agent_changes);
+    notify_arms_on_change(daemon, arm_changes);
     notify_mcp_on_change(daemon, mcp_changes);
     notify_theme_on_change(daemon, theme_changes);
     check_language_servers_on_change(daemon, repo_changes);
@@ -174,6 +178,15 @@ fn reload_agents_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedRec
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
             agent_methods::reload(&daemon);
+        }
+    });
+}
+
+fn notify_arms_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::UnboundedReceiver<()>) {
+    let daemon = Arc::clone(daemon);
+    tokio::spawn(async move {
+        while changes.recv().await.is_some() {
+            arm_file_methods::notify_changed(&daemon);
         }
     });
 }

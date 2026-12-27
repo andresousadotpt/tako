@@ -1,0 +1,32 @@
+pub mod arm;
+pub mod check;
+mod fields;
+mod folder;
+mod name;
+mod shipped;
+
+use std::path::{Path, PathBuf};
+
+use tako_protocol::repo_or_folder::RepoOrFolder;
+
+pub use folder::{DefinitionFile, Kind};
+pub use shipped::shipped_arms;
+
+use crate::trust::files::TAKO_FOLDER;
+use crate::trust::links::why_tako_ignores;
+
+pub fn your_files<T>(home: &Path, kind: &Kind<T>) -> Vec<DefinitionFile<T>> {
+    folder::read(&home.join(kind.folder), kind, |_| None)
+}
+
+pub fn repo_files<T>(repo: &Path, own: RepoOrFolder, kind: &Kind<T>) -> Vec<DefinitionFile<T>> {
+    let folder = repo_folder(repo, kind);
+    if why_tako_ignores(repo, &folder, own).is_some() {
+        return Vec::new();
+    }
+    folder::read(&folder, kind, |file| why_tako_ignores(repo, file, own))
+}
+
+fn repo_folder<T>(repo: &Path, kind: &Kind<T>) -> PathBuf {
+    repo.join(TAKO_FOLDER).join(kind.folder)
+}

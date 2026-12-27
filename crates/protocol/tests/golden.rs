@@ -13,6 +13,9 @@ use tako_protocol::arm::{
     FolderAddedUpdate, NEW_AGENT_SESSION, NewWorktreeUpdate, SavedAsAFolderUpdate,
     SessionStopParams, SessionStopResult, WritesInYourFolderUpdate,
 };
+use tako_protocol::arm_file::{
+    ArmFields, ArmFile, ArmFileContent, ArmFileList, ArmFileListParams, ArmFilePlace, ArmTool,
+};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
@@ -481,6 +484,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(trust_messages());
     all.extend(rule_messages());
     all.extend(model_messages());
+    all.extend(arm_file_messages());
     all.extend(mcp_server_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
@@ -4259,6 +4263,78 @@ fn sign_in_messages() -> Vec<(&'static str, String)> {
                 "grok",
                 "grok can't sign in through tako. Sign in from its terminal, in its /mcp panel.",
             )),
+        ),
+    ]
+}
+
+fn arm_files() -> ArmFileList {
+    let api = PathBuf::from("/Users/example/repos/api");
+    let broken = api.join(".tako/arms/rollback-check.md");
+    ArmFileList {
+        files: vec![
+            ArmFile {
+                name: "splitter".to_string(),
+                place: ArmFilePlace::Shipped,
+                content: ArmFileContent::Arm(ArmFields {
+                    shown_name: Some("Splitter".to_string()),
+                    tools: vec![ArmTool::Read],
+                    model: None,
+                    replaces: None,
+                    stage: None,
+                    changes: Vec::new(),
+                    writes_plan: true,
+                }),
+            },
+            ArmFile {
+                name: "sql-reviewer".to_string(),
+                place: ArmFilePlace::Yours {
+                    path: PathBuf::from("/Users/example/.tako/arms/sql-reviewer.md"),
+                },
+                content: ArmFileContent::Arm(ArmFields {
+                    shown_name: None,
+                    tools: vec![ArmTool::Read, ArmTool::Mcp],
+                    model: Some(ModelSetting {
+                        agent: Some("claude-code".to_string()),
+                        name: Some("sonnet".to_string()),
+                        effort: Some("low".to_string()),
+                    }),
+                    replaces: Some("reviewer".to_string()),
+                    stage: Some("review".to_string()),
+                    changes: vec!["migrations/**".to_string()],
+                    writes_plan: false,
+                }),
+            },
+            ArmFile {
+                name: "rollback-check".to_string(),
+                place: ArmFilePlace::Repo {
+                    folder: api,
+                    path: broken.clone(),
+                },
+                content: ArmFileContent::Error(FileError {
+                    path: broken,
+                    line: Some(3),
+                    column: None,
+                    message: "\"tool\" isn't a field of an arm file. Did you mean \"tools\"?"
+                        .to_string(),
+                }),
+            },
+        ],
+    }
+}
+
+fn arm_file_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "arm-file-list-request",
+            request(
+                method::ARM_FILE_LIST,
+                Some(value(ArmFileListParams { folders: folders() })),
+            ),
+        ),
+        ("arm-file-list-result", result(arm_files())),
+        (
+            "arm-file-changed",
+            notification(method::ARM_FILE_CHANGED, Empty {}),
         ),
     ]
 }

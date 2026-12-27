@@ -17,7 +17,10 @@ pub const READ_ONLY: &str = "tako will read this.";
 const KINDS: [(&str, &[&str]); 4] = [
     (".tako/bots/", &["trigger", "mode", "mcp", "permissions"]),
     (".tako/schedules/", &["cron", "run"]),
-    (".tako/arms/", &["agent", "tools", "permissions"]),
+    (
+        ".tako/arms/",
+        &["model", "tools", "permissions", "replaces", "stage"],
+    ),
     (".tako/loops/", &["stages"]),
 ];
 

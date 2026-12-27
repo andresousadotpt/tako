@@ -139,7 +139,7 @@ Two files can have the same name. The nearest one wins: the repo's, then yours, 
 
 ### Mistakes
 
-A field that isn't on this page is an error, and tako doesn't use the file. A typo in `tools` could otherwise give an arm more than you meant. [`tako check`](../tdds/0003-storage.md#tako-check) shows the line.
+A `README.md` in the folder isn't an arm, so tako skips it. A field that isn't on this page is an error, and tako doesn't use the file. A typo in `tools` could otherwise give an arm more than you meant. [`tako check`](../tdds/0003-storage.md#tako-check) shows the line.
 
 ### What changes on the screens
 

@@ -247,13 +247,14 @@ One loader reads every YAML file and every Markdown file with frontmatter.
 Checked 4 files: 1 error, 1 warning.
 ```
 
-| File                                                  | What it checks                                                                                                                     |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `~/.tako/agents/*.yaml`                               | Each [agent profile](0005-agents.md#agent-profiles): it parses, its `lock` file exists, and no two share a `name`                  |
-| `~/.tako/settings.yaml`                               | It parses, and each rule under `permissions` ([TDD 0006](0006-gates.md#rules))                                                     |
-| `.tako/permissions.yaml` in each folder               | It parses, and each rule. `drop` is an error here                                                                                  |
-| `~/.tako/mcp.json`, `.agents/mcp.json` in each folder | Each server ([TDD 0007](0007-mcp.md)). A `${keychain:…}` in a repo file or with a bad name is an error. One in `args` is a warning |
-| `~/.tako/syntax-themes/*.json`                        | It parses as a theme file ([TDD 0012](0012-editor.md#syntax-themes))                                                               |
+| File                                                  | What it checks                                                                                                                                         |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `~/.tako/agents/*.yaml`                               | Each [agent profile](0005-agents.md#agent-profiles): it parses, its `lock` file exists, and no two share a `name`                                      |
+| `arms/` in `~/.tako` and in each folder's `.tako/`    | Each arm file ([ADR 0024](../adrs/0024-arm-and-loop-files.md)). Two arms that replace the same one are an error. One that replaces nobody is a warning |
+| `~/.tako/settings.yaml`                               | It parses, and each rule under `permissions` ([TDD 0006](0006-gates.md#rules))                                                                         |
+| `.tako/permissions.yaml` in each folder               | It parses, and each rule. `drop` is an error here                                                                                                      |
+| `~/.tako/mcp.json`, `.agents/mcp.json` in each folder | Each server ([TDD 0007](0007-mcp.md)). A `${keychain:…}` in a repo file or with a bad name is an error. One in `args` is a warning                     |
+| `~/.tako/syntax-themes/*.json`                        | It parses as a theme file ([TDD 0012](0012-editor.md#syntax-themes))                                                                                   |
 
 - **Exit code.** `0` with no errors, even with warnings. `1` with any error.
 - **Repo files before trust.** `file.check` reads a folder's files even when you haven't trusted the repo. It only reads them, so nothing runs.
