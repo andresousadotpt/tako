@@ -573,7 +573,12 @@ Each step ships on its own and leaves tako working. All of it is #41.
 
 ## Open
 
-- **A loop with no arm that writes,** like research. The agent suggests no plan card and no **Go**, since nothing waits for you.
+Nothing.
+
+What @andresousadotpt decided on 2026-12-27:
+
+- **A loop with no arm that writes,** like research, shows no plan card and no **Go**. Nothing waits for you there.
+- **The urgent loop has no Go,** though its Writer writes ([TDD 0019](0019-arms-and-loops.md#the-default-loops)).
 
 What @andresousadotpt decided on 2026-12-26:
 

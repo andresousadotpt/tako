@@ -1,6 +1,6 @@
 # 0024 Arm and loop files: one job per arm, one list of stages per loop
 
-**Status:** Proposed · 2026-12-27
+**Status:** Accepted · 2026-12-27
 
 This ADR fixes the fields of an arm file and a loop file. You and your team write these files, and keep them in repos, so a later change would break them.
 
@@ -152,7 +152,7 @@ A field that isn't on this page is an error, and tako doesn't use the file. A ty
 | `- read: [reader, researcher]` | `- stage: read` and `arms: […]`         | One shape for short and long stages, and a clear error for a typo |
 | `- gate: you approve plan`     | `- gate: plan`                          | Same reason                                                       |
 
-The picture parts of both screens stay.
+The picture parts of both screens stay. @andresousadotpt accepted this ADR and these changes on 2026-12-27.
 
 ## Options
 

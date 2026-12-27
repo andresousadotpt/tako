@@ -80,12 +80,15 @@ tako uses the first of these that is set:
 3. **Repo**: the repo's default, for example "payments always uses our custom `careful` loop".
 4. **You**: your default. Until you change it, it's **Auto**: tako picks a loop from the prompt's [intent](#read-the-prompt).
 
-Before arms start, tako shows the loop and its arms. You can change them, then go. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
+Before an arm writes, tako shows the loop and its arms. You can change them, then press **Go**. The arms that only read start at once. The [urgent loop](urgent.md) doesn't wait for **Go**. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
 
 ## Custom loops
 
-- A loop is a named list of stages (Predict, Delegate, Compare, Keep, …) plus rules: when it starts, and how much learning it adds.
-- Loops are YAML files. tako runs the loop from the YAML. The **loop canvas**, a visual editor like n8n, edits the same file.
+- A loop is a named list of stages, plus rules: when it starts, and how much learning it adds.
+- A stage names its arms, which run at the same time. Predict, Compare, and Keep are stages that tako runs itself.
+- A gate between two stages waits for you: for **Go** on the plan, or for **Continue**.
+- A stage can send the work back, like the Reviewer to the Writer, a set number of times. Then the loop stops and asks you.
+- Loops are YAML files. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) lists every field. tako runs the loop from the YAML. The **loop canvas**, a visual editor like n8n, edits the same file.
 - A loop can set a model for all its arms, or for one stage, never for one arm. An arm's own setting wins over the loop's. See [ADR 0016](../adrs/0016-model-settings.md).
 - When you create a loop, tako asks: global (`~/.tako/loops/`) or repo (`.tako/loops/`)?
 - Share loops with a team or publicly.

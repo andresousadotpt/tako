@@ -1,12 +1,12 @@
 # 0019 Arms and loops from files
 
-**Status:** Review · 2026-12-27
+**Status:** Accepted · 2026-12-27
 
 ## Context
 
 tako loads arms and loops from files, and runs a loop's stages in order. This TDD plans the loader, the runner, and how you pick a loop. It's for issues #42 to #46.
 
-[ADR 0024](../adrs/0024-arm-and-loop-files.md) holds the fields of both files, and is Proposed too. These docs decide the rest:
+[ADR 0024](../adrs/0024-arm-and-loop-files.md) holds the fields of both files. These docs decide the rest:
 
 | Doc                                                | What it decides for this build                           |
 | -------------------------------------------------- | -------------------------------------------------------- |
@@ -293,10 +293,14 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 
 ## Open
 
-1. **The YAML differs from screens 13 and 14.** Accept [ADR 0024](../adrs/0024-arm-and-loop-files.md#what-changes-on-the-screens), or keep the short form on the screens? The agent suggests the ADR.
-2. **The urgent loop has no Go.** It starts to write at once, in its own worktree. On 2026-12-21, @andresousadotpt decided that **Go** holds the arms that write, so this would be an exception. The agent suggests this, because urgent means you ship now and learn later.
-3. **A loop with no arm that writes** shows no plan card and no **Go**, since nothing waits for you. This is also open in [TDD 0014](0014-plan-compare.md#open).
-4. **When the Reviewer says no twice,** the loop stops and asks you. The agent suggests 2, as on screen 14.
+Nothing.
+
+What @andresousadotpt decided on 2026-12-27:
+
+- **The YAML of [ADR 0024](../adrs/0024-arm-and-loop-files.md#what-changes-on-the-screens)** replaces the one on screens 13 and 14.
+- **The urgent loop has no Go.** It starts to write at once, in its own worktree. It's the one exception to "Go holds the arms that write" ([TDD 0014](0014-plan-compare.md#open)).
+- **A loop with no arm that writes** shows no plan card and no **Go**.
+- **The Reviewer sends work back at most 2 times** in the feature loop. Then the loop stops and asks you.
 
 ## Sources
 

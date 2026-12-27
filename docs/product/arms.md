@@ -43,11 +43,25 @@ A handoff is at most 8,000 characters. You can still read an arm's full transcri
 
 An arm is a file (YAML or Markdown). When you create one, tako asks where it goes: `~/.tako/arms/` (global) or `.tako/arms/` in the repo (shared with the team). An arm file sets:
 
-- name and role (its prompt)
+- its name and its role (the prompt)
 - its model setting: the agent, the model, and the effort, like Claude Code, Sonnet, and low. Without one, it uses your default. See [ADR 0016](../adrs/0016-model-settings.md)
-- which tools it may use
-- where it fits in a loop (which stage, before or after which arm)
-- what it outputs (a plan, a diff, a practice item, a report), passed on as a [handoff](#handoffs)
+- which tools it may use: `read`, `edit`, `run`, `fetch`, and `mcp`. Without a list, it only reads
+- which stage it joins, and which changed files it waits for
+
+```markdown
+---
+name: rollback-check
+shown_name: Rollback check
+tools: [read]
+stage: review
+when:
+    changes: [migrations/**]
+---
+
+Every migration needs a down step. List any that don't.
+```
+
+This arm runs in the Review stage of every loop, when a task changes a migration. [ADR 0024](../adrs/0024-arm-and-loop-files.md#arm-file) lists every field.
 
 The default arms are the same kind of file. You can edit, copy, or turn them off. Every arm gets the writing rule by default. Share arms with a team or publicly, like [loops](../loops/README.md#custom-loops).
 
@@ -62,4 +76,4 @@ replaces: reviewer
 
 Every loop now uses `rust-reviewer` where it used the Reviewer. You don't edit the loops.
 
-You can also turn an arm off for one session or one repo.
+You can also turn an arm off for one session, for one repo, or everywhere.

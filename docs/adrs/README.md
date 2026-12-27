@@ -37,7 +37,7 @@ Every decision serves three goals, in this order:
 | [0021](0021-fuzzy-search.md)       | Fuzzy search with `frizbee`, inside the `tako-search` crate only                                                                             | Accepted |
 | [0022](0022-model-engine.md)       | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
 | [0023](0023-docs-site.md)          | Publish every doc in the repo as one site, built with Starlight, on GitHub Pages                                                             | Accepted |
-| [0024](0024-arm-and-loop-files.md) | Arm files with one job and five tool words, and loop files with one list of stages and gates                                                 | Proposed |
+| [0024](0024-arm-and-loop-files.md) | Arm files with one job and five tool words, and loop files with one list of stages and gates                                                 | Accepted |
 
 ## Speed budget
 
