@@ -32,7 +32,21 @@ fn problem(error: &FileError, kind: &str) -> String {
         (Some(line), None) => format!(":{line}"),
         _ => String::new(),
     };
-    format!("{}{place}: {kind}: {}", error.path.display(), error.message)
+    without_control_codes(&format!(
+        "{}{place}: {kind}: {}",
+        error.path.display(),
+        error.message
+    ))
+}
+
+fn without_control_codes(text: &str) -> String {
+    text.chars()
+        .map(|char| match char {
+            '\n' => char.to_string(),
+            _ if char.is_control() => char.escape_default().to_string(),
+            _ => char.to_string(),
+        })
+        .collect()
 }
 
 fn summary(found: &FileCheckResult) -> String {
@@ -79,6 +93,20 @@ mod tests {
         assert_eq!(
             problem(&error(None, None), "warning"),
             "/home/example/.tako/settings.yaml: warning: exec(ls): isn't a rule type."
+        );
+    }
+
+    #[test]
+    fn a_problem_shows_control_codes_and_never_sends_them() {
+        let error = FileError {
+            path: PathBuf::from("/repo/.tako/arms/\u{1b}]0;title\u{7}.yaml"),
+            line: None,
+            column: None,
+            message: "\u{1b}[2J isn't a rule.\nSecond line, é".to_string(),
+        };
+        assert_eq!(
+            problem(&error, "error"),
+            "/repo/.tako/arms/\\u{1b}]0;title\\u{7}.yaml: error: \\u{1b}[2J isn't a rule.\nSecond line, é"
         );
     }
 
