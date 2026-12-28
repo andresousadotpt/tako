@@ -66,6 +66,7 @@ use crate::pull_requests::Offer;
 use crate::pull_requests::after_merge_view::AfterMergeView;
 use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
+use crate::retro_card::RetroCard;
 use crate::session_header::{self, StopAll};
 use crate::side_pane::{PeekAnyway, Place, SaveAsAFolder, SidePane};
 use crate::task_controls::TaskControls;
@@ -159,6 +160,7 @@ pub struct SessionView {
     compare_cards: Entity<CompareCards>,
     guess_card: Entity<GuessCard>,
     explain_card: Entity<ExplainCard>,
+    retro_card: Entity<RetroCard>,
     keep_rule: Entity<KeepRule>,
     rows_of_the_card: Option<Range<usize>>,
     hid_the_answer: bool,
@@ -250,6 +252,7 @@ impl SessionView {
         plan_card.update(cx, |card, cx| card.connect(task_controls.clone(), cx));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
+        let retro_card = cx.new(|_| RetroCard::new(connection.clone()));
         let explain_card = cx.new(|_| ExplainCard::new(connection.clone()));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
@@ -260,6 +263,7 @@ impl SessionView {
         let subscriptions = vec![
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
             cx.observe(&explain_card, |_, _, cx| cx.notify()),
+            cx.observe(&retro_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&explain_card, |view, _, goes_on: &GoesOn, cx| {
                 view.goes_on_with(goes_on.0, cx)
             }),
@@ -360,6 +364,7 @@ impl SessionView {
             compare_cards,
             guess_card,
             explain_card,
+            retro_card,
             keep_rule,
             rows_of_the_card: None,
             hid_the_answer: false,
@@ -431,6 +436,10 @@ impl SessionView {
 
     pub fn editor(&self) -> &Entity<EditorView> {
         &self.editor
+    }
+
+    pub fn retro_card(&self) -> &Entity<RetroCard> {
+        &self.retro_card
     }
 
     pub fn compare_cards(&self) -> &Entity<CompareCards> {
@@ -2126,6 +2135,13 @@ impl SessionView {
         if is_new && !self.is_typing(window, cx) {
             let focus = self.guess_card.read(cx).where_you_answer(cx);
             focus.focus(window, cx);
+        }
+        let asks = self
+            .retro_card
+            .update(cx, |card, cx| card.follow(session, window, cx));
+        if asks && !self.is_typing(window, cx) {
+            let focus = self.retro_card.read(cx).where_you_answer(cx);
+            focus.into_iter().for_each(|focus| focus.focus(window, cx));
         }
         let explains = self
             .explain_card

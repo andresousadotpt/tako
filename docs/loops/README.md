@@ -79,7 +79,7 @@ high_stakes:
 
 ## The retro
 
-At the end of a session, tako asks one line: "What surprised you?"
+Once per session, after the first compare you close, tako asks one line: "What surprised you?"
 
 - Type or dictate it. **Esc** skips it, with no penalty.
 - tako saves the line as a [note](../learning/notes.md).

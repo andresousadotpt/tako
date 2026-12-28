@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::task::{
-    PlanChange, TaskChangePlanParams, TaskCloseCompareParams, TaskGoOnParams, TaskStartParams,
-};
+use tako_protocol::task::{PlanChange, TaskChangePlanParams, TaskGoOnParams, TaskStartParams};
 use tako_protocol::types::Empty;
 
 use crate::daemon::Daemon;
@@ -86,15 +84,5 @@ pub async fn go_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, 
     }
     let words = params.words.as_deref();
     runner::go_on(&daemon, &params.session, &params.task, words).await?;
-    Ok(Empty {})
-}
-
-pub fn close_compare(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
-    let params = TaskCloseCompareParams {
-        session: field(params, "session")?,
-        task: field(params, "task")?,
-        compare: field(params, "compare")?,
-    };
-    tasks::close_compare(daemon, &params.session, &params.task, &params.compare)?;
     Ok(Empty {})
 }

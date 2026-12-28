@@ -65,6 +65,7 @@ mod pull_requests;
 mod rename_session;
 mod reset;
 mod restart;
+mod retro;
 mod settings_page;
 mod shortcut;
 mod side_pane;

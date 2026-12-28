@@ -11,6 +11,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::evidence::Evidence;
 use tako_protocol::explain::{ExplainBack, ExplainState};
 use tako_protocol::guess::Guess;
+use tako_protocol::retro::Retro;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     Author, Compare, CompareId, CompareOutcome, CompareState, Found, LoopRun, Plan, PlanArm,
@@ -96,6 +97,7 @@ impl Tasks {
             file::write(&self.folder, last, newest.number);
         }
         let explain = newest.task.as_ref().and_then(still_to_explain);
+        let had_a_retro = newest.task.as_ref().and_then(|last| last.retro);
         newest.number += 1;
         let mut task = Task {
             task: file::task_id(newest.number),
@@ -106,6 +108,7 @@ impl Tasks {
             evidence: Vec::new(),
             compares: Vec::new(),
             explain,
+            retro: had_a_retro.map(|_| Retro::Over),
             run: None,
         };
         redact_task(&mut task, known_values);
@@ -381,6 +384,15 @@ pub(crate) fn change_explain<T>(
     change_task(daemon, session, task, |task| change(&mut task.explain))
 }
 
+pub(crate) fn change_retro(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    change: impl FnOnce(&mut Option<Retro>) -> Result<(), RpcError>,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| change(&mut task.retro))
+}
+
 pub(crate) fn put_step_first(
     daemon: &Daemon,
     session: &SessionId,
@@ -466,6 +478,7 @@ pub(crate) fn close_compare(
     session: &SessionId,
     task: &TaskId,
     compare: &CompareId,
+    then_asks: Option<Retro>,
 ) -> Result<(), RpcError> {
     change_task(daemon, session, task, |task| {
         let closed = task
@@ -474,6 +487,7 @@ pub(crate) fn close_compare(
             .find(|listed| listed.compare == *compare)
             .ok_or_else(|| RpcError::not_found("compare", &compare.0))?;
         closed.state = CompareState::Closed;
+        task.retro = task.retro.or(then_asks);
         Ok(())
     })
 }
@@ -804,7 +818,7 @@ mod tests {
         assert_eq!(fixture.add_compare(&task).0, "c1");
         let second = fixture.add_compare(&task);
         assert_eq!(second.0, "c2");
-        close_compare(&fixture.daemon, &retry(), &task, &second).unwrap();
+        close_compare(&fixture.daemon, &retry(), &task, &second, None).unwrap();
         assert_eq!(
             fixture.state(),
             (SessionState::NeedsYou, Some(WaitsFor::Compare))
@@ -815,6 +829,7 @@ mod tests {
             &retry(),
             &task,
             &CompareId("c1".to_string()),
+            None,
         )
         .unwrap();
         let _: TaskChanged = fixture.next_as(method::TASK_CHANGED);

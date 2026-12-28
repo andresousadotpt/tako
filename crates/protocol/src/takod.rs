@@ -48,6 +48,7 @@ use crate::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestOpenParams,
     PullRequests,
 };
+use crate::retro::TaskRetroParams;
 use crate::rule::PermissionRuleChangeParams;
 use crate::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use crate::session::{
@@ -164,6 +165,7 @@ pub trait Takod: Send + Sync {
     ) -> Result<Empty, CallError>;
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError>;
     fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError>;
+    fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -536,6 +538,10 @@ impl Takod for Client {
 
     fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError> {
         Client::explain_back(self, params)
+    }
+
+    fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError> {
+        Client::answer_retro(self, params)
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

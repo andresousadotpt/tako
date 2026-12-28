@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.retro","params":{"reply":{"kind":"save","text":"That a retry can save a write twice."},"session":"api","task":"task-1"}}

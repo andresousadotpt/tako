@@ -121,6 +121,7 @@ use tako_protocol::pull_request::{
     RepoProgress, SendStep, SummaryCheck, SummaryCheckParams,
 };
 use tako_protocol::repo_or_folder::RepoOrFolder;
+use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
     RuleError, RuleList, RuleScope,
@@ -535,6 +536,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(business_knowledge_messages());
     all.extend(guess_messages());
     all.extend(explain_messages());
+    all.extend(retro_messages());
     all
 }
 
@@ -3417,6 +3419,7 @@ fn task() -> Task {
         evidence: Vec::new(),
         compares: vec![compare()],
         explain: None,
+        retro: None,
         run: Some(loop_run()),
     }
 }
@@ -4389,6 +4392,32 @@ fn evidence_changed() -> String {
     }];
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn retro_messages() -> Vec<(&'static str, String)> {
+    let reply = |reply: RetroReply| {
+        let params = TaskRetroParams {
+            session: session(),
+            task: task_id(),
+            reply,
+        };
+        request(method::TASK_RETRO, Some(value(params)))
+    };
+    let shown = |retro: Retro| {
+        let mut task = task();
+        task.retro = Some(retro);
+        let session = task.session.clone();
+        notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+    };
+    let text = "That a retry can save a write twice.".to_string();
+    vec![
+        ("task-retro-save-request", reply(RetroReply::Save { text })),
+        ("task-retro-skip-request", reply(RetroReply::Skip)),
+        ("task-retro-result", result(Empty {})),
+        ("task-changed-retro-open", shown(Retro::Open)),
+        ("task-changed-retro-saved", shown(Retro::Saved)),
+        ("task-changed-retro-over", shown(Retro::Over)),
+    ]
 }
 
 fn explain_messages() -> Vec<(&'static str, String)> {

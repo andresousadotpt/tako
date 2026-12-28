@@ -74,6 +74,12 @@ impl ThreadRows {
             TaskRow::EveryArmIsOff => view.read(cx).every_arm_is_off(cx),
             TaskRow::LoopRun => Some(view.read(cx).loop_run().clone().into_any_element()),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),
+            TaskRow::Retro => Some(view.read(cx).retro_card().clone().into_any_element()),
+            TaskRow::SavedAsANote => Some(named_line(
+                "saved-as-a-note",
+                crate::labels::retro::SAVED.to_string(),
+                cx,
+            )),
             TaskRow::Explained => view.read(cx).how_the_explain_ended(cx),
             TaskRow::LearningTook(text) => Some(named_line("learning-took", text.clone(), cx)),
             TaskRow::Summary => Some(view.read(cx).summary().clone().into_any_element()),

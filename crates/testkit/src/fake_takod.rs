@@ -57,6 +57,7 @@ use tako_protocol::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestEnd,
     PullRequestOpenParams, PullRequests,
 };
+use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use tako_protocol::session::{
@@ -937,6 +938,10 @@ impl Takod for FakeTakod {
 
     fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError> {
         self.answer(method::TASK_EXPLAIN, json!(params), || Ok(Empty {}))
+    }
+
+    fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_RETRO, json!(params), || Ok(Empty {}))
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

@@ -41,6 +41,7 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::pull_request::PullRequests;
+use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -615,6 +616,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.explain_back(&params))
+    }
+
+    pub fn answer_retro(
+        &mut self,
+        params: TaskRetroParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.answer_retro(&params))
     }
 
     pub fn answer_guess(

@@ -57,6 +57,7 @@ mod real_takod;
 mod rename_session;
 mod repo_card;
 mod restart_question;
+mod retro_card;
 mod retry;
 mod session_header;
 mod session_menu;

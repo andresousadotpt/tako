@@ -58,6 +58,7 @@ mod mcp_methods;
 mod meaning;
 mod mode_methods;
 mod model_settings;
+mod notes;
 mod only_holder;
 mod params;
 mod peer;

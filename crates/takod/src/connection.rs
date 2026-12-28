@@ -377,8 +377,9 @@ impl Connection {
             ),
             method::TASK_ANSWER => self.reply(id, learning::answer(&self.daemon, params)),
             method::TASK_EXPLAIN => self.reply(id, learning::explain_back(&self.daemon, params)),
+            method::TASK_RETRO => self.reply(id, learning::answer_retro(&self.daemon, params)),
             method::TASK_CLOSE_COMPARE => {
-                self.reply(id, task_methods::close_compare(&self.daemon, params))
+                self.reply(id, learning::close_compare(&self.daemon, params))
             }
             method::TERMINAL_OPEN => self.reply_later(
                 id,

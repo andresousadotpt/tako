@@ -27,6 +27,7 @@ mod explain;
 mod found;
 mod guess;
 mod loop_run;
+mod retro;
 mod top_bar;
 mod turn_on;
 mod usage;

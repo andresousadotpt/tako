@@ -218,7 +218,25 @@ Then the rules leave out what teaches nothing: a missing import, a name that doe
 
 ### The retro
 
-"What surprised you?" shows once per session: after the first compare you closed, or when you end the session. **Enter** saves the line as a [note](../learning/notes.md) with the session's repo. **Esc** skips it, and it's no debt.
+"What surprised you?" shows once per session, under the first compare you close with **Got it**. A new task takes away a question you didn't answer, and it never comes back in that session. The **End session** button of screen 18 isn't built yet, so the end of a session doesn't ask.
+
+- **Enter** saves the line as a [note](../learning/notes.md), and the thread says "Saved as a note." **Esc** skips it, and it's no debt.
+- **The card takes the focus** only when it opens in front of you, and never while you type.
+- **`retro: off`** in `settings.yaml` turns it off.
+
+The note is a new file in `~/.tako/notes`, named after its day and its first words, like `2026-12-28-that-a-retry-can-save-a.md`. `takod` hides secrets before it writes:
+
+```markdown
+---
+by: you
+at: 2026-12-28T19:04:05Z
+repo: github.com/example/sync-service
+---
+
+That a retry can save a write twice.
+```
+
+`repo` is the session's first one. A session with no repo has none.
 
 When the line names something no item asks about, the Scribe makes one. It counts toward the task's limit.
 
@@ -277,7 +295,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain` on the task, and `took_seconds` on its loop, once the loop is done.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain` and `retro` on the task, and `took_seconds` on its loop, once the loop is done.
 
 ### Errors
 
@@ -323,7 +341,7 @@ When blanks show:
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
-5. **Explain back,** and how long learning took (#53). Done. Then **the retro, friction,** and **blanks** (#53).
+5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. Then **friction** and **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
 7. **Side-by-side check** of screens 1, 2, 18, 238, 239, 242, and 243, in light and dark, with `make previews`.
 

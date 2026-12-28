@@ -7,6 +7,7 @@ use crate::evidence::Evidence;
 use crate::explain::ExplainBack;
 use crate::guess::Guess;
 use crate::model::{ModelSetting, ModelSource};
+use crate::retro::Retro;
 use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, InvalidParamsData, SessionId};
 use crate::{code, method};
@@ -36,6 +37,8 @@ pub struct Task {
     pub compares: Vec<Compare>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explain: Option<ExplainBack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retro: Option<Retro>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,
 }

@@ -7,6 +7,7 @@ mod evidence;
 mod explain;
 mod guess;
 mod of_run;
+mod retro;
 
 pub use coach::{ThenAsks, ask, asks_for_choices, coach_of, ended as coach_ended, judge};
 pub use coach_prompt::ASK_WHY;
@@ -16,6 +17,7 @@ pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_ste
 pub use explain::{Checked, answer as explain_back, check};
 pub use guess::answer;
 pub use of_run::LearningOfRun;
+pub use retro::{answer as answer_retro, close_compare};
 
 use std::sync::Arc;
 
