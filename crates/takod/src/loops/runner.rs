@@ -232,7 +232,7 @@ async fn advance(
             }
         });
         started.map_err(|failed| *failed.error)?;
-        let Some(run) = daemon.runs().get(session) else {
+        let Some(run) = daemon.runs().get(session).filter(TaskRun::stage_has_ended) else {
             return Ok(());
         };
         let cast = newer_cast.insert(cast_of(daemon, &run).await?);

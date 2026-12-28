@@ -194,6 +194,10 @@ impl TaskRun {
         self.arms.iter().filter(move |arm| arm.stage == stage)
     }
 
+    pub fn stage_has_ended(&self) -> bool {
+        self.stage_end().is_some()
+    }
+
     pub fn stage_end(&self) -> Option<StageEnd> {
         let stage = &self.run.stage()?.name;
         if self.is_starting {
