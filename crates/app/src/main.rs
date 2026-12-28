@@ -48,6 +48,7 @@ mod plain_folder;
 mod plan_card;
 mod pull_request_story;
 mod pull_requests;
+mod reading_time;
 #[cfg(all(test, debug_assertions))]
 mod real_takod;
 mod rename_session;

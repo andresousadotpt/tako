@@ -70,6 +70,10 @@ impl DiskFile {
         self.hash == other.hash
     }
 
+    pub fn version(&self) -> String {
+        self.hash.to_string()
+    }
+
     pub fn was_asked_as(&self, path: &Path) -> bool {
         self.path == path || self.asked_path == path
     }

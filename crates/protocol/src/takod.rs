@@ -29,6 +29,7 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
+use crate::learner::{LearnerReadParams, LearnerWroteParams};
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
@@ -90,6 +91,8 @@ pub trait Takod: Send + Sync {
     fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError>;
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError>;
+    fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError>;
+    fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
 
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
@@ -358,6 +361,14 @@ impl Takod for Client {
 
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError> {
         Client::list_activity(self, session)
+    }
+
+    fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError> {
+        Client::learner_read(self, params)
+    }
+
+    fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
+        Client::learner_wrote(self, params)
     }
 
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError> {

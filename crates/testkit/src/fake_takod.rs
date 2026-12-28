@@ -39,6 +39,7 @@ use tako_protocol::language_server::{
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
+use tako_protocol::learner::{LearnerReadParams, LearnerWroteParams};
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
@@ -569,6 +570,14 @@ impl Takod for FakeTakod {
         self.answer(method::CODE_SEARCH, json!(params), || {
             Ok(CodeSearchResult::default())
         })
+    }
+
+    fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError> {
+        self.answer(method::LEARNER_READ, json!(params), || Ok(Empty {}))
+    }
+
+    fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
+        self.answer(method::LEARNER_WROTE, json!(params), || Ok(Empty {}))
     }
 
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError> {

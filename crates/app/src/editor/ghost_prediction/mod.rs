@@ -333,6 +333,11 @@ impl EditorView {
             label: ghost.text.clone(),
             ..CompletionItem::default()
         };
+        if let Some(file) = self.ghost.file.as_ref()
+            && let Some(file) = self.files.get_mut(file)
+        {
+            file.tako_put_in.push(theirs.label.to_string());
+        }
         self.remove_the_ghost(cx);
         self.ghost.you_took_one = true;
         editor.update(cx, |state, cx| {

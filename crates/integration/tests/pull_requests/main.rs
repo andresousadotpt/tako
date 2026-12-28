@@ -19,6 +19,7 @@ use tako_integration::git::git;
 use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
 use tako_protocol::git_host::{GitHostSetParams, HostNotReadyData, HostType, NotReadyReason};
+use tako_protocol::learner::LearnerReadParams;
 use tako_protocol::pull_request::{
     CantOpenData, CantOpenReason, DraftChange, DraftRepo, FailedStep, FailedStepReason, LfsServer,
     PullRequestEditParams, PullRequestEnd, PullRequestOpenParams, PullRequests, PushChange,
@@ -889,6 +890,30 @@ fn new_work_goes_to_the_same_pull_request() {
     assert_eq!(row.commit_message, "");
     assert!(!row.has_new_work());
     assert_eq!(text_sent(&setup.gh, "create").len(), 1);
+}
+
+fn black_boxes(setup: &Setup) -> Vec<(String, u32)> {
+    let boxes = setup.viewer.learner_debt().unwrap().black_boxes;
+    boxes.into_iter().map(|own| (own.path, own.times)).collect()
+}
+
+#[test]
+fn code_you_ship_and_never_read_is_a_black_box() {
+    let setup = both_are_open();
+    let row = |path: &str| (path.to_string(), 1);
+    assert_eq!(black_boxes(&setup), [row("client.rs"), row("client.rs")]);
+    fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
+    setup.write_a_commit_message(&setup.api);
+    setup.open();
+    let seen = [row("client.rs"), row("later.rs"), row("client.rs")];
+    assert_eq!(black_boxes(&setup), seen);
+    let read = LearnerReadParams {
+        session: setup.session().clone(),
+        repo: setup.row(&setup.api).repo,
+        path: "client.rs".to_string(),
+    };
+    setup.viewer.learner_read(&read).unwrap();
+    assert_eq!(black_boxes(&setup), seen[1..]);
 }
 
 #[test]

@@ -17,6 +17,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::language_server::{FilePlace, TextPlace};
+use tako_protocol::learner::{LearnerReadParams, LearnerWroteParams};
 use tako_protocol::types::SessionId;
 
 use crate::actions::{
@@ -41,10 +42,12 @@ use crate::editor::on_disk::look_again;
 use crate::editor::open_files::{FileKey, OpenFile, OpenFiles, UnsavedFile, YourText, shown_path};
 use crate::editor::symbols::OpenTree;
 use crate::editor::system_settings::open_system_settings;
+use crate::editor::your_lines::YourLines;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::status_line::{StatusNote, status_line};
+use crate::reading_time::{FileText, OnScreen, ReadingTime, ShowsFiles, count_while_drawn};
 use crate::session_view::AskAnAgent;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -116,6 +119,7 @@ struct Writing {
     folders: SessionFolders,
     text: Rope,
     is_deleted: bool,
+    yours: YourLines,
 }
 
 pub struct EditorView {
@@ -136,19 +140,29 @@ pub struct EditorView {
     pub(super) ghost: GhostPredictions,
     pub(super) symbol_tree: Option<OpenTree>,
     pub(super) symbols_row: Rc<Cell<Bounds<Pixels>>>,
+    reading_time: ReadingTime,
     _window_activation: Subscription,
     _takod: [Subscription; 3],
     _theme: Subscription,
 }
 
+struct SavedText {
+    disk: DiskFile,
+    lines_you_wrote: u32,
+}
+
 impl Writing {
-    fn save(self) -> Result<DiskFile, CantSave> {
+    fn save(self) -> Result<SavedText, CantSave> {
         let text = self.text.to_string();
-        if self.is_deleted {
+        let disk = if self.is_deleted {
             file_store::save_again(&self.disk, &text, &self.folders)
         } else {
             file_store::save(&self.disk, &text, &self.folders)
-        }
+        }?;
+        Ok(SavedText {
+            disk,
+            lines_you_wrote: self.yours.count(),
+        })
     }
 }
 
@@ -184,6 +198,7 @@ impl EditorView {
             ghost: GhostPredictions::default(),
             symbol_tree: None,
             symbols_row: Rc::default(),
+            reading_time: ReadingTime::default(),
             _window_activation: window_activation,
             _takod: takod,
             _theme: cx.observe_global::<Theme>(|view, cx| {
@@ -637,6 +652,11 @@ impl EditorView {
             folders: file.folders.clone(),
             text: file.now(cx),
             is_deleted: file.is_deleted(),
+            yours: YourLines {
+                before: file.saved().clone(),
+                after: file.now(cx),
+                tako_put_in: file.tako_put_in.clone(),
+            },
         })
     }
 
@@ -650,7 +670,7 @@ impl EditorView {
         &mut self,
         key: &FileKey,
         text: Rope,
-        saved: Result<DiskFile, CantSave>,
+        saved: Result<SavedText, CantSave>,
         cx: &mut Context<EditorView>,
     ) -> bool {
         self.ask_error = self.ask_error.take().filter(|(path, _)| path != &key.path);
@@ -660,9 +680,10 @@ impl EditorView {
             return true;
         };
         let error = match saved {
-            Ok(disk) => {
+            Ok(saved) => {
                 let now = file.now(cx);
-                file.matches(disk, text, at, &now);
+                file.matches(saved.disk, text, at, &now);
+                self.say_you_wrote(key, saved.lines_you_wrote, cx);
                 self.text_saved(key);
                 return true;
             }
@@ -673,6 +694,22 @@ impl EditorView {
             file.save_error = Some(error);
         }
         !file.is_unsaved()
+    }
+
+    fn say_you_wrote(&self, key: &FileKey, lines: u32, cx: &mut Context<EditorView>) {
+        let Some((repo, path)) = self.files.get(key).and_then(OpenFile::place_in_a_repo) else {
+            return;
+        };
+        if lines > 0 {
+            let wrote = LearnerWroteParams {
+                session: key.session.clone(),
+                repo,
+                path,
+                lines,
+            };
+            self.connection
+                .update(cx, |connection, cx| connection.you_wrote(wrote, cx));
+        }
     }
 
     pub fn set_ask_error(
@@ -959,11 +996,56 @@ fn ask_button(id: &'static str, cx: &Context<EditorView>) -> Stateful<Div> {
         .on_click(cx.listener(|view, _, _, cx| view.ask_an_agent(cx)))
 }
 
+impl ShowsFiles for EditorView {
+    fn reading_time(&mut self) -> &mut ReadingTime {
+        &mut self.reading_time
+    }
+
+    fn files_on_screen(&self, cx: &App) -> Vec<OnScreen> {
+        let shown = self.shown_file().filter(|file| file.compare.is_none());
+        let on_screen = shown.and_then(|file| {
+            let (repo, path) = file.place_in_a_repo()?;
+            Some(OnScreen {
+                lines: self.lines_to_read(file, &path, cx),
+                text: FileText {
+                    session: file.key.session.clone(),
+                    repo,
+                    path,
+                    version: file.disk.version(),
+                },
+            })
+        });
+        on_screen.into_iter().collect()
+    }
+
+    fn say_you_read(&self, file: LearnerReadParams, cx: &mut Context<EditorView>) {
+        self.connection
+            .update(cx, |connection, cx| connection.you_read(file, cx));
+    }
+}
+
+impl EditorView {
+    fn lines_to_read(&self, file: &OpenFile, path: &str, cx: &App) -> u32 {
+        let folder = file.disk.place.as_ref().map(|place| &place.folder.path);
+        let live = self.connection.read(cx).live_sessions();
+        let changed = live
+            .worktrees_and_plain_folders(&file.key.session)
+            .filter(|worktree| Some(&worktree.worktree) == folder)
+            .flat_map(|worktree| &worktree.files)
+            .find(|changed| changed.path == path);
+        match changed {
+            Some(changed) => changed.added.saturating_add(changed.removed),
+            None => u32::try_from(file.saved().to_string().lines().count()).unwrap_or(u32::MAX),
+        }
+    }
+}
+
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<EditorView>) -> impl IntoElement {
         self.refresh_the_problems(cx);
         self.close_what_needs_your_caret(window, cx);
         self.follow_your_line(cx);
+        count_while_drawn(self, window, cx);
         if let Some(preview) = self.render_the_preview(cx) {
             return preview;
         }

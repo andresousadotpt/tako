@@ -1,7 +1,7 @@
-use tako_protocol::learner::{Ability, AbilityShare, ConfidenceShare, Share, SkillDial};
+use tako_protocol::learner::{Ability, AbilityShare, ConfidenceShare, Question, Share, SkillDial};
 use tako_protocol::task::Confidence;
 
-use super::events::{Answer, Happened, Outcome, Question, What};
+use super::events::{Answer, Happened, Outcome, What};
 use super::level::KNOWN_FROM;
 
 const ANSWERS_PER_ABILITY: usize = 10;

@@ -26,6 +26,7 @@ mod new_terminal;
 mod on_disk;
 mod search;
 mod shells;
+mod your_lines;
 
 struct Repo {
     harness: Harness,

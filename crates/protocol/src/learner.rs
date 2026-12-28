@@ -4,7 +4,7 @@ use crate::client::{CallError, Client};
 use crate::method;
 use crate::storage::RepoId;
 use crate::task::Confidence;
-use crate::types::Empty;
+use crate::types::{Empty, SessionId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +16,17 @@ pub enum Ability {
 
 impl Ability {
     pub const ALL: [Ability; 3] = [Ability::Understanding, Ability::Reading, Ability::Debugging];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Question {
+    Guess,
+    Hypothesis,
+    ExplainBack,
+    Blank,
+    Practice,
+    Review,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -49,6 +60,9 @@ pub struct LearnerAreaResult {
     pub abilities: Vec<AbilityShare>,
     pub weakest: Ability,
     pub calibration: Vec<ConfidenceShare>,
+    pub tasks_you_took_part_in: TaskShare,
+    pub black_boxes: u32,
+    pub debts: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,11 +83,57 @@ pub struct Share {
     pub percent: Option<u8>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskShare {
+    pub tasks: u32,
+    pub percent: Option<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnerKnowParams {
     pub repo: RepoId,
     pub path: String,
     pub undo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerReadParams {
+    pub session: SessionId,
+    pub repo: RepoId,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerWroteParams {
+    pub session: SessionId,
+    pub repo: RepoId,
+    pub path: String,
+    pub lines: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerDebtResult {
+    pub black_boxes: Vec<BlackBox>,
+    pub skipped: Vec<SkippedLearning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlackBox {
+    pub repo: RepoId,
+    pub path: String,
+    pub times: u32,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkippedLearning {
+    pub debt: String,
+    pub question: Question,
+    pub at: String,
+    pub repo: Option<RepoId>,
+    pub files: Vec<String>,
+    pub concepts: Vec<String>,
+    pub session: Option<SessionId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,5 +150,17 @@ impl Client {
 
     pub fn learner_know(&self, params: &LearnerKnowParams) -> Result<Empty, CallError> {
         self.call_with(method::LEARNER_KNOW, params)
+    }
+
+    pub fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError> {
+        self.call_with(method::LEARNER_READ, params)
+    }
+
+    pub fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
+        self.call_with(method::LEARNER_WROTE, params)
+    }
+
+    pub fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
+        self.call(method::LEARNER_DEBT, None)
     }
 }

@@ -532,6 +532,9 @@ impl Connection {
                 id,
                 learner_methods::know(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
+            method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
+            method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
             method::USAGE_LOG_SUM => self.reply(id, usage_methods::sum(&self.daemon, params)),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(

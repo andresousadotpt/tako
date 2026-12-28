@@ -23,6 +23,8 @@ use crate::daemon::Daemon;
 use crate::error::without_code;
 use crate::git::GitError;
 use crate::git::changes::{self, Change};
+use crate::learner::events::ShippedBy;
+use crate::learner::shipped;
 use crate::scratch;
 
 type Reading = Pin<Box<dyn Future<Output = Option<WorktreeAtStart>> + Send>>;
@@ -161,6 +163,7 @@ impl Writes {
             };
             match turn.save_after(saved.commit()).await {
                 Ok(Some(changes)) => {
+                    self.say_it_shipped(&saved.folder, &changes);
                     after.changed.push(saved.folder.clone());
                     after.lines.add(self.repo_in(&saved.folder), changes);
                 }
@@ -178,6 +181,14 @@ impl Writes {
                 .add(self.repo_in(&folder), changes_in(worktree).await);
         }
         after
+    }
+
+    fn say_it_shipped(&self, folder: &Path, changes: &[Change]) {
+        let is_scratch = scratch::holds(&self.daemon.config().home, folder);
+        if let Some(repo) = self.repo_in(folder).filter(|_| !is_scratch) {
+            let by = ShippedBy::YourFolder;
+            shipped::shipped(&self.daemon, &self.session, &repo, changes, by);
+        }
     }
 
     fn repo_in(&self, folder: &Path) -> Option<RepoId> {

@@ -20,12 +20,14 @@ use super::{body, draft, ended, lfs};
 use crate::daemon::Daemon;
 use crate::git::hooks::Hooks;
 use crate::git::push::{self, Push, PushError};
-use crate::git::{Git, GitError, commit, lfs as git_lfs, unpushed};
+use crate::git::{Git, GitError, changes, commit, lfs as git_lfs, unpushed};
 use crate::git_hosts::repo_host::{self, PushTarget, PushTo, PushUrls, SSH};
 use crate::git_hosts::{
     GitHost, HeadBranch, HostError, HostRepo, NewPullRequest, PullRequest, PullRequestId,
     PullRequestState,
 };
+use crate::learner::events::ShippedBy;
+use crate::learner::shipped;
 use crate::worktree_methods::{git_failed_in, git_failure_in};
 use crate::worktrees::live::Target;
 use crate::worktrees::stories;
@@ -253,8 +255,11 @@ impl Sending {
         }
         let daemon = Arc::clone(&self.daemon);
         let (head, commits) = (committed.head.clone(), committed.commits.clone());
+        let session = self.session.clone();
         self.in_step(SendStep::Push, repo, move |repo| {
-            repo.push(&daemon, &head, &commits)
+            repo.push(&daemon, &head, &commits)?;
+            repo.say_it_shipped(&daemon, &session, pushed.as_deref(), &head);
+            Ok(())
         })
         .await?;
         store.change(&self.session, |saved| {
@@ -378,6 +383,25 @@ impl Sending {
 }
 
 impl RepoToSend {
+    fn say_it_shipped(
+        &self,
+        daemon: &Arc<Daemon>,
+        session: &SessionId,
+        pushed: Option<&str>,
+        head: &str,
+    ) {
+        let base = pushed
+            .filter(|_| !self.follows_an_ended_one)
+            .unwrap_or(&self.target.base);
+        match changes::between(&self.git, &self.target.worktree, base, head) {
+            Ok(changes) => {
+                let by = ShippedBy::PullRequest;
+                shipped::shipped(daemon, session, &self.target.repo, &changes, by);
+            }
+            Err(error) => tracing::warn!(%error, "can't list the files that shipped"),
+        }
+    }
+
     pub fn git_failed(&self, daemon: &Daemon, error: &GitError) -> RpcError {
         git_failed_in(daemon, &self.target.repo, error)
     }

@@ -1,18 +1,23 @@
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::learner::{LearnerAreaParams, LearnerAreaResult, LearnerKnowParams};
+use tako_protocol::learner::{
+    LearnerAreaParams, LearnerAreaResult, LearnerDebtResult, LearnerKnowParams, LearnerReadParams,
+    LearnerWroteParams,
+};
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::Empty;
+use tako_protocol::types::{Empty, SessionId};
 use time::OffsetDateTime;
 
 use crate::daemon::Daemon;
 use crate::error::without_code;
-use crate::learner;
 use crate::learner::events::{Event, What};
 use crate::params::field;
+use crate::{learner, scratch};
+
+const LONGEST_PATH: usize = 4096;
 
 pub fn area(daemon: &Daemon, params: Option<&Value>) -> Result<LearnerAreaResult, RpcError> {
     let params = LearnerAreaParams {
@@ -31,11 +36,86 @@ pub async fn know(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     };
     let files = files_in(&daemon, &params.repo, &params.path).await?;
     let event = Event::now(What::YouKnow { undo: params.undo }).about(files);
-    learner::record(&daemon, Some(&params.repo), event).map_err(|error| {
-        let reason = without_code(&error);
-        RpcError::internal(format!("tako can't save what you know: {reason}"))
-    })?;
+    save(&daemon, &params.repo, event)?;
     Ok(Empty {})
+}
+
+pub fn read(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = LearnerReadParams {
+        session: field(params, "session")?,
+        repo: field(params, "repo")?,
+        path: field(params, "path")?,
+    };
+    let LearnerReadParams {
+        session,
+        repo,
+        path,
+    } = &params;
+    let keeps_it = keeps_what_you_do(daemon, session, repo, path)?;
+    if keeps_it && !daemon.learner().was_just_read(repo, path, session) {
+        save(
+            daemon,
+            repo,
+            in_this_task(daemon, session, What::Read, path),
+        )?;
+    }
+    Ok(Empty {})
+}
+
+pub fn wrote(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = LearnerWroteParams {
+        session: field(params, "session")?,
+        repo: field(params, "repo")?,
+        path: field(params, "path")?,
+        lines: field(params, "lines")?,
+    };
+    let LearnerWroteParams {
+        session,
+        repo,
+        path,
+        lines,
+    } = &params;
+    if keeps_what_you_do(daemon, session, repo, path)? && *lines > 0 {
+        let wrote = What::Wrote { lines: *lines };
+        save(daemon, repo, in_this_task(daemon, session, wrote, path))?;
+    }
+    Ok(Empty {})
+}
+
+pub fn debt(daemon: &Daemon) -> LearnerDebtResult {
+    daemon.learner().debt()
+}
+
+fn keeps_what_you_do(
+    daemon: &Daemon,
+    session: &SessionId,
+    repo: &RepoId,
+    path: &str,
+) -> Result<bool, RpcError> {
+    let stays_inside = Path::new(path)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if path.is_empty() || path.len() > LONGEST_PATH || !stays_inside {
+        return Err(RpcError::invalid_params("path"));
+    }
+    let file = daemon.session_file(session)?;
+    let entry = file.repos.iter().rfind(|entry| entry.repo == *repo);
+    let entry = entry.ok_or_else(|| RpcError::not_found("repo", &repo.0))?;
+    Ok(!scratch::holds(&daemon.config().home, &entry.folder))
+}
+
+fn in_this_task(daemon: &Daemon, session: &SessionId, what: What, path: &str) -> Event {
+    let task = daemon.task(session).map(|task| task.task);
+    Event::now(what)
+        .about(vec![path.to_string()])
+        .in_task(session, task)
+}
+
+fn save(daemon: &Arc<Daemon>, repo: &RepoId, event: Event) -> Result<(), RpcError> {
+    learner::record(daemon, Some(repo), event).map_err(|error| {
+        let reason = without_code(&error);
+        RpcError::internal(format!("tako can't save what you learned: {reason}"))
+    })
 }
 
 async fn files_in(daemon: &Daemon, repo: &RepoId, path: &str) -> Result<Vec<String>, RpcError> {

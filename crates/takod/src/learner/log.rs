@@ -84,6 +84,10 @@ impl Log {
             .collect()
     }
 
+    pub fn everything(&self) -> Vec<&Happened> {
+        self.events.iter().collect()
+    }
+
     pub fn files_since(&self, start: OffsetDateTime) -> Vec<&str> {
         let is_recent = |indexes: &Vec<usize>| {
             let newest = indexes.last().map(|index| &self.events[*index]);

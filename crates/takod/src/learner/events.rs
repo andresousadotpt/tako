@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
-use tako_protocol::learner::Ability;
+use tako_protocol::learner::{Ability, Question};
 use tako_protocol::task::{Confidence, TaskId};
 use tako_protocol::types::SessionId;
 use tako_redact::redact;
@@ -51,6 +51,7 @@ pub enum What {
     },
     Shipped {
         lines: u32,
+        by: ShippedBy,
     },
     YouKnow {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -72,15 +73,11 @@ pub struct Answer {
     pub seconds: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Question {
-    Guess,
-    Hypothesis,
-    ExplainBack,
-    Blank,
-    Practice,
-    Review,
+pub enum ShippedBy {
+    PullRequest,
+    YourFolder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +102,14 @@ impl Event {
 
     pub fn about(self, files: Vec<String>) -> Event {
         Event { files, ..self }
+    }
+
+    pub fn in_task(self, session: &SessionId, task: Option<TaskId>) -> Event {
+        Event {
+            session: Some(session.clone()),
+            task,
+            ..self
+        }
     }
 
     pub fn without_secrets(mut self, known_values: &[String]) -> Event {

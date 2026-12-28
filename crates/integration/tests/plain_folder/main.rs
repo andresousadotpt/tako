@@ -14,6 +14,7 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     ArmFailed, ArmId, ArmStarted, ArmTurnEnded, ArmUpdate, ArmWaits, WRITES_IN_YOUR_FOLDER,
 };
+use tako_protocol::learner::LearnerReadParams;
 use tako_protocol::session::{SessionDeleteParams, SessionInfo, WhyOnlyReads};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, SessionId};
@@ -195,6 +196,25 @@ fn delete(arms: &Arms) {
 
 fn set_mode(folder: &Path, mode: u32) {
     fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn what_an_arm_writes_in_your_folder_is_a_black_box_until_you_read_it() {
+    let course = Course::new(WRITES);
+    let arms = course.open();
+    start_and_end_the_turn(&arms);
+    let boxes = arms.app.learner_debt().unwrap().black_boxes;
+    let [notes] = boxes.as_slice() else {
+        panic!("{boxes:?}");
+    };
+    assert_eq!((notes.path.as_str(), notes.times), ("notes.txt", 1));
+    let read = LearnerReadParams {
+        session: arms.session.clone(),
+        repo: notes.repo.clone(),
+        path: notes.path.clone(),
+    };
+    arms.app.learner_read(&read).unwrap();
+    assert!(arms.app.learner_debt().unwrap().black_boxes.is_empty());
 }
 
 #[test]

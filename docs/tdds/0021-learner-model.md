@@ -104,7 +104,7 @@ All in `crates/takod/src/learner/`:
 | `cleared`  | You did it later                                               | `debt`                                                    |
 | `read`     | You read a file's diff, or the file                            |                                                           |
 | `wrote`    | You saved lines of your own in tako's editor                   | `lines`                                                   |
-| `shipped`  | An arm's change to the file reached your branch or your folder | `lines`                                                   |
+| `shipped`  | An arm's change to the file reached your branch or your folder | `lines`, `by`: `pull_request` or `your_folder`            |
 | `you_know` | You pressed **I already know this**                            | `undo`, when you take it back                             |
 | `changed`  | Someone rewrote more than half of the file                     |                                                           |
 | `moved`    | The file got a new name                                        | `to`                                                      |
@@ -213,13 +213,17 @@ For each of the three confidences, the share right of your last 20 answers. In o
 
 All three are counted from the log.
 
-- **Black box ledger:** files with a `shipped` event and nothing after it: no answer, no read, and no line of yours. It shows how often arms changed the file, and since when.
+- **Black box ledger:** files that shipped and that you never looked at. It shows how often arms changed the file, and since when. A file leaves the ledger when you answer about it, read it, write in it, or click **I already know this**. A gap or a skip leaves it there.
+    - **For a pull request,** what you did earlier in the same session counts too. You read the diff before you open the pull request.
+    - **For your own folder,** only what you do after the change counts.
 - **Learning debt:** `skipped` events with no `cleared` one. The row says what you skipped and where.
-- **Delegation ratio:** in the last 90 days, the share of tasks in an area where you answered or wrote something.
+- **Delegation ratio:** in the last 90 days, the share of tasks in an area where you answered or wrote something. `learner.area` sends it.
 
-**Read** has an exact meaning, so the ledger is honest. A file counts as read when its diff or its text was on your screen, in the window in front, for one second per 5 changed lines. At least 3 seconds, at most 30. The app counts the time and sends `learner.read`.
+**Read** has an exact meaning, so the ledger is honest. A file counts as read when its diff or its text was on your screen, in the window in front, for one second per 5 changed lines. At least 3 seconds, at most 30. In the editor, a file with no changes needs the time for all its lines. The app counts the time and sends `learner.read` once for each version of the file. `takod` keeps one line when you read the same file twice in a row.
 
-**Shipped** is when you approve the pull request with the change, or when the arm's turn ends in a [folder of yours](0017-no-repo.md).
+**Wrote** counts the lines you added since the last save, once you save. Lines you took from a ghost prediction don't count. Neither do renames, quick fixes, and formatting. The app sends `learner.wrote`.
+
+**Shipped** is when tako pushes the pull request you approved, or when the arm's turn ends in a [folder of yours](0017-no-repo.md).
 
 ### Concepts and bridges
 
@@ -263,6 +267,7 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 | `learner.debt`    | App   | The black box ledger and the learning debt                                                                                                               |
 | `learner.know`    | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
 | `learner.read`    | App   | You read this file                                                                                                                                       |
+| `learner.wrote`   | App   | You saved this many lines of your own in this file                                                                                                       |
 | `learner.reset`   | App   | Deletes the model                                                                                                                                        |
 | `learner.changed` | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
 

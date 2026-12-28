@@ -1,0 +1,36 @@
+use std::sync::Arc;
+
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::SessionId;
+use tako_protocol::worktree::FileStatus;
+
+use super::events::{Event, ShippedBy, What};
+use crate::daemon::Daemon;
+use crate::git::changes::Change;
+
+pub fn shipped(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    repo: &RepoId,
+    changes: &[Change],
+    by: ShippedBy,
+) {
+    let has_text_to_know = |change: &&Change| {
+        change.status != FileStatus::Deleted && change.submodule_commit.is_none()
+    };
+    let changes: Vec<&Change> = changes.iter().filter(has_text_to_know).collect();
+    let files: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
+    if files.is_empty() {
+        return;
+    }
+    let lines = changes
+        .iter()
+        .fold(0_u32, |lines, change| lines.saturating_add(change.added));
+    let task = daemon.task(session).map(|task| task.task);
+    let event = Event::now(What::Shipped { lines, by })
+        .about(files)
+        .in_task(session, task);
+    if let Err(error) = super::record(daemon, Some(repo), event) {
+        tracing::warn!(%error, "can't save which files shipped");
+    }
+}

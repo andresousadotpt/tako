@@ -1,10 +1,10 @@
-use tako_protocol::learner::Ability;
+use tako_protocol::learner::{Ability, Question};
 use tako_protocol::task::{Confidence, TaskId};
 use tako_protocol::types::SessionId;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 
-use super::events::{Answer, Event, Happened, Outcome, Question, What};
+use super::events::{Answer, Event, Happened, Outcome, What};
 
 pub const FILE: &str = "src/sync/client.ts";
 
@@ -12,6 +12,7 @@ pub const FILE: &str = "src/sync/client.ts";
 pub struct Story {
     pub now: OffsetDateTime,
     pub events: Vec<Happened>,
+    session: u32,
     task: Option<u32>,
     files: Vec<String>,
 }
@@ -21,6 +22,7 @@ impl Story {
         Story {
             now,
             events: Vec::new(),
+            session: 1,
             task: Some(1),
             files: vec![FILE.to_string()],
         }
@@ -41,6 +43,11 @@ impl Story {
         self
     }
 
+    pub fn next_session(mut self) -> Story {
+        self.session += 1;
+        self.next_task()
+    }
+
     pub fn after_days(mut self, days: i64) -> Story {
         self.now += Duration::days(days);
         self
@@ -49,7 +56,9 @@ impl Story {
     pub fn then(mut self, what: What) -> Story {
         let event = Event {
             at: self.now.format(&Rfc3339).unwrap(),
-            session: self.task.map(|_| SessionId("api".to_string())),
+            session: self
+                .task
+                .map(|_| SessionId(format!("api-{}", self.session))),
             task: self.task.map(|task| TaskId(format!("task-{task}"))),
             ..Event::now(what).about(self.files.clone())
         };

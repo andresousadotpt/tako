@@ -19,6 +19,7 @@ use tako_app::worktrees::{CantList, Listing, OlderChanges};
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::learner::LearnerReadParams;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::DiffStory;
@@ -42,6 +43,7 @@ use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
 use crate::plain_folder::PlainFolders;
 use crate::pull_requests::merge_order::MergeOrder;
 use crate::pull_requests::merge_order::card::MergeOrderCard;
+use crate::reading_time::{FileText, OnScreen, ReadingTime, ShowsFiles, count_while_drawn};
 use crate::repo_card::RepoCard;
 use crate::session_view::AskAnAgent;
 use crate::story_body::{self, Body, BodyOf};
@@ -52,6 +54,7 @@ use crate::unlisted_changes;
 
 const LINES_AROUND_A_CHANGE: usize = 3;
 const LESS_THAN_A_LINE: Pixels = px(1.);
+const HEIGHT_OF_A_LINE: Pixels = px(20.);
 
 pub struct StoryView {
     connection: Entity<Connection>,
@@ -70,6 +73,8 @@ pub struct StoryView {
     pins: Pins,
     diff: Entity<DiffState>,
     top_row: Rc<RefCell<Option<TopRow>>>,
+    rows_on_screen: Rc<RefCell<HashSet<SharedString>>>,
+    reading_time: ReadingTime,
     width: Rc<Cell<Pixels>>,
     scrolling_to: Option<Reading>,
     listing: Option<Listing>,
@@ -163,6 +168,8 @@ impl StoryView {
             pins: Pins::default(),
             diff,
             top_row: Rc::default(),
+            rows_on_screen: Rc::default(),
+            reading_time: ReadingTime::default(),
             width: Rc::default(),
             scrolling_to: None,
             listing: None,
@@ -1068,9 +1075,15 @@ impl StoryView {
 
     fn watch_top_row(&self, row: SharedString) -> impl IntoElement {
         let top_row = Rc::clone(&self.top_row);
+        let on_screen = Rc::clone(&self.rows_on_screen);
         canvas(
             move |bounds: Bounds<Pixels>, window, _| {
-                let top_of_view = window.content_mask().bounds.top();
+                let view = window.content_mask().bounds;
+                let top_of_view = view.top();
+                let shows_its_lines = bounds.bottom() + HEIGHT_OF_A_LINE <= view.bottom();
+                if bounds.bottom() > top_of_view && shows_its_lines {
+                    on_screen.borrow_mut().insert(row.clone());
+                }
                 let space_above = bounds.top() - top_of_view;
                 let mut top_row = top_row.borrow_mut();
                 let is_top = top_row
@@ -1173,8 +1186,50 @@ fn read_content(
     }
 }
 
+impl ShowsFiles for StoryView {
+    fn reading_time(&mut self) -> &mut ReadingTime {
+        &mut self.reading_time
+    }
+
+    fn files_on_screen(&self, cx: &App) -> Vec<OnScreen> {
+        let Some(session) = &self.session else {
+            return Vec::new();
+        };
+        let diff = self.diff.read(cx);
+        let tops = [DiffSide::Original, DiffSide::Modified]
+            .into_iter()
+            .filter_map(|side| Some(diff.top_visible_line(side)?.path().clone()));
+        let rows = self.rows_on_screen.borrow();
+        let headers = rows.iter().filter_map(|row| match self.order.row(row)? {
+            Row::Entry { entry, .. } => Some(entry.clone()),
+            _ => None,
+        });
+        let keys: HashSet<SharedString> = headers.chain(tops).collect();
+        keys.iter()
+            .filter(|key| self.order.shows_lines_of(key) && self.text(key).is_some())
+            .filter_map(|key| self.list.file(key))
+            .map(|file| OnScreen {
+                text: FileText {
+                    session: session.clone(),
+                    repo: file.repo.clone(),
+                    path: file.changed.path.clone(),
+                    version: file.changed.revision.to_string(),
+                },
+                lines: file.changed.added.saturating_add(file.changed.removed),
+            })
+            .collect()
+    }
+
+    fn say_you_read(&self, file: LearnerReadParams, cx: &mut Context<StoryView>) {
+        self.connection
+            .update(cx, |connection, cx| connection.you_read(file, cx));
+    }
+}
+
 impl Render for StoryView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<StoryView>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<StoryView>) -> impl IntoElement {
+        count_while_drawn(self, window, cx);
+        self.rows_on_screen.borrow_mut().clear();
         self.top_row.borrow_mut().take();
         self.scrolling_to = None;
         let tops = [DiffSide::Original, DiffSide::Modified]

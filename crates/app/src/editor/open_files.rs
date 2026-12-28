@@ -7,6 +7,7 @@ use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window}
 use gpui_component::Rope;
 use gpui_component::input::{EditorState, InputEditsEvent, InputEvent, LineDecorationCollection};
 use tako_protocol::language_server::Indent;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use crate::editor::compare::Compare;
@@ -67,6 +68,7 @@ pub struct OpenFile {
     pub symbols: FileSymbols,
     pub same_symbol: Option<LitSymbol>,
     pub text_before_an_edit: Rope,
+    pub tako_put_in: Vec<String>,
     has_your_text: bool,
     saved: Rope,
     _subscriptions: [Subscription; 3],
@@ -140,6 +142,7 @@ impl OpenFile {
             symbols: FileSymbols::default(),
             same_symbol: None,
             text_before_an_edit: saved.clone(),
+            tako_put_in: Vec::new(),
             has_your_text: false,
             saved,
             _subscriptions: subscriptions,
@@ -160,6 +163,12 @@ impl OpenFile {
 
     pub fn is_read_only(&self) -> bool {
         self.disk.place.is_none()
+    }
+
+    pub fn place_in_a_repo(&self) -> Option<(RepoId, String)> {
+        let place = self.disk.place.as_ref()?;
+        let path = place.path.to_str()?.to_string();
+        Some((place.folder.repo.clone()?, path))
     }
 
     pub fn as_unsaved(&self) -> UnsavedFile {
@@ -211,6 +220,7 @@ impl OpenFile {
         self.save_error = None;
         self.conflict = None;
         self.compare = None;
+        self.tako_put_in.clear();
         self.compare_with_saved(now);
     }
 }

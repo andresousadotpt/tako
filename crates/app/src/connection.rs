@@ -2,6 +2,7 @@ mod definitions;
 pub mod folder_saves;
 mod indexes;
 mod language_servers;
+mod learner;
 mod pull_requests;
 pub mod settings;
 mod terminals;

@@ -17,6 +17,7 @@ use crate::editor::file_store::CantSave;
 use crate::editor::keep_place::Moved;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::EditorView;
+use crate::editor::your_lines::new_lines;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -251,7 +252,7 @@ impl EditorView {
     }
 
     pub(super) fn put_the_edit_in(
-        &self,
+        &mut self,
         file: &FileKey,
         edit: &OneEdit,
         [before, after]: [&Rope; 2],
@@ -262,7 +263,8 @@ impl EditorView {
             offset: |offset| edit.moved_offset(offset),
             line: |line| edit.moved_line(line, before, after),
         };
-        if let Some(file) = self.files.get(file) {
+        if let Some(file) = self.files.get_mut(file) {
+            file.tako_put_in.extend(new_lines(before, after));
             put_in_one_step(&file.text, edit, &moved, window, cx);
         }
     }
