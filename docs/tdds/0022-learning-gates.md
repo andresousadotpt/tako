@@ -309,7 +309,7 @@ When blanks show:
 4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
 5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
-7. **Side-by-side check** of screens 1, 2, 18, 238, and 239, in light and dark, with `make previews`.
+7. **Side-by-side check** of screens 1, 2, 18, 238, 239, and 242, in light and dark, with `make previews`.
 
 ## Open
 
@@ -322,6 +322,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **The retro shows once per session.**
 - **A question nobody saw isn't a gap.**
 - **Screens [238](../../design/previews/ship-a-feature/238-guess.png) and [239](../../design/previews/ship-a-feature/239-explain-back.png)** show the states that screens 1 and 18 leave out.
+- **Screen [242](../../design/previews/ship-a-feature/242-not-checked.png)** is the compare card when the Coach gave no verdict.
 
 ## Sources
 

@@ -429,6 +429,7 @@ Its name is gray, and it doesn't run in this plan.
 - **Two columns:** "Your guess", with a ✓ when it was right, and "What the Writer did". With one part, a surprise gets a ✦. Several parts that aren't files read as one line, like "push() + a key per batch".
 - **Several files** show as a list, one per line, like [screen 176](../../design/previews/ship-a-feature/176-compare-states.png). The files you got right come first in both columns, so they sit side by side. A ✓ marks each right guess, a ✦ each surprise, and a wrong guess is `muted`. After 5 files comes **Show 3 more**. A long path is cut at its start.
 - **It's a list** when your guess has several parts, or when every part of the result is a path.
+- **Not checked,** like [screen 242](../../design/previews/ship-a-feature/242-not-checked.png): the head is on `subtle` with a gray tag. One line says that the Coach couldn't check your guess, and no part has a mark.
 - **Folded,** it's one row: the head. Space folds and opens the card that has the focus, and so does a click on the head. An open compare gets the focus when it arrives, unless you're typing. An empty composer isn't typing.
 - **Never red.** A miss is a surprise, in tako blue ([Design research](../../design/research.md#what-to-avoid)).
 - **Got it** calls `task.close_compare`. The card folds, and the session stops needing you. A closed compare opens again, with no **Got it**.

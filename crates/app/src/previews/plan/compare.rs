@@ -6,6 +6,7 @@ use super::*;
 const YOUR_GUESS_IS_HERE: &str = "The Writer is done. Here is your guess next to what it did.";
 const NO_GUESS_IS_HERE: &str = "The Writer is done. Here is what it did, and why.";
 const STATES: &str = "176-compare-states";
+const NOT_CHECKED: &str = "242-not-checked";
 const LINE_GONE: &str = "180-pin-line-gone";
 
 fn compared(change: impl FnOnce(&mut Compare)) -> Scene {
@@ -108,6 +109,31 @@ fn compare_states_screens() {
         ..compared(several_files)
     };
     preview_scene("176-smallest-thread", STATES, smallest);
+}
+
+fn not_checked(compare: &mut Compare) {
+    compare.not_checked = true;
+    compare.why.clear();
+    compare.follow_up = None;
+    compare.practice_due = None;
+    compare.pins.clear();
+    compare.guess = guess(&[("Only in push(), not in pull()", false)]);
+    compare.result = result(&[("src/sync/client.ts", false), ("src/lib/net.ts", false)]);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn compare_not_checked_screens() {
+    preview_scene("242-your-guess", NOT_CHECKED, compared(not_checked));
+    let no_guess = Scene {
+        said: Some(NO_GUESS_IS_HERE),
+        ..compared(|compare| {
+            not_checked(compare);
+            compare.guess.clear();
+            compare.confidence = None;
+        })
+    };
+    preview_scene("242-no-guess", NOT_CHECKED, no_guess);
 }
 
 #[test]

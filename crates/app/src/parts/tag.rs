@@ -7,6 +7,7 @@ use crate::theme::{TakoTheme, hsla};
 pub enum TagKind {
     Filled,
     Outline,
+    Quiet,
 }
 
 pub fn tag(text: impl Into<SharedString>, kind: TagKind, cx: &App) -> Div {
@@ -26,5 +27,8 @@ pub fn tag(text: impl Into<SharedString>, kind: TagKind, cx: &App) -> Div {
             .bg(hsla(palette.background))
             .border_1()
             .border_color(hsla(palette.tako_blue)),
+        TagKind::Quiet => shape
+            .bg(hsla(palette.border))
+            .text_color(hsla(palette.text_soft)),
     }
 }

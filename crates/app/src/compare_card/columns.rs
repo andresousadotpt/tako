@@ -28,6 +28,7 @@ pub struct Line {
 pub struct Column {
     pub lines: Vec<Line>,
     pub is_a_list: bool,
+    pub has_marks: bool,
 }
 
 impl Column {
@@ -42,6 +43,7 @@ impl Column {
 
     fn one(text: String, mark: Option<Mark>, tone: Tone) -> Column {
         Column {
+            has_marks: mark.is_some(),
             lines: vec![Line { text, mark, tone }],
             is_a_list: false,
         }
@@ -54,8 +56,11 @@ pub fn your_guess(compare: &Compare) -> Column {
         [] => Column::one(labels::compare::NO_IDEA.to_string(), None, Tone::NoGuess),
         [only] if !is_a_list => Column::one(only.text.clone(), right_mark(only.right), Tone::Plain),
         guess => Column {
-            lines: right_first(guess).map(guessed).collect(),
+            lines: right_first(guess)
+                .map(|part| guessed(part, compare.not_checked))
+                .collect(),
             is_a_list: true,
+            has_marks: !compare.not_checked,
         },
     }
 }
@@ -65,6 +70,7 @@ pub fn what_the_arm_did(compare: &Compare) -> Column {
         return Column {
             lines: in_the_order_of_the_guess(compare).map(did).collect(),
             is_a_list: true,
+            has_marks: !compare.not_checked,
         };
     }
     match compare.result.as_slice() {
@@ -106,11 +112,12 @@ fn in_the_order_of_the_guess(compare: &Compare) -> impl Iterator<Item = &ResultP
     expected.into_iter().chain(surprises)
 }
 
-fn guessed(part: &GuessPart) -> Line {
+fn guessed(part: &GuessPart, not_checked: bool) -> Line {
+    let is_wrong = !part.right && !not_checked;
     Line {
         text: part.text.clone(),
         mark: right_mark(part.right),
-        tone: if part.right { Tone::Plain } else { Tone::Wrong },
+        tone: if is_wrong { Tone::Wrong } else { Tone::Plain },
     }
 }
 
@@ -171,6 +178,18 @@ mod tests {
         let result = what_the_arm_did(&close);
         assert_eq!(shown(&result), [("push() + a key per batch", None)]);
         assert!(!guess.is_a_list && !result.is_a_list);
+    }
+
+    #[test]
+    fn a_guess_nobody_checked_isnt_wrong() {
+        let mut unchecked = compare(
+            &[("Only in push()", false)],
+            &[("src/a.ts", false), ("src/b.ts", false)],
+        );
+        unchecked.not_checked = true;
+        let guess = your_guess(&unchecked);
+        assert_eq!(guess.lines[0].tone, Tone::Plain);
+        assert!(!guess.has_marks && !what_the_arm_did(&unchecked).has_marks);
     }
 
     #[test]

@@ -284,6 +284,7 @@ fn tags_step_marks_and_pins(cx: &App) -> Div {
         row()
             .child(tag("Close · 1 surprise", TagKind::Filled, cx))
             .child(tag("Gap", TagKind::Outline, cx))
+            .child(tag("Not checked", TagKind::Quiet, cx))
             .children(marks.map(|mark| step_mark(mark, cx)))
             .child(pin(
                 "sheet-guess".into(),

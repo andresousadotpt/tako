@@ -52,6 +52,7 @@ pub const TEXT_PAIRS: &[TextPair] = &[
     pair("text_soft on background", |p| p.text_soft, |p| p.background),
     pair("text_soft on sidebar", |p| p.text_soft, |p| p.sidebar),
     pair("text_soft on fill", |p| p.text_soft, |p| p.fill),
+    pair("text_soft on border", |p| p.text_soft, |p| p.border),
     pair("text_soft on subtle", |p| p.text_soft, |p| p.subtle),
     pair("tako_blue_text on fill", |p| p.tako_blue_text, |p| p.fill),
     pair("error on fill", |p| p.error, |p| p.fill),

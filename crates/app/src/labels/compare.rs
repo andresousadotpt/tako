@@ -27,6 +27,14 @@ pub fn outcome(compare: &Compare) -> String {
     }
 }
 
+pub fn nobody_checked(compare: &Compare) -> &'static str {
+    if compare.guess.is_empty() {
+        "The Coach couldn't say why. These files changed."
+    } else {
+        "The Coach couldn't check your guess. It counts for nothing."
+    }
+}
+
 pub fn how_sure(compare: &Compare) -> Option<&'static str> {
     if compare.outcome() == CompareOutcome::Gap {
         return Some("No guess");

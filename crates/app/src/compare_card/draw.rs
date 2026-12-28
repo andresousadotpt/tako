@@ -65,9 +65,12 @@ impl CompareCards {
         cx: &Context<CompareCards>,
     ) -> Stateful<Div> {
         let palette = cx.palette();
-        let kind = match compare.outcome() {
-            CompareOutcome::Gap => TagKind::Outline,
-            _ => TagKind::Filled,
+        let (kind, head) = match compare.outcome() {
+            CompareOutcome::NotChecked => (TagKind::Quiet, palette.subtle),
+            CompareOutcome::Gap => (TagKind::Outline, palette.ice),
+            CompareOutcome::Right | CompareOutcome::Close | CompareOutcome::Surprise => {
+                (TagKind::Filled, palette.ice)
+            }
         };
         let toggled = compare.clone();
         div()
@@ -80,7 +83,7 @@ impl CompareCards {
             .py_3()
             .rounded_t(INNER_CORNERS)
             .when(!is_unfolded, |head| head.rounded_b(INNER_CORNERS))
-            .bg(hsla(palette.ice))
+            .bg(hsla(head))
             .cursor_pointer()
             .on_click(cx.listener(move |cards, _, _, cx| cards.fold_or_open(&toggled, cx)))
             .child(tag(labels::compare::outcome(compare), kind, cx))
@@ -163,7 +166,7 @@ impl CompareCards {
                     .text_color(hsla(palette.muted))
                     .child(title),
             )
-            .children(lines.map(|line| draw_line(line, column.is_a_list, cx)))
+            .children(lines.map(|line| draw_line(line, column, cx)))
             .children((hidden > 0).then(|| self.show_more(id, hidden, compare, cx)))
     }
 
@@ -264,6 +267,9 @@ impl CompareCards {
 }
 
 fn why(compare: &Compare, cx: &Context<CompareCards>) -> Div {
+    if compare.outcome() == CompareOutcome::NotChecked {
+        return not_checked(compare, cx);
+    }
     let palette = cx.palette();
     div()
         .flex()
@@ -286,7 +292,18 @@ fn why(compare: &Compare, cx: &Context<CompareCards>) -> Div {
         )
 }
 
-fn draw_line(line: &Line, is_a_list: bool, cx: &Context<CompareCards>) -> Div {
+fn not_checked(compare: &Compare, cx: &Context<CompareCards>) -> Div {
+    div()
+        .debug_selector(|| "compare-not-checked".to_string())
+        .px_4()
+        .pt(px(10.))
+        .pb_2()
+        .text_role(TextRole::Body, cx)
+        .text_color(hsla(cx.palette().text))
+        .child(labels::compare::nobody_checked(compare))
+}
+
+fn draw_line(line: &Line, column: &Column, cx: &Context<CompareCards>) -> Div {
     let palette = cx.palette();
     let color = match line.tone {
         Tone::Plain => palette.text,
@@ -298,17 +315,18 @@ fn draw_line(line: &Line, is_a_list: bool, cx: &Context<CompareCards>) -> Div {
         Some(Mark::Surprise) => Some(("✦", palette.tako_blue_text)),
         None => None,
     };
-    let has_a_place_for_a_mark = is_a_list || mark.is_some();
     let text = div()
         .flex_1()
         .min_w_0()
-        .when(is_a_list, |text| text.truncate().text_ellipsis_start())
+        .when(column.is_a_list, |text| {
+            text.truncate().text_ellipsis_start()
+        })
         .child(line.text.clone());
     div()
         .flex()
         .text_role(TextRole::Body, cx)
         .text_color(hsla(color))
-        .when(has_a_place_for_a_mark, |row| {
+        .when(column.has_marks, |row| {
             row.child(
                 div()
                     .flex_none()

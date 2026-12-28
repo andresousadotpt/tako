@@ -113,6 +113,21 @@ fn a_compare_comes_after_the_arm_chips(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_guess_nobody_checked_shows_both_sides_until_got_it(cx: &mut TestAppContext) {
+    let mut task = sample_task("compare-open");
+    task.compares[0].not_checked = true;
+    let harness = open_task(&task, arms(), cx);
+    for part in [
+        "compare-not-checked",
+        "compare-guess",
+        "compare-result",
+        "got-it",
+    ] {
+        assert!(harness.is_on_screen(part, cx), "{part}");
+    }
+}
+
+#[gpui::test]
 fn a_right_guess_starts_folded_and_a_click_opens_it(cx: &mut TestAppContext) {
     let harness = open_task(&right(), arms(), cx);
     assert!(harness.is_on_screen("compare-head", cx));
