@@ -6,19 +6,21 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, params};
 use tako_integration::git::git;
 use tako_integration::real_agent::{self, sample_repo, setting, use_your_path};
 use tako_protocol::arm::{ArmId, ArmUpdate};
+use tako_protocol::guess::{GuessAnswer, GuessReply, TaskAnswerParams};
 use tako_protocol::method;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionInfo;
-use tako_protocol::task::{LoopRunState, PlanState, Task};
+use tako_protocol::task::{Confidence, LoopRunState, PlanState, Task};
 use tako_testkit::TempHome;
 
 const LONGEST_LOOP: Duration = Duration::from_secs(20 * 60);
+const LONGEST_SCRIBE: Duration = Duration::from_secs(4 * 60);
 const POLL: Duration = Duration::from_millis(500);
 const MOST_TIMES_ON: u32 = 3;
 struct Case {
@@ -27,6 +29,7 @@ struct Case {
     your_answers: &'static [&'static str],
     your_part: Option<fn(&Path)>,
     your_words: Option<&'static str>,
+    your_guess: Option<&'static str>,
 }
 
 const NOTHING_FROM_YOU: Case = Case {
@@ -35,6 +38,7 @@ const NOTHING_FROM_YOU: Case = Case {
     your_answers: &[],
     your_part: None,
     your_words: None,
+    your_guess: None,
 };
 
 const CASES: [Case; 7] = [
@@ -46,6 +50,7 @@ const CASES: [Case; 7] = [
     Case {
         name: "debug",
         prompt: "drain({ tries: 3 }) runs a job that always fails 4 times. It must run it 3 times.",
+        your_guess: Some("src/queue.js passes tries + 1 to retry()."),
         ..NOTHING_FROM_YOU
     },
     Case {
@@ -82,6 +87,7 @@ const CASES: [Case; 7] = [
         ],
         your_part: Some(stop_one_try_earlier),
         your_words: Some("I changed > to >= in src/retry.js. I didn't add a test."),
+        ..NOTHING_FROM_YOU
     },
 ];
 
@@ -195,6 +201,63 @@ impl Try {
             .any(|other| other.arm == *arm && other.in_turn)
     }
 
+    fn guess(&mut self, case: &Case, task: &Task) {
+        let Some(words) = case.your_guess else {
+            return;
+        };
+        if task.open_guess().is_none() {
+            return;
+        }
+        let text = words.to_string();
+        let params = TaskAnswerParams {
+            session: self.arms.session.clone(),
+            task: task.task.clone(),
+            reply: GuessReply::Guess {
+                answer: GuessAnswer::Words { text },
+                confidence: Confidence::Certain,
+            },
+            seconds: 20,
+        };
+        self.arms.app.answer_guess(&params).unwrap();
+        self.say(&format!("you guessed: {words}"));
+    }
+
+    fn until_the_scribe_ends(&mut self) {
+        let asked = Instant::now();
+        while asked.elapsed() < LONGEST_SCRIBE {
+            self.answer_the_prompts();
+            self.hear_the_arms();
+            let info = self.info();
+            let task = info.task.as_ref().unwrap();
+            let stages = &task.run.as_ref().unwrap().stages;
+            let newest = info.arms.last().unwrap();
+            let is_in_the_loop = stages
+                .iter()
+                .flat_map(|stage| &stage.arms)
+                .any(|own| own.arm == newest.arm);
+            if !is_in_the_loop && !newest.in_turn && self.heard.contains_key(&newest.arm) {
+                return;
+            }
+            thread::sleep(POLL);
+        }
+        self.say("the Scribe never ended a turn");
+    }
+
+    fn show_what_you_learn(&self) {
+        let task = self.info().task.unwrap();
+        for part in [json!(task.compares), json!(task.evidence)] {
+            println!("---- {}", serde_json::to_string_pretty(&part).unwrap());
+        }
+        let repos = self.arms.takod.home().join("repos");
+        for listed in self.arms.app.list_repos().unwrap().repos {
+            let items = fs::read_dir(repos.join(listed.repo.0).join("practice"));
+            for item in items.into_iter().flatten().flatten() {
+                println!("---- {}", item.path().display());
+                println!("{}", fs::read_to_string(item.path()).unwrap());
+            }
+        }
+    }
+
     fn until_the_loop_ends(&mut self, case: &Case) {
         let mut times_on = 0;
         loop {
@@ -207,6 +270,7 @@ impl Try {
             let info = self.info();
             let task = info.task.clone().expect("no loop started");
             self.say_what_changed(&info, &task);
+            self.guess(case, &task);
             let session = &self.arms.session;
             match &task.run.as_ref().unwrap().state {
                 LoopRunState::Running => {}
@@ -312,6 +376,10 @@ fn try_a_loop(home: &Arc<TempHome>, case: &Case) {
     let prompt = format!("/{} {}", case.name, case.prompt);
     run.arms.start(&run.agent, &prompt);
     run.until_the_loop_ends(case);
+    if case.your_guess.is_some() {
+        run.until_the_scribe_ends();
+        run.show_what_you_learn();
+    }
     run.show_what_the_arms_said();
     run.show_the_work();
 }

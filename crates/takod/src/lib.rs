@@ -72,6 +72,7 @@ mod repo_folder;
 mod repo_id;
 mod repo_methods;
 mod repo_settings;
+mod repos_with;
 mod rule_methods;
 mod rules;
 mod sandbox_rules;

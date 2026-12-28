@@ -147,16 +147,17 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ### Parts
 
-| Part               | Where                        | Its one job                                           |
-| ------------------ | ---------------------------- | ----------------------------------------------------- |
-| `practice/log`     | `crates/takod/src/practice/` | Add a review, and read them all                       |
-| `practice/days`    | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs` |
-| `practice/ready`   | `crates/takod/src/practice/` | Which items are ready, and in what order              |
-| `practice/answer`  | `crates/takod/src/practice/` | Check an answer for each format                       |
-| `practice/words`   | `crates/takod/src/practice/` | Ask the helper agent about your sentence              |
-| `practice/try_it`  | `crates/takod/src/practice/` | Run the test with your line                           |
-| `practice_methods` | `crates/takod/src/`          | Answer the app's `practice.*` messages                |
-| `practice_page`    | `crates/app/src/`            | The page, its filter, and one card per format         |
+| Part               | Where                        | Its one job                                              |
+| ------------------ | ---------------------------- | -------------------------------------------------------- |
+| `practice/reviews` | `crates/takod/src/practice/` | The review log: add a review, and read them all          |
+| `practice/days`    | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`    |
+| `practice/ready`   | `crates/takod/src/practice/` | Is an item ready, and which one comes first              |
+| `practice/queue`   | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day |
+| `practice/answer`  | `crates/takod/src/practice/` | Check an answer for each format                          |
+| `practice/words`   | `crates/takod/src/practice/` | Ask the helper agent about your sentence                 |
+| `practice/try_it`  | `crates/takod/src/practice/` | Run the test with your line                              |
+| `practice_methods` | `crates/takod/src/`          | Answer the app's `practice.*` messages                   |
+| `practice_page`    | `crates/app/src/`            | The page, its filter, and one card per format            |
 
 ### Messages
 
@@ -202,7 +203,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ## Plan
 
-1. **The log and the days** (#56): `log`, `days`, `ready`, and `practice_due` on the compare.
+1. **The log and the days** (#56): `reviews`, `days`, `ready`, `queue`, and `practice_due` on the compare. Done.
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page with the formats that need no agent** (#55): flashcard, trace, order, multiple choice, and break it. **Read this**, **Too hard**, **Flag**, and the count in the sidebar.
 4. **Your words:** explain back, and items whose code changed.

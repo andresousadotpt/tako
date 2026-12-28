@@ -46,6 +46,7 @@ use crate::loops::store::Runs;
 use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::plain_folders;
+use crate::practice::Practice;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
@@ -153,6 +154,7 @@ pub struct Daemon {
     usage: Usage,
     activity: Activity,
     learner: Learner,
+    practice: Practice,
     rule_offers: Offers,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -184,6 +186,7 @@ impl Daemon {
             usage: Usage::new(&config.home, &config.cache),
             activity: Activity::new(&config.home),
             learner: Learner::new(&config.home),
+            practice: Practice::new(&config.home),
             rule_offers: Offers::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -268,6 +271,10 @@ impl Daemon {
 
     pub fn activity(&self) -> &Activity {
         &self.activity
+    }
+
+    pub fn practice(&self) -> &Practice {
+        &self.practice
     }
 
     pub fn learner(&self) -> &Learner {

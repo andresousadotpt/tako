@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jiff::civil::Date;
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::blank::Blank;
@@ -453,6 +454,22 @@ pub fn add_compare(
             ..compare
         });
         Ok(id)
+    })
+}
+
+pub fn saved_for_practice(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    due: Date,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        if let Some(newest) = task.compares.last_mut() {
+            let due = due.to_string();
+            let earlier = newest.practice_due.take().filter(|own| *own <= due);
+            newest.practice_due = Some(earlier.unwrap_or(due));
+        }
+        Ok(())
     })
 }
 

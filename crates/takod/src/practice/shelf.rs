@@ -8,7 +8,7 @@ use crate::trust::record::{create_folder, repo_folder};
 use crate::yaml::file_error;
 use crate::{atomic, numbered_file};
 
-const PRACTICE: &str = "practice";
+pub const PRACTICE: &str = "practice";
 const MARKDOWN: &str = "md";
 
 #[derive(Debug, Clone)]

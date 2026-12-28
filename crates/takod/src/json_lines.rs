@@ -1,7 +1,8 @@
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::time::SystemTime;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -12,6 +13,20 @@ const FILE_MODE: u32 = 0o600;
 pub struct Added<Line> {
     pub lines: Vec<Line>,
     pub read_to: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    length: u64,
+    modified: SystemTime,
+}
+
+pub fn stamp_of(path: &Path) -> Option<Stamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(Stamp {
+        length: metadata.len(),
+        modified: metadata.modified().ok()?,
+    })
 }
 
 pub fn append(path: &Path, line: &impl Serialize) -> io::Result<()> {
@@ -68,8 +83,6 @@ fn ends_inside_a_line(file: &mut File) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
 
     fn numbers(path: &Path, start: u64) -> Vec<u32> {

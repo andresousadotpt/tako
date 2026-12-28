@@ -1,7 +1,5 @@
-use std::fs;
 use std::io;
 use std::path::Path;
-use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::learner::{Ability, Question};
@@ -145,20 +143,6 @@ impl Happened {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stamp {
-    length: u64,
-    modified: SystemTime,
-}
-
-pub fn stamp_of(path: &Path) -> Option<Stamp> {
-    let metadata = fs::metadata(path).ok()?;
-    Some(Stamp {
-        length: metadata.len(),
-        modified: metadata.modified().ok()?,
-    })
-}
-
 pub fn read(path: &Path) -> Vec<Happened> {
     let events = match json_lines::read_after::<Event>(path, 0) {
         Ok(added) => added.lines,
@@ -175,6 +159,8 @@ pub fn read(path: &Path) -> Vec<Happened> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     const ANSWERED: &str = r#"{"at":"2026-12-28T10:04:00Z","kind":"answered","question":"guess","ability":"reading","outcome":"right","confidence":"certain","seconds":21,"files":["src/sync/client.ts"],"concepts":["retries"],"session":"add-retry","task":"task-2"}"#;

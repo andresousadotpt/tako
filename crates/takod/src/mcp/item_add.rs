@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use rmcp::model::Tool;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,9 +20,9 @@ use crate::loops::changes;
 use crate::loops::record::TaskRun;
 use crate::practice::{
     FixedError, Format, GAP, Head, Item, Lines, Made, MadeFrom, ReadThis, Shelf, Source,
-    SourceLines, fits_its_format,
+    SourceLines, first_day, fits_its_format,
 };
-use crate::timestamp;
+use crate::{tasks, timestamp};
 
 const LONGEST_QUESTION: usize = 240;
 const LONGEST_ANSWER: usize = 400;
@@ -132,11 +134,22 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     let from = learning::takes_a_place(daemon, &run.session, about)?;
     let item = made_from(item, from);
     match shelf.put(&item) {
-        Ok(_) => Ok(SAVED.to_string()),
+        Ok(_) => {
+            say_when_it_comes_back(daemon, &run, from);
+            Ok(SAVED.to_string())
+        }
         Err(error) => {
             learning::gives_the_place_back(daemon, &run.session, about);
             Err(not_saved(&error))
         }
+    }
+}
+
+fn say_when_it_comes_back(daemon: &Daemon, run: &TaskRun, from: MadeFrom) {
+    let due = first_day(from, Timestamp::now(), &TimeZone::system());
+    let saved = tasks::saved_for_practice(daemon, &run.session, &run.task, due);
+    if let Err(error) = saved {
+        tracing::warn!(?error, "can't say when a practice item comes back");
     }
 }
 

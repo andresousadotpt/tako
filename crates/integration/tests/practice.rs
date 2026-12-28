@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use jiff::{ToSpan, ZonedDateTime};
 use serde_json::{Value, json};
 use tako_integration::WAIT;
 use tako_integration::git::git;
@@ -182,6 +183,12 @@ fn a_surprise_becomes_an_item_with_its_source() {
     ] {
         assert!(items[0].contains(part), "{part} isn't in {}", items[0]);
     }
+    let in_two_days = ZonedDateTime::now()
+        .date()
+        .saturating_add(2.days())
+        .to_string();
+    let due = test.task().compares[0].practice_due.clone();
+    assert_eq!(due, Some(in_two_days));
 }
 
 fn commit(test: &LoopTest, text: &str) {

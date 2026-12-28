@@ -8,9 +8,10 @@ use tako_protocol::method;
 
 use super::areas::AREAS_FILE;
 use super::events::EVENTS_FILE;
-use super::logs::{self, Logs};
+use super::logs::Logs;
 use super::{LEARNER_FOLDER, Learner, locked};
 use crate::daemon::Daemon;
+use crate::repos_with::repos_with;
 use crate::trust::record::repo_folder;
 
 #[derive(Debug)]
@@ -26,7 +27,7 @@ impl Learner {
         let files = [EVENTS_FILE, AREAS_FILE].into_iter();
         let deleted: Vec<Result<(), CantDelete>> = files
             .flat_map(|file| {
-                let repos = logs::repos_with(file, &self.home).into_iter();
+                let repos = repos_with(file, &self.home).into_iter();
                 repos.map(move |repo| (repo, file))
             })
             .map(|(repo, file)| {

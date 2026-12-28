@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use super::concepts::Key;
-use super::events::{self, Happened, Stamp, What};
-use crate::json_lines;
+use super::events::{self, Happened, What};
+use crate::json_lines::{self, Stamp};
 use crate::trust::record::create_folder;
 
 #[derive(Debug, Default)]
@@ -19,7 +19,7 @@ pub struct Log {
 
 impl Log {
     pub fn read(path: PathBuf) -> Log {
-        let read_at = events::stamp_of(&path);
+        let read_at = json_lines::stamp_of(&path);
         let events = events::read(&path);
         let mut log = Log {
             path,
@@ -31,7 +31,7 @@ impl Log {
     }
 
     pub fn has_changed_on_disk(&self) -> bool {
-        events::stamp_of(&self.path) != self.read_at
+        json_lines::stamp_of(&self.path) != self.read_at
     }
 
     pub fn append(&mut self, happened: Happened) -> io::Result<()> {
@@ -40,7 +40,7 @@ impl Log {
         }
         self.path.parent().map(create_folder).transpose()?;
         json_lines::append(&self.path, &happened.event)?;
-        self.read_at = events::stamp_of(&self.path);
+        self.read_at = json_lines::stamp_of(&self.path);
         self.add(happened);
         Ok(())
     }
