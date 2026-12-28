@@ -208,8 +208,8 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 1. **The log and the days** (#56): `reviews`, `days`, `ready`, `queue`, and `practice_due` on the compare. Done.
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
-3. **The page with the formats that need no agent** (#55): flashcard, trace, order, multiple choice, and break it. **Read this**, **Too hard**, **Flag**, and the count in the sidebar.
-4. **Your words:** explain back, and items whose code changed.
+3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
+4. **Your words:** the helper agent checks them, for explain back and items whose code changed.
 5. **The coding exercise,** with the sandbox.
 6. **The no-AI drill.** Its editor gets a mockup first.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.

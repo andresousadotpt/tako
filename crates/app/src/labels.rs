@@ -37,6 +37,7 @@ pub mod keep_rule;
 pub mod loop_run;
 pub mod palette_loops;
 pub mod plain_folder;
+pub mod practice;
 pub mod pull_request_story;
 pub mod push;
 pub mod retro;

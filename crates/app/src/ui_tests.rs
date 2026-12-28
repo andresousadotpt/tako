@@ -60,6 +60,7 @@ mod palette;
 mod permission_box;
 mod plain_folder;
 mod plan;
+mod practice_page;
 mod privacy;
 mod pull_request_story;
 mod pull_requests;

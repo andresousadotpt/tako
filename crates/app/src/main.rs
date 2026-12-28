@@ -50,6 +50,7 @@ mod pick_a_loop;
 mod pins;
 mod plain_folder;
 mod plan_card;
+mod practice_page;
 mod pull_request_story;
 mod pull_requests;
 mod reading_time;

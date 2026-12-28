@@ -1,0 +1,286 @@
+use std::sync::Arc;
+
+use gpui::{TestAppContext, VisualTestContext};
+use serde_json::{Value, json};
+use tako_protocol::{RpcError, method};
+use tako_testkit::FakeTakod;
+
+use super::buttons::press;
+use super::{Harness, session};
+
+const API: &str = "github.com/acme/api";
+const WEB: &str = "github.com/acme/web";
+
+fn item(repo: &str, name: &str, format: &str, asks: Value) -> Value {
+    json!({
+        "item": {"repo": repo, "name": name}, "format": format,
+        "question": "Why does a sync write need a key?", "code": null, "error": null,
+        "has_changed": false, "asks": asks,
+        "source": {"kind": "lines", "path": "lib/net.ts", "lines": "41-42", "commit": "3f2c1ab9"},
+        "read_this": [],
+    })
+}
+
+fn days() -> Value {
+    json!({"forgot": "2026-12-29", "with_effort": "2027-01-02", "easily": "2027-01-11"})
+}
+
+fn flashcard(repo: &str, name: &str) -> Value {
+    let asks = json!({"kind": "rating", "back": "It throws the last error.", "days": days()});
+    item(repo, name, "flashcard", asks)
+}
+
+fn trace() -> Value {
+    item(
+        WEB,
+        "trace",
+        "trace",
+        json!({"kind": "choice", "choices": ["1", "2", "3"]}),
+    )
+}
+
+fn explain() -> Value {
+    item(API, "explain", "explain", json!({"kind": "words"}))
+}
+
+fn order() -> Value {
+    let lines = json!(["save()", "seen()", "remember()"]);
+    item(
+        API,
+        "order",
+        "order_lines",
+        json!({"kind": "order", "lines": lines}),
+    )
+}
+
+fn gap() -> Value {
+    let asks = json!({"kind": "gap", "command": "npm test"});
+    let mut gap = item(WEB, "gap", "coding", asks);
+    gap["code"] = json!("fn backoff() {\n  return ____\n}");
+    gap
+}
+
+fn listed(ready: &[Value]) -> Value {
+    json!({"ready": ready, "next": null, "broken": []})
+}
+
+fn result(verdict: Value) -> Value {
+    json!({
+        "verdict": verdict, "answer": "It sleeps after the last try too.", "right": null,
+        "diff": null, "comes_back": "2027-01-02",
+    })
+}
+
+fn takod_with(ready: &[Value]) -> Arc<FakeTakod> {
+    let takod = FakeTakod::new();
+    takod.set_sessions(vec![session("s1", "/Users/example/repos/api")]);
+    takod.set_reply(method::PRACTICE_LIST, listed(ready));
+    takod.set_reply(method::PRACTICE_ANSWER, result(json!({"kind": "rated"})));
+    takod
+}
+
+fn open(ready: &[Value], cx: &mut TestAppContext) -> Harness {
+    let harness = Harness::start_with(cx, takod_with(ready), true);
+    harness.click("page-practice", cx);
+    harness
+}
+
+fn last(harness: &Harness, method: &str) -> Value {
+    harness.takod.sent(method).pop().unwrap()
+}
+
+fn type_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
+    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
+    window.simulate_input(text);
+    cx.run_until_parked();
+}
+
+fn ready(harness: &Harness, cx: &mut TestAppContext) -> usize {
+    let window = harness.window(cx);
+    window
+        .update(cx, |workspace, _, cx| {
+            workspace.practice_page().read(cx).ready()
+        })
+        .unwrap()
+}
+
+fn items_changed(harness: &Harness, ready: usize, cx: &mut TestAppContext) {
+    let changed = json!({"ready": ready});
+    harness
+        .takod
+        .notify_app(method::PRACTICE_CHANGED, Some(changed));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_sidebar_counts_the_ready_items_before_you_open_the_page(cx: &mut TestAppContext) {
+    let takod = takod_with(&[flashcard(API, "one"), trace()]);
+    let harness = Harness::start_with(cx, takod, true);
+    assert_eq!(ready(&harness, cx), 2);
+    assert!(harness.is_on_screen("practice-count", cx));
+    items_changed(&harness, 0, cx);
+    assert!(!harness.is_on_screen("practice-count", cx));
+}
+
+#[gpui::test]
+fn you_flip_a_card_and_rate_it_with_the_keyboard(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one"), flashcard(API, "two")], cx);
+    press(&harness, "2", cx);
+    assert_eq!(harness.calls_to(method::PRACTICE_ANSWER), 0);
+    press(&harness, "space", cx);
+    assert!(harness.is_on_screen("practice-ratings", cx));
+    press(&harness, "2", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["item"]["name"], "one");
+    assert_eq!(
+        sent["reply"],
+        json!({"kind": "rated", "recall": "with_effort"})
+    );
+    assert!(harness.is_on_screen("comes-back", cx));
+    press(&harness, "space", cx);
+    press(&harness, "1", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["item"]["name"], "two");
+    assert_eq!(sent["reply"]["recall"], "forgot");
+}
+
+#[gpui::test]
+fn a_choice_shows_the_right_answer_and_the_card_stays(cx: &mut TestAppContext) {
+    let harness = open(&[trace()], cx);
+    let mut wrong = result(json!({"kind": "wrong"}));
+    wrong["right"] = json!({"kind": "choice", "choice": 2});
+    harness.takod.set_reply(method::PRACTICE_ANSWER, wrong);
+    harness.takod.set_reply(method::PRACTICE_LIST, listed(&[]));
+    harness.click("practice-choice-2", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"], json!({"kind": "choice", "choice": 1}));
+    items_changed(&harness, 0, cx);
+    assert!(harness.is_on_screen("practice-answered", cx));
+    assert!(harness.is_on_screen("practice-answer", cx));
+    assert!(harness.is_on_screen("comes-back", cx));
+}
+
+#[gpui::test]
+fn you_rate_your_own_words_when_no_agent_is_ready(cx: &mut TestAppContext) {
+    let harness = open(&[explain()], cx);
+    harness.click("practice-check", cx);
+    assert_eq!(harness.calls_to(method::PRACTICE_ANSWER), 0);
+    let rate = json!({"kind": "rate_yourself", "days": days()});
+    harness
+        .takod
+        .set_reply(method::PRACTICE_ANSWER, result(rate));
+    harness.click("practice-words", cx);
+    type_text(&harness, "So a retry 1 2 3 saves once", cx);
+    press(&harness, "cmd-enter", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    let words = json!({"kind": "words", "text": "So a retry 1 2 3 saves once"});
+    assert_eq!(sent["reply"], words);
+    assert!(harness.is_on_screen("practice-ratings", cx));
+    let rated = result(json!({"kind": "rated"}));
+    harness.takod.set_reply(method::PRACTICE_ANSWER, rated);
+    press(&harness, "3", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"], json!({"kind": "rated", "recall": "easily"}));
+    assert!(harness.is_on_screen("practice-words", cx));
+    assert!(harness.is_on_screen("practice-answer", cx));
+}
+
+#[gpui::test]
+fn you_move_a_line_with_the_keyboard(cx: &mut TestAppContext) {
+    let harness = open(&[order()], cx);
+    harness.click("practice-line-0", cx);
+    press(&harness, "alt-down", cx);
+    harness.click("practice-check", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    let lines = json!(["seen()", "save()", "remember()"]);
+    assert_eq!(sent["reply"], json!({"kind": "order", "lines": lines}));
+}
+
+#[gpui::test]
+fn enter_checks_the_gap_in_the_code(cx: &mut TestAppContext) {
+    let harness = open(&[gap()], cx);
+    harness.click("practice-gap", cx);
+    type_text(&harness, "2 * i", cx);
+    press(&harness, "enter", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"], json!({"kind": "gap", "text": "2 * i"}));
+}
+
+#[gpui::test]
+fn a_flag_takes_the_card_away_until_you_undo_it(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one")], cx);
+    harness.click("flag-one", cx);
+    let sent = last(&harness, method::PRACTICE_SET_ASIDE);
+    assert_eq!(sent["to"], json!({"kind": "flagged"}));
+    assert!(!harness.is_on_screen("flashcard", cx));
+    harness.click("undo-one", cx);
+    let sent = last(&harness, method::PRACTICE_SET_ASIDE);
+    assert_eq!(sent["to"], json!({"kind": "back", "has_changed": false}));
+    items_changed(&harness, 1, cx);
+    assert!(harness.is_on_screen("flashcard", cx));
+}
+
+#[gpui::test]
+fn too_hard_waits_for_a_learning_session(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one")], cx);
+    harness.click("too-hard-one", cx);
+    let sent = last(&harness, method::PRACTICE_SET_ASIDE);
+    assert_eq!(sent["to"], json!({"kind": "too_hard"}));
+    assert!(harness.is_on_screen("undo-one", cx));
+}
+
+#[gpui::test]
+fn the_source_opens_over_the_card_and_escape_closes_it(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one")], cx);
+    harness.takod.set_reply(
+        method::PRACTICE_SOURCE,
+        json!({"text": "const key = 1\nsend(key)"}),
+    );
+    harness.click("practice-source-one", cx);
+    assert!(harness.is_on_screen("practice-popover", cx));
+    press(&harness, "escape", cx);
+    assert!(!harness.is_on_screen("practice-popover", cx));
+}
+
+#[gpui::test]
+fn the_menu_shows_the_items_of_one_repo(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one"), trace()], cx);
+    harness.click("practice-filter", cx);
+    harness.click("practice-show-web", cx);
+    assert!(harness.is_on_screen("practice-trace", cx));
+    assert!(!harness.is_on_screen("practice-one", cx));
+}
+
+#[gpui::test]
+fn an_answer_that_isnt_saved_says_so_and_you_can_try_again(cx: &mut TestAppContext) {
+    let harness = open(&[trace()], cx);
+    harness.takod.fail_with(
+        method::PRACTICE_ANSWER,
+        RpcError::internal("the disk is full".to_string()),
+    );
+    harness.click("practice-choice-1", cx);
+    assert!(harness.is_on_screen("practice-trouble", cx));
+    assert!(harness.is_on_screen("practice-choice-1", cx));
+}
+
+#[gpui::test]
+fn a_page_with_no_items_says_where_they_come_from(cx: &mut TestAppContext) {
+    let harness = open(&[], cx);
+    assert!(harness.is_on_screen("nothing-ready", cx));
+}
+
+#[gpui::test]
+fn a_file_tako_cant_read_has_a_way_to_open_it(cx: &mut TestAppContext) {
+    let takod = takod_with(&[]);
+    let path = "/Users/example/repos/api/.tako/practice/why.md";
+    takod.set_reply(
+        method::PRACTICE_LIST,
+        json!({"ready": [], "next": null, "broken": [
+            {"path": path, "line": 4, "column": null, "message": "it has no value."},
+        ]}),
+    );
+    let harness = Harness::start_with(cx, takod, true);
+    harness.click("page-practice", cx);
+    assert!(harness.is_on_screen("open-why.md", cx));
+    assert!(!harness.is_on_screen("nothing-ready", cx));
+}

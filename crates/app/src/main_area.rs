@@ -9,7 +9,8 @@ use gpui_component::ActiveTheme;
 use crate::arms_page::ArmsPage;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
-use crate::pages::EmptyState;
+use crate::pages::{EmptyState, Page};
+use crate::practice_page::PracticePage;
 use crate::session_view::SessionView;
 use crate::settings_page::SettingsPage;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -23,12 +24,17 @@ static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec()))
 });
 
+pub struct Views<'a> {
+    pub session: &'a Entity<SessionView>,
+    pub new_session: &'a Entity<NewSessionView>,
+    pub settings: &'a Entity<SettingsPage>,
+    pub arms: &'a Entity<ArmsPage>,
+    pub practice: &'a Entity<PracticePage>,
+}
+
 pub fn render(
     selection: &Selection,
-    session_view: &Entity<SessionView>,
-    new_session_view: &Entity<NewSessionView>,
-    settings_page: &Entity<SettingsPage>,
-    arms_page: &Entity<ArmsPage>,
+    views: &Views,
     banner: Option<Banner>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
@@ -41,34 +47,21 @@ pub fn render(
         .min_w_0()
         .h_full()
         .children(banner.map(|banner| banner_bar(banner, cx)))
-        .child(content(
-            selection,
-            session_view,
-            new_session_view,
-            settings_page,
-            arms_page,
-            cx,
-        ))
+        .child(content(selection, views, cx))
 }
 
-fn content(
-    selection: &Selection,
-    session_view: &Entity<SessionView>,
-    new_session_view: &Entity<NewSessionView>,
-    settings_page: &Entity<SettingsPage>,
-    arms_page: &Entity<ArmsPage>,
-    cx: &Context<Workspace>,
-) -> gpui::AnyElement {
+fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpui::AnyElement {
     match selection {
-        Selection::Home => new_session_view.clone().into_any_element(),
+        Selection::Home => views.new_session.clone().into_any_element(),
+        Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
         Selection::Page(page) => match page.empty_state() {
             Some(EmptyState { title, body }) => {
                 empty_state(title, body.to_string(), cx).into_any_element()
             }
-            None => arms_page.clone().into_any_element(),
+            None => views.arms.clone().into_any_element(),
         },
-        Selection::Settings => settings_page.clone().into_any_element(),
-        Selection::Session(_) => session_view.clone().into_any_element(),
+        Selection::Settings => views.settings.clone().into_any_element(),
+        Selection::Session(_) => views.session.clone().into_any_element(),
     }
 }
 

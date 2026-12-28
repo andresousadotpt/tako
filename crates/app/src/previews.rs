@@ -55,6 +55,7 @@ mod palette_stage;
 mod permission_files;
 mod plain_folder;
 mod plan;
+mod practice_page;
 mod pull_request_story;
 pub mod pull_requests;
 mod rename_session;

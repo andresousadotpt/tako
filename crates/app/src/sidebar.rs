@@ -50,6 +50,7 @@ pub struct SidebarData<'a> {
     pub deletes: &'a DeleteSession,
     pub rename: &'a Entity<RenameSession>,
     pub arms: u32,
+    pub ready: usize,
     pub window: &'a Window,
 }
 
@@ -108,7 +109,7 @@ pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .child(traffic_lights_space())
         .child(brand(cx))
         .child(new_session(cx))
-        .child(nav(data.selection, cx))
+        .child(nav(data.selection, data.ready, cx))
         .children(sessions(&data, cx))
         .child(footer(data.arms, data.selection, cx))
 }
@@ -187,17 +188,23 @@ fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
         .child(shortcut_hint(labels::NEW_SESSION_KEYS, cx))
 }
 
-fn nav(selection: &Selection, cx: &Context<Workspace>) -> impl IntoElement {
+fn nav(selection: &Selection, ready: usize, cx: &Context<Workspace>) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
         .flex_none()
         .mt(px(7.))
-        .children(Page::ALL.map(|page| nav_item(page, selection, cx)))
+        .children(Page::ALL.map(|page| nav_item(page, selection, ready, cx)))
 }
 
-fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyElement {
+fn nav_item(
+    page: Page,
+    selection: &Selection,
+    ready: usize,
+    cx: &Context<Workspace>,
+) -> AnyElement {
     let selected = selection == &Selection::Page(page);
+    let count = (page == Page::Practice && ready > 0).then(|| labels::practice::ready(ready));
     row(page.id().into(), selected, cx)
         .debug_selector(move || page.id().to_string())
         .on_click(
@@ -208,7 +215,14 @@ fn nav_item(page: Page, selection: &Selection, cx: &Context<Workspace>) -> AnyEl
         .gap_2()
         .h(px(30.))
         .child(icon(page.icon(), cx))
-        .child(page.label())
+        .child(div().flex_1().child(page.label()))
+        .children(count.map(|count| {
+            div()
+                .debug_selector(|| "practice-count".to_string())
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(cx.palette().muted))
+                .child(count)
+        }))
         .into_any_element()
 }
 

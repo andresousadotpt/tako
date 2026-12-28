@@ -41,6 +41,10 @@ use tako_protocol::language_server::{
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
+use tako_protocol::practice::{
+    PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
+    PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+};
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
@@ -89,6 +93,7 @@ pub enum ConnectionEvent {
     TextFound(Box<TextFound>),
     IndexProgress(IndexProgress),
     DefinitionsChanged,
+    PracticeChanged(PracticeChanged),
 }
 
 enum Attempt {
@@ -149,6 +154,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::LANGUAGE_SERVER_HINTS_CHANGED
             | method::LANGUAGE_SERVER_COLORS_CHANGED
             | method::LOOP_CHANGED
+            | method::PRACTICE_CHANGED
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
@@ -617,6 +623,37 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.explain_back(&params))
+    }
+
+    pub fn list_practice(
+        &mut self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeListResult, CallError>> {
+        self.call(cx, |takod| takod.practice_list())
+    }
+
+    pub fn answer_practice(
+        &mut self,
+        params: PracticeAnswerParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeAnswerResult, CallError>> {
+        self.call(cx, move |takod| takod.practice_answer(&params))
+    }
+
+    pub fn set_practice_aside(
+        &mut self,
+        params: PracticeSetAsideParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.practice_set_aside(&params))
+    }
+
+    pub fn practice_source(
+        &mut self,
+        params: PracticeSourceParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeSourceResult, CallError>> {
+        self.call(cx, move |takod| takod.practice_source(&params))
     }
 
     pub fn answer_retro(
@@ -1268,6 +1305,11 @@ impl Connection {
             }
             method::ARM_FILE_CHANGED | method::LOOP_CHANGED => {
                 cx.emit(ConnectionEvent::DefinitionsChanged)
+            }
+            method::PRACTICE_CHANGED => {
+                if let Some(changed) = read_params(notification.params) {
+                    cx.emit(ConnectionEvent::PracticeChanged(changed));
+                }
             }
             method::PULL_REQUEST_CHANGED => {
                 if let Some(changed) = read_params::<PullRequests>(notification.params) {

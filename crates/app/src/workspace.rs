@@ -36,6 +36,7 @@ use crate::editor::palette_actions::is_for_the_editor;
 use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
 use crate::editor::view::OpenInEditor;
 use crate::link_state::{BannerAction, LinkState};
+use crate::main_area::Views;
 use crate::new_session::{NewSessionView, StartTask};
 use crate::open_in_terminal::{ReviewTrust, ShowTerminal};
 use crate::pages::Page;
@@ -43,6 +44,7 @@ use crate::palette::overlay;
 use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::PickedFile;
 use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
+use crate::practice_page::PracticePage;
 use crate::rename_session::RenameSession;
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
@@ -82,6 +84,7 @@ pub struct Workspace {
     new_session_view: Entity<NewSessionView>,
     settings_page: Entity<SettingsPage>,
     arms_page: Entity<ArmsPage>,
+    practice_page: Entity<PracticePage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
@@ -110,6 +113,7 @@ impl Workspace {
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
+        let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
@@ -129,6 +133,7 @@ impl Workspace {
         focus_handle.focus(window, cx);
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
+            cx.observe(&practice_page, |_, _, cx| cx.notify()),
             cx.observe(&delete_session, |_, _, cx| cx.notify()),
             cx.observe(&rename_session, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -231,6 +236,7 @@ impl Workspace {
             new_session_view,
             settings_page,
             arms_page,
+            practice_page,
             session_menu,
             rename_session,
             delete_session,
@@ -282,6 +288,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn practice_page(&self) -> &Entity<PracticePage> {
+        &self.practice_page
+    }
+
+    #[cfg(test)]
     pub fn new_session_view(&self) -> &Entity<NewSessionView> {
         &self.new_session_view
     }
@@ -304,6 +315,10 @@ impl Workspace {
             self.settings_page.update(cx, |page, cx| page.leave(cx));
         }
         self.show_or_leave_the_arms_page(&selection, cx);
+        self.practice_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Practice) => page.open(cx),
+            _ => page.close(),
+        });
         self.selection = selection;
         cx.notify();
     }
@@ -1014,16 +1029,20 @@ impl Render for Workspace {
                     deletes,
                     rename: &self.rename_session,
                     arms,
+                    ready: self.practice_page.read(cx).ready(),
                     window,
                 },
                 cx,
             ))
             .child(main_area::render(
                 &self.selection,
-                &self.session_view,
-                &self.new_session_view,
-                &self.settings_page,
-                &self.arms_page,
+                &Views {
+                    session: &self.session_view,
+                    new_session: &self.new_session_view,
+                    settings: &self.settings_page,
+                    arms: &self.arms_page,
+                    practice: &self.practice_page,
+                },
                 banner,
                 cx,
             ))
