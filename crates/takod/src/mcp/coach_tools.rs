@@ -7,10 +7,10 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::learner::Ability;
 use tako_protocol::task::{GuessPart, PinKind, ResultPart};
 
-use super::loop_tools::{GUESS_JUDGE, NOT_YOURS, QUESTION_ASK, read, tool};
+use super::loop_tools::{ANSWER_CHECK, GUESS_JUDGE, NOT_YOURS, QUESTION_ASK, read, tool};
 use super::words::Words;
 use crate::daemon::Daemon;
-use crate::learning::{self, PinAt, Verdict};
+use crate::learning::{self, Checked, PinAt, ThenAsks, Verdict};
 
 const CHOICES: usize = 3;
 const MOST_PARTS: usize = 4;
@@ -21,14 +21,32 @@ const LONGEST_WHY: usize = 240;
 const ASK_ABOUT: &str = "Ask the user your one question about this task, with 3 answers to pick from. The user answers while the other arms work.";
 const JUDGE_ABOUT: &str =
     "Say how the user's guess and the result go together. The user sees both next to each other.";
+const CHECK_ABOUT: &str =
+    "Say if the user's sentence names the reason why the change is safe. The user waits for it.";
 const SAVED: &str = "Saved. End your turn.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AskArgs {
     text: String,
+    #[serde(default)]
     choices: Vec<String>,
     ability: Ability,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckArgs {
+    right: bool,
+    why: String,
+    at: Option<LineArgs>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LineArgs {
+    path: String,
+    line: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,12 +72,12 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
     if learning::coach_of(daemon, arm).is_none() {
         return Vec::new();
     }
-    vec![ask_tool(), judge_tool()]
+    vec![ask_tool(), judge_tool(), check_tool()]
 }
 
 pub fn ask(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
     let args: AskArgs = read(arguments, QUESTION_ASK)?;
-    learning::coach_of(daemon, arm).ok_or(NOT_YOURS)?;
+    let asks = learning::asks_for_choices(daemon, arm).ok_or(NOT_YOURS)?;
     let words = Words::of(daemon);
     let question = words.one_line("text", &args.text, LONGEST_QUESTION)?;
     let choices: Result<Vec<String>, String> = args
@@ -68,7 +86,7 @@ pub fn ask(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, Str
         .map(|choice| words.one_line("each choice", choice, LONGEST_PART))
         .collect();
     let choices = choices?;
-    if !are_different(&choices) {
+    if asks && !are_different(&choices) {
         return Err(format!("Give {CHOICES} choices that differ."));
     }
     learning::ask(daemon, arm, question, choices, args.ability)?;
@@ -87,7 +105,21 @@ pub async fn judge(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Resul
     learning::coach_of(daemon, arm).ok_or(NOT_YOURS)?;
     let words = Words::of(daemon);
     let verdict = checked(args, &words)?;
-    learning::judge(daemon, arm, verdict).await?;
+    match learning::judge(daemon, arm, verdict).await? {
+        ThenAsks::Nothing => Ok(SAVED.to_string()),
+        ThenAsks::WhyItsSafe => Ok(format!("Saved. One thing more.\n\n{}", learning::ASK_WHY)),
+    }
+}
+
+pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String, String> {
+    let args: CheckArgs = read(arguments, ANSWER_CHECK)?;
+    learning::coach_of(daemon, arm).ok_or(NOT_YOURS)?;
+    let checked = Checked {
+        is_right: args.right,
+        why: Words::of(daemon).one_line("why", &args.why, LONGEST_QUESTION)?,
+        at: args.at.map(|at| (at.path, at.line)),
+    };
+    learning::check(daemon, arm, checked)?;
     Ok(SAVED.to_string())
 }
 
@@ -131,12 +163,34 @@ fn ask_tool() -> Tool {
         "type": "object",
         "properties": {
             "text": { "type": "string", "maxLength": LONGEST_QUESTION, "description": "The question in one line, like: Where will the retry go?" },
-            "choices": { "type": "array", "items": choice, "minItems": CHOICES, "maxItems": CHOICES, "description": "3 short answers that could all be true. Only one turns out right" },
+            "choices": { "type": "array", "items": choice, "minItems": CHOICES, "maxItems": CHOICES, "description": "3 short answers that could all be true. Only one turns out right. Leave it out when you ask why a change is safe" },
             "ability": { "type": "string", "enum": ["understanding", "reading", "debugging"], "description": "What the question needs: understanding how the parts work together, reading the code, or finding a cause" }
         },
-        "required": ["text", "choices", "ability"]
+        "required": ["text", "ability"]
     });
     tool(QUESTION_ASK, ASK_ABOUT, schema)
+}
+
+fn check_tool() -> Tool {
+    let at = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": "A path from the root of the repo" },
+            "line": { "type": "integer", "minimum": 1, "description": "The line in the file as it is now" }
+        },
+        "required": ["path", "line"],
+        "description": "The line that proves it"
+    });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "right": { "type": "boolean", "description": "True when the sentence names the real reason" },
+            "why": { "type": "string", "maxLength": LONGEST_QUESTION, "description": "When it's right: what makes the change safe. When it isn't: the one biggest gap. One short sentence" },
+            "at": at
+        },
+        "required": ["right", "why"]
+    });
+    tool(ANSWER_CHECK, CHECK_ABOUT, schema)
 }
 
 fn judge_tool() -> Tool {

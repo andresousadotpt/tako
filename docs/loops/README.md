@@ -22,16 +22,16 @@ Intent → Predict → Delegate → Compare → Keep
 
 ## How much learning: the dose grid
 
-|                 | **Area you know**                | **New area**                                 |
-| --------------- | -------------------------------- | -------------------------------------------- |
-| **Low stakes**  | Just ship. No prediction.        | Light prediction, one practice item at most. |
-| **High stakes** | Explain it back before approval. | Full loop: predict, explain back.            |
+|                 | **Area you know**              | **New area**                                 |
+| --------------- | ------------------------------ | -------------------------------------------- |
+| **Low stakes**  | Just ship. No prediction.      | Light prediction, one practice item at most. |
+| **High stakes** | Explain it back before the PR. | Full loop: predict, explain back.            |
 
 - "Know" comes from the [learner model](../learning/model.md).
 - Stakes come from the change. Auth, payments, migrations, concurrency, and deleting data are high stakes.
 - tako finds both with rules. See [Read the prompt](#read-the-prompt).
 - **Try first** is only for the learning dial on Learn, or a learning session. There, the Writer may leave you a [blank](../learning/model.md#the-skill-dial). @andresousadotpt decided this on 2026-12-28.
-- **Explain it back** never blocks you: **Skip** is always there. What you skip goes to [learning debt](../learning/model.md#ledgers).
+- **Explain it back** comes when you press **Open PR**. It never blocks you: **Skip** is always there. What you skip goes to [learning debt](../learning/model.md#ledgers).
 
 ## Read the prompt
 
@@ -46,7 +46,7 @@ tako reads each prompt with fixed rules, in `takod`. It doesn't ask a model, so 
 | **How many arms** (in Auto)  | See [Arms in Auto](#arms-in-auto)                                                                                                                                                          |
 
 - **Each chip is a menu** until you press **Go**, like [screen 234](../../design/previews/build-your-own/234-change-what-tako-found.png). In Auto, another intent picks another loop.
-- **Stakes only go up** once arms work. When an arm's diff touches a path on the stakes list, the task turns high stakes, and a card says which file did it. Explain back then comes before approval.
+- **Stakes only go up** once arms work. When an arm's diff touches a path on the stakes list, the task turns high stakes, and a card says which file did it. Explain back then comes before the PR.
 - **Your change wins.** A loop you name (`/debug`) skips the intent rules. A change in the plan holds for the rest of the task.
 - **Why rules:** they're instant and give the same answer every time. Asking the agent would cost tokens and make you wait before arms start.
 - tako counts how often you change what it found. If you change it often, the rules need work.

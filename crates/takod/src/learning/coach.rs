@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::{AnswerWith, Guess};
@@ -10,10 +11,12 @@ use tako_protocol::types::SessionId;
 use super::coach_prompt::{self, ASK};
 use super::compare::{self, Verdict};
 use super::evidence;
+use super::explain;
 use super::guess::{self, COMPARE, PREDICT};
 use crate::daemon::Daemon;
+use crate::loops::changes::{self, Diff};
 use crate::loops::record::{RunArmState, TaskRun};
-use crate::loops::{changes, prompt, runner};
+use crate::loops::{prompt, runner};
 use crate::{arms, comeback_methods};
 
 const COACH: &str = "coach";
@@ -33,6 +36,14 @@ pub enum CoachPart {
     Asks,
     Rests,
     Judges,
+    AsksWhy,
+    ChecksWhy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThenAsks {
+    Nothing,
+    WhyItsSafe,
 }
 
 pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
@@ -69,12 +80,12 @@ fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
     }
 }
 
-fn is_the_newest(daemon: &Daemon, run: &TaskRun) -> bool {
+pub fn is_the_newest(daemon: &Daemon, run: &TaskRun) -> bool {
     let newest = daemon.runs().get(&run.session);
     newest.is_some_and(|newest| newest.task == run.task)
 }
 
-fn goes_from(daemon: &Daemon, session: &SessionId, part: CoachPart) -> bool {
+pub fn goes_from(daemon: &Daemon, session: &SessionId, part: CoachPart) -> bool {
     let changed = daemon.change_run(session, |run| {
         let coach = run.learning.coach.as_mut();
         coach
@@ -91,6 +102,11 @@ pub fn coach_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, Coach)> {
     Some((run, coach))
 }
 
+pub fn asks_for_choices(daemon: &Daemon, arm: &ArmId) -> Option<bool> {
+    let (_, coach) = coach_of(daemon, arm)?;
+    Some(coach.part != CoachPart::AsksWhy)
+}
+
 pub fn ask(
     daemon: &Daemon,
     arm: &ArmId,
@@ -98,7 +114,12 @@ pub fn ask(
     choices: Vec<String>,
     ability: Ability,
 ) -> Result<(), String> {
-    let (run, _) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
+    let (run, coach) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
+    if coach.part == CoachPart::AsksWhy {
+        goes_from(daemon, &run.session, CoachPart::AsksWhy);
+        explain::is_asked(daemon, &run, Some(question));
+        return Ok(());
+    }
     let answer_with = AnswerWith::Choice { choices };
     guess::open(daemon, &run.session, question, answer_with).map_err(|error| error.message)?;
     daemon.change_run(&run.session, |run| {
@@ -120,31 +141,82 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
     match coach.part {
         CoachPart::Asks => asks_no_more(daemon, &run),
         CoachPart::Judges => gave_no_verdict(daemon, &run.session),
+        CoachPart::AsksWhy => explain::asks_no_more(daemon, &run),
+        CoachPart::ChecksWhy => explain::gave_no_answer(daemon, &run),
         CoachPart::Rests => {}
     }
     true
 }
 
 pub async fn judges(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
-    let coach = daemon.change_run(&run.session, |run| {
-        let coach = run.learning.coach.as_mut()?;
-        coach.part = CoachPart::Judges;
-        Some(coach.clone())
-    });
-    let Some(coach) = coach.flatten() else {
-        return starts_to_judge(daemon, run, guess).await;
-    };
-    let diffs = changes::diffs(daemon, run).await;
-    let works_in = run.places.first().map(|(repo, _)| repo);
-    let files = changes::names_for(daemon, &diffs, &coach.arm, works_in);
-    let text = coach_prompt::judge(guess, &files, &[]);
-    let in_full = prompt::for_a_new_agent_session(&coach.prompt, &text);
-    comeback_methods::bring_back(daemon, &coach.arm).await;
-    if let Err(error) = arms::submit_takos(daemon, &coach.arm, text, in_full) {
+    let evidence = compare::evidence_of(daemon, run);
+    if !has_a_coach(daemon, run) && !can_start_to_judge(run, &evidence) {
+        return compare::show_unchecked(daemon, run, guess).await;
+    }
+    let that_counts = evidence::that_counts(&evidence);
+    let text = |diffs: &[String]| coach_prompt::judge(guess, diffs, &that_counts);
+    let ability = run.learning.ability();
+    if let Err(error) = tell(daemon, run, CoachPart::Judges, ability, text).await {
         tracing::warn!(error = error.message, "the Coach can't check a guess");
-        return gave_no_verdict(daemon, &run.session);
+        goes_from(daemon, &run.session, CoachPart::Judges);
+        return compare::show_unchecked(daemon, run, guess).await;
     }
     stops_waiting_for_a_verdict(daemon, run).await;
+}
+
+fn has_a_coach(daemon: &Daemon, run: &TaskRun) -> bool {
+    let newest = daemon.runs().get(&run.session);
+    newest.is_some_and(|newest| newest.learning.coach.is_some())
+}
+
+fn can_start_to_judge(run: &TaskRun, evidence: &[Evidence]) -> bool {
+    let is_proven = evidence.iter().any(Evidence::is_the_cause);
+    run.learning.question.is_some() && (is_proven || !run.learning.looks_for_a_cause())
+}
+
+pub async fn tell(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    part: CoachPart,
+    ability: Ability,
+    text: impl Fn(&[String]) -> String,
+) -> Result<(), RpcError> {
+    let known = daemon.change_run(&run.session, |run| {
+        let coach = run.learning.coach.as_mut()?;
+        coach.part = part;
+        Some(coach.clone())
+    });
+    let diffs = changes::diffs(daemon, run).await;
+    let Some(coach) = known.flatten() else {
+        return starts(daemon, run, part, ability, &text(&[]), &diffs).await;
+    };
+    let works_in = run.places.first().map(|(repo, _)| repo);
+    let text = text(&changes::names_for(daemon, &diffs, &coach.arm, works_in));
+    let in_full = prompt::for_a_new_agent_session(&coach.prompt, &text);
+    comeback_methods::bring_back(daemon, &coach.arm).await;
+    arms::submit_takos(daemon, &coach.arm, text, in_full).map(|_| ())
+}
+
+async fn starts(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    part: CoachPart,
+    ability: Ability,
+    text: &str,
+    diffs: &[Diff],
+) -> Result<(), RpcError> {
+    let last = run.stage_after_the_result(COMPARE);
+    let last = last.ok_or_else(|| RpcError::not_found("stage", COMPARE))?;
+    let started = |arm: &ArmId, prompt: &str| {
+        let coach = Coach {
+            arm: arm.clone(),
+            prompt: prompt.to_string(),
+            part,
+            ability,
+        };
+        daemon.change_run(&run.session, |run| run.learning.coach = Some(coach));
+    };
+    runner::start_beside_the_loop(daemon, run, COACH, last, text, diffs, started).await
 }
 
 async fn stops_waiting_for_a_verdict(daemon: &Arc<Daemon>, run: &TaskRun) {
@@ -152,37 +224,6 @@ async fn stops_waiting_for_a_verdict(daemon: &Arc<Daemon>, run: &TaskRun) {
     if is_the_newest(daemon, run) {
         gave_no_verdict(daemon, &run.session);
     }
-}
-
-async fn starts_to_judge(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
-    let evidence = compare::evidence_of(daemon, run);
-    let is_unproven =
-        run.learning.looks_for_a_cause() && !evidence.iter().any(Evidence::is_the_cause);
-    let after = run.stage_after_the_result(COMPARE);
-    let (false, true, Some(after)) = (is_unproven, run.learning.question.is_some(), after) else {
-        return compare::show_unchecked(daemon, run, guess).await;
-    };
-    let diffs = changes::diffs(daemon, run).await;
-    let text = coach_prompt::judge(guess, &[], &evidence::that_counts(&evidence));
-    let started = |arm: &ArmId, prompt: &str| {
-        let coach = Coach {
-            arm: arm.clone(),
-            prompt: prompt.to_string(),
-            part: CoachPart::Judges,
-            ability: run.learning.ability(),
-        };
-        daemon.change_run(&run.session, |run| run.learning.coach = Some(coach));
-    };
-    let start = runner::start_beside_the_loop(daemon, run, COACH, after, &text, &diffs, started);
-    if let Err(error) = start.await {
-        tracing::warn!(
-            error = error.message,
-            "the Coach can't start to check a guess"
-        );
-        goes_from(daemon, &run.session, CoachPart::Judges);
-        return compare::show_unchecked(daemon, run, guess).await;
-    }
-    stops_waiting_for_a_verdict(daemon, run).await;
 }
 
 pub fn gave_no_verdict(daemon: &Arc<Daemon>, session: &SessionId) {
@@ -197,7 +238,11 @@ pub fn gave_no_verdict(daemon: &Arc<Daemon>, session: &SessionId) {
     tokio::spawn(async move { compare::show_unchecked(&daemon, &run, &guess).await });
 }
 
-pub async fn judge(daemon: &Arc<Daemon>, arm: &ArmId, verdict: Verdict) -> Result<(), String> {
+pub async fn judge(
+    daemon: &Arc<Daemon>,
+    arm: &ArmId,
+    verdict: Verdict,
+) -> Result<ThenAsks, String> {
     let (run, coach) = coach_of(daemon, arm)
         .filter(|(_, coach)| coach.part == CoachPart::Judges)
         .ok_or(NOT_ASKED_NOW)?;
@@ -208,5 +253,5 @@ pub async fn judge(daemon: &Arc<Daemon>, arm: &ArmId, verdict: Verdict) -> Resul
         return Err(NOT_ASKED_NOW.to_string());
     }
     checked.show(daemon, &run, &guess, coach.ability);
-    Ok(())
+    Ok(explain::asks_next(daemon, &run))
 }

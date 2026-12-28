@@ -12,6 +12,7 @@ mod memory_secret_store;
 pub mod process;
 pub mod sample;
 mod sample_edits;
+mod sample_explain;
 mod sample_loop;
 mod sample_pull_requests;
 mod sample_task;
@@ -26,6 +27,7 @@ pub use fixed_power_mode::FixedPowerMode;
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
 pub use sample_edits::{places_of, rename_in};
+pub use sample_explain::{SENTENCE, one_gap, sample_explain};
 pub use sample_loop::{
     LoopMoment, YOUR_SUMMARY, sample_debug_loop, sample_evidence, sample_loop,
     sample_loop_with_every_arm_off, sample_loop_with_every_step_done,

@@ -1,0 +1,403 @@
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::arm::ArmId;
+use tako_protocol::explain::{
+    ExplainBack, ExplainReply, ExplainState, LineOfCode, RiskyFile, TaskExplainParams,
+};
+use tako_protocol::guess::{AnswerWith, GuessState};
+use tako_protocol::learner::{Ability, Question};
+use tako_protocol::task::Task;
+use tako_protocol::types::{Empty, SessionId};
+
+use super::coach::{self, CoachPart, ThenAsks};
+use super::coach_prompt;
+use crate::daemon::Daemon;
+use crate::learner::events::{Answer, Event, Outcome, What};
+use crate::loops::record::TaskRun;
+use crate::loops::run::RunState;
+use crate::loops::{changes, stakes};
+use crate::params::field;
+use crate::{learner, tasks};
+
+const WHY_ITS_SAFE: &str = "Why is this safe?";
+const NOT_OPEN: &str = "This question is closed.";
+const NO_SENTENCE: &str = "Write one sentence, or press Skip.";
+const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
+
+pub async fn prepare(daemon: &Arc<Daemon>, session: &SessionId) {
+    let Some(run) = daemon.runs().get(session) else {
+        return;
+    };
+    let is_due = run.learning.asks_why_its_safe(&run.for_task.found);
+    if run.run.state != RunState::Done || !is_due {
+        return;
+    }
+    let is_first = daemon.change_run(session, |run| {
+        !std::mem::replace(&mut run.learning.has_an_explain_back, true)
+    });
+    if is_first != Some(true) {
+        return;
+    }
+    let changed = changes::changed_files(daemon, &run).await;
+    if changed.values().all(Vec::is_empty) {
+        return;
+    }
+    let risky = stakes::first_high_stakes_file(daemon, &changed).await;
+    let ready = ExplainBack {
+        question: WHY_ITS_SAFE.to_string(),
+        about: risky.map(|(repo, path)| RiskyFile { repo, path }),
+        state: ExplainState::Ready,
+        seconds: 0,
+    };
+    let saved = tasks::change_explain(daemon, session, &run.task, |explain| {
+        *explain = Some(ready);
+        Ok(())
+    });
+    let task = daemon.task(session).filter(|task| task.task == run.task);
+    if saved.is_ok() && !task.is_some_and(|task| gets_a_verdict(&task)) {
+        asks(daemon, &run).await;
+    }
+}
+
+fn gets_a_verdict(task: &Task) -> bool {
+    let is_for_the_coach = task.guess.as_ref().is_some_and(|guess| {
+        guess.answer_with != AnswerWith::Files && guess.state != GuessState::Peeked
+    });
+    is_for_the_coach && task.compares.is_empty()
+}
+
+async fn asks(daemon: &Arc<Daemon>, run: &TaskRun) {
+    let part = CoachPart::AsksWhy;
+    let told = coach::tell(
+        daemon,
+        run,
+        part,
+        Ability::Understanding,
+        coach_prompt::ask_why,
+    );
+    if let Err(error) = told.await {
+        tracing::warn!(
+            error = error.message,
+            "the Coach can't ask why a change is safe"
+        );
+        return asks_no_more(daemon, run);
+    }
+    tokio::time::sleep(daemon.config().coach.for_a_question).await;
+    asks_no_more(daemon, run);
+}
+
+pub fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
+    if coach::is_the_newest(daemon, run) {
+        coach::goes_from(daemon, &run.session, CoachPart::AsksWhy);
+        is_asked(daemon, run, None);
+    }
+}
+
+pub fn is_asked(daemon: &Daemon, run: &TaskRun, question: Option<String>) {
+    let has_no_pr = run
+        .places
+        .iter()
+        .all(|(_, place)| place.worktree().is_none());
+    let changed = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
+        let ready = explain
+            .as_mut()
+            .filter(|explain| explain.state == ExplainState::Ready)
+            .ok_or_else(|| RpcError::invalid_request(NOT_OPEN))?;
+        if let Some(question) = question {
+            ready.question = question;
+        }
+        if has_no_pr {
+            ready.state = ExplainState::Open;
+        }
+        Ok(())
+    });
+    if let Err(error) = changed {
+        tracing::debug!(error = error.message, "the question came too late");
+    }
+}
+
+pub fn asks_next(daemon: &Daemon, run: &TaskRun) -> ThenAsks {
+    let task = daemon.task(&run.session);
+    let explain = task.and_then(|task| task.explain);
+    if explain.is_none_or(|explain| explain.state != ExplainState::Ready) {
+        return ThenAsks::Nothing;
+    }
+    daemon.change_run(&run.session, |run| {
+        if let Some(coach) = &mut run.learning.coach {
+            coach.part = CoachPart::AsksWhy;
+        }
+    });
+    ThenAsks::WhyItsSafe
+}
+
+pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = TaskExplainParams {
+        session: field(params, "session")?,
+        task: field(params, "task")?,
+        reply: field(params, "reply")?,
+        seconds: field(params, "seconds")?,
+    };
+    let (before, now) = tasks::change_explain(daemon, &params.session, &params.task, |explain| {
+        let explain = explain
+            .as_mut()
+            .ok_or_else(|| RpcError::not_found("question", &params.task.0))?;
+        let before = explain.state.clone();
+        explain.state = state_after(params.reply, &before)?;
+        explain.seconds = params.seconds;
+        Ok((before, explain.clone()))
+    })?;
+    let Some(run) = daemon.runs().get(&params.session) else {
+        return Ok(Empty {});
+    };
+    match &now.state {
+        ExplainState::Checking { .. } => {
+            tokio::spawn(checks(Arc::clone(daemon), run, now));
+        }
+        ExplainState::Owed { .. } => {
+            if matches!(before, ExplainState::OneGap { .. }) {
+                save(daemon, &run, &now, answered(Outcome::Wrong, now.seconds));
+            }
+            is_owed(daemon, &run, &now);
+        }
+        _ => {}
+    }
+    Ok(Empty {})
+}
+
+fn state_after(reply: ExplainReply, now: &ExplainState) -> Result<ExplainState, RpcError> {
+    let closed = || RpcError::invalid_request(NOT_OPEN);
+    match (reply, now) {
+        (ExplainReply::Ask, ExplainState::Ready) => Ok(ExplainState::Open),
+        (ExplainReply::Ask, _) => Ok(now.clone()),
+        (ExplainReply::Check { text }, _) if text.trim().is_empty() => {
+            Err(RpcError::invalid_request(NO_SENTENCE))
+        }
+        (ExplainReply::Check { text }, ExplainState::Open) => Ok(ExplainState::Checking {
+            text,
+            is_second: false,
+        }),
+        (
+            ExplainReply::Check { text },
+            ExplainState::OneGap {
+                can_try_again: true,
+                ..
+            },
+        ) => Ok(ExplainState::Checking {
+            text,
+            is_second: true,
+        }),
+        (ExplainReply::Skip, ExplainState::Open) => Ok(ExplainState::Owed { text: None }),
+        (
+            ExplainReply::Skip,
+            ExplainState::OneGap { text, .. } | ExplainState::Checking { text, .. },
+        ) => Ok(ExplainState::Owed {
+            text: Some(text.clone()),
+        }),
+        _ => Err(closed()),
+    }
+}
+
+async fn checks(daemon: Arc<Daemon>, run: TaskRun, explain: ExplainBack) {
+    let ExplainState::Checking { text, .. } = &explain.state else {
+        return;
+    };
+    let prompt = |diffs: &[String]| coach_prompt::check(&explain.question, text, diffs);
+    let part = CoachPart::ChecksWhy;
+    let tells = async {
+        let told = coach::tell(&daemon, &run, part, Ability::Understanding, prompt);
+        if let Err(error) = told.await {
+            tracing::warn!(error = error.message, "the Coach can't check a sentence");
+            is_late(&daemon, &run, &explain.state);
+        }
+    };
+    let gives_up = async {
+        tokio::time::sleep(daemon.config().coach.for_a_sentence).await;
+        is_late(&daemon, &run, &explain.state);
+    };
+    tokio::join!(tells, gives_up);
+}
+
+pub fn gave_no_answer(daemon: &Arc<Daemon>, run: &TaskRun) {
+    let explain = daemon.task(&run.session).and_then(|task| task.explain);
+    if let Some(ExplainBack { state, .. }) = explain
+        && matches!(state, ExplainState::Checking { .. })
+    {
+        is_late(daemon, run, &state);
+    }
+}
+
+fn is_late(daemon: &Arc<Daemon>, run: &TaskRun, checked: &ExplainState) {
+    let ExplainState::Checking { text, .. } = checked else {
+        return;
+    };
+    let owed = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
+        let explain = waiting_for(explain, checked)?;
+        explain.state = ExplainState::Owed {
+            text: Some(text.clone()),
+        };
+        Ok(explain.clone())
+    });
+    if let Ok(owed) = owed {
+        coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
+        is_owed(daemon, run, &owed);
+    }
+}
+
+fn waiting_for<'a>(
+    explain: &'a mut Option<ExplainBack>,
+    checked: &ExplainState,
+) -> Result<&'a mut ExplainBack, RpcError> {
+    explain
+        .as_mut()
+        .filter(|explain| explain.state == *checked)
+        .ok_or_else(|| RpcError::invalid_request(NOT_OPEN))
+}
+
+#[derive(Debug)]
+pub struct Checked {
+    pub is_right: bool,
+    pub why: String,
+    pub at: Option<(String, u32)>,
+}
+
+pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<(), String> {
+    let (run, _) = coach::coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
+    let explain = daemon.task(&run.session).and_then(|task| task.explain);
+    let waits = explain.map(|explain| explain.state);
+    let Some(ExplainState::Checking { text, is_second }) = &waits else {
+        return Err(NOT_ASKED_NOW.to_string());
+    };
+    let at = checked
+        .at
+        .map(|(path, line)| line_of_code(daemon, &run, path, line))
+        .transpose()?;
+    let (state, outcome) = match (checked.is_right, is_second) {
+        (true, false) => (right(checked.why, at), Some(Outcome::Right)),
+        (true, true) => (right(checked.why, at), Some(Outcome::Close)),
+        (false, _) => {
+            let gap = ExplainState::OneGap {
+                text: text.clone(),
+                gap: checked.why,
+                at,
+                can_try_again: !is_second,
+            };
+            (gap, None)
+        }
+    };
+    let shown = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
+        let explain = waiting_for(
+            explain,
+            &ExplainState::Checking {
+                text: text.clone(),
+                is_second: *is_second,
+            },
+        )?;
+        explain.state = state;
+        Ok(explain.clone())
+    });
+    let shown = shown.map_err(|_| NOT_ASKED_NOW)?;
+    coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
+    if let Some(outcome) = outcome {
+        save(daemon, &run, &shown, answered(outcome, shown.seconds));
+    }
+    Ok(())
+}
+
+fn right(why: String, at: Option<LineOfCode>) -> ExplainState {
+    ExplainState::Right { why, at }
+}
+
+fn line_of_code(
+    daemon: &Daemon,
+    run: &TaskRun,
+    path: String,
+    line: u32,
+) -> Result<LineOfCode, String> {
+    let repo = changes::repo_with_line(daemon, run, &path, line)
+        .ok_or_else(|| format!("{path} has no line {line} that the user may see."))?;
+    Ok(LineOfCode { repo, path, line })
+}
+
+fn answered(outcome: Outcome, seconds: u32) -> What {
+    What::Answered(Answer {
+        question: Question::ExplainBack,
+        ability: Ability::Understanding,
+        outcome,
+        confidence: None,
+        seconds,
+    })
+}
+
+fn is_owed(daemon: &Arc<Daemon>, run: &TaskRun, explain: &ExplainBack) {
+    let skipped = What::Skipped {
+        question: Question::ExplainBack,
+        debt: format!("{}-{}-explain", run.session, run.task.0),
+    };
+    save(daemon, run, explain, skipped);
+}
+
+fn save(daemon: &Arc<Daemon>, run: &TaskRun, explain: &ExplainBack, what: What) {
+    let about = explain.about.as_ref();
+    let first = run.places.first().map(|(repo, _)| repo);
+    let repo = about.map(|file| &file.repo).or(first);
+    let files = about.map(|file| file.path.clone()).into_iter().collect();
+    let event = Event::now(what)
+        .about(files)
+        .in_task(&run.session, Some(run.task.clone()));
+    if let Err(error) = learner::record(daemon, repo, event) {
+        tracing::warn!(%error, "can't save how you explained a change");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(text: &str) -> ExplainReply {
+        ExplainReply::Check {
+            text: text.to_string(),
+        }
+    }
+
+    fn one_gap(can_try_again: bool) -> ExplainState {
+        ExplainState::OneGap {
+            text: "The client waits.".to_string(),
+            gap: "Waiting makes it rarer.".to_string(),
+            at: None,
+            can_try_again,
+        }
+    }
+
+    #[test]
+    fn you_can_try_once_more_and_always_go_on() {
+        let again = state_after(check("The key."), &one_gap(true)).unwrap();
+        let second = ExplainState::Checking {
+            text: "The key.".to_string(),
+            is_second: true,
+        };
+        assert_eq!(again, second);
+        assert!(state_after(check("The key."), &one_gap(false)).is_err());
+        let kept = Some("The client waits.".to_string());
+        for state in [one_gap(true), one_gap(false)] {
+            let owed = state_after(ExplainReply::Skip, &state).unwrap();
+            assert_eq!(owed, ExplainState::Owed { text: kept.clone() });
+        }
+    }
+
+    #[test]
+    fn a_sentence_needs_words_and_an_open_question() {
+        assert!(state_after(check("  "), &ExplainState::Open).is_err());
+        assert!(state_after(check("The key."), &ExplainState::Open).is_ok());
+        assert!(state_after(check("The key."), &ExplainState::Ready).is_err());
+        assert!(state_after(check("The key."), &one_gap(false)).is_err());
+    }
+
+    #[test]
+    fn asking_again_changes_nothing() {
+        let asks = |state| state_after(ExplainReply::Ask, state).unwrap();
+        assert_eq!(asks(&ExplainState::Ready), ExplainState::Open);
+        assert_eq!(asks(&one_gap(true)), one_gap(true));
+    }
+}

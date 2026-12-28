@@ -16,6 +16,7 @@ const WHICH_FILES: &str = "Which files will this touch?";
 const SOON: CoachTimes = CoachTimes {
     for_a_question: Duration::from_secs(20),
     for_a_verdict: Duration::from_millis(300),
+    for_a_sentence: Duration::from_secs(20),
 };
 
 fn asks() -> String {

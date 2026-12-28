@@ -156,6 +156,12 @@ fn is_hidden(daemon: &Daemon, target: &Target, full: &PathBuf) -> bool {
     often_holds_secrets(full) || !agent_may_read(daemon, &target.worktree, &folders, [full])
 }
 
+pub fn repo_with_line(daemon: &Daemon, run: &TaskRun, path: &str, line: u32) -> Option<RepoId> {
+    let mut repos = run.places.iter().map(|(repo, _)| repo);
+    let has_it = |repo: &&RepoId| line_of(daemon, run, repo, path, line).is_some();
+    repos.find(has_it).cloned()
+}
+
 pub fn line_of(
     daemon: &Daemon,
     run: &TaskRun,

@@ -41,6 +41,7 @@ use crate::connection::{Connection, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
+use crate::explain_card::{ExplainCard, GoesOn, how_it_ended};
 use crate::guess_card::GuessCard;
 use crate::keep_rule::KeepRule;
 use crate::keep_rule::selection_menu::SelectionMenu;
@@ -157,6 +158,7 @@ pub struct SessionView {
     strip_in_view: Entity<StripInView>,
     compare_cards: Entity<CompareCards>,
     guess_card: Entity<GuessCard>,
+    explain_card: Entity<ExplainCard>,
     keep_rule: Entity<KeepRule>,
     rows_of_the_card: Option<Range<usize>>,
     hid_the_answer: bool,
@@ -248,6 +250,7 @@ impl SessionView {
         plan_card.update(cx, |card, cx| card.connect(task_controls.clone(), cx));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
+        let explain_card = cx.new(|_| ExplainCard::new(connection.clone()));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
@@ -256,6 +259,15 @@ impl SessionView {
         let activity = side_pane.read(cx).activity().clone();
         let subscriptions = vec![
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
+            cx.observe(&explain_card, |_, _, cx| cx.notify()),
+            cx.subscribe(&explain_card, |view, _, goes_on: &GoesOn, cx| {
+                view.goes_on_with(goes_on.0, cx)
+            }),
+            cx.subscribe_in(
+                &explain_card,
+                window,
+                |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
+            ),
             cx.subscribe(&side_pane, |view, _, _: &PeekAnyway, cx| {
                 view.guess_card.update(cx, |card, cx| card.peek(cx));
             }),
@@ -347,6 +359,7 @@ impl SessionView {
             strip_in_view,
             compare_cards,
             guess_card,
+            explain_card,
             keep_rule,
             rows_of_the_card: None,
             hid_the_answer: false,
@@ -433,6 +446,22 @@ impl SessionView {
     }
 
     fn take_the_offer(&mut self, offer: Offer, cx: &mut Context<SessionView>) {
+        let card = &self.explain_card;
+        if !card.update(cx, |card, cx| card.comes_before(offer, cx)) {
+            self.goes_on_with(offer, cx);
+        }
+    }
+
+    pub fn how_the_explain_ended(&self, cx: &App) -> Option<AnyElement> {
+        let explain = self.task(cx)?.explain.as_ref()?;
+        let button = self
+            .live(cx)
+            .and_then(|live| self.push_label(live.info(), cx))
+            .map(|button| labels::explain::goes_on(&button));
+        how_it_ended(explain, button, cx)
+    }
+
+    fn goes_on_with(&mut self, offer: Offer, cx: &mut Context<SessionView>) {
         if let Some(session) = self.session.clone() {
             self.connection.update(cx, |connection, cx| match offer {
                 Offer::OpenMorePrs(_) => connection.open_more_prs(session, cx),
@@ -2097,6 +2126,13 @@ impl SessionView {
         if is_new && !self.is_typing(window, cx) {
             let focus = self.guess_card.read(cx).where_you_answer(cx);
             focus.focus(window, cx);
+        }
+        let explains = self
+            .explain_card
+            .update(cx, |card, cx| card.follow(session, window, cx));
+        if explains && !self.is_typing(window, cx) {
+            let focus = self.explain_card.read(cx).where_you_answer(cx);
+            focus.into_iter().for_each(|focus| focus.focus(window, cx));
         }
         let hides = self
             .task(cx)

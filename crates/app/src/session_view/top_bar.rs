@@ -198,6 +198,10 @@ impl SessionView {
         (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
     }
 
+    pub(super) fn push_label(&self, info: &SessionInfo, cx: &App) -> Option<String> {
+        Some(self.push_in_the_top_bar(info, cx)?.label)
+    }
+
     fn push_in_the_top_bar(&self, info: &SessionInfo, cx: &App) -> Option<PushButton> {
         let session = self.session.as_ref()?;
         let flow = self.connection.read(cx).push_flow(session)?;

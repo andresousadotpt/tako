@@ -8,6 +8,6 @@ For building something new.
 4. The **Writer** writes the code. In an area you're learning, it leaves a [blank](../learning/model.md#the-skill-dial) for you to write.
 5. You review the diff as a story: why → main change → side effects.
 6. The Coach puts your guess next to what the arms did, and says why it matters. What you missed is often the best lesson: "I didn't know the cache had to be cleared too."
-7. High stakes: you explain back the change in one line before merge.
+7. High stakes: you explain back the change in one line before the PR.
 
 ← [All loops](README.md)

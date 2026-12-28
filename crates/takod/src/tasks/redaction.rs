@@ -1,4 +1,5 @@
 use tako_protocol::evidence::Evidence;
+use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
 use tako_protocol::task::{
     Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
@@ -31,6 +32,9 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
     }
     for evidence in &mut task.evidence {
         texts_of_the_evidence(evidence).into_iter().for_each(hide);
+    }
+    if let Some(explain) = &mut task.explain {
+        texts_of_the_explain(explain).into_iter().for_each(hide);
     }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
@@ -70,6 +74,27 @@ fn texts_of_the_evidence(evidence: &mut Evidence) -> Vec<&mut String> {
     let mut texts = vec![&mut by.name, text, source];
     texts.extend(idea.as_mut().map(|idea| &mut idea.text));
     texts.extend(code);
+    texts
+}
+
+fn texts_of_the_explain(explain: &mut ExplainBack) -> Vec<&mut String> {
+    let mut texts = vec![&mut explain.question];
+    texts.extend(explain.about.as_mut().map(|file| &mut file.path));
+    let mut line = None;
+    match &mut explain.state {
+        ExplainState::Ready | ExplainState::Open => {}
+        ExplainState::Checking { text, .. } => texts.push(text),
+        ExplainState::OneGap { text, gap, at, .. } => {
+            texts.extend([text, gap]);
+            line = at.as_mut();
+        }
+        ExplainState::Right { why, at } => {
+            texts.push(why);
+            line = at.as_mut();
+        }
+        ExplainState::Owed { text } => texts.extend(text),
+    }
+    texts.extend(line.map(|LineOfCode { path, .. }| path));
     texts
 }
 

@@ -22,13 +22,15 @@ pub const RESULT_SET: &str = "result_set";
 pub const CONCEPT_TAG: &str = "concept_tag";
 pub const QUESTION_ASK: &str = "question_ask";
 pub const GUESS_JUDGE: &str = "guess_judge";
+pub const ANSWER_CHECK: &str = "answer_check";
 pub const EVIDENCE_ADD: &str = "evidence_add";
-pub const LOOP_TOOLS: [&str; 6] = [
+pub const LOOP_TOOLS: [&str; 7] = [
     STEP_ADD,
     RESULT_SET,
     CONCEPT_TAG,
     QUESTION_ASK,
     GUESS_JUDGE,
+    ANSWER_CHECK,
     EVIDENCE_ADD,
 ];
 

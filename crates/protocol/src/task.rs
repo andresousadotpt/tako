@@ -4,6 +4,7 @@ use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::evidence::Evidence;
+use crate::explain::ExplainBack;
 use crate::guess::Guess;
 use crate::model::{ModelSetting, ModelSource};
 use crate::storage::{FileError, RepoId};
@@ -34,6 +35,8 @@ pub struct Task {
     pub evidence: Vec<Evidence>,
     pub compares: Vec<Compare>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explain: Option<ExplainBack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,
 }
 
@@ -46,6 +49,8 @@ pub struct LoopRun {
     pub your_words: Vec<YourWords>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shows_evidence: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took_seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

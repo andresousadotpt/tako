@@ -1,6 +1,8 @@
 use gpui::{Pixels, px};
+use tako_protocol::explain::ExplainBack;
 use tako_protocol::task::{LoopRun, LoopRunState, PlanState, Task};
 
+use crate::labels::explain::learning_took;
 use crate::transcript_view::ROW_GAP;
 
 const GAP_WHILE_A_PLAN_WAITS: Pixels = px(16.);
@@ -14,6 +16,8 @@ pub enum TaskRow {
     EveryArmIsOff,
     Plan,
     Compares,
+    Explained,
+    LearningTook(String),
     Summary,
     AfterMerge,
 }
@@ -51,11 +55,11 @@ impl TaskRows {
         {
             first.insert(1, TaskRow::LoopRun);
         }
-        let last = if task.compares.is_empty() {
-            Vec::new()
-        } else {
-            vec![TaskRow::Compares]
-        };
+        let compares = (!task.compares.is_empty()).then_some(TaskRow::Compares);
+        let explained = task.explain.as_ref().is_some_and(ExplainBack::is_over);
+        let explained = explained.then_some(TaskRow::Explained);
+        let took = how_long_learning_took(task).map(TaskRow::LearningTook);
+        let last = [compares, explained, took].into_iter().flatten().collect();
         TaskRows {
             first,
             last,
@@ -95,6 +99,16 @@ impl TaskRows {
             ROW_GAP
         }
     }
+}
+
+fn how_long_learning_took(task: &Task) -> Option<String> {
+    let took = task.run.as_ref()?.took_seconds?;
+    let answered = |seconds: u32| (seconds > 0).then_some(seconds);
+    let waits = task.guess_to_wait_for().is_some() || task.explain_to_wait_for().is_some();
+    let guess = task.guess.as_ref().map_or(0, |guess| guess.seconds);
+    let explain = task.explain.as_ref().map_or(0, |explain| explain.seconds);
+    let learning = answered(guess + explain).filter(|_| !waits)?;
+    Some(learning_took(learning, took))
 }
 
 fn shows_the_run(run: &LoopRun, plan: Option<PlanState>) -> bool {

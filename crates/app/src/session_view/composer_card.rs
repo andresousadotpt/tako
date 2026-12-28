@@ -42,6 +42,7 @@ impl SessionView {
             })
             .children(prompt_cards)
             .children(self.guess(cx))
+            .children(self.explain_back(cx))
             .children(self.review_card_of_a_push(cx))
             .child(body);
         div()
@@ -85,6 +86,13 @@ impl SessionView {
 
     fn guess(&self, cx: &App) -> Option<AnyElement> {
         let card = &self.guess_card;
+        card.read(cx)
+            .is_shown(cx)
+            .then(|| card.clone().into_any_element())
+    }
+
+    fn explain_back(&self, cx: &App) -> Option<AnyElement> {
+        let card = &self.explain_card;
         card.read(cx)
             .is_shown(cx)
             .then(|| card.clone().into_any_element())

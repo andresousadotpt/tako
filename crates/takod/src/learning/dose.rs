@@ -29,6 +29,10 @@ impl Dose {
         }
     }
 
+    pub fn teaches(self) -> bool {
+        self != Dose::JustShip
+    }
+
     pub fn has_a_guess(self) -> bool {
         matches!(self, Dose::Light | Dose::Full)
     }

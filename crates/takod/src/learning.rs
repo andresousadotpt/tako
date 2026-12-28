@@ -4,13 +4,16 @@ mod compare;
 mod dial;
 mod dose;
 mod evidence;
+mod explain;
 mod guess;
 mod of_run;
 
-pub use coach::{ask, coach_of, ended as coach_ended, judge};
+pub use coach::{ThenAsks, ask, asks_for_choices, coach_of, ended as coach_ended, judge};
+pub use coach_prompt::ASK_WHY;
 pub use compare::{PinAt, Verdict};
 pub use dial::{LearningDial, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
+pub use explain::{Checked, answer as explain_back, check};
 pub use guess::answer;
 pub use of_run::LearningOfRun;
 
@@ -20,11 +23,16 @@ use tako_protocol::types::SessionId;
 
 use self::guess::WhoAsks;
 use crate::daemon::Daemon;
+use crate::loops::run::RunState;
+use crate::tasks;
 
 pub fn after_a_restart(daemon: &Arc<Daemon>) {
     for session in daemon.runs().sessions() {
         guess::ask_about_files(daemon, &session);
         coach::gave_no_verdict(daemon, &session);
+        if let Some(run) = daemon.runs().get(&session) {
+            explain::gave_no_answer(daemon, &run);
+        }
     }
 }
 
@@ -35,6 +43,23 @@ pub fn follow(daemon: &Arc<Daemon>, session: &SessionId) {
     if guess::cant_wait_for_the_coach(daemon, session) {
         guess::ask_about_files(daemon, session);
     }
+    say_how_long_it_took(daemon, session);
+    let (own_daemon, own_session) = (Arc::clone(daemon), session.clone());
+    tokio::spawn(async move { explain::prepare(&own_daemon, &own_session).await });
     let (daemon, session) = (Arc::clone(daemon), session.clone());
     tokio::spawn(async move { compare::make_when_both_are_there(&daemon, &session).await });
+}
+
+fn say_how_long_it_took(daemon: &Daemon, session: &SessionId) {
+    let is_new = daemon.change_run(session, |run| {
+        let is_over = run.run.state == RunState::Done && run.learning.took_seconds.is_none();
+        run.learning.took_seconds = match run.learning.took_seconds {
+            None if is_over => run.learning.seconds_since_the_start(),
+            known => known,
+        };
+        is_over
+    });
+    if is_new == Some(true) {
+        tasks::show_run(daemon, session);
+    }
 }

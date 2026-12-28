@@ -11,6 +11,6 @@ pub mod record;
 pub mod run;
 pub mod runner;
 pub mod shown;
-mod stakes;
+pub mod stakes;
 pub mod start;
 pub mod store;

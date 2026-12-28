@@ -37,6 +37,7 @@ pub mod problem_card;
 pub mod problem_row;
 pub mod pull_request_chip;
 pub mod question;
+pub mod question_card;
 pub mod radio_list;
 pub mod raised;
 pub mod reason_card;

@@ -1,11 +1,13 @@
 use serde::{Deserialize, Serialize};
 use tako_protocol::learner::Ability;
 use tako_protocol::loop_file::{LoopFields, LoopLearning};
-use tako_protocol::task::{Found, Intent, StepId};
+use tako_protocol::task::{Found, Intent, Stakes, StepId};
+use time::OffsetDateTime;
 
 use super::coach::Coach;
 use super::dial::LearningDial;
 use super::dose::Dose;
+use crate::timestamp;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearningOfRun {
@@ -19,6 +21,12 @@ pub struct LearningOfRun {
     pub your_idea: Option<StepId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coach: Option<Coach>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_an_explain_back: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub took_seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +46,9 @@ impl LearningOfRun {
             question: fields.stages().find_map(|stage| stage.question.clone()),
             your_idea: None,
             coach: None,
+            has_an_explain_back: false,
+            started_at: Some(timestamp::now()),
+            took_seconds: None,
         }
     }
 
@@ -51,6 +62,16 @@ impl LearningOfRun {
         } else {
             AsksYou::Never
         }
+    }
+
+    pub fn asks_why_its_safe(&self, found: &Found) -> bool {
+        found.stakes == Stakes::High && Dose::of(found, self.dial, self.of_loop).teaches()
+    }
+
+    pub fn seconds_since_the_start(&self) -> Option<u32> {
+        let start = timestamp::parse(self.started_at.as_deref()?)?;
+        let took = OffsetDateTime::now_utc() - start;
+        u32::try_from(took.whole_seconds()).ok()
     }
 
     pub fn looks_for_a_cause(&self) -> bool {

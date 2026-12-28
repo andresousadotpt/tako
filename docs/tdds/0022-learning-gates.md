@@ -115,11 +115,17 @@ The debug loop has an **Evidence** tab next to the diff. It opens by itself when
 
 ### Explain back
 
-Only for high stakes, and only before the change leaves: when you press **Create PR**, or **Go on** in a folder of yours.
+Only for high stakes, and only before the change leaves: when you press **Open PR** or **Push changes**. On Learn too, a change with low stakes asks for no sentence.
 
-- **One sentence:** "Why is this safe?" The Coach writes the question from the diff.
-- **The Coach checks it** with `answer_check`. It says that it's right, or shows one gap with the line that proves it. You can try once more.
-- **It never blocks you.** **Skip** sends it to learning debt. So does a check that takes over 20 seconds, with your sentence kept.
+1. **The question is ready before you press the button.** When the loop is done, `takod` saves "Why is this safe?" as the question. The Coach reads the diff and writes a better one, right after its verdict when it has one to give. So you never wait for it.
+2. **You write one sentence** on top of the composer, where the PR's card opens next. **Enter** or **Check** sends it.
+3. **The Coach checks it** with `answer_check`. It says that it's right, or shows one gap with the line that proves it. You can try once more.
+4. **The button goes on by itself** when the question is over. The result stays in the thread.
+
+- **It never blocks you.** **Skip** sends it to learning debt. So does **Go on** after a gap, and a check that takes over 20 seconds, with your sentence kept. When `takod` can't open the question, the PR's card opens at once.
+- **What counts:** right the first time is right, and right the second time is close. **Go on** after a gap is wrong. It's about the high-stakes file only.
+- **With no PR,** like in [a folder with no repo](0017-no-repo.md), there's no button to press. The question opens by itself when the arms are done.
+- **A new task** keeps a question that you didn't answer, because the PR holds both changes.
 - Your sentence stays in the task's file. It never goes into the pull request.
 
 ### Blanks
@@ -129,7 +135,7 @@ The Writer leaves code for you, as big as your [skill dial](0021-learner-model.m
 1. The Writer writes everything else, and a stub that builds. Then it calls `blank_leave` with the file, the function's name, and what you decide there.
 2. The diff marks it: "Yours to write". You write it in the editor and press **Done**, or **Hand it back**.
 3. **Done:** the Tester runs, and the Coach checks your decision. **Hand it back:** the Writer writes it, and it goes to learning debt.
-4. **Create PR** waits while a blank is open, and says so.
+4. **Open PR** waits while a blank is open, and says so.
 
 The Coach refuses a blank with no decision in it: it sends the Writer one line, and the Writer writes that code itself.
 
@@ -233,7 +239,7 @@ Each question's time and skips are in the learner model's log. Per question type
 
 The explain back for high stakes never gets rarer, only easier.
 
-At the end of a task, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
+At the end of a task, once no question is open, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
 
 ### Cache warm
 
@@ -243,15 +249,15 @@ While a guess is open, arms that share an agent, a model, an effort, and permiss
 
 All on tako's MCP server. An arm sees only the ones for its part. None asks for permission, and a wrong call gets an error that says what to fix.
 
-| Tool           | Who                                                    | Fields                                                               |
-| -------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
-| `question_ask` | Coach                                                  | `text`, `choices` (3), `ability`                                     |
-| `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`               |
-| `answer_check` | Coach                                                  | `right`, `gap`, and `line`: the file and line that prove it          |
-| `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source` |
-| `blank_leave`  | Writer                                                 | `file`, `name`, `decide`                                             |
-| `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)           |
-| `item_add`     | Scribe                                                 | The fields of an item                                                |
+| Tool           | Who                                                    | Fields                                                                                     |
+| -------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `question_ask` | Coach                                                  | `text`, `choices` (3, none for the explain back), `ability`                                |
+| `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                     |
+| `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
+| `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
+| `blank_leave`  | Writer                                                 | `file`, `name`, `decide`                                                                   |
+| `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
+| `item_add`     | Scribe                                                 | The fields of an item                                                                      |
 
 ### Parts
 
@@ -271,7 +277,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain` on the task, and `took_seconds` on its loop, once the loop is done.
 
 ### Errors
 
@@ -317,7 +323,7 @@ When blanks show:
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
-5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
+5. **Explain back,** and how long learning took (#53). Done. Then **the retro, friction,** and **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
 7. **Side-by-side check** of screens 1, 2, 18, 238, 239, 242, and 243, in light and dark, with `make previews`.
 

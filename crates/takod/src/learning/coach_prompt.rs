@@ -20,6 +20,21 @@ The arms are done. Put the user's guess next to what they did or found.
 - `why` says in one or two short sentences why the result matters. No praise, and no blame.
 - `pins` are lines of the diff. When there is no diff, leave them out.
 - Judge the idea, not the words.";
+pub const ASK_WHY: &str = "\
+The change is done, and it's high stakes. Before it leaves, the user says in one sentence why it's safe. Write the question.
+
+- Ask about this diff, like: Why can't a login be sent twice now?
+- The answer must be in the code, and fit in one sentence.
+- Never give the answer away, not in the question and not in your handoff.
+
+Call tako's `question_ask` tool once, without `choices`. Then end your turn.";
+const CHECK: &str = "\
+The user says in one sentence why this change is safe. Check it against the diff.
+
+- Call tako's `answer_check` tool once. Then end your turn. The user waits.
+- `right` is true when the sentence names the real reason. Judge the idea, not the words.
+- `why` is one short sentence. When it's right, say what makes it safe. When it isn't, name the one biggest gap, not the whole answer.
+- `at` is the line that proves it.";
 const NO_ANSWER: &str = "The user said: I don't know. Leave `guess` empty.";
 
 pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String {
@@ -30,6 +45,22 @@ pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String 
     ];
     parts.extend(what_changed(diffs));
     parts.extend(what_was_found(evidence));
+    parts.join("\n\n")
+}
+
+pub fn ask_why(diffs: &[String]) -> String {
+    let mut parts = vec![ASK_WHY.to_string()];
+    parts.extend(what_changed(diffs));
+    parts.join("\n\n")
+}
+
+pub fn check(question: &str, sentence: &str, diffs: &[String]) -> String {
+    let mut parts = vec![
+        CHECK.to_string(),
+        format!("# The question\n\n{question}"),
+        format!("# The user's sentence\n\n{sentence}"),
+    ];
+    parts.extend(what_changed(diffs));
     parts.join("\n\n")
 }
 

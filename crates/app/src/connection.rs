@@ -26,6 +26,7 @@ use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::explain::TaskExplainParams;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, TextFound,
 };
@@ -606,6 +607,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.go_on(&session, &task, words))
+    }
+
+    pub fn explain_back(
+        &mut self,
+        params: TaskExplainParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.explain_back(&params))
     }
 
     pub fn answer_guess(

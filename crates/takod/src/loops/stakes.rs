@@ -39,7 +39,7 @@ pub async fn go_up_with(daemon: &Arc<Daemon>, run: &TaskRun, changed: &ChangedFi
     if run.for_task.found.stakes == Stakes::High {
         return run.clone();
     }
-    let Some(path) = first_high_stakes_path(daemon, changed).await else {
+    let Some((_, path)) = first_high_stakes_file(daemon, changed).await else {
         return run.clone();
     };
     daemon.change_run(&run.session, |run| run.for_task.found.stakes = Stakes::High);
@@ -68,12 +68,15 @@ pub async fn go_up_with(daemon: &Arc<Daemon>, run: &TaskRun, changed: &ChangedFi
     run
 }
 
-async fn first_high_stakes_path(daemon: &Arc<Daemon>, changed: &ChangedFiles) -> Option<String> {
+pub async fn first_high_stakes_file(
+    daemon: &Arc<Daemon>,
+    changed: &ChangedFiles,
+) -> Option<(RepoId, String)> {
     for (repo, files) in changed.iter().filter(|(_, files)| !files.is_empty()) {
         let yours = your_paths(daemon, vec![repo.clone()]).await;
         let yours = yours.unwrap_or_default();
         if let Some(path) = files.iter().find(|path| is_high_stakes(path, &yours)) {
-            return Some(path.clone());
+            return Some((repo.clone(), path.clone()));
         }
     }
     None

@@ -88,6 +88,17 @@ impl LoopTest {
         loop_file: &str,
         actors: &[Actor],
     ) -> LoopTest {
+        let repo = repo_with_readme("# api\n");
+        LoopTest::prepare_in(repo, coach, fake_agent, loop_file, actors)
+    }
+
+    pub fn prepare_in(
+        repo: tempfile::TempDir,
+        coach: CoachTimes,
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
         let home = Arc::new(TempHome::new());
         let scripts: Vec<String> = actors
             .iter()
@@ -113,7 +124,6 @@ impl LoopTest {
             fs::write(home.path().join(format!("arms/{name}.yaml")), file).unwrap();
         }
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
-        let repo = repo_with_readme("# api\n");
         LoopTest {
             arms: open(&home, repo.path(), coach),
             home,

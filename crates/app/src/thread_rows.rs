@@ -74,6 +74,8 @@ impl ThreadRows {
             TaskRow::EveryArmIsOff => view.read(cx).every_arm_is_off(cx),
             TaskRow::LoopRun => Some(view.read(cx).loop_run().clone().into_any_element()),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),
+            TaskRow::Explained => view.read(cx).how_the_explain_ended(cx),
+            TaskRow::LearningTook(text) => Some(named_line("learning-took", text.clone(), cx)),
             TaskRow::Summary => Some(view.read(cx).summary().clone().into_any_element()),
             TaskRow::AfterMerge => Some(view.read(cx).after_merge().clone().into_any_element()),
             TaskRow::Plan => Some(view.read(cx).plan_card().clone().into_any_element()),

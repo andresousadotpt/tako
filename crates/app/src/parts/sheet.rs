@@ -5,6 +5,7 @@ use gpui::{
     App, AppContext, Bounds, Context, Div, IntoElement, ParentElement, Render, ScrollHandle,
     SharedString, Styled, Window, WindowBounds, WindowOptions, div, px, size,
 };
+use gpui_component::input::InputState;
 use tako_protocol::language_server::Severity;
 use tako_protocol::story::{Why, WhyFrom};
 use tako_protocol::trust::{DiffLine, LineChange};
@@ -21,7 +22,7 @@ use crate::parts::completion_list::{
 };
 use crate::parts::context_card::{ContextCard, UsageRows, context_card};
 use crate::parts::context_ring::context_ring;
-use crate::parts::covered::{covered_code, covered_steps, covered_text};
+use crate::parts::covered::{covered_cards, covered_code, covered_steps, covered_text};
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::diff_line::diff_line;
 use crate::parts::dropdown::{dropdown, dropdown_button};
@@ -42,6 +43,9 @@ use crate::parts::place_list::{self, Head, PlaceLine};
 use crate::parts::problem_card::problem_card;
 use crate::parts::problem_row::{ProblemLine, problem_row};
 use crate::parts::pull_request_chip::pull_request_chip;
+use crate::parts::question_card::{
+    question_card, question_field, question_title, question_trouble,
+};
 use crate::parts::radio_list::{RadioRow, radio_list};
 use crate::parts::reason_card::reason_card;
 use crate::parts::repo_badge::{BadgeSize, all_repos_badge, badge_chip, folder_chip, repo_badge};
@@ -63,7 +67,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{self, TakoTheme, hsla};
 
 pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 3290.0;
+pub const HEIGHT: f32 = 3900.0;
 
 const REPOS: [&str; 4] = ["sync-service", "web", "api", "infra"];
 
@@ -127,6 +131,7 @@ impl Render for PartsSheet {
                     .child(a_link_box(cx))
                     .child(covered_results(cx)),
             )
+            .child(a_question_card(window, cx))
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
             .child(places(cx))
@@ -499,6 +504,19 @@ fn an_empty_tab(cx: &App) -> Div {
     )
 }
 
+fn a_question_card(window: &mut Window, cx: &mut App) -> Div {
+    let field = window.use_keyed_state("question-field", cx, |window, cx| {
+        InputState::new(window, cx).placeholder(labels::explain::IN_ONE_SENTENCE)
+    });
+    let trouble = "tako couldn't send your sentence. No space left on device.";
+    let card = question_card(cx)
+        .w(px(560.))
+        .child(question_title(labels::explain::EXPLAIN_IT_BACK, cx))
+        .child(question_field(&field, 38., false, cx).mt(px(8.)))
+        .child(question_trouble(trouble.to_string(), cx));
+    section("Question card", card, cx)
+}
+
 fn covered_results(cx: &App) -> Div {
     let kinds = div()
         .flex()
@@ -507,6 +525,7 @@ fn covered_results(cx: &App) -> Div {
         .w(px(460.))
         .child(covered_code(cx))
         .child(covered_steps(cx))
+        .child(covered_cards(cx))
         .child(covered_text(cx));
     section("Covered result", kinds, cx)
 }

@@ -44,6 +44,7 @@ mod copy_text;
 mod crash_question;
 mod delete_session;
 mod editor;
+mod explain;
 mod failed_arm;
 mod guess;
 mod keep_rule;

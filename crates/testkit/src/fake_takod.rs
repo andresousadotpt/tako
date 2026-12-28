@@ -18,6 +18,7 @@ use tako_protocol::business_knowledge::{
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::definition::{DefinitionCreateParams, DefinitionCreated};
 use tako_protocol::diff::FileDiff;
+use tako_protocol::explain::TaskExplainParams;
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     TextFound, TextSearchId,
@@ -932,6 +933,10 @@ impl Takod for FakeTakod {
             params["words"] = json!(words);
         }
         self.answer(method::TASK_GO_ON, params, || Ok(Empty {}))
+    }
+
+    fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_EXPLAIN, json!(params), || Ok(Empty {}))
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

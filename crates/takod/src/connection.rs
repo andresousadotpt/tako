@@ -376,6 +376,7 @@ impl Connection {
                 task_methods::go_on(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::TASK_ANSWER => self.reply(id, learning::answer(&self.daemon, params)),
+            method::TASK_EXPLAIN => self.reply(id, learning::explain_back(&self.daemon, params)),
             method::TASK_CLOSE_COMPARE => {
                 self.reply(id, task_methods::close_compare(&self.daemon, params))
             }

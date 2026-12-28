@@ -12,6 +12,7 @@ use crate::business_knowledge::{
 use crate::client::{CallError, Client};
 use crate::definition::{DefinitionCreateParams, DefinitionCreated};
 use crate::diff::FileDiff;
+use crate::explain::TaskExplainParams;
 use crate::file::{FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult};
 use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
@@ -162,6 +163,7 @@ pub trait Takod: Send + Sync {
         words: Option<String>,
     ) -> Result<Empty, CallError>;
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError>;
+    fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -530,6 +532,10 @@ impl Takod for Client {
         words: Option<String>,
     ) -> Result<Empty, CallError> {
         Client::go_on(self, session, task, words)
+    }
+
+    fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError> {
+        Client::explain_back(self, params)
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

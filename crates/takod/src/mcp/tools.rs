@@ -126,6 +126,7 @@ pub async fn call(
         loop_tools::CONCEPT_TAG => concepts::tag(daemon, arm, arguments).await,
         loop_tools::QUESTION_ASK => coach_tools::ask(&daemon, arm, arguments),
         loop_tools::GUESS_JUDGE => coach_tools::judge(&daemon, arm, arguments).await,
+        loop_tools::ANSWER_CHECK => coach_tools::check(&daemon, arm, arguments),
         loop_tools::EVIDENCE_ADD => evidence::add(&daemon, arm, arguments),
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),

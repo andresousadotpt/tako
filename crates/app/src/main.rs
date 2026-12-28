@@ -15,6 +15,7 @@ mod crash_question;
 mod delete_session;
 mod diff_colors;
 mod editor;
+mod explain_card;
 mod focus;
 mod folder_undo;
 mod guess_card;

@@ -36,6 +36,10 @@ fn open(state: PullRequests, cx: &mut TestAppContext) -> Harness {
     harness
 }
 
+pub fn open_with_prs(cx: &mut TestAppContext) -> Harness {
+    open(sample(), cx)
+}
+
 fn review(state: PullRequests, cx: &mut TestAppContext) -> Harness {
     let harness = open(state, cx);
     harness.click("open-prs", cx);

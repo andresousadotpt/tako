@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::evidence::Evidence;
+use tako_protocol::explain::{ExplainBack, ExplainState};
 use tako_protocol::guess::Guess;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
@@ -94,6 +95,7 @@ impl Tasks {
         {
             file::write(&self.folder, last, newest.number);
         }
+        let explain = newest.task.as_ref().and_then(still_to_explain);
         newest.number += 1;
         let mut task = Task {
             task: file::task_id(newest.number),
@@ -103,6 +105,7 @@ impl Tasks {
             guess: None,
             evidence: Vec::new(),
             compares: Vec::new(),
+            explain,
             run: None,
         };
         redact_task(&mut task, known_values);
@@ -369,6 +372,15 @@ pub(crate) fn change_guess(
     })
 }
 
+pub(crate) fn change_explain<T>(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    change: impl FnOnce(&mut Option<ExplainBack>) -> Result<T, RpcError>,
+) -> Result<T, RpcError> {
+    change_task(daemon, session, task, |task| change(&mut task.explain))
+}
+
 pub(crate) fn put_step_first(
     daemon: &Daemon,
     session: &SessionId,
@@ -497,6 +509,14 @@ fn waits_for(task: &Task) -> Option<WaitsFor> {
 
 fn needs_reading(compare: &Compare) -> bool {
     compare.is_open() && compare.outcome() != CompareOutcome::Right
+}
+
+fn still_to_explain(last: &Task) -> Option<ExplainBack> {
+    let explain = last.explain_to_wait_for()?.clone();
+    Some(ExplainBack {
+        state: ExplainState::Ready,
+        ..explain
+    })
 }
 
 fn close_every_compare(task: &mut Task) -> bool {

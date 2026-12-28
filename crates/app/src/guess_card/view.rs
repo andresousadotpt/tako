@@ -4,7 +4,7 @@ use gpui::{
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
     px,
 };
-use gpui_component::input::{Escape, Input};
+use gpui_component::input::Escape;
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile};
 use tako_protocol::task::Confidence;
 
@@ -15,13 +15,15 @@ use super::{
 use crate::labels::guess as labels;
 use crate::parts::button::text_button;
 use crate::parts::check_box::{CheckBoxState, check_box};
+use crate::parts::question_card::{
+    question_card, question_field, question_title, question_trouble,
+};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use tako_protocol::guess::GuessReply;
 use tako_terminal::visible;
 
-const CORNERS: f32 = 13.;
 const SHORT_TIME: u32 = 5;
 const WRITER: &str = "Writer";
 const LEVELS: [(Confidence, &str); 3] = [
@@ -66,15 +68,11 @@ impl GuessCard {
             AnswerWith::Choice { choices } => self.choices(choices, asked, is_in_the_field, cx),
             AnswerWith::Files => self.files(asked, is_in_the_field, cx),
         };
-        let trouble = asked.trouble.clone().map(|text| {
-            div()
-                .debug_selector(|| "guess-not-sent".to_string())
-                .mt(px(6.))
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(palette.error))
-                .child(text)
-        });
-        card(cx)
+        let trouble = asked
+            .trouble
+            .clone()
+            .map(|text| question_trouble(text, cx).debug_selector(|| "guess-not-sent".to_string()));
+        question_card(cx)
             .debug_selector(|| "guess-card".to_string())
             .key_context(context)
             .track_focus(&self.focus)
@@ -122,7 +120,7 @@ impl GuessCard {
         div()
             .flex()
             .items_center()
-            .child(title(labels::QUICK_GUESS, cx).flex_1())
+            .child(question_title(labels::QUICK_GUESS, cx).flex_1())
             .child(
                 div()
                     .debug_selector(|| "guess-time-left".to_string())
@@ -375,9 +373,9 @@ impl GuessCard {
             );
         let later =
             labels::next_to_the_result(&self.found_by(cx).unwrap_or_else(|| self.who_writes(cx)));
-        card(cx)
+        question_card(cx)
             .debug_selector(|| "your-guess".to_string())
-            .child(title(labels::YOUR_GUESS, cx))
+            .child(question_title(labels::YOUR_GUESS, cx))
             .child(row)
             .child(
                 div()
@@ -394,9 +392,9 @@ impl GuessCard {
             Some(finder) => labels::thats_fine_until(&finder),
             None => labels::thats_fine(&self.who_writes(cx)),
         };
-        card(cx)
+        question_card(cx)
             .debug_selector(|| "no-guess".to_string())
-            .child(title(labels::NO_GUESS, cx))
+            .child(question_title(labels::NO_GUESS, cx))
             .child(
                 div()
                     .mt(px(4.))
@@ -437,49 +435,7 @@ fn in_one_line(guess: &Guess, answer: &GuessAnswer) -> SharedString {
     visible(&text).into()
 }
 
-fn title(text: &'static str, cx: &App) -> Div {
-    div()
-        .text_role(TextRole::Small, cx)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(hsla(cx.palette().tako_blue_text))
-        .child(text)
-}
-
-fn card(cx: &App) -> Div {
-    let palette = cx.palette();
-    div()
-        .flex()
-        .flex_col()
-        .px(px(16.))
-        .pt(px(12.))
-        .pb(px(12.))
-        .rounded_t(px(CORNERS))
-        .border_b_1()
-        .border_color(hsla(palette.ice_strong))
-        .bg(hsla(palette.ice))
-}
-
 fn field(asked: &Asked, height: f32, is_focused: bool, cx: &App) -> Div {
-    let palette = cx.palette();
-    let border = if is_focused {
-        palette.active
-    } else {
-        palette.border_strong
-    };
-    div()
+    question_field(&asked.field, height, is_focused, cx)
         .debug_selector(|| "guess-field".to_string())
-        .flex()
-        .items_center()
-        .h(px(height))
-        .px(px(11.))
-        .rounded(px(7.))
-        .border_1()
-        .border_color(hsla(border))
-        .bg(hsla(palette.background))
-        .child(
-            Input::new(&asked.field)
-                .appearance(false)
-                .p_0()
-                .text_role(TextRole::Body, cx),
-        )
 }

@@ -136,7 +136,7 @@ For an arm that works in a plain folder, its CLI counts as one long turn. That h
 - **Files tako doesn't copy** are named above the first file: 5 at most, then "and 7 more".
 - **With no change,** the tab says "No changes" and "course is as it was at 14:02."
 - **With more than one place,** the bar names the folder: "Since writer-1 started in course, at 14:02". A folder that only other arms can write in shows once something changed there.
-- **There's no Create PR,** no merge order, and no Pull requests tab.
+- **There's no **Open PR**,** no merge order, and no Pull requests tab.
 - **The story** uses the [order for a change with no story](0011-git.md#no-story-file). `takod` never reads `.tako/handoffs/story.yaml` from a plain folder: it's your file, not an arm's.
 
 **`takod` compares the disk with the base** in a temporary copy of the store's index. So it writes nothing to the folder, runs nothing from it, and doesn't wait for a save.

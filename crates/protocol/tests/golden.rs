@@ -32,6 +32,9 @@ use tako_protocol::definition::{
 };
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
 use tako_protocol::evidence::{Evidence, EvidenceVerdict, Idea};
+use tako_protocol::explain::{
+    ExplainBack, ExplainReply, ExplainState, LineOfCode, RiskyFile, TaskExplainParams,
+};
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
@@ -531,6 +534,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(terminal_messages());
     all.extend(business_knowledge_messages());
     all.extend(guess_messages());
+    all.extend(explain_messages());
     all
 }
 
@@ -3372,6 +3376,7 @@ fn loop_run() -> LoopRun {
     LoopRun {
         state: LoopRunState::Running,
         shows_evidence: false,
+        took_seconds: None,
         stages: vec![
             stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
             stage(
@@ -3411,6 +3416,7 @@ fn task() -> Task {
         guess: None,
         evidence: Vec::new(),
         compares: vec![compare()],
+        explain: None,
         run: Some(loop_run()),
     }
 }
@@ -4383,6 +4389,81 @@ fn evidence_changed() -> String {
     }];
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn explain_messages() -> Vec<(&'static str, String)> {
+    let repo = RepoId("github.com/example/sync-service".to_string());
+    let at = LineOfCode {
+        repo: repo.clone(),
+        path: "src/auth/login.ts".to_string(),
+        line: 58,
+    };
+    let reply = |reply: ExplainReply| {
+        let params = TaskExplainParams {
+            session: session(),
+            task: task_id(),
+            reply,
+            seconds: 14,
+        };
+        request(method::TASK_EXPLAIN, Some(value(params)))
+    };
+    let shown = |state: ExplainState| {
+        let mut task = task();
+        task.explain = Some(ExplainBack {
+            question: "Why can't a login be sent twice now?".to_string(),
+            about: Some(RiskyFile {
+                repo: repo.clone(),
+                path: "src/auth/login.ts".to_string(),
+            }),
+            state,
+            seconds: 14,
+        });
+        if let Some(run) = &mut task.run {
+            run.state = LoopRunState::Done;
+            run.took_seconds = Some(720);
+        }
+        let session = task.session.clone();
+        notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+    };
+    let text = "The client waits before it tries again".to_string();
+    vec![
+        ("task-explain-ask-request", reply(ExplainReply::Ask)),
+        (
+            "task-explain-check-request",
+            reply(ExplainReply::Check { text: text.clone() }),
+        ),
+        ("task-explain-skip-request", reply(ExplainReply::Skip)),
+        ("task-explain-result", result(Empty {})),
+        ("task-changed-explain-ready", shown(ExplainState::Ready)),
+        ("task-changed-explain-open", shown(ExplainState::Open)),
+        (
+            "task-changed-explain-checking",
+            shown(ExplainState::Checking {
+                text: text.clone(),
+                is_second: false,
+            }),
+        ),
+        (
+            "task-changed-explain-one-gap",
+            shown(ExplainState::OneGap {
+                text: text.clone(),
+                gap: "Waiting makes it rarer, not impossible.".to_string(),
+                at: Some(at.clone()),
+                can_try_again: true,
+            }),
+        ),
+        (
+            "task-changed-explain-right",
+            shown(ExplainState::Right {
+                why: "The key makes a second login do nothing.".to_string(),
+                at: Some(at),
+            }),
+        ),
+        (
+            "task-changed-explain-owed",
+            shown(ExplainState::Owed { text: Some(text) }),
+        ),
+    ]
 }
 
 fn guess_messages() -> Vec<(&'static str, String)> {

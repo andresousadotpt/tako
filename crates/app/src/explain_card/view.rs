@@ -1,0 +1,258 @@
+use std::path::PathBuf;
+
+use gpui::{
+    AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, Window, div, px,
+};
+use gpui_component::Icon;
+use gpui_kit_assets::IconName;
+use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
+use tako_terminal::visible;
+
+use super::{Asked, ExplainCard};
+use crate::editor::view::OpenInEditor;
+use crate::labels::explain as labels;
+use crate::parts::button::{ButtonKind, button};
+use crate::parts::question_card::{
+    question_card, question_field, question_title, question_trouble,
+};
+use crate::theme::type_scale::{TextRole, TextRoleExt};
+use crate::theme::{TakoTheme, hsla};
+
+impl Render for ExplainCard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<ExplainCard>) -> impl IntoElement {
+        self.was_drawn = true;
+        let shown = self.asked().zip(self.explain(cx));
+        let card = shown.map(|(asked, explain)| self.question(explain, asked, window, cx));
+        div().children(card)
+    }
+}
+
+impl ExplainCard {
+    fn question(
+        &self,
+        explain: &ExplainBack,
+        asked: &Asked,
+        window: &Window,
+        cx: &Context<ExplainCard>,
+    ) -> Div {
+        let palette = cx.palette();
+        let is_focused = asked.field.focus_handle(cx).is_focused(window);
+        let about = explain.about.as_ref().map(|file| {
+            div()
+                .debug_selector(|| "explain-about".to_string())
+                .min_w_0()
+                .truncate()
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(palette.muted))
+                .child(labels::high_stakes(&visible(&file.path)))
+        });
+        let gap = match &explain.state {
+            ExplainState::OneGap { gap, at, .. } => Some(self.gap(gap, at.as_ref(), cx)),
+            _ => None,
+        };
+        let trouble = asked.trouble.clone().map(|text| {
+            question_trouble(text, cx).debug_selector(|| "explain-not-sent".to_string())
+        });
+        question_card(cx)
+            .debug_selector(|| "explain-card".to_string())
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .items_center()
+                    .child(question_title(labels::EXPLAIN_IT_BACK, cx).flex_1())
+                    .children(about),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .text_role(TextRole::Heading, cx)
+                    .text_color(hsla(palette.text))
+                    .child(visible(&explain.question)),
+            )
+            .child(self.sentence(explain, asked, is_focused, cx))
+            .children(gap)
+            .children(trouble)
+            .child(self.buttons(explain, asked, cx))
+    }
+
+    fn sentence(
+        &self,
+        explain: &ExplainBack,
+        asked: &Asked,
+        is_focused: bool,
+        cx: &Context<ExplainCard>,
+    ) -> Div {
+        let sent = match &explain.state {
+            ExplainState::Checking { text, .. } | ExplainState::OneGap { text, .. } => Some(text),
+            _ => None,
+        };
+        match sent.filter(|_| !asked.tries_again) {
+            Some(text) => {
+                let palette = cx.palette();
+                div()
+                    .debug_selector(|| "explain-sent".to_string())
+                    .mt(px(8.))
+                    .flex()
+                    .items_center()
+                    .min_h(px(38.))
+                    .px(px(11.))
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(hsla(palette.border_strong))
+                    .bg(hsla(palette.background))
+                    .text_role(TextRole::Body, cx)
+                    .text_color(hsla(palette.muted))
+                    .child(div().min_w_0().child(visible(text)))
+            }
+            None => question_field(&asked.field, 38., is_focused, cx)
+                .debug_selector(|| "explain-field".to_string())
+                .mt(px(8.)),
+        }
+    }
+
+    fn gap(&self, gap: &str, at: Option<&LineOfCode>, cx: &Context<ExplainCard>) -> Div {
+        let palette = cx.palette();
+        let link = at.map(|at| self.link(at, cx));
+        div()
+            .debug_selector(|| "explain-gap".to_string())
+            .mt(px(10.))
+            .px(px(11.))
+            .py(px(8.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.subtle))
+            .child(
+                div()
+                    .text_role(TextRole::Label, cx)
+                    .text_color(hsla(palette.soon))
+                    .child(labels::ONE_GAP),
+            )
+            .child(
+                div()
+                    .mt(px(3.))
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(px(5.))
+                    .text_role(TextRole::Body, cx)
+                    .text_color(hsla(palette.text))
+                    .child(div().min_w_0().child(visible(gap)))
+                    .children(link),
+            )
+    }
+
+    fn link(&self, at: &LineOfCode, cx: &Context<ExplainCard>) -> AnyElement {
+        let line = at.line;
+        let shown = div().child(labels::see(&visible(&at.path), line));
+        let Some(path) = self.path_of(at, cx) else {
+            return shown.into_any_element();
+        };
+        shown
+            .id("explain-line")
+            .debug_selector(|| "explain-line".to_string())
+            .cursor_pointer()
+            .hover(|link| link.underline())
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(OpenInEditor::at_line(path.clone(), line));
+            }))
+            .into_any_element()
+    }
+
+    fn path_of(&self, at: &LineOfCode, cx: &App) -> Option<PathBuf> {
+        let sessions = self.connection.read(cx).live_sessions();
+        let session = sessions.session(self.session.as_ref()?)?;
+        Some(session.info().folder_of(&at.repo)?.join(&at.path))
+    }
+
+    fn buttons(&self, explain: &ExplainBack, asked: &Asked, cx: &Context<ExplainCard>) -> Div {
+        let row = div().mt(px(10.)).flex().gap(px(8.));
+        let skip = |label: &'static str| {
+            button("explain-skip", label, ButtonKind::Secondary, cx)
+                .debug_selector(|| "explain-skip".to_string())
+                .on_click(cx.listener(|card, _, _, cx| card.skip(cx)))
+        };
+        let check = || {
+            button("explain-check", labels::CHECK, ButtonKind::Primary, cx)
+                .debug_selector(|| "explain-check".to_string())
+                .on_click(cx.listener(|card, _, _, cx| card.check(cx)))
+        };
+        match &explain.state {
+            ExplainState::Checking { .. } => row
+                .child(button(
+                    "explain-check",
+                    labels::CHECKING,
+                    ButtonKind::Waiting,
+                    cx,
+                ))
+                .child(skip(labels::SKIP)),
+            ExplainState::OneGap { .. } if asked.tries_again => {
+                row.child(check()).child(skip(labels::GO_ON))
+            }
+            ExplainState::OneGap {
+                can_try_again: true,
+                ..
+            } => row
+                .child(
+                    button("explain-again", labels::TRY_AGAIN, ButtonKind::Primary, cx)
+                        .debug_selector(|| "explain-again".to_string())
+                        .on_click(cx.listener(|card, _, window, cx| card.try_again(window, cx))),
+                )
+                .child(skip(labels::GO_ON)),
+            ExplainState::OneGap { .. } => row.child(skip(labels::GO_ON)),
+            _ => row.child(check()).child(skip(labels::SKIP)),
+        }
+    }
+}
+
+pub fn how_it_ended(
+    explain: &ExplainBack,
+    goes_on: Option<String>,
+    cx: &App,
+) -> Option<AnyElement> {
+    let palette = cx.palette();
+    let (is_right, text) = match &explain.state {
+        ExplainState::Right { why, .. } => (true, labels::right(&visible(why))),
+        ExplainState::Owed { .. } => (false, labels::IT_WAITS.to_string()),
+        _ => return None,
+    };
+    let check = is_right.then(|| {
+        div().mt(px(3.)).flex_none().child(
+            Icon::new(IconName::Check)
+                .size(px(14.))
+                .text_color(hsla(palette.success)),
+        )
+    });
+    let goes_on = goes_on.map(|text| {
+        div()
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.muted))
+            .child(text)
+    });
+    let row = div()
+        .debug_selector(|| "explain-ended".to_string())
+        .flex()
+        .gap(px(6.))
+        .px(px(15.))
+        .py(px(11.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+        .children(check)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_role(TextRole::Label, cx)
+                        .text_color(hsla(palette.text))
+                        .child(text),
+                )
+                .children(goes_on),
+        );
+    Some(row.into_any_element())
+}
