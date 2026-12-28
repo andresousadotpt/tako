@@ -29,3 +29,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0019](0019-arms-and-loops.md)    | Arms and loops from files: the loader, tools as rules, picking a loop, the runner, and the file under the loop canvas                              | Accepted |
 | [0020](0020-activity.md)          | What the arms did: the Activity list under the diff, one row per turn, and the line above the PR summary                                           | Accepted |
 | [0021](0021-learner-model.md)     | The learner model and the data of the brain map: the log of what you answered, levels, the skill dial, ledgers, concepts, and business knowledge   | Review   |
+| [0022](0022-learning-gates.md)    | The learning gates and practice items: the guess, compare, explain back, blanks, the retro, friction, and the item format with its checks          | Review   |

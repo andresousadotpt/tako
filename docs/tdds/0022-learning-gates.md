@@ -1,0 +1,320 @@
+# 0022 Learning gates and practice items
+
+**Status:** Review · 2026-12-28
+
+## Context
+
+You guess while arms work, then see your guess next to the result. What surprised you becomes a practice item. That's the center of tako: the [base loop](../loops/README.md#the-base-loop), with its Predict, Compare, and Keep stages.
+
+Today the loop runner passes straight through those three stages ([TDD 0019](0019-arms-and-loops.md)). This TDD plans what they do, how the questions stay short, and the [practice item](../learning/practice.md) format. The numbers it writes go to the [learner model](0021-learner-model.md).
+
+The screens:
+
+- [Screen 1](../../design/previews/ship-a-feature/1-workspace.png): the guess card and the hidden diff.
+- [Screen 2](../../design/previews/ship-a-feature/2-compare.png) and [176](../../design/previews/ship-a-feature/176-compare-states.png): the compare card, already built ([TDD 0014](0014-plan-compare.md)).
+- [Screen 18](../../design/previews/fix-an-error/18-debug.png): the hypothesis, the evidence, and the retro.
+- [Screen 17](../../design/previews/practice-and-learning/17-practice.png): what a practice item must hold.
+
+## Goals
+
+- Predicting never makes an arm wait.
+- One guess and one compare per task. One tap is enough for the guess.
+- The result never shows before your guess is in, or before you skip it.
+- With the learning dial on Ship, no question shows and no tokens go to learning.
+- Every practice item has a source that `takod` checked.
+
+## Non-goals
+
+- **The Practice page and its eight cards** (#55), **when items come back** (#56), and **flash rounds** (#57). This TDD gives them the item format.
+- **The learning session** (#58). It uses the same questions, but has a loop of its own.
+- **"Turn this into a skill"** on screen 18. It gets an issue of its own.
+- **Grading your words without a model.** An arm reads your sentence. Fixed rules check the rest.
+
+## Design
+
+### Which gates run
+
+The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose for the task. The learning dial and the loop's `learning` field can change it.
+
+| Dose         | When, on Balanced        | Guess        | Explain back | Practice items at most |
+| ------------ | ------------------------ | ------------ | ------------ | ---------------------- |
+| Just ship    | You know it, low stakes  | No           | No           | 0                      |
+| Explain only | You know it, high stakes | No           | Yes          | 1                      |
+| Light        | New, low stakes          | Yes, one tap | No           | 1                      |
+| Full         | New, high stakes         | Yes          | Yes          | 3                      |
+
+- **Dial on Learn,** or a loop with `learning: full`: always Full, and the Writer may leave a [blank](#blanks).
+- **Dial on Ship,** or a loop with `learning: none`: always Just ship. What you skipped goes to the ledgers.
+- **Stakes that go up** while arms work can add the explain back. They never add a guess, since the arms are too far by then.
+- **Which dial:** the repo's `learning_dial`, else yours. A session with no repo uses yours. With two repos, the one that teaches more wins.
+- **The Coach and the Scribe** start only when the dose isn't Just ship.
+
+### The guess
+
+| Loop              | The question                                                  | How you answer                   |
+| ----------------- | ------------------------------------------------------------- | -------------------------------- |
+| Feature, refactor | The Coach's, about this task, like "Where will the retry go?" | Pick one of 3, or your own words |
+| Debug, socratic   | "What do you think the cause is?"                             | Your own words                   |
+| Explore           | "Where does a request come in?"                               | Pick files, or your own words    |
+| Research          | "What do you think the answer is?"                            | Your own words                   |
+
+**The Coach's question.** When Predict starts, the Coach gets the prompt and the Reader's handoff. It calls `question_ask` once. It's the only wait, and it's yours, not the arms': the next stage starts at the same time as the Coach.
+
+**When the Coach is late.** No question 20 seconds after Predict started, or the plan is ready first: tako asks "Which files will this touch?" You pick them from a list you can search. This question needs no model, and tako checks it with `git`.
+
+**A loop you wrote** can set its own words with `question` on its `predict` stage.
+
+#### The timer
+
+1. It starts when the card is on your screen, in the window in front. A question you never saw is not a gap.
+2. It has 30 seconds. A key, a pick, or dictation sets it back to 30 when it has less.
+3. At zero, or on **I don't know** (Esc), it's a gap. The result shows.
+4. You left the session? The timer waits. The sidebar says "1 guess for you".
+
+#### Hidden until you guess
+
+While the question is open, the app hides what could answer it:
+
+- the Diff and Files tabs, with **Peek anyway**. Peeking is a skip.
+- the plan's steps, and what arms wrote since Predict started
+- file names in Activity and on arm chips
+
+A permission prompt always shows in full, because you can't approve what you can't see. If it names a file of the answer, that's fine.
+
+`takod` marks each hidden part and sends it as usual, and the app covers it. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
+
+**gpui can't blur a view.** Its version 0.3.0 has a blur only for shadows. So the cover on screen 1 needs a new look: gray bars in place of the code lines. The mockup comes first.
+
+**The plan gate waits for you anyway.** So the plan shows after your guess, and no arm loses time. In a loop without that gate, the arms go on.
+
+### Compare
+
+Compare starts when both are there: your answer, and the end of the stages before it.
+
+1. **Who judges:** for a list of files, `takod` compares it with the files that changed. For everything else, the Coach gets your answer, the diff, and the handoffs, and calls `guess_judge`.
+2. `takod` checks the call, makes the compare with `add_compare`, and writes one [event](0021-learner-model.md#data). The card from TDD 0014 shows it.
+3. **The Coach fails, or takes over 60 seconds:** the card shows your guess next to the result, with no verdict. It counts for nothing.
+
+In the debug loop, each arm that tests an idea calls `evidence_add`. The **Evidence** pane of screen 18 shows them. The idea that was proven becomes the result.
+
+### Explain back
+
+Only for high stakes, and only before the change leaves: when you press **Create PR**, or **Go on** in a folder of yours.
+
+- **One sentence:** "Why is this safe?" The Coach writes the question from the diff.
+- **The Coach checks it** with `answer_check`. It says that it's right, or shows one gap with the line that proves it. You can try once more.
+- **It never blocks you.** **Skip** sends it to learning debt. So does a check that takes over 20 seconds, with your sentence kept.
+- Your sentence stays in the task's file. It never goes into the pull request.
+
+### Blanks
+
+The Writer leaves code for you, as big as your [skill dial](0021-learner-model.md#the-skill-dial) says. Only with the dial on Learn, or in a learning session. On Balanced, a blank would hold up a delivery, and learning during delivery ends when the arms finish ([Risks](../planning/risks.md#friction)).
+
+1. The Writer writes everything else, and a stub that builds. Then it calls `blank_leave` with the file, the function's name, and what you decide there.
+2. The diff marks it: "Yours to write". You write it in the editor and press **Done**, or **Hand it back**.
+3. **Done:** the Tester runs, and the Coach checks your decision. **Hand it back:** the Writer writes it, and it goes to learning debt.
+4. **Create PR** waits while a blank is open, and says so.
+
+The Coach refuses a blank with no decision in it: it sends the Writer one line, and the Writer writes that code itself.
+
+### Keep
+
+After Compare, the Scribe gets the compare, your answers, and the handoffs. It tags files with `concept_tag`, then makes items with `item_add`: as many as the dose allows, or none.
+
+`takod` tells it what may become an item, so the rule doesn't depend on the model:
+
+| What happened                                       | Item                           |
+| --------------------------------------------------- | ------------------------------ |
+| Wrong, and certain or fairly sure                   | Yes, always                    |
+| Right, but guessing                                 | A light one, back soon         |
+| Close                                               | One, about the part you missed |
+| Wrong and guessing, or a gap                        | One that teaches first         |
+| Right, and certain or fairly sure                   | None                           |
+| An [error that an arm fixed](#errors-that-arms-fix) | One, when the dose has room    |
+
+### Practice items
+
+One Markdown file per item. You own it, and can change it.
+
+- **With a repo:** `~/.tako/repos/<repo ID>/practice/<slug>.md`
+- **With no repo:** `~/.tako/practice/<slug>.md`
+
+```markdown
+---
+format: multiple_choice
+ability: understanding
+files: [src/sync/client.ts]
+concepts: [idempotency]
+choices: ["It's faster", "The server saves a write once", "The API needs it"]
+right: 2
+source: { code: src/sync/client.ts, lines: 41-45, commit: 3f2c1ab }
+read_this:
+    - {
+          url: "https://example.com/spec#idempotency",
+          look_for: "What the server does with a key it knows",
+          minutes: 3,
+      }
+made:
+    { at: 2026-12-28, by: scribe, from: surprise, session: add-retry, task: 2 }
+---
+
+Why does the retry send a key with each batch?
+
+## Answer
+
+A retry can send the same write twice. With the key, the server saves it once.
+```
+
+- **`format`:** `flashcard`, `explain`, `trace`, `order_lines`, `multiple_choice`, `coding`, `break_it`, or `drill`. Each one has the extra fields its card on screen 17 needs, like `choices` or `lines`.
+- **`source`:** `code`, `test`, `doc`, or `error`.
+- **`state`:** `changed` when its code changed, `flagged` when you flagged it, and `later` when it was too hard. Without it, the item is active.
+
+**`takod` checks each item** before it saves it:
+
+| Check                                                                       | When it fails                                 |
+| --------------------------------------------------------------------------- | --------------------------------------------- |
+| The file has these lines at this commit                                     | The Scribe gets the error, and can call again |
+| A `trace` or `break_it` item has a command, and it gave this answer         | The same                                      |
+| A doc link is `https`, and an arm opened it in this task                    | The same                                      |
+| The Scribe says that it inferred the answer, and the source doesn't hold it | No item                                       |
+| No [secret](../adrs/0014-trust-sandbox.md) in any field                     | Removed. When it's in the answer, no item     |
+| No active item asks about the same lines                                    | No item                                       |
+
+**When the code changes.** An item with a `code` source keeps a hash of its lines. After `HEAD` moves, `takod` looks for those lines in the file. Moved: it updates the line numbers. Gone or different: the item gets `state: changed`. Its question is then "This changed. What do you think changed, and why?", and the answer is the diff. It needs no model until you answer.
+
+### Errors that arms fix
+
+`takod` sees each command an arm runs and how it ended. It looks for this order in one task:
+
+1. A command fails.
+2. The same arm changes a file.
+3. The same command passes.
+
+Then the rules leave out what teaches nothing: a missing import, a name that doesn't exist, a syntax error, formatting, a missing program, or the network. The words come from a list per tool, in `takod`. The rest goes to the Scribe: the error's last 40 lines with secrets removed, and the change between the two runs. The Scribe can say no. It gets the newest one only, and only in an area below level 4.
+
+**How a command ended.** Codex sends an `exit_code`. Claude Code marks the tool call as failed `[AI INFERRED]`. Step 6 checks that with both agents before we build on it.
+
+### The retro
+
+"What surprised you?" shows once per session: after the first compare you closed, or when you end the session. **Enter** saves the line as a [note](../learning/notes.md) with the session's repo. **Esc** skips it, and it's no debt.
+
+When the line names something no item asks about, the Scribe makes one. It counts toward the task's limit.
+
+### Friction
+
+Each question's time and skips are in the learner model's log. Per question type, from its last 10:
+
+1. **You skipped more than half:** tako asks the easier form.
+2. **You skipped more than half of those too, and your share right didn't go up:** tako asks every third time.
+3. **You answered three in a row:** back to the form before.
+
+| Question       | The easier form                        |
+| -------------- | -------------------------------------- |
+| Your own words | Pick one of 3 from the Coach           |
+| Pick one of 3  | Yes or no: "Will this change the API?" |
+| Explain back   | Pick the right reason out of 3         |
+| A blank        | A smaller one                          |
+
+The explain back for high stakes never gets rarer, only easier.
+
+At the end of a task, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
+
+### Cache warm
+
+While a guess is open, arms that share an agent, a model, an effort, and permission rules start one after the other, as [TDD 0001](0001-token-use.md#launcher-and-cache-warm) says: the rest start after the first one's first update, or after 2 seconds. That's the one time an arm waits, and only when the result is hidden anyway.
+
+### Tools for the arms
+
+All on tako's MCP server. An arm sees only the ones for its part. None asks for permission, and a wrong call gets an error that says what to fix.
+
+| Tool           | Who                                              | Fields                                                        |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------- |
+| `question_ask` | Coach                                            | `text`, `choices` (3), `ability`, `about` (files or concepts) |
+| `guess_judge`  | Coach                                            | `guess` and `result` parts, `why`, `follow_up`, `pins`        |
+| `answer_check` | Coach                                            | `right`, `gap`, and `line`: the file and line that prove it   |
+| `evidence_add` | Tester, Researcher, and Reader in the debug loop | `verdict` (`supports`, `against`, `cause`), `text`, `source`  |
+| `blank_leave`  | Writer                                           | `file`, `name`, `decide`                                      |
+| `concept_tag`  | Scribe                                           | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)    |
+| `item_add`     | Scribe                                           | The fields of an item                                         |
+
+### Parts
+
+| Part                                                                        | Where                        | Job                                                 |
+| --------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------- |
+| `dose`                                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field            |
+| `question`, `judge`, `keep`                                                 | `crates/takod/src/learning/` | One learning stage each                             |
+| `explain`, `blanks`, `retro`                                                | `crates/takod/src/learning/` | One gate each                                       |
+| `friction`                                                                  | `crates/takod/src/learning/` | Which form a question gets                          |
+| `items`                                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code |
+| `fixed_errors`                                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                     |
+| `guess_card`, `explain_card`, `retro_card`, `evidence_pane`, `hidden_cover` | `crates/app/src/`            | The views                                           |
+
+**Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
+
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, `task.blank` (done or handed back), and `task.seen` (the card is on screen, so the timer starts). `task.changed` carries the rest.
+
+### Errors
+
+| What fails                          | What you see                                                         |
+| ----------------------------------- | -------------------------------------------------------------------- |
+| The Coach can't start, like a limit | The question about files. At the end, the compare has no verdict     |
+| The Scribe fails                    | Nothing stops. The thread says "No practice item this time"          |
+| `takod` restarts while you guess    | The card is back, with what you picked, and 30 seconds               |
+| An item's file is broken            | The Practice page shows its name, with **Open** and **Ask an agent** |
+
+## Options
+
+Who writes the question:
+
+| Option                                    | Verdict                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------- |
+| **The Coach, with a fixed one behind it** | **Chosen.** One tap, about this task, and never a wait for the arms             |
+| Only fixed questions                      | No: "Which files?" each time gets boring, and it asks about places, not reasons |
+| The Writer                                | No: it would show its answer in the question, and it costs time on the way      |
+
+When blanks show:
+
+| Option                                       | Verdict                                                                                                 |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Only on Learn, and in a learning session** | **Chosen.** You asked for it, so it never holds up work you must ship                                   |
+| On Balanced too, in areas you're learning    | No: the arms finish, and the change still waits for you. People would turn learning off `[AI INFERRED]` |
+
+## Checks
+
+- **Speed:** the arms' start times with and without a guess differ by 2 seconds at most, from the cache warm. The guess card opens in under 100 ms once its question is there.
+- **Tokens:** the Coach and the Scribe get the diff and the handoffs, not the threads. The usage log names them, so each task shows what learning cost. `make test-loops` measures it, with your OK for each run.
+- **Security and privacy:** what the Coach and the Scribe write is untrusted text from code they read. `takod` redacts it, limits its length, and shows it as plain text. The command of a `trace` item runs only under your permission rules, like an arm's.
+- **Tests:**
+    - **Unit:** the dose for each cell, dial, and loop field. The table of what becomes an item. The timer, with a fake clock. The easier forms. Each check of an item.
+    - **Socket:** arms start while a question is open. The hidden parts are marked until the answer. A late Coach gives the question about files. A confident wrong guess reaches the Scribe. A blank you hand back is in learning debt. A restart keeps the question.
+    - **UI:** each card in light and dark, with the keys 1 to 4, Esc, and P.
+    - **Real agents:** a Coach's question and an item, once per agent, with your OK.
+
+## Plan
+
+1. **Mockups,** for your approval: the cover of the hidden diff, the guess card's states (your own words, a list of files, the confidence, time almost out), explain back, a blank in the diff, and each of them in dark.
+2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53).
+3. **The Coach's question and verdict,** and cache warm (#53).
+4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
+5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
+6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
+7. **Side-by-side check** of screens 1, 2, and 18 and the new mockups, in light and dark, with `make previews`.
+
+## Open
+
+- **The times** (20 seconds for the Coach, 60 for its verdict) and the friction limits are starting points `[AI INFERRED]`. Real runs with both agents set them.
+
+For @andresousadotpt to decide by accepting this:
+
+- Blanks only on Learn and in learning sessions, not on Balanced. This changes two docs: "try first" leaves the [dose grid](../loops/README.md#how-much-learning-the-dose-grid)'s Full cell on Balanced, and [the skill dial](../learning/model.md#the-skill-dial) says when a blank shows.
+- Explain back never blocks: **Skip** is always there.
+- The retro shows once per session.
+- A question nobody saw isn't a gap.
+
+## Sources
+
+Read on 2026-12-28.
+
+- gpui 0.3.0, `style.rs` and `scene.rs`: a blur radius only on shadows. https://docs.rs/crate/gpui/0.3.0/source/src/style.rs
+- Codex's `exit_code`: from the runs with real agents for #75, on 2026-12-28.
+- Why guess first, and why skips get an easier form: [Learning science](../learning/science.md)
