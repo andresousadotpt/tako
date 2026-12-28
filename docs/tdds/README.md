@@ -27,3 +27,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0017](0017-no-repo.md)           | Arms with no repo: work right in a folder, tako's copies for the Diff tab and undo, Make it a repo, and sessions with no folder                    | Accepted |
 | [0018](0018-settings.md)          | The Settings page: its rows, General, Privacy and data, the knowledge library, and the question before a crash report goes out                     | Accepted |
 | [0019](0019-arms-and-loops.md)    | Arms and loops from files: the loader, tools as rules, picking a loop, the runner, and the file under the loop canvas                              | Accepted |
+| [0020](0020-activity.md)          | What the arms did: the Activity list under the diff, one row per turn, and the line above the PR summary                                           | Accepted |
