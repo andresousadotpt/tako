@@ -1,0 +1,316 @@
+mod areas;
+pub mod events;
+mod level;
+mod log;
+mod logs;
+mod results;
+#[cfg(test)]
+mod test_events;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use tako_protocol::learner::{Area, LearnerAreaResult, LearnerChanged, SkillDial};
+use tako_protocol::method;
+use tako_protocol::storage::RepoId;
+use time::{Duration, OffsetDateTime};
+
+use crate::daemon::Daemon;
+use crate::timestamp;
+use events::{Event, Happened};
+use level::{KNOWN_FROM, Standing};
+use logs::Logs;
+
+pub const LEARNER_FOLDER: &str = "learner";
+const RECENT: Duration = Duration::days(30);
+
+pub struct Learner {
+    home: PathBuf,
+    logs: OnceLock<Mutex<Logs>>,
+    writing: Mutex<()>,
+}
+
+impl Learner {
+    pub fn new(home: &Path) -> Learner {
+        Learner {
+            home: home.to_path_buf(),
+            logs: OnceLock::new(),
+            writing: Mutex::new(()),
+        }
+    }
+
+    pub fn read_the_logs(&self) {
+        drop(self.logs());
+    }
+
+    fn logs(&self) -> MutexGuard<'_, Logs> {
+        let read = || Mutex::new(Logs::read(&self.home));
+        locked(self.logs.get_or_init(read))
+    }
+
+    fn append(&self, repo: Option<&RepoId>, event: Event) -> io::Result<()> {
+        let happened = Happened::read(event).ok_or(io::ErrorKind::InvalidInput)?;
+        let mut logs = self.logs();
+        match repo {
+            Some(repo) => logs.of_repo(repo).append(happened),
+            None => logs.no_repo.append(happened),
+        }
+    }
+
+    pub fn area(&self, area: &Area, now: OffsetDateTime) -> LearnerAreaResult {
+        let mut logs = self.logs();
+        match area {
+            Area::Code { repo, path } => {
+                let log = logs.of_repo(repo);
+                let files = log.files_in(path);
+                let each: Vec<_> = files.iter().map(|file| log.of_file(file)).collect();
+                shown(&each, &log.of_files(&files), now)
+            }
+            Area::Concept { name } => {
+                let own = logs.all().flat_map(|log| log.about_concept(name));
+                let mut events: Vec<&Happened> = own.collect();
+                events.sort_by_key(|happened| happened.at);
+                shown(std::slice::from_ref(&events), &events, now)
+            }
+        }
+    }
+
+    pub fn knows(&self, repos: &[RepoId], area: Option<&str>, now: OffsetDateTime) -> bool {
+        let mut logs = self.logs();
+        let mut standings = Vec::new();
+        for repo in repos {
+            let log = logs.of_repo(repo);
+            let files = match area {
+                Some(path) => log.files_in(path),
+                None => log.files_since(now - RECENT),
+            };
+            standings.extend(files.iter().map(|file| Standing::of(&log.of_file(file))));
+        }
+        Together(standings).is_known(now)
+    }
+
+    fn read_again(&self) -> bool {
+        self.logs().read_again()
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct Together(Vec<Standing>);
+
+impl Together {
+    fn level(&self) -> u8 {
+        let sum: usize = self.0.iter().map(|own| usize::from(own.level)).sum();
+        let average = sum.checked_div(self.0.len()).unwrap_or(0);
+        u8::try_from(average).unwrap_or(level::HIGHEST)
+    }
+
+    fn check_is_due(&self, now: OffsetDateTime) -> bool {
+        self.0.iter().any(|own| own.check_is_due(now))
+    }
+
+    fn is_known(&self, now: OffsetDateTime) -> bool {
+        self.level() >= KNOWN_FROM && !self.check_is_due(now)
+    }
+
+    fn last_proven(&self) -> Option<OffsetDateTime> {
+        self.0.iter().filter_map(|own| own.last_proven).max()
+    }
+}
+
+fn shown(
+    each: &[Vec<&Happened>],
+    together: &[&Happened],
+    now: OffsetDateTime,
+) -> LearnerAreaResult {
+    let standings: Vec<Standing> = each.iter().map(|events| Standing::of(events)).collect();
+    let dials = each.iter().zip(&standings);
+    let dials = dials.map(|(events, own)| results::skill_dial(own.level, events));
+    let skill_dial = dials.min().unwrap_or(SkillDial::None);
+    let area = Together(standings);
+    let abilities = results::abilities(together);
+    LearnerAreaResult {
+        level: area.level(),
+        is_known: area.is_known(now),
+        check_is_due: area.check_is_due(now),
+        last_proven: area.last_proven().map(timestamp::of),
+        skill_dial,
+        weakest: results::weakest(&abilities),
+        abilities,
+        calibration: results::calibration(together),
+    }
+}
+
+pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::Result<()> {
+    let event = event.without_secrets(&daemon.secret_values());
+    let changed = LearnerChanged {
+        repos: repo.cloned().into_iter().collect(),
+        concepts: event.concepts.clone(),
+    };
+    daemon.learner().append(repo, event)?;
+    daemon.notify_apps(method::LEARNER_CHANGED, changed);
+    if let Some(repo) = repo.cloned() {
+        let daemon = Arc::clone(daemon);
+        tokio::task::spawn_blocking(move || daemon.learner().write_numbers(&repo));
+    }
+    Ok(())
+}
+
+pub fn files_changed(daemon: &Daemon) {
+    if daemon.learner().read_again() {
+        daemon.notify_apps(method::LEARNER_CHANGED, LearnerChanged::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use time::macros::datetime;
+
+    use super::events::Outcome;
+    use super::test_events::{Story, sure};
+    use super::*;
+
+    const START: OffsetDateTime = datetime!(2026-01-05 09:00 UTC);
+
+    fn repo() -> RepoId {
+        RepoId("github.com/acme/api".to_string())
+    }
+
+    struct Setup {
+        home: tempfile::TempDir,
+        learner: Learner,
+    }
+
+    impl Setup {
+        fn with(stories: &[Story]) -> Setup {
+            let home = tempfile::tempdir().unwrap();
+            let learner = Learner::new(home.path());
+            for happened in stories.iter().flat_map(|story| &story.events) {
+                learner
+                    .append(Some(&repo()), happened.event.clone())
+                    .unwrap();
+            }
+            Setup { home, learner }
+        }
+
+        fn code(&self, path: &str, now: OffsetDateTime) -> LearnerAreaResult {
+            let area = Area::Code {
+                repo: repo(),
+                path: path.to_string(),
+            };
+            self.learner.area(&area, now)
+        }
+
+        fn knows(&self, area: Option<&str>, now: OffsetDateTime) -> bool {
+            self.learner.knows(&[repo()], area, now)
+        }
+    }
+
+    fn known(file: &str, times: usize) -> Story {
+        (0..times).fold(Story::starts(START).in_files(&[file]), |story, _| {
+            story.next_task().then(sure(Outcome::Right))
+        })
+    }
+
+    #[test]
+    fn a_folder_is_the_average_of_the_files_you_touched() {
+        let setup = Setup::with(&[known("src/a.ts", 5), known("src/b.ts", 4)]);
+        let now = START + Duration::days(1);
+        assert_eq!(setup.code("src/", now).level, 4);
+        assert!(setup.knows(Some("src/"), now));
+        assert!(setup.knows(Some("src/a.ts"), now));
+        assert!(!setup.knows(Some("docs/"), now));
+        let with_a_new_one = Setup::with(&[known("src/a.ts", 5), known("src/b.ts", 2)]);
+        assert!(!with_a_new_one.knows(Some("src/"), now));
+    }
+
+    #[test]
+    fn a_due_check_makes_an_area_new_again() {
+        let setup = Setup::with(&[known("src/a.ts", 4)]);
+        let later = START + Duration::days(100);
+        let area = setup.code("src/a.ts", later);
+        assert_eq!((area.level, area.check_is_due), (4, true));
+        assert!(!setup.knows(Some("src/a.ts"), later));
+    }
+
+    #[test]
+    fn with_no_area_your_last_30_days_count() {
+        let old = known("old.ts", 1);
+        let mut new = known("new.ts", 4);
+        new.events.iter_mut().for_each(|own| {
+            own.at += Duration::days(60);
+            own.event.at = timestamp::of(own.at);
+        });
+        let setup = Setup::with(&[old, new]);
+        assert!(setup.knows(None, START + Duration::days(61)));
+        assert!(!setup.knows(None, START + Duration::days(1)));
+        assert!(!setup.knows(None, START + Duration::days(200)));
+    }
+
+    #[test]
+    fn a_concept_counts_answers_from_every_repo() {
+        let setup = Setup::with(&[]);
+        let about = |story: &Story| Event {
+            concepts: vec!["retries".to_string()],
+            ..story.events[0].event.clone()
+        };
+        let one = Story::starts(START).then(sure(Outcome::Right));
+        let two = Story::starts(START + Duration::days(1)).then(sure(Outcome::Right));
+        let web = RepoId("github.com/acme/web".to_string());
+        setup.learner.append(Some(&web), about(&one)).unwrap();
+        setup.learner.append(None, about(&two)).unwrap();
+        let concept = Area::Concept {
+            name: "retries".to_string(),
+        };
+        let level = |learner: &Learner| learner.area(&concept, START).level;
+        assert_eq!(level(&setup.learner), 1);
+        let next = Event {
+            task: Some(tako_protocol::task::TaskId("task-9".to_string())),
+            ..about(&two)
+        };
+        setup.learner.append(None, next).unwrap();
+        assert_eq!(level(&setup.learner), 2);
+        assert_eq!(level(&Learner::new(setup.home.path())), 2);
+    }
+
+    #[test]
+    fn the_numbers_you_can_read_say_what_tako_counted() {
+        let setup = Setup::with(&[known("src/a.ts", 4)]);
+        setup.learner.write_numbers(&repo());
+        let path = setup
+            .home
+            .path()
+            .join("repos/github.com/acme/api/areas.json");
+        let areas: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(
+            areas["files"]["src/a.ts"],
+            serde_json::json!({
+                "level": 4,
+                "last_proven": "2026-01-05T13:00:00Z",
+                "next_check": "2026-04-05T13:00:00Z",
+                "skill_dial": "none",
+                "right": { "reading": { "answers": 4, "percent": 100 } },
+                "right_when": { "certain": { "answers": 4, "percent": null } },
+            })
+        );
+    }
+
+    #[test]
+    fn a_log_you_edit_by_hand_counts_again() {
+        let setup = Setup::with(&[known("src/a.ts", 4)]);
+        assert!(!setup.learner.read_again());
+        let log = setup
+            .home
+            .path()
+            .join("repos/github.com/acme/api/events.jsonl");
+        fs::write(log, "").unwrap();
+        assert!(setup.learner.read_again());
+        assert!(!setup.knows(Some("src/a.ts"), START));
+    }
+}

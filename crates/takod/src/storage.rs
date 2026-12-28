@@ -21,6 +21,7 @@ use crate::error::without_code;
 use crate::filevault;
 use crate::index::{self, Index, IndexSetup, Job, KNOWLEDGE_LIBRARY_KEY};
 use crate::layout;
+use crate::learner;
 use crate::loop_methods;
 use crate::mcp;
 use crate::meaning::{self, MeaningSetup, Nudge, SEARCH_BY_MEANING_KEY, SearchByMeaning};
@@ -73,6 +74,7 @@ pub struct Running {
 pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Running {
     start_filevault_check(daemon, is_new_home);
     read_the_usage_log(daemon);
+    read_what_you_learned(daemon);
     let running = start_index(daemon);
     let meaning = start_meaning(daemon);
     if let Some(watcher) = start_watcher(daemon, &running) {
@@ -89,6 +91,11 @@ pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Running {
 fn read_the_usage_log(daemon: &Arc<Daemon>) {
     let daemon = Arc::clone(daemon);
     tokio::task::spawn_blocking(move || daemon.usage().read_the_log());
+}
+
+fn read_what_you_learned(daemon: &Arc<Daemon>) {
+    let daemon = Arc::clone(daemon);
+    tokio::task::spawn_blocking(move || daemon.learner().read_the_logs());
 }
 
 fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
@@ -145,6 +152,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (mcp_changed, mcp_changes) = mpsc::unbounded_channel();
     let (themes_changed, theme_changes) = mpsc::unbounded_channel();
     let (repos_changed, repo_changes) = mpsc::unbounded_channel();
+    let (learner_changed, learner_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
     let weak = Arc::downgrade(daemon);
     let files_changed = move |change| {
@@ -164,6 +172,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         mcp: mcp_changed,
         syntax_themes: themes_changed,
         repos: repos_changed,
+        learner: learner_changed,
     };
     let watcher = watcher::watch_home(&daemon.config().home, changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
@@ -174,6 +183,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     notify_mcp_on_change(daemon, mcp_changes);
     notify_theme_on_change(daemon, theme_changes);
     look_at_repo_settings_on_change(daemon, repo_changes);
+    notify_on_change(daemon, learner_changes, learner::files_changed);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {

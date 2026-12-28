@@ -16,6 +16,7 @@ use crate::definitions::arm::ARMS;
 use crate::definitions::loop_file::LOOPS;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
+use crate::learner::LEARNER_FOLDER;
 use crate::scratch::SCRATCH;
 use crate::sessions::SESSIONS;
 use crate::trust::record::REPOS_FOLDER;
@@ -50,6 +51,7 @@ pub struct HomeChanged {
     pub mcp: UnboundedSender<()>,
     pub syntax_themes: UnboundedSender<()>,
     pub repos: UnboundedSender<()>,
+    pub learner: UnboundedSender<()>,
 }
 
 pub fn watch_home(
@@ -65,6 +67,7 @@ pub fn watch_home(
     let mcp = home.join(layout::MCP_FILE);
     let syntax_themes = syntax_themes::folder(&home);
     let repos = home.join(REPOS_FOLDER);
+    let learner = home.join(LEARNER_FOLDER);
     let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
     let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
         let change = without_skipped(change_of(&result), &skipped);
@@ -91,6 +94,9 @@ pub fn watch_home(
         }
         if touches_folder(&change, &repos) {
             let _ = changed.repos.send(());
+        }
+        if touches_folder(&change, &learner) || touches_folder(&change, &repos) {
+            let _ = changed.learner.send(());
         }
         files_changed(change);
     })?;

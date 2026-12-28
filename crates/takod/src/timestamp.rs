@@ -7,6 +7,10 @@ pub fn now() -> String {
         .unwrap_or_default()
 }
 
+pub fn of(time: OffsetDateTime) -> String {
+    time.format(&Rfc3339).unwrap_or_default()
+}
+
 pub fn parse(text: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(text, &Rfc3339).ok()
 }

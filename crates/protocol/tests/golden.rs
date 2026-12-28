@@ -67,6 +67,10 @@ use tako_protocol::language_server::{
     SearchedServer, ServerState, Severity, Signature, SpanEdit, SymbolKind, TextEdit, TextPlace,
     TextSpan,
 };
+use tako_protocol::learner::{
+    Ability, AbilityShare, Area, ConfidenceShare, LearnerAreaParams, LearnerAreaResult,
+    LearnerChanged, LearnerKnowParams, Share, SkillDial,
+};
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
 };
@@ -4306,6 +4310,28 @@ fn a_done_turn() -> EndedTurn {
     }
 }
 
+fn what_you_know() -> LearnerAreaResult {
+    let share = |answers, percent| Share { answers, percent };
+    let right = |ability, right| AbilityShare { ability, right };
+    LearnerAreaResult {
+        level: 4,
+        is_known: true,
+        check_is_due: false,
+        last_proven: Some("2026-12-28T10:04:00Z".to_string()),
+        skill_dial: SkillDial::None,
+        abilities: vec![
+            right(Ability::Understanding, share(4, Some(75))),
+            right(Ability::Reading, share(10, Some(90))),
+            right(Ability::Debugging, share(0, None)),
+        ],
+        weakest: Ability::Debugging,
+        calibration: vec![ConfidenceShare {
+            confidence: Confidence::Certain,
+            right: share(9, Some(55)),
+        }],
+    }
+}
+
 fn arm_usage() -> ArmUsage {
     ArmUsage {
         context: Some(ContextUse {
@@ -4367,6 +4393,51 @@ fn model_messages() -> Vec<(&'static str, String)> {
                             does: Some("Edit src/sync/client.ts".to_string()),
                         },
                     ),
+                },
+            ),
+        ),
+        (
+            "learner-area-request",
+            request(
+                method::LEARNER_AREA,
+                Some(value(LearnerAreaParams {
+                    area: Area::Code {
+                        repo: RepoId("github.com/acme/sync-service".to_string()),
+                        path: "src/sync/".to_string(),
+                    },
+                })),
+            ),
+        ),
+        (
+            "learner-area-concept-request",
+            request(
+                method::LEARNER_AREA,
+                Some(value(LearnerAreaParams {
+                    area: Area::Concept {
+                        name: "OAuth".to_string(),
+                    },
+                })),
+            ),
+        ),
+        ("learner-area-result", result(what_you_know())),
+        (
+            "learner-know-request",
+            request(
+                method::LEARNER_KNOW,
+                Some(value(LearnerKnowParams {
+                    repo: RepoId("github.com/acme/sync-service".to_string()),
+                    path: "src/sync/".to_string(),
+                    undo: false,
+                })),
+            ),
+        ),
+        (
+            "learner-changed",
+            notification(
+                method::LEARNER_CHANGED,
+                LearnerChanged {
+                    repos: vec![RepoId("github.com/acme/sync-service".to_string())],
+                    concepts: vec!["OAuth".to_string()],
                 },
             ),
         ),

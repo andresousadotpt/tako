@@ -85,14 +85,14 @@ All in `crates/takod/src/learner/`:
     "at": "2026-12-28T10:04:00Z",
     "kind": "answered",
     "question": "guess",
-    "files": ["src/sync/client.ts"],
-    "concepts": ["retries"],
     "ability": "reading",
     "outcome": "right",
     "confidence": "certain",
     "seconds": 21,
+    "files": ["src/sync/client.ts"],
+    "concepts": ["retries"],
     "session": "add-retry",
-    "task": 2
+    "task": "task-2"
 }
 ```
 
@@ -105,7 +105,7 @@ All in `crates/takod/src/learner/`:
 | `read`     | You read a file's diff, or the file                            |                                                           |
 | `wrote`    | You saved lines of your own in tako's editor                   | `lines`                                                   |
 | `shipped`  | An arm's change to the file reached your branch or your folder | `lines`                                                   |
-| `you_know` | You pressed **I already know this**                            |                                                           |
+| `you_know` | You pressed **I already know this**                            | `undo`, when you take it back                             |
 | `changed`  | Someone rewrote more than half of the file                     |                                                           |
 | `moved`    | The file got a new name                                        | `to`                                                      |
 
@@ -142,7 +142,8 @@ What moves it:
 | **I already know this**             | At least 4, with a check after 30 days |
 | A gap or a skip                     | No change                              |
 
-- **One step per task at most,** up or down. Ten easy questions in one task don't make you an expert. When a task has answers both ways, the last one counts.
+- **One step per task at most,** up or down. Ten easy questions in one task don't make you an expert. When a task has answers both ways, the last one counts. An answer wins over lines you wrote. Things with no task, like a flashcard, count once per day.
+- **Small edits add up:** 10 lines in one task count, also when you saved them in three parts.
 - **A gap in an area you know** makes its [check](#knowledge-fades) due now. So the next task there asks you again, and your level stays.
 - **Files you wrote** more than half of, by lines, say "You wrote most of it" on the map.
 
@@ -160,7 +161,7 @@ The people are made up `[AI INFERRED]`. The simulation shows only that the rule 
 ### Folders, repos, and the dose grid
 
 - **On the map,** a folder's level is the average of its files, weighted by lines and rounded down. Files you never touched count as 0. "You know 58% of it" is the share of lines in files at level 4 or 5.
-- **For the dose grid,** only files with an event count. If every file counted, a folder with 200 files would stay "new" for months, even when you know the part you work in.
+- **For the dose grid,** only files with an event count, and each file counts the same. If every file counted, a folder with 200 files would stay "new" for months, even when you know the part you work in.
 - **You know it** when that average is 4 or more, and no check is due. Everything else is new. No events: new.
 - **No area in the prompt:** the files with an event in the last 30 days.
 - **No repo:** the concepts whose names are in the prompt. None: new.
@@ -169,7 +170,7 @@ The people are made up `[AI INFERRED]`. The simulation shows only that the rule 
 
 ### Knowledge fades
 
-An area at level 4 or 5 gets a check after 90 days with no right answer. A right answer after that doubles the wait, up to a year.
+An area at level 4 or 5 gets a check after 90 days with no right answer. A right answer after that doubles the wait, up to a year. A right guess you were only guessing at proves nothing, so it doesn't move the check.
 
 The check isn't a new kind of question. When it's due, the dose grid treats the area as new, so your next task there asks for a light prediction. The map keeps your level and says "Last proven in September".
 
@@ -254,16 +255,16 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 
 ### Interfaces
 
-| Method            | From  | What                                                                                                   |
-| ----------------- | ----- | ------------------------------------------------------------------------------------------------------ |
-| `learner.map`     | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes             |
-| `learner.graph`   | App   | The nodes and links for a set of repos, and the totals of the header line                              |
-| `learner.area`    | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt  |
-| `learner.debt`    | App   | The black box ledger and the learning debt                                                             |
-| `learner.know`    | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it |
-| `learner.read`    | App   | You read this file                                                                                     |
-| `learner.reset`   | App   | Deletes the model                                                                                      |
-| `learner.changed` | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                     |
+| Method            | From  | What                                                                                                                                                     |
+| ----------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learner.map`     | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes                                                               |
+| `learner.graph`   | App   | The nodes and links for a set of repos, and the totals of the header line                                                                                |
+| `learner.area`    | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid |
+| `learner.debt`    | App   | The black box ledger and the learning debt                                                                                                               |
+| `learner.know`    | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
+| `learner.read`    | App   | You read this file                                                                                                                                       |
+| `learner.reset`   | App   | Deletes the model                                                                                                                                        |
+| `learner.changed` | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
 
 Inside `takod`, the gates call one function, `learner::record(event)`. It writes the line first, then counts.
 

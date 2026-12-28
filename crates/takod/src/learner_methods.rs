@@ -1,0 +1,66 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::learner::{LearnerAreaParams, LearnerAreaResult, LearnerKnowParams};
+use tako_protocol::storage::RepoId;
+use tako_protocol::types::Empty;
+use time::OffsetDateTime;
+
+use crate::daemon::Daemon;
+use crate::error::without_code;
+use crate::learner;
+use crate::learner::events::{Event, What};
+use crate::params::field;
+
+pub fn area(daemon: &Daemon, params: Option<&Value>) -> Result<LearnerAreaResult, RpcError> {
+    let params = LearnerAreaParams {
+        area: field(params, "area")?,
+    };
+    Ok(daemon
+        .learner()
+        .area(&params.area, OffsetDateTime::now_utc()))
+}
+
+pub async fn know(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let params = LearnerKnowParams {
+        repo: field(params.as_ref(), "repo")?,
+        path: field(params.as_ref(), "path")?,
+        undo: field(params.as_ref(), "undo")?,
+    };
+    let files = files_in(&daemon, &params.repo, &params.path).await?;
+    let event = Event::now(What::YouKnow { undo: params.undo }).about(files);
+    learner::record(&daemon, Some(&params.repo), event).map_err(|error| {
+        let reason = without_code(&error);
+        RpcError::internal(format!("tako can't save what you know: {reason}"))
+    })?;
+    Ok(Empty {})
+}
+
+async fn files_in(daemon: &Daemon, repo: &RepoId, path: &str) -> Result<Vec<String>, RpcError> {
+    let folder = folder_of(daemon, repo).ok_or_else(|| RpcError::not_found("repo", &repo.0))?;
+    let listed = daemon
+        .file_lists()
+        .files(&folder)
+        .await
+        .map_err(|error| RpcError::internal(without_code(&error)))?;
+    let path = path.trim_end_matches('/');
+    let inside = format!("{path}/");
+    let is_in_it = |file: &str| path.is_empty() || file == path || file.starts_with(&inside);
+    let files = listed.paths.iter().map(AsRef::as_ref);
+    let files: Vec<String> = files
+        .filter(|file| is_in_it(file))
+        .map(str::to_string)
+        .collect();
+    if files.is_empty() {
+        return Err(RpcError::not_found("path", path));
+    }
+    Ok(files)
+}
+
+fn folder_of(daemon: &Daemon, repo: &RepoId) -> Option<PathBuf> {
+    let repos = daemon.list_repos().repos;
+    let own = repos.into_iter().find(|listed| listed.repo == *repo)?;
+    own.folders.into_iter().find(|folder| folder.is_dir())
+}

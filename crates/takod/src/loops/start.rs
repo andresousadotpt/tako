@@ -11,6 +11,7 @@ use tako_protocol::task::{
     ArmOff, Intent, LoopCantStartData, LoopChoice, Plan, PlanArm, PlanState, TaskId, WhyNoLoop,
 };
 use tako_protocol::types::SessionId;
+use time::OffsetDateTime;
 
 use super::cast::{Cast, LeftOut, Part, find_loop, folders_of, loop_for, without_scratch};
 use super::choice::{self, Defaults};
@@ -81,7 +82,11 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         PickedBy::You
     };
     let has_words = !choice.prompt.is_empty() || !choice.is_for_this_task();
-    let reading = reading(daemon, params, &choice.prompt, &folders).await?;
+    let mut reading = reading(daemon, params, &choice.prompt, &folders).await?;
+    let area = reading.found.area.as_deref();
+    reading.found.known = daemon
+        .learner()
+        .knows(&repos, area, OffsetDateTime::now_utc());
     let choice = if choice.is_auto() && has_words {
         let from = &daemon.config().auto_picks_from;
         match loop_auto_picks(&loops, from, reading.found.intent) {

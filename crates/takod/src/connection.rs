@@ -36,6 +36,7 @@ use crate::git_host_methods;
 use crate::index_methods;
 use crate::language_server_methods;
 use crate::language_servers::NewestSymbolSearch;
+use crate::learner_methods;
 use crate::loop_change_methods;
 use crate::loop_methods;
 use crate::mcp;
@@ -526,6 +527,11 @@ impl Connection {
                 attach_methods::detach(Arc::clone(&self.daemon), self.id, params.cloned()),
             ),
             method::ACTIVITY_LIST => self.reply(id, activity_methods::list(&self.daemon, params)),
+            method::LEARNER_AREA => self.reply(id, learner_methods::area(&self.daemon, params)),
+            method::LEARNER_KNOW => self.reply_later(
+                id,
+                learner_methods::know(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::USAGE_LOG_SUM => self.reply(id, usage_methods::sum(&self.daemon, params)),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(

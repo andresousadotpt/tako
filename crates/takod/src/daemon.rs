@@ -39,6 +39,7 @@ use crate::files::FileLists;
 use crate::ghost_prediction::GhostPredictions;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
+use crate::learner::Learner;
 use crate::loops::record::TaskRun;
 use crate::loops::store::Runs;
 use crate::mcp::Mcp;
@@ -150,6 +151,7 @@ pub struct Daemon {
     terminals: Terminals,
     usage: Usage,
     activity: Activity,
+    learner: Learner,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -179,6 +181,7 @@ impl Daemon {
             terminals: Terminals::default(),
             usage: Usage::new(&config.home, &config.cache),
             activity: Activity::new(&config.home),
+            learner: Learner::new(&config.home),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -262,6 +265,10 @@ impl Daemon {
 
     pub fn activity(&self) -> &Activity {
         &self.activity
+    }
+
+    pub fn learner(&self) -> &Learner {
+        &self.learner
     }
 
     pub fn usage(&self) -> &Usage {

@@ -44,6 +44,8 @@ mod json_lines;
 mod language_server_methods;
 pub mod language_servers;
 mod layout;
+mod learner;
+mod learner_methods;
 mod loop_change_methods;
 mod loop_methods;
 mod loops;
