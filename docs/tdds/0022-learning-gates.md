@@ -294,10 +294,10 @@ The line also goes to the [Scribe](#keep). When no item asks about it yet, it ma
 
 ### Friction
 
-Each question's time and skips are in the learner model's log. Per question type, from its last 10:
+Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. It looks at the last 10 answers since the form last changed:
 
-1. **You skipped more than half:** tako asks the easier form.
-2. **You skipped more than half of those too, and your share right didn't go up:** tako asks every third time.
+1. **You skipped 6 or more:** tako asks the easier form, like [screen 244](../../design/previews/ship-a-feature/244-easier-question.png). A gap counts as a skip here.
+2. **You skipped 6 or more of those too, and your share right didn't go up:** tako asks every third time.
 3. **You answered three in a row:** back to the form before.
 
 | Question       | The easier form                        |
@@ -308,6 +308,15 @@ Each question's time and skips are in the learner model's log. Per question type
 | A blank        | A smaller one                          |
 
 The explain back for high stakes never gets rarer, only easier.
+
+How to build it:
+
+- **One pure function,** in `learning/friction.rs`. It reads the lines of the log and returns the form. It stores nothing of its own, so the log stays the one source.
+- **A question that tako left out** needs its own line in the log, like `NotAsked`. Without it, tako can't count to three.
+- **One task counts once.** A wrong answer followed by a skipped explain back is an answer, not a skip.
+- **The hypothesis:** the Coach gives 3 causes to pick from. When it can't, tako asks the loop's own question, in your words.
+- **The guess:** yes or no.
+- **The explain back:** the Coach calls `question_ask` with 3 reasons. Each one says if it's right, why, and where in the code. `takod` keeps those three in the run's file and never sends them to the app before you answer.
 
 At the end of a task, once no question is open, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
 

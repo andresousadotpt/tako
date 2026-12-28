@@ -16,6 +16,23 @@ To do after the ADRs, and the drawings that wait for approval: [fixes.md](fixes.
 - **Show before you tell.** Show a picture or an example before you explain with text. @andresousadotpt decided this on 2026-12-26. See [screen 222](previews/repos-and-settings/222-general-pictures.png).
 - **Every error has Ask an agent.** It opens a session with the first message already written.
 
+## Draw a screen
+
+Open the file in FigCraft, or change it from the command line, with no window. The program is `figcraft-cli`, in FigCraft's app folder:
+
+```sh
+cp design/mockups.figcraft "$TMPDIR/in.figcraft"
+figcraft-cli run --in "$TMPDIR/in.figcraft" --out "$TMPDIR/out.figcraft" steps.json
+figcraft-cli export "$TMPDIR/out.figcraft" --page "5 Practice and learning sessions" --node "247 Name of the screen" --out 247.png
+```
+
+- **`steps.json`** is a list of commands. `figcraft-cli commands` shows them all. Name each frame with its number and its name.
+- **The number** is one more than the highest in [previews/](previews/README.md). Put the frame to the right of the page's last one.
+- **Draw it in light and dark,** as two frames, with the [color roles](../docs/tdds/0009-theme.md#color-roles). One screen shows all the states of one part, with a label over each.
+- **Show it before you add it.** The design file and `previews/` change only after the user approves the screen.
+- **Keep the file small.** It's a zip. Pack it again at level 9, or it grows from 3.5 to 6 MB.
+- **Check for personal data.** `document.json` in the zip can hold the path of your home folder.
+
 ## Journeys
 
 The file has one page per journey. On each page, the screens go left to right in the order you meet them. Edge cases (empty, error, at scale) sit in a row below. A screen can show up on more than one page.
