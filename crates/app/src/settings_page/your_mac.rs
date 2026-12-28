@@ -59,6 +59,7 @@ impl SettingsPage {
         self.your_mac.has_asked_takod = true;
         self.check_filevault(cx);
         self.follow_a_rebuild(cx);
+        self.reset.update(cx, |reset, cx| reset.look(cx));
         self.connection
             .update(cx, |connection, cx| connection.list_agents(cx))
             .detach();

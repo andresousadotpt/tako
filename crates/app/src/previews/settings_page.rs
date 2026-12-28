@@ -22,6 +22,7 @@ const BY_MEANING: &str = "repos-and-settings/225-search-by-meaning.png";
 const TOKEN_USE: &str = "build-your-own/235-token-use.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
+const RESET: &str = "repos-and-settings/241-reset-the-learner-model.png";
 const MEGABYTE: u64 = 1_000_000;
 const WHOLE_PAGE: f32 = 1640.;
 const NARROW: f32 = 1164.;
@@ -545,6 +546,58 @@ fn settings_privacy_screens() {
         mockup: PRIVACY_STATES,
         crash: Some(sample_crash()),
         ..Look::of("221-after-a-crash")
+    });
+}
+
+fn knows_you(takod: &FakeTakod, _: &Path) {
+    takod.set_reply(method::LEARNER_STATE, json!({"knows_you": true}));
+}
+
+fn cant_reset(takod: &FakeTakod, home: &Path) {
+    knows_you(takod, home);
+    let why = "A file in ~/.tako/learner can't be deleted.";
+    takod.fail_with(method::LEARNER_RESET, RpcError::internal(why));
+}
+
+fn press_reset(page: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    page.pick_section(Section::PrivacyAndData, window, cx);
+    page.reset_question()
+        .update(cx, |question, cx| question.reset(cx));
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn settings_reset_screens() {
+    let reset = |name| Look {
+        mockup: RESET,
+        height: WHOLE_PAGE,
+        change: |page, window, cx| page.pick_section(Section::PrivacyAndData, window, cx),
+        ..Look::of(name)
+    };
+    preview(Look {
+        prepare: knows_you,
+        ..reset("241-row")
+    });
+    preview(reset("241-nothing-yet"));
+    preview(Look {
+        prepare: knows_you,
+        height: SCREEN_HEIGHT,
+        change: |page, window, cx| {
+            page.pick_section(Section::PrivacyAndData, window, cx);
+            page.reset_question()
+                .update(cx, |question, cx| question.ask(window, cx));
+        },
+        ..reset("241-question")
+    });
+    preview(Look {
+        prepare: knows_you,
+        change: press_reset,
+        ..reset("241-done")
+    });
+    preview(Look {
+        prepare: cant_reset,
+        change: press_reset,
+        ..reset("241-failed")
     });
 }
 

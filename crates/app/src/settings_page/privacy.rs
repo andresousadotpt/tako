@@ -6,10 +6,10 @@ use tako_protocol::agent::AgentState;
 use tako_protocol::storage::FileVaultState;
 
 use crate::parts::button::{ButtonKind, button};
-use crate::settings_page::SettingsPage;
 use crate::settings_page::labels::privacy as labels;
 use crate::settings_page::parts::{Note, RowLook, detail_text, drawing_row, quiet_text, row};
 use crate::settings_page::pictures::{flow, secrets, sizes_bar};
+use crate::settings_page::{SettingsPage, reset};
 use crate::tako_home;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -129,6 +129,14 @@ impl SettingsPage {
         let drawing = flow::draw(names, cx)
             .children(found_none.then(|| flow::beside_the_edge(labels::NO_AGENT, cx)));
         drawing_row(look, drawing, cx)
+    }
+
+    pub(super) fn learner_model_row(
+        &self,
+        look: RowLook,
+        cx: &Context<SettingsPage>,
+    ) -> AnyElement {
+        reset::row::draw(&self.reset, look, cx)
     }
 
     pub(super) fn remove_secrets_row(

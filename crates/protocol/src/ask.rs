@@ -42,6 +42,11 @@ pub enum ErrorSource {
         session: SessionId,
     },
     Index,
+    BusinessKnowledge {
+        session: SessionId,
+        repo: RepoId,
+    },
+    Learner,
 }
 
 impl ErrorSource {
@@ -56,6 +61,8 @@ impl ErrorSource {
             ErrorSource::Push { .. } => "push",
             ErrorSource::PullRequest { .. } => "pull_request",
             ErrorSource::Index => "index",
+            ErrorSource::BusinessKnowledge { .. } => "business_knowledge",
+            ErrorSource::Learner => "learner",
         }
     }
 }

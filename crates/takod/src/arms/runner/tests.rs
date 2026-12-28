@@ -98,6 +98,7 @@ impl GoneAgent {
             .unwrap();
         Runner {
             rules_in_system_prompt: None,
+            knowledge_above_a_prompt: None,
             daemon: Arc::clone(&self.daemon),
             gate: ArmGate::new(&spec, place.folder()),
             modes: ArmModes::start("Codex", None, session, spec.mode).unwrap(),
@@ -170,6 +171,7 @@ fn record(worktree: Worktree) -> ArmRecord {
         place: Some(Place::from(worktree)),
         merged_at: None,
         context: None,
+        knowledge: None,
         queue: Vec::new(),
         model: None,
         failure: None,

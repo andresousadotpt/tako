@@ -21,7 +21,7 @@ use crate::settings_page::parts::{
 use crate::settings_page::rows::{self, AboutYourMac, Block, Control, Row};
 use crate::settings_page::sections::Section;
 use crate::settings_page::values::{FontPicker, Picker, Shown};
-use crate::settings_page::{MenuOf, SettingsPage, TakoCommand, labels, shortcut_key};
+use crate::settings_page::{MenuOf, SettingsPage, TakoCommand, labels, reset, shortcut_key};
 use crate::shortcut;
 use crate::shortcut::keys::Setting;
 use crate::tako_home;
@@ -144,7 +144,10 @@ impl SettingsPage {
                     .flex_col()
                     .gap_2()
                     .child(block_heading(block.heading, block.note, cx))
-                    .child(card(rows, cx))
+                    .child(
+                        self.failure_in_place_of(&block.rows, cx)
+                            .unwrap_or_else(|| card(rows, cx).into_any_element()),
+                    )
             })
             .collect()
     }
@@ -180,6 +183,14 @@ impl SettingsPage {
         .on_click(|_, _, cx| tako_home::open_settings_file(cx));
         let banner = error_box(text, vec![ask, open], cx);
         Some(banner.debug_selector(|| "settings-file-broken".to_string()))
+    }
+
+    fn failure_in_place_of(&self, rows: &[&Row], cx: &App) -> Option<AnyElement> {
+        let is_the_reset = |row: &Row| row.control == Control::YourMac(AboutYourMac::LearnerModel);
+        match rows {
+            [only] if is_the_reset(only) => reset::row::failure(&self.reset, cx),
+            _ => None,
+        }
     }
 
     fn row(&self, row: &'static Row, names: Names, cx: &Context<SettingsPage>) -> AnyElement {
@@ -220,6 +231,7 @@ impl SettingsPage {
             AboutYourMac::DiskEncryption => self.disk_encryption_row(look, cx),
             AboutYourMac::YourAgents => self.your_agents_row(look, cx),
             AboutYourMac::RemoveSecrets => self.remove_secrets_row(look, cx),
+            AboutYourMac::LearnerModel => self.learner_model_row(look, cx),
         }
     }
 

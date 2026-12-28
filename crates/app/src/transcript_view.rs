@@ -6,6 +6,7 @@ use gpui::{
     AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
     StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
+use gpui_base::SelectableText;
 use gpui_component::{ActiveTheme, Icon};
 use gpui_kit_assets::IconName;
 use tako_app::live_sessions::{Ending, LiveSession};
@@ -73,7 +74,7 @@ impl Rows {
             .upgrade()
             .is_some_and(|view| view.read(cx).is_open(index));
         let element = match row {
-            Row::Entry(Entry::You(text)) => you(text, cx),
+            Row::Entry(Entry::You(text)) => you(("you", index), text, cx),
             Row::Entry(Entry::Text(text)) => arm_text(index, text, cx),
             Row::Entry(Entry::Thought(text)) => self.thought(index, text, open, cx),
             Row::Entry(Entry::Tool(tool)) => self.tool(index, &tool, &arm, open, cx),
@@ -336,7 +337,7 @@ fn tool_content(links: &PathLinks, place: usize, content: &ToolContent, cx: &App
     }
 }
 
-pub fn you(text: String, cx: &App) -> AnyElement {
+pub fn you(id: impl Into<ElementId>, text: String, cx: &App) -> AnyElement {
     div()
         .flex()
         .justify_end()
@@ -350,7 +351,11 @@ pub fn you(text: String, cx: &App) -> AnyElement {
                 .bg(hsla(cx.palette().fill))
                 .text_role(TextRole::Message, cx)
                 .text_color(hsla(cx.palette().text))
-                .child(text),
+                .child(
+                    div()
+                        .debug_selector(|| "your-words".to_string())
+                        .child(SelectableText::new(id, text)),
+                ),
         )
         .into_any_element()
 }

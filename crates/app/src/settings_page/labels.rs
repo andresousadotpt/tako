@@ -5,6 +5,7 @@ use serde_json::Value;
 pub mod library;
 pub mod meaning;
 pub mod privacy;
+pub mod reset;
 
 pub const SETTINGS: &str = "Settings";
 pub const SUBTITLE: &str = "Yours, for every repo. Repo settings live on Repos.";

@@ -159,3 +159,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 155. [238-guess-dark.png](238-guess-dark.png): the same in dark
 156. [239-explain-back.png](239-explain-back.png): explain back, a blank in the diff, the retro, and what learning cost
 157. [239-explain-back-dark.png](239-explain-back-dark.png): the same in dark
+158. [240-keep-a-rule.png](240-keep-a-rule.png): keep a business rule: the card, the repo, the menu on a line, and what fails
+159. [240-keep-a-rule-dark.png](240-keep-a-rule-dark.png): the same in dark

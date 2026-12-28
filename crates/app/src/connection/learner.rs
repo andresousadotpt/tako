@@ -1,5 +1,10 @@
-use gpui::Context;
-use tako_protocol::learner::{LearnerReadParams, LearnerWroteParams};
+use gpui::{Context, Task};
+use tako_protocol::CallError;
+use tako_protocol::business_knowledge::{
+    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+};
+use tako_protocol::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
+use tako_protocol::types::Empty;
 
 use super::Connection;
 
@@ -12,5 +17,43 @@ impl Connection {
     pub fn you_wrote(&self, file: LearnerWroteParams, cx: &mut Context<Connection>) {
         self.call(cx, move |takod| takod.learner_wrote(&file))
             .detach();
+    }
+
+    pub fn learner_state(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerStateResult, CallError>> {
+        self.call(cx, |takod| takod.learner_state())
+    }
+
+    pub fn reset_the_learner(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, |takod| takod.learner_reset())
+    }
+
+    pub fn find_a_rule(
+        &self,
+        params: RuleInAPromptParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<RuleInAPromptResult, CallError>> {
+        self.call(cx, move |takod| takod.rule_in_a_prompt(&params))
+    }
+
+    pub fn keep_rule(
+        &self,
+        params: KeepRuleParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<KeepRuleResult, CallError>> {
+        self.call(cx, move |takod| takod.keep_rule(&params))
+    }
+
+    pub fn take_back_rule(
+        &self,
+        params: KeepRuleParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.take_back_rule(&params))
     }
 }

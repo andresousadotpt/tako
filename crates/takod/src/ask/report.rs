@@ -12,6 +12,7 @@ use time::format_description::well_known::Rfc3339;
 
 use super::template::ErrorReport;
 use crate::attach_methods::arm_record;
+use crate::business_knowledge;
 use crate::comeback_methods::worktree_of;
 use crate::daemon::Daemon;
 use crate::file_methods;
@@ -65,6 +66,15 @@ pub fn fill(
         }
         ErrorSource::Push { session, worktree } => push_report(daemon, session, worktree, empty),
         ErrorSource::PullRequest { session } => pull_request_report(daemon, session, empty),
+        ErrorSource::BusinessKnowledge { session, repo } => {
+            business_knowledge_report(daemon, session, repo, empty)
+        }
+        ErrorSource::Learner => Ok(ErrorReport {
+            headline: "tako can't reset the learner model.".to_string(),
+            what: "the reset of the learner model in the tako home folder".to_string(),
+            versions: versions(None),
+            ..empty
+        }),
         ErrorSource::Index => Ok(ErrorReport {
             headline: "The knowledge library has a problem.".to_string(),
             what: "the index of the knowledge library".to_string(),
@@ -258,6 +268,21 @@ fn delete_report(
         headline: format!("tako couldn't delete the session “{session}”."),
         what: format!("the delete of the session {session}"),
         ..session_report(daemon, session, repo, empty)?
+    })
+}
+
+fn business_knowledge_report(
+    daemon: &Daemon,
+    session: &SessionId,
+    repo: &RepoId,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let file = business_knowledge::file::path(&daemon.config().home, repo);
+    Ok(ErrorReport {
+        headline: "tako can't save a rule.".to_string(),
+        what: format!("the business knowledge of {repo}"),
+        files: vec![file.display().to_string()],
+        ..session_report(daemon, session, Some(repo), empty)?
     })
 }
 
@@ -535,6 +560,7 @@ mod tests {
             })),
             merged_at: None,
             context: None,
+            knowledge: None,
             queue: Vec::new(),
             model: None,
             failure: None,
@@ -675,6 +701,13 @@ mod tests {
         assert_eq!(report.headline, "The knowledge library has a problem.");
         assert_eq!(report.message, "fake stopped.");
         assert_eq!((report.folder, report.files), (None, Vec::new()));
+    }
+
+    #[test]
+    fn a_learner_model_that_cant_reset_gives_what_the_app_showed() {
+        let report = Setup::new().fill(&ErrorSource::Learner).unwrap();
+        assert_eq!(report.headline, "tako can't reset the learner model.");
+        assert_eq!(report.message, "fake stopped.");
     }
 
     #[test]

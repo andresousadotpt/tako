@@ -18,6 +18,7 @@ mod editor;
 mod focus;
 mod folder_undo;
 mod install_cli;
+mod keep_rule;
 mod labels;
 mod launch;
 mod link_state;

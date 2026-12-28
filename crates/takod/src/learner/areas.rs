@@ -13,7 +13,7 @@ use super::{Learner, locked};
 use crate::trust::record::repo_folder;
 use crate::{atomic, timestamp};
 
-const AREAS_FILE: &str = "areas.json";
+pub const AREAS_FILE: &str = "areas.json";
 
 #[derive(Debug, Serialize)]
 struct Areas<'a> {
@@ -59,6 +59,9 @@ impl Numbers {
 impl Learner {
     pub fn write_numbers(&self, repo: &RepoId) {
         let _one_at_a_time = locked(&self.writing);
+        if self.logs().of_repo(repo).is_empty() {
+            return;
+        }
         let written = self.numbers_of(repo).and_then(|text| {
             let path = repo_folder(&self.home, repo).join(AREAS_FILE);
             atomic::replace_file(&path, text.as_bytes())

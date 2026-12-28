@@ -51,8 +51,10 @@ They don't get practice items now, but they aren't forgotten. They stay in the m
 
 Business rules and decisions are often not in the code at all.
 
-- You can pin them: "keep this".
-- When you explain a business rule in a prompt, tako offers to keep it.
+- **You pin one:** select a line in the thread, right-click, then **Keep this**.
+- **tako offers:** when your prompt has a business rule, tako asks **Keep this rule?** under it. At most once per task.
+
+You can change the words first, and pick the repo. A line with a secret isn't kept. See [screen 240](../../design/previews/ship-a-feature/240-keep-a-rule.png).
 
 They go to the repo's knowledge file in `~/.tako`. You practice from it, and agents read it as context.
 

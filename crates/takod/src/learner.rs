@@ -4,6 +4,7 @@ mod ledgers;
 mod level;
 mod log;
 mod logs;
+mod reset;
 mod results;
 pub mod shipped;
 #[cfg(test)]
@@ -23,6 +24,8 @@ use time::{Duration, OffsetDateTime};
 
 use crate::daemon::Daemon;
 use crate::timestamp;
+pub use reset::reset;
+
 use events::{Event, Happened, What};
 use level::{KNOWN_FROM, Standing};
 use logs::Logs;
@@ -124,6 +127,10 @@ impl Learner {
             standings.extend(files.iter().map(|file| Standing::of(&log.of_file(file))));
         }
         Together(standings).is_known(now)
+    }
+
+    pub fn knows_you(&self) -> bool {
+        self.logs().all().any(|log| !log.is_empty())
     }
 
     fn read_again(&self) -> bool {

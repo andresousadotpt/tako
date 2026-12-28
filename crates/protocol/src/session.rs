@@ -124,7 +124,7 @@ impl OnlyReads {
     }
 }
 
-fn with_a_tilde(folder: &Path, user_home: Option<&Path>) -> String {
+pub fn with_a_tilde(folder: &Path, user_home: Option<&Path>) -> String {
     let in_home = user_home.and_then(|home| folder.strip_prefix(home).ok());
     match in_home {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),

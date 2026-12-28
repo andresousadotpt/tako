@@ -84,6 +84,10 @@ impl Log {
             .collect()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
     pub fn everything(&self) -> Vec<&Happened> {
         self.events.iter().collect()
     }

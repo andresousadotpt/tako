@@ -14,6 +14,8 @@ mod tokenizer;
 pub(crate) mod walk;
 mod worker;
 
+pub use docs::KNOWLEDGE_FILE;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};

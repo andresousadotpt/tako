@@ -12,6 +12,9 @@ use tako_protocol::arm::{
 };
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::business_knowledge::{
+    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+};
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::definition::{DefinitionCreateParams, DefinitionCreated};
 use tako_protocol::diff::FileDiff;
@@ -39,7 +42,7 @@ use tako_protocol::language_server::{
     LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
     LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
-use tako_protocol::learner::{LearnerReadParams, LearnerWroteParams};
+use tako_protocol::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
@@ -578,6 +581,42 @@ impl Takod for FakeTakod {
 
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
         self.answer(method::LEARNER_WROTE, json!(params), || Ok(Empty {}))
+    }
+
+    fn learner_state(&self) -> Result<LearnerStateResult, CallError> {
+        self.answer(method::LEARNER_STATE, Value::Null, || {
+            Ok(LearnerStateResult::default())
+        })
+    }
+
+    fn learner_reset(&self) -> Result<Empty, CallError> {
+        self.answer(method::LEARNER_RESET, Value::Null, || Ok(Empty {}))
+    }
+
+    fn rule_in_a_prompt(
+        &self,
+        params: &RuleInAPromptParams,
+    ) -> Result<RuleInAPromptResult, CallError> {
+        self.answer(method::BUSINESS_KNOWLEDGE_FIND, json!(params), || {
+            Ok(RuleInAPromptResult::default())
+        })
+    }
+
+    fn keep_rule(&self, params: &KeepRuleParams) -> Result<KeepRuleResult, CallError> {
+        self.answer(method::BUSINESS_KNOWLEDGE_KEEP, json!(params), || {
+            Ok(KeepRuleResult {
+                rule: params.rule.clone(),
+                file: PathBuf::from("/Users/example/.tako/repos")
+                    .join(&params.repo.0)
+                    .join("knowledge.md"),
+            })
+        })
+    }
+
+    fn take_back_rule(&self, params: &KeepRuleParams) -> Result<Empty, CallError> {
+        self.answer(method::BUSINESS_KNOWLEDGE_TAKE_BACK, json!(params), || {
+            Ok(Empty {})
+        })
     }
 
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError> {

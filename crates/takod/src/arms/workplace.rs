@@ -20,6 +20,7 @@ pub enum Workplace {
         place: Place,
         agent_session: OldAgentSession,
         context: Option<String>,
+        knowledge: Option<String>,
     },
 }
 
@@ -142,6 +143,7 @@ fn new_record(daemon: &Daemon, spec: &ArmSpec, place: Option<&Place>) -> ArmReco
         place: place.cloned(),
         merged_at: None,
         context: None,
+        knowledge: None,
         queue: daemon.arms().queue_of(&spec.arm).unwrap_or_default(),
         model: spec.model.resolved.clone(),
         failure: None,
@@ -160,8 +162,18 @@ pub fn remember_agent_session(daemon: &Daemon, arm: &ArmId, session: &AgentSessi
     });
 }
 
-pub fn remember_context(daemon: &Daemon, arm: &ArmId, context: String) {
-    daemon.change_arm_record(arm, |record| record.context = Some(context));
+pub fn remember_what_it_knows(
+    daemon: &Daemon,
+    arm: &ArmId,
+    context: Option<String>,
+    knowledge: Option<String>,
+) {
+    daemon.change_arm_record(arm, |record| {
+        if context.is_some() {
+            record.context = context;
+        }
+        record.knowledge = knowledge;
+    });
 }
 
 pub fn forget_agent_session(daemon: &Daemon, arm: &ArmId) {

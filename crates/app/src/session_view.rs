@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -40,6 +41,8 @@ use crate::connection::{Connection, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
+use crate::keep_rule::KeepRule;
+use crate::keep_rule::selection_menu::SelectionMenu;
 use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
@@ -78,6 +81,7 @@ use crate::{editor, loop_line, terminal_tab};
 use self::loops::{NotStarted, controls_of};
 
 mod composer_card;
+mod kept_rules;
 mod loops;
 mod new_arm;
 mod top_bar;
@@ -151,6 +155,9 @@ pub struct SessionView {
     loop_run: Entity<LoopRunCard>,
     strip_in_view: Entity<StripInView>,
     compare_cards: Entity<CompareCards>,
+    keep_rule: Entity<KeepRule>,
+    rows_of_the_card: Option<Range<usize>>,
+    selection_menu: Entity<SelectionMenu>,
     summary: Entity<SummaryView>,
     after_merge: Entity<AfterMergeView>,
     review_card: Entity<ReviewCard>,
@@ -237,11 +244,18 @@ impl SessionView {
         side_pane.update(cx, |pane, cx| pane.connect(task_controls.clone(), cx));
         plan_card.update(cx, |card, cx| card.connect(task_controls.clone(), cx));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
+        let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
+        let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
         let after_merge = cx.new(|cx| AfterMergeView::new(connection.clone(), cx));
         let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
         let activity = side_pane.read(cx).activity().clone();
         let subscriptions = vec![
+            cx.observe(&keep_rule, |view, _, cx| view.remeasure_the_card(cx)),
+            cx.subscribe(&keep_rule, |_, _, ask: &AskAnAgent, cx| {
+                cx.emit(ask.clone())
+            }),
+            cx.subscribe_in(&selection_menu, window, SessionView::keep_this),
             cx.observe(&summary, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&after_merge, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&review_card, |_, _, ask: &AskAnAgent, cx| {
@@ -289,15 +303,20 @@ impl SessionView {
                 |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
             ),
             cx.subscribe(&terminal, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
-            cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
-                if let InputEvent::PressEnter {
-                    shift: false,
-                    secondary,
-                } = event
-                {
-                    view.enter_pressed(*secondary, window, cx);
-                }
-            }),
+            cx.subscribe_in(
+                &composer,
+                window,
+                |view, composer, event, window, cx| match event {
+                    InputEvent::PressEnter {
+                        shift: false,
+                        secondary,
+                    } => view.enter_pressed(*secondary, window, cx),
+                    InputEvent::Change if !composer.read(cx).value().is_empty() => view
+                        .keep_rule
+                        .update(cx, |keep, cx| keep.you_go_on_typing(cx)),
+                    _ => {}
+                },
+            ),
             cx.subscribe(&mode_select, |view, _, event, cx| {
                 let SelectEvent::Confirm(Some(mode)) = event else {
                     return;
@@ -314,6 +333,9 @@ impl SessionView {
             loop_run,
             strip_in_view,
             compare_cards,
+            keep_rule,
+            rows_of_the_card: None,
+            selection_menu,
             summary,
             after_merge,
             review_card,
@@ -1043,6 +1065,8 @@ impl SessionView {
         self.terminal_box.update(cx, |terminal_box, cx| {
             terminal_box.set_ask_error(error.as_ref(), cx)
         });
+        self.keep_rule
+            .update(cx, |keep, cx| keep.set_ask_error(error.as_ref(), cx));
         self.ask_error = error;
         self.sync_scroller(cx);
         cx.notify();
@@ -1824,14 +1848,14 @@ impl SessionView {
         if !free {
             return;
         }
-        let prompting = self
-            .connection
-            .update(cx, |connection, cx| connection.prompt_arm(arm, prompt, cx));
+        let prompting = self.connection.update(cx, |connection, cx| {
+            connection.prompt_arm(arm, prompt.clone(), cx)
+        });
         self.sending = true;
         cx.spawn_in(window, async move |view, cx| {
             let prompted = prompting.await;
             view.update_in(cx, |view, window, cx| {
-                view.sent(&session, prompted.map(|_| None), window, cx)
+                view.sent(&session, prompt, prompted.map(|_| None), window, cx)
             })
             .ok();
         })
@@ -1859,6 +1883,7 @@ impl SessionView {
             view.update_in(cx, |view, window, cx| {
                 view.sent(
                     &session,
+                    prompt,
                     started.map(|started| Some(started.arm)),
                     window,
                     cx,
@@ -1896,7 +1921,7 @@ impl SessionView {
             }
             .await;
             view.update_in(cx, |view, window, cx| match started {
-                Ok(started) => view.task_started(&session, started.arm, cx),
+                Ok(started) => view.task_started(&session, started.arm, prompt, window, cx),
                 Err(error) => view.keep_task(session, prompt, error, window, cx),
             })
             .ok();
@@ -1942,9 +1967,17 @@ impl SessionView {
         (file.key.session == *session).then(|| place.path.clone())
     }
 
-    fn task_started(&mut self, session: &SessionId, arm: ArmId, cx: &mut Context<SessionView>) {
+    fn task_started(
+        &mut self,
+        session: &SessionId,
+        arm: ArmId,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
         if self.session.as_ref() == Some(session) {
             self.pick(Target::Arm(arm), cx);
+            self.look_for_a_rule(session, prompt, window, cx);
         }
     }
 
@@ -1974,6 +2007,7 @@ impl SessionView {
     fn sent(
         &mut self,
         session: &SessionId,
+        prompt: String,
         result: Result<Option<ArmId>, CallError>,
         window: &mut Window,
         cx: &mut Context<SessionView>,
@@ -1996,6 +2030,7 @@ impl SessionView {
                 if let Some(arm) = started {
                     self.pick(Target::Arm(arm), cx);
                 }
+                self.look_for_a_rule(session, prompt, window, cx);
             }
             Err(error) => self.show_not_started(NotStarted::from(error)),
         }
@@ -2679,6 +2714,7 @@ impl Render for SessionView {
             )
             .children(notice.map(|notice| banner::render(notice, cx)))
             .child(main)
+            .child(self.selection_menu.clone())
             .into_any_element()
     }
 }

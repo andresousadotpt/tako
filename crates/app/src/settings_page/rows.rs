@@ -18,6 +18,7 @@ pub enum AboutYourMac {
     DiskEncryption,
     YourAgents,
     RemoveSecrets,
+    LearnerModel,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -38,8 +39,9 @@ const COMMAND_LINE: &str = "Command line";
 const LEARNING: &str = "Learning";
 const YOUR_FILES: &str = "Your files";
 const WHAT_LEAVES: &str = "What leaves your Mac";
+const START_OVER: &str = "Start over";
 
-pub const ROWS: [Row; 17] = [
+pub const ROWS: [Row; 18] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
@@ -192,6 +194,15 @@ pub const ROWS: [Row; 17] = [
         detail: "Always on",
         words: "cloud privacy passwords tokens keys redact",
         control: Control::YourMac(AboutYourMac::RemoveSecrets),
+    },
+    Row {
+        id: "setting-learner-model",
+        section: Section::PrivacyAndData,
+        group: START_OVER,
+        name: "Reset the learner model",
+        detail: "The brain map goes back to fog. Practice items and business knowledge stay.",
+        words: "forget delete clear learning levels",
+        control: Control::YourMac(AboutYourMac::LearnerModel),
     },
 ];
 

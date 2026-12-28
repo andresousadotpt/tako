@@ -3,6 +3,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::YOUR_MESSAGE;
+use crate::business_knowledge::agent::left_out as left_out_knowledge;
 use crate::loops::prompt::your_words;
 
 const MAX_CHARS: usize = 8_000;
@@ -45,7 +46,7 @@ pub fn left_out(mut update: Value) -> Value {
     }
     let text = update["content"]["text"].as_str();
     if let Some(text) = text {
-        let yours = your_words(below_the_thread(text)).to_string();
+        let yours = your_words(below_the_thread(left_out_knowledge(text))).to_string();
         update["content"]["text"] = Value::String(yours);
     }
     update

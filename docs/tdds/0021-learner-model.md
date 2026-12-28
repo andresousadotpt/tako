@@ -12,6 +12,8 @@ The screens it feeds:
 
 - [Screen 3](../../design/previews/learn-a-new-codebase/3-graph.png): the graph.
 - [Screen 4](../../design/previews/learn-a-new-codebase/4-repo-map.png): the repo map.
+- [Screen 240](../../design/previews/ship-a-feature/240-keep-a-rule.png): **Keep this rule?**, and the menu on a line you select.
+- [Screen 241](../../design/previews/repos-and-settings/241-reset-the-learner-model.png): **Reset** in Settings.
 - [Screen 20](../../design/previews/progress/20-progress.png): the ledger on the Progress page.
 
 What's decided already:
@@ -245,9 +247,11 @@ The Scribe tags files with concepts. It gets one tool on tako's MCP server ([TDD
 
 `knowledge.md` is a Markdown list, one line per rule, with the date tako added it. You can edit it. tako only adds lines at the end.
 
-- **Pin:** "keep this" on a line of a prompt or an answer adds it. The [secrets check](../adrs/0014-trust-sandbox.md) runs first.
-- **tako's offer:** when your prompt has a sentence with a rule word ("must", "never", "always", "only", "not allowed") and a word that's also in the repo's knowledge file or its docs, tako shows **Keep this rule?** under the prompt. At most one per task. It's a fixed rule, so it costs no tokens and is sometimes wrong. That's why it asks.
-- **Agents get it at session start.** The first 2,000 characters go after the [context text](0007-mcp.md#context-text), only in ACP's `systemPrompt`. An agent without `systemPrompt` gets it before the first prompt. The rest is one `search` away. It stays the same for the whole agent session, so the prompt cache keeps working.
+- **Pin:** select any text in the thread, right-click, then **Keep this**. The same card shows under that message.
+- **The card:** you can change the words and pick the repo first. Then the [secrets check](../adrs/0014-trust-sandbox.md) runs. A line with a secret isn't kept until you take it out. After **Keep it**, you can open the file or **Undo**.
+- **tako's offer:** when your prompt has a sentence with a rule word ("must", "never", "always", "only", "not allowed") and a word that's also in the repo's knowledge file or its docs, tako shows **Keep this rule?** under the prompt. At most one per task, and it goes away when you go on typing. `takod` reads up to 200 of the repo's Markdown files, the ones closest to the root first. It's a fixed rule, so it costs no tokens and is sometimes wrong. That's why it asks.
+- **Agents get it at session start.** The first 2,000 characters go after the [context text](0007-mcp.md#context-text), only in ACP's `systemPrompt`. An agent without `systemPrompt` gets it above the first prompt, and tako leaves it out of the thread. The rest is one `search` away. It stays the same for the whole agent session, so the prompt cache keeps working. Secrets are taken out here too, since you can edit the file.
+- **No scratch folder keeps rules.** It goes away with its session.
 
 ### Lines of code
 
@@ -269,7 +273,14 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 | `learner.read`    | App   | You read this file                                                                                                                                       |
 | `learner.wrote`   | App   | You saved this many lines of your own in this file                                                                                                       |
 | `learner.reset`   | App   | Deletes the model                                                                                                                                        |
+| `learner.state`   | App   | If tako knows anything about you. Without it, **Reset** is off                                                                                           |
 | `learner.changed` | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
+
+| Method                         | From | What                                                                                    |
+| ------------------------------ | ---- | --------------------------------------------------------------------------------------- |
+| `business_knowledge.find`      | App  | The rule in a prompt you sent that's worth keeping, and its repo. At most once per task |
+| `business_knowledge.keep`      | App  | Adds a line to `knowledge.md`. Error `-32040` when the line has a secret                |
+| `business_knowledge.take_back` | App  | Takes out the line it just added                                                        |
 
 Inside `takod`, the gates call one function, `learner::record(event)`. It writes the line first, then counts.
 
@@ -292,6 +303,8 @@ Inside `takod`, the gates call one function, `learner::record(event)`. It writes
 | ---------------------------------------- | --------------------------------------------------------------------------------------- |
 | A log line `takod` can't read            | Nothing. It skips the line, keeps it in the file, and logs it                           |
 | The log can't be written, like disk full | The task goes on. The map says "tako can't save what you learned" with **Ask an agent** |
+| A rule can't be saved                    | The reason on the card, with **Try again** and **Ask an agent**                         |
+| **Reset** can't delete a file            | The folder it's in, with **Try again** and **Ask an agent**                             |
 | git can't read the repo                  | The levels stay. The map says that it can't count lines, with git's message             |
 | A file is gone from the repo             | It leaves the map. Its events stay, so it comes back when you go back to an old branch  |
 
@@ -338,7 +351,7 @@ How the Scribe tells tako:
 
 1. **The log and the levels:** `events`, `level`, `areas`, and `learner.area`. The dose grid reads the level (#52).
 2. **Read, wrote, and shipped,** then the ledgers and `learner.debt` (#52).
-3. **Business knowledge:** the file, the context for agents, and **Reset** in Settings (#52). Its card, **Keep this rule?**, needs a mockup first.
+3. **Business knowledge:** the file, the context for agents, and **Reset** in Settings (#52). Compare it side by side with screens 240 and 241.
 4. **Concepts:** `concept_tag` and `learner_get` (#52). The Scribe uses it once #53 starts it.
 5. **The repo map:** `follow_git`, `lines`, `learner.map`, and screen 4 (#60).
 6. **The graph:** `learner.graph` and screen 3 (#60).
@@ -354,6 +367,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **A skip or a gap never lowers a level.**
 - **Reset** keeps your practice items and business knowledge.
 - **The Scribe gets a tool of its own** to tag files.
+- **Screens 240 and 241** are approved.
 
 ## Sources
 

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"business_knowledge.find","params":{"prompt":"Add retry with backoff to the sync client. A write must never go out twice.","session":"2026-12-20-add-retry"}}

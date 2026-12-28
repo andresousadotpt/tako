@@ -135,6 +135,7 @@ mod tests {
             })),
             merged_at: None,
             context: None,
+            knowledge: None,
             queue: Vec::new(),
             model: None,
             failure: None,

@@ -5,7 +5,7 @@ use tako_crash::CrashReports;
 use crate::settings_page::pictures::editor::Example;
 use crate::settings_page::pictures::window::Looks;
 
-mod arrow;
+pub mod arrow;
 mod code;
 mod crash;
 pub mod editor;

@@ -26,8 +26,17 @@ pub struct SetupFor<'a> {
     pub arm: &'a ArmId,
     pub agent: &'a str,
     pub saved_context: Option<&'a str>,
+    pub knowledge: Option<&'a str>,
     pub rules: Option<&'a str>,
     pub pull_request: Option<PullRequestContext>,
+}
+
+impl SetupFor<'_> {
+    fn under(&self, context: &str) -> String {
+        let parts = [Some(context), self.knowledge, self.rules];
+        let parts: Vec<&str> = parts.into_iter().flatten().collect();
+        parts.join("\n\n")
+    }
 }
 
 pub fn tako_setup(
@@ -53,8 +62,7 @@ pub fn tako_setup(
     match daemon.mcp().tokens().issue(grant) {
         Ok(token) => TakoSetup {
             mcp_servers: vec![reach.entry(address, &token)],
-            system_prompt: takes_system_prompt(capabilities)
-                .then(|| append(with_rules(&text, caller.rules))),
+            system_prompt: takes_system_prompt(capabilities).then(|| append(caller.under(&text))),
             context: Some(text),
         },
         Err(error) => {
@@ -120,13 +128,6 @@ fn takes_system_prompt(capabilities: &AgentCapabilities) -> bool {
     capabilities.session_capabilities.system_prompt.is_some()
 }
 
-fn with_rules(context: &str, rules: Option<&str>) -> String {
-    match rules {
-        Some(rules) => format!("{context}\n\n{rules}"),
-        None => context.to_string(),
-    }
-}
-
 fn append(text: String) -> SystemPrompt {
     SystemPrompt::new(vec![ContentBlock::from(text)])
 }
@@ -184,6 +185,7 @@ mod tests {
             agent: "fake",
             pull_request: None,
             saved_context: saved,
+            knowledge: None,
             rules: None,
         };
         tako_setup(daemon, &caller, capabilities)
@@ -224,6 +226,7 @@ mod tests {
             agent: "fake",
             pull_request: None,
             saved_context: Some("The context."),
+            knowledge: None,
             rules: Some("The rules."),
         };
 

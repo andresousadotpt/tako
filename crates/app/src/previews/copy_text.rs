@@ -8,7 +8,7 @@ use super::*;
 const REPLY: (Point<f32>, Point<f32>) = (Point { x: 420., y: 179. }, Point { x: 640., y: 200. });
 const MESSAGE: (Point<f32>, Point<f32>) = (Point { x: 460., y: 300. }, Point { x: 900., y: 520. });
 
-fn drag((from, to): (Point<f32>, Point<f32>)) -> [PlatformInput; 3] {
+pub(super) fn drag((from, to): (Point<f32>, Point<f32>)) -> [PlatformInput; 3] {
     let place = |at: Point<f32>| point(px(at.x), px(at.y));
     [
         PlatformInput::MouseDown(MouseDownEvent {

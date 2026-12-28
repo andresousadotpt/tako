@@ -10,6 +10,7 @@ use tako_integration::git::repo_with_readme;
 use tako_integration::remote_mcp::RelayRun;
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmPaused, ArmTurnEnded};
+use tako_protocol::business_knowledge::KeepRuleParams;
 use tako_protocol::method;
 use tako_testkit::TempHome;
 use tako_testkit::http::{self, HttpReply};
@@ -187,6 +188,37 @@ fn an_arm_gets_takos_server_searches_it_and_loses_it_when_it_stops() {
     assert!(found.contains("OAuth refresh"), "{found}");
     running.arms.app.stop_arm(&arm).unwrap();
     assert_eq!(search(&entry, "refresh tokens").status, 401);
+}
+
+#[test]
+fn the_system_prompt_has_the_repos_business_knowledge() {
+    let home = new_home();
+    let text = script(&log_path(home.path()), TAKES_HTTP_AND_PROMPTS, ONE_TURN);
+    let running = start_in(&home, repo_with_readme("# api\n"), &text);
+    let started = Instant::now();
+    let repo = loop {
+        let mut repos = running.arms.app.list_repos().unwrap().repos;
+        if let Some(listed) = repos.pop() {
+            break listed.repo;
+        }
+        assert!(started.elapsed() < WAIT, "the repo has no ID");
+        thread::sleep(POLL);
+    };
+    let kept = KeepRuleParams {
+        session: running.arms.session.clone(),
+        repo,
+        rule: "Users can have two teams.".to_string(),
+    };
+    running.arms.app.keep_rule(&kept).unwrap();
+    running.run_one_turn();
+    let entry = running.tako_entry("session/new");
+    assert!(prompt_text(&entry).starts_with("tako holds your"));
+    let sent = entry.system_prompt.to_string();
+    assert!(sent.contains("Users can have two teams."), "{sent}");
+    assert_eq!(
+        running.params_of("session/prompt")["prompt"][0]["text"],
+        "Fix the bug"
+    );
 }
 
 #[test]

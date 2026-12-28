@@ -125,6 +125,8 @@ pub struct ArmRecord {
     pub merged_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knowledge: Option<String>,
     #[serde(default)]
     pub queue: Vec<QueuedPrompt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -350,6 +352,7 @@ mod tests {
             })),
             merged_at: None,
             context: Some("Call tako's search tool first.".to_string()),
+            knowledge: Some("- Pay in EUR.".to_string()),
             queue: vec![QueuedPrompt::Yours("Fix it".to_string()).going_on()],
             model: Some(Resolved {
                 setting: ModelSetting {

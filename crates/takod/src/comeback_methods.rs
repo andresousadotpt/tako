@@ -186,6 +186,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
             place,
             agent_session,
             context: won.record.context.clone(),
+            knowledge: won.record.knowledge.clone(),
         },
         WayIn::First(place) => Workplace::Join(place),
         WayIn::New(new) => Workplace::Create(new),

@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -5,8 +6,9 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::learner::{
     LearnerAreaParams, LearnerAreaResult, LearnerDebtResult, LearnerKnowParams, LearnerReadParams,
-    LearnerWroteParams,
+    LearnerStateResult, LearnerWroteParams,
 };
+use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
 use time::OffsetDateTime;
@@ -84,6 +86,21 @@ pub fn wrote(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcE
 
 pub fn debt(daemon: &Daemon) -> LearnerDebtResult {
     daemon.learner().debt()
+}
+
+pub fn state(daemon: &Daemon) -> LearnerStateResult {
+    LearnerStateResult {
+        knows_you: daemon.learner().knows_you(),
+    }
+}
+
+pub fn reset(daemon: &Arc<Daemon>) -> Result<Empty, RpcError> {
+    learner::reset(daemon).map_err(|cant| {
+        tracing::warn!(folder = %cant.folder.display(), error = %cant.error, "can't reset the learner model");
+        let folder = with_a_tilde(&cant.folder, env::home_dir().as_deref());
+        RpcError::internal(format!("A file in {folder} can't be deleted."))
+    })?;
+    Ok(Empty {})
 }
 
 fn keeps_what_you_do(

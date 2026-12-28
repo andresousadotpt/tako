@@ -14,6 +14,8 @@ mod ask_methods;
 mod atomic;
 mod attach_methods;
 pub mod bots;
+mod business_knowledge;
+mod business_knowledge_methods;
 mod clients;
 mod comeback_methods;
 mod config;

@@ -16,6 +16,7 @@ use crate::link_state::LinkState;
 use crate::session_view::AskAnAgent;
 use crate::settings_page::library::KnowledgeLibrary;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
+use crate::settings_page::reset::ResetLearnerModel;
 use crate::settings_page::sections::Section;
 use crate::settings_page::tokens::TokensThisWeek;
 use crate::settings_page::values::{Choice, FontPicker, Picker};
@@ -32,6 +33,7 @@ pub mod menu;
 mod parts;
 pub mod pictures;
 mod privacy;
+mod reset;
 pub mod rows;
 pub mod sections;
 mod tokens;
@@ -83,6 +85,7 @@ pub struct SettingsPage {
     your_mac: YourMac,
     library: Entity<KnowledgeLibrary>,
     tokens: Entity<TokensThisWeek>,
+    reset: Entity<ResetLearnerModel>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -97,7 +100,10 @@ impl SettingsPage {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SETTINGS));
         let library = cx.new(|cx| KnowledgeLibrary::new(connection.clone(), window, cx));
         let tokens = cx.new(|cx| TokensThisWeek::new(connection.clone(), cx));
+        let reset = cx.new(|cx| ResetLearnerModel::new(connection.clone(), cx));
         let subscriptions = vec![
+            cx.subscribe(&reset, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
+            cx.observe(&reset, |_, _, cx| cx.notify()),
             cx.subscribe(&library, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.observe(&connection, |page, _, cx| {
                 if page.recording.is_some() {
@@ -130,6 +136,7 @@ impl SettingsPage {
             your_mac: YourMac::default(),
             library,
             tokens,
+            reset,
             _subscriptions: subscriptions,
         }
     }
@@ -154,9 +161,14 @@ impl SettingsPage {
         cx.notify();
     }
 
+    pub fn reset_question(&self) -> &Entity<ResetLearnerModel> {
+        &self.reset
+    }
+
     pub fn leave(&mut self, cx: &mut Context<SettingsPage>) {
         self.menu = None;
         self.forget_your_mac();
+        self.reset.update(cx, |reset, _| reset.forget());
         self.library.update(cx, |library, cx| library.close(cx));
         self.tokens.update(cx, |tokens, _| tokens.close());
         self.stop_recording(cx);
@@ -439,6 +451,8 @@ impl SettingsPage {
         self.library.update(cx, |library, cx| {
             library.set_ask_error(about_the_library, cx)
         });
+        self.reset
+            .update(cx, |reset, cx| reset.set_ask_error(error, cx));
         let file = self.connection.read(cx).settings_file_error();
         let is_about_the_file = |source: &ErrorSource| matches!((source, file), (ErrorSource::File { path }, Some(error)) if *path == error.path);
         self.ask_error = error

@@ -30,6 +30,7 @@ use tokio::time::timeout;
 use crate::activity::Activity;
 use crate::agents::Agents;
 use crate::arms::Arms;
+use crate::business_knowledge::Offers;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
 use crate::copies::SessionCopies;
@@ -152,6 +153,7 @@ pub struct Daemon {
     usage: Usage,
     activity: Activity,
     learner: Learner,
+    rule_offers: Offers,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -182,6 +184,7 @@ impl Daemon {
             usage: Usage::new(&config.home, &config.cache),
             activity: Activity::new(&config.home),
             learner: Learner::new(&config.home),
+            rule_offers: Offers::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -269,6 +272,10 @@ impl Daemon {
 
     pub fn learner(&self) -> &Learner {
         &self.learner
+    }
+
+    pub fn rule_offers(&self) -> &Offers {
+        &self.rule_offers
     }
 
     pub fn usage(&self) -> &Usage {

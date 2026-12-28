@@ -6,6 +6,9 @@ use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
+use crate::business_knowledge::{
+    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+};
 use crate::client::{CallError, Client};
 use crate::definition::{DefinitionCreateParams, DefinitionCreated};
 use crate::diff::FileDiff;
@@ -29,7 +32,7 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
-use crate::learner::{LearnerReadParams, LearnerWroteParams};
+use crate::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
@@ -93,6 +96,14 @@ pub trait Takod: Send + Sync {
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError>;
     fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError>;
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
+    fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
+    fn learner_reset(&self) -> Result<Empty, CallError>;
+    fn rule_in_a_prompt(
+        &self,
+        params: &RuleInAPromptParams,
+    ) -> Result<RuleInAPromptResult, CallError>;
+    fn keep_rule(&self, params: &KeepRuleParams) -> Result<KeepRuleResult, CallError>;
+    fn take_back_rule(&self, params: &KeepRuleParams) -> Result<Empty, CallError>;
 
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
@@ -369,6 +380,29 @@ impl Takod for Client {
 
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
         Client::learner_wrote(self, params)
+    }
+
+    fn learner_state(&self) -> Result<LearnerStateResult, CallError> {
+        Client::learner_state(self)
+    }
+
+    fn learner_reset(&self) -> Result<Empty, CallError> {
+        Client::learner_reset(self)
+    }
+
+    fn rule_in_a_prompt(
+        &self,
+        params: &RuleInAPromptParams,
+    ) -> Result<RuleInAPromptResult, CallError> {
+        Client::rule_in_a_prompt(self, params)
+    }
+
+    fn keep_rule(&self, params: &KeepRuleParams) -> Result<KeepRuleResult, CallError> {
+        Client::keep_rule(self, params)
+    }
+
+    fn take_back_rule(&self, params: &KeepRuleParams) -> Result<Empty, CallError> {
+        Client::take_back_rule(self, params)
     }
 
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError> {

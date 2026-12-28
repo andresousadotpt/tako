@@ -1029,6 +1029,7 @@ impl Render for Workspace {
             ))
             .child(self.session_menu.clone())
             .child(self.delete_session.clone())
+            .child(self.settings_page.read(cx).reset_question().clone())
             .child(self.crash_question.clone())
             .child(self.restart_question.clone())
             .child(self.save_question.clone())

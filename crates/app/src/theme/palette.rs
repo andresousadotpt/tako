@@ -98,6 +98,7 @@ pub struct Palette {
     pub dim_alpha: f32,
     pub shadow_alpha: f32,
     pub sizes: [Color; 5],
+    pub known: [Color; 4],
     pub badges: [BadgeColors; BADGE_HUES],
 }
 
@@ -175,6 +176,12 @@ pub const LIGHT: Palette = Palette {
         Color(0xB45309),
         Color(0x7C3AED),
         Color(0xA1A1AA),
+    ],
+    known: [
+        Color(0xBDE8F5),
+        Color(0x4988C4),
+        Color(0x1C4D8D),
+        Color(0x0F2854),
     ],
     badges: [
         badge(0xEDE9FE, 0x6D28D9),
@@ -255,6 +262,12 @@ pub const DARK: Palette = Palette {
         Color(0xFBBF24),
         Color(0xA78BFA),
         Color(0x71717A),
+    ],
+    known: [
+        Color(0x1F3D57),
+        Color(0x2F64B0),
+        Color(0x4988C4),
+        Color(0x8DB8EE),
     ],
     badges: [
         badge(0x2E1065, 0xC4B5FD),

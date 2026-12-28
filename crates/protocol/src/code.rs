@@ -41,3 +41,4 @@ pub const FIRST_COMMIT_CHANGED: i32 = -32036;
 pub const CANT_SAVE_THERE: i32 = -32037;
 pub const LOOP_CANT_START: i32 = -32038;
 pub const LOOP_CHANGED: i32 = -32039;
+pub const HAS_A_SECRET: i32 = -32040;

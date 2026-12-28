@@ -726,6 +726,8 @@ impl EditorView {
             | ErrorSource::Changes { .. }
             | ErrorSource::PullRequest { .. }
             | ErrorSource::Index
+            | ErrorSource::BusinessKnowledge { .. }
+            | ErrorSource::Learner
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

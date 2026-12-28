@@ -248,6 +248,7 @@ fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> A
         place: Some(Place::from(created)),
         merged_at: None,
         context: None,
+        knowledge: None,
         queue: Vec::new(),
         model: None,
         failure: None,

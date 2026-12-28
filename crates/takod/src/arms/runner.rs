@@ -56,6 +56,7 @@ use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::{Deny, Modes};
 use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
+use crate::business_knowledge;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
@@ -213,6 +214,7 @@ impl Turn {
 
 struct SetUp {
     rules_in_system_prompt: Option<String>,
+    knowledge_above_a_prompt: Option<String>,
     capabilities: AgentCapabilities,
     other_plain_folders: Vec<PathBuf>,
     session: SessionId,
@@ -231,6 +233,7 @@ struct Runner {
     daemon: Arc<Daemon>,
     spec: ArmSpec,
     rules_in_system_prompt: Option<String>,
+    knowledge_above_a_prompt: Option<String>,
     client: AcpClient,
     driver: Option<Driver>,
     process: AgentProcess,
@@ -286,6 +289,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     match set_up(&daemon, &client, &spec, place.folder()).await {
         Ok(SetUp {
             rules_in_system_prompt,
+            knowledge_above_a_prompt,
             capabilities,
             other_plain_folders,
             session,
@@ -303,6 +307,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 daemon,
                 spec,
                 rules_in_system_prompt,
+                knowledge_above_a_prompt,
                 client,
                 driver: Some(driver),
                 process,
@@ -429,7 +434,8 @@ async fn set_up(
         .initialize()
         .await
         .map_err(|error| agent_failure(&error))?;
-    let tako = tako_setup(daemon, spec, &capabilities);
+    let knowledge = business_knowledge(daemon, spec);
+    let tako = tako_setup(daemon, spec, knowledge.as_deref(), &capabilities);
     let tako = if spec.takes_your_servers() {
         let session = Some(&spec.session);
         mcp::yours::add_yours(daemon, session, &spec.agent, &capabilities, tako).await
@@ -440,9 +446,8 @@ async fn set_up(
     let (session, opened) = open_agent_session(client, spec, &capabilities, &setup).await?;
     let takes_rules = tako.system_prompt.is_some();
     let rules_in_system_prompt = spec.rules.clone().filter(|_| takes_rules);
-    if let Some(context) = tako.context {
-        workplace::remember_context(daemon, &spec.arm, context);
-    }
+    let knowledge_above_a_prompt = knowledge.clone().filter(|_| !takes_rules);
+    workplace::remember_what_it_knows(daemon, &spec.arm, tako.context, knowledge);
     let id = session.id.clone();
     let session_to_save =
         AgentSessionId::parse(&id.0).ok_or_else(|| breaks_the_id_rule(&spec.shown_name))?;
@@ -464,6 +469,7 @@ async fn set_up(
         .collect();
     Ok(SetUp {
         rules_in_system_prompt,
+        knowledge_above_a_prompt,
         capabilities,
         other_plain_folders,
         session: id,
@@ -504,7 +510,23 @@ fn remember_models(daemon: &Arc<Daemon>, agent: &str, model: &Applied) {
     tokio::spawn(async move { agent_methods::announce(&daemon, &agent).await });
 }
 
-fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities) -> TakoSetup {
+fn business_knowledge(daemon: &Daemon, spec: &ArmSpec) -> Option<String> {
+    match &spec.workplace {
+        Workplace::Restore { knowledge, .. } => knowledge.clone(),
+        Workplace::Create(_) | Workplace::Join(_) => business_knowledge::agent::for_an_agent(
+            &daemon.config().home,
+            &spec.repo,
+            &daemon.secret_values(),
+        ),
+    }
+}
+
+fn tako_setup(
+    daemon: &Daemon,
+    spec: &ArmSpec,
+    knowledge: Option<&str>,
+    capabilities: &AgentCapabilities,
+) -> TakoSetup {
     let saved_context = match &spec.workplace {
         Workplace::Restore { context, .. } => context.as_deref(),
         Workplace::Create(_) | Workplace::Join(_) => None,
@@ -513,6 +535,7 @@ fn tako_setup(daemon: &Daemon, spec: &ArmSpec, capabilities: &AgentCapabilities)
         arm: &spec.arm,
         agent: &spec.agent,
         saved_context,
+        knowledge,
         rules: spec.rules.as_deref(),
         pull_request: pull_request_context(daemon, &spec.session),
     };
@@ -967,9 +990,15 @@ impl Runner {
             Some(rules) => without_the_rules(prompt.text(), rules),
             None => prompt.text().to_string(),
         };
-        match &self.old_thread {
+        let text = match &self.old_thread {
             Some(thread) => old_thread::above(&text, thread, self.place.folder()),
             None => text,
+        };
+        match &self.knowledge_above_a_prompt {
+            Some(knowledge) if !self.holds_work => {
+                business_knowledge::agent::above(&text, knowledge)
+            }
+            _ => text,
         }
     }
 

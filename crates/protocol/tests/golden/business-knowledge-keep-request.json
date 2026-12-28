@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"business_knowledge.keep","params":{"repo":"github.com/acme/sync-service","rule":"A write must never go out twice.","session":"2026-12-20-add-retry"}}

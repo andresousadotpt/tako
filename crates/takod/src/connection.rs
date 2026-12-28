@@ -22,6 +22,7 @@ use crate::arm_methods;
 use crate::arm_off_methods;
 use crate::ask_methods;
 use crate::attach_methods::{self, Caller};
+use crate::business_knowledge_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::comeback_methods;
 use crate::daemon::Daemon;
@@ -535,6 +536,19 @@ impl Connection {
             method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
             method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
             method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
+            method::LEARNER_STATE => self.reply(id, Ok(learner_methods::state(&self.daemon))),
+            method::LEARNER_RESET => self.reply(id, learner_methods::reset(&self.daemon)),
+            method::BUSINESS_KNOWLEDGE_FIND => self.reply_later(
+                id,
+                business_knowledge_methods::find(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BUSINESS_KNOWLEDGE_KEEP => {
+                self.reply(id, business_knowledge_methods::keep(&self.daemon, params))
+            }
+            method::BUSINESS_KNOWLEDGE_TAKE_BACK => self.reply(
+                id,
+                business_knowledge_methods::take_back(&self.daemon, params),
+            ),
             method::USAGE_LOG_SUM => self.reply(id, usage_methods::sum(&self.daemon, params)),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(

@@ -23,6 +23,9 @@ use tako_protocol::arm_file::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
+use tako_protocol::business_knowledge::{
+    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult, RuleToKeep,
+};
 use tako_protocol::definition::{
     CopyOf, DefinitionCreateParams, DefinitionCreated, DefinitionKind, DefinitionPlace,
     NewDefinitionPlace,
@@ -69,8 +72,8 @@ use tako_protocol::language_server::{
 };
 use tako_protocol::learner::{
     Ability, AbilityShare, Area, BlackBox, ConfidenceShare, LearnerAreaParams, LearnerAreaResult,
-    LearnerChanged, LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerWroteParams,
-    Question, Share, SkillDial, SkippedLearning, TaskShare,
+    LearnerChanged, LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerStateResult,
+    LearnerWroteParams, Question, Share, SkillDial, SkippedLearning, TaskShare,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -522,6 +525,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(their_pull_request_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
+    all.extend(business_knowledge_messages());
     all
 }
 
@@ -4339,6 +4343,72 @@ fn what_you_know() -> LearnerAreaResult {
     }
 }
 
+const RULE: &str = "A write must never go out twice.";
+
+fn rule_to_keep() -> KeepRuleParams {
+    KeepRuleParams {
+        session: SessionId("2026-12-20-add-retry".to_string()),
+        repo: RepoId("github.com/acme/sync-service".to_string()),
+        rule: RULE.to_string(),
+    }
+}
+
+fn business_knowledge_messages() -> Vec<(&'static str, String)> {
+    let KeepRuleParams {
+        session,
+        repo,
+        rule,
+    } = rule_to_keep();
+    vec![
+        (
+            "business-knowledge-find-request",
+            request(
+                method::BUSINESS_KNOWLEDGE_FIND,
+                Some(value(RuleInAPromptParams {
+                    session,
+                    prompt: format!("Add retry with backoff to the sync client. {RULE}"),
+                })),
+            ),
+        ),
+        (
+            "business-knowledge-find-result",
+            result(RuleInAPromptResult {
+                found: Some(RuleToKeep {
+                    repo,
+                    rule: rule.clone(),
+                }),
+            }),
+        ),
+        (
+            "business-knowledge-keep-request",
+            request(method::BUSINESS_KNOWLEDGE_KEEP, Some(value(rule_to_keep()))),
+        ),
+        (
+            "business-knowledge-keep-result",
+            result(KeepRuleResult {
+                rule,
+                file: PathBuf::from(
+                    "/Users/example/.tako/repos/github.com%2Facme%2Fsync-service/knowledge.md",
+                ),
+            }),
+        ),
+        (
+            "business-knowledge-has-a-secret",
+            error(RpcError::new(
+                tako_protocol::code::HAS_A_SECRET,
+                "This line has a secret. Take it out, then keep it.",
+            )),
+        ),
+        (
+            "business-knowledge-take-back-request",
+            request(
+                method::BUSINESS_KNOWLEDGE_TAKE_BACK,
+                Some(value(rule_to_keep())),
+            ),
+        ),
+    ]
+}
+
 fn what_waits_for_you() -> LearnerDebtResult {
     let repo = RepoId("github.com/acme/sync-service".to_string());
     LearnerDebtResult {
@@ -4484,6 +4554,18 @@ fn model_messages() -> Vec<(&'static str, String)> {
         ),
         ("learner-debt-request", request(method::LEARNER_DEBT, None)),
         ("learner-debt-result", result(what_waits_for_you())),
+        (
+            "learner-state-request",
+            request(method::LEARNER_STATE, None),
+        ),
+        (
+            "learner-state-result",
+            result(LearnerStateResult { knows_you: true }),
+        ),
+        (
+            "learner-reset-request",
+            request(method::LEARNER_RESET, None),
+        ),
         (
             "learner-changed",
             notification(

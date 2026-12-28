@@ -136,6 +136,11 @@ pub struct SkippedLearning {
     pub session: Option<SessionId>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerStateResult {
+    pub knows_you: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnerChanged {
     pub repos: Vec<RepoId>,
@@ -162,5 +167,13 @@ impl Client {
 
     pub fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
         self.call(method::LEARNER_DEBT, None)
+    }
+
+    pub fn learner_state(&self) -> Result<LearnerStateResult, CallError> {
+        self.call(method::LEARNER_STATE, None)
+    }
+
+    pub fn learner_reset(&self) -> Result<Empty, CallError> {
+        self.call(method::LEARNER_RESET, None)
     }
 }
