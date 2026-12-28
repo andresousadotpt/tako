@@ -7714,7 +7714,7 @@ dependencies = [
  "imara-diff",
  "jiff 1.1.1",
  "libc",
- "lsp-types 0.95.1",
+ "lsp-types 0.97.0",
  "notify-debouncer-full",
  "rmcp",
  "rusqlite",
