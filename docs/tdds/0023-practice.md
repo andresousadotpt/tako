@@ -1,0 +1,225 @@
+# 0023 Practice
+
+**Status:** Review · 2026-12-28
+
+## Context
+
+The Scribe makes [practice items](0022-learning-gates.md#practice-items), but you can't answer one yet. This TDD plans the [Practice page](../learning/practice.md#the-practice-page), how each format is checked, and the day an item comes back.
+
+| Issue | What it asks for                                         |
+| ----- | -------------------------------------------------------- |
+| #55   | The page, the eight formats, **Read this**, and **Flag** |
+| #56   | The days between reviews, with FSRS, and the review log  |
+
+[ADR 0005](../adrs/0005-storage-search.md) picked the `fsrs` crate, version 7, and one append-only log per repo.
+
+The screens:
+
+- [Screen 17](../../design/previews/practice-and-learning/17-practice.png): one card per format. The [fixes](../../design/fixes.md#practice-and-learning-sessions) change its header to "3 ready", and "Coding gap" to "Coding exercise".
+- [Screen 2](../../design/previews/ship-a-feature/2-compare.png): "✦ Saved for practice in 2 days" on the compare.
+- **Screens 245 and 246** show what screen 17 leaves out: a card after you answer, **Read this**, **Too hard**, the repo filter, an item whose code changed, an arm's error, and the empty page. They wait for approval.
+
+### What exists today
+
+- **The items:** Markdown files, with their format, their source, and a `state` ([TDD 0022](0022-learning-gates.md#practice-items)).
+- **A helper agent.** Ghost predictions use one: it has no tools, answers one prompt, and stops when nobody uses it. It takes its folder and its model from a session. Practice has no session, so it takes them from the item's repo.
+- **The learner log** takes an answer with no task. It counts once per day ([TDD 0021](0021-learner-model.md#levels)).
+- **Practice** in the sidebar opens an empty page.
+
+## Goals
+
+- A flashcard, a choice, or an order is checked in under 100 ms, with no model.
+- The page opens in under 100 ms with 1,000 items.
+- No review is ever lost. Deleting the cache changes nothing.
+- Every format works with no agent ready. You then rate yourself.
+
+## Non-goals
+
+- **Flash rounds** (#57) and **the menu bar's item.** They take items from the same list, but have screens of their own.
+- **The learning session** (#58). **Too hard** only marks the item for it.
+- **Tuning FSRS to you.** The crate can learn its numbers from your reviews. The default ones come first.
+- **Writing or editing an item in the app.** The files are yours to edit.
+
+## Design
+
+### Which items are ready
+
+An item is ready when its day has come. Its day comes from its reviews. A new item has none, so its first day comes from why it was made:
+
+| `from`                                           | First day    | Why                                    |
+| ------------------------------------------------ | ------------ | -------------------------------------- |
+| `new`, `fixed_error`                             | The same day | You haven't seen the answer            |
+| `surprise`, `lucky_guess`, `missed`, `your_note` | In 2 days    | You just saw the answer, so wait a bit |
+
+- **An item whose code changed** is ready at once.
+- **Not in the list:** a flagged item, one that was too hard, and a drill while **No-AI drills** is off.
+- **At most 20 answers a day,** in all repos together. The ones you're most likely to forget come first, then the new ones, oldest first.
+- **A day** is a day on your calendar, in your time zone.
+- **The compare** gets the item's first day in `practice_due`.
+
+### When an item comes back
+
+FSRS keeps how well you know an item, and picks the day when you have a 90% chance to still know it.
+
+| What you did                                | Rating in FSRS |
+| ------------------------------------------- | -------------- |
+| **Forgot**, or a wrong answer               | Again          |
+| Your explanation left a gap                 | Hard           |
+| **Recalled with effort**, or a right answer | Good           |
+| **Recalled easily**                         | Easy           |
+
+The middle and the last button match Anki's own words for Good and Easy.
+
+- **Never before tomorrow.** FSRS 7 can say "in 4 seconds" after a wrong answer. tako rounds to whole days.
+- **The first time, 14 days at most.** With the default numbers, Easy on a new item gives 54 days. Your items come from your own mistakes, so that's too long `[AI INFERRED]`.
+- **Two answers on the same day:** both are in the log. The last one sets the next day.
+
+### The review log
+
+`takod` adds one line per answer to `repos/<repo ID>/reviews.jsonl`, or to `practice/reviews.jsonl` for an item with no repo:
+
+```json
+{
+    "at": "2026-12-28T10:04:00Z",
+    "item": "why-does-the-retry-send-a",
+    "rating": "good",
+    "seconds": 12
+}
+```
+
+- **`item`** is the name of its file, without `.md`. A line from before the item was made belongs to an older file with the same name, and doesn't count.
+- **What FSRS knows isn't saved.** `takod` counts it from the log when it starts, and keeps it in memory. So a new version of FSRS needs no migration.
+- **No copy in SQLite.** 20 answers a day are 7,300 lines a year, and memory holds them all. ADR 0005 planned a copy for speed.
+- **You change the file by hand?** `takod` reads it again. It skips a line it can't read, and says so in its own log.
+
+An answer also goes to the [learner log](0021-learner-model.md#data), with the item's file, its concepts, and its ability. **Recalled easily** counts as certain. Every other right answer counts as fairly sure.
+
+### How each format is checked
+
+| Format             | You                                         | Checked by                                   |
+| ------------------ | ------------------------------------------- | -------------------------------------------- |
+| Flashcard          | Flip it with Space, and rate yourself       | You                                          |
+| Explain back       | Write one or two sentences                  | The helper agent, or you                     |
+| Trace              | Pick what the code prints                   | The stored answer, from a command an arm ran |
+| Put lines in order | Drag the lines, or move them with ⌥↑ and ⌥↓ | The order in the source                      |
+| Multiple choice    | Pick one. tako shows why                    | The stored answer                            |
+| Coding exercise    | Fill the blank                              | The source, then the repo's own test         |
+| Break it           | Guess which test catches the change         | The stored answer, from a command an arm ran |
+| No-AI drill        | Write it yourself in 5 minutes              | The repo's own test, or you                  |
+
+After an answer, the card stays. It shows the right answer and its source in one line, and the day it comes back. It leaves when you leave the page.
+
+**Your words.** The helper agent gets the question, the stored answer, the source lines, and your sentence, with secrets removed. It says right, close, or wrong, and names one gap. When no agent is ready, or after 20 seconds, the card shows the stored answer next to yours, and you rate yourself with the flashcard's three buttons.
+
+**The same lines twice.** In "put the lines in order", two equal lines can swap places.
+
+### The coding exercise
+
+You fill the blank and press ↵:
+
+1. **The same as the source,** apart from spaces: right. Nothing runs.
+2. **Else `takod` runs the test** in a new worktree at the item's `commit`, with your line in it.
+3. **It passes:** right. Your way works too. **It fails:** wrong, and the card shows the last lines of the output.
+4. **It can't run,** like with no commit or a missing package, or it takes longer than 60 seconds: the card shows the source's line, and you rate yourself.
+
+- **The card shows the command** before you press ↵. An arm ran the same command in the task that made the item.
+- **It runs in tako's own sandbox,** the one for bots ([ADR 0014](../adrs/0014-trust-sandbox.md)): it writes only in that worktree, and has no network. That sandbox can't turn off the network yet, so this step adds it.
+- **With no sandbox,** nothing runs, and you rate yourself.
+- **The worktree** goes away after the answer.
+
+### When its code changed
+
+The card asks "This changed. What do you think changed, and why?" You answer in words, and the helper agent compares them with the diff from the item's `commit`. Then the card shows the diff.
+
+The item is over after that: it gets `state: over`, and its file stays.
+
+### The rest of the card
+
+| Part          | What it does                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| The source    | A click shows the lines, as they were in the item's `commit`. For an arm's error, the card shows the error, and the fix only after you answer |
+| **Read this** | The pages, each with what to look for and how long it takes. With no page, it shows the source                                                |
+| **Too hard**  | The item gets `state: later`, for a learning session                                                                                          |
+| **Flag**      | The item gets `state: flagged`. It leaves the page, and nothing goes to a log                                                                 |
+
+**Too hard** and **Flag** leave one line in the card's place, with **Undo**.
+
+### Parts
+
+| Part               | Where                        | Its one job                                           |
+| ------------------ | ---------------------------- | ----------------------------------------------------- |
+| `practice/log`     | `crates/takod/src/practice/` | Add a review, and read them all                       |
+| `practice/days`    | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs` |
+| `practice/ready`   | `crates/takod/src/practice/` | Which items are ready, and in what order              |
+| `practice/answer`  | `crates/takod/src/practice/` | Check an answer for each format                       |
+| `practice/words`   | `crates/takod/src/practice/` | Ask the helper agent about your sentence              |
+| `practice/try_it`  | `crates/takod/src/practice/` | Run the test with your line                           |
+| `practice_methods` | `crates/takod/src/`          | Answer the app's `practice.*` messages                |
+| `practice_page`    | `crates/app/src/`            | The page, its filter, and one card per format         |
+
+### Messages
+
+| Message              | What it does                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `practice.list`      | The items that are ready, how many per repo, and the next day when nothing is ready                    |
+| `practice.answer`    | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
+| `practice.set_aside` | **Flag** or **Too hard**, and their **Undo**                                                           |
+| `practice.source`    | The lines of an item's source                                                                          |
+| `practice.changed`   | From `takod`: how many are ready. For the sidebar, and for the "Practice items are ready" notification |
+
+`practice.list` leaves out the right answer, except the back of a flashcard. So a mistake in the app can't show it too early.
+
+### Errors
+
+| What fails                   | What you see                                                          |
+| ---------------------------- | --------------------------------------------------------------------- |
+| An item's file can't be read | A line on the page with its name and the reason. The other items show |
+| The log can't be written     | "tako can't save your answer." with the reason. The item stays ready  |
+| The source is gone           | "The code is gone", in place of the lines. You can still answer       |
+
+## Options
+
+| Option                                    | Verdict                                                                           |
+| ----------------------------------------- | --------------------------------------------------------------------------------- |
+| **Count FSRS from the log at start**      | **Chosen.** One source, no migration                                              |
+| Copy the log into SQLite                  | No: a second copy to keep the same, for 7,300 lines a year                        |
+| Save the next day in the item's file      | No: your answers would change the file you edit, and a lost log would stay hidden |
+| **The helper agent checks your words**    | **Chosen.** It works with no session open                                         |
+| The Coach checks them                     | No: an arm needs a session                                                        |
+| You always rate your own words            | Only when no agent is ready. You can't see your own gap                           |
+| **Run the test in a worktree of its own** | **Chosen.** Your folder never changes                                             |
+| Run it in your folder                     | No: it would write over your work                                                 |
+
+## Checks
+
+- **Speed:** measure `practice.list` with 1,000 items and 10,000 reviews. The goal is under 50 ms.
+- **CPU:** no timer and no watcher of its own. `takod` counts the ready items when it starts, after an answer, when an item changes, and once at midnight.
+- **Size:** `fsrs` 7 has no machine-learning framework any more. It adds `ndarray`, `rayon`, and `wide`, and the first two are already in tako.
+- **Privacy:** only your sentence, the item, and its source lines go to an agent. Never to anyone else.
+- **Security:** a command runs only after you press ↵, only in the sandbox, and only when an arm ran the same one. Step 5 gets a security review of its own.
+- **Tests:** the first days, the limit of 20, a log with a broken line, each format right and wrong, no agent ready, and a test that hangs.
+
+## Plan
+
+1. **The log and the days** (#56): `log`, `days`, `ready`, and `practice_due` on the compare.
+2. **The mockups:** screens 245 and 246, in the design file and the previews.
+3. **The page with the formats that need no agent** (#55): flashcard, trace, order, multiple choice, and break it. **Read this**, **Too hard**, **Flag**, and the count in the sidebar.
+4. **Your words:** explain back, and items whose code changed.
+5. **The coding exercise,** with the sandbox.
+6. **The no-AI drill.** Its editor gets a mockup first.
+7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
+
+## Open
+
+- **The first day of a surprise.** [Practice](../learning/practice.md#the-practice-page) says it's ready at once. Screen 2 says "in 2 days". This TDD takes 2 days: you just saw the answer, so an item on the same day teaches less.
+- **No copy of the review log in SQLite.** It changes one line in ADR 0005.
+- **14 days at most** after the first answer.
+
+## Sources
+
+Read on 2026-12-28.
+
+- fsrs 7.0.0, `src/inference.rs`: the ratings, the days, and the defaults (Easy on a new item: 53.9 days). https://docs.rs/crate/fsrs/7.0.0/source/src/inference.rs
+- fsrs 7.0.0, `Cargo.toml.orig`: what it depends on. https://docs.rs/crate/fsrs/7.0.0/source/Cargo.toml.orig
+- Anki's manual, Answer Buttons: what Again, Hard, Good, and Easy mean. https://docs.ankiweb.net/studying.html
+- Why time between reviews helps: [Learning science](../learning/science.md)

@@ -30,3 +30,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0020](0020-activity.md)          | What the arms did: the Activity list under the diff, one row per turn, and the line above the PR summary                                           | Accepted |
 | [0021](0021-learner-model.md)     | The learner model and the data of the brain map: the log of what you answered, levels, the skill dial, ledgers, concepts, and business knowledge   | Accepted |
 | [0022](0022-learning-gates.md)    | The learning gates and practice items: the guess, compare, explain back, blanks, the retro, friction, and the item format with its checks          | Accepted |
+| [0023](0023-practice.md)          | The Practice page: which items are ready, how each format is checked, when an item comes back with FSRS, and the review log                        | Review   |
