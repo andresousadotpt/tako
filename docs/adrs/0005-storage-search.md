@@ -41,7 +41,7 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 | Freshness               | `ignore` to walk, `notify` to watch, `blake3` to hash. Re-index only chunks whose hash changed                                                        |
 | Markdown                | `pulldown-cmark` and `comrak` to parse notes for the index. You edit notes in the editor from [0004](0004-code-views.md)                              |
 | Frontmatter             | Split on the `---` lines ourselves. Parse YAML with `serde-saphyr`                                                                                    |
-| FSRS                    | `fsrs` 7 (fsrs-rs). Review logs in JSONL files, copied into SQLite for speed                                                                          |
+| FSRS                    | `fsrs` 7 (fsrs-rs). Review logs in JSONL files. `takod` reads them into memory when it starts                                                         |
 | Graph data              | `petgraph`, clustered in Rust. Layout and drawing in [0001](0001-app-shell.md)                                                                        |
 
 ### Grep first, embeddings second
@@ -76,7 +76,6 @@ Embeddings are off by default, so the brain map can't depend on them. The Scribe
 - **Good:** you can read, edit, and back up everything in `~/.tako`. Indexes can't lose data.
 - **Good:** no model download until you want semantic search.
 - **Good:** your practice history survives an index rebuild or a broken database.
-- **Cost:** two copies of the review logs: the files and SQLite. tako writes the file first.
 - **Risk:** the ONNX version of Qwen3-Embedding is a community conversion, not Qwen's own. Our hash check catches a changed file. Fallback: convert it ourselves.
 
 ### Spike results
@@ -146,6 +145,7 @@ Files and license, checked again:
 ## Changes
 
 - **2026-12-26:** @andresousadotpt decided to drop `usearch`. tako compares a search with every vector, which took 0.5 ms for 20,000 of them, and 13 ms with reading them from SQLite. See [TDD 0018](../tdds/0018-settings.md#search-by-meaning).
+- **2026-12-28:** @andresousadotpt decided to keep no copy of the review logs in SQLite. 20 answers a day are 7,300 lines a year, so memory holds them all. See [TDD 0023](../tdds/0023-practice.md#the-review-log).
 - **2026-12-26:** @andresousadotpt decided how to run the model: [ADR 0022](0022-model-engine.md).
 
 ## Open

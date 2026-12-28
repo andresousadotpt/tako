@@ -163,3 +163,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 159. [240-keep-a-rule-dark.png](240-keep-a-rule-dark.png): the same in dark
 160. [242-not-checked.png](242-not-checked.png): the compare card when the Coach gave no verdict
 161. [242-not-checked-dark.png](242-not-checked-dark.png): the same in dark
+162. [244-easier-question.png](244-easier-question.png): the easier explain back and the easier guess, after many skips
+163. [244-easier-question-dark.png](244-easier-question-dark.png): the same in dark

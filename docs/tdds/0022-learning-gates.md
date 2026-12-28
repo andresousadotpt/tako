@@ -17,6 +17,7 @@ The screens:
 - [Screen 17](../../design/previews/practice-and-learning/17-practice.png): what a practice item must hold.
 - [Screen 238](../../design/previews/ship-a-feature/238-guess.png): every state of the guess card, and the cover.
 - [Screen 239](../../design/previews/ship-a-feature/239-explain-back.png): explain back, blanks, and the end of a task.
+- [Screen 244](../../design/previews/ship-a-feature/244-easier-question.png): the easier form of the explain back and of the guess.
 
 ## Goals
 
@@ -410,6 +411,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **Screens [238](../../design/previews/ship-a-feature/238-guess.png) and [239](../../design/previews/ship-a-feature/239-explain-back.png)** show the states that screens 1 and 18 leave out.
 - **Screen [242](../../design/previews/ship-a-feature/242-not-checked.png)** is the compare card when the Coach gave no verdict.
 - **Screen [243](../../design/previews/fix-an-error/243-evidence.png)** shows the evidence in the debug loop.
+- **Screen [244](../../design/previews/ship-a-feature/244-easier-question.png)** shows the easier form of a question.
 
 ## Sources
 

@@ -301,16 +301,17 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **What #28 built.** Repo trust has its own watcher on each session folder. It keeps only `.tako/` and `.agents/mcp.json`, and sends them to repo trust ([TDD 0006](0006-gates.md#repo-trust)).
 - **Router.**
 
-    | Path                                                            | Goes to                                               |
-    | --------------------------------------------------------------- | ----------------------------------------------------- |
-    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                        |
-    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`                |
-    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                         |
-    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`, `usage/`     | Their owners, which copy new lines into SQLite        |
-    | `syntax-themes/`                                                | The app, as a `settings.changed` with `syntax_theme`  |
-    | A library root                                                  | Indexer, tantivy                                      |
-    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                            |
-    | `sessions/`, `adapters/`, `worktrees/`, `scratch/`              | Nothing: the router drops them, and a walk skips them |
+    | Path                                                            | Goes to                                                                            |
+    | --------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                                                     |
+    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`                                             |
+    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                                                      |
+    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`               | Practice, which keeps them in memory ([TDD 0023](0023-practice.md#the-review-log)) |
+    | `usage/`                                                        | Its owner, which copies new lines into SQLite                                      |
+    | `syntax-themes/`                                                | The app, as a `settings.changed` with `syntax_theme`                               |
+    | A library root                                                  | Indexer, tantivy                                                                   |
+    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                                                         |
+    | `sessions/`, `adapters/`, `worktrees/`, `scratch/`              | Nothing: the router drops them, and a walk skips them                              |
 
 ### The cache
 
@@ -362,7 +363,7 @@ On Linux the folder is `$XDG_CACHE_HOME/tako`, or `~/.cache/tako` ([ADR 0005](..
 - **A failed migration** also deletes the cache and rebuilds. The files are the source, so this is always safe.
 - A test checks `Migrations::validate()` on every build.
 
-**Tables.** Other features add their own tables with their own migrations, like FSRS review rows and usage totals.
+**Tables.** Other features add their own tables with their own migrations, like usage totals.
 
 ```sql
 CREATE TABLE repos (

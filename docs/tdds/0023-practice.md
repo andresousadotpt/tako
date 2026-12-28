@@ -1,6 +1,6 @@
 # 0023 Practice
 
-**Status:** Review · 2026-12-28
+**Status:** Accepted · 2026-12-28
 
 ## Context
 
@@ -17,7 +17,8 @@ The screens:
 
 - [Screen 17](../../design/previews/practice-and-learning/17-practice.png): one card per format. The [fixes](../../design/fixes.md#practice-and-learning-sessions) change its header to "3 ready", and "Coding gap" to "Coding exercise".
 - [Screen 2](../../design/previews/ship-a-feature/2-compare.png): "✦ Saved for practice in 2 days" on the compare.
-- **Screens 245 and 246** show what screen 17 leaves out: a card after you answer, **Read this**, **Too hard**, the repo filter, an item whose code changed, an arm's error, and the empty page. They wait for approval.
+- [Screen 245](../../design/previews/practice-and-learning/245-after-you-answer.png): each card after you answer, and the coding exercise while its test runs.
+- [Screen 246](../../design/previews/practice-and-learning/246-the-rest.png): an arm's error, an item whose code changed, **Read this**, **Too hard**, **Flag**, the filter, and the empty page.
 
 ### What exists today
 
@@ -89,7 +90,7 @@ The middle and the last button match Anki's own words for Good and Easy.
 
 - **`item`** is the name of its file, without `.md`. A line from before the item was made belongs to an older file with the same name, and doesn't count.
 - **What FSRS knows isn't saved.** `takod` counts it from the log when it starts, and keeps it in memory. So a new version of FSRS needs no migration.
-- **No copy in SQLite.** 20 answers a day are 7,300 lines a year, and memory holds them all. ADR 0005 planned a copy for speed.
+- **No copy in SQLite.** 20 answers a day are 7,300 lines a year, and memory holds them all.
 - **You change the file by hand?** `takod` reads it again. It skips a line it can't read, and says so in its own log.
 
 An answer also goes to the [learner log](0021-learner-model.md#data), with the item's file, its concepts, and its ability. **Recalled easily** counts as certain. Every other right answer counts as fairly sure.
@@ -202,7 +203,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 ## Plan
 
 1. **The log and the days** (#56): `log`, `days`, `ready`, and `practice_due` on the compare.
-2. **The mockups:** screens 245 and 246, in the design file and the previews.
+2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page with the formats that need no agent** (#55): flashcard, trace, order, multiple choice, and break it. **Read this**, **Too hard**, **Flag**, and the count in the sidebar.
 4. **Your words:** explain back, and items whose code changed.
 5. **The coding exercise,** with the sandbox.
@@ -211,9 +212,14 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ## Open
 
-- **The first day of a surprise.** [Practice](../learning/practice.md#the-practice-page) says it's ready at once. Screen 2 says "in 2 days". This TDD takes 2 days: you just saw the answer, so an item on the same day teaches less.
-- **No copy of the review log in SQLite.** It changes one line in ADR 0005.
+- **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
+
+What @andresousadotpt decided on 2026-12-28:
+
+- **A surprise comes back in 2 days,** not on the same day.
 - **14 days at most** after the first answer.
+- **No copy of the review log in SQLite.**
+- **Screens [245](../../design/previews/practice-and-learning/245-after-you-answer.png) and [246](../../design/previews/practice-and-learning/246-the-rest.png)** show what screen 17 leaves out.
 
 ## Sources
 

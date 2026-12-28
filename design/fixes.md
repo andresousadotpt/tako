@@ -30,7 +30,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 - **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** The header says "3 ready", the same as the sidebar, not "3 due today". See [The Practice page](../docs/learning/practice.md#the-practice-page).
 - **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** Rename the format "Coding gap" to "Coding exercise", and its prompt to "Fill the blank…".
-- **Should fix, [17-practice](previews/practice-and-learning/17-practice.png).** Add the empty state: "Nothing ready. Next item on Friday."
 
 ## Build your own
 

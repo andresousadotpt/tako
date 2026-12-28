@@ -56,6 +56,10 @@ Codebase knowledge goes wrong when the code changes. Concepts stay true. So each
 
 Learning doesn't end with the task. Items come back over days and weeks, and this is where long-term memory forms. tako schedules them with [FSRS](https://github.com/open-spaced-repetition) (what Anki uses now), not the old SM-2.
 
+- **The first day:** in 2 days when you just saw the answer, like a surprise at Compare. On the same day when you didn't, like an error that an arm fixed.
+- **After your first answer:** tomorrow when you got it wrong, in about 5 days when you got it right, and in 14 days when it was easy.
+- **Then the waits grow** each time you get it right.
+
 ## Flash rounds
 
 While arms run: 3 quick items in about 60 seconds, one tap each. It stops when the arms finish.
@@ -69,10 +73,10 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 
 **Practice** in the sidebar opens a page with every item that's ready now. The sidebar shows how many: "3 ready".
 
-- **Ready** means due today in [FSRS](#scheduling), or new from a surprise you saw at Compare or an [error that an arm fixed](#errors-that-arms-fix).
+- **Ready** means its [day](#scheduling) has come.
 - **At most 20 a day.** After a break, the rest wait. tako shows the ones you're most likely to forget first.
 - **One card per item,** in its [format](#formats). The card's footer shows the repo, the source, **Read this**, and **Flag**.
-- **Answer in any order.** A flashcard flips with Space, and you rate it: **Forgot**, **Recalled with effort**, or **Recalled easily**. For other formats, tako checks your answer, and runs the code or tests when it can.
+- **Answer in any order.** A flashcard flips with Space, and you rate it: **Forgot**, **Recalled with effort**, or **Recalled easily**. For other formats, tako checks your answer, and runs the tests when it can. When nothing can check it, you compare it yourself and rate it the same way.
 - **Skip freely.** A skipped item stays ready. **Too hard** moves it to a [learning session](../loops/learning.md). Neither counts against you.
 - **Filter** by repo.
 - **Nothing ready:** "Nothing ready. Next item on Friday."
