@@ -26,7 +26,7 @@ It follows these docs:
 
 | Doc                                                    | What it decides for this build                                                                      |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| [ADR 0001](../adrs/0001-app-shell.md)                  | GPUI 0.3.0 and gpui-component 1.0.0, pinned                                                         |
+| [ADR 0001](../adrs/0001-app-shell.md)                  | GPUI 0.3.0 and gpui-component 1.2.0, pinned                                                         |
 | [ADR 0015](../adrs/0015-license.md)                    | Third-party parts keep their own license. tako credits them in the About window                     |
 | [TDD 0004](0004-tests.md)                              | UI tests on GPUI's test platform. Screenshot tests are a non-goal                                   |
 | [TDD 0008](0008-session-view.md)                       | The session view's parts: header, arm chips, transcript, permission prompt, composer                |
@@ -86,6 +86,7 @@ One palette in Rust code holds every color role, with a light and a dark value. 
 | Type scale   | `theme/type_scale.rs`      | The text roles: font, weight, size, line height                                                                                                        |
 | Fonts        | `theme/fonts.rs`           | The bundled font files, loaded once at start                                                                                                           |
 | Components   | `theme/components.rs`      | Build gpui-component's light and dark `ThemeConfig` from the palette                                                                                   |
+| Off field    | `theme/off_field.rs`       | How a text field or a dropdown looks while you can't change it                                                                                         |
 | Syntax theme | `theme/syntax/`            | tako's colors for code and the other built-in ones, in Zed's format, for gpui-component's `highlight_theme` ([TDD 0012](0012-editor.md#syntax-themes)) |
 | Theme        | `theme/mod.rs`             | `init`, `apply`, and `cx.palette()`                                                                                                                    |
 | Appearance   | `appearance.rs` (exists)   | Reads the setting and macOS, keeps the last appearance, and calls `theme::apply`                                                                       |

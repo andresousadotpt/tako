@@ -2,6 +2,7 @@ pub mod components;
 #[cfg(test)]
 mod contrast;
 pub mod fonts;
+pub mod off_field;
 pub mod palette;
 pub mod syntax;
 pub mod type_scale;
