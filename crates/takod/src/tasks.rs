@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
+use tako_protocol::guess::Guess;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     Author, Compare, CompareId, CompareOutcome, CompareState, Found, LoopRun, Plan, PlanArm,
@@ -96,6 +97,7 @@ impl Tasks {
             session: session.clone(),
             prompt: prompt.to_string(),
             plan: None,
+            guess: None,
             compares: Vec::new(),
             run: None,
         };
@@ -335,6 +337,29 @@ pub fn set_step(
     })
 }
 
+pub(crate) fn ask_for_a_guess(daemon: &Daemon, session: &SessionId, task: &TaskId, guess: Guess) {
+    change_task(daemon, session, task, |task| {
+        let is_the_first = task.guess.is_none();
+        task.guess.get_or_insert(guess);
+        is_the_first
+            .then_some(())
+            .ok_or_else(|| RpcError::invalid_request("This task has a question."))
+    })
+    .ok();
+}
+
+pub(crate) fn change_guess(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    change: impl FnOnce(&mut Guess) -> Result<(), RpcError>,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        let guess = task.guess.as_mut();
+        change(guess.ok_or_else(|| RpcError::not_found("guess", &task.task.0))?)
+    })
+}
+
 pub fn add_compare(
     daemon: &Daemon,
     session: &SessionId,
@@ -412,7 +437,9 @@ fn waits_for(task: &Task) -> Option<WaitsFor> {
         .plan
         .as_ref()
         .is_some_and(|plan| matches!(plan.state, PlanState::Waiting | PlanState::Stopped));
-    if plan_waits {
+    if task.open_guess().is_some() {
+        Some(WaitsFor::Guess)
+    } else if plan_waits {
         Some(WaitsFor::Plan)
     } else if task.run.as_ref().is_some_and(LoopRun::waits_for_you) {
         Some(WaitsFor::Loop)

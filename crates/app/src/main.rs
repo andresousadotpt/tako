@@ -17,6 +17,7 @@ mod diff_colors;
 mod editor;
 mod focus;
 mod folder_undo;
+mod guess_card;
 mod install_cli;
 mod keep_rule;
 mod labels;

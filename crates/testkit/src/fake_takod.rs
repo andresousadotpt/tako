@@ -26,6 +26,7 @@ use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
+use tako_protocol::guess::TaskAnswerParams;
 use tako_protocol::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
@@ -931,6 +932,10 @@ impl Takod for FakeTakod {
             params["words"] = json!(words);
         }
         self.answer(method::TASK_GO_ON, params, || Ok(Empty {}))
+    }
+
+    fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_ANSWER, json!(params), || Ok(Empty {}))
     }
 
     fn close_compare(

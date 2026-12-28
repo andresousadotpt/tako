@@ -48,6 +48,7 @@ pub const TASK_CHANGED: &str = "task.changed";
 pub const TASK_CHANGE_PLAN: &str = "task.change_plan";
 pub const TASK_START: &str = "task.start";
 pub const TASK_GO_ON: &str = "task.go_on";
+pub const TASK_ANSWER: &str = "task.answer";
 pub const TASK_CLOSE_COMPARE: &str = "task.close_compare";
 pub const ERROR_ASK: &str = "error.ask";
 pub const ARM_FILE_LIST: &str = "arm_file.list";

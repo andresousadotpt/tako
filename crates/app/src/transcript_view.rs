@@ -20,6 +20,7 @@ use crate::editor::folders::SessionFolders;
 use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
 use crate::labels::{self, push, scratch};
 use crate::markdown::markdown;
+use crate::parts::covered::covered_text;
 use crate::parts::repo_badge::name_of_repo;
 use crate::path_link::PathLinks;
 use crate::session_view::SessionView;
@@ -73,6 +74,18 @@ impl Rows {
             .view
             .upgrade()
             .is_some_and(|view| view.read(cx).is_open(index));
+        if self.is_hidden(cx) {
+            match row {
+                Row::Entry(Entry::Text(_)) => {
+                    let gap = self.gap_above(index, cx);
+                    return div().pt(gap).child(covered_text(cx)).into_any_element();
+                }
+                Row::Entry(Entry::Thought(_) | Entry::Tool(_)) => {
+                    return div().into_any_element();
+                }
+                _ => {}
+            }
+        }
         let element = match row {
             Row::Entry(Entry::You(text)) => you(("you", index), text, cx),
             Row::Entry(Entry::Text(text)) => arm_text(index, text, cx),
@@ -104,6 +117,13 @@ impl Rows {
                     .child(element),
             )
             .into_any_element()
+    }
+
+    fn is_hidden(&self, cx: &App) -> bool {
+        let sessions = self.connection.read(cx).live_sessions();
+        let live = sessions.session(&self.session);
+        let task = live.and_then(|live| live.info().task.as_ref());
+        task.is_some_and(|task| task.hides(&self.arm))
     }
 
     fn new_worktree(&self, new: &NewWorktreeUpdate, cx: &App) -> AnyElement {

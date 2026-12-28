@@ -6,6 +6,7 @@ pub mod completion_list;
 pub mod composed_text;
 pub mod context_card;
 pub mod context_ring;
+pub mod covered;
 pub mod dialog;
 pub mod diff_line;
 pub mod dropdown;

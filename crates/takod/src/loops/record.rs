@@ -11,6 +11,7 @@ use super::for_task::ForThisTask;
 use super::handoff::Handoff;
 use super::run::{Next, Run, RunState, StageEnd, Stopped};
 use crate::arms::place::Place;
+use crate::learning::LearningOfRun;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRun {
@@ -25,6 +26,8 @@ pub struct TaskRun {
     #[serde(default)]
     pub plans_again: bool,
     pub for_task: ForThisTask,
+    #[serde(default)]
+    pub learning: LearningOfRun,
     pub run: Run,
     pub arms: Vec<RunArm>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -49,6 +52,8 @@ pub struct RunArm {
     pub step: Option<StepId>,
     pub steps_done: Vec<StepId>,
     pub writes_the_plan: bool,
+    #[serde(default)]
+    pub may_edit: bool,
     pub prompt: String,
     pub state: RunArmState,
     pub result: Option<StageResult>,
@@ -192,6 +197,11 @@ impl TaskRun {
 
     pub fn arms_of<'a>(&'a self, stage: &'a str) -> impl Iterator<Item = &'a RunArm> {
         self.arms.iter().filter(move |arm| arm.stage == stage)
+    }
+
+    pub fn is_past(&self, stage: &str) -> bool {
+        self.place_of_stage(stage)
+            .is_some_and(|at| at < self.run.at)
     }
 
     pub fn stage_has_ended(&self) -> bool {

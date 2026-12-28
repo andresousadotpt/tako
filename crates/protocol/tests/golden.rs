@@ -46,6 +46,9 @@ use tako_protocol::git_host::{
     GitHostCheckParams, GitHostCheckResult, GitHostSetParams, HostNotReadyData, HostType,
     NotReadyReason,
 };
+use tako_protocol::guess::{
+    AnswerWith, Guess, GuessAnswer, GuessReply, GuessState, GuessedFile, TaskAnswerParams,
+};
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams,
     DocsSearchResult, IndexProgress, IndexStatusResult, RootKind, RootState, RootStatus,
@@ -526,6 +529,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(app_check_messages());
     all.extend(terminal_messages());
     all.extend(business_knowledge_messages());
+    all.extend(guess_messages());
     all
 }
 
@@ -3400,6 +3404,7 @@ fn task() -> Task {
         session: session(),
         prompt: "Add retry with backoff to the sync client.".to_string(),
         plan: Some(plan()),
+        guess: None,
         compares: vec![compare()],
         run: Some(loop_run()),
     }
@@ -4351,6 +4356,76 @@ fn rule_to_keep() -> KeepRuleParams {
         repo: RepoId("github.com/acme/sync-service".to_string()),
         rule: RULE.to_string(),
     }
+}
+
+fn guess_messages() -> Vec<(&'static str, String)> {
+    let answer = |reply: GuessReply, seconds: u32| {
+        let params = TaskAnswerParams {
+            session: session(),
+            task: task_id(),
+            reply,
+            seconds,
+        };
+        request(method::TASK_ANSWER, Some(value(params)))
+    };
+    let guess = |answer: GuessAnswer| GuessReply::Guess {
+        answer,
+        confidence: Confidence::FairlySure,
+    };
+    let files = vec![GuessedFile {
+        repo: RepoId("github.com/example/sync-service".to_string()),
+        path: "src/sync/client.ts".to_string(),
+    }];
+    let words = "Only in push()".to_string();
+    let asked = |question: &str, answer_with: AnswerWith, state: GuessState| {
+        let mut task = task();
+        task.guess = Some(Guess {
+            question: question.to_string(),
+            answer_with,
+            state,
+            seconds: 0,
+            arms_before: vec![ArmId("reader-1".to_string())],
+        });
+        let session = task.session.clone();
+        notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+    };
+    let choices = vec!["In one wrapper".to_string(), "Only in push()".to_string()];
+    vec![
+        (
+            "task-answer-files-request",
+            answer(guess(GuessAnswer::Files { files }), 12),
+        ),
+        (
+            "task-answer-choice-request",
+            answer(guess(GuessAnswer::Choice { choice: 1 }), 6),
+        ),
+        (
+            "task-answer-words-request",
+            answer(guess(GuessAnswer::Words { text: words }), 21),
+        ),
+        (
+            "task-answer-dont-know-request",
+            answer(GuessReply::DontKnow, 30),
+        ),
+        ("task-answer-peek-request", answer(GuessReply::Peek, 4)),
+        ("task-answer-result", result(Empty {})),
+        (
+            "task-changed-guess-open",
+            asked(
+                "Where will the retry go?",
+                AnswerWith::Choice { choices },
+                GuessState::Open,
+            ),
+        ),
+        (
+            "task-changed-guess-gap",
+            asked(
+                "Which files will this touch?",
+                AnswerWith::Files,
+                GuessState::Gap,
+            ),
+        ),
+    ]
 }
 
 fn business_knowledge_messages() -> Vec<(&'static str, String)> {

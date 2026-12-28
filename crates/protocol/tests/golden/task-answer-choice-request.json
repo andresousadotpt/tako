@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.answer","params":{"reply":{"answer":{"choice":1,"kind":"choice"},"confidence":"fairly_sure","kind":"guess"},"seconds":6,"session":"api","task":"task-1"}}

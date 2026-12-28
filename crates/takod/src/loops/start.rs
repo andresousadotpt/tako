@@ -28,6 +28,7 @@ use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::arm::Arm;
 use crate::definitions::loop_file::Loop;
+use crate::learning::{LearningDial, LearningOfRun, dial_of};
 use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
@@ -129,6 +130,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         cast: &cast,
         picked: &picked,
         for_task: &for_task,
+        dial: dial_of(daemon, &repos).await?,
     };
     let places = beginning.places(daemon, &identified).await?;
     let task = tasks::add_task(daemon, &params.session, &choice.prompt)?;
@@ -190,6 +192,7 @@ pub(super) struct Beginning<'a> {
     pub(super) cast: &'a Cast,
     pub(super) picked: &'a Loop,
     pub(super) for_task: &'a ForThisTask,
+    pub(super) dial: LearningDial,
 }
 
 impl Beginning<'_> {
@@ -269,6 +272,7 @@ impl Beginning<'_> {
             is_starting: true,
             plans_again: false,
             for_task: self.for_task.clone(),
+            learning: LearningOfRun::new(self.dial, &self.picked.fields),
             run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
             arms: Vec::new(),
             words: Vec::new(),

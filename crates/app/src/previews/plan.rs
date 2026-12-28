@@ -4,12 +4,13 @@ use gpui::{
     KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, point,
 };
-use tako_protocol::RpcError;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     ArmOff, ArmSwap, Found, LoopSource, Plan, PlanChangedReason, PlanState, Step, StepId, StepSize,
     StepState, Task,
 };
+use tako_protocol::types::WaitsFor;
+use tako_protocol::{RpcError, Takod};
 use tako_testkit::sample_task;
 
 use super::model_names::claude_with_model_names;
@@ -22,6 +23,7 @@ use crate::task_controls::TaskControls;
 mod activity;
 mod compare;
 mod found;
+mod guess;
 mod loop_run;
 mod top_bar;
 mod turn_on;
@@ -396,8 +398,15 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     });
     let updates: Vec<Value> = said.into_iter().collect();
     takod.set_reply(method::ARM_HISTORY, json!({"updates": updates}));
-    if !scene.task.compares.is_empty() {
+    let has_changes = scene.task.guess.is_some() || !scene.task.compares.is_empty();
+    if has_changes {
         show_the_compared_files(&takod);
+    }
+    takod.set_reply(method::FILE_FIND, files_to_guess());
+    if scene.task.open_guess().is_some() {
+        let mut sessions = takod.list_sessions().expect("no sample sessions").sessions;
+        sessions[0].waits_for = Some(WaitsFor::Guess);
+        takod.set_sessions(sessions);
     }
     takod.set_settings_file(appearance_setting(mode));
     takod.set_reply(method::LOOP_LIST, json!({"files": sample_loops()}));
@@ -459,6 +468,15 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
         settle(window, &mut cx);
     }
     picture_of(window, &mut cx)
+}
+
+fn files_to_guess() -> Value {
+    let found = |path: &str| {
+        let folder = sample_folder(SYNC);
+        json!({"folder": folder, "path": path, "repo": repo(SYNC)})
+    };
+    let files = ["src/sync/client.ts", "src/sync/queue.ts", "src/lib/net.ts"].map(found);
+    json!({"files": files, "failed": [], "cut_short": []})
 }
 
 fn send(prompt: &str, session: &str, window: WindowHandle<Workspace>, cx: &mut HeadlessAppContext) {

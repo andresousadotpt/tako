@@ -89,6 +89,9 @@ fn task_line(
                 text: labels::loop_run::waits_in_the_sidebar(run),
             });
         }
+        WaitsFor::Guess => labels::guess::for_you(live.map_or(0, |live| {
+            live.info().arms.iter().filter(|arm| arm.in_turn).count()
+        })),
         WaitsFor::Plan => labels::task::PLAN_WAITING.to_string(),
         WaitsFor::Compare => task.map_or_else(
             || labels::task::COMPARE_READY.to_string(),
@@ -271,6 +274,19 @@ mod tests {
             tone: Tone::Working,
             text: text.to_string(),
         })
+    }
+
+    #[test]
+    fn a_guess_shows_how_many_arms_work_meanwhile() {
+        let live = session_with(vec![
+            arm("writer-1", ArmState::Running, true),
+            arm("writer-2", ArmState::Running, true),
+            arm("reader-1", ArmState::Stopped, false),
+        ]);
+        let live = live.session(&api());
+        let line = task_line(&waiting_for(WaitsFor::Guess), live, &name_of).unwrap();
+        assert_eq!(line.text, "1 guess for you · 2 arms working");
+        assert_eq!(line.tone, Tone::Working);
     }
 
     #[test]

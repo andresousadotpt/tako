@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::guess::Guess;
 use crate::model::{ModelSetting, ModelSource};
 use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, InvalidParamsData, SessionId};
@@ -26,6 +27,8 @@ pub struct Task {
     pub session: SessionId,
     pub prompt: String,
     pub plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guess: Option<Guess>,
     pub compares: Vec<Compare>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,

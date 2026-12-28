@@ -1,6 +1,6 @@
 pub mod before_go;
 pub mod cast;
-mod changes;
+pub mod changes;
 pub mod choice;
 pub mod for_task;
 pub mod handoff;

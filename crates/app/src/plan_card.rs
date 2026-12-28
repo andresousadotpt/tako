@@ -13,6 +13,8 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::parts::covered::covered_steps;
+use crate::parts::line_under_a_card::line_under_a_card;
 use crate::parts::repo_badge::name_of_repo;
 use crate::plan_card::drag::Dragging;
 use crate::plan_card::edit::{EditedStep, StepEdit};
@@ -20,6 +22,7 @@ use crate::plan_card::order::{Direction, Move};
 use crate::plan_card::rows::no_steps;
 use crate::plan_card::trouble::{Tried, Trouble};
 use crate::task_controls::TaskControls;
+use crate::theme::TakoTheme;
 
 mod after_go;
 mod drag;
@@ -103,7 +106,7 @@ impl PlanCard {
     }
 
     pub fn can_go(&self, cx: &App) -> bool {
-        !self.is_starting && self.has_something_to_run(cx)
+        !self.is_starting && !self.waits_for_your_guess(cx) && self.has_something_to_run(cx)
     }
 
     pub fn has_something_to_run(&self, cx: &App) -> bool {
@@ -370,6 +373,21 @@ impl PlanCard {
 }
 
 impl PlanCard {
+    pub fn waits_for_your_guess(&self, cx: &App) -> bool {
+        let task = self.task(cx);
+        task.is_some_and(|task| task.open_guess().is_some())
+    }
+
+    fn covered(&self, steps: usize, cx: &App) -> Div {
+        let head = frame::head(labels::guess::steps(steps), None, cx);
+        let card = frame::card(cx).child(head).child(covered_steps(cx));
+        div().child(card).child(line_under_a_card(
+            labels::guess::STEPS_SHOW_LATER,
+            cx.palette().muted,
+            cx,
+        ))
+    }
+
     fn head(&self, plan: &Plan, is_empty: bool, cx: &App) -> Div {
         let (note, end) = match plan.state {
             PlanState::Writing => (
@@ -400,6 +418,9 @@ impl Render for PlanCard {
         let Some(plan) = self.plan(cx).cloned() else {
             return div().into_any_element();
         };
+        if self.waits_for_your_guess(cx) {
+            return self.covered(steps.len(), cx).into_any_element();
+        }
         let is_empty = steps.is_empty() && self.edit.is_none();
         let rows = self.rows(&plan, &steps, window, cx);
         let card = frame::card(cx).child(self.head(&plan, is_empty, cx));

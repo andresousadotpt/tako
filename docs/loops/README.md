@@ -13,6 +13,7 @@ Intent → Predict → Delegate → Compare → Keep
     - It starts at 30 seconds.
     - While you type or dictate, the timer extends. Dictation is fast, so 30 seconds is usually enough. Typing gets more.
     - No typing and no dictation: it stays at 30 seconds.
+    - The timer waits while tako isn't in front, or while you're in another session.
     - No answer when time runs out counts as **a gap**: "I don't know this." It's a signal, not a failure. The area gets more learning.
     - A "Don't know" button does the same without waiting.
 3. **Delegate**: arms do the work. You practice while you wait.

@@ -21,6 +21,7 @@ use crate::parts::completion_list::{
 };
 use crate::parts::context_card::{ContextCard, UsageRows, context_card};
 use crate::parts::context_ring::context_ring;
+use crate::parts::covered::{covered_code, covered_steps, covered_text};
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::diff_line::diff_line;
 use crate::parts::dropdown::{dropdown, dropdown_button};
@@ -123,7 +124,8 @@ impl Render for PartsSheet {
                     .items_start()
                     .gap_8()
                     .child(an_empty_tab(cx))
-                    .child(a_link_box(cx)),
+                    .child(a_link_box(cx))
+                    .child(covered_results(cx)),
             )
             .child(editor_parts(cx))
             .child(language_server_parts(cx))
@@ -494,6 +496,18 @@ fn an_empty_tab(cx: &App) -> Div {
         ),
         cx,
     )
+}
+
+fn covered_results(cx: &App) -> Div {
+    let kinds = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .w(px(460.))
+        .child(covered_code(cx))
+        .child(covered_steps(cx))
+        .child(covered_text(cx));
+    section("Covered result", kinds, cx)
 }
 
 fn a_link_box(cx: &App) -> Div {

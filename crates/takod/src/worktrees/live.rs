@@ -338,13 +338,19 @@ pub async fn changed_file(
     }))
 }
 
-pub async fn changed_paths(daemon: &Daemon, target: &Target) -> Result<Vec<String>, GitError> {
+pub async fn changes(daemon: &Daemon, target: &Target) -> Result<Vec<Change>, GitError> {
     read(daemon, target, None).await?;
     let known = daemon.worktrees().known(target.shown());
     let known = known.lock().await;
     let good = known.good.as_deref();
-    let files = good.map(|good| good.snapshot.reading.files.keys().cloned());
-    Ok(files.into_iter().flatten().collect())
+    let files = good.map(|good| good.snapshot.reading.files.values());
+    let changes = files.into_iter().flatten().map(|file| file.change.clone());
+    Ok(changes.collect())
+}
+
+pub async fn changed_paths(daemon: &Daemon, target: &Target) -> Result<Vec<String>, GitError> {
+    let changes = changes(daemon, target).await?;
+    Ok(changes.into_iter().map(|change| change.path).collect())
 }
 
 pub async fn files_digest(daemon: &Daemon, target: &Target) -> Option<String> {

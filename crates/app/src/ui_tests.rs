@@ -45,6 +45,7 @@ mod crash_question;
 mod delete_session;
 mod editor;
 mod failed_arm;
+mod guess;
 mod keep_rule;
 mod library;
 mod long_log;

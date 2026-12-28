@@ -31,6 +31,7 @@ use tako_protocol::file::{
 };
 use tako_protocol::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMakeResult};
 use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
+use tako_protocol::guess::TaskAnswerParams;
 use tako_protocol::index::IndexProgress;
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerColorsChanged, LanguageServerHintsChanged, LanguageServerProblems,
@@ -605,6 +606,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.go_on(&session, &task, words))
+    }
+
+    pub fn answer_guess(
+        &mut self,
+        params: TaskAnswerParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.answer_guess(&params))
     }
 
     pub fn close_compare(

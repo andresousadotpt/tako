@@ -1,3 +1,4 @@
+use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
 use tako_protocol::task::{
     Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
 };
@@ -24,12 +25,32 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
         }
         steps.iter_mut().for_each(|Step { text, .. }| hide(text));
     }
+    if let Some(guess) = &mut task.guess {
+        texts_of_the_guess(guess).into_iter().for_each(hide);
+    }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
     }
     if let Some(run) = &mut task.run {
         texts_in(run).into_iter().for_each(hide);
     }
+}
+
+fn texts_of_the_guess(guess: &mut Guess) -> Vec<&mut String> {
+    let mut texts = vec![&mut guess.question];
+    if let AnswerWith::Choice { choices } = &mut guess.answer_with {
+        texts.extend(choices);
+    }
+    if let GuessState::Guessed { answer, .. } = &mut guess.state {
+        match answer {
+            GuessAnswer::Words { text } => texts.push(text),
+            GuessAnswer::Files { files } => {
+                texts.extend(files.iter_mut().map(|file| &mut file.path))
+            }
+            GuessAnswer::Choice { .. } => {}
+        }
+    }
+    texts
 }
 
 fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {

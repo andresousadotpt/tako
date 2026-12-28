@@ -204,6 +204,7 @@ pub enum SessionState {
 #[serde(rename_all = "snake_case")]
 pub enum WaitsFor {
     Permission,
+    Guess,
     Plan,
     Loop,
     Compare,

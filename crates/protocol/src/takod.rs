@@ -17,6 +17,7 @@ use crate::first_commit::{FirstCommit, FirstCommitParams, RepoMakeParams, RepoMa
 use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
+use crate::guess::TaskAnswerParams;
 use crate::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
@@ -160,6 +161,7 @@ pub trait Takod: Send + Sync {
         task: &TaskId,
         words: Option<String>,
     ) -> Result<Empty, CallError>;
+    fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -528,6 +530,10 @@ impl Takod for Client {
         words: Option<String>,
     ) -> Result<Empty, CallError> {
         Client::go_on(self, session, task, words)
+    }
+
+    fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {
+        Client::answer_guess(self, params)
     }
 
     fn close_compare(

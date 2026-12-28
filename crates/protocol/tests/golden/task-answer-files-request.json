@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.answer","params":{"reply":{"answer":{"files":[{"path":"src/sync/client.ts","repo":"github.com/example/sync-service"}],"kind":"files"},"confidence":"fairly_sure","kind":"guess"},"seconds":12,"session":"api","task":"task-1"}}

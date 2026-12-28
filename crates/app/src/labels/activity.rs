@@ -48,6 +48,14 @@ pub fn does(title: &str) -> String {
     one_line(title)
 }
 
+pub fn ended_with_no_details(how: HowItEnded) -> &'static str {
+    match how {
+        HowItEnded::Done => "done",
+        HowItEnded::Failed => "failed",
+        HowItEnded::Stopped => "stopped by you",
+    }
+}
+
 pub fn ended(turn: &EndedTurn, repos: usize) -> String {
     let says = turn.says.as_deref().map(one_line);
     let changed = turn.changed.as_ref().map(lines_in);

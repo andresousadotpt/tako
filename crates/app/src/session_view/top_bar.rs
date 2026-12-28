@@ -192,6 +192,9 @@ impl SessionView {
 
     fn go_in_the_top_bar(&self, cx: &App) -> Option<bool> {
         let card = self.plan_card.read(cx);
+        if card.waits_for_your_guess(cx) {
+            return None;
+        }
         (card.state(cx)? != PlanState::Approved).then(|| card.has_something_to_run(cx))
     }
 

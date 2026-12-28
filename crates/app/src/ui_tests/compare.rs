@@ -18,7 +18,7 @@ mod pins;
 const WORKTREE: &str = "/w/.worktrees/writer-1";
 const CLIENT: &str = "src/sync/client.ts";
 
-fn changed(path: &str) -> serde_json::Value {
+pub fn changed(path: &str) -> serde_json::Value {
     json!({"worktrees": [{
         "worktree": WORKTREE,
         "session": "retry",

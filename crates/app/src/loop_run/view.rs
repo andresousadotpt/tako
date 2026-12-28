@@ -130,6 +130,7 @@ impl LoopRunCard {
             let note = labels::loop_run::NO_RESULT.to_string();
             (Some(note), palette.soon)
         } else {
+            let plan = plan.filter(|_| !self.is_hidden(&arm.arm, cx));
             (labels::loop_run::step_of(arm, plan), palette.muted)
         };
         let dot_color = match arm.state {
@@ -155,6 +156,13 @@ impl LoopRunCard {
             .children(badge_unless_scratch(&arm.repo.0, BadgeSize::Small, cx))
             .children(note.map(|note| div().text_color(hsla(color)).child(note)))
             .children(self.context_of(&arm.arm, cx))
+    }
+
+    fn is_hidden(&self, arm: &ArmId, cx: &App) -> bool {
+        let view = self.view.upgrade();
+        let live = view.as_ref().and_then(|view| view.read(cx).live(cx));
+        let task = live.and_then(|live| live.info().task.as_ref());
+        task.is_some_and(|task| task.hides(arm))
     }
 
     fn context_of(&self, arm: &ArmId, cx: &App) -> Option<impl IntoElement> {

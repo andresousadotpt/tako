@@ -154,6 +154,7 @@ async fn run_another(
         cast: &cast,
         picked: &picked,
         for_task: &for_task,
+        dial: run.learning.dial,
     };
     let new_plan = Plan {
         revision: plan.revision,

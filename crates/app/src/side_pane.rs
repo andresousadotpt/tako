@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px, size,
+    AnyElement, App, AppContext, ClickEvent, Context, Div, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
 };
 use gpui_component::v_virtual_list;
 use jiff::Timestamp;
@@ -24,6 +24,7 @@ use tako_protocol::types::SessionId;
 
 use crate::activity::ActivityList;
 use crate::connection::Connection;
+use crate::guess_card::cover::cover;
 use crate::labels;
 use crate::labels::scratch::{EXAMPLES_SHOW_HERE, name_in_a_sentence};
 use crate::loop_panel;
@@ -76,6 +77,10 @@ pub struct SidePane {
 }
 
 pub struct SaveAsAFolder(pub SessionId);
+
+pub struct PeekAnyway;
+
+impl EventEmitter<PeekAnyway> for SidePane {}
 
 impl EventEmitter<SaveAsAFolder> for SidePane {}
 
@@ -419,7 +424,14 @@ impl SidePane {
         if let Some(unlisted) = unlisted_changes(&self.story, self.info(cx), cx) {
             return unlisted;
         }
-        self.changes(cx)
+        self.until_you_guess(cx).unwrap_or_else(|| self.changes(cx))
+    }
+
+    fn until_you_guess(&self, cx: &Context<SidePane>) -> Option<AnyElement> {
+        self.info(cx)?.task.as_ref()?.open_guess()?;
+        let files = self.story.read(cx).list().file_count();
+        let peek = cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PeekAnyway));
+        (files > 0).then(|| cover(files, peek, cx).into_any_element())
     }
 
     fn changes(&self, cx: &Context<SidePane>) -> AnyElement {

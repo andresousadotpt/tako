@@ -38,6 +38,7 @@ use crate::index_methods;
 use crate::language_server_methods;
 use crate::language_servers::NewestSymbolSearch;
 use crate::learner_methods;
+use crate::learning;
 use crate::loop_change_methods;
 use crate::loop_methods;
 use crate::mcp;
@@ -374,6 +375,7 @@ impl Connection {
                 id,
                 task_methods::go_on(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::TASK_ANSWER => self.reply(id, learning::answer(&self.daemon, params)),
             method::TASK_CLOSE_COMPARE => {
                 self.reply(id, task_methods::close_compare(&self.daemon, params))
             }

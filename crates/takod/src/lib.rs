@@ -48,6 +48,7 @@ pub mod language_servers;
 mod layout;
 mod learner;
 mod learner_methods;
+mod learning;
 mod loop_change_methods;
 mod loop_methods;
 mod loops;

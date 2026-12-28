@@ -41,6 +41,7 @@ use crate::connection::{Connection, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
+use crate::guess_card::GuessCard;
 use crate::keep_rule::KeepRule;
 use crate::keep_rule::selection_menu::SelectionMenu;
 use crate::labels::pull_request_story::ASK_ABOUT_IT;
@@ -65,7 +66,7 @@ use crate::pull_requests::after_merge_view::AfterMergeView;
 use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
 use crate::session_header::{self, StopAll};
-use crate::side_pane::{Place, SaveAsAFolder, SidePane};
+use crate::side_pane::{PeekAnyway, Place, SaveAsAFolder, SidePane};
 use crate::task_controls::TaskControls;
 use crate::task_rows::TaskRows;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -155,8 +156,10 @@ pub struct SessionView {
     loop_run: Entity<LoopRunCard>,
     strip_in_view: Entity<StripInView>,
     compare_cards: Entity<CompareCards>,
+    guess_card: Entity<GuessCard>,
     keep_rule: Entity<KeepRule>,
     rows_of_the_card: Option<Range<usize>>,
+    hid_the_answer: bool,
     selection_menu: Entity<SelectionMenu>,
     summary: Entity<SummaryView>,
     after_merge: Entity<AfterMergeView>,
@@ -244,6 +247,7 @@ impl SessionView {
         side_pane.update(cx, |pane, cx| pane.connect(task_controls.clone(), cx));
         plan_card.update(cx, |card, cx| card.connect(task_controls.clone(), cx));
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
+        let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
@@ -251,6 +255,10 @@ impl SessionView {
         let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
         let activity = side_pane.read(cx).activity().clone();
         let subscriptions = vec![
+            cx.observe(&guess_card, |_, _, cx| cx.notify()),
+            cx.subscribe(&side_pane, |view, _, _: &PeekAnyway, cx| {
+                view.guess_card.update(cx, |card, cx| card.peek(cx));
+            }),
             cx.observe(&keep_rule, |view, _, cx| view.remeasure_the_card(cx)),
             cx.subscribe(&keep_rule, |_, _, ask: &AskAnAgent, cx| {
                 cx.emit(ask.clone())
@@ -333,8 +341,10 @@ impl SessionView {
             loop_run,
             strip_in_view,
             compare_cards,
+            guess_card,
             keep_rule,
             rows_of_the_card: None,
+            hid_the_answer: false,
             selection_menu,
             summary,
             after_merge,
@@ -2070,6 +2080,35 @@ impl SessionView {
             .update(cx, |composer, cx| composer.focus(window, cx));
     }
 
+    fn follow_the_guess(
+        &mut self,
+        session: &SessionId,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let is_new = self
+            .guess_card
+            .update(cx, |card, cx| card.follow(session, window, cx));
+        if is_new && !self.is_typing(window, cx) {
+            let focus = self.guess_card.read(cx).where_you_answer(cx);
+            focus.focus(window, cx);
+        }
+        let hides = self
+            .task(cx)
+            .is_some_and(|task| task.open_guess().is_some());
+        if std::mem::replace(&mut self.hid_the_answer, hides) != hides {
+            self.remeasure_every_row(cx);
+        }
+    }
+
+    fn remeasure_every_row(&self, cx: &mut Context<SessionView>) {
+        if let Some(shown) = &self.shown {
+            let every = 0..shown.rows;
+            self.scroller
+                .update(cx, |scroller, cx| scroller.remeasure_items(every, cx));
+        }
+    }
+
     fn focus_a_new_compare(&self, window: &mut Window, cx: &mut Context<SessionView>) {
         let new = self
             .compare_cards
@@ -2672,6 +2711,7 @@ impl Render for SessionView {
         self.sync_unsent(window, cx);
         self.focus_notes(&target, window, cx);
         self.focus_a_new_compare(window, cx);
+        self.follow_the_guess(&session, window, cx);
         let (question, notice, asks_about_an_arm) = match self.trust_stage(cx) {
             Stage::AsksAboutTheFolder(question) => (Some(question), None, false),
             Stage::AsksAboutTheArm(question) => (Some(question), None, true),

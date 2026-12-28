@@ -48,6 +48,7 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 - **Dial on Learn,** or a loop with `learning: full`: always Full, and the Writer may leave a [blank](#blanks).
 - **Dial on Ship,** or a loop with `learning: none`: always Just ship. What you skipped goes to the ledgers.
 - **Stakes that go up** while arms work can add the explain back. They never add a guess, since the arms are too far by then.
+- **When both are set:** the loop's `learning` field wins over the dial, and the dial wins over the grid.
 - **Which dial:** the repo's `learning_dial`, else yours. A session with no repo uses yours. With two repos, the one that teaches more wins.
 - **The Coach and the Scribe** start only when the dose isn't Just ship.
 
@@ -68,10 +69,12 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 
 #### The timer
 
-1. It starts when the card is on your screen, in the window in front. A question you never saw is not a gap.
+The app runs it, since only the app knows what you see. `takod` waits as long as it takes, and arms never wait for it.
+
+1. It runs only while the card is on your screen, in the window in front. A question you never saw is not a gap.
 2. It has 30 seconds. A key, a pick, or dictation sets it back to 30 when it has less.
 3. At zero, or on **I don't know** (Esc), it's a gap. The result shows.
-4. You left the session? The timer waits. The sidebar says "1 guess for you".
+4. You left the session? The timer waits, and what you picked stays. The sidebar says "1 guess for you".
 
 #### Hidden until you guess
 
@@ -83,15 +86,15 @@ While the question is open, the app hides what could answer it:
 
 A permission prompt always shows in full, because you can't approve what you can't see. If it names a file of the answer, that's fine.
 
-`takod` marks each hidden part and sends it as usual, and the app covers it. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
+`takod` sends everything as usual. The guess lists the arms that started before it, in `arms_before`. While it's open, the app covers the diff, the plan, and what every other arm says and does. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
 
 **gpui can't blur a view.** Its version 0.3.0 has a blur only for shadows. So gray bars take the place of the code lines, as screen 238 shows. The bars are always the same drawing: they tell nothing about the change.
 
-**The plan gate waits for you anyway.** So the plan shows after your guess, and no arm loses time. In a loop without that gate, the arms go on.
+**The plan gate waits for you anyway.** So the plan shows after your guess, **Go** waits for it too, and no arm loses time. In a loop without that gate, the arms go on.
 
 ### Compare
 
-Compare starts when both are there: your answer, and the end of the stages before it.
+Compare starts when both are there: your answer, and the end of the stages before it. A task that ends while you still think keeps the question. You answer, and Compare comes right after.
 
 1. **Who judges:** for a list of files, `takod` compares it with the files that changed. For everything else, the Coach gets your answer, the diff, and the handoffs, and calls `guess_judge`.
 2. `takod` checks the call, makes the compare with `add_compare`, and writes one [event](0021-learner-model.md#data). The card from TDD 0014 shows it.
@@ -241,19 +244,21 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 ### Parts
 
-| Part                                                                        | Where                        | Job                                                 |
-| --------------------------------------------------------------------------- | ---------------------------- | --------------------------------------------------- |
-| `dose`                                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field            |
-| `question`, `judge`, `keep`                                                 | `crates/takod/src/learning/` | One learning stage each                             |
-| `explain`, `blanks`, `retro`                                                | `crates/takod/src/learning/` | One gate each                                       |
-| `friction`                                                                  | `crates/takod/src/learning/` | Which form a question gets                          |
-| `items`                                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code |
-| `fixed_errors`                                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                     |
-| `guess_card`, `explain_card`, `retro_card`, `evidence_pane`, `hidden_cover` | `crates/app/src/`            | The views                                           |
+| Part                                                        | Where                        | Job                                                 |
+| ----------------------------------------------------------- | ---------------------------- | --------------------------------------------------- |
+| `dose`                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field            |
+| `dial`                                                      | `crates/takod/src/learning/` | Your learning dial, and the one of each repo        |
+| `guess`, `compare`                                          | `crates/takod/src/learning/` | The question about files, and its compare by rule   |
+| `question`, `judge`, `keep`                                 | `crates/takod/src/learning/` | One learning stage each                             |
+| `explain`, `blanks`, `retro`                                | `crates/takod/src/learning/` | One gate each                                       |
+| `friction`                                                  | `crates/takod/src/learning/` | Which form a question gets                          |
+| `items`                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code |
+| `fixed_errors`                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                     |
+| `guess_card`, `explain_card`, `retro_card`, `evidence_pane` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff       |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, `task.blank` (done or handed back), and `task.seen` (the card is on screen, so the timer starts). `task.changed` carries the rest.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest.
 
 ### Errors
 
@@ -261,7 +266,8 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | ----------------------------------- | -------------------------------------------------------------------- |
 | The Coach can't start, like a limit | The question about files. At the end, the compare has no verdict     |
 | The Scribe fails                    | Nothing stops. The thread says "No practice item this time"          |
-| `takod` restarts while you guess    | The card is back, with what you picked, and 30 seconds               |
+| Your answer can't be saved          | The reason, in red on the card. Your answer stays, and 30 seconds    |
+| `takod` restarts while you guess    | The question stays, with what you picked                             |
 | An item's file is broken            | The Practice page shows its name, with **Open** and **Ask an agent** |
 
 ## Options
@@ -295,7 +301,7 @@ When blanks show:
 ## Plan
 
 1. **Mockups:** screens 238 and 239. Done.
-2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53).
+2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done for the feature and refactor loops. The others ask nothing until steps 3 and 4 bring their own questions.
 3. **The Coach's question and verdict,** and cache warm (#53).
 4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
 5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).

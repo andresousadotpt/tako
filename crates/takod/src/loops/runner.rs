@@ -24,6 +24,7 @@ use crate::attach_methods::arm_record;
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
+use crate::learning;
 use crate::model_settings::Levels;
 use crate::tasks;
 use crate::worktrees::handoffs;
@@ -216,6 +217,7 @@ async fn advance(
 ) -> Result<(), RpcError> {
     let mut newer_cast = None;
     loop {
+        learning::follow(daemon, session);
         let cast = newer_cast.as_ref().unwrap_or(first_cast);
         let started = match next {
             Next::Wait => return wait_for_you(daemon, session),
@@ -458,6 +460,7 @@ async fn start_new(
                 step: step.as_ref().map(|step| step.step.clone()),
                 steps_done: Vec::new(),
                 writes_the_plan: arm.writes_the_plan(),
+                may_edit: arm.may_edit(),
                 prompt: text.clone(),
                 state: RunArmState::Working,
                 result: None,

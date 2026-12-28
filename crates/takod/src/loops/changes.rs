@@ -13,6 +13,7 @@ use crate::arms::place::Place;
 use crate::copies::listing::often_holds_secrets;
 use crate::daemon::Daemon;
 use crate::diff_methods;
+use crate::git::changes::Change;
 use crate::rule_methods::agent_may_read;
 use crate::worktrees::handoffs;
 use crate::worktrees::live;
@@ -41,6 +42,20 @@ pub async fn changed_files(daemon: &Daemon, run: &TaskRun) -> ChangedFiles {
             None => Vec::new(),
         };
         changed.insert(repo.clone(), files);
+    }
+    changed
+}
+
+pub async fn changes(daemon: &Daemon, run: &TaskRun) -> BTreeMap<RepoId, Vec<Change>> {
+    let mut changed = BTreeMap::new();
+    for (repo, place) in &run.places {
+        let Some(target) = target_of(daemon, run, place) else {
+            continue;
+        };
+        let changes = live::changes(daemon, &target)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "can't read what a loop changed"));
+        changed.insert(repo.clone(), changes.unwrap_or_default());
     }
     changed
 }

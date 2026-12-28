@@ -70,14 +70,22 @@ pub fn one_to_show(lines: &[Line]) -> Option<&Line> {
 
 impl Reading<'_> {
     fn turn(&self, row: &ActivityRow, turns_after: usize) -> Line {
+        let task = self.live.info().task.as_ref();
+        let is_hidden = task.is_some_and(|task| task.hides(&row.arm));
         let (text, tone) = match &row.state {
+            TurnState::Works { .. } if is_hidden => self.works(&row.arm, None),
             TurnState::Works { does } => self.works(&row.arm, does.as_deref()),
             TurnState::Ended(turn) => {
                 let tone = match turn.how {
                     HowItEnded::Failed => Tone::Failed,
                     HowItEnded::Done | HowItEnded::Stopped => Tone::Ended,
                 };
-                (texts::ended(turn, row.repos.len()), tone)
+                let text = if is_hidden {
+                    texts::ended_with_no_details(turn.how).to_string()
+                } else {
+                    texts::ended(turn, row.repos.len())
+                };
+                (text, tone)
             }
         };
         let repo = match row.repos.as_slice() {

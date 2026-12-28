@@ -72,9 +72,10 @@ fn testers_words(live: &LiveSession) -> Option<String> {
         .flat_map(|stage| &stage.arms)
         .map(|listed| &listed.arm)
         .collect();
+    let task = live.info().task.as_ref()?;
     let newest_first = live.activity().rev();
     newest_first
-        .filter(|row| testers.contains(&&row.arm))
+        .filter(|row| testers.contains(&&row.arm) && !task.hides(&row.arm))
         .find_map(last_words)
 }
 
