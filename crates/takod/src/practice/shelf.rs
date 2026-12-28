@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use tako_protocol::storage::{FileError, RepoId};
 
 use super::item::{Item, Source};
-use crate::numbered_file;
 use crate::trust::record::{create_folder, repo_folder};
 use crate::yaml::file_error;
+use crate::{atomic, numbered_file};
 
 const PRACTICE: &str = "practice";
 const MARKDOWN: &str = "md";
@@ -35,6 +35,11 @@ impl Shelf {
         create_folder(&self.folder)?;
         let name = numbered_file::name_from(&item.question);
         numbered_file::create(&self.folder, &name, &text)
+    }
+
+    pub fn replace(&self, path: &Path, item: &Item) -> io::Result<()> {
+        let text = item.text().map_err(io::Error::other)?;
+        atomic::replace_file(path, text.as_bytes())
     }
 
     pub fn all(&self) -> io::Result<Vec<OnTheShelf>> {

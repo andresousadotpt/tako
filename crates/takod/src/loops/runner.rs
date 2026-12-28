@@ -70,6 +70,10 @@ pub async fn go_on_with_your_steps(daemon: &Arc<Daemon>, run: &TaskRun) -> Resul
 pub async fn begin(daemon: &Arc<Daemon>, run: TaskRun, cast: Cast) -> Result<ArmId, RpcError> {
     let session = run.session.clone();
     daemon.runs().put(run, &daemon.secret_values());
+    let (own_daemon, own_session) = (Arc::clone(daemon), session.clone());
+    tokio::spawn(async move {
+        learning::items_follow_the_code(&own_daemon, &own_session).await;
+    });
     let next = change(daemon, &session, |run| {
         run.run.start(|stage| cast.plays(stage))
     });

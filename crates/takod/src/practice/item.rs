@@ -106,6 +106,13 @@ pub enum Source {
 }
 
 impl Source {
+    pub fn lines_mut(&mut self) -> Option<&mut SourceLines> {
+        match self {
+            Source::Code(lines) | Source::Test { test: lines, .. } => Some(lines),
+            Source::Doc { .. } | Source::Error(_) => None,
+        }
+    }
+
     pub fn lines(&self) -> Option<&SourceLines> {
         match self {
             Source::Code(lines) | Source::Test { test: lines, .. } => Some(lines),

@@ -241,7 +241,13 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 `takod` runs no command for an item. It reads what the arms ran, from their tool calls. After a restart of `takod`, those calls are gone, so an item that needs one gets an error.
 
-**When the code changes.** An item with a `code` source keeps a hash of its lines. After `HEAD` moves, `takod` looks for those lines in the file. Moved: it updates the line numbers. Gone or different: the item gets `state: changed`. Its question is then "This changed. What do you think changed, and why?", and the answer is the diff. It needs no model until you answer.
+**When the code changes.** Each time you start a task, `takod` looks for the lines of every item in the `HEAD` of your folder. It needs no watcher.
+
+- **Your folder has the lines for the first time:** the item gets its `commit`.
+- **They moved,** in the file or with a renamed file: the item gets the new place and the new `commit`.
+- **They're gone or different:** the item gets `state: changed`. Its question is then "This changed. What do you think changed, and why?", and the answer is the diff from its `commit`. It needs no model until you answer.
+- **They're back:** the item is active again, with its own question.
+- **`HEAD` is a branch that never had them,** or the folder has no commit: nothing changes.
 
 ### Errors that arms fix
 
@@ -334,7 +340,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item             |
 | `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                                    |
 | `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                                       |
-| `item`, `check`, `shelf`                                                       | `crates/takod/src/practice/` | Read, check, and write items                                     |
+| `item`, `check`, `shelf`, `follow`                                             | `crates/takod/src/practice/` | Read, check, and write items, and follow their code              |
 | `calls`, `fixed_error`                                                         | `crates/takod/src/practice/` | What an arm ran, opened, and changed, and an error that it fixed |
 | `fixed_errors`                                                                 | `crates/takod/src/practice/` | Find an error that an arm fixed                                  |
 | `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff                    |
@@ -388,7 +394,7 @@ When blanks show:
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
 5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. Then **friction** (#53).
-6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
+6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54). Done. **Flag** comes with the Practice page (#55), and the pill on the compare with the days (#56).
 7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`.
 
 ## Open

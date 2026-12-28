@@ -40,9 +40,30 @@ impl SourceLines {
     }
 }
 
+impl SourceLines {
+    pub fn find_in(&self, text: &str) -> Option<Lines> {
+        let lines: Vec<&str> = text.lines().collect();
+        let count = self.lines.count();
+        let is_here = |first: &usize| hash_of_lines(&lines[*first..first + count]) == self.hash;
+        let firsts = 0..(lines.len() + 1).saturating_sub(count);
+        let old_first = self.lines.from - 1;
+        let nearest = firsts
+            .filter(is_here)
+            .min_by_key(|first| first.abs_diff(old_first))?;
+        Some(Lines {
+            from: nearest + 1,
+            to: nearest + count,
+        })
+    }
+}
+
 impl Lines {
+    fn count(self) -> usize {
+        self.to - self.from + 1
+    }
+
     pub fn in_text(self, text: &str) -> Option<String> {
-        let count = self.to.checked_sub(self.from)? + 1;
+        let count = self.count();
         let skipped = self.from.checked_sub(1)?;
         let lines: Vec<&str> = text.lines().skip(skipped).take(count).collect();
         (lines.len() == count).then(|| lines.join("\n"))
@@ -50,8 +71,12 @@ impl Lines {
 }
 
 pub fn hash_of(text: &str) -> String {
+    hash_of_lines(&text.lines().collect::<Vec<&str>>())
+}
+
+fn hash_of_lines(lines: &[&str]) -> String {
     let mut hasher = blake3::Hasher::new_derive_key(HASH_CONTEXT);
-    for line in text.lines() {
+    for line in lines {
         hasher.update(line.trim().as_bytes());
         hasher.update(b"\n");
     }
@@ -118,6 +143,18 @@ mod tests {
             hash_of("  if (a) {\n\tb()\n  }")
         );
         assert_ne!(hash_of("b()"), hash_of("c()"));
+    }
+
+    #[test]
+    fn the_nearest_same_lines_are_found_again() {
+        let source = SourceLines::new("a.ts", lines("3-4"), "send()\nsave()");
+        let found = |text: &str| source.find_in(text);
+        let twice = "send()\nsave()\n\n  send()\n  save()\n";
+        assert_eq!(found(twice), Some(lines("4-5")));
+        assert_eq!(found("send()\nsave()"), Some(lines("1-2")));
+        assert_eq!(found("send()\n\nsave()"), None);
+        assert_eq!(found("send()"), None);
+        assert_eq!(found(""), None);
     }
 
     #[test]

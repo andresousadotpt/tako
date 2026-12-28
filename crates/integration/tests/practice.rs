@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tako_integration::WAIT;
+use tako_integration::git::git;
 use tako_integration::loops::{Actor, LoopTest, call, turn};
 use tako_protocol::guess::{GuessAnswer, GuessReply, GuessedFile, TaskAnswerParams};
 use tako_protocol::retro::{RetroReply, TaskRetroParams};
@@ -181,6 +182,37 @@ fn a_surprise_becomes_an_item_with_its_source() {
     ] {
         assert!(items[0].contains(part), "{part} isn't in {}", items[0]);
     }
+}
+
+fn commit(test: &LoopTest, text: &str) {
+    fs::write(test.repo.path().join(CLIENT), text).unwrap();
+    git(test.repo.path(), &["add", "-A"]);
+    git(
+        test.repo.path(),
+        &["commit", "-q", "-m", "Change the client"],
+    );
+}
+
+#[test]
+fn an_item_follows_its_code_when_you_start_the_next_task() {
+    let test = start(LIGHT, &turn(&adds(json!({})), "Kept one."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    commit(&test, "log()\nsend(key)\nsave(key)\n");
+    test.arms.start("writer", "/ship Log each request.");
+    until("the item has a commit", || {
+        items(&test)[0].contains("commit: ")
+    });
+    let item = items(&test).remove(0);
+    assert!(item.contains("lines: 2-3"), "{item}");
+    assert!(!item.contains("state:"), "{item}");
+
+    test.until_task(|task| is_done(task) && task.task.0 == "task-2");
+    commit(&test, "log()\nsendOnce()\n");
+    test.arms.start("writer", "/ship Send it once.");
+    until("the item says its code changed", || {
+        items(&test)[0].contains("state: changed")
+    });
 }
 
 #[test]

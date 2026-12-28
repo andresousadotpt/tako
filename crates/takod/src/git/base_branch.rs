@@ -46,7 +46,7 @@ fn commit_at(git: &Git, folder: &Path, reference: &str) -> Result<Option<String>
     Ok(lines.and_then(|lines| lines.into_iter().next()))
 }
 
-fn is_ancestor(git: &Git, folder: &Path, commit: &str, of: &str) -> Result<bool, GitError> {
+pub fn is_ancestor(git: &Git, folder: &Path, commit: &str, of: &str) -> Result<bool, GitError> {
     match git.read(folder, &["merge-base", "--is-ancestor", commit, of]) {
         Ok(_) => Ok(true),
         Err(GitError::Failed {
