@@ -672,7 +672,7 @@ fn read_handoff(daemon: &Daemon, session: &SessionId, arm: &ArmId) -> Handoff {
     }
 }
 
-fn last_message(history: &[Value]) -> String {
+pub fn last_message(history: &[Value]) -> String {
     let is_said = |update: &&Value| update["sessionUpdate"] == AGENT_MESSAGE;
     let mut newest_first: Vec<&str> = history
         .iter()

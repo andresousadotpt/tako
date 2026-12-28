@@ -14,6 +14,7 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
+use crate::activity_methods;
 use crate::agent_methods;
 use crate::app_check::{AppGate, SentBefore};
 use crate::arm_file_methods;
@@ -524,6 +525,7 @@ impl Connection {
                 id,
                 attach_methods::detach(Arc::clone(&self.daemon), self.id, params.cloned()),
             ),
+            method::ACTIVITY_LIST => self.reply(id, activity_methods::list(&self.daemon, params)),
             method::USAGE_LOG_SUM => self.reply(id, usage_methods::sum(&self.daemon, params)),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(

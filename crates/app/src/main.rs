@@ -1,4 +1,5 @@
 mod actions;
+mod activity;
 mod appearance;
 mod arm_card;
 mod arm_chip;

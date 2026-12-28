@@ -222,7 +222,7 @@ fn a_worktree_takod_cant_watch_is_polled() {
 
 #[test]
 fn a_repo_git_cant_read_gives_its_name_and_gits_message_with_no_secret() {
-    let setup = setup();
+    let setup = setup_with(LONG_TURN);
     let token = sample::github_token();
     let git_file = setup.worktree.join(".git");
     let before = fs::read_to_string(&git_file).unwrap();

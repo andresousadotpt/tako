@@ -10,6 +10,7 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Error, is_connection_terminated, is_incoming_transport_closed};
 use serde_json::Value;
+use tako_protocol::activity::HowItEnded;
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate, QUEUED};
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
@@ -46,6 +47,8 @@ use crate::acp::client::{
 use crate::acp::mode::{self, ModeChoice};
 use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess, AgentStreams};
+use crate::activity::turn_lines::TurnLines;
+use crate::activity::{self, ArmInTurn};
 use crate::agent_methods;
 use crate::agents::delivery;
 use crate::agents::deny::{self, Delivery};
@@ -919,12 +922,26 @@ impl Runner {
             .set_turn_lacks_a_lock(takes_no_lock && self.reaches_a_plain_folder());
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
+        let daemon = Arc::clone(&self.daemon);
+        let (session_id, arm, repo) = (
+            self.spec.session.clone(),
+            self.spec.arm.clone(),
+            self.spec.repo.clone(),
+        );
         let task = tokio::spawn(async move {
             let writes = match writing {
                 Some(writing) => Some(writing.start().await?),
                 None => None,
             };
             started.store(true, Ordering::Release);
+            activity::turn_began(
+                &daemon,
+                &ArmInTurn {
+                    session: &session_id,
+                    arm: &arm,
+                    repo: &repo,
+                },
+            );
             let answer = client.prompt(&session, &text).await;
             let saved = match writes {
                 Some(writes) => writes.end().await,
@@ -1122,6 +1139,7 @@ impl Runner {
     fn emit(&self, update: Value) {
         let update = redact_shown(update, &self.daemon.secret_values());
         self.daemon.arms().record(&self.spec.arm, &update);
+        activity::arm_did(&self.daemon, &self.spec.session, &self.spec.arm, &update);
         let update = ArmUpdate {
             arm: self.spec.arm.clone(),
             update,
@@ -1141,7 +1159,7 @@ impl Runner {
         match ended {
             Ok(ended) => {
                 self.say_where_it_wrote(&ended.saved);
-                let flow = self.end_started_turn(ended.answer);
+                let flow = self.end_started_turn(ended.answer, &ended.saved.lines);
                 if let (Flow::Go, Some(message)) = (&flow, ended.saved.problem) {
                     self.show_turn_failure(&cant_save(message));
                 }
@@ -1185,7 +1203,11 @@ impl Runner {
             .turn_failed(&self.daemon, failure);
     }
 
-    fn end_started_turn(&mut self, ended: Result<PromptResponse, Error>) -> Flow {
+    fn end_started_turn(
+        &mut self,
+        ended: Result<PromptResponse, Error>,
+        lines: &TurnLines,
+    ) -> Flow {
         if ended.as_ref().is_err_and(|error| self.lost_agent(error)) {
             return Flow::Crashed;
         }
@@ -1197,6 +1219,7 @@ impl Runner {
                 self.knows_the_old_thread();
                 self.went_on();
                 self.count_the_turn(&response);
+                self.show_what_it_did(row_end(&response), lines);
                 self.notify_turn_ended(&response);
                 loops::runner::arm_ended(&self.daemon, &self.spec.arm, how_it_ended(&response));
                 Flow::Go
@@ -1206,6 +1229,15 @@ impl Runner {
                 Flow::Go
             }
         }
+    }
+
+    fn show_what_it_did(&self, how: HowItEnded, lines: &TurnLines) {
+        let turn = ArmInTurn {
+            session: &self.spec.session,
+            arm: &self.spec.arm,
+            repo: &self.spec.repo,
+        };
+        activity::turn_ended(&self.daemon, &turn, how, lines);
     }
 
     fn lost_agent(&self, error: &Error) -> bool {
@@ -1294,6 +1326,7 @@ impl Runner {
         }
         self.flush();
         self.end_process().await;
+        self.show_what_it_did(HowItEnded::Stopped, &TurnLines::default());
         if kind == StopKind::Quit {
             forget_arm(&self.daemon, &self.spec.arm);
         } else {
@@ -1321,6 +1354,7 @@ impl Runner {
         self.wait_for_turn_end().await;
         self.flush();
         self.end_process().await;
+        self.show_what_it_did(HowItEnded::Stopped, &TurnLines::default());
         self.daemon.mcp().tokens().end_arm(&self.spec.arm);
         temp::remove(&self.spec.temp);
         if self.daemon.arm_restarts(&self.spec.arm, way_back) {
@@ -1339,6 +1373,7 @@ impl Runner {
             })) => {
                 self.flush();
                 self.say_where_it_wrote(&saved);
+                self.show_what_it_did(HowItEnded::Stopped, &saved.lines);
                 self.notify_turn_ended(&response);
             }
             Ok(_) => {}
@@ -1374,6 +1409,7 @@ impl Runner {
             self.say_where_it_wrote(&saved);
             self.take_turn();
             self.went_on();
+            self.show_what_it_did(row_end(&response), &saved.lines);
             self.notify_turn_ended(&response);
         }
     }
@@ -1406,6 +1442,13 @@ fn how_it_ended(response: &PromptResponse) -> RunArmState {
     match response.stop_reason {
         StopReason::Cancelled => RunArmState::Stopped,
         _ => RunArmState::Done,
+    }
+}
+
+fn row_end(response: &PromptResponse) -> HowItEnded {
+    match response.stop_reason {
+        StopReason::Cancelled => HowItEnded::Stopped,
+        _ => HowItEnded::Done,
     }
 }
 

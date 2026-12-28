@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use tako_protocol::activity::ActivityListResult;
 use tako_protocol::agent::{AgentListResult, PermissionMode};
 use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
@@ -567,6 +568,12 @@ impl Takod for FakeTakod {
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
         self.answer(method::CODE_SEARCH, json!(params), || {
             Ok(CodeSearchResult::default())
+        })
+    }
+
+    fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError> {
+        self.answer(method::ACTIVITY_LIST, json!({"session": session}), || {
+            Ok(ActivityListResult::default())
         })
     }
 

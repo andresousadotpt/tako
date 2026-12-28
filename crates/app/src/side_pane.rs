@@ -22,6 +22,7 @@ use tako_protocol::session::SessionInfo;
 use tako_protocol::task::{Pin, Plan, PlanState, RunStageState};
 use tako_protocol::types::SessionId;
 
+use crate::activity::ActivityList;
 use crate::connection::Connection;
 use crate::labels;
 use crate::labels::scratch::{EXAMPLES_SHOW_HERE, name_in_a_sentence};
@@ -63,6 +64,7 @@ pub struct SidePane {
     story: Entity<StoryView>,
     pull_request_story: Entity<PullRequestStory>,
     terminal: Entity<TerminalTab>,
+    activity: Entity<ActivityList>,
     tab: Tab,
     place: Place,
     thread_is_open: bool,
@@ -70,7 +72,7 @@ pub struct SidePane {
     plan_waited: bool,
     agents: Vec<Agent>,
     task_controls: TaskControls,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 pub struct SaveAsAFolder(pub SessionId);
@@ -82,7 +84,9 @@ impl SidePane {
         let story = cx.new(|cx| StoryView::new(connection.clone(), cx));
         let pull_request_story = cx.new(|cx| PullRequestStory::new(connection.clone(), cx));
         let terminal = cx.new(|cx| TerminalTab::new(connection.clone(), cx));
+        let activity = cx.new(|cx| ActivityList::new(connection.clone(), cx));
         let subscriptions = [
+            cx.observe(&activity, |_, _, cx| cx.notify()),
             cx.observe(&story, |_, _, cx| cx.notify()),
             cx.observe(&pull_request_story, |_, _, cx| cx.notify()),
             cx.observe(&terminal, |pane, _, cx| {
@@ -95,6 +99,7 @@ impl SidePane {
             story,
             pull_request_story,
             terminal,
+            activity,
             tab: Tab::default(),
             place: Place::default(),
             thread_is_open: true,
@@ -117,6 +122,8 @@ impl SidePane {
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.pull_request_story
             .update(cx, |story, cx| story.show(session.clone(), cx));
+        self.activity
+            .update(cx, |list, cx| list.show(session.clone(), cx));
         self.terminal
             .update(cx, |terminal, cx| terminal.show_session(session, cx));
         self.follow_the_plan(cx);
@@ -124,8 +131,19 @@ impl SidePane {
     }
 
     pub fn set_agents(&mut self, agents: Vec<Agent>, cx: &mut Context<SidePane>) {
-        self.agents = agents;
+        self.agents = agents.clone();
+        self.activity
+            .update(cx, |list, cx| list.set_agents(agents, cx));
         cx.notify();
+    }
+
+    pub fn activity(&self) -> &Entity<ActivityList> {
+        &self.activity
+    }
+
+    pub fn show_the_activity(&mut self, cx: &mut Context<SidePane>) {
+        self.show_tab(Tab::Story, cx);
+        self.activity.update(cx, |list, cx| list.open(cx));
     }
 
     pub fn connect(&mut self, controls: TaskControls, cx: &mut Context<SidePane>) {
@@ -210,6 +228,9 @@ impl SidePane {
     pub fn put(&mut self, place: Place, cx: &mut Context<SidePane>) {
         if self.place != place {
             self.place = place;
+            self.activity.update(cx, |list, cx| {
+                list.start_folded(place == Place::InOneColumn, cx)
+            });
             self.tell_the_terminal(cx);
         }
     }
@@ -616,5 +637,6 @@ impl Render for SidePane {
             .children(older)
             .children(body)
             .children(self.repo_card(window, cx))
+            .children(shows_the_story.then(|| self.activity.clone()))
     }
 }

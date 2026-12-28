@@ -27,6 +27,7 @@ use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION
 use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
+use crate::activity::Activity;
 use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::clients::{Clients, ConnectionId, Outbox};
@@ -148,6 +149,7 @@ pub struct Daemon {
     pull_request_stories: PullRequestStories,
     terminals: Terminals,
     usage: Usage,
+    activity: Activity,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -176,6 +178,7 @@ impl Daemon {
             pull_request_stories: PullRequestStories::default(),
             terminals: Terminals::default(),
             usage: Usage::new(&config.home, &config.cache),
+            activity: Activity::new(&config.home),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -255,6 +258,10 @@ impl Daemon {
         if let Err(error) = ended {
             tracing::warn!(%error, "can't end the copies of a session");
         }
+    }
+
+    pub fn activity(&self) -> &Activity {
+        &self.activity
     }
 
     pub fn usage(&self) -> &Usage {
@@ -492,6 +499,7 @@ impl Daemon {
         self.runs.forget(session);
         self.worktrees.stop_every_view_of(session);
         self.arms.forget_histories_of(session);
+        self.activity.forget(session);
         self.pull_requests.forget(session);
         self.pull_request_stories.forget(session);
         let mut shared = self.shared();

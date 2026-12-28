@@ -6,6 +6,7 @@ use tako_protocol::method;
 
 use super::signed_out::{self, Said};
 use crate::acp::process::AgentProcess;
+use crate::activity;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
@@ -35,7 +36,9 @@ pub struct Failing<'a> {
 
 impl Failing<'_> {
     pub fn arm_failed(&self, daemon: &Arc<Daemon>, failure: &Failure, way_back: WayBack) {
-        if daemon.arm_failed(self.shown(daemon, failure), way_back) {
+        let shown = self.shown(daemon, failure);
+        activity::turn_failed(daemon, self.arm, &shown.message);
+        if daemon.arm_failed(shown, way_back) {
             super::drain(daemon, self.agent);
         }
         loops::runner::arm_ended(daemon, self.arm, RunArmState::Failed);
@@ -46,7 +49,9 @@ impl Failing<'_> {
     }
 
     pub fn turn_failed(&self, daemon: &Daemon, failure: &Failure) {
-        daemon.notify_apps(method::ARM_TURN_FAILED, self.shown(daemon, failure));
+        let shown = self.shown(daemon, failure);
+        activity::turn_failed(daemon, self.arm, &shown.message);
+        daemon.notify_apps(method::ARM_TURN_FAILED, shown);
     }
 
     fn shown(&self, daemon: &Daemon, failure: &Failure) -> ArmFailed {

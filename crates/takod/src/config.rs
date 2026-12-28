@@ -29,6 +29,12 @@ pub const GLAB: &str = "glab";
 pub const CACHE_IN_HOME: &str = "cache";
 pub const ARM_TEMP: [&str; 2] = ["tako", "arms"];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadsTheWorktree {
+    WhileTheAgentStarts,
+    BeforeThePrompt,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub home: PathBuf,
@@ -56,6 +62,7 @@ pub struct Config {
     pub ghost_predictions: ghost_prediction::Limits,
     pub sandbox: Arc<dyn Sandbox>,
     pub poll_pull_requests_every: Duration,
+    pub reads_the_worktree: ReadsTheWorktree,
 }
 
 impl Config {
@@ -88,6 +95,7 @@ impl Config {
             ghost_predictions: ghost_prediction::Limits::default(),
             sandbox: sandbox::of_this_system(),
             poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
+            reads_the_worktree: ReadsTheWorktree::WhileTheAgentStarts,
         }
     }
 

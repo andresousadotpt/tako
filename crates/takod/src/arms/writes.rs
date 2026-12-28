@@ -2,22 +2,30 @@ use std::fs;
 use std::io;
 use std::iter;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 
+use futures::future::OptionFuture;
 use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, WritesInYourFolderUpdate};
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use super::attach::arm_works;
 use super::first_write;
 use super::place::Place;
 use super::write_lock::{WriteLock, Writer, share_files};
+use crate::activity::turn_lines::{TurnLines, WorktreeAtStart};
+use crate::config::ReadsTheWorktree;
 use crate::copies::yours::Turn;
 use crate::copies::{CantSave, Copies, Save};
 use crate::daemon::Daemon;
 use crate::error::without_code;
 use crate::git::GitError;
+use crate::git::changes::{self, Change};
 use crate::scratch;
+
+type Reading = Pin<Box<dyn Future<Output = Option<WorktreeAtStart>> + Send>>;
 
 pub struct WritingTurn {
     pub daemon: Arc<Daemon>,
@@ -33,6 +41,7 @@ pub struct Writes {
     arm: ArmId,
     _lock: WriteLock,
     copies: Vec<SavedBefore>,
+    worktree: Option<Reading>,
 }
 
 pub struct SavedBefore {
@@ -52,6 +61,7 @@ pub struct TurnIn<'a> {
 #[derive(Debug, Default)]
 pub struct SavedAfter {
     pub changed: Vec<PathBuf>,
+    pub lines: TurnLines,
     pub problem: Option<String>,
 }
 
@@ -77,13 +87,32 @@ impl WritingTurn {
         if let Some(folder) = self.place.your_folder() {
             say_it_writes_in(&self.daemon, &self.session, &self.arm, folder);
         }
+        let worktree = match self.read_the_worktree() {
+            Some(reading) => Some(self.waited_for_if_asked(reading).await),
+            None => None,
+        };
         Ok(Writes {
             daemon: self.daemon,
             session: self.session,
             arm: self.arm,
             _lock: lock,
             copies,
+            worktree,
         })
+    }
+
+    fn read_the_worktree(&self) -> Option<Reading> {
+        let worktree = self.place.worktree()?.worktree.clone();
+        let daemon = Arc::clone(&self.daemon);
+        let reading = tokio::spawn(worktree_at_start(daemon, worktree));
+        Some(Box::pin(async { reading.await.ok().flatten() }))
+    }
+
+    async fn waited_for_if_asked(&self, reading: Reading) -> Reading {
+        match self.daemon.config().reads_the_worktree {
+            ReadsTheWorktree::WhileTheAgentStarts => reading,
+            ReadsTheWorktree::BeforeThePrompt => Box::pin(std::future::ready(reading.await)),
+        }
     }
 
     fn make_its_scratch_folder_again_if_gone(&self) -> Result<(), NotStarted> {
@@ -121,7 +150,7 @@ impl WritingTurn {
 }
 
 impl Writes {
-    pub async fn end(self) -> SavedAfter {
+    pub async fn end(mut self) -> SavedAfter {
         let mut after = SavedAfter::default();
         for saved in &self.copies {
             let turn = TurnIn {
@@ -131,15 +160,51 @@ impl Writes {
                 folder: &saved.folder,
             };
             match turn.save_after(saved.commit()).await {
-                Ok(true) => after.changed.push(saved.folder.clone()),
-                Ok(false) => {}
+                Ok(Some(changes)) => {
+                    after.changed.push(saved.folder.clone());
+                    after.lines.add(self.repo_in(&saved.folder), changes);
+                }
+                Ok(None) => {}
                 Err(problem) => {
                     after.problem.get_or_insert(problem);
                 }
             }
         }
+        let reading = self.worktree.take();
+        if let Some(worktree) = OptionFuture::from(reading).await.flatten() {
+            let folder = worktree.folder().to_path_buf();
+            after
+                .lines
+                .add(self.repo_in(&folder), changes_in(worktree).await);
+        }
         after
     }
+
+    fn repo_in(&self, folder: &Path) -> Option<RepoId> {
+        let file = self.daemon.session_file(&self.session).ok()?;
+        file.repo_in(folder).cloned()
+    }
+}
+
+async fn worktree_at_start(daemon: Arc<Daemon>, worktree: PathBuf) -> Option<WorktreeAtStart> {
+    let git = daemon.git().await;
+    let read = tokio::task::spawn_blocking(move || WorktreeAtStart::read(&git, &worktree));
+    read.await
+        .ok()?
+        .inspect_err(|error| tracing::warn!(%error, "can't count the lines of a turn"))
+        .ok()
+}
+
+async fn changes_in(worktree: WorktreeAtStart) -> Vec<Change> {
+    let counted = tokio::task::spawn_blocking(move || worktree.changes_since()).await;
+    counted.map_or_else(|_| Vec::new(), or_none)
+}
+
+fn or_none(counted: Result<Vec<Change>, GitError>) -> Vec<Change> {
+    counted.unwrap_or_else(|error| {
+        tracing::warn!(%error, "can't count the lines of a turn");
+        Vec::new()
+    })
 }
 
 impl SavedBefore {
@@ -177,14 +242,14 @@ impl TurnIn<'_> {
         first_write::remember(self.daemon, self.session, self.arm, self.folder, commit);
     }
 
-    pub async fn save_after(&self, before: &str) -> Result<bool, String> {
+    pub async fn save_after(&self, before: &str) -> Result<Option<Vec<Change>>, String> {
         let (copies, after) = self.save().await.map_err(|error| {
             let problem = message(self.home(), self.folder, &error);
             tracing::warn!(problem, "can't save the copy after a turn");
             problem
         })?;
         if after.commit == before {
-            return Ok(false);
+            return Ok(None);
         }
         self.keep_yours(&copies, before, &after.commit).await;
         first_write::arm_wrote(
@@ -194,7 +259,14 @@ impl TurnIn<'_> {
             self.folder,
             &after.commit,
         );
-        Ok(true)
+        Ok(Some(self.changes(copies, before, after.commit).await))
+    }
+
+    async fn changes(&self, copies: Arc<Copies>, before: &str, after: String) -> Vec<Change> {
+        let (folder, before) = (self.folder.to_path_buf(), before.to_string());
+        let count = move || changes::between(copies.git(), &folder, &before, &after);
+        let counted = tokio::task::spawn_blocking(count).await;
+        counted.map_or_else(|_| Vec::new(), or_none)
     }
 
     async fn save(&self) -> Result<(Arc<Copies>, Save), CantSave> {

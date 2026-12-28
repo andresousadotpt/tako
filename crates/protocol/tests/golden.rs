@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tako_protocol::activity::{
+    ActivityChanged, ActivityListParams, ActivityListResult, ActivityRow, EndedTurn, HowItEnded,
+    LinesChanged, TurnState,
+};
 use tako_protocol::agent::{
     Agent, AgentCli, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
 };
@@ -4275,6 +4279,33 @@ fn arm_model() -> ArmModel {
     }
 }
 
+fn activity_row(turn: u32, state: TurnState) -> ActivityRow {
+    ActivityRow {
+        turn,
+        at: "2026-12-28T12:08:11Z".to_string(),
+        arm: arm(),
+        arm_file: Some("writer".to_string()),
+        name: "Writer".to_string(),
+        repos: vec![RepoId("github.com/acme/sync-service".to_string())],
+        actions: 6,
+        state,
+    }
+}
+
+fn a_done_turn() -> EndedTurn {
+    EndedTurn {
+        how: HowItEnded::Done,
+        files_read: 4,
+        changed: Some(LinesChanged {
+            files: 1,
+            only_file: Some("src/sync/client.ts".to_string()),
+            added: 9,
+            removed: 2,
+        }),
+        says: Some("Added a retry to push().".to_string()),
+    }
+}
+
 fn arm_usage() -> ArmUsage {
     ArmUsage {
         context: Some(ContextUse {
@@ -4305,6 +4336,37 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 ArmUsageChanged {
                     arm: arm(),
                     usage: ArmUsage::default(),
+                },
+            ),
+        ),
+        (
+            "activity-list-request",
+            request(
+                method::ACTIVITY_LIST,
+                Some(value(ActivityListParams { session: session() })),
+            ),
+        ),
+        (
+            "activity-list-result",
+            result(ActivityListResult {
+                rows: vec![
+                    activity_row(1, TurnState::Ended(a_done_turn())),
+                    activity_row(2, TurnState::Works { does: None }),
+                ],
+            }),
+        ),
+        (
+            "activity-changed",
+            notification(
+                method::ACTIVITY_CHANGED,
+                ActivityChanged {
+                    session: session(),
+                    row: activity_row(
+                        2,
+                        TurnState::Works {
+                            does: Some("Edit src/sync/client.ts".to_string()),
+                        },
+                    ),
                 },
             ),
         ),

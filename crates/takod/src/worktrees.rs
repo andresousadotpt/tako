@@ -17,7 +17,7 @@ mod story_inputs;
 mod story_names;
 pub mod target;
 #[cfg(test)]
-mod test_worktree;
+pub mod test_worktree;
 mod watch;
 
 use std::fs::DirBuilder;

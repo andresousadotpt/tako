@@ -62,46 +62,59 @@ An action is one tool call. The count on the list and next to the arm chips is t
 
 ### Above the PR summary
 
-"All 5 steps done." comes from the plan. Under it is the first sentence of the Tester's Summary, with its name in front: "Tester: All 14 tests pass." So you see that the arm says it, not tako. When no Tester ran, it says "No arm ran the tests."
+"All 5 steps done." comes from the plan. Under it is the first sentence of the Tester's Summary, with its name in front: "Tester: All 14 tests pass." So you see that the arm says it, not tako. The Tester is any arm of the loop's test stage. When none said anything, it says "No arm ran the tests."
 
 ### Parts
 
-- **`activity` in `takod`** builds each row from what the arm's runner already sees: the turn's start and end, tool calls, permission prompts, pauses, and failures. It counts the lines a turn changed from the worktree's diff before and after the turn.
-- **`activity_list` in the app** draws the list, folded and open, and the count next to the chips.
+- **`activity` in `takod`** builds each row from what the arm's runner already sees: the turn's start and end, tool calls, and failures.
+- **`activity::turn_lines`** counts the lines a turn changed. It writes the worktree as a git tree when the turn starts and when it ends, and compares the two. The objects go in a temp folder, so the repo gets none. The first tree is written while the prompt goes out, so the agent never waits for it. It takes about 70 ms in tako's own repo, and about 220 ms in one with 80,000 files. An agent needs longer than that to make its first edit.
+- **`activity` in the app** draws the list, folded and open, the count next to the chips, and the line above the PR summary. What an arm asks, why it's paused, and what it waits for come from the state the app has already. So those texts are never out of date, and `takod` doesn't save them.
 
 ### Data
 
-`~/.tako/sessions/<session>/activity.jsonl`, append only, one line per ended turn:
+`~/.tako/sessions/<session>/activity.jsonl`, append only. A turn adds a line when it starts and one when it ends, both with the same `turn` number. The last one counts:
 
 ```json
 {
+    "turn": 3,
     "at": "2026-12-28T12:08:11Z",
     "arm": "writer-1",
+    "arm_file": "writer",
     "name": "Writer",
     "repos": ["github.com/acme/sync-service"],
-    "ended": "done",
     "actions": 6,
-    "files_read": 4,
-    "changed": { "files": ["src/sync/client.ts"], "added": 9, "removed": 2 },
-    "says": null
+    "state": {
+        "is": "ended",
+        "how": "done",
+        "files_read": 4,
+        "changed": {
+            "files": 1,
+            "only_file": "src/sync/client.ts",
+            "added": 9,
+            "removed": 2
+        },
+        "says": null
+    }
 }
 ```
 
+- **`state`** is `works`, with what the arm `does`, or `ended`. `how` is `done`, `failed`, or `stopped`.
+- **`only_file`** is the path when the turn changed one file.
 - **`says`** is the first sentence of the Summary, or the reason of a failure. `takod` removes secrets, then cuts it at 200 characters.
 - **It goes with the session.** Deleting the session deletes the file.
-- **A turn that runs when `takod` crashes** has no line. On the next start, `takod` adds one with `ended: failed` for each arm that was in a turn.
+- **A turn that runs when `takod` stops or crashes** has a first line and no last one. It shows as "failed: takod stopped."
 
 ### Interfaces
 
-| Name               | Kind         | What                                                                                        |
-| ------------------ | ------------ | ------------------------------------------------------------------------------------------- |
-| `activity.list`    | Request      | `session`. Returns `rows`, oldest first, and `actions`, the total                           |
-| `activity.changed` | Notification | `session`, the `row` that's new or changed, and `actions`. At most 4 times a second per arm |
+| Name               | Kind         | What                                                                             |
+| ------------------ | ------------ | -------------------------------------------------------------------------------- |
+| `activity.list`    | Request      | `session`. Returns `rows`. The app adds up their `actions` for the total         |
+| `activity.changed` | Notification | `session`, and the `row` that's new or changed. At most 4 times a second per arm |
 
 ### UI
 
-- **Under the diff,** the list shows 5 rows, then it scrolls. The newest row is last, and the list follows it while you're at the end.
-- **A click on the title** folds the list to one line: the row that needs you, or else the newest one. The app remembers it. In a window under 1,180 px, the list starts folded.
+- **Under the diff,** the list shows 5 rows, then it scrolls. Rows go by the time they show, so the newest is last. The list follows it while you're at the end.
+- **A click on the title** folds the list to one line: the row that needs you, or else the newest one. It stays that way in every session until you quit the app. In a window under 1,180 px, the list starts folded.
 - **A click on a row** shows that arm's thread, at the start of that turn.
 - **"14 actions" next to the chips** shows the Diff tab with the list open. It hides when the chips need the room.
 - **Before the first turn,** there's no list and no count.
@@ -128,7 +141,7 @@ An action is one tool call. The count on the list and next to the arm chips is t
 
 ## Checks
 
-- **Speed:** a session's list draws in one frame with 1,000 rows. `takod` diffs the worktree only when a turn ends, not on each edit.
+- **Speed:** a session's list draws in one frame with 1,000 rows. `takod` reads the worktree only when a turn starts and ends, not on each edit.
 - **Security and privacy:** `says`, tool call titles, and paths go through `tako-redact`. Hidden characters show as marks, as in the thread. The file stays in `~/.tako`.
 - **Tests:** with the fake agent, one test per row of the text table, the list after a restart, a crash during a turn, two arms at the same time, and a broken line. In the app: 5 rows then scroll, fold and open, a click on a row, and the count when there's no room.
 

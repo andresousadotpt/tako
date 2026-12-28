@@ -76,10 +76,15 @@ impl Setup {
         Some(notification.method)
     }
 
-    fn next_story(&self) -> StoryChanged {
-        let notification = self.viewer.notifications().recv_timeout(WAIT).unwrap();
-        assert_eq!(notification.method, method::STORY_CHANGED);
-        params(&notification)
+    fn next_story_after(&self, before: &DiffStory) -> StoryChanged {
+        loop {
+            let notification = self.viewer.notifications().recv_timeout(WAIT).unwrap();
+            assert_eq!(notification.method, method::STORY_CHANGED);
+            let changed: StoryChanged = params(&notification);
+            if changed.revision > before.revision {
+                return changed;
+            }
+        }
     }
 }
 
@@ -142,14 +147,13 @@ fn a_story_file_changes_the_story_in_under_a_second() {
     let text = "why: Writes failed on Wi-Fi.\nmain: [index.rs]\n";
     let written = Instant::now();
     fs::write(worktree.join(STORY_FILE), text).unwrap();
-    let changed = setup.next_story();
+    let changed = setup.next_story_after(&before);
     assert!(written.elapsed() < A_SECOND, "{:?}", written.elapsed());
     let story = setup.story();
     assert_eq!(paths(&story.main), ["index.rs"]);
     assert_eq!(whys(&story), [("Writes failed on Wi-Fi.", WhyFrom::Writer)]);
     assert_eq!(changed.session, setup.arms.session);
     assert_eq!(changed.revision, story.revision);
-    assert!(story.revision > before.revision);
     assert_eq!(setup.next_method(LONGER_THAN_A_CHANGE_TAKES), None);
 }
 

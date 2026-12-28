@@ -41,6 +41,19 @@ When an arm names no decision, its chip says "No decisions". Often there was not
 
 A handoff is at most 8,000 characters. You can still read an arm's full transcript. See [ADR 0017](../adrs/0017-handoffs.md).
 
+## What the arms did
+
+You can start arms and look away. The **Activity** list under the diff says what each one did while you were gone ([screen](../../design/previews/ship-a-feature/237-activity.png)):
+
+- **One row is one turn of one arm,** like "12:08 Writer done, +9 −2 in client.ts". The row changes while the arm works, and stays when it ends.
+- **An amber row needs you.** The arm asks for something, or its agent is at its limit. A red row failed, and says why.
+- **Click a row** to read that turn in the arm's thread.
+- **"14 actions" next to the arm chips** opens the list. An action is one thing an arm did, like reading a file or running a command.
+
+The list is still there after a restart. It costs no tokens: a line like "done: All 14 tests pass." comes from the arm's own handoff.
+
+When every step of the plan is done, the same words show above the PR summary: "Tester: All 14 tests pass." The Tester says so, not tako. When no arm ran the tests, tako says that.
+
 ## Token use
 
 Every arm uses tokens from your own plan or API key. tako shows how many, in the numbers your agent reports ([screen](../../design/previews/build-your-own/235-token-use.png)):

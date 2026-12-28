@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tako_protocol::activity::{ActivityChanged, ActivityRow};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmStarted, ArmTurnEnded, ArmUpdate,
@@ -35,6 +36,7 @@ pub struct LiveSessions {
 #[derive(Debug)]
 pub struct LiveSession {
     info: SessionInfo,
+    activity: BTreeMap<u32, ActivityRow>,
     arms: BTreeMap<ArmId, LiveArm>,
 }
 
@@ -259,6 +261,22 @@ impl LiveSessions {
         }
     }
 
+    pub fn apply_activity(&mut self, session: &SessionId, rows: Vec<ActivityRow>) {
+        if let Some(live) = self.sessions.get_mut(session) {
+            live.activity = rows.into_iter().map(|row| (row.turn, row)).collect();
+        }
+    }
+
+    fn activity_changed(&mut self, changed: ActivityChanged) -> bool {
+        match self.sessions.get_mut(&changed.session) {
+            Some(live) => {
+                live.activity.insert(changed.row.turn, changed.row);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn drop_history(&mut self, arm: &ArmId) {
         if let Some(live) = self.live_arm_mut(arm)
             && live.history == History::Loading
@@ -312,6 +330,9 @@ impl LiveSessions {
             method::STORY_CHANGED => read(params)
                 .map(|changed| self.story_changed(changed))
                 .is_some(),
+            method::ACTIVITY_CHANGED => {
+                read(params).is_some_and(|changed| self.activity_changed(changed))
+            }
             method::PERMISSION_ASKED => read(params).map(|asked| self.ask(asked)).is_some(),
             method::PERMISSION_CLOSED => read::<PermissionClosed>(params)
                 .is_some_and(|closed| self.close(&closed.permission)),
@@ -524,6 +545,12 @@ impl LiveSession {
         empty.into_iter().chain([failed]).collect()
     }
 
+    pub fn activity(&self) -> impl DoubleEndedIterator<Item = &ActivityRow> {
+        let mut rows: Vec<&ActivityRow> = self.activity.values().collect();
+        rows.sort_by_key(|row| (&row.at, row.turn));
+        rows.into_iter()
+    }
+
     pub fn waits_for_the_limit(&self, arm: &ArmId) -> bool {
         let paused = self.arm_info(arm).is_some_and(|info| info.paused.is_some());
         let ends_with_your_prompt = self
@@ -538,7 +565,11 @@ impl LiveSession {
             .iter()
             .map(|listed| (listed.arm.clone(), LiveArm::default()))
             .collect();
-        LiveSession { info, arms }
+        LiveSession {
+            info,
+            activity: BTreeMap::new(),
+            arms,
+        }
     }
 
     fn way_back(&self, arm: &ArmId) -> Option<Starting> {

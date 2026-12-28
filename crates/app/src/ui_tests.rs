@@ -33,6 +33,7 @@ use crate::theme::palette::{DARK, LIGHT, Palette};
 use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
+mod activity;
 mod appearance;
 mod arms_page;
 mod ask_an_agent;

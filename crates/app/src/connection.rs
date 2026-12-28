@@ -287,14 +287,18 @@ impl Connection {
             move |takod| {
                 let info = takod.get_session(&reading)?;
                 let prompts = takod.list_permissions(Some(&reading));
-                Ok((info, prompts))
+                let activity = takod.list_activity(&reading);
+                Ok((info, prompts, activity))
             },
-            move |connection, (info, prompts), cx| {
+            move |connection, (info, prompts, activity), cx| {
                 connection.follow_arm_trust(&info, cx);
                 repo_badge::use_repos_of_a_session(&info, cx);
                 connection.live.apply_session(info);
                 if let Ok(listed) = prompts {
                     connection.live.apply_prompts(&session, listed.permissions);
+                }
+                if let Ok(listed) = activity {
+                    connection.live.apply_activity(&session, listed.rows);
                 }
             },
             cx,

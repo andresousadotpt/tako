@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::activity::StepsDone;
 use crate::pull_requests::merge_order::Chip;
 use crate::session_status::Tone;
 
@@ -151,4 +152,36 @@ fn a_lost_connection_keeps_what_you_typed(cx: &mut TestAppContext) {
     cx.executor().advance_clock(TYPING_PAUSE);
     cx.run_until_parked();
     assert_eq!(edits(&harness).last(), Some(&summary("Retry writes")));
+}
+
+fn steps_done(cx: &mut TestAppContext) -> Option<StepsDone> {
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let connection = shell::connection(cx).read(cx);
+        StepsDone::of(connection.live_sessions().session(&session())?)
+    })
+}
+
+#[gpui::test]
+fn the_testers_words_show_once_every_step_is_done(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    the_tester_says("All 14 tests pass.", &harness.takod);
+    assert_eq!(steps_done(cx), None);
+    assert!(!harness.is_on_screen("steps-done", cx));
+    every_step_is_done(&harness.takod);
+    let done = steps_done(cx).expect("every step is done");
+    assert_eq!(
+        done.testers_words.as_deref(),
+        Some("Tester: All 14 tests pass.")
+    );
+    assert!(harness.is_on_screen("steps-done", cx));
+}
+
+#[gpui::test]
+fn with_no_testers_words_no_arm_ran_the_tests(cx: &mut TestAppContext) {
+    let harness = open(no_summary(), cx);
+    every_step_is_done(&harness.takod);
+    let done = steps_done(cx).expect("every step is done");
+    assert_eq!(done.testers_words, None);
+    assert!(harness.is_on_screen("steps-done", cx));
 }

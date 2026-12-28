@@ -925,3 +925,20 @@ pub fn go_on_after_a_merge(is_newest: bool, had_a_pull_request: bool) -> [Value;
     });
     [yours, new.to_update()]
 }
+
+pub fn every_step_is_done(takod: &FakeTakod) {
+    let task = tako_testkit::sample_loop_with_every_step_done();
+    let changed = json!({"session": session(), "task": task});
+    takod.notify_app(method::TASK_CHANGED, Some(changed));
+}
+
+pub fn the_tester_says(words: &str, takod: &FakeTakod) {
+    let ended =
+        json!({"is": "ended", "how": "done", "files_read": 0, "changed": null, "says": words});
+    let row = json!({
+        "turn": 1, "at": "2026-12-28T12:16:00Z", "arm": "tester-1", "arm_file": "tester",
+        "name": "Tester", "repos": [], "actions": 4, "state": ended,
+    });
+    let changed = json!({"session": session(), "row": row});
+    takod.notify_app(method::ACTIVITY_CHANGED, Some(changed));
+}

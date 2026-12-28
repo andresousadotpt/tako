@@ -19,6 +19,7 @@ use super::*;
 use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
+mod activity;
 mod compare;
 mod found;
 mod loop_run;
@@ -309,6 +310,8 @@ struct Scene {
     window: (f32, f32),
     task: Task,
     arms: Value,
+    activity: Vec<Value>,
+    prompts: Option<Value>,
     refusal: Option<(&'static str, RpcError)>,
     acts: Vec<Act>,
     said: Option<&'static str>,
@@ -326,6 +329,8 @@ impl Scene {
             window: (SCREEN_WIDTH, SCREEN_HEIGHT),
             task,
             arms: splitter(),
+            activity: Vec::new(),
+            prompts: None,
             refusal: None,
             acts: Vec::new(),
             said: None,
@@ -376,6 +381,10 @@ fn show_another_session(takod: &FakeTakod, scene: &Scene, folders: &[&str]) {
 fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     let mut cx = headless_app();
     let takod = takod_with(&scene.task, scene.arms.clone());
+    takod.set_reply(method::ACTIVITY_LIST, json!({"rows": scene.activity}));
+    if let Some(prompts) = &scene.prompts {
+        takod.set_reply(method::PERMISSION_LIST, prompts.clone());
+    }
     if let Some(folders) = &scene.folders {
         show_another_session(&takod, scene, folders);
     }

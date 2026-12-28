@@ -31,6 +31,7 @@ use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 use tako_terminal::visible_lines;
 
+use crate::activity::{self, ActionsCount, FreeRoom, ShowTurn};
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::compare_card::{AskedTheArm, CompareCards};
@@ -136,6 +137,11 @@ pub struct AskAnAgent {
 impl EventEmitter<AskAnAgent> for SessionView {}
 impl EventEmitter<SaveAsAFolder> for SessionView {}
 
+struct TurnToShow {
+    arm: ArmId,
+    turns_after: usize,
+}
+
 pub struct SessionView {
     connection: Entity<Connection>,
     side_pane: Entity<SidePane>,
@@ -156,6 +162,8 @@ pub struct SessionView {
     load_error: Option<String>,
     agents: Vec<Agent>,
     picked: Option<Target>,
+    turn_to_show: Option<TurnToShow>,
+    room_for_the_count: FreeRoom,
     composer: Entity<TextareaState>,
     composer_session: Option<SessionId>,
     unsent: BTreeMap<SessionId, String>,
@@ -232,6 +240,7 @@ impl SessionView {
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
         let after_merge = cx.new(|cx| AfterMergeView::new(connection.clone(), cx));
         let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
+        let activity = side_pane.read(cx).activity().clone();
         let subscriptions = vec![
             cx.observe(&summary, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&after_merge, |view, _, cx| view.remeasure_the_task(cx)),
@@ -264,6 +273,7 @@ impl SessionView {
             cx.subscribe(&side_pane, |_, _, save: &SaveAsAFolder, cx| {
                 cx.emit(SaveAsAFolder(save.0.clone()))
             }),
+            cx.subscribe(&activity, |view, _, turn, cx| view.show_turn(turn, cx)),
             cx.observe(&editor, |_, _, cx| cx.notify()),
             cx.subscribe(&story, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe(&pull_request_story, |_, _, ask: &AskAnAgent, cx| {
@@ -315,6 +325,8 @@ impl SessionView {
             load_error: None,
             agents: Vec::new(),
             picked: None,
+            turn_to_show: None,
+            room_for_the_count: FreeRoom::default(),
             composer,
             composer_session: None,
             unsent: BTreeMap::new(),
@@ -642,6 +654,41 @@ impl SessionView {
         self.cant_start = None;
         self.sync(cx);
         cx.notify();
+    }
+
+    fn show_turn(&mut self, turn: &ShowTurn, cx: &mut Context<SessionView>) {
+        self.turn_to_show = turn.turns_after.map(|turns_after| TurnToShow {
+            arm: turn.arm.clone(),
+            turns_after,
+        });
+        self.side_pane.update(cx, |pane, cx| pane.open_thread(cx));
+        self.pick(Target::Arm(turn.arm.clone()), cx);
+    }
+
+    fn scroll_to_the_turn(&mut self, cx: &mut Context<SessionView>) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let Some(turn) = self
+            .turn_to_show
+            .take_if(|turn| shown.arm.as_ref() == Some(&turn.arm))
+        else {
+            return;
+        };
+        let thread = self.live(cx).and_then(|live| live.arm(&turn.arm));
+        let entry = thread.and_then(|arm| arm.transcript().start_of_turn(turn.turns_after));
+        if let Some(entry) = entry {
+            let row = shown.task_rows.first.len() + entry;
+            self.scroller
+                .update(cx, |scroller, cx| scroller.scroll_to_item(row, cx));
+        }
+    }
+
+    pub fn show_the_activity(&mut self, cx: &mut Context<SessionView>) {
+        self.editor
+            .update(cx, |editor, cx| editor.go_behind_the_thread(cx));
+        self.side_pane
+            .update(cx, |pane, cx| pane.show_the_activity(cx));
     }
 
     pub fn pick_and_open_card(&mut self, arm: ArmId, cx: &mut Context<SessionView>) {
@@ -1639,6 +1686,7 @@ impl SessionView {
             revision,
             tail,
         });
+        self.scroll_to_the_turn(cx);
     }
 
     fn rows_now(&self, cx: &Context<SessionView>) -> Option<RowsNow> {
@@ -2114,8 +2162,13 @@ impl SessionView {
         let asking = self.connection.read(cx).trust_reports().waiting_arms(info);
         let run = info.task.as_ref().and_then(|task| task.run.as_ref());
         let palette = cx.palette();
+        let count = ActionsCount {
+            count: activity::actions(live),
+            room: self.room_for_the_count.clone(),
+        };
         let row = div()
             .debug_selector(|| "arm-chips".to_string())
+            .relative()
             .flex()
             .flex_wrap()
             .items_center()
@@ -2150,11 +2203,18 @@ impl SessionView {
                 };
                 arm_chip::render(arm, state, view.clone(), cx)
             }))
-            .child(arm_chip::new_arm(
-                target == Target::NewArm,
-                view.clone(),
-                cx,
-            ))
+            .child(
+                div()
+                    .relative()
+                    .child(self.room_for_the_count.measure_the_last_chip(view.clone()))
+                    .child(arm_chip::new_arm(
+                        target == Target::NewArm,
+                        view.clone(),
+                        cx,
+                    )),
+            )
+            .child(self.room_for_the_count.measure_the_row(view.clone()))
+            .children(count.render(view.clone(), cx))
             .child(arm_card::pointer_watch(view));
         Some(row.into_any_element())
     }

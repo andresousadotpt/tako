@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"activity.changed","params":{"row":{"actions":6,"arm":"claude-code-1","arm_file":"writer","at":"2026-12-28T12:08:11Z","name":"Writer","repos":["github.com/acme/sync-service"],"state":{"does":"Edit src/sync/client.ts","is":"works"},"turn":2},"session":"api"}}

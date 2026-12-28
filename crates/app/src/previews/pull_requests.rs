@@ -409,6 +409,27 @@ fn pull_requests_tab_screens() {
     ]);
 }
 
+fn every_step_done(stage: &Stage, cx: &mut HeadlessAppContext) {
+    every_step_is_done(&stage.takod);
+    cx.run_until_parked();
+}
+
+fn the_tests_pass(stage: &Stage, cx: &mut HeadlessAppContext) {
+    every_step_is_done(&stage.takod);
+    the_tester_says("All 14 tests pass.", &stage.takod);
+    cx.run_until_parked();
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn steps_done_screens() {
+    const STATES: &str = "237-activity";
+    preview(&[
+        shot("237-tests-pass", STATES, sample, the_tests_pass),
+        shot("237-no-tests", STATES, sample, every_step_done),
+    ]);
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn summary_check_screens() {

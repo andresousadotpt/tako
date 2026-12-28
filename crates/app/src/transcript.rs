@@ -74,6 +74,14 @@ impl Transcript {
         &self.entries
     }
 
+    pub fn start_of_turn(&self, turns_after: usize) -> Option<usize> {
+        let newest_first = self.entries.iter().enumerate().rev();
+        newest_first
+            .filter(|(_, entry)| matches!(entry, Entry::You(_)))
+            .nth(turns_after)
+            .map(|(place, _)| place)
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }

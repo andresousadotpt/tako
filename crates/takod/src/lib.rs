@@ -1,4 +1,6 @@
 pub mod acp;
+mod activity;
+mod activity_methods;
 mod agent_methods;
 pub mod agents;
 pub mod app_check;
@@ -38,6 +40,7 @@ mod git_host_methods;
 pub mod git_hosts;
 mod index;
 mod index_methods;
+mod json_lines;
 mod language_server_methods;
 pub mod language_servers;
 mod layout;
@@ -92,7 +95,7 @@ mod worktree_methods;
 mod worktrees;
 mod yaml;
 
-pub use config::Config;
+pub use config::{Config, ReadsTheWorktree};
 pub use error::ServeError;
 pub use filevault::DiskEncryption;
 pub use git::ignore_inherited_repo;

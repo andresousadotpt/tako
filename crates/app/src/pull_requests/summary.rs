@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, AppContext, Context, Entity, Focusable, InteractiveElement, IntoElement, ParentElement,
-    Render, Styled, Subscription, Task, Window, div, px,
+    App, AppContext, Context, Div, Entity, Focusable, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Subscription, Task, Window, div, px,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use tako_protocol::session::SessionInfo;
 use tako_protocol::types::SessionId;
 
+use crate::activity::StepsDone;
 use crate::connection::Connection;
 use crate::labels::{self, push};
 use crate::link_state::LinkState;
@@ -231,6 +232,12 @@ impl SummaryView {
             .ok();
         }));
     }
+
+    fn steps_done(&self, cx: &App) -> Option<Div> {
+        let session = self.session.as_ref()?;
+        let live = self.connection.read(cx).live_sessions().session(session)?;
+        Some(StepsDone::of(live)?.render(cx))
+    }
 }
 
 impl Render for SummaryView {
@@ -267,6 +274,7 @@ impl Render for SummaryView {
             .debug_selector(|| "pr-summary".to_string())
             .flex()
             .flex_col()
+            .children(self.steps_done(cx))
             .child(
                 div()
                     .text_role(TextRole::Heading, cx)

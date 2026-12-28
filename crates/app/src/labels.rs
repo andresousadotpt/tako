@@ -26,6 +26,7 @@ use crate::parts::dropdown::CHEVRON;
 use crate::story_files::Modes;
 use crate::story_order::Section;
 
+pub mod activity;
 pub mod compare;
 pub mod first_commit;
 pub mod loop_run;
@@ -815,11 +816,13 @@ pub fn line_count(lines: usize) -> String {
 
 pub fn changes_from(read_at: &str, names_a_repo: bool, zone: &TimeZone) -> String {
     let whose = if names_a_repo { "its" } else { "the" };
-    let time = read_at.parse::<Timestamp>().map_or_else(
-        |_| read_at.to_string(),
-        |time| hours_and_minutes(time, zone),
-    );
+    let time = clock(read_at, zone);
     format!("You see {whose} changes from {time}.")
+}
+
+pub fn clock(at: &str, zone: &TimeZone) -> String {
+    at.parse::<Timestamp>()
+        .map_or_else(|_| at.to_string(), |time| hours_and_minutes(time, zone))
 }
 
 fn hours_and_minutes(time: Timestamp, zone: &TimeZone) -> String {

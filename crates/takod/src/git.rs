@@ -126,6 +126,14 @@ impl Git {
         self
     }
 
+    pub fn with_objects(mut self, own: &Path, theirs: &Path) -> Git {
+        self.own_env.extend([
+            ("GIT_OBJECT_DIRECTORY".into(), own.into()),
+            ("GIT_ALTERNATE_OBJECT_DIRECTORIES".into(), theirs.into()),
+        ]);
+        self
+    }
+
     pub fn with_index(mut self, index: &Path) -> Git {
         self.own_env.push(("GIT_INDEX_FILE".into(), index.into()));
         self

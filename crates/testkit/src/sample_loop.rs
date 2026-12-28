@@ -38,6 +38,26 @@ pub fn sample_loop(moment: LoopMoment) -> Task {
     task
 }
 
+pub fn sample_loop_with_every_step_done() -> Task {
+    let mut task = sample_loop(LoopMoment::SentBack);
+    if let Some(run) = &mut task.run {
+        run.state = LoopRunState::Done;
+        run.sent_back = None;
+        for stage in &mut run.stages {
+            stage.state = RunStageState::Done;
+            for arm in &mut stage.arms {
+                arm.state = RunStageArmState::Done;
+            }
+        }
+    }
+    if let Some(plan) = &mut task.plan {
+        for step in &mut plan.steps {
+            step.state = tako_protocol::task::StepState::Done;
+        }
+    }
+    task
+}
+
 pub fn sample_loop_with_every_arm_off() -> Task {
     let mut task = sample_task("plan-waiting");
     let mut run = run(LoopMoment::Running);

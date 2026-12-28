@@ -105,6 +105,12 @@ impl Task {
 }
 
 impl LoopRun {
+    pub fn name_of(&self, arm: &ArmId) -> Option<&str> {
+        let mut arms = self.stages.iter().flat_map(|stage| &stage.arms);
+        let listed = arms.find(|listed| listed.arm == *arm)?;
+        Some(&listed.name)
+    }
+
     pub fn handed_over_no_decisions(&self, arm: &ArmId) -> bool {
         let mut arms = self.stages.iter().flat_map(|stage| &stage.arms);
         arms.any(|listed| listed.arm == *arm && listed.handed_over_no_decisions)

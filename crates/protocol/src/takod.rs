@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::activity::ActivityListResult;
 use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
@@ -88,6 +89,8 @@ pub trait Takod: Send + Sync {
     fn rebuild_index(&self) -> Result<Empty, CallError>;
     fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError>;
+    fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError>;
+
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
@@ -351,6 +354,10 @@ impl Takod for Client {
 
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
         Client::search_code(self, params)
+    }
+
+    fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError> {
+        Client::list_activity(self, session)
     }
 
     fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError> {
