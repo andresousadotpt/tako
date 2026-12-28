@@ -41,6 +41,17 @@ When an arm names no decision, its chip says "No decisions". Often there was not
 
 A handoff is at most 8,000 characters. You can still read an arm's full transcript. See [ADR 0017](../adrs/0017-handoffs.md).
 
+## Token use
+
+Every arm uses tokens from your own plan or API key. tako shows how many, in the numbers your agent reports ([screen](../../design/previews/build-your-own/235-token-use.png)):
+
+- **The ring on an arm's chip** fills as the arm's context fills. The context is what the agent can keep in mind at once. From 80%, the ring is amber: the agent may compact its context soon, and the arm can lose details.
+- **The arm's card** has the numbers, like "84k / 200k", and the tokens the arm used in this task.
+- **The top bar** has the total of the session's arms.
+- **[Settings › Agents and models](settings.md#agents-and-models)** has the tokens each agent and bot used this week.
+
+tako shows tokens, never a price. An agent that doesn't report them has no ring, and its card says so.
+
 ## Custom arms
 
 An arm is a file (YAML or Markdown). When you create one, tako asks where it goes: `~/.tako/arms/` (global) or `.tako/arms/` in the repo (shared with the team). An arm file sets:

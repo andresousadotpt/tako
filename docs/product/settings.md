@@ -74,7 +74,7 @@ tako runs the agents you already use, over ACP, with their own login. It never s
 - **Permission mode for sessions**: Accept edits. Arms edit their own worktree without asking, and ask before commands, the network, or files outside it. Your agent settings can let a command in the agent's sandbox run without asking. The modes are Read only, Ask, Accept edits, Auto review, and Full access. A mode the agent doesn't offer is grayed out. See [ADR 0013](../adrs/0013-permission-modes.md).
 - **Permission rules**: your allow, ask, and deny rules, like `run(npm test *)` or `read(.env)`. tako ships deny rules for pushes and your keys. To turn one off, list it under `permissions.drop`. **Always allow** on a prompt adds a rule here.
 - **Permission mode for new bots**: Ask, with your rules. Bots run while you're away, so tako refuses what your rules don't allow, and the bot's report lists it. Each bot can set its own mode in its file. See [ADR 0013](../adrs/0013-permission-modes.md).
-- **Tokens**: how many tokens each agent and each bot used this week. Agents don't report how much of your plan is left, so tako shows tokens, not a percentage.
+- **Tokens this week**: how many tokens each agent and each bot used since Monday. Agents don't report how much of your plan is left, so tako shows tokens, not a percentage.
 
 ## MCP servers
 

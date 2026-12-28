@@ -85,6 +85,8 @@ mod text_search_methods;
 mod timestamp;
 pub mod trust;
 mod trust_methods;
+mod usage;
+mod usage_methods;
 mod watcher;
 mod worktree_methods;
 mod worktrees;

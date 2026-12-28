@@ -168,6 +168,9 @@ tako turns on that one unstable feature for the token totals ([ADR 0003](../adrs
 - **Per turn, so tako adds them up.** Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): both shipped adapters put `usage` with `totalTokens` for one turn on the `session/prompt` result. Neither sends `cumulativeUsage`, which is in the draft schema only ([ACP schema][acp-schema]).
 - **No per-turn `usage`:** an agent that doesn't send it shows the context only. The hover card shows "Context 84k / 200k" and no "Used in this task". The session total and the totals in Settings leave that agent's turns out.
 - **A turn that fails** returns an error, not a result, so it adds no tokens.
+- **Side agents.** A [ghost prediction](0012-editor.md) and the arm that checks a pull request's summary run beside the arms. Their tokens count for the agent, in Settings. They don't count for an arm or for the session total, because no chip shows them. The log names them `ghost_prediction` and `summary_check`.
+- **A new agent session** starts with an empty context, so the ring goes until the agent reports again. The arm's tokens stay.
+- **`usage_update` stops at `takod`.** The app gets `arm.usage` instead, so `cost` never leaves `takod`, and the arm's history doesn't hold it.
 
 ### Pause queue
 
@@ -189,8 +192,8 @@ Both shipped adapters report rate limits the same way, by their source ([ADR 000
 | What           | Where                                                                               | Format                                                      | Kind   |
 | -------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------ |
 | Model settings | Arm, loop, and session files, and `settings.yaml`                                   | `model:` block ([ADR 0016](../adrs/0016-model-settings.md)) | Source |
-| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only                                          | One line per arm turn                                       | Source |
-| Usage totals   | SQLite in the cache folder                                                          | Built from the log: tokens per session, agent, and bot      | Cache  |
+| Usage log      | `~/.tako/usage/YYYY-MM.jsonl`, append only                                          | One line per turn                                           | Source |
+| Usage totals   | `usage.db`, SQLite in the cache folder                                              | Built from the log: tokens per session, agent, and bot      | Cache  |
 | Handoff files  | `.tako/handoffs/` in the arm's worktree, or the arm's temp folder in a plain folder | Markdown                                                    | Source |
 | Plans          | `~/.tako/sessions/<session>/task-<n>.yaml`                                          | One file per task ([TDD 0014](0014-plan-compare.md#data))   | Source |
 
@@ -200,7 +203,7 @@ A usage log line holds no prompt text:
 {
     "at": "2026-12-18T14:02:11Z",
     "session": "api-2",
-    "arm": "reader",
+    "arm": "reader-1",
     "agent": "claude-code",
     "model": "sonnet",
     "effort": "low",
@@ -213,37 +216,41 @@ A usage log line holds no prompt text:
 
 `tokens` is the turn's `totalTokens`, or `null` when the agent sent no `usage`. `used` and `size` are the context when the turn ended.
 
+`takod` reads only the new bytes of the log into `usage.db`. It builds the file again when it's missing or broken, or when the log got shorter.
+
 ### Interfaces
 
 `takod` adds these JSON-RPC methods and notifications ([ADR 0002](../adrs/0002-process-model.md)):
 
-| Name            | Kind         | What                                                                                                                                                   |
-| --------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `task.plan`     | Request      | Reads the prompt, and returns the task with its plan: the loop, and each arm with its model setting and source ([TDD 0014](0014-plan-compare.md#data)) |
-| `task.start`    | Request      | Starts the plan you saw. Changes to arms and models go through `task.change_plan` ([TDD 0014](0014-plan-compare.md#interfaces))                        |
-| `arm.usage`     | Notification | An arm's `used`, `size`, and `tokens` so far, at most 4 times a second. `tokens` is `null` when the agent sends no `usage`                             |
-| `usage_log.sum` | Request      | `since`: a date. Returns `agents` and `bots`, each with its `tokens` since then                                                                        |
-| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                                               |
+| Name            | Kind         | What                                                                                                                                                                                                     |
+| --------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `task.plan`     | Request      | Reads the prompt, and returns the task with its plan: the loop, and each arm with its model setting and source ([TDD 0014](0014-plan-compare.md#data))                                                   |
+| `task.start`    | Request      | Starts the plan you saw. Changes to arms and models go through `task.change_plan` ([TDD 0014](0014-plan-compare.md#interfaces))                                                                          |
+| `arm.usage`     | Notification | `arm`, and its `usage`: `context` with `used` and `size`, and `tokens` so far. Each is `null` when the agent doesn't report it. At most 4 times a second. `session.get` has the same `usage` on each arm |
+| `usage_log.sum` | Request      | `since`: a time in RFC 3339, because your week starts at your own midnight. Returns `agents` and `bots`, each with its `name` and its `tokens` since then                                                |
+| `arm.paused`    | Notification | An arm paused for a rate limit, with the time it goes on                                                                                                                                                 |
 
 ### UI
 
+[Screen 235](../../design/previews/build-your-own/235-token-use.png) shows the ring, the card, the session total, and the tokens in Settings.
+
 - **Plan view:** each arm with "Sonnet 5.5 · low · from the loop". Click to change.
-- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task 31k".
-- **Top bar:** the session total, "412k tokens used".
-- **Settings › Agents and models:** tokens per agent and per bot this week, from `usage_log.sum`.
+- **Arm chip:** a small ring fills as the context fills. At 80% it turns amber. Hover shows "Context 84k / 200k" and "Used in this task 31k tokens".
+- **Top bar:** the session total, "412k tokens used". It shows once a turn has reported its tokens. It hides before the title is cut, and in a window under 1,180 px.
+- **Settings › Agents and models:** a bar per agent and per bot, with the tokens used since Monday, from `usage_log.sum`.
 - **Paused arm:** "Paused: Claude Code limit. Resumes at 14:00".
 
 ### Errors
 
-| What fails                               | What you see                                                  |
-| ---------------------------------------- | ------------------------------------------------------------- |
-| The agent doesn't offer the arm's model  | The arm fails. Its chip shows the error with the model's name |
-| The model doesn't offer the arm's effort | The arm runs on the agent's default effort. The chip says so  |
-| The agent lists no `model` option        | "Model set by the agent" on the chip                          |
-| No `usage_update` from the agent         | No ring. The hover card says the agent doesn't report usage   |
-| No per-turn `usage` from the agent       | The hover card shows the context only. Totals leave it out    |
-| A handoff has no Decisions               | "No decisions" on the chip, so you can check the handoff      |
-| A rate limit                             | The arm pauses and shows when it goes on                      |
+| What fails                               | What you see                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------------- |
+| The agent doesn't offer the arm's model  | The arm fails. Its chip shows the error with the model's name           |
+| The model doesn't offer the arm's effort | The arm runs on the agent's default effort. The chip says so            |
+| The agent lists no `model` option        | "Model set by the agent" on the chip                                    |
+| No `usage_update` from the agent         | No ring. The hover card says "This agent doesn't report its token use." |
+| No per-turn `usage` from the agent       | The hover card shows the context only. Totals leave it out              |
+| A handoff has no Decisions               | "No decisions" on the chip, so you can check the handoff                |
+| A rate limit                             | The arm pauses and shows when it goes on                                |
 
 ## Options
 
@@ -278,7 +285,7 @@ Each step ships on its own and leaves tako working.
 
 1. **Model settings.** Parse the `model` block in arm, loop, and settings files. Resolve it, set it with `session/set_config_option` after `session/new` and before the first prompt, and show it on the chip.
 2. **Plan view.** `task.plan` and `task.start`. Show each arm and its model before it starts, and let you change them.
-3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals.
+3. **Usage meter.** Turn on `unstable_end_turn_token_usage`. Read `usage_update` and the per-turn `usage`, write the usage log, and show the ring and the totals. Built (#50).
 4. **Pause queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files. Built (#49).
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile. Built (#48).
@@ -293,6 +300,7 @@ Each step ships on its own and leaves tako working.
 What @andresousadotpt decided on 2026-12-27:
 
 - **In Auto, the Tester and the Reviewer stay out** only when the prompt names nothing but docs.
+- **Token use looks like [screen 235](../../design/previews/build-your-own/235-token-use.png).** Until #13 builds the rest, Settings › Agents and models shows only the tokens.
 
 ## Sources
 

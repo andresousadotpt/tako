@@ -17,6 +17,7 @@ use tako_protocol::story::StoryChanged;
 use tako_protocol::task::TaskChanged;
 use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{NotFoundData, SessionId};
+use tako_protocol::usage::ArmUsageChanged;
 use tako_protocol::worktree::Worktree;
 use tako_protocol::{CallError, method};
 
@@ -303,6 +304,7 @@ impl LiveSessions {
             method::ARM_RESUMED => read(params).is_some_and(|resumed| self.arm_resumed(resumed)),
             method::ARM_STOPPED => read(params).is_some_and(|stopped| self.arm_stopped(stopped)),
             method::ARM_MODE => read(params).is_some_and(|mode| self.arm_mode(mode)),
+            method::ARM_USAGE => read(params).is_some_and(|usage| self.arm_usage(usage)),
             method::ARM_MODEL => read(params).is_some_and(|model| self.arm_model(model)),
             method::WORKTREE_CHANGED => read(params)
                 .map(|worktree| self.worktrees.change(worktree))
@@ -435,6 +437,10 @@ impl LiveSessions {
     fn arm_mode(&mut self, mode: ArmMode) -> bool {
         let arm = mode.arm.clone();
         self.change_arm(&arm, |info| info.mode = Some(mode))
+    }
+
+    fn arm_usage(&mut self, changed: ArmUsageChanged) -> bool {
+        self.change_arm(&changed.arm, |info| info.usage = Some(changed.usage))
     }
 
     fn arm_model(&mut self, model: ArmModel) -> bool {
@@ -722,6 +728,7 @@ mod tests {
             has_agent_session: true,
             prompt_waits: false,
             config: ArmConfig::On,
+            usage: None,
         }
     }
 

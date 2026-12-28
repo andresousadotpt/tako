@@ -2080,7 +2080,7 @@ impl SessionView {
         }
     }
 
-    fn live<'a>(&self, cx: &'a App) -> Option<&'a LiveSession> {
+    pub fn live<'a>(&self, cx: &'a App) -> Option<&'a LiveSession> {
         let session = self.session.as_ref()?;
         self.connection.read(cx).live_sessions().session(session)
     }

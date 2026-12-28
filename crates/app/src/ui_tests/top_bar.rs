@@ -50,7 +50,9 @@ fn open(folders: usize, arms: &[Value], task: Option<&str>, cx: &mut TestAppCont
 }
 
 fn working() -> Value {
-    listed_arm("writer-1", "claude-code", true)
+    let mut arm = listed_arm("writer-1", "claude-code", true);
+    arm["usage"] = json!({"context": null, "tokens": 412_000});
+    arm
 }
 
 fn idle() -> Value {
@@ -80,6 +82,7 @@ fn assert_that_the_bar_fits(harness: &Harness, width: f32, cx: &mut TestAppConte
         "add-folder",
         "mode-picker",
         "stop-all",
+        "tokens-used",
         "open-in-terminal",
         "go-in-the-top-bar",
     ];
@@ -137,6 +140,7 @@ fn the_widths_that_tako_computes_are_the_drawn_ones(cx: &mut TestAppContext) {
                 title: "retry",
                 folders: &folders,
                 mode: "Accept edits",
+                tokens: Some("412k tokens used"),
                 has_stop_all: true,
                 has_go: true,
                 push: None,
@@ -151,6 +155,7 @@ fn the_widths_that_tako_computes_are_the_drawn_ones(cx: &mut TestAppContext) {
         ("add-folder", widths.add_folder),
         ("mode-picker", widths.mode.with_prefix),
         ("stop-all", widths.stop_all.unwrap()),
+        ("tokens-used", widths.tokens.unwrap()),
         ("open-in-terminal", widths.terminal.with_keys),
         ("go-in-the-top-bar", widths.go.unwrap()),
     ] {

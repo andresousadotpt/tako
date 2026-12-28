@@ -72,6 +72,7 @@ pub struct Running {
 
 pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Running {
     start_filevault_check(daemon, is_new_home);
+    read_the_usage_log(daemon);
     let running = start_index(daemon);
     let meaning = start_meaning(daemon);
     if let Some(watcher) = start_watcher(daemon, &running) {
@@ -83,6 +84,11 @@ pub fn start(daemon: &Arc<Daemon>, is_new_home: bool) -> Running {
         _meaning: meaning,
         _index: running,
     }
+}
+
+fn read_the_usage_log(daemon: &Arc<Daemon>) {
+    let daemon = Arc::clone(daemon);
+    tokio::task::spawn_blocking(move || daemon.usage().read_the_log());
 }
 
 fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {

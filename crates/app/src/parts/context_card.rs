@@ -3,7 +3,7 @@ use gpui::{
     relative,
 };
 
-use crate::parts::context_ring::NEAR_LIMIT;
+use crate::parts::context_ring::{NEAR_LIMIT, ring_colors};
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -11,67 +11,81 @@ use crate::theme::{TakoTheme, hsla};
 pub struct ContextCard {
     pub arm: SharedString,
     pub model: SharedString,
-    pub context: SharedString,
-    pub used: f32,
-    pub used_in_task: SharedString,
-    pub note: SharedString,
+    pub usage: UsageRows,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UsageRows {
+    pub context: Option<(SharedString, f32)>,
+    pub used_in_task: Option<SharedString>,
+    pub note: Option<SharedString>,
 }
 
 pub fn context_card(card: ContextCard, cx: &App) -> Div {
+    let model = small_note(card.model, cx.palette().muted, cx);
+    card_frame(cx)
+        .child(card_heading(card.arm, model, cx))
+        .children(usage_rows(card.usage, cx))
+}
+
+pub fn usage_rows(usage: UsageRows, cx: &App) -> Vec<Div> {
     let palette = cx.palette();
-    let used = card.used.clamp(0.0, 1.0);
-    let near_limit = used >= NEAR_LIMIT;
-    let (accent, track) = if near_limit {
-        (palette.soon, palette.soon_badge)
+    let near_limit = usage
+        .context
+        .as_ref()
+        .is_some_and(|(_, used)| *used >= NEAR_LIMIT);
+    let (numbers, note) = if near_limit {
+        (palette.soon, palette.soon)
     } else {
-        (palette.tako_blue, palette.border)
+        (palette.text, palette.muted)
     };
-    let numbers = if near_limit {
-        palette.soon
-    } else {
-        palette.text
-    };
-    let note = if near_limit {
-        palette.soon
-    } else {
-        palette.muted
-    };
-    let row = |label: &'static str, value: SharedString, color| {
+    let context = usage.context.map(|(count, used)| {
         div()
             .flex()
-            .justify_between()
-            .text_role(TextRole::Detail, cx)
-            .child(div().text_color(hsla(palette.label)).child(label))
-            .child(
-                div()
-                    .text_role(TextRole::Button, cx)
-                    .text_color(hsla(color))
-                    .child(value),
-            )
-    };
-    card_frame(cx)
-        .child(card_heading(
-            card.arm,
-            small_note(card.model, palette.muted, cx),
-            cx,
-        ))
-        .child(row("Context", card.context, numbers))
+            .flex_col()
+            .gap(px(10.))
+            .child(count_row("Context", count, numbers, cx))
+            .child(context_bar(used, cx))
+    });
+    let used_in_task = usage
+        .used_in_task
+        .map(|tokens| count_row("Used in this task", tokens, palette.text, cx));
+    let note = usage.note.map(|text| small_note(text, note, cx));
+    context
+        .into_iter()
+        .chain(used_in_task)
+        .chain(note)
+        .collect()
+}
+
+fn count_row(label: &'static str, count: SharedString, color: Color, cx: &App) -> Div {
+    div()
+        .flex()
+        .justify_between()
+        .text_role(TextRole::Detail, cx)
+        .child(div().text_color(hsla(cx.palette().label)).child(label))
         .child(
             div()
-                .h(px(4.))
-                .w_full()
-                .rounded_full()
-                .bg(hsla(track))
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(used))
-                        .rounded_full()
-                        .bg(hsla(accent)),
-                ),
+                .text_role(TextRole::Button, cx)
+                .text_color(hsla(color))
+                .child(count),
         )
-        .child(row("Used in this task", card.used_in_task, palette.text))
-        .child(small_note(card.note, note, cx))
+}
+
+fn context_bar(used: f32, cx: &App) -> Div {
+    let colors = ring_colors(used, cx.palette());
+    div()
+        .h(px(4.))
+        .w_full()
+        .rounded_full()
+        .bg(colors.track)
+        .child(
+            div()
+                .h_full()
+                .w(relative(used.clamp(0.0, 1.0)))
+                .rounded_full()
+                .bg(colors.used),
+        )
 }
 
 pub fn card_frame(cx: &App) -> Div {

@@ -16,6 +16,7 @@ use crate::storage::RepoId;
 use crate::task::Task;
 use crate::trust::ArmConfig;
 use crate::types::{Empty, SessionId, SessionTitle, TerminalId, without_scratch};
+use crate::usage::ArmUsage;
 use crate::{code, method};
 
 pub const DELETE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -162,6 +163,8 @@ pub struct SessionArm {
     pub prompt_waits: bool,
     #[serde(default)]
     pub config: ArmConfig,
+    #[serde(default)]
+    pub usage: Option<ArmUsage>,
 }
 
 impl SessionArm {

@@ -71,6 +71,7 @@ use tako_protocol::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, SessionState,
     SessionSummary, SessionTitle, Status, StopAllResult, TerminalId,
 };
+use tako_protocol::usage::UsageLogSumResult;
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
     CallError, Incoming, Listener, Notification, Outcome, PROTOCOL, Request, RpcError, Takod,
@@ -566,6 +567,12 @@ impl Takod for FakeTakod {
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
         self.answer(method::CODE_SEARCH, json!(params), || {
             Ok(CodeSearchResult::default())
+        })
+    }
+
+    fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError> {
+        self.answer(method::USAGE_LOG_SUM, json!({"since": since}), || {
+            Ok(UsageLogSumResult::default())
         })
     }
 

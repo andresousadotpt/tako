@@ -260,6 +260,7 @@ mod tests {
             has_agent_session: true,
             prompt_waits: false,
             config: ArmConfig::On,
+            usage: None,
         }
     }
 

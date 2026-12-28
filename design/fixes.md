@@ -17,7 +17,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 - **Must fix, [12-editor](previews/ship-a-feature/12-editor.png).** Dictation shows words while you talk. Parakeet doesn't stream. Show recording (a waveform and the time), then "Transcribing…", then the text.
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png) and [8-new-session](previews/ship-a-feature/8-new-session.png).** Each arm shows its agent, model, effort, and where it came from: "Sonnet 5.5 · low · from the loop". You can change them before **Go**. See [RFC 0001](../docs/rfcs/0001-token-use.md).
-- **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k").
+- **Should fix.** Show tokens per arm and per session, and the context bar ("84k / 200k"). Draw them like [235-token-use](previews/build-your-own/235-token-use.png).
 - **Should fix, screens 50, 51, 53, 55, 61–65, 67, 85–87, 96, 98–100, 107, and in [Terminal](previews/terminal/README.md) 68, 70, 72.** The right pane still has a **Story** tab and rows in boxes. Draw it like [11-diff-story](previews/ship-a-feature/11-diff-story.png): the tab says **Diff**, and the rows use the full width.
 - **Should fix, [10-plan](previews/ship-a-feature/10-plan.png).** A new step says "New step for api. Enter saves. Esc cancels.", not "You're editing it." For all repos, it says "New step for every repo. Enter saves. Esc cancels."
 - **Should fix, screens 2, 60, 101–103, 105, and in [Editor](previews/editor/README.md) 115.** In the compare card, draw a 1 px line in the `border` color around "Your guess" and around "What the Writer did", like [176-compare-states](previews/ship-a-feature/176-compare-states.png).
@@ -53,7 +53,7 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 ## Repos and settings
 
-- **Must fix, [29-agents-and-models](previews/repos-and-settings/29-agents-and-models.png).** No "% of your Claude plan". Show tokens per agent and per bot.
+- **Must fix, [29-agents-and-models](previews/repos-and-settings/29-agents-and-models.png).** No "% of your Claude plan". Show tokens per agent and per bot, like [235-token-use](previews/build-your-own/235-token-use.png).
 - **Should fix, [29-agents-and-models](previews/repos-and-settings/29-agents-and-models.png).** Replace the placeholder "Edit only in its worktree". Add **Permission mode for sessions**: Accept edits, **Permission rules** with **Edit**, and **Permission mode for new bots**: Ask. See [0013](../docs/adrs/0013-permission-modes.md).
 - **Should fix, [29-agents-and-models](previews/repos-and-settings/29-agents-and-models.png).** Replace the model per agent and the "Default agent" row with one **Default**: agent, model, effort.
 - **Should fix, [29-agents-and-models](previews/repos-and-settings/29-agents-and-models.png).** Rename the permission mode "Auto" to **Auto review**.

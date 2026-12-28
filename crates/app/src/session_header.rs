@@ -27,6 +27,7 @@ const TITLE_ID: &str = "session-title";
 pub const ADD_FOLDER_ID: &str = "add-folder";
 pub const STOP_ALL_ID: &str = "stop-all";
 pub const STOP_ALL_CONFIRM_ID: &str = "stop-all-confirm";
+pub const TOKENS_USED_ID: &str = "tokens-used";
 pub const HEADER_ERROR_ID: &str = "header-error";
 
 pub const PALETTE_ACTIONS: &[PaletteAction] = &[
@@ -251,6 +252,15 @@ pub fn stop_all_button(
         .into_any_element()
 }
 
+pub fn tokens_used(text: String, cx: &App) -> impl IntoElement {
+    div()
+        .debug_selector(|| TOKENS_USED_ID.to_string())
+        .flex_none()
+        .text_role(TextRole::Detail, cx)
+        .text_color(hsla(cx.palette().text_soft))
+        .child(text)
+}
+
 pub fn header_error(error: String, cx: &App) -> impl IntoElement {
     div()
         .debug_selector(|| HEADER_ERROR_ID.to_string())
@@ -294,6 +304,7 @@ mod tests {
             has_agent_session: true,
             prompt_waits: false,
             config: ArmConfig::On,
+            usage: None,
         }
     }
 

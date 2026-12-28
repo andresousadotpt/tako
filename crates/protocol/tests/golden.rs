@@ -147,6 +147,9 @@ use tako_protocol::types::{
     SessionSummary, SessionTitle, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
     TerminalId, TitleFrom, WaitsFor,
 };
+use tako_protocol::usage::{
+    ArmUsage, ArmUsageChanged, ContextUse, TokensUsed, UsageLogSumParams, UsageLogSumResult,
+};
 use tako_protocol::worktree::{
     ChangedFile, FailedRead, FileStatus, GitFailedData, LeftOut, Since, Watching, WhyLeftOut,
     Worktree, WorktreeWatchParams, WorktreeWatchResult,
@@ -3054,6 +3057,7 @@ fn session_info() -> SessionInfo {
                 has_agent_session: true,
                 prompt_waits: false,
                 config: ArmConfig::Off,
+                usage: Some(arm_usage()),
             },
             SessionArm {
                 arm: ArmId("codex-1".to_string()),
@@ -3080,6 +3084,7 @@ fn session_info() -> SessionInfo {
                 has_agent_session: false,
                 prompt_waits: true,
                 config: ArmConfig::On,
+                usage: None,
             },
         ],
         first_message: Some(FirstMessage {
@@ -4270,9 +4275,67 @@ fn arm_model() -> ArmModel {
     }
 }
 
+fn arm_usage() -> ArmUsage {
+    ArmUsage {
+        context: Some(ContextUse {
+            used: 84_210,
+            size: 200_000,
+        }),
+        tokens: Some(236_000),
+    }
+}
+
 fn model_messages() -> Vec<(&'static str, String)> {
     vec![
         ("arm-model", notification(method::ARM_MODEL, arm_model())),
+        (
+            "arm-usage",
+            notification(
+                method::ARM_USAGE,
+                ArmUsageChanged {
+                    arm: arm(),
+                    usage: arm_usage(),
+                },
+            ),
+        ),
+        (
+            "arm-usage-not-reported",
+            notification(
+                method::ARM_USAGE,
+                ArmUsageChanged {
+                    arm: arm(),
+                    usage: ArmUsage::default(),
+                },
+            ),
+        ),
+        (
+            "usage-log-sum-request",
+            request(
+                method::USAGE_LOG_SUM,
+                Some(value(UsageLogSumParams {
+                    since: "2026-12-14T00:00:00Z".to_string(),
+                })),
+            ),
+        ),
+        (
+            "usage-log-sum-result",
+            result(UsageLogSumResult {
+                agents: vec![
+                    TokensUsed {
+                        name: "claude-code".to_string(),
+                        tokens: Some(2_400_000),
+                    },
+                    TokensUsed {
+                        name: "my-agent".to_string(),
+                        tokens: None,
+                    },
+                ],
+                bots: vec![TokensUsed {
+                    name: "triage".to_string(),
+                    tokens: Some(42_000),
+                }],
+            }),
+        ),
         (
             "session-set-model-request",
             request(

@@ -48,7 +48,7 @@ Screens 219 to 221 draw the states that these leave out. @andresousadotpt approv
 ## Non-goals
 
 - **Rows for parts that don't exist yet.** A switch that does nothing misleads you. Each row comes with its part: updates (#20), practice in the menu bar (#69), and the learner model (#52).
-- **Agents and models, MCP servers, Notifications, Dictation, and the tour.** #13, #14, #16, and #18 build them.
+- **MCP servers, Notifications, Dictation, the tour, and most of Agents and models.** #13, #14, #16, and #18 build them. Agents and models has only the tokens this week ([TDD 0001](0001-token-use.md#ui)).
 - **Repo settings.** They live on the Repos page (#182).
 
 ## Design
@@ -71,6 +71,7 @@ One table, `settings_page/rows.rs`, lists every row: its section, group, name, t
 | General            | Syntax theme         | Light, Dark                                                  |
 | General            | Editor               | Completion, Inlay hints, Semantic colors                     |
 | General            | Command line         | tako command                                                 |
+| Agents and models  | -                    | Its own view: the tokens this week                           |
 | Loops and learning | Learning             | Ghost prediction                                             |
 | Knowledge library  | -                    | Its own view                                                 |
 | Privacy and data   | Your files           | `~/.tako`, Indexes, Disk encryption                          |

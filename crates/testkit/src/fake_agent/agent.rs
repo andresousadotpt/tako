@@ -10,7 +10,7 @@ use agent_client_protocol::v1::schema::{
     CancelNotification, ClientRequest, CompleteElicitationNotification, ContentBlock, ContentChunk,
     CreateElicitationRequest, ElicitationAction, ElicitationSessionScope, ElicitationUrlMode,
     InitializeResponse, PermissionOption, PromptResponse, RequestPermissionRequest, SessionId,
-    SessionNotification, SessionUpdate, StopReason,
+    SessionNotification, SessionUpdate, StopReason, Usage,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error};
@@ -51,8 +51,19 @@ struct Run {
 }
 
 enum TurnEnd {
-    Stop(StopReason),
+    Done(Box<PromptResponse>),
     Error(Error),
+}
+
+impl TurnEnd {
+    fn stopped(reason: StopReason) -> TurnEnd {
+        TurnEnd::Done(Box::new(PromptResponse::new(reason)))
+    }
+
+    fn with_tokens(tokens: u64) -> TurnEnd {
+        let response = PromptResponse::new(StopReason::EndTurn);
+        TurnEnd::Done(Box::new(response.usage(Usage::new(tokens, tokens, 0))))
+    }
 }
 
 pub async fn serve(
@@ -319,7 +330,7 @@ async fn run_turn(
     connection: ConnectionTo<Client>,
 ) -> Result<(), Error> {
     match play_turn(&run, &session, &connection).await {
-        Ok(TurnEnd::Stop(reason)) => respond(responder, PromptResponse::new(reason)),
+        Ok(TurnEnd::Done(response)) => respond(responder, *response),
         Ok(TurnEnd::Error(error)) => responder.respond_with_error(error),
         Err(error) => run.fail(responder, error),
     }
@@ -345,10 +356,11 @@ async fn play_turn(
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
             Step::ElicitUrl(elicit) => elicit_url(connection, session, number, elicit).await?,
             Step::Error(error) => return Ok(TurnEnd::Error(error.into_error())),
-            Step::EndTurn => return Ok(TurnEnd::Stop(StopReason::EndTurn)),
+            Step::EndTurnWithTokens(tokens) => return Ok(TurnEnd::with_tokens(tokens)),
+            Step::EndTurn => return Ok(TurnEnd::stopped(StopReason::EndTurn)),
             Step::WaitForCancel => {
                 run.wait_for_cancel().await;
-                return Ok(TurnEnd::Stop(StopReason::Cancelled));
+                return Ok(TurnEnd::stopped(StopReason::Cancelled));
             }
             Step::Crash => {
                 run.crash(number);

@@ -38,6 +38,7 @@ impl Section {
         matches!(
             self,
             Section::General
+                | Section::AgentsAndModels
                 | Section::LoopsAndLearning
                 | Section::KnowledgeLibrary
                 | Section::PrivacyAndData

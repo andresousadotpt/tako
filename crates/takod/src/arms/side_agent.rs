@@ -8,6 +8,7 @@ use agent_client_protocol::v1::schema::{
     SelectedPermissionOutcome, SessionId,
 };
 use serde_json::Value;
+use tako_protocol::arm::ArmId;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -28,9 +29,19 @@ const MAX_ANSWER: usize = 1_000_000;
 const MESSAGE: &str = "agent_message_chunk";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MayUseTools {
-    AsYourRulesSay,
-    Never,
+pub enum SideJob {
+    GhostPrediction,
+    SummaryCheck,
+}
+
+impl SideJob {
+    fn name_in_the_usage_log(self) -> ArmId {
+        let name = match self {
+            SideJob::GhostPrediction => "ghost_prediction",
+            SideJob::SummaryCheck => "summary_check",
+        };
+        ArmId(name.to_string())
+    }
 }
 
 pub struct SideAgent {
@@ -43,7 +54,7 @@ struct Talk {
     daemon: Arc<Daemon>,
     spec: ArmSpec,
     folder: PathBuf,
-    may_use_tools: MayUseTools,
+    job: SideJob,
     client: AcpClient,
     gate: ArmGate,
     events: mpsc::UnboundedReceiver<AgentEvent>,
@@ -59,10 +70,10 @@ impl SideAgent {
     pub async fn launch(
         daemon: &Arc<Daemon>,
         spec: ArmSpec,
-        may_use_tools: MayUseTools,
+        job: SideJob,
     ) -> Result<SideAgent, String> {
         let temp = spec.temp.clone();
-        let launched = launch(daemon, spec, may_use_tools).await;
+        let launched = launch(daemon, spec, job).await;
         if launched.is_err() {
             temp::remove(&temp);
         }
@@ -95,7 +106,7 @@ impl SideAgent {
 async fn launch(
     daemon: &Arc<Daemon>,
     mut spec: ArmSpec,
-    may_use_tools: MayUseTools,
+    job: SideJob,
 ) -> Result<SideAgent, String> {
     temp::create(&spec.temp).map_err(|error| error.to_string())?;
     let folder = spec.workplace.folder().to_path_buf();
@@ -119,7 +130,7 @@ async fn launch(
         daemon: Arc::clone(daemon),
         spec,
         folder,
-        may_use_tools,
+        job,
         client,
         gate: gate.with_nobody_there(),
         events,
@@ -159,7 +170,9 @@ impl Talk {
                 biased;
                 Some(event) = self.events.recv() => self.take(event, modes, &mut answer)?,
                 ended = &mut prompting => {
-                    ended.map_err(shown)?;
+                    let response = ended.map_err(shown)?;
+                    let arm = self.job.name_in_the_usage_log();
+                    self.daemon.usage().turn_ended(self.spec.turn(arm, &response));
                     break;
                 }
             }
@@ -224,9 +237,9 @@ impl Talk {
 
     fn reply(&self, asked: PermissionRequest, modes: &ArmModes) {
         let PermissionRequest { request, responder } = asked;
-        let decision = match self.may_use_tools {
-            MayUseTools::AsYourRulesSay => self.gate.decide(&self.daemon, modes, &request),
-            MayUseTools::Never => Decision::Cancel,
+        let decision = match self.job {
+            SideJob::SummaryCheck => self.gate.decide(&self.daemon, modes, &request),
+            SideJob::GhostPrediction => Decision::Cancel,
         };
         let outcome = match decision {
             Decision::Answer(option) => selected(option),

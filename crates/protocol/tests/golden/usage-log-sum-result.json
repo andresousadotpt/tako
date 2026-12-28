@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"agents":[{"name":"claude-code","tokens":2400000},{"name":"my-agent","tokens":null}],"bots":[{"name":"triage","tokens":42000}]}}

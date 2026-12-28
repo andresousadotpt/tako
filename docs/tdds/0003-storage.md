@@ -316,12 +316,13 @@ This keeps your comments, your order, and every other line. A new list or block 
 ├── tako.db          SQLite, with tako.db-wal and tako.db-shm
 ├── code/            the tantivy index
 ├── meaning.db       the vectors for search by meaning
+├── usage.db         the tokens used, added up from the usage log
 └── models/          the model files for search by meaning
 ```
 
 On Linux the folder is `$XDG_CACHE_HOME/tako`, or `~/.cache/tako` ([ADR 0005](../adrs/0005-storage-search.md)). With `TAKO_HOME` set, the cache goes in `$TAKO_HOME/cache/`, so a CI run or a test home never touches your real cache. `takod`'s config holds the cache folder, so tests pass a temp folder.
 
-- **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one. It keeps `meaning.db` and `models/`, because they take long to get back.
+- **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one. It keeps `meaning.db` and `models/`, because they take long to get back, and `usage.db`, which has its own source.
 - **A new cache starts empty.** The walk on start fills it, the same walk that catches changes made while `takod` was off. Search finds each file as soon as it's indexed.
 - **Nothing in the cache is source.** Every row comes from a file. Lose it, and you lose only time.
 

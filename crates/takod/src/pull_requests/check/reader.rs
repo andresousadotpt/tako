@@ -5,7 +5,7 @@ use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use crate::arms::runner::ArmSpec;
-use crate::arms::side_agent::{MayUseTools, SideAgent};
+use crate::arms::side_agent::{SideAgent, SideJob};
 use crate::daemon::Daemon;
 
 const LIMIT: Duration = Duration::from_secs(300);
@@ -23,7 +23,7 @@ pub async fn ask(
     prompt: &str,
     stop: oneshot::Receiver<()>,
 ) -> Read {
-    let mut agent = match SideAgent::launch(daemon, spec, MayUseTools::AsYourRulesSay).await {
+    let mut agent = match SideAgent::launch(daemon, spec, SideJob::SummaryCheck).await {
         Ok(agent) => agent,
         Err(reason) => return Read::Failed(reason),
     };

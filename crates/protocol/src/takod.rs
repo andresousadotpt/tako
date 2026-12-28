@@ -57,6 +57,7 @@ use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, Status,
     StopAllResult, TerminalId,
 };
+use crate::usage::UsageLogSumResult;
 use crate::worktree::WorktreeWatchResult;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +88,7 @@ pub trait Takod: Send + Sync {
     fn rebuild_index(&self) -> Result<Empty, CallError>;
     fn read_again(&self, params: &ReadAgainParams) -> Result<Empty, CallError>;
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError>;
+    fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError>;
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError>;
     fn find_files(&self, params: &FileFindParams) -> Result<FileFindResult, CallError>;
     fn search_text(&self, params: &FileSearchTextParams)
@@ -349,6 +351,10 @@ impl Takod for Client {
 
     fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, CallError> {
         Client::search_code(self, params)
+    }
+
+    fn sum_usage_log(&self, since: &str) -> Result<UsageLogSumResult, CallError> {
+        Client::sum_usage_log(self, since)
     }
 
     fn repo_branch(&self, folder: &Path) -> Result<RepoBranchResult, CallError> {

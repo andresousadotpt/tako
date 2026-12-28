@@ -17,6 +17,7 @@ use crate::session_view::AskAnAgent;
 use crate::settings_page::library::KnowledgeLibrary;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 use crate::settings_page::sections::Section;
+use crate::settings_page::tokens::TokensThisWeek;
 use crate::settings_page::values::{Choice, FontPicker, Picker};
 use crate::settings_page::your_mac::YourMac;
 use crate::shortcut::{
@@ -33,6 +34,7 @@ pub mod pictures;
 mod privacy;
 pub mod rows;
 pub mod sections;
+mod tokens;
 pub mod values;
 mod view;
 mod your_mac;
@@ -80,6 +82,7 @@ pub struct SettingsPage {
     ask_error: Option<String>,
     your_mac: YourMac,
     library: Entity<KnowledgeLibrary>,
+    tokens: Entity<TokensThisWeek>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,6 +96,7 @@ impl SettingsPage {
     ) -> SettingsPage {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SETTINGS));
         let library = cx.new(|cx| KnowledgeLibrary::new(connection.clone(), window, cx));
+        let tokens = cx.new(|cx| TokensThisWeek::new(connection.clone(), cx));
         let subscriptions = vec![
             cx.subscribe(&library, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.observe(&connection, |page, _, cx| {
@@ -125,6 +129,7 @@ impl SettingsPage {
             ask_error: None,
             your_mac: YourMac::default(),
             library,
+            tokens,
             _subscriptions: subscriptions,
         }
     }
@@ -153,6 +158,7 @@ impl SettingsPage {
         self.menu = None;
         self.forget_your_mac();
         self.library.update(cx, |library, cx| library.close(cx));
+        self.tokens.update(cx, |tokens, _| tokens.close());
         self.stop_recording(cx);
         cx.notify();
     }
@@ -184,6 +190,9 @@ impl SettingsPage {
         }
         if self.section == Section::KnowledgeLibrary {
             self.library.update(cx, |library, cx| library.open(cx));
+        }
+        if self.section == Section::AgentsAndModels {
+            self.tokens.update(cx, |tokens, cx| tokens.open(cx));
         }
     }
 

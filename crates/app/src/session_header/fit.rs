@@ -66,6 +66,7 @@ pub struct Widths {
     pub more_folders: f32,
     pub add_folder: f32,
     pub mode: ModeWidths,
+    pub tokens: Option<f32>,
     pub terminal: TerminalWidths,
     pub stop_all: Option<f32>,
     pub go: Option<f32>,
@@ -77,6 +78,7 @@ pub struct Shape {
     pub folders: FolderForm,
     pub shown_folders: usize,
     pub mode_has_prefix: bool,
+    pub shows_tokens: bool,
     pub terminal: TerminalForm,
 }
 
@@ -85,9 +87,11 @@ impl Widths {
         let shortest_title = self.title.min(TITLE_KEEPS);
         let mut shapes = Vec::new();
         if !is_narrow {
-            shapes.push((self.roomy(FolderForm::WithBranch), self.title));
-            shapes.push((self.roomy(FolderForm::WithName), self.title));
-            shapes.push((self.roomy(FolderForm::WithName), shortest_title));
+            let with_names = self.roomy(FolderForm::WithName);
+            shapes.push((with_tokens(self.roomy(FolderForm::WithBranch)), self.title));
+            shapes.push((with_tokens(with_names), self.title));
+            shapes.push((with_names, self.title));
+            shapes.push((with_names, shortest_title));
         }
         shapes.push((self.roomy(FolderForm::Badge), shortest_title));
         shapes.push((self.short(TerminalForm::Label), shortest_title));
@@ -105,6 +109,7 @@ impl Widths {
             folders,
             shown_folders: self.folders.len(),
             mode_has_prefix: true,
+            shows_tokens: false,
             terminal: TerminalForm::WithKeys,
         }
     }
@@ -131,11 +136,19 @@ impl Widths {
             .chain([self.add_folder]);
         let right = [mode, self.terminal.of(shape.terminal)]
             .into_iter()
+            .chain(self.tokens.filter(|_| shape.shows_tokens))
             .chain(self.stop_all)
             .chain(self.go)
             .chain(self.push);
         let taken: f32 = left.chain(right).map(|width| GAP + width).sum();
         self.room - LEFT_SIDE - AFTER_THE_TITLE - taken - GAP - RIGHT_SIDE
+    }
+}
+
+fn with_tokens(shape: Shape) -> Shape {
+    Shape {
+        shows_tokens: true,
+        ..shape
     }
 }
 
@@ -184,6 +197,7 @@ mod tests {
                 with_prefix: 148.,
                 short: 109.,
             },
+            tokens: Some(100.),
             terminal: TerminalWidths {
                 with_keys: 140.,
                 label: 115.,
@@ -217,6 +231,17 @@ mod tests {
         let shape = widths.shape(false);
         assert_eq!(shape.folders, FolderForm::WithName);
         assert!(widths.room_for_the_title(&shape) >= widths.title);
+    }
+
+    #[test]
+    fn the_tokens_go_before_a_title_is_cut_and_never_show_in_a_narrow_window() {
+        assert!(wide(SHORT_TITLE, 2, None, GO).shows_tokens);
+        let widths = bar(WIDE_ROOM, 380., 2, None, GO);
+        let shape = widths.shape(false);
+        assert!(!shape.shows_tokens);
+        assert!(widths.room_for_the_title(&shape) >= widths.title);
+        let narrow = bar(WIDE_ROOM, SHORT_TITLE, 1, None, None).shape(true);
+        assert!(!narrow.shows_tokens);
     }
 
     #[test]

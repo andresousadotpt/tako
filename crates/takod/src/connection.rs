@@ -57,6 +57,7 @@ use crate::task_methods;
 use crate::terminal_methods::{self, AttachRequest};
 use crate::text_search_methods::TextSearches;
 use crate::trust_methods;
+use crate::usage_methods;
 use crate::worktree_methods;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -523,6 +524,7 @@ impl Connection {
                 id,
                 attach_methods::detach(Arc::clone(&self.daemon), self.id, params.cloned()),
             ),
+            method::USAGE_LOG_SUM => self.reply(id, usage_methods::sum(&self.daemon, params)),
             method::SESSION_GET => self.reply(id, session_methods::get(&self.daemon, params)),
             method::SESSION_ADD_FOLDER => self.reply_later(
                 id,

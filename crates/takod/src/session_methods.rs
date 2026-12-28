@@ -73,7 +73,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
         arms: file
             .arms
             .iter()
-            .map(|record| arm_info(daemon, record))
+            .map(|record| arm_info(daemon, &file.session, record))
             .collect(),
         first_message: file.first_message.clone(),
         task: daemon.task(&file.session),
@@ -81,7 +81,7 @@ pub fn info(daemon: &Daemon, file: &SessionFile) -> SessionInfo {
     }
 }
 
-fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
+fn arm_info(daemon: &Daemon, session: &SessionId, record: &ArmRecord) -> SessionArm {
     let state = if daemon.arms().is_attached(&record.arm) {
         ArmState::Attached
     } else if daemon.arms().is_running(&record.arm) {
@@ -113,6 +113,7 @@ fn arm_info(daemon: &Daemon, record: &ArmRecord) -> SessionArm {
             ArmState::Running | ArmState::Failed => daemon.trust().arm_config(&record.arm),
             ArmState::Attached | ArmState::Stopped => ArmConfig::On,
         },
+        usage: daemon.usage().of(session, &record.arm),
     }
 }
 

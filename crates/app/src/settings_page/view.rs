@@ -125,7 +125,8 @@ impl SettingsPage {
                         .text_color(hsla(cx.palette().text))
                         .child(self.section.label()),
                 )
-                .children(self.blocks(rows::of(self.section), Names::Short, cx)),
+                .children(self.blocks(rows::of(self.section), Names::Short, cx))
+                .children((self.section == Section::AgentsAndModels).then(|| self.tokens.clone())),
         }
     }
 

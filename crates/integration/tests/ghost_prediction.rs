@@ -9,6 +9,7 @@ use tako_integration::terminals::wait_until;
 use tako_protocol::arm::{ArmId, ArmTurnEnded};
 use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams, Predictor};
 use tako_protocol::types::ClientKind;
+use tako_protocol::usage::ArmUsage;
 use tako_protocol::{CallError, method};
 use tako_testkit::sample;
 
@@ -72,6 +73,12 @@ fn setup_with(change: impl FnOnce(&mut takod::Config)) -> Setup {
 }
 
 impl Setup {
+    fn usage_log(&self) -> String {
+        let folder = self.agent.home.path().join("usage");
+        let file = fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        fs::read_to_string(file.path()).unwrap()
+    }
+
     fn params(&self, path: &Path) -> GhostPredictionAskParams {
         GhostPredictionAskParams {
             session: self.arms.session.clone(),
@@ -219,4 +226,21 @@ fn your_own_folder_uses_the_sessions_agent() {
     };
     assert_eq!(text, LINE);
     assert!(matches!(from, Predictor::Agent(_)), "{from:?}");
+}
+
+#[test]
+fn the_tokens_of_a_line_count_for_the_agent_and_not_for_the_arm() {
+    let setup = setup();
+    let turn = says(LINE).replace("- end_turn", "- end_turn_with_tokens: 700");
+    setup.agent.write_script(&predicts(&turn));
+    setup.ask().unwrap();
+    let used = setup
+        .arms
+        .app
+        .sum_usage_log("2020-01-01T00:00:00Z")
+        .unwrap();
+    assert_eq!(used.agents[0].tokens, Some(700));
+    let arm = listed_arm(&setup.arms, &setup.arm);
+    assert_eq!(arm.usage, Some(ArmUsage::default()));
+    assert!(setup.usage_log().contains(r#""arm":"ghost_prediction""#));
 }

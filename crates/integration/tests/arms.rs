@@ -168,7 +168,7 @@ fn an_arm_streams_asks_and_stops() {
 #[test]
 fn every_update_reaches_the_app_as_the_agent_sent_it() {
     let script = format!(
-        "{HANDSHAKE}    - expect: session/prompt\n    - send: {{ sessionUpdate: usage_update, used: 84210, size: 200000 }}\n    - end_turn\n"
+        "{HANDSHAKE}    - expect: session/prompt\n    - send: {{ sessionUpdate: current_mode_update, currentModeId: plan }}\n    - end_turn\n"
     );
     let arms = one_agent(&script);
     let arm = arms.start("fake", "Fix the bug");
@@ -180,7 +180,7 @@ fn every_update_reaches_the_app_as_the_agent_sent_it() {
     let update: ArmUpdate = arms.next_of(method::ARM_UPDATE, &arm);
     assert_eq!(
         update.update,
-        json!({"sessionUpdate": "usage_update", "used": 84210, "size": 200000})
+        json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"})
     );
 }
 

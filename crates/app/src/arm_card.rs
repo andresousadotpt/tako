@@ -12,6 +12,7 @@ use gpui_component::tooltip::Tooltip;
 use jiff::tz::TimeZone;
 use tako_protocol::arm::ArmId;
 use tako_protocol::session::{ArmState, SessionArm};
+use tako_protocol::usage::ArmUsage;
 
 use crate::arm_chip::ChipState;
 use crate::labels;
@@ -19,7 +20,7 @@ use crate::open_in_terminal::labels::{
     SHOW_THE_TERMINAL, open_in_a_terminal_outside_tako, open_in_the_terminal_tab,
 };
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::context_card::{card_frame, card_heading, small_note};
+use crate::parts::context_card::{card_frame, card_heading, small_note, usage_rows};
 use crate::session_view::SessionView;
 use crate::theme::TakoTheme;
 use crate::theme::hsla;
@@ -60,6 +61,10 @@ pub fn mode_id(arm: &SessionArm) -> String {
 
 pub fn no_decisions_note_id(arm: &SessionArm) -> String {
     format!("no-decisions-note-{}", arm.arm)
+}
+
+pub fn usage_id(arm: &SessionArm) -> String {
+    format!("usage-{}", arm.arm)
 }
 
 pub fn model_id(arm: &SessionArm) -> String {
@@ -227,6 +232,7 @@ fn arm_card(
                 .handed_over_no_decisions
                 .then(|| no_decisions_note(arm, cx)),
         )
+        .children(arm.usage.map(|usage| usage_of(arm, usage, cx)))
         .children(has_buttons.then(|| {
             div()
                 .flex()
@@ -286,6 +292,16 @@ fn state_text(arm: &SessionArm, state: &ChipState) -> String {
         ArmState::Attached => open_in_a_terminal_outside_tako(&state.agent),
         _ => labels::chip_state(arm, state.stopping, &state.agent, &TimeZone::system()),
     }
+}
+
+fn usage_of(arm: &SessionArm, usage: ArmUsage, cx: &App) -> impl IntoElement {
+    let selector = usage_id(arm);
+    div()
+        .debug_selector(move || selector)
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .children(usage_rows(labels::usage::of_an_arm(usage), cx))
 }
 
 fn mode_note(arm: &SessionArm, note: String, cx: &App) -> impl IntoElement {

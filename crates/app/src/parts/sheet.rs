@@ -11,6 +11,7 @@ use tako_protocol::trust::{DiffLine, LineChange};
 
 use crate::appearance;
 use crate::labels;
+use crate::labels::usage::{ALMOST_FULL, COMPACTS_ON_ITS_OWN};
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button, shortcut_hint};
 use crate::parts::call_row::{self, CallRow, Side, call_row, note_row};
@@ -18,7 +19,7 @@ use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::completion_list::{
     NameRow, WIDTH as LIST_WIDTH, completion_list, docs_beside_the_list, line_of_docs, name_row,
 };
-use crate::parts::context_card::{ContextCard, context_card};
+use crate::parts::context_card::{ContextCard, UsageRows, context_card};
 use crate::parts::context_ring::context_ring;
 use crate::parts::dialog::{dialog_box, title_line};
 use crate::parts::diff_line::diff_line;
@@ -369,10 +370,11 @@ fn cards(cx: &App) -> Div {
                 ContextCard {
                     arm: "Writer".into(),
                     model: "Codex default · high · from the arm".into(),
-                    context: "84k / 200k".into(),
-                    used: 0.42,
-                    used_in_task: "236k tokens".into(),
-                    note: "When the context fills up, the agent compacts it on its own.".into(),
+                    usage: UsageRows {
+                        context: Some(("84k / 200k".into(), 0.42)),
+                        used_in_task: Some("236k tokens".into()),
+                        note: Some(COMPACTS_ON_ITS_OWN.into()),
+                    },
                 },
                 cx,
             ))
@@ -380,12 +382,11 @@ fn cards(cx: &App) -> Div {
                 ContextCard {
                     arm: "Reader".into(),
                     model: "Sonnet 5.5 · low · from the arm".into(),
-                    context: "172k / 200k".into(),
-                    used: 0.86,
-                    used_in_task: "410k tokens".into(),
-                    note:
-                        "Almost full. The agent may compact it soon, and the arm can lose details."
-                            .into(),
+                    usage: UsageRows {
+                        context: Some(("172k / 200k".into(), 0.86)),
+                        used_in_task: Some("410k tokens".into()),
+                        note: Some(ALMOST_FULL.into()),
+                    },
                 },
                 cx,
             )),

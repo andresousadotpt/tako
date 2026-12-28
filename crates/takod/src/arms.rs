@@ -3,6 +3,7 @@ pub mod attach;
 pub mod batch;
 pub mod cli_writes;
 pub mod comeback;
+pub mod context_meter;
 pub mod failure;
 pub mod first_write;
 pub mod gate;

@@ -22,3 +22,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 18. [233-no-decisions-dark.png](233-no-decisions-dark.png): the same in dark
 19. [234-change-what-tako-found.png](234-change-what-tako-found.png): the menus and the arms you can change before **Go**
 20. [234-change-what-tako-found-dark.png](234-change-what-tako-found-dark.png): the same in dark
+21. [235-token-use.png](235-token-use.png): the ring, an arm's card, the session total, and the tokens this week
+22. [235-token-use-dark.png](235-token-use-dark.png): the same in dark

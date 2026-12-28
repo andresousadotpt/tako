@@ -69,6 +69,7 @@ mod terminal;
 mod top_bar;
 mod trust;
 mod unsent_text;
+mod usage;
 
 struct Harness {
     takod: Arc<FakeTakod>,

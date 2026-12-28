@@ -51,6 +51,13 @@ fn push_button(push: PushButton, cx: &Context<SessionView>) -> impl IntoElement 
         })
 }
 
+fn tokens_of(info: &SessionInfo) -> Option<String> {
+    let of_each_arm = info.arms.iter().filter_map(|arm| arm.usage?.tokens);
+    of_each_arm
+        .reduce(u64::saturating_add)
+        .map(labels::usage::tokens_used)
+}
+
 impl SessionView {
     pub(super) fn header(
         &self,
@@ -69,11 +76,13 @@ impl SessionView {
         let go = self.go_in_the_top_bar(cx);
         let push = self.push_in_the_top_bar(info, cx);
         let stop_all = StopAll::of(&info.arms, self.stopping_all);
+        let tokens = tokens_of(info);
         let content = BarContent {
             room: f32::from(window.viewport_size().width) - sidebar::WIDTH,
             title: &title,
             folders: &folders,
             mode: self.setting_mode.unwrap_or(info.mode).name(),
+            tokens: tokens.as_deref(),
             has_stop_all: stop_all.shows,
             has_go: go.is_some(),
             push: push.as_ref().map(|button| button.label.as_str()),
@@ -98,6 +107,11 @@ impl SessionView {
                 stop_all
                     .shows
                     .then(|| self.stop_all_button(stop_all, cx).into_any_element()),
+            )
+            .children(
+                tokens
+                    .filter(|_| shape.shows_tokens)
+                    .map(|tokens| session_header::tokens_used(tokens, cx)),
             )
             .child(self.terminal_button(info, &shape, cx))
             .children(go.map(|is_on| {

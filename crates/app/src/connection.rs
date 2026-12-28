@@ -53,6 +53,7 @@ use tako_protocol::types::{
     ClientKind, Empty, HelloResult, MismatchData, RunningTerminal, SessionId, SessionStateChanged,
     SessionSummary, ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
 };
+use tako_protocol::usage::UsageLogSumResult;
 use tako_protocol::worktree::WorktreeWatchResult;
 use tako_protocol::{
     CallError, Incoming, Notification, Outcome, Request, RpcError, Takod, code, method,
@@ -474,6 +475,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<RepoBranchResult, CallError>> {
         self.call(cx, move |takod| takod.repo_branch(&folder))
+    }
+
+    pub fn sum_usage_log(
+        &mut self,
+        since: String,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<UsageLogSumResult, CallError>> {
+        self.call(cx, move |takod| takod.sum_usage_log(&since))
     }
 
     pub fn find_files(

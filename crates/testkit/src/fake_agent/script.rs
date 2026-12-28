@@ -31,6 +31,7 @@ pub enum Step {
     CallTool(CallTool),
     Error(ScriptedError),
     EndTurn,
+    EndTurnWithTokens(u64),
     WaitForCancel,
     Crash,
 }
@@ -216,6 +217,7 @@ impl Step {
             Step::CallTool(_) => "call_tool".to_string(),
             Step::Error(_) => "error".to_string(),
             Step::EndTurn => "end_turn".to_string(),
+            Step::EndTurnWithTokens(_) => "end_turn_with_tokens".to_string(),
             Step::WaitForCancel => "wait_for_cancel".to_string(),
             Step::Crash => "crash".to_string(),
         }

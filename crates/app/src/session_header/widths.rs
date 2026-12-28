@@ -24,6 +24,7 @@ pub struct BarContent<'a> {
     pub title: &'a str,
     pub folders: &'a [BarFolder],
     pub mode: &'a str,
+    pub tokens: Option<&'a str>,
     pub has_stop_all: bool,
     pub has_go: bool,
     pub push: Option<&'a str>,
@@ -85,6 +86,9 @@ pub fn widths(content: &BarContent, window: &Window, cx: &App) -> Widths {
         more_folders: AROUND_MORE_FOLDERS + ruler.width(&more_folders, TextRole::Detail),
         add_folder: AROUND_ADD_FOLDER + ruler.width(labels::ADD_FOLDER, TextRole::Detail),
         mode: ruler.mode(content.mode),
+        tokens: content
+            .tokens
+            .map(|tokens| ruler.width(tokens, TextRole::Detail)),
         terminal: ruler.terminal(),
         stop_all: content
             .has_stop_all

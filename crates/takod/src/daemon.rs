@@ -56,6 +56,7 @@ use crate::story;
 use crate::tasks::{self, Tasks, redact_task};
 use crate::terminals::Terminals;
 use crate::trust::Trust;
+use crate::usage::Usage;
 use crate::worktrees::live::LiveWorktrees;
 use crate::worktrees::stories;
 
@@ -146,6 +147,7 @@ pub struct Daemon {
     pull_requests: PullRequestStore,
     pull_request_stories: PullRequestStories,
     terminals: Terminals,
+    usage: Usage,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -173,6 +175,7 @@ impl Daemon {
             pull_requests: PullRequestStore::new(&config.home),
             pull_request_stories: PullRequestStories::default(),
             terminals: Terminals::default(),
+            usage: Usage::new(&config.home, &config.cache),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -252,6 +255,10 @@ impl Daemon {
         if let Err(error) = ended {
             tracing::warn!(%error, "can't end the copies of a session");
         }
+    }
+
+    pub fn usage(&self) -> &Usage {
+        &self.usage
     }
 
     pub fn ghost_predictions(&self) -> &GhostPredictions {

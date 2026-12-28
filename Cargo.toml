@@ -22,7 +22,7 @@ tako-terminal = { path = "crates/terminal" }
 tako-testkit = { path = "crates/testkit" }
 tako-trace = { path = "crates/trace" }
 takod = { path = "crates/takod" }
-agent-client-protocol = "=5.9.0"
+agent-client-protocol = { version = "=5.9.0", features = ["unstable_end_turn_token_usage"] }
 agent-client-protocol-schema = { version = "=1.25.0", default-features = false }
 aho-corasick = "1.1.5"
 async-lsp = { version = "=0.2.4", default-features = false }

@@ -12,7 +12,7 @@ use tako_terminal::visible;
 
 use super::words::what_you_wrote;
 use super::{LoopRunCard, look};
-use crate::arm_chip::{chip, dot};
+use crate::arm_chip::{chip, context_of, dot};
 use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::{ask_button, error_box};
@@ -154,6 +154,13 @@ impl LoopRunCard {
             )
             .children(badge_unless_scratch(&arm.repo.0, BadgeSize::Small, cx))
             .children(note.map(|note| div().text_color(hsla(color)).child(note)))
+            .children(self.context_of(&arm.arm, cx))
+    }
+
+    fn context_of(&self, arm: &ArmId, cx: &App) -> Option<impl IntoElement> {
+        let view = self.view.upgrade()?;
+        let info = view.read(cx).live(cx)?.arm_info(arm)?;
+        context_of(info, cx)
     }
 
     fn is_picked(&self, arm: &ArmId, cx: &App) -> bool {

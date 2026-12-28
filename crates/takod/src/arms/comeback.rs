@@ -14,6 +14,10 @@ pub enum Opened {
 }
 
 impl Opened {
+    pub fn starts_empty(self) -> bool {
+        matches!(self, Opened::New | Opened::Replaced | Opened::Moved)
+    }
+
     pub fn has_old_work(self) -> bool {
         matches!(self, Opened::Loaded | Opened::Resumed)
     }

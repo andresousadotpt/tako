@@ -15,7 +15,7 @@ use crate::TestTakod;
 use crate::arms::{Arms, FakeAgent, script_path, write_agents};
 use crate::git::repo_with_readme;
 
-const AGENT: &str = "fake";
+pub const AGENT: &str = "fake";
 const LOG: &str = "requests.jsonl";
 const WRAPPED: &str = "wrapped-agent";
 

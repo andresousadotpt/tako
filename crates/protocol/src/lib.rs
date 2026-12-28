@@ -42,6 +42,7 @@ pub mod task;
 pub mod terminal;
 pub mod trust;
 pub mod types;
+pub mod usage;
 pub mod worktree;
 
 pub use client::{CallError, Client};
@@ -50,5 +51,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 112;
+pub const PROTOCOL: u32 = 113;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

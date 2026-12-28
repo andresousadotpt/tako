@@ -19,6 +19,7 @@ const PICTURES: &str = "repos-and-settings/223-pictures-states.png";
 const STATES: &str = "repos-and-settings/219-settings-states.png";
 const LIBRARY: &str = "repos-and-settings/220-knowledge-library-states.png";
 const BY_MEANING: &str = "repos-and-settings/225-search-by-meaning.png";
+const TOKEN_USE: &str = "build-your-own/235-token-use.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
 const MEGABYTE: u64 = 1_000_000;
@@ -439,6 +440,43 @@ fn preview(look: Look) {
     let light = render_look(ThemeMode::Light, &look);
     let dark = render_look(ThemeMode::Dark, &look);
     write_pictures(look.name, look.mockup, &light, &dark, &output_folder());
+}
+
+fn tokens_of_a_week(takod: &FakeTakod, _: &Path) {
+    let used = json!({
+        "agents": [
+            {"name": "claude-code", "tokens": 2_400_000},
+            {"name": "codex", "tokens": 860_000},
+            {"name": "gemini", "tokens": null},
+        ],
+        "bots": [
+            {"name": "Dependency bot", "tokens": 310_000},
+            {"name": "Triage bot", "tokens": 42_000},
+        ],
+    });
+    takod.set_reply(method::USAGE_LOG_SUM, used);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn token_use_in_settings() {
+    let used = Look {
+        mockup: TOKEN_USE,
+        prepare: tokens_of_a_week,
+        change: |page, window, cx| page.pick_section(Section::AgentsAndModels, window, cx),
+        ..Look::of("235-settings")
+    };
+    preview(Look {
+        name: "235-settings-empty",
+        prepare: |_, _| {},
+        ..used.clone()
+    });
+    preview(Look {
+        name: "235-settings-narrow",
+        width: NARROW,
+        ..used.clone()
+    });
+    preview(used);
 }
 
 fn no_space(takod: &FakeTakod, _: &Path) {

@@ -23,6 +23,7 @@ mod compare;
 mod found;
 mod loop_run;
 mod top_bar;
+mod usage;
 
 const SYNC: &str = "sync-service";
 const WEB: &str = "web";

@@ -266,7 +266,7 @@ One agent process per arm ([ADR 0020](../adrs/0020-profile-delivery.md#context))
 | `configOptions` on setup               | Doesn't use it. Sets each option with `session/set_config_option` before the first prompt           |
 | `quota/status`, `quota/status_update`  | Doesn't use them. tako shows no plan use, and ignores the notification                              |
 
-The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue) reads it with no unstable feature. The build step that first reads `usage` adds the feature to `Cargo.toml` ([TDD 0001](0001-token-use.md#plan) step 3).
+The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue) reads it with no unstable feature.
 
 **Start an agent session:**
 
@@ -277,8 +277,8 @@ The `-32003` rate-limit error isn't on this list: the [pause queue](#pause-queue
 
 **A turn.** `session/prompt` sends your message. While it runs:
 
-- `session/update` notifications go to the app as `arm.update` (see [Interfaces](#interfaces)). `takod` also keeps them in the arm's history in memory, so an app that connects later gets them with `arm.history`.
-- `usage_update` also goes to the usage meter ([TDD 0001](0001-token-use.md#usage-meter)).
+- `session/update` notifications go to the app as `arm.update` (see [Interfaces](#interfaces)), except `usage_update`. `takod` also keeps them in the arm's history in memory, so an app that connects later gets them with `arm.history`.
+- `usage_update` goes only to the usage meter, which sends `arm.usage` ([TDD 0001](0001-token-use.md#usage-meter)).
 - `config_option_update` goes to Modes, which checks the mode. `takod` doesn't follow a model or effort the agent changes on its own yet.
 - `session/request_permission` goes to the permission gate.
 - A `notice` update goes to the app as `arm.update`, like any other. It's never joined with the arm's text. Without `session.notices`, both shipped adapters would send it as an `agent_message_chunk`, like Claude Code's "Remote Control connected" notice ([ADR 0003](../adrs/0003-agents.md#changes)).

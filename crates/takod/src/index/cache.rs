@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::layout::FOLDER_MODE;
 use crate::meaning;
+use crate::usage;
 
 pub const INDEX_FORMAT: u32 = 1;
 pub const CACHE_NAME: &str = "tako";
@@ -102,7 +103,9 @@ impl CacheFolder {
 
 fn is_kept(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
-    name == meaning::MODELS_FOLDER || name.starts_with(meaning::DATABASE_FILE)
+    name == meaning::MODELS_FOLDER
+        || name.starts_with(meaning::DATABASE_FILE)
+        || name.starts_with(usage::DATABASE_FILE)
 }
 
 fn live_names() -> Vec<&'static str> {

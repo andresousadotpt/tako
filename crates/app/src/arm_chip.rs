@@ -9,6 +9,7 @@ use tako_protocol::trust::ArmConfig;
 use crate::arm_card::{self, CardBounds};
 use crate::labels;
 use crate::open_in_terminal::labels::IN_ITS_CLI;
+use crate::parts::context_ring::context_ring;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_view::{SessionView, Target};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -113,7 +114,19 @@ fn arm_chip(
                 .map(|writer| waits_for(arm, writer, cx)),
         )
         .children((has_config_off(arm) && !state.asks_for_trust).then(|| config_off(arm, cx)))
+        .children(context_of(arm, cx))
         .children(state.asking.then(|| prompt_dot(arm, cx)))
+}
+
+pub fn ring_id(arm: &ArmId) -> String {
+    format!("context-ring-{arm}")
+}
+
+pub fn context_of(arm: &SessionArm, cx: &App) -> Option<impl IntoElement> {
+    let context = arm.usage?.context?;
+    let selector = ring_id(&arm.arm);
+    let ring = context_ring(context.share(), cx);
+    Some(div().debug_selector(move || selector).child(ring))
 }
 
 pub fn chip(id: String, selected: bool, cx: &App) -> Stateful<Div> {

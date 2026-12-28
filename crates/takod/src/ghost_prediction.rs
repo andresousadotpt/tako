@@ -13,7 +13,7 @@ use tokio::time::{sleep, timeout};
 pub use self::answer::line_of;
 pub use self::prompt::{Around, prompt};
 use crate::arms::runner::ArmSpec;
-use crate::arms::side_agent::{MayUseTools, SideAgent};
+use crate::arms::side_agent::{SideAgent, SideJob};
 use crate::daemon::Daemon;
 use crate::model_settings::Resolved;
 use crate::rules::load::RuleCache;
@@ -145,7 +145,7 @@ async fn answer(
         if let Some(old) = place.take() {
             old.agent.stop().await;
         }
-        let agent = SideAgent::launch(daemon, spec, MayUseTools::Never).await?;
+        let agent = SideAgent::launch(daemon, spec, SideJob::GhostPrediction).await?;
         *place = Some(Kept {
             agent,
             who,

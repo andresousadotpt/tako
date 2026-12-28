@@ -15,6 +15,7 @@ use tako_protocol::arm::{ArmId, ArmParams, ArmStarted, ArmTurnEnded, ArmUpdate, 
 use tako_protocol::mode::{ArmModeOutcome, ModeOutcome};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId as TakoSessionId;
+use tako_protocol::usage::{ArmUsage, ArmUsageChanged};
 use tako_protocol::{code, method};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -23,6 +24,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 use super::agent_session::AgentSessionId;
 use super::batch::{BATCH_GAP, Batch};
 use super::comeback::Opened;
+use super::context_meter::{self, ContextMeter};
 use super::failure::{Failing, Failure};
 use super::gate::ArmGate;
 use super::limits::Limits;
@@ -64,6 +66,7 @@ use crate::plain_folders;
 use crate::scratch::ceiling;
 use crate::tasks;
 use crate::trust_methods;
+use crate::usage;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -102,6 +105,18 @@ impl ArmSpec {
 
     pub fn with_rules(self, rules: Option<String>) -> ArmSpec {
         ArmSpec { rules, ..self }
+    }
+
+    pub fn turn(&self, arm: ArmId, response: &PromptResponse) -> usage::Turn {
+        let model = self.model.resolved.as_ref().map(|model| &model.setting);
+        usage::Turn {
+            session: self.session.clone(),
+            arm,
+            agent: self.agent.clone(),
+            model: model.and_then(|model| model.name.clone()),
+            effort: model.and_then(|model| model.effort.clone()),
+            tokens: response.usage.as_ref().map(|usage| usage.total_tokens),
+        }
     }
 
     fn may_change_files(&self) -> bool {
@@ -225,6 +240,7 @@ struct Runner {
     events: mpsc::UnboundedReceiver<AgentEvent>,
     batch: Batch,
     flush_at: Option<Instant>,
+    context: ContextMeter,
     opened: Opened,
     holds_work: bool,
     old_thread: Option<String>,
@@ -295,6 +311,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 events,
                 batch: Batch::default(),
                 flush_at: None,
+                context: ContextMeter::default(),
                 opened,
                 holds_work: opened.has_old_work(),
                 old_thread,
@@ -625,6 +642,7 @@ fn agent_failure(error: &Error) -> Failure {
 
 impl Runner {
     async fn live(mut self, mut commands: Commands) {
+        self.empty_the_context();
         let early = self.early_events();
         self.keep_replay(&early);
         self.notify_started();
@@ -635,6 +653,7 @@ impl Runner {
             self.apply_pending_mode().await;
             self.start_next_turn().await;
             let flow = tokio::select! {
+                biased;
                 command = commands.recv() => match command {
                     Some(Command::PromptWaits) => Flow::Go,
                     Some(Command::Cancel) => {
@@ -677,15 +696,19 @@ impl Runner {
                         return;
                     }
                 },
+                () = flush_time(self.flush_at), if self.flush_at.is_some() => {
+                    self.flush();
+                    Flow::Go
+                }
+                () = flush_time(self.context.due()), if self.context.due().is_some() => {
+                    self.send_the_context();
+                    Flow::Go
+                }
                 Some(event) = self.events.recv() => {
                     self.handle(event).await;
                     Flow::Go
                 }
                 ended = turn_end(&mut self.turn), if self.turn.is_some() => self.end_turn(ended),
-                () = flush_time(self.flush_at), if self.flush_at.is_some() => {
-                    self.flush();
-                    Flow::Go
-                }
                 () = self.process.exited() => Flow::Crashed,
             };
             if let Flow::Crashed = flow {
@@ -702,8 +725,12 @@ impl Runner {
     fn keep_replay(&mut self, early: &[AgentEvent]) {
         let mut replay = Vec::new();
         for event in early {
-            if let AgentEvent::Update(update) = event {
-                replay.extend(self.batch.add(update.clone()));
+            match event {
+                AgentEvent::Update(update) if context_meter::is_usage(update) => {
+                    self.read_the_context(update);
+                }
+                AgentEvent::Update(update) => replay.extend(self.batch.add(update.clone())),
+                _ => {}
             }
         }
         replay.extend(self.batch.flush());
@@ -988,12 +1015,52 @@ impl Runner {
             self.knows_the_old_thread();
         }
         self.went_on();
+        if context_meter::is_usage(&update) {
+            self.read_the_context(&update);
+            return;
+        }
         for ready in self.batch.add(update) {
             self.emit(ready);
         }
         if self.batch.has_pending() && self.flush_at.is_none() {
             self.flush_at = Some(Instant::now() + BATCH_GAP);
         }
+    }
+
+    fn empty_the_context(&self) {
+        if self.opened.starts_empty() {
+            let (session, arm) = (&self.spec.session, &self.spec.arm);
+            self.daemon.usage().empty_the_context(session, arm);
+        }
+    }
+
+    fn read_the_context(&mut self, update: &Value) {
+        if let Some(context) = context_meter::context_in(update) {
+            self.context.read(context, Instant::now());
+        }
+    }
+
+    fn send_the_context(&mut self) {
+        if let Some(context) = self.context.take(Instant::now()) {
+            let (session, arm) = (&self.spec.session, &self.spec.arm);
+            let usage = self.daemon.usage().set_context(session, arm, context);
+            self.notify_usage(usage);
+        }
+    }
+
+    fn count_the_turn(&mut self, response: &PromptResponse) {
+        self.send_the_context();
+        let turn = self.spec.turn(self.spec.arm.clone(), response);
+        let usage = self.daemon.usage().turn_ended(turn);
+        self.notify_usage(usage);
+    }
+
+    fn notify_usage(&self, usage: ArmUsage) {
+        let changed = ArmUsageChanged {
+            arm: self.spec.arm.clone(),
+            usage,
+        };
+        self.daemon.notify_apps(method::ARM_USAGE, changed);
     }
 
     fn knows_the_old_thread(&mut self) {
@@ -1129,6 +1196,7 @@ impl Runner {
             Ok(response) => {
                 self.knows_the_old_thread();
                 self.went_on();
+                self.count_the_turn(&response);
                 self.notify_turn_ended(&response);
                 loops::runner::arm_ended(&self.daemon, &self.spec.arm, how_it_ended(&response));
                 Flow::Go

@@ -277,7 +277,12 @@ mod tests {
 
     #[test]
     fn every_built_section_has_rows() {
-        let with_rows = Section::built().filter(|section| *section != Section::KnowledgeLibrary);
+        let with_rows = Section::built().filter(|section| {
+            !matches!(
+                section,
+                Section::KnowledgeLibrary | Section::AgentsAndModels
+            )
+        });
         for section in with_rows {
             assert!(!of(section).is_empty(), "{section:?}");
         }

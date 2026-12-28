@@ -39,6 +39,7 @@ pub mod symbol_search;
 pub mod task;
 pub mod text_search;
 pub mod undo;
+pub mod usage;
 
 pub const THREAD: &str = "Thread";
 pub const EDITOR: &str = "Editor";
@@ -1168,6 +1169,7 @@ mod tests {
             has_agent_session: true,
             prompt_waits: false,
             config: ArmConfig::On,
+            usage: None,
         }
     }
 
