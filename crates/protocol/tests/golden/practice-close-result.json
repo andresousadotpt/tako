@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"answer":"The client sends it again with the same key.","comes_back":"2026-12-30","diff":null,"right":null,"verdict":{"gap":"The server must remember the keys it has seen.","kind":"close"}}}

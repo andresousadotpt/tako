@@ -1,9 +1,14 @@
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::storage::{FileError, RepoId};
 use crate::types::Empty;
+
+pub const WORDS_TIMEOUT: Duration = Duration::from_secs(20);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,7 +149,8 @@ pub struct PracticeAnswerResult {
 pub enum Verdict {
     Rated,
     Right,
-    Wrong,
+    Close { gap: String },
+    Wrong { gap: Option<String> },
     RateYourself { days: Option<RatingDays> },
 }
 
@@ -194,7 +200,7 @@ impl Client {
         &self,
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError> {
-        self.call_with(method::PRACTICE_ANSWER, params)
+        self.call_with_within(ANSWER_TIMEOUT, method::PRACTICE_ANSWER, params)
     }
 
     pub fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {

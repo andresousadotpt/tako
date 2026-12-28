@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"answer":"It sleeps after the last try too.","comes_back":"2026-12-29","diff":null,"right":{"choice":2,"kind":"choice"},"verdict":{"kind":"wrong"}}}
+{"id":1,"jsonrpc":"2.0","result":{"answer":"It sleeps after the last try too.","comes_back":"2026-12-29","diff":null,"right":{"choice":2,"kind":"choice"},"verdict":{"gap":null,"kind":"wrong"}}}

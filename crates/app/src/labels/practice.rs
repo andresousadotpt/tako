@@ -12,6 +12,7 @@ pub const SAVE_YOUR_ANSWER: &str = "save your answer";
 pub const CHECK: &str = "Check";
 pub const CHECKING: &str = "Checking…";
 pub const RIGHT: &str = "Right.";
+pub const ONE_GAP: &str = "Almost. One gap:";
 pub const WRONG: &str = "Not yet.";
 pub const COMPARE_IT_YOURSELF: &str = "No agent is ready. Compare it yourself:";
 pub const THE_CODE_SAYS: &str = "The test can't run here. The code says:";

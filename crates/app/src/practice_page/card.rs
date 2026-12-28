@@ -12,8 +12,8 @@ use tako_protocol::practice::{
 use tako_terminal::{visible, visible_lines};
 
 use super::rows::{
-    CODE_LINE, ChoiceLook, choice_row, code_box, diff_box, error_box, rating_row, right_box,
-    small_gray, text_under, wrong_box,
+    CODE_LINE, ChoiceLook, choice_row, code_box, diff_box, error_box, one_gap_box, rating_row,
+    right_box, small_gray, text_under, wrong_box,
 };
 use super::{
     Answered, Card, ClosePopover, FIELD_CONTEXT, Field, Flip, KEY_CONTEXT, Open, PickFirst,
@@ -336,7 +336,7 @@ impl PracticePage {
         }
         let days = match &result.verdict {
             Verdict::RateYourself { days } => days.as_ref(),
-            Verdict::Rated | Verdict::Right | Verdict::Wrong => None,
+            _ => None,
         };
         body.push(self.ratings(item, days, cx));
         body
@@ -367,16 +367,19 @@ fn done_body(
         answered.reply,
         PracticeReply::Words { .. } | PracticeReply::Gap { .. }
     );
-    match result.verdict {
+    match &result.verdict {
         Verdict::Right if is_checked => {
             body.push(right_box(labels::RIGHT, cx).into_any_element());
         }
-        Verdict::Wrong if is_checked => {
-            body.push(wrong_box(labels::WRONG, cx).into_any_element());
+        Verdict::Close { gap } => body.push(one_gap_box(gap, cx).into_any_element()),
+        Verdict::Wrong { gap } if is_checked => {
+            body.push(wrong_box(labels::WRONG, gap.as_deref(), cx).into_any_element());
         }
         _ => {}
     }
-    let shows_the_answer = matches!(result.right, Some(RightAnswer::Choice { .. }));
+    let you_said_it =
+        is_checked && matches!(result.verdict, Verdict::Right | Verdict::Close { .. });
+    let shows_the_answer = you_said_it || matches!(result.right, Some(RightAnswer::Choice { .. }));
     match (&result.diff, item.has_changed) {
         (Some(diff), true) => body.push(diff_box(diff, cx).into_any_element()),
         (Some(fix), false) => {
@@ -385,6 +388,7 @@ fn done_body(
             }
             body.extend(the_fix(fix, cx));
         }
+        (None, _) if you_said_it => {}
         (None, _) => body.push(text_under(&result.answer, cx).into_any_element()),
     }
     body

@@ -32,6 +32,7 @@ const MESSAGE: &str = "agent_message_chunk";
 pub enum SideJob {
     GhostPrediction,
     SummaryCheck,
+    PracticeWords,
 }
 
 impl SideJob {
@@ -39,6 +40,7 @@ impl SideJob {
         let name = match self {
             SideJob::GhostPrediction => "ghost_prediction",
             SideJob::SummaryCheck => "summary_check",
+            SideJob::PracticeWords => "practice_words",
         };
         ArmId(name.to_string())
     }
@@ -110,9 +112,17 @@ async fn launch(
 ) -> Result<SideAgent, String> {
     temp::create(&spec.temp).map_err(|error| error.to_string())?;
     let folder = spec.workplace.folder().to_path_buf();
-    let plan = trust_methods::arm::fit_plan_quietly(daemon, &spec, &folder)
-        .await
-        .map_err(|failure| failure.message)?;
+    let plan = match job {
+        SideJob::PracticeWords => {
+            temp::create(&folder).map_err(|error| error.to_string())?;
+            spec.plan.clone()
+        }
+        SideJob::GhostPrediction | SideJob::SummaryCheck => {
+            trust_methods::arm::fit_plan_quietly(daemon, &spec, &folder)
+                .await
+                .map_err(|failure| failure.message)?
+        }
+    };
     let Launched {
         gate,
         process,
@@ -239,7 +249,7 @@ impl Talk {
         let PermissionRequest { request, responder } = asked;
         let decision = match self.job {
             SideJob::SummaryCheck => self.gate.decide(&self.daemon, modes, &request),
-            SideJob::GhostPrediction => Decision::Cancel,
+            SideJob::GhostPrediction | SideJob::PracticeWords => Decision::Cancel,
         };
         let outcome = match decision {
             Decision::Answer(option) => selected(option),

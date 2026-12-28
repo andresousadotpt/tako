@@ -31,6 +31,18 @@ impl Code {
         })
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.path_in(&self.folder)
+    }
+
+    pub fn path_in(&self, folder: &Path) -> PathBuf {
+        folder.join(&self.source.path)
+    }
+
     pub fn lines(&self) -> Option<String> {
         let (text, lines) = match &self.source.commit {
             Some(commit) => (self.at(commit)?, self.source.lines),

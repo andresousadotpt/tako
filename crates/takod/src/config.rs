@@ -11,6 +11,7 @@ use crate::agents::env::AgentEnvSetup;
 use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::app_check::AppRule;
+use crate::arms::kept_agent::Waits;
 use crate::definitions::loop_file::Loop;
 use crate::definitions::shipped_loops;
 use crate::filevault::{DiskEncryption, FdeSetup};
@@ -21,6 +22,7 @@ use crate::mcp::relay;
 use crate::meaning::{MODEL_PROGRAM, ModelSource};
 use crate::peer;
 use tako_platform::sandbox::{self, Sandbox};
+use tako_protocol::practice::WORDS_TIMEOUT;
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const POLL_PULL_REQUESTS_EVERY: Duration = Duration::from_secs(60);
@@ -28,6 +30,7 @@ pub const GIT: &str = "/usr/bin/git";
 pub const GH: &str = "gh";
 pub const GLAB: &str = "glab";
 pub const CACHE_IN_HOME: &str = "cache";
+const KEEPS_THE_HELPER: Duration = Duration::from_secs(2 * 60);
 pub const ARM_TEMP: [&str; 2] = ["tako", "arms"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,7 @@ pub struct Config {
     pub poll_pull_requests_every: Duration,
     pub reads_the_worktree: ReadsTheWorktree,
     pub coach: CoachTimes,
+    pub practice_words: Waits,
 }
 
 impl Config {
@@ -118,6 +122,10 @@ impl Config {
             poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
             reads_the_worktree: ReadsTheWorktree::WhileTheAgentStarts,
             coach: CoachTimes::default(),
+            practice_words: Waits {
+                answer: WORDS_TIMEOUT,
+                unused: KEEPS_THE_HELPER,
+            },
         }
     }
 

@@ -6,6 +6,7 @@ use gpui_component::Icon;
 use gpui_kit_assets::IconName;
 use tako_terminal::{visible, visible_lines};
 
+use crate::labels::practice::ONE_GAP;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -110,13 +111,47 @@ pub fn right_box(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-pub fn wrong_box(text: impl Into<SharedString>, cx: &App) -> Div {
+pub fn wrong_box(title: &'static str, gap: Option<&str>, cx: &App) -> Div {
     let palette = cx.palette();
-    verdict_box(palette.error_border, palette.error_box, cx)
-        .debug_selector(|| "practice-wrong".to_string())
-        .text_color(hsla(palette.error))
-        .child(sign(IconName::X, palette.error))
-        .child(text.into())
+    let colors = [palette.error_border, palette.error_box, palette.error];
+    box_with_a_gap(title, gap, colors, cx).debug_selector(|| "practice-wrong".to_string())
+}
+
+pub fn one_gap_box(gap: &str, cx: &App) -> Div {
+    let palette = cx.palette();
+    let colors = [palette.soon_badge, palette.soon_box, palette.soon];
+    box_with_a_gap(ONE_GAP, Some(gap), colors, cx).debug_selector(|| "practice-close".to_string())
+}
+
+fn box_with_a_gap(
+    title: &'static str,
+    gap: Option<&str>,
+    [border, fill, color]: [Color; 3],
+    cx: &App,
+) -> Div {
+    let gap = gap.map(|gap| {
+        div()
+            .text_role(TextRole::Body, cx)
+            .text_color(hsla(cx.palette().text))
+            .child(visible(gap))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(hsla(border))
+        .bg(hsla(fill))
+        .child(
+            div()
+                .text_role(TextRole::Label, cx)
+                .text_color(hsla(color))
+                .child(title),
+        )
+        .children(gap)
 }
 
 fn verdict_box(border: Color, fill: Color, cx: &App) -> Div {

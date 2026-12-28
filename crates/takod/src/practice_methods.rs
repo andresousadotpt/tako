@@ -6,7 +6,8 @@ use serde_json::Value;
 use tako_protocol::learner::Question;
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult, Recall, SetAside, Verdict,
+    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult, Recall,
+    SetAside, Verdict,
 };
 use tako_protocol::task::Confidence;
 use tako_protocol::types::Empty;
@@ -17,8 +18,8 @@ use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::params::field;
 use crate::practice::{
-    Code, Drills, Item, ItemState, Mark, Marked, Named, Now, Rating, Review, Shelf, Source, mark,
-    next_day, rating_days, shown,
+    Checked, Code, Drills, Facts, Item, ItemState, Mark, Marked, Named, Now, Rating, Review, Shelf,
+    Source, helper, mark, next_day, rating_days, shown,
 };
 
 const DRILLS: &str = "no_ai_drills";
@@ -81,7 +82,7 @@ pub async fn answer(
     };
     let own = named(&daemon, &params.item)?;
     let code = Code::of(&daemon, params.item.repo.as_ref(), &own.item).await;
-    blocking(move || {
+    let read = blocking(move || {
         let source = code.as_ref().and_then(Code::lines);
         let marked = mark(&own.item, &params.reply, source.as_deref());
         let marked = marked.map_err(RpcError::invalid_request)?;
@@ -90,38 +91,80 @@ pub async fn answer(
             _ if has_changed(&own.item) => code.as_ref().and_then(Code::what_changed),
             _ => None,
         };
-        let result = save(&daemon, &params, &own, &marked)?;
-        Ok(PracticeAnswerResult { diff, ..result })
-    })
-    .await
+        Ok(Answered {
+            params,
+            own,
+            code,
+            source,
+            marked,
+            diff,
+        })
+    });
+    let answered = read.await?;
+    let checked = check_the_words(&daemon, &answered).await;
+    blocking(move || save(&daemon, answered, checked)).await
+}
+
+struct Answered {
+    params: PracticeAnswerParams,
+    own: Named,
+    code: Option<Code>,
+    source: Option<String>,
+    marked: Marked,
+    diff: Option<String>,
+}
+
+async fn check_the_words(daemon: &Arc<Daemon>, answered: &Answered) -> Option<Checked> {
+    let PracticeReply::Words { text } = &answered.params.reply else {
+        return None;
+    };
+    let facts = Facts {
+        item: &answered.own.item,
+        code: answered.source.as_deref(),
+        change: answered.diff.as_deref(),
+    };
+    helper::check(daemon, &facts, answered.code.as_ref(), text).await
 }
 
 fn save(
     daemon: &Arc<Daemon>,
-    params: &PracticeAnswerParams,
-    own: &Named,
-    marked: &Marked,
+    answered: Answered,
+    checked: Option<Checked>,
 ) -> Result<PracticeAnswerResult, RpcError> {
+    let Answered {
+        params,
+        own,
+        marked,
+        diff,
+        ..
+    } = answered;
+    let (mark, gap) = match checked {
+        Some(Checked { mark, gap }) => (mark, gap),
+        None => (marked.mark, None),
+    };
     let repo = params.item.repo.as_ref();
     let clock = Clock::of(daemon);
     let now = clock.now();
-    let known = daemon.practice().known(repo, own, &now);
+    let known = daemon.practice().known(repo, &own, &now);
     let is_over = has_changed(&own.item);
     let mut result = PracticeAnswerResult {
-        verdict: match marked.mark {
+        verdict: match mark {
             Mark::Rated(_) => Verdict::Rated,
             Mark::Right => Verdict::Right,
-            Mark::Wrong => Verdict::Wrong,
+            Mark::Close => Verdict::Close {
+                gap: gap.unwrap_or_default(),
+            },
+            Mark::Wrong => Verdict::Wrong { gap },
             Mark::CompareItYourself => Verdict::RateYourself {
                 days: (!is_over).then(|| rating_days(known, &now)),
             },
         },
         answer: own.item.answer.clone(),
-        right: marked.right.clone(),
-        diff: None,
+        right: marked.right,
+        diff,
         comes_back: None,
     };
-    let Some(rating) = marked.mark.rating() else {
+    let Some(rating) = mark.rating() else {
         return Ok(result);
     };
     let review = Review {
@@ -132,18 +175,18 @@ fn save(
     };
     daemon.practice().review(repo, review).map_err(disk_error)?;
     if is_over {
-        set_state(daemon, &params.item, own, Some(ItemState::Over))?;
+        set_state(daemon, &params.item, &own, Some(ItemState::Over))?;
     } else {
         result.comes_back = next_day(known, rating, &now);
     }
-    let event = answered(&own.item, marked.mark, rating, params.seconds);
+    let event = event_of(&own.item, mark, rating, params.seconds);
     if let Err(error) = learner::record(daemon, repo, event) {
         tracing::warn!(%error, "can't keep what a practice answer shows");
     }
     Ok(result)
 }
 
-fn answered(item: &Item, mark: Mark, rating: Rating, seconds: u32) -> Event {
+fn event_of(item: &Item, mark: Mark, rating: Rating, seconds: u32) -> Event {
     let is_right = rating != Rating::Again;
     let confidence = match mark {
         Mark::Rated(Recall::Easily) => Confidence::Certain,
@@ -152,10 +195,10 @@ fn answered(item: &Item, mark: Mark, rating: Rating, seconds: u32) -> Event {
     let what = What::Answered(Answer {
         question: Question::Practice,
         ability: item.head.ability,
-        outcome: if is_right {
-            Outcome::Right
-        } else {
-            Outcome::Wrong
+        outcome: match rating {
+            Rating::Again => Outcome::Wrong,
+            Rating::Hard => Outcome::Close,
+            Rating::Good | Rating::Easy => Outcome::Right,
         },
         confidence: is_right.then_some(confidence),
         seconds,

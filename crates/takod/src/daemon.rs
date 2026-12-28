@@ -30,6 +30,8 @@ use tokio::time::timeout;
 use crate::activity::Activity;
 use crate::agents::Agents;
 use crate::arms::Arms;
+use crate::arms::kept_agent::KeptAgent;
+use crate::arms::side_agent::SideJob;
 use crate::business_knowledge::Offers;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
@@ -155,6 +157,7 @@ pub struct Daemon {
     activity: Activity,
     learner: Learner,
     practice: Practice,
+    practice_words: Arc<KeptAgent>,
     rule_offers: Offers,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -187,6 +190,7 @@ impl Daemon {
             activity: Activity::new(&config.home),
             learner: Learner::new(&config.home),
             practice: Practice::new(&config.home),
+            practice_words: KeptAgent::new(SideJob::PracticeWords),
             rule_offers: Offers::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -287,6 +291,10 @@ impl Daemon {
 
     pub fn usage(&self) -> &Usage {
         &self.usage
+    }
+
+    pub fn practice_words(&self) -> &Arc<KeptAgent> {
+        &self.practice_words
     }
 
     pub fn ghost_predictions(&self) -> &GhostPredictions {
@@ -417,6 +425,12 @@ impl Daemon {
 
     pub fn session_with_worktree(&self, worktree: &Path) -> Option<SessionFile> {
         self.shared().sessions.with_worktree(worktree).cloned()
+    }
+
+    pub fn newest_arm(&self) -> Option<ArmRecord> {
+        let shared = self.shared();
+        let mut files = shared.sessions.newest_first().iter();
+        files.find_map(|file| file.arms.last().cloned())
     }
 
     pub fn sessions_in(&self, folder: &Path) -> Vec<(SessionId, PathBuf)> {

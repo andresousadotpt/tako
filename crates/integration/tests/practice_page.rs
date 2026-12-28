@@ -176,7 +176,7 @@ fn the_list_never_holds_the_right_answer() {
     assert!(!listed.contains("It doubles."), "{listed}");
     assert!(!listed.contains("right"), "{listed}");
     let result = setup.answer(&item, PracticeReply::Choice { choice: 0 });
-    assert_eq!(result.verdict, Verdict::Wrong);
+    assert_eq!(result.verdict, Verdict::Wrong { gap: None });
     assert_eq!(result.right, Some(RightAnswer::Choice { choice: 1 }));
     assert_eq!(result.answer, "It doubles.");
     assert_eq!(result.comes_back, in_days(1));

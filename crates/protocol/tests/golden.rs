@@ -4981,11 +4981,23 @@ fn model_messages() -> Vec<(&'static str, String)> {
         (
             "practice-answer-result",
             result(PracticeAnswerResult {
-                verdict: Verdict::Wrong,
+                verdict: Verdict::Wrong { gap: None },
                 answer: "It sleeps after the last try too.".to_string(),
                 right: Some(RightAnswer::Choice { choice: 2 }),
                 diff: None,
                 comes_back: Some("2026-12-29".to_string()),
+            }),
+        ),
+        (
+            "practice-close-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::Close {
+                    gap: "The server must remember the keys it has seen.".to_string(),
+                },
+                answer: "The client sends it again with the same key.".to_string(),
+                right: None,
+                diff: None,
+                comes_back: Some("2026-12-30".to_string()),
             }),
         ),
         (

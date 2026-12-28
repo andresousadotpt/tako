@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::{
     AgentNotReadyData, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams, ArmStartParams,
     ArmStartResult, ArmUpdate, SessionStopParams, SessionStopResult,
@@ -288,16 +289,32 @@ pub fn arm_spec(
     plan: StartPlan,
     model: Option<Resolved>,
 ) -> ArmSpec {
+    let spec = read_only_spec(daemon, &file.session, arm, agent, placement, plan, model);
+    ArmSpec {
+        mode: file.mode,
+        ..spec
+    }
+}
+
+pub fn read_only_spec(
+    daemon: &Daemon,
+    session: &SessionId,
+    arm: &ArmId,
+    agent: &str,
+    placement: Placement,
+    plan: StartPlan,
+    model: Option<Resolved>,
+) -> ArmSpec {
     let profile = daemon.agents().profile(agent);
     ArmSpec {
         arm: arm.clone(),
-        session: file.session.clone(),
+        session: session.clone(),
         agent: agent.to_string(),
         shown_name: daemon.agents().shown_name(agent),
         repo: placement.repo,
         workplace: placement.workplace,
         other_folders: placement.other_folders,
-        mode: file.mode,
+        mode: PermissionMode::ReadOnly,
         modes: daemon.agents().modes(agent),
         requests: profile
             .as_ref()

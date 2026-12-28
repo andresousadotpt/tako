@@ -253,16 +253,36 @@ fn practice_answered_screens() {
     let mut filled = result(rate_yourself(), "", None);
     filled["right"] = json!({"kind": "gap", "text": "  return 200 * 2 ** i"});
     let stored = "After a failed write, the client sends it again with the same key.";
-    let twice = with(explain(), "item", json!({"repo": API, "name": "explain-2"}));
+    let named = |name: &str| with(explain(), "item", json!({"repo": API, "name": name}));
+    let gap = "The server must remember the keys it has seen. routes/sync.ts:31";
+    let close = json!({"kind": "close", "gap": gap});
+    let missed = json!({"kind": "wrong", "gap": "A retry sends the same note, not a new one."});
     preview(&Look {
         name: "245-after-you-answer",
         mockup: ANSWERED,
-        items: vec![trace(), explain(), order(), flashcard(), twice, gap()],
+        items: vec![
+            trace(),
+            explain(),
+            named("close"),
+            order(),
+            flashcard(),
+            named("explain-2"),
+            self::gap(),
+            named("wrong"),
+        ],
         answers: vec![
             ("pick trace 1", traced),
             (
                 "write explain So a retry doesn't save the same note twice.",
                 result(right(), stored, Some(5)),
+            ),
+            (
+                "write close The client sends the same key each try.",
+                result(close, stored, Some(2)),
+            ),
+            (
+                "write wrong So each retry saves a new note.",
+                result(missed, stored, Some(1)),
             ),
             ("check order", ordered),
             (

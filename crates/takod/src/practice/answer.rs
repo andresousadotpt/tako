@@ -10,6 +10,7 @@ const NOT_ITS_ANSWER: &str = "This item takes another kind of answer.";
 pub enum Mark {
     Rated(Recall),
     Right,
+    Close,
     Wrong,
     CompareItYourself,
 }
@@ -25,6 +26,7 @@ impl Mark {
         match self {
             Mark::Rated(Recall::Forgot) | Mark::Wrong => Some(Rating::Again),
             Mark::Rated(Recall::WithEffort) | Mark::Right => Some(Rating::Good),
+            Mark::Close => Some(Rating::Hard),
             Mark::Rated(Recall::Easily) => Some(Rating::Easy),
             Mark::CompareItYourself => None,
         }

@@ -23,7 +23,7 @@ The screens:
 ### What exists today
 
 - **The items:** Markdown files, with their format, their source, and a `state` ([TDD 0022](0022-learning-gates.md#practice-items)).
-- **A helper agent.** Ghost predictions use one: it has no tools, answers one prompt, and stops when nobody uses it. It takes its folder and its model from a session. Practice has no session, so it takes them from the item's repo.
+- **A helper agent.** Ghost predictions use one: it has no tools, answers one prompt, and stops when nobody uses it. It takes its folder and its model from a session. Practice has no session, so it takes the agent and the model from your default, or else from your newest arm.
 - **The learner log** takes an answer with no task. It counts once per day ([TDD 0021](0021-learner-model.md#levels)).
 - **Practice** in the sidebar opens an empty page.
 
@@ -112,6 +112,11 @@ After an answer, the card stays. It shows the right answer and its source in one
 
 **Your words.** The helper agent gets the question, the stored answer, the source lines, and your sentence, with secrets removed. It says right, close, or wrong, and names one gap. When no agent is ready, or after 20 seconds, the card shows the stored answer next to yours, and you rate yourself with the flashcard's three buttons.
 
+- **Close** comes back like "Hard" in FSRS: 2 days after your first answer.
+- **It works in an empty folder,** with no tools and with the lowest effort. So it starts fast, and your repo's own config can't change it.
+- **It never gets a file that agents can't read:** one with a deny rule, or one that often holds secrets, like `.env`. Then you rate yourself.
+- **It stays for 2 minutes** after an answer, so the next one is faster.
+
 **The same lines twice.** In "put the lines in order", two equal lines can swap places.
 
 ### The coding exercise
@@ -147,20 +152,21 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ### Parts
 
-| Part                    | Where                        | Its one job                                              |
-| ----------------------- | ---------------------------- | -------------------------------------------------------- |
-| `practice/reviews`      | `crates/takod/src/practice/` | The review log: add a review, and read them all          |
-| `practice/days`         | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`    |
-| `practice/ready`        | `crates/takod/src/practice/` | Is an item ready, and which one comes first              |
-| `practice/queue`        | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day |
-| `practice/answer`       | `crates/takod/src/practice/` | Check an answer for each format                          |
-| `practice/shown`        | `crates/takod/src/practice/` | Make the card the app gets, without the right answer     |
-| `practice/source_text`  | `crates/takod/src/practice/` | Read an item's lines at their commit                     |
-| `practice/what_changed` | `crates/takod/src/practice/` | Show how those lines changed since                       |
-| `practice/words`        | `crates/takod/src/practice/` | Ask the helper agent about your sentence                 |
-| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line                              |
-| `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                   |
-| `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format            |
+| Part                    | Where                        | Its one job                                                    |
+| ----------------------- | ---------------------------- | -------------------------------------------------------------- |
+| `practice/reviews`      | `crates/takod/src/practice/` | The review log: add a review, and read them all                |
+| `practice/days`         | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`          |
+| `practice/ready`        | `crates/takod/src/practice/` | Is an item ready, and which one comes first                    |
+| `practice/queue`        | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day       |
+| `practice/answer`       | `crates/takod/src/practice/` | Check an answer for each format                                |
+| `practice/shown`        | `crates/takod/src/practice/` | Make the card the app gets, without the right answer           |
+| `practice/source_text`  | `crates/takod/src/practice/` | Read an item's lines at their commit                           |
+| `practice/what_changed` | `crates/takod/src/practice/` | Show how those lines changed since                             |
+| `practice/words`        | `crates/takod/src/practice/` | The prompt for your sentence, and the verdict in the answer    |
+| `practice/helper`       | `crates/takod/src/practice/` | Ask the helper agent, or nobody when the file isn't for agents |
+| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line                                    |
+| `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                         |
+| `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format                  |
 
 ### Messages
 
@@ -209,7 +215,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 1. **The log and the days** (#56): `reviews`, `days`, `ready`, `queue`, and `practice_due` on the compare. Done.
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
-4. **Your words:** the helper agent checks them, for explain back and items whose code changed.
+4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox.
 6. **The no-AI drill.** Its editor gets a mockup first.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.

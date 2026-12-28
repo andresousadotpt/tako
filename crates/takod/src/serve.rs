@@ -72,6 +72,7 @@ pub async fn serve(
         pull_requests::check::stop_all(&daemon),
         daemon.language_servers().stop_all(),
         daemon.ghost_predictions().stop_all(),
+        daemon.practice_words().stop(),
     );
     terminal_methods::end_all(&daemon).await;
     attach_methods::until_all_are_saved(&daemon).await;
