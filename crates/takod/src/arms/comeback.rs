@@ -75,7 +75,7 @@ impl Comeback {
     }
 }
 
-fn has_agent_work(kept: &[Value]) -> bool {
+pub fn has_agent_work(kept: &[Value]) -> bool {
     kept.iter().any(|update| {
         let kind = &update["sessionUpdate"];
         kind != YOUR_MESSAGE

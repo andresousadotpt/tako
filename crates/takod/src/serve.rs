@@ -14,8 +14,8 @@ use crate::daemon::Daemon;
 use crate::error::ServeError;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
-    agent_methods, arm_methods, attach_methods, layout, mcp, pull_request_story, pull_requests,
-    save_as_methods, start, storage, terminal_methods, worktrees,
+    agent_methods, arm_methods, attach_methods, layout, learning, mcp, pull_request_story,
+    pull_requests, save_as_methods, start, storage, terminal_methods, worktrees,
 };
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -63,6 +63,7 @@ pub async fn serve(
     pull_requests::poll::start(&daemon);
     pull_request_story::start(&daemon);
     let _mcp = mcp::server::start(&daemon).await;
+    learning::after_a_restart(&daemon);
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);

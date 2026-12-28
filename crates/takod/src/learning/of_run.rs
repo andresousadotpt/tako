@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use tako_protocol::loop_file::{LoopFields, LoopLearning};
 use tako_protocol::task::{Found, Intent};
 
+use super::coach::Coach;
 use super::dial::LearningDial;
 use super::dose::Dose;
 
@@ -11,6 +12,8 @@ pub struct LearningOfRun {
     pub of_loop: LoopLearning,
     pub intent_of_loop: Option<Intent>,
     pub has_compared: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coach: Option<Coach>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +30,7 @@ impl LearningOfRun {
             of_loop: fields.learning,
             intent_of_loop: fields.intent,
             has_compared: false,
+            coach: None,
         }
     }
 

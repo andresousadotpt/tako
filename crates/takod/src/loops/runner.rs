@@ -3,12 +3,13 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
-use tako_protocol::loop_file::{LoopStage, StageRuns};
+use tako_protocol::loop_file::{LoopEntry, LoopStage, StageRuns};
 use tako_protocol::model::{ModelSetting, ModelSource};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Step, StepId, StepState, TaskId};
 use tako_protocol::types::SessionId;
 
+use super::cache_warm::{self, CacheWarm, SameStart};
 use super::cast::{Cast, Part};
 use super::changes::{self, Diff, names_for};
 use super::for_task::ForThisTask;
@@ -123,6 +124,9 @@ fn an_arm_comes_after_the_gate(run: &TaskRun, cast: &Cast) -> bool {
 }
 
 pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
+    if learning::coach_ended(daemon, arm, how) {
+        return;
+    }
     let Some(session) = daemon.runs().session_of(arm) else {
         return;
     };
@@ -274,14 +278,22 @@ async fn start_stage(
         return Ok(());
     };
     let diffs = changes::diffs(daemon, &run).await;
+    let mut warm = CacheWarm::default();
     for role in roles(daemon, &run, stage, cast.parts(stage)) {
         let name = role.arm.shown();
-        start_role(daemon, session, stage, role, &diffs)
+        let start = same_start(&role.arm, stage, &run);
+        if cache_warm::result_is_hidden(daemon, session) {
+            warm.wait_for_the_first(daemon, &start).await;
+        }
+        let started = start_role(daemon, session, stage, role, &diffs)
             .await
             .map_err(|error| CantStart {
                 arm: name,
                 error: Box::new(error),
             })?;
+        if let Some(arm) = started {
+            warm.started(start, arm);
+        }
     }
     daemon.change_run(session, |run| {
         run.leave_out_who_plays_no_more(&stage.name);
@@ -343,9 +355,9 @@ async fn start_role(
     stage: &LoopStage,
     role: Role,
     diffs: &[Diff],
-) -> Result<(), RpcError> {
+) -> Result<Option<ArmId>, RpcError> {
     let Some(run) = daemon.runs().get(session) else {
-        return Ok(());
+        return Ok(None);
     };
     let known = run
         .arms_of(&stage.name)
@@ -355,7 +367,7 @@ async fn start_role(
         })
         .map(|arm| (arm.arm.clone(), arm.state));
     match known {
-        Some((_, RunArmState::Working | RunArmState::Done)) => Ok(()),
+        Some((_, RunArmState::Working | RunArmState::Done)) => Ok(None),
         Some((arm, RunArmState::RunsAgain)) => {
             let handoffs = run.handoffs_before(&stage.name);
             let words = run.new_words_for(&stage.name);
@@ -366,13 +378,60 @@ async fn start_role(
                 changes_files: names_for(daemon, diffs, &arm, role.works_in(&run)),
                 ..ArmPrompt::default()
             });
-            tell(daemon, session, &arm, text).await
+            tell(daemon, session, &arm, text).await?;
+            Ok(None)
         }
         Some((arm, RunArmState::Failed | RunArmState::Stopped)) => {
-            start_again(daemon, &run, &arm).await
+            start_again(daemon, &run, &arm).await?;
+            Ok(None)
         }
-        None => start_new(daemon, &run, stage, role, diffs).await,
+        None => start_new(daemon, &run, stage, role, diffs).await.map(Some),
     }
+}
+
+pub async fn start_beside_the_loop(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    name: &str,
+    stage: &str,
+    this_stage: &str,
+    started: impl FnOnce(&ArmId, &str),
+) -> Result<(), RpcError> {
+    let cast = cast_with_every_file(daemon, run).await?;
+    let no_arm = || RpcError::not_found("arm", name);
+    let Part { arm, repo } = cast.arm_named(name).ok_or_else(no_arm)?;
+    let mut stages = run.run.entries.iter().filter_map(|entry| match entry {
+        LoopEntry::Stage(stage) => Some(stage),
+        LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => None,
+    });
+    let stage = stages
+        .find(|own| own.name == stage)
+        .ok_or_else(|| RpcError::not_found("stage", stage))?;
+    let handoffs = run.handoffs_before(&stage.name);
+    let prompt = ArmPrompt {
+        task: &run.prompt,
+        role: &arm.prompt,
+        this_stage: Some(this_stage),
+        handoffs: given(&handoffs),
+        ..ArmPrompt::default()
+    }
+    .text();
+    let new = NewArm {
+        session: run.session.clone(),
+        repo: Some(repo.clone()),
+        agent: agent_of(&arm, stage, run),
+        worktree_of: None,
+        joins: joined(run, &repo),
+        models: levels(&arm, stage, run.model.clone(), &run.for_task),
+        definition: Some(arm),
+        rules: Some(prompt::RULES.to_string()),
+    };
+    arm_methods::start_arm(daemon, new, |id| {
+        started(id, &prompt);
+        prompt
+    })
+    .await?;
+    Ok(())
 }
 
 async fn start_again(daemon: &Arc<Daemon>, run: &TaskRun, arm: &ArmId) -> Result<(), RpcError> {
@@ -396,7 +455,7 @@ async fn start_new(
     stage: &LoopStage,
     role: Role,
     diffs: &[Diff],
-) -> Result<(), RpcError> {
+) -> Result<ArmId, RpcError> {
     let joins = role.works_in(run).and_then(|repo| joined(run, repo));
     let works_in = role.works_in(run).cloned();
     let Role {
@@ -469,8 +528,7 @@ async fn start_new(
         });
         text
     })
-    .await?;
-    Ok(())
+    .await
 }
 
 impl Role {
@@ -505,6 +563,12 @@ pub fn levels(
         .with(ModelSource::Arm, arm.model.clone())
         .with(ModelSource::LoopStage, stage.model.clone())
         .with(ModelSource::Loop, of_the_loop)
+}
+
+fn same_start(arm: &Arm, stage: &LoopStage, run: &TaskRun) -> SameStart {
+    let nearest = levels(arm, stage, run.model.clone(), &run.for_task).resolve();
+    let model = nearest.map(|model| model.setting);
+    SameStart::of(arm, agent_of(arm, stage, run), model)
 }
 
 fn agent_of(arm: &Arm, stage: &LoopStage, run: &TaskRun) -> String {

@@ -101,6 +101,14 @@ impl Cast {
                 .is_none_or(|task| task.needs(stage, arm))
     }
 
+    pub fn arm_named(&self, name: &str) -> Option<Part> {
+        let first = self.repos.first()?;
+        Some(Part {
+            arm: first.arms.running_for(name)?.clone(),
+            repo: first.repo.clone(),
+        })
+    }
+
     pub fn after(self, changed: ChangedFiles) -> Cast {
         Cast {
             changed: Some(changed),

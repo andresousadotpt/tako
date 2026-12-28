@@ -53,7 +53,7 @@ fn mark_of(kind: PinKind, outcome: CompareOutcome) -> PinMark {
     match (kind, outcome) {
         (PinKind::Surprise, _) => PinMark::Surprise,
         (PinKind::Guess, CompareOutcome::Right | CompareOutcome::Close) => PinMark::RightGuess,
-        (PinKind::Guess, CompareOutcome::Surprise | CompareOutcome::Gap) => PinMark::WrongGuess,
+        (PinKind::Guess, _) => PinMark::WrongGuess,
     }
 }
 

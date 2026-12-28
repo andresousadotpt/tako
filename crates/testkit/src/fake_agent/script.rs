@@ -33,6 +33,7 @@ pub enum Step {
     EndTurn,
     EndTurnWithTokens(u64),
     WaitForCancel,
+    WaitForFile(PathBuf),
     Crash,
 }
 
@@ -219,6 +220,7 @@ impl Step {
             Step::EndTurn => "end_turn".to_string(),
             Step::EndTurnWithTokens(_) => "end_turn_with_tokens".to_string(),
             Step::WaitForCancel => "wait_for_cancel".to_string(),
+            Step::WaitForFile(_) => "wait_for_file".to_string(),
             Step::Crash => "crash".to_string(),
         }
     }

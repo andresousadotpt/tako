@@ -165,7 +165,7 @@ impl GuessCard {
         let is_shown = match guess.state {
             GuessState::Open => true,
             GuessState::Guessed { .. } | GuessState::Gap => !is_done(task),
-            GuessState::Peeked => false,
+            GuessState::Coming | GuessState::Peeked => false,
         };
         is_shown.then_some(guess)
     }
@@ -256,7 +256,32 @@ impl GuessCard {
     }
 
     pub fn peek(&mut self, cx: &mut Context<GuessCard>) {
-        self.reply(GuessReply::Peek, cx);
+        if self.asked.is_some() {
+            self.reply(GuessReply::Peek, cx);
+        } else {
+            self.peek_before_the_question(cx);
+        }
+    }
+
+    fn peek_before_the_question(&mut self, cx: &mut Context<GuessCard>) {
+        let (Some(session), Some(task)) = (self.session.clone(), self.task(cx)) else {
+            return;
+        };
+        let params = TaskAnswerParams {
+            session,
+            task: task.task.clone(),
+            reply: GuessReply::Peek,
+            seconds: 0,
+        };
+        let sending = self
+            .connection
+            .update(cx, |connection, cx| connection.answer_guess(params, cx));
+        cx.background_spawn(async move {
+            if let Err(error) = sending.await {
+                tracing::warn!(%error, "tako can't show the changes yet");
+            }
+        })
+        .detach();
     }
 
     fn reply(&mut self, reply: GuessReply, cx: &mut Context<GuessCard>) {

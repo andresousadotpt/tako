@@ -11,30 +11,65 @@ use super::follow;
 use super::of_run::AsksYou;
 use crate::daemon::Daemon;
 use crate::loops::record::TaskRun;
+use crate::loops::run::RunState;
 use crate::params::field;
 use crate::tasks;
 
 pub const PREDICT: &str = "predict";
 pub const COMPARE: &str = "compare";
 const WHICH_FILES: &str = "Which files will this touch?";
+const TOO_LATE: &str = "The user has a question already, so tako didn't ask yours. End your turn.";
 const NOT_OPEN: &str = "This question is closed.";
 const NO_ANSWER: &str = "Say what you think, or press I don't know.";
 
-pub fn ask_when_its_time(daemon: &Daemon, session: &SessionId) {
+pub fn is_time_to_ask(daemon: &Daemon, session: &SessionId) -> bool {
     let Some(run) = daemon.runs().get(session) else {
-        return;
+        return false;
     };
     if !is_time(&run) || run.learning.asks_for_a_guess(&run.for_task.found) != AsksYou::Now {
-        return;
+        return false;
     }
     let guess = Guess {
-        question: WHICH_FILES.to_string(),
+        question: String::new(),
         answer_with: AnswerWith::Files,
-        state: GuessState::Open,
+        state: GuessState::Coming,
         seconds: 0,
-        arms_before: run.arms.iter().map(|arm| arm.arm.clone()).collect(),
+        arms_before: run.arms_before(PREDICT),
     };
-    tasks::ask_for_a_guess(daemon, session, &run.task, guess);
+    tasks::ask_for_a_guess(daemon, session, &run.task, guess)
+}
+
+pub fn cant_wait_for_the_coach(daemon: &Daemon, session: &SessionId) -> bool {
+    let run = daemon.runs().get(session);
+    run.is_some_and(|run| run.run.state != RunState::Running || run.is_past(COMPARE))
+}
+
+pub fn ask_about_files(daemon: &Arc<Daemon>, session: &SessionId) {
+    let asked = open(daemon, session, WHICH_FILES.to_string(), AnswerWith::Files);
+    if asked.is_ok() {
+        tracing::info!(%session, "tako asks which files change, with no question from the Coach");
+    }
+}
+
+pub fn open(
+    daemon: &Daemon,
+    session: &SessionId,
+    question: String,
+    answer_with: AnswerWith,
+) -> Result<(), RpcError> {
+    let run = daemon.runs().get(session);
+    let task = run
+        .map(|run| run.task)
+        .ok_or_else(|| RpcError::not_found("session", &session.0))?;
+    tasks::change_guess(daemon, session, &task, |guess| {
+        if !guess.is_coming() {
+            return Err(RpcError::invalid_request(TOO_LATE));
+        }
+        guess.question = question;
+        guess.answer_with = answer_with;
+        guess.state = GuessState::Open;
+        Ok(())
+    })
 }
 
 fn is_time(run: &TaskRun) -> bool {
@@ -49,7 +84,8 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         seconds: field(params, "seconds")?,
     };
     tasks::change_guess(daemon, &params.session, &params.task, |guess| {
-        if !guess.is_open() {
+        let is_a_peek = guess.is_coming() && params.reply == GuessReply::Peek;
+        if !guess.is_open() && !is_a_peek {
             return Err(RpcError::invalid_request(NOT_OPEN));
         }
         guess.state = state_after(params.reply, &guess.answer_with)?;

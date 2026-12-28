@@ -371,6 +371,11 @@ impl Arms {
         })
     }
 
+    pub fn has_worked(&self, arm: &ArmId) -> bool {
+        self.history(arm)
+            .map_or(true, |history| comeback::has_agent_work(&history))
+    }
+
     pub fn history(&self, arm: &ArmId) -> Result<Vec<Value>, RpcError> {
         let registry = self.registry();
         let live = registry.arms.get(arm).map(|entry| &entry.history);

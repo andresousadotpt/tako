@@ -12,7 +12,7 @@ use tako_protocol::index::{
 use super::learner_get;
 use super::output::{self, Listing};
 use super::token::Grant;
-use super::{concepts, history, loop_tools};
+use super::{coach_tools, concepts, history, loop_tools};
 use crate::daemon::Daemon;
 use crate::index::{self, best_line};
 use crate::rules::of_arm::ReadRules;
@@ -60,6 +60,7 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
     tools.push(learner_get::tool());
     tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
+    tools.extend(coach_tools::list(daemon, &grant.arm));
     tools
 }
 
@@ -123,6 +124,8 @@ pub async fn call(
         history::HISTORY => history::read(daemon, arm, arguments).await,
         learner_get::LEARNER_GET => learner_get::read(daemon, arm, arguments).await,
         loop_tools::CONCEPT_TAG => concepts::tag(daemon, arm, arguments).await,
+        loop_tools::QUESTION_ASK => coach_tools::ask(&daemon, arm, arguments),
+        loop_tools::GUESS_JUDGE => coach_tools::judge(&daemon, arm, arguments).await,
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
         _ => Err(format!("tako has no tool named {name}.")),

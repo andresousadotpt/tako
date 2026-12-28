@@ -61,9 +61,11 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 | Explore           | "Where does a request come in?"                               | Pick files, or your own words    |
 | Research          | "What do you think the answer is?"                            | Your own words                   |
 
-**The Coach's question.** When Predict starts, the Coach gets the prompt and the Reader's handoff. It calls `question_ask` once. It's the only wait, and it's yours, not the arms': the next stage starts at the same time as the Coach.
+**The Coach's question.** When Predict starts, the Coach gets the prompt and the Reader's handoff. It calls `question_ask` once. It's the only wait, and it's yours, not the arms': the next stage starts at the same time as the Coach. The result is hidden from the start, before the question is there.
 
-**When the Coach is late.** No question 20 seconds after Predict started, or the plan is ready first: tako asks "Which files will this touch?" You pick them from a list you can search. This question needs no model, and tako checks it with `git`.
+**When the Coach is late.** No question 20 seconds after Predict started, or the loop stops first, like when the plan is ready: tako asks "Which files will this touch?" You pick them from a list you can search. It asks the same when the Coach is off, fails, or ends with no question, and after `takod` restarts. This question needs no model, and tako checks it with `git`.
+
+**The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`.
 
 **A loop you wrote** can set its own words with `question` on its `predict` stage.
 
@@ -86,7 +88,7 @@ While the question is open, the app hides what could answer it:
 
 A permission prompt always shows in full, because you can't approve what you can't see. If it names a file of the answer, that's fine.
 
-`takod` sends everything as usual. The guess lists the arms that started before it, in `arms_before`. While it's open, the app covers the diff, the plan, and what every other arm says and does. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
+`takod` sends everything as usual. The guess lists the arms of the stages before Predict, in `arms_before`. While it's open, the app covers the diff, the plan, and what every other arm says and does. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
 
 **gpui can't blur a view.** Its version 0.3.0 has a blur only for shadows. So gray bars take the place of the code lines, as screen 238 shows. The bars are always the same drawing: they tell nothing about the change.
 
@@ -96,9 +98,9 @@ A permission prompt always shows in full, because you can't approve what you can
 
 Compare starts when both are there: your answer, and the end of the stages before it. A task that ends while you still think keeps the question. You answer, and Compare comes right after.
 
-1. **Who judges:** for a list of files, `takod` compares it with the files that changed. For everything else, the Coach gets your answer, the diff, and the handoffs, and calls `guess_judge`.
+1. **Who judges:** for a list of files, `takod` compares it with the files that changed. For everything else, the same Coach gets the question, your answer, how sure you were, and the diff, and calls `guess_judge`. It has read the handoffs already.
 2. `takod` checks the call, makes the compare with `add_compare`, and writes one [event](0021-learner-model.md#data). The card from TDD 0014 shows it.
-3. **The Coach fails, or takes over 60 seconds:** the card shows your guess next to the result, with no verdict. It counts for nothing.
+3. **The Coach fails, or takes over 60 seconds:** the card shows your guess next to the files that changed, with `not_checked` and no verdict. It counts for nothing. A restart while the Coach checks does the same. See [screen 242](../../design/previews/ship-a-feature/242-not-checked.png).
 
 In the debug loop, each arm that tests an idea calls `evidence_add`. The **Evidence** pane of screen 18 shows them. The idea that was proven becomes the result.
 
@@ -232,29 +234,30 @@ While a guess is open, arms that share an agent, a model, an effort, and permiss
 
 All on tako's MCP server. An arm sees only the ones for its part. None asks for permission, and a wrong call gets an error that says what to fix.
 
-| Tool           | Who                                              | Fields                                                        |
-| -------------- | ------------------------------------------------ | ------------------------------------------------------------- |
-| `question_ask` | Coach                                            | `text`, `choices` (3), `ability`, `about` (files or concepts) |
-| `guess_judge`  | Coach                                            | `guess` and `result` parts, `why`, `follow_up`, `pins`        |
-| `answer_check` | Coach                                            | `right`, `gap`, and `line`: the file and line that prove it   |
-| `evidence_add` | Tester, Researcher, and Reader in the debug loop | `verdict` (`supports`, `against`, `cause`), `text`, `source`  |
-| `blank_leave`  | Writer                                           | `file`, `name`, `decide`                                      |
-| `concept_tag`  | Scribe                                           | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)    |
-| `item_add`     | Scribe                                           | The fields of an item                                         |
+| Tool           | Who                                              | Fields                                                       |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------ |
+| `question_ask` | Coach                                            | `text`, `choices` (3), `ability`                             |
+| `guess_judge`  | Coach                                            | `guess` and `result` parts, `why`, `follow_up`, `pins`       |
+| `answer_check` | Coach                                            | `right`, `gap`, and `line`: the file and line that prove it  |
+| `evidence_add` | Tester, Researcher, and Reader in the debug loop | `verdict` (`supports`, `against`, `cause`), `text`, `source` |
+| `blank_leave`  | Writer                                           | `file`, `name`, `decide`                                     |
+| `concept_tag`  | Scribe                                           | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)   |
+| `item_add`     | Scribe                                           | The fields of an item                                        |
 
 ### Parts
 
-| Part                                                        | Where                        | Job                                                 |
-| ----------------------------------------------------------- | ---------------------------- | --------------------------------------------------- |
-| `dose`                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field            |
-| `dial`                                                      | `crates/takod/src/learning/` | Your learning dial, and the one of each repo        |
-| `guess`, `compare`                                          | `crates/takod/src/learning/` | The question about files, and its compare by rule   |
-| `question`, `judge`, `keep`                                 | `crates/takod/src/learning/` | One learning stage each                             |
-| `explain`, `blanks`, `retro`                                | `crates/takod/src/learning/` | One gate each                                       |
-| `friction`                                                  | `crates/takod/src/learning/` | Which form a question gets                          |
-| `items`                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code |
-| `fixed_errors`                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                     |
-| `guess_card`, `explain_card`, `retro_card`, `evidence_pane` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff       |
+| Part                                                        | Where                        | Job                                                  |
+| ----------------------------------------------------------- | ---------------------------- | ---------------------------------------------------- |
+| `dose`                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
+| `dial`                                                      | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
+| `guess`, `compare`                                          | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
+| `coach`                                                     | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
+| `keep`                                                      | `crates/takod/src/learning/` | The Keep stage                                       |
+| `explain`, `blanks`, `retro`                                | `crates/takod/src/learning/` | One gate each                                        |
+| `friction`                                                  | `crates/takod/src/learning/` | Which form a question gets                           |
+| `items`                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
+| `fixed_errors`                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
+| `guess_card`, `explain_card`, `retro_card`, `evidence_pane` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
@@ -302,7 +305,7 @@ When blanks show:
 
 1. **Mockups:** screens 238 and 239. Done.
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done for the feature and refactor loops. The others ask nothing until steps 3 and 4 bring their own questions.
-3. **The Coach's question and verdict,** and cache warm (#53).
+3. **The Coach's question and verdict,** and cache warm (#53). Done for the feature and refactor loops.
 4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
 5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).

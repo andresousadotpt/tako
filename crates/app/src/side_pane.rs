@@ -428,7 +428,7 @@ impl SidePane {
     }
 
     fn until_you_guess(&self, cx: &Context<SidePane>) -> Option<AnyElement> {
-        self.info(cx)?.task.as_ref()?.open_guess()?;
+        self.info(cx)?.task.as_ref()?.guess_to_wait_for()?;
         let files = self.story.read(cx).list().file_count();
         let peek = cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PeekAnyway));
         (files > 0).then(|| cover(files, peek, cx).into_any_element())

@@ -262,6 +262,34 @@ fn peek_anyway_skips_the_guess(cx: &mut TestAppContext) {
     assert_eq!(replies(&harness), [json!({"kind": "peek"})]);
 }
 
+fn coming() -> Task {
+    let task = asking(working(), "", AnswerWith::Files);
+    with_state(task, GuessState::Coming)
+}
+
+#[gpui::test]
+fn the_result_is_covered_before_the_question_is_there(cx: &mut TestAppContext) {
+    let takod = takod_with(&coming(), arms());
+    takod.set_reply(method::WORKTREE_WATCH, changed(CLIENT));
+    let harness = open(takod, cx);
+    assert!(harness.is_on_screen("hidden-until-you-guess", cx));
+    assert!(harness.is_on_screen("covered-steps", cx));
+    assert!(!harness.is_on_screen("guess-card", cx));
+    send_task(&harness, &pick_one(), cx);
+    assert!(harness.is_on_screen("guess-card", cx));
+    press(&harness, "2", cx);
+    assert!(harness.is_on_screen("sure-fairly", cx));
+}
+
+#[gpui::test]
+fn you_can_peek_before_the_question_is_there(cx: &mut TestAppContext) {
+    let takod = takod_with(&coming(), arms());
+    takod.set_reply(method::WORKTREE_WATCH, changed(CLIENT));
+    let harness = open(takod, cx);
+    harness.click("peek-anyway", cx);
+    assert_eq!(replies(&harness), [json!({"kind": "peek"})]);
+}
+
 #[gpui::test]
 fn p_peeks_too(cx: &mut TestAppContext) {
     let harness = open_with_changes(cx);

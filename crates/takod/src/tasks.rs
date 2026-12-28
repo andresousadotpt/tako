@@ -337,7 +337,12 @@ pub fn set_step(
     })
 }
 
-pub(crate) fn ask_for_a_guess(daemon: &Daemon, session: &SessionId, task: &TaskId, guess: Guess) {
+pub(crate) fn ask_for_a_guess(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    guess: Guess,
+) -> bool {
     change_task(daemon, session, task, |task| {
         let is_the_first = task.guess.is_none();
         task.guess.get_or_insert(guess);
@@ -345,7 +350,7 @@ pub(crate) fn ask_for_a_guess(daemon: &Daemon, session: &SessionId, task: &TaskI
             .then_some(())
             .ok_or_else(|| RpcError::invalid_request("This task has a question."))
     })
-    .ok();
+    .is_ok()
 }
 
 pub(crate) fn change_guess(

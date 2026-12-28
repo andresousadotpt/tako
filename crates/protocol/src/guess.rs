@@ -29,6 +29,7 @@ pub enum AnswerWith {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "is")]
 pub enum GuessState {
+    Coming,
     Open,
     Guessed {
         answer: GuessAnswer,
@@ -75,6 +76,10 @@ impl Guess {
     pub fn is_open(&self) -> bool {
         self.state == GuessState::Open
     }
+
+    pub fn is_coming(&self) -> bool {
+        self.state == GuessState::Coming
+    }
 }
 
 impl Task {
@@ -82,8 +87,13 @@ impl Task {
         self.guess.as_ref().filter(|guess| guess.is_open())
     }
 
+    pub fn guess_to_wait_for(&self) -> Option<&Guess> {
+        let waits = |guess: &&Guess| guess.is_open() || guess.is_coming();
+        self.guess.as_ref().filter(waits)
+    }
+
     pub fn hides(&self, arm: &ArmId) -> bool {
-        self.open_guess()
+        self.guess_to_wait_for()
             .is_some_and(|guess| !guess.arms_before.contains(arm))
     }
 }

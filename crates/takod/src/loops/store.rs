@@ -58,6 +58,15 @@ impl Runs {
         Some(run.session.clone())
     }
 
+    pub fn session_coached_by(&self, arm: &ArmId) -> Option<SessionId> {
+        let newest = self.newest();
+        let coaches = |run: &&TaskRun| {
+            let coach = run.learning.coach.as_ref();
+            coach.is_some_and(|coach| coach.arm == *arm)
+        };
+        Some(newest.values().find(coaches)?.session.clone())
+    }
+
     pub fn arm_works(&self, arm: &ArmId, known_values: &[String]) -> Option<SessionId> {
         let session = self.session_of(arm)?;
         self.change(&session, known_values, |run| {

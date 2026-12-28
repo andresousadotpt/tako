@@ -28,6 +28,7 @@ use super::script::{
 };
 use super::tako_tools::TakoServer;
 
+const LOOKS_FOR_A_FILE_EVERY: Duration = Duration::from_millis(20);
 pub const SESSION_ID: &str = "fake-session";
 
 const SCRIPT_FAILED: i32 = -32603;
@@ -352,6 +353,7 @@ async fn play_turn(
             Step::Send(update) => notify(connection, session, update)?,
             Step::Handoff(handoff) => notify(connection, session, agent_text(handoff.markdown()))?,
             Step::Write(write) => run.write(number, &write)?,
+            Step::WaitForFile(file) => until_there(file).await,
             Step::CallTool(call) => run.call_tool(number, call).await?,
             Step::AskPermission(permission) => ask(connection, session, number, permission).await?,
             Step::ElicitUrl(elicit) => elicit_url(connection, session, number, elicit).await?,
@@ -372,6 +374,17 @@ async fn play_turn(
         }
     }
 }
+async fn until_there(file: PathBuf) {
+    let (is_there, waits) = oneshot::channel();
+    thread::spawn(move || {
+        while !file.exists() {
+            thread::sleep(LOOKS_FOR_A_FILE_EVERY);
+        }
+        is_there.send(()).ok();
+    });
+    waits.await.ok();
+}
+
 async fn ask(
     connection: &ConnectionTo<Client>,
     session: &SessionId,

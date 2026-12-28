@@ -84,10 +84,9 @@ It follows these ADRs:
     | Tester, Reviewer | Always, except when the prompt names nothing but docs                                 |
     | Skeptic          | High stakes                                                                           |
     | Researcher       | The research intent                                                                   |
-    | Coach, Scribe    | The dose grid says anything but "Just ship". Comes with #53                           |
+    | Coach, Scribe    | The dose grid says anything but "Just ship". The Scribe comes with #54                |
     - An arm of your own always starts. So does an arm in a stage with its own `prompt`, because the stage gives it a job.
     - A loop you pick starts all of its arms.
-    - Until the learner model exists, every area is new.
 
 4. Send the plan to the app, with each arm's model and what the rules found. You change arms, models, or the stakes, then go.
 5. While arms run, check each diff against the stakes list. A match turns the task high stakes: add explain back before approval.
@@ -136,7 +135,7 @@ A cache entry exists only after the first reply starts ([Anthropic caching][cach
 2. In a group of two or more, start one arm. Wait for its first `session/update`, or 2 seconds at most `[AI INFERRED]`.
 3. Then start the rest of the group.
 
-The launcher staggers only while you predict, when the result is hidden anyway. With no Predict stage, every arm starts at once. So it comes with the Predict stage (#53).
+The launcher staggers only while you predict, when the result is hidden anyway. With no Predict stage, every arm starts at once.
 
 ### Handoffs
 
@@ -289,7 +288,7 @@ Each step ships on its own and leaves tako working.
 4. **Pause queue.** Pause and start again an agent's arms.
 5. **Handoffs.** Ask for the handoff shape in every arm's prompt. Apply the limit and write handoff files. Built (#49).
 6. **Prompt order.** Move tako's prompt parts into the fixed order. Add the byte test per shipped profile. Built (#48).
-7. **Cache warm.** Stagger arms that share a group, only while you predict. Comes with #53.
+7. **Cache warm.** Stagger arms that share a group, only while you predict. Done.
 8. **Arms the task needs.** The planner rules for Auto. Built (#47).
 9. **Short tool output.** tako's own MCP server returns at most 8,000 characters, the same limit as a handoff. A longer result is cut, and the cut says how many results were left out and how to get the next page. Built (#48).
 

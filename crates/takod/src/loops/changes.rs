@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -137,12 +138,7 @@ async fn diff_of(daemon: &Arc<Daemon>, target: &Target, files: Vec<String>) -> S
 }
 
 async fn file_text(daemon: &Arc<Daemon>, target: &Target, path: String) -> String {
-    let full: PathBuf = target.worktree.join(&path);
-    let folders = daemon
-        .session_file(&target.session)
-        .map(|file| file.folders.clone())
-        .unwrap_or_default();
-    if often_holds_secrets(&full) || !agent_may_read(daemon, &target.worktree, &folders, [&full]) {
+    if is_hidden(daemon, target, &target.worktree.join(&path)) {
         return without_patch(&path, HIDDEN);
     }
     match diff_methods::of_file(daemon, target.clone(), path.clone()).await {
@@ -150,6 +146,40 @@ async fn file_text(daemon: &Arc<Daemon>, target: &Target, path: String) -> Strin
         Ok(_) => without_patch(&path, NO_TEXT),
         Err(_) => without_patch(&path, CANT_READ),
     }
+}
+
+fn is_hidden(daemon: &Daemon, target: &Target, full: &PathBuf) -> bool {
+    let folders = daemon
+        .session_file(&target.session)
+        .map(|file| file.folders.clone())
+        .unwrap_or_default();
+    often_holds_secrets(full) || !agent_may_read(daemon, &target.worktree, &folders, [full])
+}
+
+pub fn line_of(
+    daemon: &Daemon,
+    run: &TaskRun,
+    repo: &RepoId,
+    path: &str,
+    line: u32,
+) -> Option<String> {
+    let target = target_of(daemon, run, run.place_in(repo)?)?;
+    let full = target.worktree.join(path);
+    if is_hidden(daemon, &target, &full) {
+        return None;
+    }
+    line_in(&full, line)
+}
+
+fn line_in(file: &Path, line: u32) -> Option<String> {
+    let about = fs::symlink_metadata(file).ok()?;
+    let is_small = usize::try_from(about.len()).is_ok_and(|bytes| bytes <= MOST_BYTES);
+    if !about.is_file() || !is_small {
+        return None;
+    }
+    let at = usize::try_from(line).ok()?.checked_sub(1)?;
+    let text = fs::read_to_string(file).ok()?;
+    text.lines().nth(at).map(str::to_string)
 }
 
 fn without_patch(path: &str, why: &str) -> String {
@@ -169,7 +199,23 @@ fn shown(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
+
+    #[test]
+    fn a_line_comes_from_the_file_and_never_from_a_link() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("client.ts");
+        fs::write(&file, "one\ntwo\n").unwrap();
+        let link = folder.path().join("link.ts");
+        symlink(&file, &link).unwrap();
+
+        assert_eq!(line_in(&file, 2).as_deref(), Some("two"));
+        assert_eq!(line_in(&file, 0), None);
+        assert_eq!(line_in(&file, 3), None);
+        assert_eq!(line_in(&link, 2), None);
+    }
 
     #[test]
     fn a_pattern_picks_an_arm_by_the_files_that_changed() {

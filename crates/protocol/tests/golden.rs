@@ -3348,6 +3348,7 @@ fn compare() -> Compare {
             line: 43,
             text: "    key: batch.id,".to_string(),
         }],
+        not_checked: false,
     }
 }
 
@@ -4409,6 +4410,10 @@ fn guess_messages() -> Vec<(&'static str, String)> {
         ),
         ("task-answer-peek-request", answer(GuessReply::Peek, 4)),
         ("task-answer-result", result(Empty {})),
+        (
+            "task-changed-guess-coming",
+            asked("", AnswerWith::Files, GuessState::Coming),
+        ),
         (
             "task-changed-guess-open",
             asked(

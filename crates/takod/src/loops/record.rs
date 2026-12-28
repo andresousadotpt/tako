@@ -104,6 +104,9 @@ impl TaskRun {
                 handoff.files.iter_mut().for_each(hide);
             }
         }
+        if let Some(coach) = &mut run.learning.coach {
+            hide(&mut coach.prompt);
+        }
         for words in &mut run.words {
             hide(&mut words.text);
         }
@@ -197,6 +200,16 @@ impl TaskRun {
 
     pub fn arms_of<'a>(&'a self, stage: &'a str) -> impl Iterator<Item = &'a RunArm> {
         self.arms.iter().filter(move |arm| arm.stage == stage)
+    }
+
+    pub fn arms_before(&self, stage: &str) -> Vec<ArmId> {
+        let here = self.place_of_stage(stage);
+        let earlier = |arm: &&RunArm| self.place_of_stage(&arm.stage) < here;
+        self.arms
+            .iter()
+            .filter(earlier)
+            .map(|arm| arm.arm.clone())
+            .collect()
     }
 
     pub fn is_past(&self, stage: &str) -> bool {

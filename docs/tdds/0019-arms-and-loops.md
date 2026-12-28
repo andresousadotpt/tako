@@ -62,6 +62,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 | Runner state  | `loops/run.rs`                     | Decides what runs next, from what just ended. Pure                  |
 | Runner        | `loops/runner.rs`                  | Starts arms, passes handoffs, and saves the run                     |
 | Before Go     | `loops/before_go.rs`               | Changes the loop while the plan waits, and shows which arms are off |
+| Cache warm    | `loops/cache_warm.rs`              | Lets the first of the same arms fill the cache                      |
 | Loop tools    | `mcp/loop_tools.rs`                | `step_add` and `result_set`                                         |
 | History       | `mcp/history.rs`, `git/history.rs` | Who changed a path most, and its newest commits                     |
 

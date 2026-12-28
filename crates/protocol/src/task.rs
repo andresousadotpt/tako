@@ -344,6 +344,8 @@ pub struct Compare {
     pub follow_up: Option<String>,
     pub practice_due: Option<String>,
     pub pins: Vec<Pin>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_checked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,6 +405,7 @@ pub enum CompareOutcome {
     Close,
     Surprise,
     Gap,
+    NotChecked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -560,7 +563,9 @@ impl Compare {
     }
 
     pub fn outcome(&self) -> CompareOutcome {
-        if self.guess.is_empty() {
+        if self.not_checked {
+            CompareOutcome::NotChecked
+        } else if self.guess.is_empty() {
             CompareOutcome::Gap
         } else if self.no_part_is_right() {
             CompareOutcome::Surprise
@@ -572,6 +577,9 @@ impl Compare {
     }
 
     pub fn surprises(&self) -> usize {
+        if self.not_checked {
+            return 0;
+        }
         let listed = self.result.iter().filter(|part| part.surprise).count();
         if self.no_part_is_right() {
             listed.max(1)
@@ -711,6 +719,7 @@ mod tests {
             follow_up: None,
             practice_due: None,
             pins: Vec::new(),
+            not_checked: false,
         }
     }
 

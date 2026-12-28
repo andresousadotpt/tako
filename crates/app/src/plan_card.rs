@@ -375,7 +375,7 @@ impl PlanCard {
 impl PlanCard {
     pub fn waits_for_your_guess(&self, cx: &App) -> bool {
         let task = self.task(cx);
-        task.is_some_and(|task| task.open_guess().is_some())
+        task.is_some_and(|task| task.guess_to_wait_for().is_some())
     }
 
     fn covered(&self, steps: usize, cx: &App) -> Div {

@@ -8,12 +8,15 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::task::{StepState, Task};
 use tako_testkit::TempHome;
+use takod::CoachTimes;
 
 use crate::arms::{Arms, FakeAgent, script_path, write_agents};
 use crate::git::repo_with_readme;
 use crate::{TestTakod, WAIT};
 
 pub const TASK: &str = "Add retry to the sync client.";
+
+pub const HOME: &str = "{home}";
 
 const POLL: Duration = Duration::from_millis(20);
 const OPENS: &str = "    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } }\n    - expect: session/";
@@ -28,6 +31,7 @@ pub struct LoopTest {
     pub arms: Arms,
     pub home: Arc<TempHome>,
     pub repo: tempfile::TempDir,
+    coach: CoachTimes,
 }
 
 pub fn turn(inside: &str, summary: &str) -> String {
@@ -55,11 +59,13 @@ pub fn verdict(passed: bool, why: &str) -> String {
 
 fn script(home: &Path, agent: &str, opens: &str, turns: &str) -> String {
     let log = json!(home.join(format!("{agent}.jsonl")).display().to_string());
+    let turns = turns.replace(HOME, &home.display().to_string());
     format!("log: {log}\nsteps:\n{OPENS}{opens}\n{turns}")
 }
 
-fn open(home: &Arc<TempHome>, repo: &Path) -> Arms {
+fn open(home: &Arc<TempHome>, repo: &Path, coach: CoachTimes) -> Arms {
     let takod = TestTakod::start_shared(Arc::clone(home), |config| {
+        config.coach = coach;
         config.shipped_agents = Vec::new();
     });
     Arms::open(takod, &[repo])
@@ -73,6 +79,15 @@ impl LoopTest {
     }
 
     pub fn prepare(fake_agent: &str, loop_file: &str, actors: &[Actor]) -> LoopTest {
+        LoopTest::prepare_with(CoachTimes::default(), fake_agent, loop_file, actors)
+    }
+
+    pub fn prepare_with(
+        coach: CoachTimes,
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
         let home = Arc::new(TempHome::new());
         let scripts: Vec<String> = actors
             .iter()
@@ -100,20 +115,27 @@ impl LoopTest {
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
         let repo = repo_with_readme("# api\n");
         LoopTest {
-            arms: open(&home, repo.path()),
+            arms: open(&home, repo.path(), coach),
             home,
             repo,
+            coach,
         }
     }
 
     pub fn restart_takod(self, agent: &str, turns: &str) -> LoopTest {
         self.set_script(agent, "load", turns);
-        let LoopTest { arms, home, repo } = self;
-        drop(arms);
-        LoopTest {
-            arms: open(&home, repo.path()),
+        let LoopTest {
+            arms,
             home,
             repo,
+            coach,
+        } = self;
+        drop(arms);
+        LoopTest {
+            arms: open(&home, repo.path(), coach),
+            home,
+            repo,
+            coach,
         }
     }
 

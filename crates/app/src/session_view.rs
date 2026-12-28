@@ -2095,7 +2095,7 @@ impl SessionView {
         }
         let hides = self
             .task(cx)
-            .is_some_and(|task| task.open_guess().is_some());
+            .is_some_and(|task| task.guess_to_wait_for().is_some());
         if std::mem::replace(&mut self.hid_the_answer, hides) != hides {
             self.remeasure_every_row(cx);
         }

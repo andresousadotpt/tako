@@ -1,7 +1,8 @@
 pub mod agent_add;
 pub mod asked;
 pub mod check;
-pub mod concepts;
+pub mod coach_tools;
+mod concepts;
 pub mod context;
 pub mod deliver;
 pub mod edit;

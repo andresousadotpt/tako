@@ -23,6 +23,7 @@ pub fn outcome(compare: &Compare) -> String {
         CompareOutcome::Close => format!("Close · {surprises}"),
         CompareOutcome::Surprise => surprises,
         CompareOutcome::Gap => "Gap".to_string(),
+        CompareOutcome::NotChecked => "Not checked".to_string(),
     }
 }
 

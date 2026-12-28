@@ -244,6 +244,8 @@ mod tests {
             "step_add",
             "result_set",
             "concept_tag",
+            "question_ask",
+            "guess_judge",
             "search",
             "read",
             "history",

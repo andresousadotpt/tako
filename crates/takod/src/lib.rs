@@ -100,7 +100,7 @@ mod worktree_methods;
 mod worktrees;
 mod yaml;
 
-pub use config::{Config, ReadsTheWorktree};
+pub use config::{CoachTimes, Config, ReadsTheWorktree};
 pub use error::ServeError;
 pub use filevault::DiskEncryption;
 pub use git::ignore_inherited_repo;

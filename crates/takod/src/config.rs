@@ -36,6 +36,21 @@ pub enum ReadsTheWorktree {
     BeforeThePrompt,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoachTimes {
+    pub for_a_question: Duration,
+    pub for_a_verdict: Duration,
+}
+
+impl Default for CoachTimes {
+    fn default() -> CoachTimes {
+        CoachTimes {
+            for_a_question: Duration::from_secs(20),
+            for_a_verdict: Duration::from_secs(60),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub home: PathBuf,
@@ -65,6 +80,7 @@ pub struct Config {
     pub sandbox: Arc<dyn Sandbox>,
     pub poll_pull_requests_every: Duration,
     pub reads_the_worktree: ReadsTheWorktree,
+    pub coach: CoachTimes,
 }
 
 impl Config {
@@ -99,6 +115,7 @@ impl Config {
             sandbox: sandbox::of_this_system(),
             poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
             reads_the_worktree: ReadsTheWorktree::WhileTheAgentStarts,
+            coach: CoachTimes::default(),
         }
     }
 

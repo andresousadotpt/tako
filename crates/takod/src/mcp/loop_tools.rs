@@ -19,7 +19,9 @@ use crate::tasks::{self, TakesSteps};
 pub const STEP_ADD: &str = "step_add";
 pub const RESULT_SET: &str = "result_set";
 pub const CONCEPT_TAG: &str = "concept_tag";
-pub const LOOP_TOOLS: [&str; 3] = [STEP_ADD, RESULT_SET, CONCEPT_TAG];
+pub const QUESTION_ASK: &str = "question_ask";
+pub const GUESS_JUDGE: &str = "guess_judge";
+pub const LOOP_TOOLS: [&str; 5] = [STEP_ADD, RESULT_SET, CONCEPT_TAG, QUESTION_ASK, GUESS_JUDGE];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
 const RESULT_SET_ABOUT: &str = "Say if the work you checked passed. When it didn't, say what is wrong and where, so the arm before you can fix it.";

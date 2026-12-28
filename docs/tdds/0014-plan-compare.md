@@ -234,12 +234,13 @@ compares:
 - **`step`** is `null` for a compare on the whole plan.
 - **The outcome isn't stored.** `Compare::outcome` works it out, so the app and #53 always agree:
 
-| Outcome    | When                                               | Tag                  | The card starts |
-| ---------- | -------------------------------------------------- | -------------------- | --------------- |
-| `right`    | Every part of the guess is right, and no surprise  | "Right"              | Folded          |
-| `close`    | Some of the guess is right, or it missed something | "Close · 1 surprise" | Open            |
-| `surprise` | No part of the guess is right                      | "1 surprise"         | Open            |
-| `gap`      | No guess                                           | "Gap"                | Open            |
+| Outcome       | When                                               | Tag                  | The card starts |
+| ------------- | -------------------------------------------------- | -------------------- | --------------- |
+| `right`       | Every part of the guess is right, and no surprise  | "Right"              | Folded          |
+| `close`       | Some of the guess is right, or it missed something | "Close · 1 surprise" | Open            |
+| `surprise`    | No part of the guess is right                      | "1 surprise"         | Open            |
+| `gap`         | No guess                                           | "Gap"                | Open            |
+| `not_checked` | The Coach gave no verdict, so `not_checked` is set | "Not checked"        | Open            |
 
 - **The number** in the tag counts the surprises in `result`, and is at least 1 when no part of the guess is right.
 - **`pins`** mark lines in the diff. `text` is the line itself, so the app can find it again after an edit.
