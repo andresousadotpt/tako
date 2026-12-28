@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use tako_protocol::index::CodeHit;
 use tako_redact::redact_line;
 
-use crate::index::chunks::MAX_CODE_FILE_BYTES;
+use crate::index::chunks::{MARKDOWN, MAX_CODE_FILE_BYTES};
 use crate::index::tokenizer::code_analyzer;
 
 const MOST_CHARACTERS: usize = 300;
 const CHARACTERS_BEFORE_THE_MATCH: usize = 40;
 const CUT: char = '…';
+const HEADING: char = '#';
 
 pub fn fill(query: &str, hits: &mut [CodeHit], known_values: &[String]) {
     let wanted: HashSet<String> = words(query).into_iter().map(|word| word.text).collect();
@@ -24,11 +25,17 @@ pub fn fill(query: &str, hits: &mut [CodeHit], known_values: &[String]) {
         let Some(text) = text else {
             continue;
         };
-        let best = text
-            .lines()
-            .zip(1u32..)
-            .filter(|(_, number)| lines.contains(number))
-            .map(|(line, number)| (matches(line, &wanted), number))
+        let numbered = text.lines().zip(1u32..);
+        let own_lines = numbered.filter(|(_, number)| lines.contains(number));
+        let scores = if hit.lang.as_deref() == Some(MARKDOWN) {
+            markdown_scores(own_lines, &wanted)
+        } else {
+            own_lines
+                .map(|(line, number)| (matches(line, &wanted), number))
+                .collect()
+        };
+        let best = scores
+            .into_iter()
             .reduce(|best, next| if next.0 > best.0 { next } else { best });
         if let Some((_, number)) = best {
             hit.line = Some(number);
@@ -36,6 +43,26 @@ pub fn fill(query: &str, hits: &mut [CodeHit], known_values: &[String]) {
                 .map(|line| short(line.trim(), &wanted));
         }
     }
+}
+
+fn markdown_scores<'a>(
+    lines: impl Iterator<Item = (&'a str, u32)>,
+    wanted: &HashSet<String>,
+) -> Vec<(usize, u32)> {
+    let mut from_the_heading = 0;
+    lines
+        .map(|(line, number)| {
+            if line.trim().is_empty() {
+                return (0, number);
+            }
+            let score = matches(line, wanted);
+            if line.starts_with(HEADING) {
+                from_the_heading = score;
+                return (0, number);
+            }
+            (score + std::mem::take(&mut from_the_heading), number)
+        })
+        .collect()
 }
 
 struct Word {
@@ -100,6 +127,15 @@ mod tests {
     use super::*;
 
     fn best(query: &str, text: &str, known_values: &[String]) -> (Option<u32>, Option<String>) {
+        best_in(None, query, text, known_values)
+    }
+
+    fn best_in(
+        lang: Option<&str>,
+        query: &str,
+        text: &str,
+        known_values: &[String],
+    ) -> (Option<u32>, Option<String>) {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("limits.md");
         fs::write(&path, text).unwrap();
@@ -108,7 +144,7 @@ mod tests {
             start_line: 1,
             end_line: 60,
             symbol: None,
-            lang: None,
+            lang: lang.map(str::to_string),
             repo: None,
             line: None,
             text: None,
@@ -125,6 +161,15 @@ mod tests {
         let (line, shown) = best("rate limit", text, &[]);
         assert_eq!(line, Some(4));
         assert_eq!(shown.as_deref(), Some("The rate limit is 60."));
+    }
+
+    #[test]
+    fn in_markdown_the_text_under_the_best_heading_wins() {
+        let text =
+            "# Handbook\n\nA job is one unit of work.\n\n## Job names\n\nStart with the team.\n";
+        let (line, shown) = best_in(Some(MARKDOWN), "job names", text, &[]);
+        assert_eq!(line, Some(7));
+        assert_eq!(shown.as_deref(), Some("Start with the team."));
     }
 
     #[test]

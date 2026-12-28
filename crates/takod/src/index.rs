@@ -8,7 +8,7 @@ mod folders;
 mod indexer;
 mod live;
 mod report;
-mod search;
+pub mod search;
 mod store;
 mod tokenizer;
 pub(crate) mod walk;
@@ -29,7 +29,7 @@ use tako_protocol::storage::RepoId;
 use crate::watcher::HomeWatcher;
 
 pub use cache::{DATABASE_FILE, create_private_folder, mac_cache_folder, xdg_cache_folder};
-pub use chunks::{Chunk, ChunkId, MAX_CODE_FILE_BYTES, cut};
+pub use chunks::{Chunk, ChunkId, MARKDOWN, MAX_CODE_FILE_BYTES, cut};
 pub use database::{OpenError, open_reader, open_writer};
 pub use folders::{Move, move_repo_data};
 pub use live::Live;

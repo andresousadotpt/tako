@@ -14,7 +14,7 @@ use super::loop_tools;
 use super::output::{self, Listing};
 use super::token::Grant;
 use crate::daemon::Daemon;
-use crate::index;
+use crate::index::{self, best_line};
 use crate::rules::of_arm::ReadRules;
 
 pub const SEARCH: &str = "search";
@@ -22,7 +22,7 @@ pub const READ: &str = "read";
 pub const READING_TOOLS: [&str; 3] = [SEARCH, READ, history::HISTORY];
 pub const ARM_DOC_KINDS: [DocKind; 2] = [DocKind::Note, DocKind::Knowledge];
 
-const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code of your repos. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
+const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code in the library. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
 const READ_ABOUT: &str = "Read one file that a search result named. Long files come in parts: call again with the offset the result gives.";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -64,7 +64,7 @@ fn search_tool(grant: &Grant) -> Tool {
         "type": "object",
         "properties": {
             "query": { "type": "string", "description": "Words to look for" },
-            "kind": { "type": "string", "enum": ["docs", "code"], "description": "docs: the knowledge library, notes, and knowledge files. code: your repos. Default docs" },
+            "kind": { "type": "string", "enum": ["docs", "code"], "description": "docs: the knowledge library's docs, notes, and knowledge files. code: every file in the knowledge library. Default docs" },
             "limit": { "type": "integer", "minimum": 1, "description": "Most results to return. Default 20" },
             "offset": { "type": "integer", "minimum": 0, "description": "Results to skip. A list that was cut says which offset comes next. Default 0" }
         },
@@ -158,7 +158,9 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Vec<Str
             };
             let hits = index.search_docs(&params).map_err(failed)?.hits;
             let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
-            Ok(open.map(doc_hit_text).collect())
+            let tako_docs = open.map(doc_hit_text).collect();
+            let library_docs = library_docs(daemon, &rules, args).map_err(failed)?;
+            Ok(in_turns(tako_docs, library_docs, most_hits(args.limit)))
         }
         SearchKind::Code => {
             let params = CodeSearchParams {
@@ -172,6 +174,48 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Vec<Str
             Ok(open.map(code_hit_text).collect())
         }
     }
+}
+
+fn library_docs(
+    daemon: &Daemon,
+    rules: &ReadRules,
+    args: &SearchArgs,
+) -> Result<Vec<String>, index::StoreError> {
+    let params = CodeSearchParams {
+        query: args.query.clone(),
+        lang: Some(index::MARKDOWN.to_string()),
+        limit: args.limit,
+        by_meaning: true,
+        ..CodeSearchParams::default()
+    };
+    let mut hits = daemon.find_code(&params)?;
+    hits.retain(|hit| rules.why_not(&hit.path).is_none());
+    best_line::fill(&args.query, &mut hits, &daemon.secret_values());
+    Ok(hits.iter().map(library_doc_text).collect())
+}
+
+fn in_turns(first: Vec<String>, second: Vec<String>, most: usize) -> Vec<String> {
+    let (mut first, mut second) = (first.into_iter(), second.into_iter());
+    let mut mixed = Vec::new();
+    loop {
+        let pair = [first.next(), second.next()];
+        if pair.iter().all(Option::is_none) {
+            break;
+        }
+        mixed.extend(pair.into_iter().flatten());
+    }
+    mixed.truncate(most);
+    mixed
+}
+
+fn most_hits(asked: Option<u32>) -> usize {
+    usize::try_from(index::search::limit(asked)).unwrap_or(usize::MAX)
+}
+
+fn library_doc_text(hit: &CodeHit) -> String {
+    let place = format!("{}:{}-{}", hit.path.display(), hit.start_line, hit.end_line);
+    let snippet = hit.text.as_deref().unwrap_or_default();
+    format!("{place} (library)\n{snippet}")
 }
 
 fn doc_hit_text(hit: &DocHit) -> String {
@@ -384,6 +428,16 @@ mod tests {
             .map(|tool| tool.name.to_string())
             .collect();
         assert_eq!(names, [SEARCH, READ]);
+    }
+
+    fn texts(names: &[&str]) -> Vec<String> {
+        names.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn notes_and_library_docs_take_turns() {
+        let mixed = in_turns(texts(&["n1", "n2", "n3"]), texts(&["l1"]), 3);
+        assert_eq!(mixed, ["n1", "l1", "n2"]);
     }
 
     #[test]

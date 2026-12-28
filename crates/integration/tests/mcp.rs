@@ -190,6 +190,31 @@ fn an_arm_gets_takos_server_searches_it_and_loses_it_when_it_stops() {
 }
 
 #[test]
+fn a_plain_search_finds_the_librarys_docs_and_your_notes() {
+    let home = new_home();
+    let library = repo_with_readme("# Handbook\n\nRefresh tokens rotate at every use.\n");
+    let private = library.path().canonicalize().unwrap().join("private.md");
+    fs::write(&private, "# Private\n\nThe refresh tokens of the bank.\n").unwrap();
+    fs::write(library.path().join("tokens.rs"), "fn refresh_tokens() {}\n").unwrap();
+    let settings = format!(
+        "knowledge_library: [{}]\npermissions:\n    deny: [\"read({})\"]\n",
+        library.path().display(),
+        private.display()
+    );
+    fs::write(home.path().join("settings.yaml"), settings).unwrap();
+    let text = script(&log_path(home.path()), TAKES_HTTP_AND_PROMPTS, ONE_TURN);
+    let running = start_in(&home, repo_with_readme("# api\n"), &text);
+    running.run_one_turn();
+    let entry = running.tako_entry("session/new");
+
+    let found = search_until_found(&entry, "refresh tokens", "rotate at every use");
+    assert!(found.contains("README.md:1-3 (library)"), "{found}");
+    assert!(found.contains("OAuth refresh"), "{found}");
+    assert!(!found.contains("bank"), "{found}");
+    assert!(!found.contains("tokens.rs"), "{found}");
+}
+
+#[test]
 fn your_read_rules_count_for_takos_own_tools_too() {
     let home = new_home();
     let notes = home.path().canonicalize().unwrap().join("notes");

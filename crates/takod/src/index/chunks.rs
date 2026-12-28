@@ -53,6 +53,8 @@ pub fn chunk_id_text(id: &ChunkId) -> String {
     blake3::Hash::from_bytes(*id).to_hex().to_string()
 }
 
+pub const MARKDOWN: &str = "markdown";
+
 pub fn language(path: &Path) -> Option<&'static str> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     let language = match extension.as_str() {
@@ -71,7 +73,7 @@ pub fn language(path: &Path) -> Option<&'static str> {
         "php" => "php",
         "sh" | "bash" | "zsh" => "shell",
         "sql" => "sql",
-        "md" | "markdown" => "markdown",
+        "md" | "markdown" => MARKDOWN,
         "toml" => "toml",
         "yaml" | "yml" => "yaml",
         "json" => "json",
