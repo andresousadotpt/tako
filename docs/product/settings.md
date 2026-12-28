@@ -142,4 +142,4 @@ Each event goes to a macOS notification, stays in tako, or is off.
 - **Your agents**: a drawing of what leaves your Mac. Your prompts and code go to each agent's own provider. Search by meaning joins it when it uses an API.
 - **Crash reports**: Ask each time (default), Always, or Never. After a crash, tako looks for the report when it starts. It asks you first and shows what it would send, opens a GitHub issue draft at once, or does nothing. tako always saves the report in `~/.tako/crashes`. A report is a stack trace with secrets removed, not a memory dump. In `settings.yaml` it's `crash_reports`: `ask`, `always`, or `never`.
 - **Remove secrets from Ask an agent**: always on. It has no switch.
-- **Reset the learner model**: the brain map goes back to fog. Notes, skills, arms, loops, and bots stay. tako asks before it resets.
+- **Reset the learner model**: the brain map goes back to fog. Your practice items, business knowledge, notes, skills, arms, loops, and bots stay. tako asks before it resets.

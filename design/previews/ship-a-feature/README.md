@@ -155,3 +155,7 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 151. [216-compare-loop-last-texts-dark.png](216-compare-loop-last-texts-dark.png): the same in dark
 152. [237-activity.png](237-activity.png): what the arms did: the Activity list, its count, and the line above the PR summary
 153. [237-activity-dark.png](237-activity-dark.png): the same in dark
+154. [238-guess.png](238-guess.png): the guess: its card, the cover, the timer, and what stays after it
+155. [238-guess-dark.png](238-guess-dark.png): the same in dark
+156. [239-explain-back.png](239-explain-back.png): explain back, a blank in the diff, the retro, and what learning cost
+157. [239-explain-back-dark.png](239-explain-back-dark.png): the same in dark

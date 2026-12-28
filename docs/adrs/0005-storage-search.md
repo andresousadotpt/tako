@@ -21,7 +21,7 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 | What                                | Where                                           | Kind   |
 | ----------------------------------- | ----------------------------------------------- | ------ |
 | Notes, bot memory, practice items   | `~/.tako`, as Markdown and YAML                 | Source |
-| Learner model                       | `~/.tako`, as Markdown and JSON                 | Source |
+| Learner model                       | `~/.tako`, as Markdown, JSON, and JSONL         | Source |
 | FSRS review logs                    | `~/.tako`, one JSONL file per repo, append only | Source |
 | SQLite, tantivy, and vector indexes | `~/Library/Caches/tako`, `$XDG_CACHE_HOME/tako` | Cache  |
 

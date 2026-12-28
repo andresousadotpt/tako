@@ -24,11 +24,13 @@ Intent → Predict → Delegate → Compare → Keep
 |                 | **Area you know**                | **New area**                                 |
 | --------------- | -------------------------------- | -------------------------------------------- |
 | **Low stakes**  | Just ship. No prediction.        | Light prediction, one practice item at most. |
-| **High stakes** | Explain it back before approval. | Full loop: try first, predict, explain back. |
+| **High stakes** | Explain it back before approval. | Full loop: predict, explain back.            |
 
 - "Know" comes from the [learner model](../learning/model.md).
 - Stakes come from the change. Auth, payments, migrations, concurrency, and deleting data are high stakes.
 - tako finds both with rules. See [Read the prompt](#read-the-prompt).
+- **Try first** is only for the learning dial on Learn, or a learning session. There, the Writer may leave you a [blank](../learning/model.md#the-skill-dial). @andresousadotpt decided this on 2026-12-28.
+- **Explain it back** never blocks you: **Skip** is always there. What you skip goes to [learning debt](../learning/model.md#ledgers).
 
 ## Read the prompt
 

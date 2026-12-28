@@ -1,6 +1,6 @@
 # 0022 Learning gates and practice items
 
-**Status:** Review · 2026-12-28
+**Status:** Accepted · 2026-12-28
 
 ## Context
 
@@ -14,6 +14,8 @@ The screens:
 - [Screen 2](../../design/previews/ship-a-feature/2-compare.png) and [176](../../design/previews/ship-a-feature/176-compare-states.png): the compare card, already built ([TDD 0014](0014-plan-compare.md)).
 - [Screen 18](../../design/previews/fix-an-error/18-debug.png): the hypothesis, the evidence, and the retro.
 - [Screen 17](../../design/previews/practice-and-learning/17-practice.png): what a practice item must hold.
+- [Screen 238](../../design/previews/ship-a-feature/238-guess.png): every state of the guess card, and the cover.
+- [Screen 239](../../design/previews/ship-a-feature/239-explain-back.png): explain back, blanks, and the end of a task.
 
 ## Goals
 
@@ -83,7 +85,7 @@ A permission prompt always shows in full, because you can't approve what you can
 
 `takod` marks each hidden part and sends it as usual, and the app covers it. It's a cover for you, not a security border. So a crash or a slow `takod` never keeps your own work from you.
 
-**gpui can't blur a view.** Its version 0.3.0 has a blur only for shadows. So the cover on screen 1 needs a new look: gray bars in place of the code lines. The mockup comes first.
+**gpui can't blur a view.** Its version 0.3.0 has a blur only for shadows. So gray bars take the place of the code lines, as screen 238 shows. The bars are always the same drawing: they tell nothing about the change.
 
 **The plan gate waits for you anyway.** So the plan shows after your guess, and no arm loses time. In a loop without that gate, the arms go on.
 
@@ -292,24 +294,25 @@ When blanks show:
 
 ## Plan
 
-1. **Mockups,** for your approval: the cover of the hidden diff, the guess card's states (your own words, a list of files, the confidence, time almost out), explain back, a blank in the diff, and each of them in dark.
+1. **Mockups:** screens 238 and 239. Done.
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53).
 3. **The Coach's question and verdict,** and cache warm (#53).
 4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
 5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
-7. **Side-by-side check** of screens 1, 2, and 18 and the new mockups, in light and dark, with `make previews`.
+7. **Side-by-side check** of screens 1, 2, 18, 238, and 239, in light and dark, with `make previews`.
 
 ## Open
 
 - **The times** (20 seconds for the Coach, 60 for its verdict) and the friction limits are starting points `[AI INFERRED]`. Real runs with both agents set them.
 
-For @andresousadotpt to decide by accepting this:
+What @andresousadotpt decided on 2026-12-28:
 
-- Blanks only on Learn and in learning sessions, not on Balanced. This changes two docs: "try first" leaves the [dose grid](../loops/README.md#how-much-learning-the-dose-grid)'s Full cell on Balanced, and [the skill dial](../learning/model.md#the-skill-dial) says when a blank shows.
-- Explain back never blocks: **Skip** is always there.
-- The retro shows once per session.
-- A question nobody saw isn't a gap.
+- **Blanks only on Learn and in learning sessions,** not on Balanced.
+- **Explain back never blocks:** **Skip** is always there.
+- **The retro shows once per session.**
+- **A question nobody saw isn't a gap.**
+- **Screens [238](../../design/previews/ship-a-feature/238-guess.png) and [239](../../design/previews/ship-a-feature/239-explain-back.png)** show the states that screens 1 and 18 leave out.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # 0021 Learner model and brain map
 
-**Status:** Review · 2026-12-28
+**Status:** Accepted · 2026-12-28
 
 ## Context
 
@@ -342,12 +342,12 @@ How the Scribe tells tako:
 
 - **The numbers** in Levels, Knowledge fades, and Read are starting points `[AI INFERRED]`. The log keeps every answer, so they can change after real use without losing anything.
 
-For @andresousadotpt to decide by accepting this:
+What @andresousadotpt decided on 2026-12-28:
 
-- A new repo starts in fog. tako doesn't guess from git history.
-- A skip or a gap never lowers a level.
+- **A new repo starts in fog.** tako doesn't guess from git history.
+- **A skip or a gap never lowers a level.**
 - **Reset** keeps your practice items and business knowledge.
-- The Scribe gets a tool of its own to tag files.
+- **The Scribe gets a tool of its own** to tag files.
 
 ## Sources
 

@@ -35,6 +35,7 @@ You set your confidence when you predict:
 
 Per area, not global. It sets how much of the code the Writer leaves for you, and it moves on its own based on your results.
 
+- The Writer leaves code for you only with the learning dial on Learn, or in a learning session. On Balanced, a blank would hold up your delivery. @andresousadotpt decided this on 2026-12-28.
 - In areas you know well, the Writer does the whole task.
 - In areas you're learning, the Writer leaves a **blank**: code for you to write, marked in the diff. It starts small, like one function or one test, and grows as you improve.
 - A blank needs a decision from you, like what to do when a call fails. Code you can type without thinking isn't a blank.
@@ -58,7 +59,7 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 ## Ledgers
 
 - **Black box ledger**: code you shipped but never reviewed, predicted, or wrote. A "bus factor of you" for each module. Keep it small, not empty.
-- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time.
+- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time. A skip never lowers your level.
 - **Delegation ratio**: per area, how much you predicted or wrote versus only approved. Shown, not enforced. There is no limit on prompts.
 
 ## Friction

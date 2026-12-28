@@ -26,7 +26,7 @@ tako must be worth using as a workspace, even with learning turned down. If it's
     - _Learn_: the full loop.
     - _Balanced_ (default): the [dose grid](../loops/README.md#how-much-learning-the-dose-grid) decides.
     - _Ship_: no gates. Skipped learning goes to learning debt.
-- **Skipping is allowed.** tako doesn't punish a skip. It counts as a gap and goes to learning debt.
+- **Skipping is allowed.** tako doesn't punish a skip. Your level stays, and it goes to learning debt.
 - **Never nag.** At most one learning-debt reminder per session. The rest waits in the [brain map](../learning/model.md#brain-map).
 
 ## Wrong practice items
