@@ -16,3 +16,5 @@ Exports of the page "3 Fix an error" in [mockups.figcraft](../../mockups.figcraf
 12. [108-starting-again-between-turns.png](108-starting-again-between-turns.png): edge case: an arm that failed between turns, while it starts again
 13. [163-selected-text-in-a-log.png](163-selected-text-in-a-log.png): edge case: text you select, from the facts into the log
 14. [163-selected-text-in-a-log-dark.png](163-selected-text-in-a-log-dark.png): the same in dark
+15. [243-evidence.png](243-evidence.png): the Evidence tab of the Debug loop, in every state
+16. [243-evidence-dark.png](243-evidence-dark.png): the same in dark
