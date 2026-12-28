@@ -114,6 +114,7 @@ impl GoneAgent {
             batch: Batch::default(),
             flush_at: None,
             context: ContextMeter::default(),
+            known_calls: KnownCalls::default(),
             opened: Opened::New,
             holds_work: true,
             old_thread: None,

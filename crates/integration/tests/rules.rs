@@ -20,6 +20,9 @@ const SKIPS_REPO_CONFIG: &str = "untrusted: { meta: { fake.trustWorkspace: false
 
 const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
 
+const CODEX_REQUESTS: &str =
+    "requests:\n    mcp: { server: /rawInput/server, tool: /rawInput/tool }\n";
+
 const MODES: &str = "modes:\n    option: mode\n    read_only: { value: plan }\n    ask: { value: default }\n    accept_edits: { value: acceptEdits }\n    auto_review: { value: auto }\n    full_access: { value: bypassPermissions }\n";
 
 const DENY_HANDSHAKE: &str = "    - expect: initialize\n    - expect:\n          method: session/new\n          params: { _meta: { claudeCode: { options: { disallowedTools: [\"Bash(git push *)\", \"Bash(gh *)\", \"Bash(glab *)\", \"Bash(security *)\", \"Bash(curl *)\"] } } } }\n          reply:\n              configOptions:\n                  - { id: mode, name: Mode, type: select, currentValue: default, options: [{ value: bypassPermissions, name: Full }] }\n    - expect:\n          method: session/set_config_option\n          params: { configId: mode, value: bypassPermissions }\n";
@@ -104,6 +107,12 @@ fn ask(id: &str, command: &str, expect: &str) -> String {
     format!(
         "    - ask_permission:\n          tool_call: {{ toolCallId: {id}, title: Run, kind: execute, rawInput: {{ command: {} }} }}\n          expect: {expect}\n",
         json!(command)
+    )
+}
+
+fn ask_with_only_the_id(id: &str, server: &str, tool: &str, expect: &str) -> String {
+    format!(
+        "    - send:\n          sessionUpdate: tool_call\n          toolCallId: {id}\n          title: \"{server}: {tool}\"\n          kind: other\n          status: in_progress\n          rawInput: {{ server: {server}, tool: {tool} }}\n    - ask_permission:\n          tool_call: {{ toolCallId: {id}, kind: execute, status: pending }}\n          expect: {expect}\n"
     )
 }
 
@@ -202,6 +211,23 @@ fn a_command_no_rule_covers_asks_you() {
     let arm = arms.start("fake", "Run the tests");
     let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
     assert_eq!(asked.tool_call["toolCallId"], "fmt");
+    arms.app
+        .answer_permission(&asked.permission, "allow-once")
+        .unwrap();
+    assert_eq!(turn_end(&arms).stop_reason, "end_turn");
+}
+
+#[test]
+fn a_request_with_only_an_id_is_read_with_the_call_before_it() {
+    let asks = [
+        ask_with_only_the_id("search-1", "tako", "search", "allow_once"),
+        ask_with_only_the_id("issue-1", "github", "create_issue", "allow_once"),
+    ];
+    let arms = start(&script(&plain_handshake(), &asks), CODEX_REQUESTS, "{}\n");
+    let arm = arms.start("fake", "Look it up");
+    let asked: PermissionAsked = arms.next_of(method::PERMISSION_ASKED, &arm);
+    assert_eq!(asked.tool_call["toolCallId"], "issue-1");
+    assert_eq!(asked.tool_call["title"], "github: create_issue");
     arms.app
         .answer_permission(&asked.permission, "allow-once")
         .unwrap();

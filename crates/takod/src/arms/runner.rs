@@ -44,6 +44,7 @@ use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
     self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
 };
+use crate::acp::known_calls::KnownCalls;
 use crate::acp::mode::{self, ModeChoice};
 use crate::acp::permission::Decision;
 use crate::acp::process::{self, AgentProcess, AgentStreams};
@@ -244,6 +245,7 @@ struct Runner {
     batch: Batch,
     flush_at: Option<Instant>,
     context: ContextMeter,
+    known_calls: KnownCalls,
     opened: Opened,
     holds_work: bool,
     old_thread: Option<String>,
@@ -315,6 +317,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 batch: Batch::default(),
                 flush_at: None,
                 context: ContextMeter::default(),
+                known_calls: KnownCalls::default(),
                 opened,
                 holds_work: opened.has_old_work(),
                 old_thread,
@@ -995,6 +998,7 @@ impl Runner {
     fn take_turn(&mut self) -> Option<Turn> {
         let turn = self.turn.take();
         if turn.is_some() {
+            self.known_calls.forget();
             self.daemon.turn_ended(&self.spec.arm);
         }
         turn
@@ -1036,6 +1040,7 @@ impl Runner {
             self.read_the_context(&update);
             return;
         }
+        self.known_calls.hear(&update);
         for ready in self.batch.add(update) {
             self.emit(ready);
         }
@@ -1090,6 +1095,7 @@ impl Runner {
 
     fn handle_permission(&self, asked: PermissionRequest) {
         let PermissionRequest { request, responder } = asked;
+        let request = self.known_calls.fill(request);
         match self.gate.decide(&self.daemon, &self.modes, &request) {
             Decision::Answer(option) => {
                 let selected = SelectedPermissionOutcome::new(option);
