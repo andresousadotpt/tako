@@ -31,7 +31,8 @@ pub use reset::reset;
 
 use concepts::{Concepts, Key};
 use events::{Event, Happened, What};
-use level::{KNOWN_FROM, Standing};
+pub use level::KNOWN_FROM;
+use level::Standing;
 use logs::Logs;
 use tags::NewTag;
 

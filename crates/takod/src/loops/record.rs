@@ -112,6 +112,11 @@ impl TaskRun {
         }
         for own in &mut run.learning.may_become {
             hide(&mut own.what_happened);
+            if let Some(fixed) = &mut own.fixed {
+                hide(&mut fixed.error);
+                hide(&mut fixed.fix);
+                hide(&mut fixed.passed_with);
+            }
         }
         for words in &mut run.words {
             hide(&mut words.text);

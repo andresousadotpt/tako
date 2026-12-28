@@ -17,8 +17,8 @@ use crate::learning::{self, SCRIBE};
 use crate::loops::changes;
 use crate::loops::record::TaskRun;
 use crate::practice::{
-    Format, GAP, Head, Item, Lines, Made, MadeFrom, ReadThis, Shelf, Source, SourceLines,
-    fits_its_format,
+    FixedError, Format, GAP, Head, Item, Lines, Made, MadeFrom, ReadThis, Shelf, Source,
+    SourceLines, fits_its_format,
 };
 use crate::timestamp;
 
@@ -38,6 +38,8 @@ const ABOUT: &str = "Make one practice item from something that happened in this
 const ONLY_REASONED: &str = "No item: the source doesn't show the answer. Go on without it.";
 const HAS_A_SECRET: &str = "No item: its answer has a secret in it. Go on without it.";
 const ASKED_ALREADY: &str = "No item: another one already asks about this. Go on without it.";
+const ONLY_FOR_AN_ERROR: &str =
+    "Use the source error for a line about an error that an arm fixed, and only for that one.";
 const SAVED: &str = "Saved.";
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +87,7 @@ enum SourceArgs {
         tier: u8,
         version: Option<String>,
     },
+    Error {},
 }
 
 struct Checked {
@@ -106,7 +109,11 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     }
     let proof = Proof::of(daemon, &run);
     let about = args.about;
-    let checked = check_source(daemon, &run, &proof, &words, &args.source).await?;
+    let fixed = learning::fixed_error(&run, about);
+    let checked = match fixed {
+        Some(fixed) => error_source(&args.source, fixed)?,
+        None => check_source(daemon, &run, &proof, &words, &args.source).await?,
+    };
     let item = item(
         args,
         answer,
@@ -157,6 +164,17 @@ fn made_from(mut item: Item, from: MadeFrom) -> Item {
     item
 }
 
+fn error_source(source: &SourceArgs, fixed: FixedError) -> Result<Checked, String> {
+    match source {
+        SourceArgs::Error {} => Ok(Checked {
+            source: Source::Error(fixed),
+            text: None,
+            repo: None,
+        }),
+        _ => Err(ONLY_FOR_AN_ERROR.to_string()),
+    }
+}
+
 async fn check_source(
     daemon: &Daemon,
     run: &TaskRun,
@@ -187,6 +205,7 @@ async fn check_source(
                 repo: Some(repo),
             })
         }
+        SourceArgs::Error {} => Err(ONLY_FOR_AN_ERROR.to_string()),
         SourceArgs::Doc { url, tier, version } => {
             if !(1..=LOWEST_TIER).contains(tier) {
                 return Err("tier is 1, 2, or 3.".to_string());
@@ -319,7 +338,7 @@ pub fn tool() -> Tool {
     let source = json!({
         "type": "object",
         "properties": {
-            "kind": { "type": "string", "enum": ["code", "test", "doc"], "description": "code: lines that show the answer. test: a test that proves it, and the command it passed with. doc: a page that an arm opened in this task" },
+            "kind": { "type": "string", "enum": ["code", "test", "doc", "error"], "description": "code: lines that show the answer. test: a test that proves it, and the command it passed with. doc: a page that an arm opened in this task. error: the error on the line you name in about, with nothing else to fill in" },
             "file": { "type": "string", "description": "For code and test: a path from the root of the repo" },
             "lines": { "type": "string", "description": "For code and test: the lines in the file as it is now, like 41-45" },
             "command": { "type": "string", "description": "For test: the command that an arm ran, word for word" },

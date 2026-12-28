@@ -7,6 +7,7 @@ use tako_protocol::storage::FileError;
 use tako_protocol::task::TaskId;
 use tako_protocol::types::SessionId;
 
+use super::fixed_error::FixedError;
 use super::source_lines::SourceLines;
 use crate::yaml::{self, Frontmatter, file_error};
 
@@ -101,13 +102,14 @@ pub enum Source {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<String>,
     },
+    Error(FixedError),
 }
 
 impl Source {
     pub fn lines(&self) -> Option<&SourceLines> {
         match self {
             Source::Code(lines) | Source::Test { test: lines, .. } => Some(lines),
-            Source::Doc { .. } => None,
+            Source::Doc { .. } | Source::Error(_) => None,
         }
     }
 }
@@ -137,6 +139,7 @@ pub enum MadeFrom {
     Missed,
     New,
     YourNote,
+    FixedError,
 }
 
 impl Item {
@@ -241,6 +244,11 @@ mod tests {
                 tier: 1,
                 version: Some("2.1".to_string()),
             },
+            Source::Error(FixedError {
+                error: "expected 200\ngot: Promise".to_string(),
+                fix: "client.ts\n-send()\n+await send()".to_string(),
+                passed_with: "npm test".to_string(),
+            }),
         ];
         for source in sources {
             let item = samples::why_a_key(source);

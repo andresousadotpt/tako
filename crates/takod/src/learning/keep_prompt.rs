@@ -2,7 +2,7 @@ use tako_protocol::learner::Ability;
 use tako_protocol::task::{Compare, Confidence, GuessPart, ResultPart};
 
 use super::keep::MayBecomeAnItem;
-use crate::practice::MadeFrom;
+use crate::practice::{FixedError, MadeFrom};
 
 const KEEP: &str = "\
 The task is done. Keep what's worth remembering.
@@ -71,6 +71,9 @@ fn what_to_make(from: MadeFrom) -> &'static str {
         MadeFrom::LuckyGuess => "They guessed it. Ask for the reason, in a light way.",
         MadeFrom::Missed => "Ask only about the part they missed.",
         MadeFrom::New => "This is new to them. Start the answer with what they need to know first.",
+        MadeFrom::FixedError => {
+            "An arm hit this error and fixed it. Ask what caused it, with the source `error`. The user sees the error, and the fix stays hidden until they answer, so never name it in the question. `multiple_choice` works best. Make none when it teaches no concept, like a typo."
+        }
         MadeFrom::YourNote => "Ask about it only when the source can show the answer.",
     }
 }
@@ -130,6 +133,17 @@ pub fn skipped(question: &str) -> String {
 
 pub fn noted(line: &str) -> String {
     format!("The user wrote what surprised them: {line}")
+}
+
+pub fn fixed(fixed: &FixedError) -> String {
+    let FixedError {
+        error,
+        fix,
+        passed_with,
+    } = fixed;
+    format!(
+        "`{passed_with}` failed:\n\n```\n{error}\n```\n\nIt passed after this change:\n\n```diff\n{fix}\n```"
+    )
 }
 
 #[cfg(test)]

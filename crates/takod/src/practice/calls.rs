@@ -4,63 +4,144 @@ use crate::acp::request;
 use crate::agents::requests::Requests;
 
 const UPDATES: [&str; 2] = ["tool_call", "tool_call_update"];
+const EDIT: &str = "edit";
 const FAILED: &str = "failed";
 const SHELL_FLAGS: [&str; 2] = [" -c", " -lc"];
-const OUTPUT: [&str; 2] = ["rawOutput", "content"];
+const CHUNKS: [&str; 2] = [
+    "/_meta/terminal_output_delta/data",
+    "/_meta/terminal_output/data",
+];
+const EXIT_CODES: [&str; 2] = ["/rawOutput/exit_code", "/_meta/terminal_exit/exit_code"];
+const NEVER_RAN: &str = "/_meta/claudeCode/nonExecutionKind";
 
 #[derive(Debug, Default)]
-pub struct Calls(Vec<Map<String, Value>>);
+pub struct Calls(Vec<Call>);
+
+#[derive(Debug, Default)]
+pub struct Call {
+    fields: Map<String, Value>,
+    chunks: String,
+    never_ran: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub path: String,
+    pub old: String,
+    pub new: String,
+}
 
 pub fn calls_in(history: &[Value]) -> Calls {
-    let mut calls: Vec<Map<String, Value>> = Vec::new();
-    let updates = history.iter().filter_map(Value::as_object);
-    let is_a_call = |update: &&Map<String, Value>| {
-        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+    let mut calls: Vec<Call> = Vec::new();
+    let is_a_call = |update: &&Value| {
+        let kind = update["sessionUpdate"].as_str();
         kind.is_some_and(|kind| UPDATES.contains(&kind))
     };
-    for update in updates.filter(is_a_call) {
-        let id = update.get("toolCallId");
-        let known = calls.iter_mut().rev();
-        match known.into_iter().find(|call| call.get("toolCallId") == id) {
-            Some(call) => {
-                let new = update.iter().filter(|(_, value)| !value.is_null());
-                call.extend(new.map(|(key, value)| (key.clone(), value.clone())));
-            }
-            None => calls.push(update.clone()),
-        }
+    for update in history.iter().filter(is_a_call) {
+        let id = &update["toolCallId"];
+        let known = calls
+            .iter()
+            .rposition(|call| call.fields.get("toolCallId") == Some(id));
+        let at = known.unwrap_or_else(|| {
+            calls.push(Call::default());
+            calls.len() - 1
+        });
+        calls[at].add(update);
     }
     Calls(calls)
 }
 
-impl Calls {
-    pub fn output_of(&self, command: &str, requests: Option<&Requests>) -> Option<String> {
-        let mut newest_first = self.0.iter().rev();
-        let ran = newest_first.find(|call| {
-            let line = request::command_line(&Value::Object((*call).clone()), requests);
-            has_ended_well(call) && line.is_some_and(|line| ends_with(&line, command))
-        })?;
-        let mut texts = Vec::new();
-        for key in OUTPUT {
-            if let Some(value) = ran.get(key) {
-                all_texts(value, &mut texts);
-            }
-        }
-        Some(texts.join("\n"))
+impl Call {
+    fn add(&mut self, update: &Value) {
+        let chunks = CHUNKS.iter().filter_map(|chunk| update.pointer(chunk));
+        self.chunks.extend(chunks.filter_map(Value::as_str));
+        self.never_ran |= update
+            .pointer(NEVER_RAN)
+            .is_some_and(|kind| !kind.is_null());
+        let new = update.as_object().into_iter().flatten();
+        let new = new.filter(|(_, value)| !value.is_null());
+        let new = new.map(|(key, value)| (key.clone(), value.clone()));
+        self.fields.extend(new);
     }
 
-    pub fn opened(&self, url: &str, requests: Option<&Requests>) -> bool {
-        self.0
-            .iter()
-            .filter(|call| has_ended_well(call))
-            .any(|call| {
-                let opened = request::url(&Value::Object(call.clone()), requests);
-                opened.is_some_and(|opened| without_the_place(&opened) == without_the_place(url))
-            })
+    fn whole(&self) -> Value {
+        Value::Object(self.fields.clone())
+    }
+
+    pub fn has_failed(&self) -> bool {
+        let status = self.fields.get("status").and_then(Value::as_str);
+        status == Some(FAILED) || self.exit_code().is_some_and(|code| code != 0)
+    }
+
+    fn exit_code(&self) -> Option<i64> {
+        let whole = self.whole();
+        let mut codes = EXIT_CODES.iter().filter_map(|code| whole.pointer(code));
+        codes.find_map(Value::as_i64)
+    }
+
+    pub fn has_an_error(&self) -> bool {
+        self.has_failed() && !self.never_ran && !self.output().trim().is_empty()
+    }
+
+    pub fn command(&self, requests: Option<&Requests>) -> Option<String> {
+        request::command_line(&self.whole(), requests)
+    }
+
+    pub fn output(&self) -> String {
+        if !self.chunks.is_empty() {
+            return self.chunks.clone();
+        }
+        let mut texts = Vec::new();
+        if let Some(value) = self.fields.get("content") {
+            texts_under_text(value, &mut texts);
+        }
+        if texts.is_empty()
+            && let Some(value) = self.fields.get("rawOutput")
+        {
+            all_texts(value, &mut texts);
+        }
+        texts.join("\n")
+    }
+
+    pub fn edits(&self) -> Vec<Edit> {
+        let is_an_edit = self.fields.get("kind").and_then(Value::as_str) == Some(EDIT);
+        if !is_an_edit || self.has_failed() {
+            return Vec::new();
+        }
+        let content = self.fields.get("content").and_then(Value::as_array);
+        let text = |part: &Value, key: &str| part[key].as_str().unwrap_or_default().to_string();
+        let diffs = content.into_iter().flatten();
+        let diffs = diffs.filter(|part| part["type"] == "diff");
+        let edit = |part: &Value| Edit {
+            path: text(part, "path"),
+            old: text(part, "oldText"),
+            new: text(part, "newText"),
+        };
+        diffs.map(edit).collect()
     }
 }
 
-fn has_ended_well(call: &Map<String, Value>) -> bool {
-    call.get("status").and_then(Value::as_str) != Some(FAILED)
+impl Calls {
+    pub fn all(&self) -> &[Call] {
+        &self.0
+    }
+
+    pub fn output_of(&self, command: &str, requests: Option<&Requests>) -> Option<String> {
+        let mut newest_first = self.0.iter().rev().filter(|call| !call.has_failed());
+        let ran = newest_first.find(|call| {
+            let line = call.command(requests);
+            line.is_some_and(|line| ends_with(&line, command))
+        });
+        ran.map(Call::output)
+    }
+
+    pub fn opened(&self, url: &str, requests: Option<&Requests>) -> bool {
+        let mut worked = self.0.iter().filter(|call| !call.has_failed());
+        worked.any(|call| {
+            let opened = request::url(&call.whole(), requests);
+            opened.is_some_and(|opened| without_the_place(&opened) == without_the_place(url))
+        })
+    }
 }
 
 fn ends_with(line: &str, command: &str) -> bool {
@@ -79,6 +160,19 @@ fn without_the_place(url: &str) -> &str {
     page.trim_end_matches('/')
 }
 
+fn texts_under_text<'a>(value: &'a Value, texts: &mut Vec<&'a str>) {
+    match value {
+        Value::Array(values) => values.iter().for_each(|own| texts_under_text(own, texts)),
+        Value::Object(fields) => {
+            texts.extend(fields.get("text").and_then(Value::as_str));
+            if let Some(content) = fields.get("content") {
+                texts_under_text(content, texts);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn all_texts<'a>(value: &'a Value, texts: &mut Vec<&'a str>) {
     match value {
         Value::String(text) => texts.push(text),
@@ -89,12 +183,12 @@ fn all_texts<'a>(value: &'a Value, texts: &mut Vec<&'a str>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod samples {
     use serde_json::json;
 
     use super::*;
 
-    fn requests() -> Requests {
+    pub fn requests() -> Requests {
         Requests {
             command: vec!["/rawInput/command".to_string()],
             url: vec!["/rawInput/url".to_string()],
@@ -102,7 +196,7 @@ mod tests {
         }
     }
 
-    fn ran(id: &str, command: Value, status: &str, output: &str) -> [Value; 2] {
+    pub fn ran(id: &str, command: Value, status: &str, output: &str) -> [Value; 2] {
         let input = json!({ "command": command });
         let result = json!({ "stdout": output });
         [
@@ -110,6 +204,19 @@ mod tests {
             json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "rawInput": null, "status": status, "rawOutput": result}),
         ]
     }
+
+    pub fn edited(id: &str, path: &str, old: &str, new: &str) -> Value {
+        let diff = json!([{ "type": "diff", "path": path, "oldText": old, "newText": new }]);
+        json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": "edit", "status": "completed", "content": diff})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::samples::{ran, requests};
+    use super::*;
 
     fn output(history: &[Value], command: &str) -> Option<String> {
         calls_in(history).output_of(command, Some(&requests()))
@@ -130,6 +237,34 @@ mod tests {
         ));
         history.extend(ran("3", json!("npm test"), "failed", "1 failed"));
         assert_eq!(output(&history, "npm test").as_deref(), Some("5 passed"));
+    }
+
+    #[test]
+    fn the_output_comes_in_each_form_an_agent_sends() {
+        let chunk = |data: &str| json!({"sessionUpdate": "tool_call_update", "toolCallId": "1", "_meta": {"terminal_output_delta": {"data": data}}});
+        let in_chunks = calls_in(&[chunk("one "), chunk("two")]);
+        assert_eq!(in_chunks.all()[0].output(), "one two");
+        let text = json!([{ "type": "content", "content": { "type": "text", "text": "three" } }]);
+        let in_content = json!({"sessionUpdate": "tool_call", "toolCallId": "2", "content": text});
+        assert_eq!(calls_in(&[in_content]).all()[0].output(), "three");
+    }
+
+    #[test]
+    fn an_exit_code_says_that_a_command_failed() {
+        let [call, mut result] = ran("1", json!("npm test"), "completed", "");
+        for (code, failed) in [(0, false), (1, true)] {
+            result["rawOutput"] = json!({ "exit_code": code });
+            let calls = calls_in(&[call.clone(), result.clone()]);
+            assert_eq!(calls.all()[0].has_failed(), failed);
+        }
+    }
+
+    #[test]
+    fn a_command_you_refused_has_no_error() {
+        let [call, mut result] = ran("1", json!("npm test"), "failed", "You said no.");
+        assert!(calls_in(&[call.clone(), result.clone()]).all()[0].has_an_error());
+        result["_meta"] = json!({"claudeCode": {"nonExecutionKind": "user-rejected"}});
+        assert!(!calls_in(&[call, result]).all()[0].has_an_error());
     }
 
     #[test]

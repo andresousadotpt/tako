@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::storage::{FileError, RepoId};
 
-use super::item::Item;
+use super::item::{Item, Source};
 use crate::numbered_file;
 use crate::trust::record::{create_folder, repo_folder};
 use crate::yaml::file_error;
@@ -74,6 +74,9 @@ fn asks_the_same(one: &Item, other: &Item) -> bool {
     if one.question.to_lowercase() == other.question.to_lowercase() {
         return true;
     }
+    if let (Source::Error(one), Source::Error(other)) = (&one.head.source, &other.head.source) {
+        return one.error == other.error;
+    }
     let lines = |item: &Item| item.head.source.lines().cloned();
     let (Some(one), Some(other)) = (lines(one), lines(other)) else {
         return false;
@@ -85,7 +88,7 @@ fn asks_the_same(one: &Item, other: &Item) -> bool {
 mod tests {
     use std::fs;
 
-    use super::super::item::{ItemState, Source, samples::why_a_key};
+    use super::super::item::{ItemState, samples::why_a_key};
     use super::super::source_lines::SourceLines;
     use super::*;
 

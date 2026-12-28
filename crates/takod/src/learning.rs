@@ -23,9 +23,11 @@ pub use dial::{LearningDial, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back};
 pub use guess::answer;
-pub use keep::{SCRIBE, gives_the_place_back, scribe_of, takes_a_place};
+pub use keep::{SCRIBE, fixed_error, gives_the_place_back, scribe_of, takes_a_place};
 pub use of_run::LearningOfRun;
 pub use retro::{answer as answer_retro, close_compare};
+
+pub use side_arm::calls_of;
 
 use std::sync::Arc;
 

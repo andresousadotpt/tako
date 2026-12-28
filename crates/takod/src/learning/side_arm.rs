@@ -3,10 +3,13 @@ use std::sync::Arc;
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 
+use crate::agents::requests::Requests;
+use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::loops::changes::{self, Diff};
 use crate::loops::prompt;
 use crate::loops::record::TaskRun;
+use crate::practice::{Calls, calls_in};
 use crate::{arms, comeback_methods};
 
 pub struct Told<'a> {
@@ -30,4 +33,11 @@ impl Told<'_> {
         just_before();
         arms::submit_takos(daemon, self.arm, text, in_full).map(|_| ())
     }
+}
+
+pub fn calls_of(daemon: &Daemon, arm: &ArmId) -> Option<(Calls, Option<Requests>)> {
+    let (_, record) = arm_record(daemon, arm).ok()?;
+    let requests = daemon.agents().profile(&record.agent)?.requests;
+    let history = daemon.arms().history(arm).ok()?;
+    Some((calls_in(&history), requests))
 }

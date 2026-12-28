@@ -4,19 +4,21 @@ use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
 use tako_protocol::explain::ExplainState;
 use tako_protocol::guess::GuessState;
-use tako_protocol::learner::{Ability, Area};
+use tako_protocol::learner::{Ability, Area, LearnerAreaResult};
 use tako_protocol::loop_file::LoopEntry;
 use tako_protocol::task::{Compare, CompareOutcome, Confidence, Task};
 use tako_protocol::types::SessionId;
+use tako_redact::redact;
 use time::OffsetDateTime;
 
 use super::keep_prompt;
-use super::side_arm::Told;
+use super::side_arm::{Told, calls_of};
 use crate::daemon::Daemon;
+use crate::learner::KNOWN_FROM;
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
-use crate::practice::MadeFrom;
+use crate::practice::{self, FixedError, MadeFrom};
 
 pub const SCRIBE: &str = "scribe";
 const KEEP: &str = "keep";
@@ -34,6 +36,8 @@ pub struct Scribe {
 pub struct MayBecomeAnItem {
     pub from: MadeFrom,
     pub what_happened: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<FixedError>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_told: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -45,6 +49,7 @@ impl MayBecomeAnItem {
         MayBecomeAnItem {
             from,
             what_happened,
+            fixed: None,
             is_told: false,
             is_an_item: false,
         }
@@ -127,11 +132,13 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
     let Some(run) = daemon.runs().get(session) else {
         return;
     };
+    let known = what_you_know(daemon, &run).await;
+    let run = with_a_fixed_error(daemon, run, known.as_ref());
     let diffs = changes::diffs(daemon, &run).await;
     if diffs.is_empty() && run.learning.may_become.is_empty() {
         return;
     }
-    let weakest = weakest_ability(daemon, &run).await;
+    let weakest = known.map_or(Ability::Understanding, |known| known.weakest);
     let text = keep_prompt::keep(&run.learning.may_become, most_items(&run), weakest);
     let told = run.learning.may_become.len();
     let started = |arm: &ArmId, prompt: &str| {
@@ -152,26 +159,56 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
     }
 }
 
-async fn weakest_ability(daemon: &Arc<Daemon>, run: &TaskRun) -> Ability {
-    let area = run.places.first().map(|(repo, _)| Area::Code {
+async fn what_you_know(daemon: &Arc<Daemon>, run: &TaskRun) -> Option<LearnerAreaResult> {
+    let (repo, _) = run.places.first()?;
+    let path = run.for_task.found.area.clone();
+    let area = Area::Code {
         repo: repo.clone(),
-        path: run
-            .for_task
-            .found
-            .area
-            .clone()
-            .unwrap_or_else(|| WHOLE_REPO.to_string()),
-    });
-    let Some(area) = area else {
-        return Ability::Understanding;
+        path: path.unwrap_or_else(|| WHOLE_REPO.to_string()),
     };
     let daemon = Arc::clone(daemon);
-    let known = tokio::task::spawn_blocking(move || {
-        daemon.learner().area(&area, OffsetDateTime::now_utc())
+    let now = OffsetDateTime::now_utc();
+    let known = tokio::task::spawn_blocking(move || daemon.learner().area(&area, now));
+    known.await.ok()
+}
+
+fn with_a_fixed_error(daemon: &Daemon, run: TaskRun, known: Option<&LearnerAreaResult>) -> TaskRun {
+    let is_learning = known.is_none_or(|known| known.level < KNOWN_FROM);
+    let has_room = run.learning.may_become.len() < most_items(&run);
+    if !is_learning || !has_room {
+        return run;
+    }
+    let Some(fixed) = newest_fixed_error(daemon, &run) else {
+        return run;
+    };
+    let new = MayBecomeAnItem {
+        fixed: Some(fixed.clone()),
+        ..MayBecomeAnItem::new(MadeFrom::FixedError, keep_prompt::fixed(&fixed))
+    };
+    let changed = daemon.change_run(&run.session, |run| {
+        run.learning.may_become.push(new);
+        run.clone()
     });
-    known
-        .await
-        .map_or(Ability::Understanding, |known| known.weakest)
+    changed.unwrap_or(run)
+}
+
+fn newest_fixed_error(daemon: &Daemon, run: &TaskRun) -> Option<FixedError> {
+    let mut newest_first = run.arms.iter().rev();
+    let fixed = newest_first.find_map(|arm| {
+        let (calls, requests) = calls_of(daemon, &arm.arm)?;
+        practice::newest_fixed_error(&calls, requests.as_ref())
+    })?;
+    let secrets = daemon.secret_values();
+    Some(FixedError {
+        error: redact(&fixed.error, &secrets),
+        fix: redact(&fixed.fix, &secrets),
+        passed_with: redact(&fixed.passed_with, &secrets),
+    })
+}
+
+pub fn fixed_error(run: &TaskRun, about: usize) -> Option<FixedError> {
+    let listed = run.learning.may_become.get(about.checked_sub(1)?)?;
+    listed.fixed.clone()
 }
 
 pub fn also_happened(daemon: &Arc<Daemon>, run: &TaskRun, new: MayBecomeAnItem) {

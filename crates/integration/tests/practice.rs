@@ -31,6 +31,23 @@ fn writes() -> String {
     turn(&(write + RUNS_TESTS + OPENS_A_PAGE), "A retry sends a key.")
 }
 
+fn runs(id: &str, status: &str, output: &str) -> String {
+    let call = json!({ "sessionUpdate": "tool_call", "toolCallId": id, "title": "npm test", "kind": "execute", "rawInput": { "command": "npm test" } });
+    let result = json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status, "rawOutput": { "stdout": output } });
+    format!("    - send: {call}\n    - send: {result}\n")
+}
+
+fn fixes(error: &str) -> String {
+    let diff = json!([{ "type": "diff", "path": CLIENT, "oldText": "send(key)", "newText": "await send(key)" }]);
+    let edit = json!({ "sessionUpdate": "tool_call", "toolCallId": "edit-1", "title": "Edit", "kind": "edit", "status": "completed", "content": diff });
+    let write = format!("    - write: {{ path: {CLIENT}, text: \"await send(key)\\n\" }}\n");
+    let steps = runs("run-1", "failed", error)
+        + &format!("    - send: {edit}\n")
+        + &write
+        + &runs("run-2", "completed", "ok");
+    turn(&steps, "It waits now.")
+}
+
 fn item(changes: Value) -> Value {
     let mut item = json!({
         "about": 1,
@@ -51,7 +68,10 @@ fn adds(changes: Value) -> String {
 }
 
 fn start(learning: &str, scribe: &str) -> LoopTest {
-    let writer = writes();
+    start_with(&writes(), learning, scribe)
+}
+
+fn start_with(writer: &str, learning: &str, scribe: &str) -> LoopTest {
     let coach = turn("", "Nothing to ask.");
     let actor = |name, fields, turns| Actor {
         name,
@@ -59,7 +79,7 @@ fn start(learning: &str, scribe: &str) -> LoopTest {
         turns,
     };
     let actors = [
-        actor("writer", "tools: [read, edit]", writer.as_str()),
+        actor("writer", "tools: [read, edit]", writer),
         actor("coach", "tools: [read]", coach.as_str()),
         actor("scribe", "tools: [read]", scribe),
     ];
@@ -282,6 +302,41 @@ fn your_note_reaches_the_scribe_too() {
     );
     let items = items(&test);
     assert!(items[0].contains("from: your_note"), "{items:?}");
+}
+
+#[test]
+fn an_error_that_an_arm_fixed_becomes_an_item_that_hides_the_fix() {
+    let cause = json!({
+        "question": "The Writer hit this error. What caused it?",
+        "answer": "send() was never awaited, so the test got a Promise.",
+        "ability": "debugging",
+        "source": { "kind": "error" },
+    });
+    let writer = fixes("expected 200, got Promise");
+    let test = start_with(&writer, LIGHT, &turn(&adds(cause), "One."));
+    guesses(&test, CLIENT, Confidence::Certain);
+    until_the_scribe_ends(&test, 1);
+    let told = &test.prompts("scribe")[0];
+    assert!(told.contains("+await send(key)"), "{told}");
+    let items = items(&test);
+    assert_eq!(items.len(), 1, "{}", ends_with(&test));
+    assert!(items[0].contains("from: fixed_error"), "{}", items[0]);
+    assert!(items[0].contains("passed_with: npm test"), "{}", items[0]);
+}
+
+#[test]
+fn a_missing_import_or_a_surprise_leaves_no_room_for_the_error() {
+    let missing = fixes("Error: Cannot find module './keys'");
+    let test = start_with(&missing, LIGHT, &turn("", "None."));
+    guesses(&test, CLIENT, Confidence::Certain);
+    until_the_scribe_ends(&test, 1);
+    assert!(!test.prompts("scribe")[0].contains("An arm hit this error"));
+
+    let teaches = fixes("expected 200, got Promise");
+    let test = start_with(&teaches, LIGHT, &turn("", "None."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    assert!(!test.prompts("scribe")[0].contains("An arm hit this error"));
 }
 
 #[test]

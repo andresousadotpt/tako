@@ -1,10 +1,8 @@
-use tako_protocol::arm::ArmId;
-
 use crate::agents::requests::Requests;
-use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
+use crate::learning::calls_of;
 use crate::loops::record::TaskRun;
-use crate::practice::{Calls, calls_in};
+use crate::practice::Calls;
 
 pub(super) struct Proof(Vec<(Calls, Option<Requests>)>);
 
@@ -28,11 +26,4 @@ impl Proof {
         let mut calls = self.0.iter();
         calls.any(|(calls, requests)| calls.opened(url, requests.as_ref()))
     }
-}
-
-fn calls_of(daemon: &Daemon, arm: &ArmId) -> Option<(Calls, Option<Requests>)> {
-    let (_, record) = arm_record(daemon, arm).ok()?;
-    let requests = daemon.agents().profile(&record.agent)?.requests;
-    let history = daemon.arms().history(arm).ok()?;
-    Some((calls_in(&history), requests))
 }
