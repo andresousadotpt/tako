@@ -153,3 +153,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 149. [215-move-merge-order-dark.png](215-move-merge-order-dark.png): the same in dark
 150. [216-compare-loop-last-texts.png](216-compare-loop-last-texts.png): the last texts of the compare card and the Loop tab
 151. [216-compare-loop-last-texts-dark.png](216-compare-loop-last-texts-dark.png): the same in dark
+152. [237-activity.png](237-activity.png): what the arms did: the Activity list, its count, and the line above the PR summary
+153. [237-activity-dark.png](237-activity-dark.png): the same in dark

@@ -24,3 +24,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 20. [234-change-what-tako-found-dark.png](234-change-what-tako-found-dark.png): the same in dark
 21. [235-token-use.png](235-token-use.png): the ring, an arm's card, the session total, and the tokens this week
 22. [235-token-use-dark.png](235-token-use-dark.png): the same in dark
+23. [236-turn-on.png](236-turn-on.png): **Turn on** for an arm that a repo or you turned off
+24. [236-turn-on-dark.png](236-turn-on-dark.png): the same in dark

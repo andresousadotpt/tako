@@ -631,6 +631,7 @@ impl SessionView {
         self.message_card = MessageCardState::default();
         self.card = CardState::default();
         self.trust_round = Round::default();
+        self.show_cant_turn_on(None, cx);
         self.sync(cx);
         cx.notify();
     }

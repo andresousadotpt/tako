@@ -1,3 +1,4 @@
+use tako_protocol::storage::RepoId;
 use tako_protocol::task::ArmOff;
 
 use super::*;
@@ -62,10 +63,69 @@ fn undo_turns_an_arm_on_again_for_the_session(cx: &mut TestAppContext) {
         harness.takod.sent(method::ARM_FILE_SET_OFF),
         [json!({"name": "skeptic", "is_off": false, "place": place})]
     );
-    assert!(!harness.is_on_screen("composer-error", cx));
+    assert!(!harness.is_on_screen("cant-turn-on", cx));
     harness.takod.close_on(method::ARM_FILE_SET_OFF);
     harness.click("undo-off-Skeptic", cx);
-    assert!(harness.is_on_screen("composer-error", cx));
+    assert!(harness.is_on_screen("cant-turn-on", cx));
+}
+
+fn skeptic_is(off: ArmOff) -> Task {
+    plan_in(PlanState::Waiting, |plan| plan.arms[5].off = Some(off))
+}
+
+fn repos_of_the_session() -> Vec<RepoId> {
+    let repo = |name: &str| RepoId(format!("github.com/example/{name}"));
+    vec![repo("sync-service"), repo("web")]
+}
+
+fn turned_on(harness: &Harness) -> Vec<Value> {
+    let sent = harness.takod.sent(method::ARM_FILE_SET_OFF);
+    let place = |params: Value| {
+        assert_eq!(params["name"], "skeptic");
+        assert_eq!(params["is_off"], false);
+        params["place"].clone()
+    };
+    sent.into_iter().map(place).collect()
+}
+
+#[gpui::test]
+fn turn_on_asks_where_and_turns_the_arm_on_there(cx: &mut TestAppContext) {
+    let harness = waiting_plan(cx);
+    send_task(&harness, &skeptic_is(ArmOff::You), cx);
+    harness.click("turn-on-skeptic", cx);
+    harness.click("turn-on-Everywhere", cx);
+    assert!(!harness.is_on_screen("turn-on-menu", cx));
+    assert_eq!(turned_on(&harness), [json!({"in": "you"})]);
+}
+
+#[gpui::test]
+fn turn_on_works_for_one_repo_or_for_all_of_them(cx: &mut TestAppContext) {
+    let harness = waiting_plan(cx);
+    let off = ArmOff::Repos(repos_of_the_session());
+    send_task(&harness, &skeptic_is(off), cx);
+    let place = |folder: &str| json!({"in": "repo", "folder": folder});
+    harness.click("turn-on-skeptic", cx);
+    harness.click("turn-on-In web", cx);
+    assert_eq!(turned_on(&harness), [place("/w/web")]);
+    harness.click("turn-on-skeptic", cx);
+    harness.click("turn-on-In both repos", cx);
+    assert_eq!(
+        turned_on(&harness)[1..],
+        [place("/w/sync-service"), place("/w/web")]
+    );
+}
+
+#[gpui::test]
+fn the_error_goes_when_the_arm_is_on_again(cx: &mut TestAppContext) {
+    let harness = waiting_plan(cx);
+    send_task(&harness, &skeptic_is(ArmOff::You), cx);
+    harness.takod.close_on(method::ARM_FILE_SET_OFF);
+    harness.click("turn-on-skeptic", cx);
+    harness.click("turn-on-Everywhere", cx);
+    assert!(harness.is_on_screen("cant-turn-on", cx));
+    let on = plan_in(PlanState::Waiting, |plan| plan.arms[5].off = None);
+    send_task(&harness, &on, cx);
+    assert!(!harness.is_on_screen("cant-turn-on", cx));
 }
 
 #[gpui::test]

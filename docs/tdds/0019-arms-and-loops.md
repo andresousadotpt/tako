@@ -236,13 +236,13 @@ The other arms of the stage finish first. A stopped loop puts the session under 
 
 `arms_off` is a list of names, in three places. Off in one of them is off.
 
-| Where                      | From screen 13       |
-| -------------------------- | -------------------- |
-| The session file           | **For this session** |
-| The repo's settings (#180) | **In sync-service**  |
-| `~/.tako/settings.yaml`    | **Everywhere**       |
+| Where                   | From screen 13       |
+| ----------------------- | -------------------- |
+| The session file        | **For this session** |
+| The repo's settings     | **In sync-service**  |
+| `~/.tako/settings.yaml` | **Everywhere**       |
 
-The plan lists an arm that's off, with where: `off` is `session`, `repos`, or `you`. **Undo** in the loop panel turns one on again for the session. For the other two, use the switch on the page.
+The plan lists an arm that's off, with where: `off` is `session`, `repos`, or `you`. In the loop panel, **Undo** turns one on again for the session, and **Turn on** does it for a repo or everywhere ([screen 236](../../design/previews/build-your-own/236-turn-on.png)). The switch on the page works for all three.
 
 An arm that replaces another has its own switch. When it's off, the arm it replaced runs again.
 
@@ -418,6 +418,10 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-28:
+
+- **[Screen 236](../../design/previews/build-your-own/236-turn-on.png):** the Loop tab has **Turn on** for an arm that's off in a repo or everywhere.
 
 What @andresousadotpt decided on 2026-12-27:
 

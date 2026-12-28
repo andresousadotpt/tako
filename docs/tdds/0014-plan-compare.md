@@ -417,7 +417,7 @@ It isn't a [stopped plan](#a-stopped-plan) with no steps. There, an arm should h
 Its name is gray, and it doesn't run in this plan.
 
 - **Off for this session:** the row says "off for this session", with **Undo**.
-- **Off in a repo:** the row says "off in sync-service's settings", with no **Undo**.
+- **Off in a repo or everywhere:** the row says "off in sync-service's settings" or "off everywhere", with **Turn on** ([screen 236](../../design/previews/build-your-own/236-turn-on.png)). A small menu asks where: in one repo, in all of them, or everywhere. When it fails, a red line under the arms says why, until you try again or the arm is on.
 - **When one of several repos turns an arm off,** the arm doesn't run for that repo, and still runs for the others. So `repos` leaves that repo out, and `off` stays `null`. `off` names repos only when no repo is left. It then names all of them, and `repos` keeps them too.
 - **Off in several repos:** the row names each one under the arm's name: "off in the settings of sync-service and web" ([screen 216](../../design/previews/ship-a-feature/216-compare-loop-last-texts.png)).
 
@@ -588,6 +588,10 @@ Each step ships on its own and leaves tako working. All of it is #41.
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-28:
+
+- **[Screen 236](../../design/previews/build-your-own/236-turn-on.png):** an arm that's off in a repo or everywhere has **Turn on** in the Loop tab, with a menu that asks where.
 
 What @andresousadotpt decided on 2026-12-27:
 

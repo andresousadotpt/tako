@@ -23,7 +23,6 @@ pub const ALL_REPOS_GROUPED: &str = "All repos, grouped";
 pub const GLOBAL: &str = "Global";
 pub const SEARCH_ARMS: &str = "Search arms";
 pub const FOR_THIS_SESSION: &str = "For this session";
-pub const EVERYWHERE: &str = "Everywhere";
 pub const YOU: &str = "You";
 pub const NONE: &str = "–";
 pub const PLUS_NEW_ARM: &str = "+ New arm";
@@ -176,10 +175,6 @@ pub fn auto_picks_it_for(intent: Option<Intent>) -> &'static str {
 
 pub fn turn_off(arm: &str) -> String {
     format!("Turn {} off", visible(arm))
-}
-
-pub fn in_repo(name: &str) -> String {
-    format!("In {name}")
 }
 
 pub fn cant_turn(reason: &str) -> String {

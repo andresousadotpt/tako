@@ -1,14 +1,22 @@
-use gpui::{AnyElement, App, Context, Div, Entity, IntoElement, Styled, Window, px};
+use std::path::Path;
 use std::rc::Rc;
 
+use gpui::{
+    AnyElement, App, AppContext, Context, Div, Entity, IntoElement, Styled, Task, Window, px,
+};
+
+use tako_app::live_sessions::LiveSession;
 use tako_protocol::CallError;
 use tako_protocol::arm_file::{ArmOffPlace, ArmSetOffParams};
-use tako_protocol::task::{PlanChange, PlanState};
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::{ArmOff, PlanArm, PlanChange, PlanState};
+use tako_protocol::types::{Empty, SessionId};
 
 use super::SessionView;
+use crate::labels;
 use crate::pick_a_loop::cant_start::{CantStart, Tried, every_arm_is_off};
 use crate::pick_a_loop::{LoopMenu, LoopMenuEvent, MenuPlace};
-use crate::task_controls::TaskControls;
+use crate::task_controls::{CantTurnOn, TaskControls};
 
 pub struct NotStarted {
     text: String,
@@ -33,20 +41,30 @@ impl From<CallError> for NotStarted {
     }
 }
 
-pub fn controls_of(menu: &Entity<LoopMenu>, cx: &Context<SessionView>) -> TaskControls {
+pub fn controls_of(menu: &Entity<LoopMenu>, cx: &mut Context<SessionView>) -> TaskControls {
     let view = cx.weak_entity();
     let changing = view.clone();
     TaskControls {
         loop_menu: Some(menu.clone()),
-        undo_arm_off: Some(Rc::new(move |arm, _, cx| {
-            view.update(cx, |view, cx| view.turn_on_again(arm, cx)).ok();
+        turn_arm_on: Some(Rc::new(move |arm, off, cx| {
+            view.update(cx, |view, cx| view.turn_on_again(arm, off, cx))
+                .ok();
         })),
+        cant_turn_on: Some(cx.new(|_| None)),
         change_plan: Some(Rc::new(move |change, cx| {
             changing
                 .update(cx, |view, cx| view.change_the_plan(change, cx))
                 .ok();
         })),
     }
+}
+
+async fn first_error(turning: Vec<Task<Result<Empty, CallError>>>) -> Option<CallError> {
+    let mut first = None;
+    for turned in turning {
+        first = first.or(turned.await.err());
+    }
+    first
 }
 
 impl SessionView {
@@ -142,32 +160,72 @@ impl SessionView {
         &self.task_controls
     }
 
-    fn turn_on_again(&mut self, arm: &str, cx: &mut Context<SessionView>) {
+    fn turn_on_again(&mut self, arm: &PlanArm, off: ArmOff, cx: &mut Context<SessionView>) {
         let Some(session) = self.session.clone() else {
             return;
         };
-        let params = ArmSetOffParams {
-            name: arm.to_string(),
-            is_off: false,
-            place: ArmOffPlace::Session {
-                session: session.clone(),
-            },
-        };
-        let turning = self
-            .connection
-            .update(cx, |connection, cx| connection.set_arm_off(params, cx));
+        let turning: Vec<_> = self
+            .places_of(off, &session, cx)
+            .into_iter()
+            .map(|place| ArmSetOffParams {
+                name: arm.arm_file.clone(),
+                is_off: false,
+                place,
+            })
+            .map(|params| {
+                self.connection
+                    .update(cx, |connection, cx| connection.set_arm_off(params, cx))
+            })
+            .collect();
+        self.show_cant_turn_on(None, cx);
+        let (arm_file, name) = (arm.arm_file.clone(), arm.name.clone());
         cx.spawn(async move |view, cx| {
-            let Err(error) = turning.await else {
+            let Some(error) = first_error(turning).await else {
                 return;
             };
+            let text = labels::task::cant_turn_on(&name, &error.to_string()).into();
             view.update(cx, |view, cx| {
                 if view.session.as_ref() == Some(&session) {
-                    view.show_error(&error, cx);
+                    view.show_cant_turn_on(Some(CantTurnOn { arm_file, text }), cx);
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    fn places_of(
+        &self,
+        off: ArmOff,
+        session: &SessionId,
+        cx: &Context<SessionView>,
+    ) -> Vec<ArmOffPlace> {
+        match off {
+            ArmOff::Session => vec![ArmOffPlace::Session {
+                session: session.clone(),
+            }],
+            ArmOff::You => vec![ArmOffPlace::You],
+            ArmOff::NotNeeded => Vec::new(),
+            ArmOff::Repos(repos) => {
+                let info = self.live(cx).map(LiveSession::info);
+                let folder_of = |repo: &RepoId| info?.folder_of(repo).map(Path::to_path_buf);
+                let folders = repos.iter().filter_map(folder_of);
+                folders.map(|folder| ArmOffPlace::Repo { folder }).collect()
+            }
+        }
+    }
+
+    pub(super) fn show_cant_turn_on(
+        &self,
+        failed: Option<CantTurnOn>,
+        cx: &mut Context<SessionView>,
+    ) {
+        if let Some(shown) = &self.task_controls.cant_turn_on {
+            shown.update(cx, |shown, cx| {
+                *shown = failed;
+                cx.notify();
+            });
+        }
     }
 
     pub(super) fn show_not_started(&mut self, not_started: NotStarted) {

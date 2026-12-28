@@ -113,6 +113,23 @@ pub fn arm_has_stopped(name: &str) -> String {
     format!("The {name} has stopped. Change the plan above, then press Go.")
 }
 
+pub const TURN_ON: &str = "Turn on";
+
+pub fn turn_on(arm: &str) -> String {
+    format!("Turn {} on", visible(arm))
+}
+
+pub fn in_all_repos(count: usize) -> String {
+    match count {
+        2 => "In both repos".to_string(),
+        count => format!("In all {count} repos"),
+    }
+}
+
+pub fn cant_turn_on(arm: &str, why: &str) -> String {
+    tako_couldnt(&format!("turn the {} on", visible(arm)), why)
+}
+
 pub fn tako_couldnt(what: &str, why: &str) -> String {
     format!("tako couldn't {what}: {why}")
 }

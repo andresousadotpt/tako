@@ -66,6 +66,12 @@ impl SessionInfo {
             .map(|entry| &entry.repo)
     }
 
+    pub fn folder_of(&self, repo: &RepoId) -> Option<&Path> {
+        let is_its_newest = |entry: &&SessionRepo| self.newest_repo_of(&entry.folder) == Some(repo);
+        let entry = self.repos.iter().find(is_its_newest)?;
+        Some(&entry.folder)
+    }
+
     pub fn repos_now(&self) -> impl Iterator<Item = &RepoId> {
         let is_the_newest =
             |entry: &&SessionRepo| self.newest_repo_of(&entry.folder) == Some(&entry.repo);
@@ -413,6 +419,9 @@ mod tests {
         assert_eq!(info.newest_repo_of(Path::new("/gone")), None);
         let now: Vec<&str> = info.repos_now().map(|repo| repo.0.as_str()).collect();
         assert_eq!(now, ["example.com/acme/api", "local/9f2c"]);
+        let folder_of = |repo: &str| info.folder_of(&RepoId(repo.to_string()));
+        assert_eq!(folder_of("local/9f2c"), Some(Path::new("/course")));
+        assert_eq!(folder_of("folder/1"), None);
     }
 
     #[test]

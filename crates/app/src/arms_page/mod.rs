@@ -21,7 +21,7 @@ use self::canvas::OpenCanvas;
 use self::loop_rows::{LoopRow, loop_rows};
 use self::new_file::{NewFile, Original};
 use crate::connection::{Connection, ConnectionEvent};
-use crate::labels::in_your_time;
+use crate::labels::{EVERYWHERE, in_repo, in_your_time};
 use crate::link_state::LinkState;
 use crate::loop_canvas::LoopCanvas;
 use crate::parts::repo_badge::{name_of_repo, repo_name};
@@ -452,9 +452,9 @@ impl ArmsPage {
             let place = ArmOffPlace::Repo {
                 folder: folder.to_path_buf(),
             };
-            (labels::in_repo(&self.name_of(folder, cx)), place)
+            (in_repo(&self.name_of(folder, cx)), place)
         });
-        let everywhere = (labels::EVERYWHERE.to_string(), ArmOffPlace::You);
+        let everywhere = (EVERYWHERE.to_string(), ArmOffPlace::You);
         session
             .into_iter()
             .chain(repo)

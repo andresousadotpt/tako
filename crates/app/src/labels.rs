@@ -390,6 +390,12 @@ pub fn listed(names: &[impl AsRef<str>]) -> String {
     }
 }
 
+pub const EVERYWHERE: &str = "Everywhere";
+
+pub fn in_repo(name: &str) -> String {
+    format!("In {name}")
+}
+
 pub fn all_of(names: &[String]) -> String {
     match names {
         [] => String::new(),

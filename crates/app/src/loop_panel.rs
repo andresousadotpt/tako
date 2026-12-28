@@ -16,9 +16,11 @@ use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::repo_badge::name_of_repo;
 use crate::pick_a_loop::{LoopMenu, MenuPlace, opens_the_menu};
-use crate::task_controls::{OnChangePlan, OnUndoArmOff, TaskControls};
+use crate::task_controls::{OnChangePlan, OnTurnArmOn, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+mod turn_on;
 
 const TIGHT_UNDER: Pixels = px(460.);
 const CORNERS: Pixels = px(10.);
@@ -90,6 +92,7 @@ pub fn render(
                 .child(which_loop(&plan.loop_choice, room, cx))
                 .child(heading(labels::task::ARMS_THIS_LOOP_RUNS, cx))
                 .child(arms(plan, started, agents, controls, room, cx))
+                .children(cant_turn_on(plan, controls, cx))
                 .children(what_a_change_does(plan).map(note))
                 .child(note(labels::task::NO_ARM_LIMIT))
                 .child(note(labels::task::FIRST_MODEL_THAT_IS_SET)),
@@ -106,6 +109,18 @@ pub fn render(
             }
         })
         .into_any_element()
+}
+
+fn cant_turn_on(plan: &Plan, controls: &TaskControls, cx: &App) -> Option<Div> {
+    let failed = controls.cant_turn_on.as_ref()?.read(cx).as_ref()?;
+    let is_still_off = |arm: &PlanArm| arm.arm_file == failed.arm_file && arm.off.is_some();
+    plan.arms.iter().any(is_still_off).then(|| {
+        div()
+            .debug_selector(|| "cant-turn-on".to_string())
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(cx.palette().error))
+            .child(failed.text.clone())
+    })
 }
 
 fn what_a_change_does(plan: &Plan) -> impl Iterator<Item = &'static str> {
@@ -279,12 +294,12 @@ fn arms(
     cx: &App,
 ) -> Div {
     let count = plan.arms.len();
-    let undo = controls.undo_arm_off.as_ref();
+    let turn_on = controls.turn_arm_on.as_ref();
     let change = controls.change_plan.as_ref();
     let rows = plan.arms.iter().enumerate().map(|(index, arm)| {
         let row = Place::of(index, count).round({
             let change = change.filter(|_| !started.contains(&arm.stage));
-            arm_row(arm, agents, undo, change, room, cx)
+            arm_row(arm, agents, turn_on, change, room, cx)
         });
         if index % 2 == 1 {
             row.bg(hsla(cx.palette().subtle))
@@ -300,7 +315,7 @@ fn arms(
 fn arm_row(
     arm: &PlanArm,
     agents: &[Agent],
-    undo: Option<&OnUndoArmOff>,
+    turn_on: Option<&OnTurnArmOn>,
     change: Option<&OnChangePlan>,
     room: Room,
     cx: &App,
@@ -325,7 +340,6 @@ fn arm_row(
     let names_several = matches!(&arm.off, Some(ArmOff::Repos(repos)) if repos.len() > 1);
     let goes_under_the_name = is_tight || names_several;
     let vertical = if is_tight { px(9.) } else { px(10.) };
-    let undo = undo.filter(|_| arm.off == Some(ArmOff::Session));
     div()
         .flex()
         .flex_none()
@@ -344,7 +358,7 @@ fn arm_row(
         )
         .child(arm_name(arm, cx).children(goes_under_the_name.then(model)))
         .children((!goes_under_the_name).then(|| model().flex_none()))
-        .children(undo.map(|undo| undo_button(arm, undo.clone(), cx)))
+        .children(turn_on.and_then(|turn_on| turn_on::button(arm, turn_on, cx)))
         .children(change.and_then(|change| change_button(arm, change, cx)))
 }
 
@@ -440,19 +454,6 @@ fn arm_name(arm: &PlanArm, cx: &App) -> Div {
                 .text_color(hsla(palette.muted))
                 .child(note)
         }))
-}
-
-fn undo_button(arm: &PlanArm, undo: OnUndoArmOff, cx: &App) -> impl IntoElement {
-    let arm_file = arm.arm_file.clone();
-    let id = SharedString::from(format!("undo-off-{}", arm.name));
-    let selector = id.to_string();
-    text_button(div().id(id), cx)
-        .debug_selector(move || selector)
-        .flex_none()
-        .text_role(TextRole::Button, cx)
-        .text_color(hsla(cx.palette().tako_blue_text))
-        .child(labels::task::UNDO)
-        .on_click(move |_, window, cx| undo(&arm_file, window, cx))
 }
 
 #[cfg(test)]
