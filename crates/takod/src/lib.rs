@@ -101,6 +101,7 @@ pub use filevault::DiskEncryption;
 pub use git::ignore_inherited_repo;
 pub use index::{KNOWLEDGE_LIBRARY_KEY, mac_cache_folder, xdg_cache_folder};
 pub use layout::{FOLDERS, MCP_FILE, NEW_MCP, NEW_SETTINGS, SETTINGS_FILE};
+pub use loops::handoff::Handoff;
 pub use meaning::{ModelFile, ModelSource, SEARCH_BY_MEANING_KEY};
 pub use peer::{is_same_user, own_user_id};
 pub use serve::{run, run_until, serve};

@@ -57,12 +57,24 @@ Details:
 - **Good:** the same text sits in two places, so one missing place doesn't hide the data.
 - **Cost:** tokens in every session. Keep the text short, and measure it.
 - **Risk:** each agent treats server instructions its own way. Codex may show only the first line of a deferred server's instructions, cut at 250 characters. Put the key line first and keep it under that. `[AI INFERRED]` from Context7's source, not found in Codex's source.
-- **Risk:** the agent still skips the search. Test each shipped [agent profile](0003-agents.md#agent-profiles) with a question only the library can answer.
+- **Risk:** the agent still skips the search. [The wording test](#the-wording-test) found no skipped search on either shipped [agent profile](0003-agents.md#agent-profiles).
 - **Change:** MCP 2026-07-28 moves `instructions` from the `initialize` result to `server/discover`. `rmcp` must send both while agents move to the new version. `rmcp` 3.16.0 does: `initialize` and `server/discover` both return the `instructions` from the handler's `get_info`.
 
-## Open
+## The wording test
 
-- The exact wording. Test it like Context7 does: try a few versions and count how often agents search.
+On 2026-12-28, both shipped agents answered 5 questions that only the knowledge library can answer, with 4 versions of the key line. Each agent used its own default model. `make test-texts` runs it again ([TDD 0004](../tdds/0004-tests.md#the-real-mac)).
+
+| Key line starts with                                         | Claude Code searched | Codex searched | Claude Code searched before it looked in the repo |
+| ------------------------------------------------------------ | -------------------- | -------------- | ------------------------------------------------- |
+| **"tako holds your knowledge library and notes."**           | 5 of 5               | 5 of 5         | 4 of 5                                            |
+| "tako's search tool finds docs, code, and notes that aren't" | 5 of 5               | 5 of 5         | 3 of 5                                            |
+| "Call tako's search tool when a question is about"           | 4 of 4               | 5 of 5         | 2 of 4                                            |
+| "Start every question with tako's search tool"               | 4 of 4               | 5 of 5         | 4 of 4                                            |
+
+- **The wording stays:** "tako holds your knowledge library and notes. Call tako's search tool before you answer from memory." No other version made an agent search more often.
+- **The search rate** is 18 of 18 for Claude Code and 20 of 20 for Codex. Codex always searched first. Two runs with Claude Code didn't start, so it has two answers fewer.
+- **A small test.** It shows that the text works. It's too small to show which of two good texts is better.
+- **"Start every question"** makes the agent search for a question that the repo answers too. That costs tokens, so it isn't worth it while the shorter rule works.
 
 ## Sources
 

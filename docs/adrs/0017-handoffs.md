@@ -60,7 +60,20 @@ The retry goes in `src/http/client.rs`. `backoff.rs` already has the delay logic
 - **Good:** each arm starts with a short, clean prompt, so it reads fewer tokens and works better.
 - **Good:** custom arms and loops get one shape to read and write.
 - **Cost:** a summary can still drop a detail. The file path limits the harm.
-- **Risk:** an arm leaves out its decisions. tako marks a handoff with an empty Decisions list on the arm's chip, so you can check it. Test how often it happens with each shipped [agent profile](0003-agents.md#agent-profiles).
+- **Risk:** an arm leaves out its decisions. tako marks a handoff with an empty Decisions list on the arm's chip, so you can check it. [The test](#how-often-decisions-is-empty) counts how often it happens.
+
+## How often Decisions is empty
+
+On 2026-12-28, one arm did each of 9 small tasks, on both shipped [agent profiles](0003-agents.md#agent-profiles): 3 for the Writer, 2 for the Reader, 2 for the Tester, 1 for the Reviewer, and 1 for the Splitter. `make test-texts` runs it again ([TDD 0004](../tdds/0004-tests.md#the-real-mac)).
+
+| Agent       | Empty Decisions | In these tasks                                              |
+| ----------- | --------------- | ----------------------------------------------------------- |
+| Claude Code | 0 of 9          |                                                             |
+| Codex       | 6 of 9          | 2 Reader, 2 Tester, 1 Reviewer, 1 Writer that wrote no code |
+
+- **Codex left out no choice of an arm that wrote code or a plan.** Its Writer and its Splitter listed theirs each time.
+- **At most one empty list hid a choice.** A Tester chose which cases to test, and didn't say so. The Readers put what must not change in the Summary, which the next arm reads too.
+- **So the mark on the chip shows up often with Codex.** An empty list there is mostly right.
 
 ## Sources
 

@@ -8,10 +8,10 @@ pub const KEY_LINE: &str = "tako holds your knowledge library and notes. Call ta
 pub const MAX_CHARS: usize = 1_000;
 const SOURCES_LABEL: &str = "Linked sources: ";
 
-pub fn build(sources: &[String]) -> String {
-    match sources_line(sources) {
-        Some(line) => format!("{KEY_LINE}\n{line}"),
-        None => KEY_LINE.to_string(),
+pub fn build(key_line: &str, sources: &[String]) -> String {
+    match sources_line(key_line, sources) {
+        Some(line) => format!("{key_line}\n{line}"),
+        None => key_line.to_string(),
     }
 }
 
@@ -44,11 +44,11 @@ fn folder_name(folder: &Value) -> Option<String> {
     Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
-fn sources_line(sources: &[String]) -> Option<String> {
+fn sources_line(key_line: &str, sources: &[String]) -> Option<String> {
     if sources.is_empty() {
         return None;
     }
-    let room = MAX_CHARS - KEY_LINE.chars().count() - 1;
+    let room = MAX_CHARS - key_line.chars().count() - 1;
     (0..=sources.len())
         .rev()
         .map(|shown| line_showing(sources, shown))
@@ -102,14 +102,17 @@ mod tests {
 
     #[test]
     fn the_key_line_comes_first_and_is_under_250_characters() {
-        let text = build(&["api-docs".to_string()]);
+        let text = build(KEY_LINE, &["api-docs".to_string()]);
         assert!(text.starts_with(KEY_LINE));
         assert!(KEY_LINE.chars().count() < MAX_KEY_LINE_CHARS);
     }
 
     #[test]
     fn names_each_linked_source() {
-        let text = build(&["api-docs".to_string(), "design-notes".to_string()]);
+        let text = build(
+            KEY_LINE,
+            &["api-docs".to_string(), "design-notes".to_string()],
+        );
         assert_eq!(
             text,
             format!("{KEY_LINE}\nLinked sources: api-docs, design-notes.")
@@ -118,19 +121,19 @@ mod tests {
 
     #[test]
     fn no_sources_means_only_the_key_line() {
-        assert_eq!(build(&[]), KEY_LINE);
+        assert_eq!(build(KEY_LINE, &[]), KEY_LINE);
     }
 
     #[test]
     fn many_sources_stay_under_1000_characters() {
-        let text = build(&names(200, 20));
+        let text = build(KEY_LINE, &names(200, 20));
         assert!(text.chars().count() <= MAX_CHARS, "{}", text.len());
         assert!(text.ends_with(" more."), "{text}");
     }
 
     #[test]
     fn one_huge_source_is_counted_not_named() {
-        let text = build(&names(1, 2_000));
+        let text = build(KEY_LINE, &names(1, 2_000));
         assert_eq!(text, format!("{KEY_LINE}\nLinked sources: 1 source."));
     }
 

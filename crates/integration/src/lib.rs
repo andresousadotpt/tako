@@ -6,6 +6,7 @@ pub mod language_servers;
 pub mod loops;
 pub mod one_agent;
 pub mod program;
+pub mod real_agent;
 pub mod remote_mcp;
 #[cfg(target_os = "macos")]
 pub mod signed_apps;

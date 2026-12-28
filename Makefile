@@ -16,7 +16,7 @@ ARGS ?=
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-hosts test-hosts-write test-loops test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -81,6 +81,9 @@ test-hosts-write:
 
 test-loops:
 	LOOPS="$(LOOPS)" cargo test --locked -p tako-integration --test real_loops -- --ignored --nocapture
+
+test-texts:
+	cargo test --locked -p tako-integration --test real_texts -- --ignored --nocapture
 
 check-workflows:
 	@test -n "$$GH_TOKEN" || { echo "Set GH_TOKEN so zizmor runs its online audits." >&2; exit 1; }

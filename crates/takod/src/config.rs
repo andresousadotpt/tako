@@ -16,6 +16,7 @@ use crate::definitions::shipped_loops;
 use crate::filevault::{DiskEncryption, FdeSetup};
 use crate::ghost_prediction;
 use crate::language_servers::Limits;
+use crate::mcp::context::KEY_LINE;
 use crate::mcp::relay;
 use crate::meaning::{MODEL_PROGRAM, ModelSource};
 use crate::peer;
@@ -52,6 +53,7 @@ pub struct Config {
     pub shipped_agents: Vec<ShippedProfile>,
     pub auto_picks_from: Vec<Loop>,
     pub tako_cli: PathBuf,
+    pub key_line: &'static str,
     pub model_program: PathBuf,
     pub model_source: ModelSource,
     pub power: Arc<dyn PowerMode>,
@@ -85,6 +87,7 @@ impl Config {
             shipped_agents: SHIPPED.to_vec(),
             auto_picks_from: shipped_loops(),
             tako_cli: next_to_takod(relay::TAKO_CLI),
+            key_line: KEY_LINE,
             model_program: next_to_takod(MODEL_PROGRAM),
             model_source: ModelSource::release(),
             power: Arc::new(SystemPowerMode),

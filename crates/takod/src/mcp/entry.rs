@@ -97,7 +97,8 @@ fn new_context(daemon: &Daemon, caller: &SetupFor<'_>) -> String {
 }
 
 fn context_text(daemon: &Daemon) -> String {
-    context::build(&context::source_names(&daemon.settings().values))
+    let sources = context::source_names(&daemon.settings().values);
+    context::build(daemon.config().key_line, &sources)
 }
 
 pub fn http_entry(address: SocketAddr, token: &str) -> McpServer {
