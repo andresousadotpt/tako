@@ -23,6 +23,9 @@ const SETTINGS: &str =
 
 const REPO_RULES: &str = "allow:\n    - run(cargo fmt *)\n";
 
+const LOOP: &str =
+    "name: checks\nlearning: none\nstages:\n    - stage: write\n      arms: [writer]\n";
+
 const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
 
 fn takod_program() -> PathBuf {
@@ -51,6 +54,8 @@ fn script() -> String {
 fn home_with_fake_agent() -> TempHome {
     let home = TempHome::new();
     fs::write(home.path().join("settings.yaml"), SETTINGS).unwrap();
+    fs::create_dir_all(home.path().join("loops")).unwrap();
+    fs::write(home.path().join("loops/checks.yaml"), LOOP).unwrap();
     let script = script();
     let agent = FakeAgent {
         name: "fake",
@@ -109,7 +114,7 @@ fn a_whole_session_runs_through_the_takod_program() {
     let arms = Arms::open(takod, &[repo.path()]);
     trust(&arms, repo.path());
 
-    let arm = arms.start("fake", "Run the checks");
+    let arm = arms.start("fake", "/checks Run the checks");
     let seen = run_turn(&arms, &arm);
     assert!(
         !seen.iter().any(|name| name == method::PERMISSION_ASKED),
