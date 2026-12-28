@@ -289,7 +289,7 @@ mod tests {
             .iter()
             .filter_map(|tool| tool["name"].as_str())
             .collect();
-        assert_eq!(names, ["search", "read"]);
+        assert_eq!(names, ["search", "read", "learner_get"]);
     }
 
     #[tokio::test]

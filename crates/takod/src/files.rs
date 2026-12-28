@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use futures::future::join_all;
 
 pub use lists::FileLists;
-pub use walk::Paths;
+pub use walk::{FolderFiles, Paths};
 
 #[derive(Debug, Clone, Default)]
 pub struct Listed {

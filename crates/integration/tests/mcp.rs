@@ -11,6 +11,7 @@ use tako_integration::remote_mcp::RelayRun;
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmPaused, ArmTurnEnded};
 use tako_protocol::business_knowledge::KeepRuleParams;
+use tako_protocol::learner::LearnerKnowParams;
 use tako_protocol::method;
 use tako_testkit::TempHome;
 use tako_testkit::http::{self, HttpReply};
@@ -188,6 +189,33 @@ fn an_arm_gets_takos_server_searches_it_and_loses_it_when_it_stops() {
     assert!(found.contains("OAuth refresh"), "{found}");
     running.arms.app.stop_arm(&arm).unwrap();
     assert_eq!(search(&entry, "refresh tokens").status, 401);
+}
+
+#[test]
+fn an_arm_can_ask_what_you_know() {
+    let running = start(TAKES_HTTP_AND_PROMPTS);
+    running.run_one_turn();
+    let entry = running.tako_entry("session/new");
+    let ask = |arguments: Value| {
+        let bearer = format!("Bearer {}", entry.token);
+        let params = json!({ "name": "learner_get", "arguments": arguments });
+        let headers = [("Authorization", bearer.as_str())];
+        search_text(&mcp_call(&entry.url, &headers, "tools/call", params))
+    };
+    let new = "Level 0 of 5: it's new to the user.";
+    assert_eq!(ask(json!({ "path": "README.md" })), new);
+    assert_eq!(ask(json!({ "concept": "OAuth" })), new);
+    let repo = running.arms.app.list_repos().unwrap().repos.remove(0).repo;
+    let know = LearnerKnowParams {
+        repo,
+        path: "README.md".to_string(),
+        undo: false,
+    };
+    running.arms.app.learner_know(&know).unwrap();
+    let known = ask(json!({ "path": "." }));
+    assert!(known.starts_with("Level 4 of 5"), "{known}");
+    assert!(ask(json!({ "path": "../other" })).contains("isn't in your repo"));
+    assert!(ask(json!({})).contains("a path or a concept"));
 }
 
 #[test]

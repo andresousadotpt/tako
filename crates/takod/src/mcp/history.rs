@@ -36,9 +36,9 @@ struct Person<'a> {
     last: &'a str,
 }
 
-struct Place {
-    folder: PathBuf,
-    path: String,
+pub(super) struct Place {
+    pub folder: PathBuf,
+    pub path: String,
 }
 
 pub fn list(daemon: &Daemon, arm: &ArmId) -> Option<Tool> {
@@ -89,7 +89,7 @@ fn folders_of(daemon: &Daemon, arm: &ArmId) -> Result<Vec<PathBuf>, String> {
     Ok(own.into_iter().chain(file.folders).collect())
 }
 
-fn place_of(folders: &[PathBuf], asked: &Path) -> Result<Place, String> {
+pub(super) fn place_of(folders: &[PathBuf], asked: &Path) -> Result<Place, String> {
     let refused = || format!("{} isn't in your repo.", asked.display());
     let real_folders: Vec<PathBuf> = folders
         .iter()

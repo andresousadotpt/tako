@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::PathBuf;
 
 use time::OffsetDateTime;
 
+use super::concepts::Key;
 use super::events::{self, Happened, Stamp, What};
 use crate::json_lines;
 use crate::trust::record::create_folder;
@@ -115,10 +116,10 @@ impl Log {
         once.into_iter().map(|index| &self.events[index]).collect()
     }
 
-    pub fn about_concept(&self, name: &str) -> impl Iterator<Item = &Happened> {
+    pub fn about_concept(&self, keys: &HashSet<Key>) -> impl Iterator<Item = &Happened> {
         let names_it = move |happened: &&Happened| {
-            let concepts = &happened.event.concepts;
-            concepts.iter().any(|concept| concept == name)
+            let mut concepts = happened.event.concepts.iter();
+            concepts.any(|concept| keys.contains(&Key::of(concept)))
         };
         self.events.iter().filter(names_it)
     }

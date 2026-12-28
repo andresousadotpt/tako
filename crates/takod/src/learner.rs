@@ -1,4 +1,5 @@
 mod areas;
+mod concepts;
 pub mod events;
 mod ledgers;
 mod level;
@@ -7,9 +8,11 @@ mod logs;
 mod reset;
 mod results;
 pub mod shipped;
+pub mod tags;
 #[cfg(test)]
 mod test_events;
 
+use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -26,9 +29,11 @@ use crate::daemon::Daemon;
 use crate::timestamp;
 pub use reset::reset;
 
+use concepts::{Concepts, Key};
 use events::{Event, Happened, What};
 use level::{KNOWN_FROM, Standing};
 use logs::Logs;
+use tags::NewTag;
 
 pub const LEARNER_FOLDER: &str = "learner";
 const RECENT: Duration = Duration::days(30);
@@ -76,9 +81,8 @@ impl Learner {
                 shown(&each, &log.of_files(&files), now)
             }
             Area::Concept { name } => {
-                let own = logs.all().flat_map(|log| log.about_concept(name));
-                let mut events: Vec<&Happened> = own.collect();
-                events.sort_by_key(|happened| happened.at);
+                let keys = Concepts::read_or_none(&self.home).keys_of(name);
+                let events = about(&logs, &keys);
                 shown(std::slice::from_ref(&events), &events, now)
             }
         }
@@ -129,6 +133,14 @@ impl Learner {
         Together(standings).is_known(now)
     }
 
+    pub fn knows_the_concepts_in(&self, prompt: &str, now: OffsetDateTime) -> bool {
+        let concepts = Concepts::read_or_none(&self.home);
+        let logs = self.logs();
+        let named = concepts.named_in(prompt).into_iter();
+        let standings = named.map(|own| Standing::of(&about(&logs, &own.keys())));
+        Together(standings.collect()).is_known(now)
+    }
+
     pub fn knows_you(&self) -> bool {
         self.logs().all().any(|log| !log.is_empty())
     }
@@ -140,6 +152,13 @@ impl Learner {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn about<'a>(logs: &'a Logs, keys: &HashSet<Key>) -> Vec<&'a Happened> {
+    let own = logs.all().flat_map(|log| log.about_concept(keys));
+    let mut events: Vec<&Happened> = own.collect();
+    events.sort_by_key(|happened| happened.at);
+    events
 }
 
 struct Together(Vec<Standing>);
@@ -207,6 +226,17 @@ pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::
         tokio::task::spawn_blocking(move || daemon.learner().write_numbers(&repo));
     }
     Ok(())
+}
+
+pub fn tag(daemon: &Daemon, new: NewTag) -> io::Result<String> {
+    let repos: BTreeSet<RepoId> = new.files.iter().map(|(repo, _)| repo.clone()).collect();
+    let name = daemon.learner().tag(&new)?;
+    let changed = LearnerChanged {
+        repos: repos.into_iter().collect(),
+        concepts: vec![name.clone()],
+    };
+    daemon.notify_apps(method::LEARNER_CHANGED, changed);
+    Ok(name)
 }
 
 pub fn files_changed(daemon: &Daemon) {
@@ -326,6 +356,29 @@ mod tests {
         setup.learner.append(None, next).unwrap();
         assert_eq!(level(&setup.learner), 2);
         assert_eq!(level(&Learner::new(setup.home.path())), 2);
+    }
+
+    #[test]
+    fn a_prompt_with_no_repo_is_known_when_you_know_its_concepts() {
+        let setup = Setup::with(&[]);
+        let new = NewTag {
+            name: "OAuth".to_string(),
+            about: "How an app gets access without your password".to_string(),
+            files: Vec::new(),
+        };
+        setup.learner.tag(&new).unwrap();
+        for happened in known("a.ts", 4).events {
+            let event = Event {
+                concepts: vec!["o-auth".to_string()],
+                files: Vec::new(),
+                ..happened.event
+            };
+            setup.learner.append(None, event).unwrap();
+        }
+        let now = START + Duration::days(1);
+        let knows = |prompt: &str| setup.learner.knows_the_concepts_in(prompt, now);
+        assert!(knows("How does OAuth keep my password safe?"));
+        assert!(!knows("How does DNS work?"));
     }
 
     #[test]

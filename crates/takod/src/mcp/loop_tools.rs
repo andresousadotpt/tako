@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use rmcp::model::{JsonObject, Tool};
@@ -9,6 +10,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Author, Step, StepId, StepSize, StepState};
 use tako_redact::redact;
 
+use super::concepts;
 use super::tools::schema_object;
 use crate::daemon::Daemon;
 use crate::loops::record::{RunArm, StageResult, TaskRun};
@@ -16,11 +18,12 @@ use crate::tasks::{self, TakesSteps};
 
 pub const STEP_ADD: &str = "step_add";
 pub const RESULT_SET: &str = "result_set";
-pub const LOOP_TOOLS: [&str; 2] = [STEP_ADD, RESULT_SET];
+pub const CONCEPT_TAG: &str = "concept_tag";
+pub const LOOP_TOOLS: [&str; 3] = [STEP_ADD, RESULT_SET, CONCEPT_TAG];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
 const RESULT_SET_ABOUT: &str = "Say if the work you checked passed. When it didn't, say what is wrong and where, so the arm before you can fix it.";
-const NOT_YOURS: &str = "This tool isn't for your part of the loop.";
+pub(super) const NOT_YOURS: &str = "This tool isn't for your part of the loop.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +47,9 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
     };
     let step_add = own.writes_the_plan.then(|| step_add_tool(&run));
     let result_set = run.says_if_it_passed(&own).then(result_set_tool);
-    step_add.into_iter().chain(result_set).collect()
+    let concept_tag = concepts::is_the_scribe(&own).then(|| concepts::tool(daemon, &run));
+    let tools = step_add.into_iter().chain(result_set).chain(concept_tag);
+    tools.collect()
 }
 
 pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
@@ -107,14 +112,14 @@ pub fn set_result(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<Stri
     Ok("Saved. End your turn with your handoff.".to_string())
 }
 
-fn part_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, RunArm)> {
+pub(super) fn part_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, RunArm)> {
     let session = daemon.runs().session_of(arm)?;
     let run = daemon.runs().get(&session)?;
     let own = run.arm(arm)?.clone();
     Some((run, own))
 }
 
-fn read<T: DeserializeOwned>(arguments: Value, tool: &str) -> Result<T, String> {
+pub(super) fn read<T: DeserializeOwned>(arguments: Value, tool: &str) -> Result<T, String> {
     serde_json::from_value(arguments)
         .map_err(|error| format!("The {tool} arguments are wrong: {error}."))
 }
@@ -169,7 +174,7 @@ fn result_set_tool() -> Tool {
     )
 }
 
-fn tool(name: &'static str, about: &'static str, schema: Value) -> Tool {
+pub(super) fn tool(name: &'static str, about: impl Into<Cow<'static, str>>, schema: Value) -> Tool {
     let schema: Arc<JsonObject> = schema_object(schema);
     Tool::new(name, about, schema)
 }

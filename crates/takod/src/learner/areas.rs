@@ -8,16 +8,24 @@ use tako_protocol::task::Confidence;
 
 use super::events::Happened;
 use super::level::Standing;
-use super::results;
-use super::{Learner, locked};
-use crate::trust::record::repo_folder;
+use super::tags::{self, Tags};
+use super::{Learner, locked, results};
+use crate::trust::record::{create_folder, repo_folder};
 use crate::{atomic, timestamp};
 
 pub const AREAS_FILE: &str = "areas.json";
 
 #[derive(Debug, Serialize)]
 struct Areas<'a> {
-    files: BTreeMap<&'a str, Numbers>,
+    files: BTreeMap<&'a str, FileArea<'a>>,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct FileArea<'a> {
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    concepts: &'a [String],
+    #[serde(flatten)]
+    numbers: Option<Numbers>,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,25 +67,29 @@ impl Numbers {
 impl Learner {
     pub fn write_numbers(&self, repo: &RepoId) {
         let _one_at_a_time = locked(&self.writing);
-        if self.logs().of_repo(repo).is_empty() {
-            return;
-        }
-        let written = self.numbers_of(repo).and_then(|text| {
-            let path = repo_folder(&self.home, repo).join(AREAS_FILE);
-            atomic::replace_file(&path, text.as_bytes())
-        });
+        let written = tags::read(&self.home, repo).and_then(|tags| self.write_areas(repo, &tags));
         if let Err(error) = written {
             tracing::warn!(%repo, %error, "can't write what you know in a repo");
         }
     }
 
-    fn numbers_of(&self, repo: &RepoId) -> io::Result<String> {
+    pub(super) fn write_areas(&self, repo: &RepoId, tags: &Tags) -> io::Result<()> {
         let mut logs = self.logs();
         let log = logs.of_repo(repo);
-        let numbers = |file| (file, Numbers::of(&log.of_file(file)));
-        let files = log.files_in("").into_iter().map(numbers).collect();
+        if log.is_empty() && tags.is_empty() {
+            return Ok(());
+        }
+        let mut files: BTreeMap<&str, FileArea> = BTreeMap::new();
+        for file in log.files_in("") {
+            files.entry(file).or_default().numbers = Some(Numbers::of(&log.of_file(file)));
+        }
+        for (file, concepts) in tags {
+            files.entry(file).or_default().concepts = concepts;
+        }
         let mut text = serde_json::to_string_pretty(&Areas { files })?;
         text.push('\n');
-        Ok(text)
+        let path = repo_folder(&self.home, repo).join(AREAS_FILE);
+        path.parent().map(create_folder).transpose()?;
+        atomic::replace_file(&path, text.as_bytes())
     }
 }

@@ -84,9 +84,12 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let has_words = !choice.prompt.is_empty() || !choice.is_for_this_task();
     let mut reading = reading(daemon, params, &choice.prompt, &folders).await?;
     let area = reading.found.area.as_deref();
-    reading.found.known = daemon
-        .learner()
-        .knows(&repos, area, OffsetDateTime::now_utc());
+    let now = OffsetDateTime::now_utc();
+    reading.found.known = if repos.is_empty() {
+        daemon.learner().knows_the_concepts_in(&choice.prompt, now)
+    } else {
+        daemon.learner().knows(&repos, area, now)
+    };
     let choice = if choice.is_auto() && has_words {
         let from = &daemon.config().auto_picks_from;
         match loop_auto_picks(&loops, from, reading.found.intent) {

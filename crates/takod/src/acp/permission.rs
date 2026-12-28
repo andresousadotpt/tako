@@ -240,7 +240,15 @@ mod tests {
             let call = ToolCallUpdate::new("mcp-1", fields);
             RuleGate.decide(&arm, &RequestPermissionRequest::new("s", call, options))
         };
-        for tool in ["step_add", "result_set", "search", "read", "history"] {
+        for tool in [
+            "step_add",
+            "result_set",
+            "concept_tag",
+            "search",
+            "read",
+            "history",
+            "learner_get",
+        ] {
             assert_eq!(decide(tool), answer("yes"), "{tool}");
         }
         assert_eq!(decide("memory_forget"), answer("no"));

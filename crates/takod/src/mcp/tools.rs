@@ -9,17 +9,17 @@ use tako_protocol::index::{
     CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, RootKind, RootState,
 };
 
-use super::history;
-use super::loop_tools;
+use super::learner_get;
 use super::output::{self, Listing};
 use super::token::Grant;
+use super::{concepts, history, loop_tools};
 use crate::daemon::Daemon;
 use crate::index::{self, best_line};
 use crate::rules::of_arm::ReadRules;
 
 pub const SEARCH: &str = "search";
 pub const READ: &str = "read";
-pub const READING_TOOLS: [&str; 3] = [SEARCH, READ, history::HISTORY];
+pub const READING_TOOLS: [&str; 4] = [SEARCH, READ, history::HISTORY, learner_get::LEARNER_GET];
 pub const ARM_DOC_KINDS: [DocKind; 2] = [DocKind::Note, DocKind::Knowledge];
 
 const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code in the library. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
@@ -57,6 +57,7 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
         .into_iter()
         .map(|tool| with_the_profiles_meta(tool, grant))
         .collect();
+    tools.push(learner_get::tool());
     tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
     tools
@@ -120,6 +121,8 @@ pub async fn call(
             Err(error) => Err(format!("The read arguments are wrong: {error}.")),
         },
         history::HISTORY => history::read(daemon, arm, arguments).await,
+        learner_get::LEARNER_GET => learner_get::read(daemon, arm, arguments).await,
+        loop_tools::CONCEPT_TAG => concepts::tag(daemon, arm, arguments).await,
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
         _ => Err(format!("tako has no tool named {name}.")),
@@ -327,6 +330,7 @@ mod tests {
 
     use super::*;
     use crate::config::Config;
+    use crate::mcp::learner_get::LEARNER_GET;
     use crate::mcp::token::grant_for;
 
     struct Folders {
@@ -432,14 +436,14 @@ mod tests {
     }
 
     #[test]
-    fn an_arm_with_no_loop_gets_search_and_read_only() {
+    fn an_arm_with_no_loop_gets_no_loop_tools() {
         let home = tempfile::tempdir().unwrap();
         let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
         let names: Vec<String> = list(&daemon, &grant_for("fake-1"))
             .iter()
             .map(|tool| tool.name.to_string())
             .collect();
-        assert_eq!(names, [SEARCH, READ]);
+        assert_eq!(names, [SEARCH, READ, LEARNER_GET]);
     }
 
     fn texts(names: &[&str]) -> Vec<String> {

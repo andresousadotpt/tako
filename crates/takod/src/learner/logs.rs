@@ -26,8 +26,7 @@ pub struct Logs {
 
 impl Logs {
     pub fn read(home: &Path) -> Logs {
-        let mut repos = Vec::new();
-        find_repos(&home.join(REPOS_FOLDER), &mut Vec::new(), &mut repos);
+        let repos = repos_with(EVENTS_FILE, home);
         let read = |repo: RepoId| {
             let log = Log::read(repo_folder(home, &repo).join(EVENTS_FILE));
             (repo, log)
@@ -49,8 +48,7 @@ impl Logs {
     pub fn read_again(&mut self) -> bool {
         let mut has_changed = self.no_repo.has_changed_on_disk();
         has_changed |= self.repos.values().any(Log::has_changed_on_disk);
-        let mut on_disk = Vec::new();
-        find_repos(&self.home.join(REPOS_FOLDER), &mut Vec::new(), &mut on_disk);
+        let on_disk = repos_with(EVENTS_FILE, &self.home);
         has_changed |= on_disk.iter().any(|repo| !self.repos.contains_key(repo));
         if has_changed {
             *self = Logs::read(&self.home);
@@ -63,7 +61,18 @@ impl Logs {
     }
 }
 
-fn find_repos(folder: &Path, names: &mut Vec<String>, found: &mut Vec<RepoId>) {
+pub fn repos_with(wanted: &str, home: &Path) -> Vec<RepoId> {
+    let mut found = Vec::new();
+    find_repos(
+        wanted,
+        &home.join(REPOS_FOLDER),
+        &mut Vec::new(),
+        &mut found,
+    );
+    found
+}
+
+fn find_repos(wanted: &str, folder: &Path, names: &mut Vec<String>, found: &mut Vec<RepoId>) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -74,11 +83,11 @@ fn find_repos(folder: &Path, names: &mut Vec<String>, found: &mut Vec<RepoId>) {
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if kind.is_file() && name == EVENTS_FILE && !names.is_empty() {
+        if kind.is_file() && name == wanted && !names.is_empty() {
             found.push(RepoId(names.join("/")));
         } else if kind.is_dir() && !is_takos_own(names, &name) {
             names.push(name);
-            find_repos(&entry.path(), names, found);
+            find_repos(wanted, &entry.path(), names, found);
             names.pop();
         }
     }

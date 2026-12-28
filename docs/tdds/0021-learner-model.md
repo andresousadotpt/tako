@@ -61,7 +61,8 @@ All in `crates/takod/src/learner/`:
 | `events`     | The log: append a line, read it at start                                       |
 | `level`      | Turn a file's or a concept's answers into its level, its dial, and its numbers |
 | `areas`      | A folder's level from its files. Reads and writes `areas.json`                 |
-| `concepts`   | The concepts, their other names, and the Scribe's tags                         |
+| `concepts`   | The concepts and their other names. Finds the ones a prompt names              |
+| `tags`       | Which file is about which concept, and the names nearest to a task's files     |
 | `ledgers`    | Black boxes, learning debt, and the delegation ratio                           |
 | `follow_git` | Follow moved and rewritten files when `HEAD` changes                           |
 | `lines`      | Lines of code per file, kept in the cache                                      |
@@ -114,7 +115,7 @@ All in `crates/takod/src/learner/`:
 - **An event names files, never a folder.** A guess about a change counts for the files that change touched, 10 at most: the ones with the most changed lines. A question about no file names only concepts.
 - **`outcome`** is `right`, `close`, or `wrong`.
 - **No text of yours.** A path or a concept's name goes through the redaction first, like every path in `takod`.
-- **`areas.json`** holds the concepts of each file, and the last commit `follow_git` read. It also has the numbers of each file, so you can read them. `takod` never reads those back: it counts them from the log.
+- **`areas.json`** holds the concepts of each file, and the last commit `follow_git` read. It also has the numbers of each file, so you can read them. `takod` never reads the numbers back: it counts them from the log.
 - **You change a file by hand?** `takod` reads the log again when it changes. It skips a line it can't read, and says so in its own log.
 - **Size:** a line is about 300 bytes. 30 events a day are 3 MB a year.
 
@@ -239,9 +240,10 @@ The Scribe tags files with concepts. It gets one tool on tako's MCP server ([TDD
 - **You can fix it.** `concepts.json` has a list of other names. Move one there, and the two become one.
 - **A concept's level** comes from the answers that name it, in all repos.
 - **A bridge** goes from a concept at level 4 or 5 to a file with the same concept at level 0. The graph shows at most 3: the ones in repos you worked on last.
-- **It's a proposal, not a write.** `takod` checks the name's length, redacts it, and drops files that aren't in the repo.
+- **It's a proposal, not a write.** `takod` checks the name's length, redacts it, and drops files that aren't in the repo. In a task with two repos, it looks in the arm's own repo first. A concept with no file is fine, like a topic with no repo.
+- **A file you broke by hand stays as it is.** `takod` can't count `concepts.json` or a tag again, so it never writes over a file it can't read.
 
-`learner_get` ([TDD 0007](0007-mcp.md)) takes a path or a concept. It returns the level in words, the weakest ability, the last proven date, and the concepts. Every arm can call it, so the Coach asks at your level.
+`learner_get` ([TDD 0007](0007-mcp.md)) takes a path or a concept. It returns the level in words, the weakest ability, the last proven date, and a file's concepts. Every arm can call it, so the Coach asks at your level.
 
 ### Business knowledge
 
@@ -338,7 +340,7 @@ How the Scribe tells tako:
 
 - **Speed:** `takod` counts the log once at start and keeps the model in memory. 100,000 events must load in under 300 ms. `learner.map` and `learner.graph` answer in under 20 ms. Counting lines never blocks a request: the map shows the last counts, and new ones come with `learner.changed`.
 - **CPU:** line counts run one repo at a time, at low priority, and only for repos you open or that the graph shows.
-- **Privacy:** nothing leaves your Mac on its own. An agent learns your level only when it calls `learner_get`. `knowledge.md` goes to your agents, as [Learner model](../learning/model.md#business-knowledge) says.
+- **Privacy:** nothing leaves your Mac on its own. An agent learns your level only when it calls `learner_get`, which it can do without asking you. `knowledge.md` goes to your agents, as [Learner model](../learning/model.md#business-knowledge) says.
 - **Security:** the Scribe reads code, so its tags are untrusted text. `takod` limits, redacts, and shows them as plain text. A repo's file can't write events.
 - **Tests:**
     - **Unit:** each row of the level table, one step per task, the dial, the abilities, the checks with a fake clock, and each ledger.
@@ -367,6 +369,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **A skip or a gap never lowers a level.**
 - **Reset** keeps your practice items and business knowledge.
 - **The Scribe gets a tool of its own** to tag files.
+- **`learner_get` never asks for permission,** because it only reads.
 - **Screens 240 and 241** are approved.
 
 ## Sources
