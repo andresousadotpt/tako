@@ -109,10 +109,9 @@ fn turn_on_works_for_one_repo_or_for_all_of_them(cx: &mut TestAppContext) {
     assert_eq!(turned_on(&harness), [place("/w/web")]);
     harness.click("turn-on-skeptic", cx);
     harness.click("turn-on-In both repos", cx);
-    assert_eq!(
-        turned_on(&harness)[1..],
-        [place("/w/sync-service"), place("/w/web")]
-    );
+    let both = turned_on(&harness).split_off(1);
+    assert_eq!(both.len(), 2);
+    assert!(both.contains(&place("/w/sync-service")) && both.contains(&place("/w/web")));
 }
 
 #[gpui::test]

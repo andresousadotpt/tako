@@ -7,6 +7,14 @@ use crate::delete_session::question::QuestionKind;
 
 const SCRATCH: &str = "/Users/example/.tako/scratch/api";
 
+fn start_in_a_scratch_folder(cx: &mut TestAppContext) -> Harness {
+    let harness = start(cx);
+    let mut info = info("running", false);
+    info["scratch"] = json!(SCRATCH);
+    harness.takod.set_reply(method::SESSION_GET, info);
+    harness
+}
+
 fn would_lose_two_files(takod: &FakeTakod) {
     let lost = UncommittedChangesData {
         worktrees: Vec::new(),
@@ -23,7 +31,7 @@ fn would_lose_two_files(takod: &FakeTakod) {
 
 #[gpui::test]
 fn a_scratch_folder_with_files_asks_and_confirms_what_you_saw(cx: &mut TestAppContext) {
-    let harness = start(cx);
+    let harness = start_in_a_scratch_folder(cx);
     would_lose_two_files(&harness.takod);
     harness.delete_from_the_menu(cx);
     let question = harness.question(cx).unwrap();
@@ -43,7 +51,7 @@ fn a_scratch_folder_with_files_asks_and_confirms_what_you_saw(cx: &mut TestAppCo
 
 #[gpui::test]
 fn cancel_keeps_the_scratch_files(cx: &mut TestAppContext) {
-    let harness = start(cx);
+    let harness = start_in_a_scratch_folder(cx);
     would_lose_two_files(&harness.takod);
     harness.delete_from_the_menu(cx);
     let asked = harness.deletes_sent().len();
