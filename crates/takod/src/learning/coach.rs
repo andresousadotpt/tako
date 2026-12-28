@@ -199,6 +199,7 @@ pub async fn tell(
     ability: Ability,
     text: impl Fn(&[String]) -> String,
 ) -> Result<(), RpcError> {
+    until_the_question_is_asked(daemon, &run.session).await;
     until_your_part_is_checked(daemon, &run.session).await;
     let known = daemon.runs().get(&run.session);
     let known = known.and_then(|run| run.learning.coach);
@@ -216,6 +217,16 @@ pub async fn tell(
         }
     });
     arms::submit_takos(daemon, &coach.arm, text, in_full).map(|_| ())
+}
+
+async fn until_the_question_is_asked(daemon: &Daemon, session: &SessionId) {
+    let is_coming = || {
+        let guess = daemon.task(session)?.guess?;
+        Some(guess.is_coming())
+    };
+    while is_coming() == Some(true) {
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+    }
 }
 
 async fn until_your_part_is_checked(daemon: &Daemon, session: &SessionId) {
