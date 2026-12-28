@@ -10,7 +10,7 @@ use tako_protocol::definition::{
 use tako_protocol::loop_change::{
     LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
 };
-use tako_protocol::loop_file::{LoopEntry, LoopFileContent};
+use tako_protocol::loop_file::{LoopEntry, LoopFileContent, LoopStage};
 use tako_protocol::trust::TrustState;
 use tako_protocol::{CallError, code, method};
 use tako_testkit::TempHome;
@@ -78,13 +78,19 @@ fn entries(text: &LoopText) -> &[LoopEntry] {
     }
 }
 
+fn stage_with_arms((at, entry): (usize, &LoopEntry)) -> Option<(usize, LoopStage)> {
+    match entry {
+        LoopEntry::Stage(stage) if !stage.arms.is_empty() => Some((at, stage.clone())),
+        _ => None,
+    }
+}
+
 fn with_an_arm_more(text: &LoopText, arm: &str) -> LoopChange {
-    let LoopEntry::Stage(mut stage) = entries(text)[0].clone() else {
-        panic!("the loop starts with a stage");
-    };
+    let mut stages = entries(text).iter().enumerate().filter_map(stage_with_arms);
+    let (at, mut stage) = stages.next().unwrap();
     stage.arms.push(arm.to_string());
     let entry = LoopEntry::Stage(stage);
-    LoopChange::Set { at: 0, entry }
+    LoopChange::Set { at, entry }
 }
 
 #[test]

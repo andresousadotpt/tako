@@ -33,7 +33,7 @@ tako loads arms and loops from files, and runs a loop's stages in order. This TD
 
 ## Non-goals
 
-- **The learning stages.** `predict`, `compare`, and `keep` pass straight through until M5 builds them (#53).
+- **The learning stages.** `predict`, `compare`, and `keep` are in [TDD 0022](0022-learning-gates.md).
 - **Which arms Auto needs.** The rules are in [TDD 0001](0001-token-use.md#planner).
 - **Conditions and branches in a loop.** One way forward, and one way back with `on_fail`.
 - **A loop inside a loop.** The explore loop's last step starts a new task with the feature loop.
@@ -266,7 +266,7 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 
 ### The default loops
 
-Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)).
+Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)). The `predict` questions and `evidence_add` came on 2026-12-28, and ran only on fake agents so far.
 
 | Loop       | Stages, with gates in bold                                                                                              |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -275,10 +275,10 @@ Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-
 | `socratic` | predict, try, **check** ("Answer the Coach until you find the cause. Fix it, then press Continue."), test, keep         |
 | `refactor` | read, **check** ("Write the change, then press Continue."), review, compare, keep                                       |
 | `urgent`   | write (per repo), test                                                                                                  |
-| `research` | read, **check** ("Write a short summary, then press Continue."), review, keep                                           |
+| `research` | predict, read, **check** ("Write a short summary, then press Continue."), review, compare, keep                         |
 | `explore`  | predict, read, compare, plan, keep                                                                                      |
 
-- **The debug loop's steps are ideas.** The Splitter writes your hypothesis and the others as steps, and `per: step` tries each one. The Writer then fixes only the cause that the evidence proves.
+- **The debug loop's steps are ideas.** The Splitter writes them as steps, and `per: step` tries each one. Your guess becomes the first step when you answer in time ([TDD 0022](0022-learning-gates.md#evidence)). The Writer then fixes only the cause that the evidence proves.
 - **The explore loop's steps are a learning path.** You do them, not an arm.
 - **The research loop gives a reading path,** never the answer.
 - **These differences are in each stage's `prompt`,** so the arms stay the same in every loop.

@@ -92,6 +92,7 @@ fn fields_of_a_stage(stage: &LoopStage) -> Vec<(&'static str, Option<FieldValue>
     };
     vec![
         ("stage", Some(line(&stage.name))),
+        ("question", stage.question.as_deref().map(line)),
         ("arms", arms),
         ("per", per),
         ("model", stage.model.as_ref().map(model_block)),

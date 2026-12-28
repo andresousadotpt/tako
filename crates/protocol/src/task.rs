@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::evidence::Evidence;
 use crate::guess::Guess;
 use crate::model::{ModelSetting, ModelSource};
 use crate::storage::{FileError, RepoId};
@@ -29,6 +30,8 @@ pub struct Task {
     pub plan: Option<Plan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guess: Option<Guess>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<Evidence>,
     pub compares: Vec<Compare>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,
@@ -41,6 +44,8 @@ pub struct LoopRun {
     pub sent_back: Option<SentBack>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub your_words: Vec<YourWords>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_evidence: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -346,6 +351,8 @@ pub struct Compare {
     pub pins: Vec<Pin>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_checked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub was_found: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -720,6 +727,7 @@ mod tests {
             practice_due: None,
             pins: Vec::new(),
             not_checked: false,
+            was_found: false,
         }
     }
 

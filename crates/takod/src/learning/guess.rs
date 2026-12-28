@@ -12,6 +12,7 @@ use super::of_run::AsksYou;
 use crate::daemon::Daemon;
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
+use crate::loops::start::capitalized;
 use crate::params::field;
 use crate::tasks;
 
@@ -22,21 +23,51 @@ const TOO_LATE: &str = "The user has a question already, so tako didn't ask your
 const NOT_OPEN: &str = "This question is closed.";
 const NO_ANSWER: &str = "Say what you think, or press I don't know.";
 
-pub fn is_time_to_ask(daemon: &Daemon, session: &SessionId) -> bool {
-    let Some(run) = daemon.runs().get(session) else {
-        return false;
-    };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhoAsks {
+    TheLoop,
+    TheCoach,
+}
+
+pub fn ask_when_it_is_time(daemon: &Daemon, session: &SessionId) -> Option<WhoAsks> {
+    let run = daemon.runs().get(session)?;
     if !is_time(&run) || run.learning.asks_for_a_guess(&run.for_task.found) != AsksYou::Now {
-        return false;
+        return None;
     }
+    let (who, question, answer_with, state) = match &run.learning.question {
+        Some(own) => (
+            WhoAsks::TheLoop,
+            own.clone(),
+            AnswerWith::Words,
+            GuessState::Open,
+        ),
+        None => (
+            WhoAsks::TheCoach,
+            String::new(),
+            AnswerWith::Files,
+            GuessState::Coming,
+        ),
+    };
     let guess = Guess {
-        question: String::new(),
-        answer_with: AnswerWith::Files,
-        state: GuessState::Coming,
+        question,
+        answer_with,
+        state,
         seconds: 0,
         arms_before: run.arms_before(PREDICT),
+        found_by: (who == WhoAsks::TheLoop)
+            .then(|| found_by(daemon, &run))
+            .flatten(),
     };
-    tasks::ask_for_a_guess(daemon, session, &run.task, guess)
+    tasks::ask_for_a_guess(daemon, session, &run.task, guess).then_some(who)
+}
+
+fn found_by(daemon: &Daemon, run: &TaskRun) -> Option<String> {
+    let plan = daemon.task(&run.session)?.plan?;
+    let last = run.last_stage_with_arms_before(COMPARE)?;
+    let stage = capitalized(last);
+    let mut arms = plan.arms.into_iter();
+    let arm = arms.find(|arm| arm.stage == stage && arm.off.is_none())?;
+    Some(arm.name)
 }
 
 pub fn cant_wait_for_the_coach(daemon: &Daemon, session: &SessionId) -> bool {

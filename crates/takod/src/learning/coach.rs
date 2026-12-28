@@ -2,13 +2,15 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
+use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::{AnswerWith, Guess};
 use tako_protocol::learner::Ability;
 use tako_protocol::types::SessionId;
 
 use super::coach_prompt::{self, ASK};
 use super::compare::{self, Verdict};
-use super::guess::{self, PREDICT};
+use super::evidence;
+use super::guess::{self, COMPARE, PREDICT};
 use crate::daemon::Daemon;
 use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::{changes, prompt, runner};
@@ -47,7 +49,7 @@ pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
         daemon.change_run(&session, |run| run.learning.coach = Some(coach));
     };
     let starts = async {
-        let start = runner::start_beside_the_loop(&daemon, &run, COACH, PREDICT, ASK, started);
+        let start = runner::start_beside_the_loop(&daemon, &run, COACH, PREDICT, ASK, &[], started);
         if let Err(error) = start.await {
             tracing::warn!(error = error.message, %session, "the Coach can't start");
             asks_no_more(&daemon, &run);
@@ -130,22 +132,57 @@ pub async fn judges(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
         Some(coach.clone())
     });
     let Some(coach) = coach.flatten() else {
-        return compare::show_unchecked(daemon, run, guess).await;
+        return starts_to_judge(daemon, run, guess).await;
     };
     let diffs = changes::diffs(daemon, run).await;
     let works_in = run.places.first().map(|(repo, _)| repo);
     let files = changes::names_for(daemon, &diffs, &coach.arm, works_in);
-    let text = coach_prompt::judge(guess, &files);
+    let text = coach_prompt::judge(guess, &files, &[]);
     let in_full = prompt::for_a_new_agent_session(&coach.prompt, &text);
     comeback_methods::bring_back(daemon, &coach.arm).await;
     if let Err(error) = arms::submit_takos(daemon, &coach.arm, text, in_full) {
         tracing::warn!(error = error.message, "the Coach can't check a guess");
         return gave_no_verdict(daemon, &run.session);
     }
+    stops_waiting_for_a_verdict(daemon, run).await;
+}
+
+async fn stops_waiting_for_a_verdict(daemon: &Arc<Daemon>, run: &TaskRun) {
     tokio::time::sleep(daemon.config().coach.for_a_verdict).await;
     if is_the_newest(daemon, run) {
         gave_no_verdict(daemon, &run.session);
     }
+}
+
+async fn starts_to_judge(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
+    let evidence = compare::evidence_of(daemon, run);
+    let is_unproven =
+        run.learning.looks_for_a_cause() && !evidence.iter().any(Evidence::is_the_cause);
+    let after = run.stage_after_the_result(COMPARE);
+    let (false, true, Some(after)) = (is_unproven, run.learning.question.is_some(), after) else {
+        return compare::show_unchecked(daemon, run, guess).await;
+    };
+    let diffs = changes::diffs(daemon, run).await;
+    let text = coach_prompt::judge(guess, &[], &evidence::that_counts(&evidence));
+    let started = |arm: &ArmId, prompt: &str| {
+        let coach = Coach {
+            arm: arm.clone(),
+            prompt: prompt.to_string(),
+            part: CoachPart::Judges,
+            ability: run.learning.ability(),
+        };
+        daemon.change_run(&run.session, |run| run.learning.coach = Some(coach));
+    };
+    let start = runner::start_beside_the_loop(daemon, run, COACH, after, &text, &diffs, started);
+    if let Err(error) = start.await {
+        tracing::warn!(
+            error = error.message,
+            "the Coach can't start to check a guess"
+        );
+        goes_from(daemon, &run.session, CoachPart::Judges);
+        return compare::show_unchecked(daemon, run, guess).await;
+    }
+    stops_waiting_for_a_verdict(daemon, run).await;
 }
 
 pub fn gave_no_verdict(daemon: &Arc<Daemon>, session: &SessionId) {

@@ -28,6 +28,7 @@ fn asking(mut task: Task, question: &str, answer_with: AnswerWith) -> Task {
         state: GuessState::Open,
         seconds: 0,
         arms_before: vec![ArmId("reader-1".to_string())],
+        found_by: None,
     });
     task
 }

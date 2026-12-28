@@ -277,6 +277,9 @@ async fn start_stage(
     let Some(run) = daemon.runs().get(session) else {
         return Ok(());
     };
+    if stage.runs == StageRuns::PerStep {
+        learning::your_idea_is_a_step(daemon, session);
+    }
     let diffs = changes::diffs(daemon, &run).await;
     let mut warm = CacheWarm::default();
     for role in roles(daemon, &run, stage, cast.parts(stage)) {
@@ -395,6 +398,7 @@ pub async fn start_beside_the_loop(
     name: &str,
     stage: &str,
     this_stage: &str,
+    diffs: &[Diff],
     started: impl FnOnce(&ArmId, &str),
 ) -> Result<(), RpcError> {
     let cast = cast_with_every_file(daemon, run).await?;
@@ -414,8 +418,8 @@ pub async fn start_beside_the_loop(
         this_stage: Some(this_stage),
         handoffs: given(&handoffs),
         ..ArmPrompt::default()
-    }
-    .text();
+    };
+    let works_in = Some(repo.clone());
     let new = NewArm {
         session: run.session.clone(),
         repo: Some(repo.clone()),
@@ -423,12 +427,17 @@ pub async fn start_beside_the_loop(
         worktree_of: None,
         joins: joined(run, &repo),
         models: levels(&arm, stage, run.model.clone(), &run.for_task),
-        definition: Some(arm),
+        definition: Some(arm.clone()),
         rules: Some(prompt::RULES.to_string()),
     };
     arm_methods::start_arm(daemon, new, |id| {
-        started(id, &prompt);
-        prompt
+        let text = ArmPrompt {
+            changes_files: names_for(daemon, diffs, id, works_in.as_ref()),
+            ..prompt
+        }
+        .text();
+        started(id, &text);
+        text
     })
     .await?;
     Ok(())

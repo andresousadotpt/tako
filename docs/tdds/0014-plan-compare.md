@@ -36,7 +36,7 @@ The loops that fill them come later: #43 runs loops, #47 plans the arms, and #53
 | [1 Workspace](../../design/previews/ship-a-feature/1-workspace.png) | The plan while arms work: "4 steps · sync-service first, then web", "2 of 4", and a mark per step. The guess card and the blurred diff belong to #53                                                                                                                             |
 | [2 Compare](../../design/previews/ship-a-feature/2-compare.png)     | The compare card: "Close · 1 surprise", "You were fairly sure", why it matters, your guess, what the Writer did, **Got it**, and "Why a key?". In the diff, two pins: "Your guess ✓" and "✦ Surprise"                                                                            |
 
-[Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. #45 builds that screen. The shape here fits it.
+[Screen 18](../../design/previews/fix-an-error/18-debug.png) uses the compare card for a hypothesis. [TDD 0022](0022-learning-gates.md#evidence) builds its evidence. The shape here fits it.
 
 [Ship a feature across repos](../../design/previews/ship-a-feature/README.md) has the rest:
 
@@ -243,6 +243,7 @@ compares:
 | `not_checked` | The Coach gave no verdict, so `not_checked` is set | "Not checked"        | Open            |
 
 - **The number** in the tag counts the surprises in `result`, and is at least 1 when no part of the guess is right.
+- **`was_found`** is set when no arm changed a file, or in the debug loop. Then the card says "What the Tester found", not "What the Tester did".
 - **`pins`** mark lines in the diff. `text` is the line itself, so the app can find it again after an edit.
 - **`practice_due`** is the day the practice item comes back, or `null`.
 - **One compare per task** is the default ([Risks](../planning/risks.md#friction)). The list allows more, like one on the plan and one on the diff.

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
+use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::Guess;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
@@ -21,6 +22,8 @@ use crate::daemon::Daemon;
 use crate::loops::record::TaskRun;
 use crate::loops::shown::shown;
 use crate::sessions::SESSIONS;
+
+const ENOUGH_EVIDENCE: &str = "You added enough evidence. End your turn with your handoff.";
 
 pub(crate) use redaction::redact_task;
 
@@ -98,6 +101,7 @@ impl Tasks {
             prompt: prompt.to_string(),
             plan: None,
             guess: None,
+            evidence: Vec::new(),
             compares: Vec::new(),
             run: None,
         };
@@ -362,6 +366,42 @@ pub(crate) fn change_guess(
     change_task(daemon, session, task, |task| {
         let guess = task.guess.as_mut();
         change(guess.ok_or_else(|| RpcError::not_found("guess", &task.task.0))?)
+    })
+}
+
+pub(crate) fn put_step_first(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    step: Step,
+) -> Result<StepId, RpcError> {
+    change_task(daemon, session, task, |task| {
+        let plan = change::plan_of(task)?;
+        let id = change::free_id(&plan.steps);
+        let step = Step {
+            step: id.clone(),
+            ..step
+        };
+        plan.steps.insert(0, step);
+        plan.revision += 1;
+        Ok(id)
+    })
+}
+
+pub(crate) fn add_evidence(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    evidence: Evidence,
+    most_of_an_arm: usize,
+) -> Result<(), RpcError> {
+    change_task(daemon, session, task, |task| {
+        let of_the_arm = |one: &&Evidence| one.by.arm == evidence.by.arm;
+        if task.evidence.iter().filter(of_the_arm).count() >= most_of_an_arm {
+            return Err(RpcError::invalid_request(ENOUGH_EVIDENCE));
+        }
+        task.evidence.push(evidence);
+        Ok(())
     })
 }
 

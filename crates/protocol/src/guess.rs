@@ -16,6 +16,8 @@ pub struct Guess {
     pub seconds: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arms_before: Vec<ArmId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

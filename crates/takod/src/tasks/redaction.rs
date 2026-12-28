@@ -1,3 +1,4 @@
+use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
 use tako_protocol::task::{
     Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
@@ -28,6 +29,9 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
     if let Some(guess) = &mut task.guess {
         texts_of_the_guess(guess).into_iter().for_each(hide);
     }
+    for evidence in &mut task.evidence {
+        texts_of_the_evidence(evidence).into_iter().for_each(hide);
+    }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
     }
@@ -38,6 +42,7 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
 
 fn texts_of_the_guess(guess: &mut Guess) -> Vec<&mut String> {
     let mut texts = vec![&mut guess.question];
+    texts.extend(&mut guess.found_by);
     if let AnswerWith::Choice { choices } = &mut guess.answer_with {
         texts.extend(choices);
     }
@@ -50,6 +55,21 @@ fn texts_of_the_guess(guess: &mut Guess) -> Vec<&mut String> {
             GuessAnswer::Choice { .. } => {}
         }
     }
+    texts
+}
+
+fn texts_of_the_evidence(evidence: &mut Evidence) -> Vec<&mut String> {
+    let Evidence {
+        by,
+        idea,
+        text,
+        code,
+        source,
+        ..
+    } = evidence;
+    let mut texts = vec![&mut by.name, text, source];
+    texts.extend(idea.as_mut().map(|idea| &mut idea.text));
+    texts.extend(code);
     texts
 }
 

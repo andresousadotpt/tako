@@ -206,3 +206,16 @@ fn an_empty_stage_prompt_is_a_mistake() {
             .contains("tako runs the predict stage itself")
     );
 }
+
+#[test]
+fn only_predict_takes_a_question_of_its_own() {
+    let asks = "    - stage: predict\n      question: What is slow?\n";
+    let text = format!("name: ship\nstages:\n{asks}");
+    let read = parse(Path::new("ship.yaml"), &text).unwrap();
+    let question = read.fields.stages().next().unwrap().question.clone();
+    assert_eq!(question.as_deref(), Some("What is slow?"));
+    let elsewhere = text.replace("predict", "compare");
+    assert!(parse(Path::new("ship.yaml"), &elsewhere).is_err());
+    let empty = text.replace("What is slow?", "\"\"");
+    assert!(parse(Path::new("ship.yaml"), &empty).is_err());
+}

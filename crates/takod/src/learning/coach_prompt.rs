@@ -1,3 +1,4 @@
+use tako_protocol::evidence::{Evidence, EvidenceVerdict};
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
 use tako_protocol::task::Confidence;
 
@@ -11,23 +12,52 @@ The user makes one guess about this task while the arms work. Write the question
 
 Call tako's `question_ask` tool once. Then end your turn.";
 const JUDGE: &str = "\
-The arms are done. Put the user's guess next to what they did.
+The arms are done. Put the user's guess next to what they did or found.
 
 - Call tako's `guess_judge` tool once. Then end your turn.
 - `guess` is the user's answer, cut into the parts you can check. Keep their words.
-- `result` is what the arms did, in parts just as short. A part the user didn't expect has `surprise: true`.
+- `result` is what the arms did or found, in parts just as short. A part the user didn't expect has `surprise: true`.
 - `why` says in one or two short sentences why the result matters. No praise, and no blame.
+- `pins` are lines of the diff. When there is no diff, leave them out.
 - Judge the idea, not the words.";
 const NO_ANSWER: &str = "The user said: I don't know. Leave `guess` empty.";
 
-pub fn judge(guess: &Guess, diffs: &[String]) -> String {
+pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String {
+    let mut parts = vec![
+        JUDGE.to_string(),
+        format!("# The question\n\n{}", guess.question),
+        format!("# The answer\n\n{}", answer(guess)),
+    ];
+    parts.extend(what_changed(diffs));
+    parts.extend(what_was_found(evidence));
+    parts.join("\n\n")
+}
+
+fn what_changed(diffs: &[String]) -> Option<String> {
     let files: Vec<String> = diffs.iter().map(|file| format!("`{file}`")).collect();
-    format!(
-        "{JUDGE}\n\n# The question\n\n{}\n\n# The answer\n\n{}\n\n# What changed\n\nThe diff of this task is in {}.",
-        guess.question,
-        answer(guess),
-        files.join(" and ")
-    )
+    (!files.is_empty()).then(|| {
+        let files = files.join(" and ");
+        format!("# What changed\n\nThe diff of this task is in {files}.")
+    })
+}
+
+fn what_was_found(evidence: &[&Evidence]) -> Option<String> {
+    let line = |one: &&Evidence| {
+        let verdict = match one.verdict {
+            EvidenceVerdict::Supports => "supports the idea",
+            EvidenceVerdict::Against => "goes against the idea",
+            EvidenceVerdict::Cause => "is the cause",
+        };
+        let idea = one
+            .idea
+            .as_ref()
+            .map(|idea| format!(" Idea: {}", idea.text));
+        let idea = idea.unwrap_or_default();
+        format!("- This {verdict}: {} ({}){idea}", one.text, one.source)
+    };
+    let lines: Vec<String> = evidence.iter().map(line).collect();
+    let list = lines.join("\n");
+    (!lines.is_empty()).then(|| format!("# The evidence\n\n{list}"))
 }
 
 fn answer(guess: &Guess) -> String {
@@ -70,6 +100,7 @@ mod tests {
             state,
             seconds: 3,
             arms_before: Vec::new(),
+            found_by: None,
         }
     }
 
@@ -81,6 +112,7 @@ mod tests {
                 confidence: Confidence::Certain,
             }),
             &["changes.diff".to_string()],
+            &[],
         );
         assert!(
             text.contains("In pull()\n\nThe user was certain."),
@@ -91,7 +123,7 @@ mod tests {
 
     #[test]
     fn a_gap_leaves_the_guess_empty() {
-        let text = judge(&guess(GuessState::Gap), &[]);
+        let text = judge(&guess(GuessState::Gap), &[], &[]);
         assert!(text.contains(NO_ANSWER), "{text}");
     }
 }

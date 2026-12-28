@@ -3,6 +3,7 @@ shown_name: Debug
 intent: debug
 stages:
     - stage: predict
+      question: What do you think the cause is?
     - stage: plan
       arms: [splitter]
       prompt: |
@@ -17,8 +18,8 @@ stages:
       prompt: |
           Test only the idea in your step. Don't fix the bug.
 
-          - Show the evidence: the command, and what it printed.
-          - Say if the idea is right, wrong, or still open.
+          - Call tako's `evidence_add` tool for each thing that you find, as soon as you find it. The user reads it there.
+          - Only a test that proves the idea makes it the cause. A log line that fits only supports it.
           - When the idea is right, put the test that shows the bug in your handoff.
           - Take out what you added to the code, so the next arm starts clean.
     - stage: compare

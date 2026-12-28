@@ -2,6 +2,7 @@ name: socratic
 shown_name: Socratic
 stages:
     - stage: predict
+      question: What do you think the cause is?
     - stage: try
       arms: [coach]
       prompt: |

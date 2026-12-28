@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::learner::Ability;
 use tako_protocol::task::{GuessPart, PinKind, ResultPart};
-use tako_redact::redact;
 
 use super::loop_tools::{GUESS_JUDGE, NOT_YOURS, QUESTION_ASK, read, tool};
+use super::words::Words;
 use crate::daemon::Daemon;
 use crate::learning::{self, PinAt, Verdict};
 
@@ -48,29 +48,6 @@ struct PinArgs {
     kind: PinKind,
     path: String,
     line: u32,
-}
-
-struct Words {
-    secrets: Arc<[String]>,
-}
-
-impl Words {
-    fn of(daemon: &Daemon) -> Words {
-        Words {
-            secrets: daemon.secret_values(),
-        }
-    }
-
-    fn one_line(&self, field: &str, text: &str, longest: usize) -> Result<String, String> {
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if text.is_empty() {
-            return Err(format!("{field} needs a text."));
-        }
-        if text.chars().count() > longest {
-            return Err(format!("Keep {field} under {longest} characters."));
-        }
-        Ok(redact(&text, &self.secrets))
-    }
 }
 
 pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {

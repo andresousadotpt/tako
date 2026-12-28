@@ -373,7 +373,8 @@ impl GuessCard {
                     .text_color(hsla(palette.muted))
                     .child(labels::sure(confidence)),
             );
-        let later = labels::next_to_the_result(&self.who_writes(cx));
+        let later =
+            labels::next_to_the_result(&self.found_by(cx).unwrap_or_else(|| self.who_writes(cx)));
         card(cx)
             .debug_selector(|| "your-guess".to_string())
             .child(title(labels::YOUR_GUESS, cx))
@@ -389,7 +390,10 @@ impl GuessCard {
     }
 
     fn no_guess(&self, cx: &App) -> AnyElement {
-        let text = labels::thats_fine(&self.who_writes(cx));
+        let text = match self.found_by(cx) {
+            Some(finder) => labels::thats_fine_until(&finder),
+            None => labels::thats_fine(&self.who_writes(cx)),
+        };
         card(cx)
             .debug_selector(|| "no-guess".to_string())
             .child(title(labels::NO_GUESS, cx))
@@ -401,6 +405,11 @@ impl GuessCard {
                     .child(text),
             )
             .into_any_element()
+    }
+
+    fn found_by(&self, cx: &App) -> Option<String> {
+        let guess = self.task(cx)?.guess.as_ref()?;
+        guess.found_by.as_deref().map(visible)
     }
 
     fn who_writes(&self, cx: &App) -> String {

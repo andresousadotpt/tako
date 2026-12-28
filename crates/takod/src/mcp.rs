@@ -7,6 +7,7 @@ pub mod context;
 pub mod deliver;
 pub mod edit;
 pub mod entry;
+mod evidence;
 pub mod found;
 pub mod handler;
 pub mod history;
@@ -23,6 +24,7 @@ pub mod sign_in;
 pub mod sign_in_needed;
 pub mod token;
 pub mod tools;
+mod words;
 pub mod yours;
 
 use std::net::SocketAddr;

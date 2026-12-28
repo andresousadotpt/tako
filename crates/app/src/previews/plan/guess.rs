@@ -27,6 +27,7 @@ fn asked(question: &str, answer_with: AnswerWith, state: GuessState) -> Scene {
         state,
         seconds: 0,
         arms_before: Vec::new(),
+        found_by: None,
     });
     Scene {
         said: Some(SAID),

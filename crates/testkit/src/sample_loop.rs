@@ -1,7 +1,8 @@
 use tako_protocol::arm::ArmId;
+use tako_protocol::evidence::{Evidence, EvidenceVerdict, Idea};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
-    ArmOff, LoopRun, LoopRunState, LoopStopped, RunStage, RunStageArm, RunStageArmState,
+    ArmOff, Author, LoopRun, LoopRunState, LoopStopped, RunStage, RunStageArm, RunStageArmState,
     RunStageKind, RunStageState, SentBack, StepId, Task, YourWords,
 };
 
@@ -14,6 +15,10 @@ const WRITE: usize = 3;
 const TEST: usize = 4;
 const REVIEW: usize = 5;
 pub const YOUR_SUMMARY: &str = "A B-tree keeps its keys sorted in wide nodes, so a search reads few pages. A full node splits in two.";
+const IDEAS: [&str; 2] = [
+    "the key has the locale in it",
+    "the key has the time zone in it",
+];
 const NO_LIMIT: &str = "The retry has no limit. When the server is down, it calls forever.";
 const NO_TEST: &str = "The limit is there now, but no test covers it.";
 
@@ -36,6 +41,82 @@ pub fn sample_loop(moment: LoopMoment) -> Task {
     let mut task = sample_task("plan-running");
     task.run = Some(run(moment));
     task
+}
+
+pub fn sample_debug_loop(evidence: Vec<Evidence>) -> Task {
+    use RunStageArmState::Working;
+    let mut task = sample_loop(LoopMoment::Running);
+    let mut run = at(PLAN + 2, LoopRunState::Running, Vec::new());
+    run.stages = vec![
+        stage("Plan", RunStageState::Done),
+        stage("Try", RunStageState::Now),
+        stage("You", RunStageState::Next),
+        stage("Write", RunStageState::Next),
+    ];
+    let mut other = arm("tester-2", "Tester", Working, Some("s2"));
+    other.repo = RepoId("github.com/example/web".to_string());
+    run.stages[1].arms = vec![arm("tester-1", "Tester", Working, Some("s1")), other];
+    run.shows_evidence = true;
+    task.prompt = "The cache never hits in staging.".to_string();
+    if let Some(plan) = &mut task.plan {
+        plan.loop_choice.runs = "debug".to_string();
+        plan.steps.truncate(IDEAS.len());
+        for (step, idea) in plan.steps.iter_mut().zip(IDEAS) {
+            step.text = idea.to_string();
+            step.state = tako_protocol::task::StepState::Running;
+        }
+    }
+    task.run = Some(run);
+    task.evidence = evidence;
+    task
+}
+
+fn finding(verdict: EvidenceVerdict, idea: (usize, &str), text: &str, source: &str) -> Evidence {
+    let (number, idea) = idea;
+    Evidence {
+        by: Author {
+            name: "Tester".to_string(),
+            arm: ArmId("tester-1".to_string()),
+        },
+        repo: RepoId("github.com/example/sync-service".to_string()),
+        idea: Some(Idea {
+            number,
+            text: idea.to_string(),
+            yours: number == 1,
+        }),
+        verdict,
+        text: text.to_string(),
+        code: None,
+        source: source.to_string(),
+    }
+}
+
+pub fn sample_evidence() -> [Evidence; 3] {
+    let (yours, second) = ((1, IDEAS[0]), (2, IDEAS[1]));
+    let against = finding(
+        EvidenceVerdict::Against,
+        yours,
+        "The key is built from path + tz. The locale isn't in it.",
+        "cache/key.ts:12",
+    );
+    let supports = finding(
+        EvidenceVerdict::Supports,
+        second,
+        "2% of the requests in staging hit the cache. Each one builds a new key.",
+        "logs/staging · last 24h",
+    );
+    let mut cause = finding(
+        EvidenceVerdict::Cause,
+        second,
+        "The client sends tz with seconds from one path, so no two keys match.",
+        "sync/time.ts:40 · sync/client.ts:88",
+    );
+    cause.repo = RepoId("github.com/example/web".to_string());
+    let against = Evidence {
+        code: Some("const key = `${req.path}:${req.query.tz}`".to_string()),
+        ..against
+    };
+    [against, supports, cause]
 }
 
 pub fn sample_loop_with_every_step_done() -> Task {
@@ -196,6 +277,7 @@ fn at(now: usize, state: LoopRunState, arms: Vec<RunStageArm>) -> LoopRun {
         stages: stages.collect(),
         sent_back: None,
         your_words: Vec::new(),
+        shows_evidence: false,
     };
     run.stages[now].arms = arms;
     run
@@ -242,5 +324,6 @@ fn at_a_gate() -> LoopRun {
         ],
         sent_back: None,
         your_words: Vec::new(),
+        shows_evidence: false,
     }
 }

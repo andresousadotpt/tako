@@ -207,6 +207,34 @@ impl LoopTest {
         }
     }
 
+    pub fn until_answered(&self) -> String {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let events = self.learner_events();
+            if events.contains("answered") {
+                return events;
+            }
+            assert!(Instant::now() < deadline, "no answer is saved: {events}");
+            thread::sleep(POLL);
+        }
+    }
+
+    pub fn learner_events(&self) -> String {
+        let mut found = String::new();
+        let mut folders = vec![self.home.path().to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.ends_with("events.jsonl") {
+                    found.push_str(&std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        found
+    }
+
     pub fn prompts(&self, agent: &str) -> Vec<String> {
         let log = fs::read_to_string(self.home.path().join(format!("{agent}.jsonl")));
         log.unwrap_or_default()

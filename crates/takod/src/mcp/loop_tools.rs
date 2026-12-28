@@ -10,9 +10,10 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Author, Step, StepId, StepSize, StepState};
 use tako_redact::redact;
 
-use super::concepts;
 use super::tools::schema_object;
+use super::{concepts, evidence};
 use crate::daemon::Daemon;
+use crate::learning;
 use crate::loops::record::{RunArm, StageResult, TaskRun};
 use crate::tasks::{self, TakesSteps};
 
@@ -21,7 +22,15 @@ pub const RESULT_SET: &str = "result_set";
 pub const CONCEPT_TAG: &str = "concept_tag";
 pub const QUESTION_ASK: &str = "question_ask";
 pub const GUESS_JUDGE: &str = "guess_judge";
-pub const LOOP_TOOLS: [&str; 5] = [STEP_ADD, RESULT_SET, CONCEPT_TAG, QUESTION_ASK, GUESS_JUDGE];
+pub const EVIDENCE_ADD: &str = "evidence_add";
+pub const LOOP_TOOLS: [&str; 6] = [
+    STEP_ADD,
+    RESULT_SET,
+    CONCEPT_TAG,
+    QUESTION_ASK,
+    GUESS_JUDGE,
+    EVIDENCE_ADD,
+];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
 const RESULT_SET_ABOUT: &str = "Say if the work you checked passed. When it didn't, say what is wrong and where, so the arm before you can fix it.";
@@ -50,8 +59,9 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
     let step_add = own.writes_the_plan.then(|| step_add_tool(&run));
     let result_set = run.says_if_it_passed(&own).then(result_set_tool);
     let concept_tag = concepts::is_the_scribe(&own).then(|| concepts::tool(daemon, &run));
+    let evidence_add = learning::adds_evidence(&run, &own).then(evidence::tool);
     let tools = step_add.into_iter().chain(result_set).chain(concept_tag);
-    tools.collect()
+    tools.chain(evidence_add).collect()
 }
 
 pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {

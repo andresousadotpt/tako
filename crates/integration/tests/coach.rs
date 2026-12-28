@@ -105,22 +105,6 @@ fn compared(test: &LoopTest) -> Task {
     test.until_task(|task| !task.compares.is_empty())
 }
 
-fn events(test: &LoopTest) -> String {
-    let mut found = String::new();
-    let mut folders = vec![test.home.path().join("learner")];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else if path.ends_with("events.jsonl") {
-                found.push_str(&std::fs::read_to_string(path).unwrap());
-            }
-        }
-    }
-    found
-}
-
 #[test]
 fn the_coach_asks_one_question_and_checks_your_guess() {
     let coach = asks() + &judges(json!([{ "text": "Only in push()", "right": true }]));
@@ -194,7 +178,11 @@ fn a_guess_that_nobody_checked_counts_for_nothing() {
         assert_eq!(compare.guess[0].text, "In push()");
         assert_eq!(compare.result[0].text, "README.md");
         assert_eq!(compare.surprises(), 0);
-        assert!(!events(&test).contains("answered"), "{}", events(&test));
+        assert!(
+            !test.learner_events().contains("answered"),
+            "{}",
+            test.learner_events()
+        );
     }
 }
 

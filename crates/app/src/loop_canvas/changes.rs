@@ -51,6 +51,7 @@ pub fn new_stage(fields: &LoopFields, name: &str, arm: &str) -> LoopChange {
             name: name.to_string(),
             arms: vec![arm.to_string()],
             prompt: None,
+            question: None,
             runs: StageRuns::Once,
             model: None,
             on_fail: None,

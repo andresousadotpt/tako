@@ -203,6 +203,7 @@ mod tests {
             name: name.to_string(),
             arms: arms.iter().map(|arm| arm.to_string()).collect(),
             prompt: None,
+            question: None,
             runs: StageRuns::Once,
             model: None,
             on_fail: back_to.map(|stage| BackTo {

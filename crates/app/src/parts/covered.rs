@@ -34,6 +34,10 @@ const CODE: [CodeLine; 12] = [
     (Kind::Added, 0., &[44., 102., 60., 90.]),
 ];
 const STEPS: [&[f32]; 4] = [&[150., 60.], &[90., 130.], &[120., 70.], &[60., 110., 40.]];
+const CARDS: [[&[f32]; 3]; 2] = [
+    [&[70., 54.], &[330.], &[140.]],
+    [&[70., 54.], &[270.], &[140.]],
+];
 const TEXT: [&[f32]; 2] = [&[180., 120., 90.], &[140., 60.]];
 
 fn bar(width: f32, color: Color) -> Div {
@@ -107,6 +111,30 @@ pub fn covered_steps(cx: &App) -> Div {
         .pt(px(6.))
         .pb(px(8.))
         .children(STEPS.map(step))
+}
+
+pub fn covered_cards(cx: &App) -> Div {
+    let palette = cx.palette();
+    let card = |widths: &[&[f32]]| {
+        let lines = widths.iter().map(|widths| line(widths, palette.border));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .p(px(14.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(hsla(palette.border))
+            .bg(hsla(palette.raised))
+            .children(lines)
+    };
+    div()
+        .debug_selector(|| "covered-cards".to_string())
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .p(px(12.))
+        .children(CARDS.map(|widths| card(&widths)))
 }
 
 pub fn covered_text(cx: &App) -> Div {

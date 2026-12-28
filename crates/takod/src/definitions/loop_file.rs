@@ -19,7 +19,8 @@ pub const LOOPS: Kind<Loop> = Kind {
     extensions: &["yaml"],
     parse,
 };
-pub const STAGES_TAKO_RUNS: [&str; 3] = ["predict", "compare", "keep"];
+pub const STAGES_TAKO_RUNS: [&str; 3] = [PREDICT, "compare", "keep"];
+const PREDICT: &str = "predict";
 
 const FIELDS: [&str; 6] = [
     "name",
@@ -148,7 +149,10 @@ fn read_entry(entry: &Value, before: &[LoopEntry]) -> Result<LoopEntry, Wrong> {
 
 fn read_gate(entry: &Entry) -> Result<LoopEntry, Wrong> {
     check_names(entry, &GATE_FIELDS, "a gate")?;
-    let text = entry.get("text").map(gate_text).transpose()?;
+    let text = entry
+        .get("text")
+        .map(|text| line(text, "text"))
+        .transpose()?;
     match entry["gate"].as_str() {
         Some("check") => Ok(LoopEntry::CheckGate { text }),
         Some("plan") if text.is_none() => Ok(LoopEntry::PlanGate),
@@ -160,11 +164,11 @@ fn read_gate(entry: &Entry) -> Result<LoopEntry, Wrong> {
     }
 }
 
-fn gate_text(text: &Value) -> Result<String, Wrong> {
+fn line(text: &Value, field: &str) -> Result<String, Wrong> {
     let Value::String(text) = text else {
-        return Err(wrong("text", "text must be one line of text."));
+        return Err(wrong(field, format!("{field} must be one line of text.")));
     };
-    name::check_line(text, "text", MOST_TEXT_CHARS).map_err(|message| wrong("text", message))?;
+    name::check_line(text, field, MOST_TEXT_CHARS).map_err(|message| wrong(field, message))?;
     Ok(text.clone())
 }
 
@@ -175,6 +179,7 @@ fn read_stage(entry: &Entry, before: &[LoopEntry]) -> Result<LoopStage, Wrong> {
     }
     check_names(entry, &STAGE_FIELDS, "a stage")?;
     Ok(LoopStage {
+        question: None,
         arms: arms_of(entry, &name)?,
         prompt: entry.get("prompt").map(stage_prompt).transpose()?,
         runs: entry.get("per").map_or(Ok(StageRuns::Once), runs)?,
@@ -209,14 +214,17 @@ fn names(entries: &[LoopEntry]) -> impl Iterator<Item = &String> {
 }
 
 fn stage_tako_runs(entry: &Entry, name: String) -> Result<LoopStage, Wrong> {
-    if let Some(field) = entry.keys().find(|field| *field != "stage") {
+    let is_its_own = |field: &str| field == "stage" || (field == "question" && name == PREDICT);
+    if let Some(field) = entry.keys().find(|field| !is_its_own(field)) {
         let message = format!("tako runs the {name} stage itself, so it takes no {field}.");
         return Err(wrong(field, message));
     }
+    let question = entry.get("question");
     Ok(LoopStage {
         name,
         arms: Vec::new(),
         prompt: None,
+        question: question.map(|text| line(text, "question")).transpose()?,
         runs: StageRuns::Once,
         model: None,
         on_fail: None,

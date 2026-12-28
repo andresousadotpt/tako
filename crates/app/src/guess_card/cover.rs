@@ -5,7 +5,6 @@ use gpui::{
 
 use crate::labels::guess as labels;
 use crate::parts::button::{ButtonKind, button};
-use crate::parts::covered::covered_code;
 use crate::parts::raised::raised;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -14,7 +13,8 @@ const WIDTH: f32 = 300.;
 const CORNERS: f32 = 10.;
 
 pub fn cover(
-    files: u32,
+    how_much: String,
+    behind: Div,
     on_peek: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Div {
@@ -48,7 +48,7 @@ pub fn cover(
                 .mt(px(6.))
                 .text_role(TextRole::Detail, cx)
                 .text_color(hsla(palette.muted))
-                .child(labels::files_changed(files)),
+                .child(how_much),
         )
         .child(peek.mt(px(10.)))
         .child(
@@ -63,7 +63,7 @@ pub fn cover(
         .flex_1()
         .min_h_0()
         .overflow_hidden()
-        .child(covered_code(cx))
+        .child(behind)
         .child(
             div()
                 .absolute()

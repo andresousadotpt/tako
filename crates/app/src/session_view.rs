@@ -310,6 +310,11 @@ impl SessionView {
                 window,
                 |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
             ),
+            cx.subscribe_in(
+                &side_pane,
+                window,
+                |view, _, file: &OpenInEditor, window, cx| view.open_file(file.clone(), window, cx),
+            ),
             cx.subscribe(&terminal, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.subscribe_in(
                 &composer,

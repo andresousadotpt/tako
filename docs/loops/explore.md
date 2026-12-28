@@ -3,7 +3,7 @@
 For a codebase you've never been in. The goal is **not** to understand all of it. It's to understand **enough for your goal**, then widen step by step. The agent builds a plan, but the plan is a learning path for your goal, not a tour of every folder.
 
 1. **Goal**: why are you here? Fix a bug, build a feature, own a module, review a pull request. The goal sets the scope.
-2. **First guess**: look at the folder tree and README for a minute. "What does this app do? Where does a request come in?"
+2. **First guess**: look at the folder tree and README. "Where does a request come in?" You answer in your own words while the Reader works.
 3. **Map**: the Reader makes a one-page map: entry points, main modules, data flow, external services, tests. Compare it with your guess. Domain terms go to a glossary.
 4. **Plan**: small steps of 15–30 minutes, only what your goal needs. Each step ends with a small check. You can reorder or skip steps.
 5. **Trace one real path** from start to end (one request, command, or job). At each step, you guess where it goes next before the agent shows it.

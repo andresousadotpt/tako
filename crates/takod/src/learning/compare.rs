@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile};
 use tako_protocol::learner::{Ability, Question};
 use tako_protocol::storage::RepoId;
@@ -12,6 +13,7 @@ use tako_protocol::types::SessionId;
 
 use super::coach;
 use super::coach_prompt::in_words;
+use super::evidence;
 use super::guess::COMPARE;
 use super::of_run::AsksYou;
 use crate::daemon::Daemon;
@@ -26,7 +28,11 @@ const NEEDS_A_GUESS: &str = "Put the user's answer in guess, cut into parts.";
 const HAD_NO_GUESS: &str = "The user had no guess. Leave guess empty.";
 const MOST_FILES_IN_AN_EVENT: usize = 10;
 
+const LONGEST_LINE: usize = 80;
+const NOTHING_PROVEN: &str = "No idea is proven yet.";
+
 type Changes = BTreeMap<RepoId, Vec<Change>>;
+type Files = BTreeMap<RepoId, Vec<String>>;
 
 pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId) {
     let Some(run) = daemon.runs().get(session) else {
@@ -47,7 +53,7 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
         return;
     }
     let changed = changes::changes(daemon, &run).await;
-    if changed.values().all(Vec::is_empty) {
+    if changed.values().all(Vec::is_empty) && run.learning.question.is_none() {
         return;
     }
     let what = match ended {
@@ -67,7 +73,12 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
             what
         }
     };
-    save(daemon, &run, &what, &changed);
+    save(
+        daemon,
+        &run,
+        &what,
+        files_about(&run, &task.evidence, &changed),
+    );
 }
 
 enum Ended {
@@ -84,7 +95,7 @@ impl Ended {
                 GuessState::Peeked => Some(Ended::Owed { debt }),
                 GuessState::Guessed { .. } | GuessState::Gap => Some(Ended::Asked {
                     guess: guess.clone(),
-                    by: who_did_it(run)?,
+                    by: who_did_it(run, &task.evidence)?,
                 }),
             },
             None => {
@@ -95,7 +106,22 @@ impl Ended {
     }
 }
 
-fn who_did_it(run: &TaskRun) -> Option<Author> {
+pub fn evidence_of(daemon: &Daemon, run: &TaskRun) -> Vec<Evidence> {
+    let task = daemon
+        .task(&run.session)
+        .filter(|task| task.task == run.task);
+    task.map(|task| task.evidence).unwrap_or_default()
+}
+
+fn was_found(run: &TaskRun, evidence: &[Evidence], changed: &Changes) -> bool {
+    let no_file_changed = changed.values().all(Vec::is_empty);
+    run.learning.question.is_some() && (no_file_changed || !evidence.is_empty())
+}
+
+fn who_did_it(run: &TaskRun, evidence: &[Evidence]) -> Option<Author> {
+    if let Some(author) = evidence::author_of_the_cause(evidence) {
+        return Some(author.clone());
+    }
     let writer = run.arms.iter().find(|arm| arm.may_edit);
     let RunArm {
         arm, shown_name, ..
@@ -143,6 +169,7 @@ fn by_rule(guess: &Guess, by: Author, changed: &Changes) -> Compare {
         practice_due: None,
         pins: Vec::new(),
         not_checked: false,
+        was_found: false,
     }
 }
 
@@ -179,14 +206,50 @@ fn show(daemon: &Daemon, run: &TaskRun, compare: Compare) -> bool {
 
 pub async fn show_unchecked(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
     let changed = changes::changes(daemon, run).await;
-    let Some(by) = who_did_it(run) else {
+    let evidence = evidence_of(daemon, run);
+    let Some(by) = who_did_it(run, &evidence) else {
         return;
     };
-    let compare = unchecked(guess, by, &changed);
+    let result = unchecked_result(run, &evidence, &changed);
+    let compare = Compare {
+        was_found: was_found(run, &evidence, &changed),
+        ..unchecked(guess, by, result)
+    };
     show(daemon, run, compare);
 }
 
-fn unchecked(guess: &Guess, by: Author, changed: &Changes) -> Compare {
+fn unchecked_result(run: &TaskRun, evidence: &[Evidence], changed: &Changes) -> Vec<String> {
+    if run.learning.looks_for_a_cause() && run.learning.question.is_some() {
+        let causes = evidence.iter().filter(|one| one.is_the_cause());
+        let causes: Vec<String> = causes.map(|cause| first_line(&cause.text)).collect();
+        return if causes.is_empty() {
+            vec![NOTHING_PROVEN.to_string()]
+        } else {
+            causes
+        };
+    }
+    let files = touched(changed);
+    if files.is_empty() {
+        let handoff = run.arms.iter().rev().find_map(|arm| arm.handoff.as_ref());
+        return handoff
+            .map(|handoff| first_line(&handoff.summary))
+            .into_iter()
+            .collect();
+    }
+    files.iter().map(|file| named(file, changed)).collect()
+}
+
+fn first_line(text: &str) -> String {
+    let line = text.lines().find(|line| !line.trim().is_empty());
+    let line = line.unwrap_or_default().trim();
+    if line.chars().count() <= LONGEST_LINE {
+        return line.to_string();
+    }
+    let start: String = line.chars().take(LONGEST_LINE).collect();
+    format!("{}…", start.trim_end())
+}
+
+fn unchecked(guess: &Guess, by: Author, result_lines: Vec<String>) -> Compare {
     let (parts, confidence) = match &guess.state {
         GuessState::Guessed { answer, confidence } => {
             let yours = GuessPart {
@@ -197,8 +260,8 @@ fn unchecked(guess: &Guess, by: Author, changed: &Changes) -> Compare {
         }
         _ => (Vec::new(), None),
     };
-    let result = |file: &GuessedFile| ResultPart {
-        text: named(file, changed),
+    let result = |text: String| ResultPart {
+        text,
         surprise: false,
     };
     Compare {
@@ -209,12 +272,13 @@ fn unchecked(guess: &Guess, by: Author, changed: &Changes) -> Compare {
         question: guess.question.clone(),
         confidence,
         guess: parts,
-        result: touched(changed).iter().map(result).collect(),
+        result: result_lines.into_iter().map(result).collect(),
         why: String::new(),
         follow_up: None,
         practice_due: None,
         pins: Vec::new(),
         not_checked: true,
+        was_found: false,
     }
 }
 
@@ -236,7 +300,7 @@ pub struct PinAt {
 
 pub struct Checked {
     compare: Compare,
-    changed: Changes,
+    files: Files,
 }
 
 impl Checked {
@@ -256,6 +320,7 @@ impl Checked {
             _ => {}
         }
         let changed = changes::changes(daemon, run).await;
+        let evidence = evidence_of(daemon, run);
         let pins = verdict.pins.into_iter();
         let pins: Result<Vec<Pin>, String> =
             pins.map(|at| pin(daemon, run, &changed, at)).collect();
@@ -263,7 +328,7 @@ impl Checked {
             compare: CompareId(String::new()),
             state: CompareState::Open,
             step: None,
-            by: who_did_it(run).ok_or("No arm did this task.")?,
+            by: who_did_it(run, &evidence).ok_or("No arm did this task.")?,
             question: guess.question.clone(),
             confidence,
             guess: verdict.guess,
@@ -273,14 +338,16 @@ impl Checked {
             practice_due: None,
             pins: pins?,
             not_checked: false,
+            was_found: was_found(run, &evidence, &changed),
         };
-        Ok(Checked { compare, changed })
+        let files = files_about(run, &evidence, &changed);
+        Ok(Checked { compare, files })
     }
 
     pub fn show(self, daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess, ability: Ability) {
         let what = what_happened(guess, &self.compare, ability);
         if show(daemon, run, self.compare) {
-            save(daemon, run, &what, &self.changed);
+            save(daemon, run, &what, self.files);
         }
     }
 }
@@ -340,12 +407,32 @@ fn what_happened(guess: &Guess, compare: &Compare, ability: Ability) -> What {
     })
 }
 
-fn save(daemon: &Arc<Daemon>, run: &TaskRun, what: &What, changed: &Changes) {
-    for (repo, changes) in changed.iter().filter(|(_, changes)| !changes.is_empty()) {
+fn files_about(run: &TaskRun, evidence: &[Evidence], changed: &Changes) -> Files {
+    let proven = evidence::files_of(run, &evidence::that_counts(evidence));
+    if !proven.is_empty() {
+        return proven;
+    }
+    let changed = changed.iter().filter(|(_, changes)| !changes.is_empty());
+    let changed: Files = changed
+        .map(|(repo, changes)| (repo.clone(), most_changed(changes)))
+        .collect();
+    if !changed.is_empty() || run.learning.question.is_none() {
+        return changed;
+    }
+    let first = run.places.first();
+    first
+        .map(|(repo, _)| (repo.clone(), Vec::new()))
+        .into_iter()
+        .collect()
+}
+
+fn save(daemon: &Arc<Daemon>, run: &TaskRun, what: &What, about: Files) {
+    for (repo, mut files) in about {
+        files.truncate(MOST_FILES_IN_AN_EVENT);
         let event = Event::now(what.clone())
-            .about(most_changed(changes))
+            .about(files)
             .in_task(&run.session, Some(run.task.clone()));
-        if let Err(error) = learner::record(daemon, Some(repo), event) {
+        if let Err(error) = learner::record(daemon, Some(&repo), event) {
             tracing::warn!(%error, "can't save how your guess went");
         }
     }
@@ -402,6 +489,7 @@ mod tests {
             state,
             seconds: 12,
             arms_before: Vec::new(),
+            found_by: None,
         }
     }
 

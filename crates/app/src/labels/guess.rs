@@ -43,8 +43,19 @@ pub fn files_changed(files: u32) -> String {
     }
 }
 
+pub fn findings(count: usize) -> String {
+    match count {
+        1 => "1 finding.".to_string(),
+        many => format!("{many} findings."),
+    }
+}
+
 pub fn thats_fine(writer: &str) -> String {
     format!("That's fine. You'll see what the {writer} did, and why.")
+}
+
+pub fn thats_fine_until(finder: &str) -> String {
+    format!("That's fine. You'll see what the {finder} found, and why it matters.")
 }
 
 pub fn next_to_the_result(writer: &str) -> String {

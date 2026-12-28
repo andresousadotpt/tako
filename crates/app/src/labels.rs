@@ -28,6 +28,7 @@ use crate::story_order::Section;
 
 pub mod activity;
 pub mod compare;
+pub mod evidence;
 pub mod first_commit;
 pub mod guess;
 pub mod keep_rule;

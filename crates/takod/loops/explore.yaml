@@ -3,6 +3,7 @@ shown_name: Explore
 intent: explore
 stages:
     - stage: predict
+      question: Where does a request come in?
     - stage: read
       arms: [reader]
       prompt: |

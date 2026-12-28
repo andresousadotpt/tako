@@ -246,6 +246,7 @@ mod tests {
             "concept_tag",
             "question_ask",
             "guess_judge",
+            "evidence_add",
             "search",
             "read",
             "history",

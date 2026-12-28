@@ -212,6 +212,28 @@ impl TaskRun {
             .collect()
     }
 
+    pub fn is_before(&self, stage: &str, later: &str) -> bool {
+        let later = self.place_of_stage(later);
+        later.is_none_or(|later| self.place_of_stage(stage) < Some(later))
+    }
+
+    pub fn stage_after_the_result<'a>(&'a self, compare: &'a str) -> Option<&'a str> {
+        let last = self.run.entries.iter().rev().find_map(|entry| match entry {
+            LoopEntry::Stage(stage) => Some(stage.name.as_str()),
+            LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => None,
+        });
+        self.place_of_stage(compare).map(|_| compare).or(last)
+    }
+
+    pub fn last_stage_with_arms_before(&self, stage: &str) -> Option<&str> {
+        let end = self.place_of_stage(stage);
+        let entries = &self.run.entries[..end.unwrap_or(self.run.entries.len())];
+        entries.iter().rev().find_map(|entry| match entry {
+            LoopEntry::Stage(stage) if !stage.arms.is_empty() => Some(stage.name.as_str()),
+            _ => None,
+        })
+    }
+
     pub fn is_past(&self, stage: &str) -> bool {
         self.place_of_stage(stage)
             .is_some_and(|at| at < self.run.at)

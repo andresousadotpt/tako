@@ -22,6 +22,7 @@ use crate::task_controls::TaskControls;
 
 mod activity;
 mod compare;
+mod evidence;
 mod found;
 mod guess;
 mod loop_run;

@@ -120,7 +120,7 @@ impl CompareCards {
             ))
             .child(self.column(
                 "compare-result",
-                labels::compare::what_the_arm_did(&compare.by.name),
+                labels::compare::what_the_arm_did(compare),
                 &columns::what_the_arm_did(compare),
                 (compare, PinKind::Surprise),
                 cx,

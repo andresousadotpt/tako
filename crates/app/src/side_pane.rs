@@ -1,3 +1,4 @@
+mod evidence;
 mod scratch_files;
 
 use std::ops::Range;
@@ -29,6 +30,7 @@ use crate::labels;
 use crate::labels::scratch::{EXAMPLES_SHOW_HERE, name_in_a_sentence};
 use crate::loop_panel;
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::covered::covered_code;
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
 use crate::parts::tabs::{tab, tab_bar};
@@ -48,6 +50,7 @@ pub enum Tab {
     #[default]
     Story,
     Loop,
+    Evidence,
     Terminal,
     Files,
     PullRequests,
@@ -71,6 +74,7 @@ pub struct SidePane {
     thread_is_open: bool,
     is_covered: bool,
     plan_waited: bool,
+    showed_evidence: bool,
     agents: Vec<Agent>,
     task_controls: TaskControls,
     _subscriptions: [Subscription; 4],
@@ -110,6 +114,7 @@ impl SidePane {
             thread_is_open: true,
             is_covered: false,
             plan_waited: false,
+            showed_evidence: false,
             agents: Vec::new(),
             task_controls: TaskControls::default(),
             _subscriptions: subscriptions,
@@ -123,6 +128,7 @@ impl SidePane {
         self.tab = Tab::default();
         self.thread_is_open = true;
         self.plan_waited = false;
+        self.showed_evidence = false;
         self.story
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.pull_request_story
@@ -167,6 +173,7 @@ impl SidePane {
             self.thread_is_open = true;
         }
         self.plan_waited = plan_waits;
+        self.follow_the_evidence(cx);
         if self.tab != tab {
             self.tell_the_terminal(cx);
         }
@@ -324,6 +331,7 @@ impl SidePane {
         if !self.shows_the_usual_tabs(cx) {
             return bar;
         }
+        let bar = bar.children(self.evidence_tab(open_tab, cx));
         let story = tab(
             "diff-tab",
             labels::DIFF,
@@ -384,6 +392,7 @@ impl SidePane {
     fn body(&self, window: &mut Window, cx: &mut Context<SidePane>) -> AnyElement {
         match self.tab {
             Tab::Loop => self.loop_panel(window, cx),
+            Tab::Evidence => self.evidence(cx),
             Tab::Terminal => filling(self.terminal.clone()),
             Tab::Story | Tab::Files => self.changed_files(cx),
             Tab::PullRequests => {
@@ -431,7 +440,10 @@ impl SidePane {
         self.info(cx)?.task.as_ref()?.guess_to_wait_for()?;
         let files = self.story.read(cx).list().file_count();
         let peek = cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PeekAnyway));
-        (files > 0).then(|| cover(files, peek, cx).into_any_element())
+        (files > 0).then(|| {
+            let how_much = labels::guess::files_changed(files);
+            cover(how_much, covered_code(cx), peek, cx).into_any_element()
+        })
     }
 
     fn changes(&self, cx: &Context<SidePane>) -> AnyElement {

@@ -20,6 +20,7 @@ pub fn shown(run: &TaskRun, plan: Option<&Plan>) -> LoopRun {
         state: state(run, plan),
         sent_back: sent_back(run, &shown),
         your_words: your_words(run),
+        shows_evidence: run.learning.shows_evidence(),
         stages: shown.into_iter().map(|(_, stage)| stage).collect(),
     }
 }

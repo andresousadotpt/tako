@@ -12,7 +12,8 @@ The screens:
 
 - [Screen 1](../../design/previews/ship-a-feature/1-workspace.png): the guess card and the hidden diff.
 - [Screen 2](../../design/previews/ship-a-feature/2-compare.png) and [176](../../design/previews/ship-a-feature/176-compare-states.png): the compare card, already built ([TDD 0014](0014-plan-compare.md)).
-- [Screen 18](../../design/previews/fix-an-error/18-debug.png): the hypothesis, the evidence, and the retro.
+- [Screen 18](../../design/previews/fix-an-error/18-debug.png): the hypothesis and the retro.
+- [Screen 243](../../design/previews/fix-an-error/243-evidence.png): the evidence, in every state. It replaces the Evidence pane of screen 18.
 - [Screen 17](../../design/previews/practice-and-learning/17-practice.png): what a practice item must hold.
 - [Screen 238](../../design/previews/ship-a-feature/238-guess.png): every state of the guess card, and the cover.
 - [Screen 239](../../design/previews/ship-a-feature/239-explain-back.png): explain back, blanks, and the end of a task.
@@ -58,7 +59,7 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 | ----------------- | ------------------------------------------------------------- | -------------------------------- |
 | Feature, refactor | The Coach's, about this task, like "Where will the retry go?" | Pick one of 3, or your own words |
 | Debug, socratic   | "What do you think the cause is?"                             | Your own words                   |
-| Explore           | "Where does a request come in?"                               | Pick files, or your own words    |
+| Explore           | "Where does a request come in?"                               | Your own words                   |
 | Research          | "What do you think the answer is?"                            | Your own words                   |
 
 **The Coach's question.** When Predict starts, the Coach gets the prompt and the Reader's handoff. It calls `question_ask` once. It's the only wait, and it's yours, not the arms': the next stage starts at the same time as the Coach. The result is hidden from the start, before the question is there.
@@ -67,7 +68,7 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 
 **The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`.
 
-**A loop you wrote** can set its own words with `question` on its `predict` stage.
+**The loop's own question.** The last three rows come from `question` on the loop's `predict` stage, so a loop you wrote can ask its own too. No Coach is needed to ask it, so it's there at once, and you answer in your own words. The Coach starts only to check your answer. It gets the handoffs, the evidence, and the diff if there is one.
 
 #### The timer
 
@@ -102,7 +103,15 @@ Compare starts when both are there: your answer, and the end of the stages befor
 2. `takod` checks the call, makes the compare with `add_compare`, and writes one [event](0021-learner-model.md#data). The card from TDD 0014 shows it.
 3. **The Coach fails, or takes over 60 seconds:** the card shows your guess next to the files that changed, with `not_checked` and no verdict. It counts for nothing. A restart while the Coach checks does the same. See [screen 242](../../design/previews/ship-a-feature/242-not-checked.png).
 
-In the debug loop, each arm that tests an idea calls `evidence_add`. The **Evidence** pane of screen 18 shows them. The idea that was proven becomes the result.
+#### Evidence
+
+The debug loop has an **Evidence** tab next to the diff. It opens by itself when the loop starts, unless you picked another tab.
+
+1. **Your guess is an idea too.** When you answer before the ideas are tested, tako puts your words first in the plan, and an arm tests them. After that, the Coach still checks your guess.
+2. Each arm that works before Compare can call `evidence_add`, up to 6 times. The card shows the arm, the idea it tests, what it found, the line of code, and the source. A click on `file:line` opens the file.
+3. The evidence is hidden until you guess, like the diff.
+4. **The cause comes first.** It's the result that your guess is compared with, and its files are what you learned about.
+5. **No cause:** no Coach starts. The card shows your guess with `not_checked`, and it counts for nothing. The tab says that no idea is proven yet.
 
 ### Explain back
 
@@ -234,30 +243,31 @@ While a guess is open, arms that share an agent, a model, an effort, and permiss
 
 All on tako's MCP server. An arm sees only the ones for its part. None asks for permission, and a wrong call gets an error that says what to fix.
 
-| Tool           | Who                                              | Fields                                                       |
-| -------------- | ------------------------------------------------ | ------------------------------------------------------------ |
-| `question_ask` | Coach                                            | `text`, `choices` (3), `ability`                             |
-| `guess_judge`  | Coach                                            | `guess` and `result` parts, `why`, `follow_up`, `pins`       |
-| `answer_check` | Coach                                            | `right`, `gap`, and `line`: the file and line that prove it  |
-| `evidence_add` | Tester, Researcher, and Reader in the debug loop | `verdict` (`supports`, `against`, `cause`), `text`, `source` |
-| `blank_leave`  | Writer                                           | `file`, `name`, `decide`                                     |
-| `concept_tag`  | Scribe                                           | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)   |
-| `item_add`     | Scribe                                           | The fields of an item                                        |
+| Tool           | Who                                                    | Fields                                                               |
+| -------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
+| `question_ask` | Coach                                                  | `text`, `choices` (3), `ability`                                     |
+| `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`               |
+| `answer_check` | Coach                                                  | `right`, `gap`, and `line`: the file and line that prove it          |
+| `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source` |
+| `blank_leave`  | Writer                                                 | `file`, `name`, `decide`                                             |
+| `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)           |
+| `item_add`     | Scribe                                                 | The fields of an item                                                |
 
 ### Parts
 
-| Part                                                        | Where                        | Job                                                  |
-| ----------------------------------------------------------- | ---------------------------- | ---------------------------------------------------- |
-| `dose`                                                      | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
-| `dial`                                                      | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
-| `guess`, `compare`                                          | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
-| `coach`                                                     | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
-| `keep`                                                      | `crates/takod/src/learning/` | The Keep stage                                       |
-| `explain`, `blanks`, `retro`                                | `crates/takod/src/learning/` | One gate each                                        |
-| `friction`                                                  | `crates/takod/src/learning/` | Which form a question gets                           |
-| `items`                                                     | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
-| `fixed_errors`                                              | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
-| `guess_card`, `explain_card`, `retro_card`, `evidence_pane` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
+| Part                                                             | Where                        | Job                                                  |
+| ---------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------- |
+| `dose`                                                           | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
+| `dial`                                                           | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
+| `guess`, `compare`                                               | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
+| `coach`                                                          | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
+| `evidence`                                                       | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause  |
+| `keep`                                                           | `crates/takod/src/learning/` | The Keep stage                                       |
+| `explain`, `blanks`, `retro`                                     | `crates/takod/src/learning/` | One gate each                                        |
+| `friction`                                                       | `crates/takod/src/learning/` | Which form a question gets                           |
+| `items`                                                          | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
+| `fixed_errors`                                                   | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
+| `guess_card`, `explain_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
@@ -304,12 +314,12 @@ When blanks show:
 ## Plan
 
 1. **Mockups:** screens 238 and 239. Done.
-2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done for the feature and refactor loops. The others ask nothing until steps 3 and 4 bring their own questions.
-3. **The Coach's question and verdict,** and cache warm (#53). Done for the feature and refactor loops.
-4. **The debug loop:** the hypothesis, the evidence pane, and sessions from **Ask an agent** (#53).
+2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
+3. **The Coach's question and verdict,** and cache warm (#53). Done.
+4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
 5. **Explain back, the retro, and friction** (#53). Then **blanks** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
-7. **Side-by-side check** of screens 1, 2, 18, 238, 239, and 242, in light and dark, with `make previews`.
+7. **Side-by-side check** of screens 1, 2, 18, 238, 239, 242, and 243, in light and dark, with `make previews`.
 
 ## Open
 
@@ -323,6 +333,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **A question nobody saw isn't a gap.**
 - **Screens [238](../../design/previews/ship-a-feature/238-guess.png) and [239](../../design/previews/ship-a-feature/239-explain-back.png)** show the states that screens 1 and 18 leave out.
 - **Screen [242](../../design/previews/ship-a-feature/242-not-checked.png)** is the compare card when the Coach gave no verdict.
+- **Screen [243](../../design/previews/fix-an-error/243-evidence.png)** shows the evidence in the debug loop.
 
 ## Sources
 

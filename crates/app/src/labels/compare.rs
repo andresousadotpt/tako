@@ -1,5 +1,6 @@
 use jiff::civil::Date;
 use tako_protocol::task::{Compare, CompareOutcome, Confidence};
+use tako_terminal::visible;
 
 use crate::pins::PinMark;
 
@@ -27,12 +28,15 @@ pub fn outcome(compare: &Compare) -> String {
     }
 }
 
-pub fn nobody_checked(compare: &Compare) -> &'static str {
-    if compare.guess.is_empty() {
-        "The Coach couldn't say why. These files changed."
-    } else {
-        "The Coach couldn't check your guess. It counts for nothing."
+pub fn nobody_checked(compare: &Compare) -> String {
+    if !compare.guess.is_empty() {
+        return "The Coach couldn't check your guess. It counts for nothing.".to_string();
     }
+    let result = match compare.was_found {
+        true => format!("This is what the {} found.", visible(&compare.by.name)),
+        false => "These files changed.".to_string(),
+    };
+    format!("The Coach couldn't say why. {result}")
 }
 
 pub fn how_sure(compare: &Compare) -> Option<&'static str> {
@@ -54,8 +58,9 @@ pub fn pin(mark: PinMark) -> &'static str {
     }
 }
 
-pub fn what_the_arm_did(name: &str) -> String {
-    format!("What the {name} did")
+pub fn what_the_arm_did(compare: &Compare) -> String {
+    let did = if compare.was_found { "found" } else { "did" };
+    format!("What the {} {did}", visible(&compare.by.name))
 }
 
 pub fn show_more(hidden: usize) -> String {
@@ -119,6 +124,15 @@ mod tests {
         assert_eq!(how_sure(&compare), None);
         compare.guess.clear();
         assert_eq!(how_sure(&compare), Some("No guess"));
+    }
+
+    #[test]
+    fn an_arm_that_changed_nothing_found_the_result() {
+        let mut compare = sample();
+        assert_eq!(what_the_arm_did(&compare), "What the Writer did");
+        compare.was_found = true;
+        compare.by.name = "Tester".to_string();
+        assert_eq!(what_the_arm_did(&compare), "What the Tester found");
     }
 
     #[test]

@@ -31,6 +31,7 @@ use tako_protocol::definition::{
     NewDefinitionPlace,
 };
 use tako_protocol::diff::{ChangedWords, DiffGetParams, FileDiff, NoLines, NoText};
+use tako_protocol::evidence::{Evidence, EvidenceVerdict, Idea};
 use tako_protocol::file::{
     FileFindParams, FileFindResult, FileSearchTextParams, FileSearchTextResult, FileWithText,
     FoundFile, LineWithText, TextFound, TextSearchId, UnreadFolder,
@@ -3349,6 +3350,7 @@ fn compare() -> Compare {
             text: "    key: batch.id,".to_string(),
         }],
         not_checked: false,
+        was_found: false,
     }
 }
 
@@ -3369,6 +3371,7 @@ fn loop_run() -> LoopRun {
     };
     LoopRun {
         state: LoopRunState::Running,
+        shows_evidence: false,
         stages: vec![
             stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
             stage(
@@ -3406,6 +3409,7 @@ fn task() -> Task {
         prompt: "Add retry with backoff to the sync client.".to_string(),
         plan: Some(plan()),
         guess: None,
+        evidence: Vec::new(),
         compares: vec![compare()],
         run: Some(loop_run()),
     }
@@ -4359,6 +4363,28 @@ fn rule_to_keep() -> KeepRuleParams {
     }
 }
 
+fn evidence_changed() -> String {
+    let mut task = task();
+    task.evidence = vec![Evidence {
+        by: Author {
+            name: "Tester".to_string(),
+            arm: ArmId("tester-1".to_string()),
+        },
+        repo: RepoId("github.com/example/sync-service".to_string()),
+        idea: Some(Idea {
+            number: 1,
+            text: "The key has the locale in it".to_string(),
+            yours: true,
+        }),
+        verdict: EvidenceVerdict::Against,
+        text: "The key is built from the path and the time zone.".to_string(),
+        code: Some("const key = path + tz".to_string()),
+        source: "src/cache/key.ts:12".to_string(),
+    }];
+    let session = task.session.clone();
+    notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
 fn guess_messages() -> Vec<(&'static str, String)> {
     let answer = |reply: GuessReply, seconds: u32| {
         let params = TaskAnswerParams {
@@ -4386,6 +4412,7 @@ fn guess_messages() -> Vec<(&'static str, String)> {
             state,
             seconds: 0,
             arms_before: vec![ArmId("reader-1".to_string())],
+            found_by: None,
         });
         let session = task.session.clone();
         notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
@@ -4410,6 +4437,7 @@ fn guess_messages() -> Vec<(&'static str, String)> {
         ),
         ("task-answer-peek-request", answer(GuessReply::Peek, 4)),
         ("task-answer-result", result(Empty {})),
+        ("task-changed-evidence", evidence_changed()),
         (
             "task-changed-guess-coming",
             asked("", AnswerWith::Files, GuessState::Coming),
@@ -4950,6 +4978,7 @@ fn loops() -> LoopList {
         name: name.to_string(),
         arms: arms.iter().map(|arm| arm.to_string()).collect(),
         prompt: None,
+        question: None,
         runs: StageRuns::Once,
         model: None,
         on_fail: None,
@@ -5063,6 +5092,7 @@ fn read_stage(arms: &[&str]) -> LoopEntry {
         name: "read".to_string(),
         arms: arms.iter().map(|arm| arm.to_string()).collect(),
         prompt: None,
+        question: None,
         runs: StageRuns::Once,
         model: None,
         on_fail: None,
