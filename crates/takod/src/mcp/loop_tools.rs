@@ -11,7 +11,7 @@ use tako_protocol::task::{Author, Step, StepId, StepSize, StepState};
 use tako_redact::redact;
 
 use super::tools::schema_object;
-use super::{concepts, evidence};
+use super::{blank, concepts, evidence};
 use crate::daemon::Daemon;
 use crate::learning;
 use crate::loops::record::{RunArm, StageResult, TaskRun};
@@ -24,7 +24,8 @@ pub const QUESTION_ASK: &str = "question_ask";
 pub const GUESS_JUDGE: &str = "guess_judge";
 pub const ANSWER_CHECK: &str = "answer_check";
 pub const EVIDENCE_ADD: &str = "evidence_add";
-pub const LOOP_TOOLS: [&str; 7] = [
+pub const BLANK_LEAVE: &str = "blank_leave";
+pub const LOOP_TOOLS: [&str; 8] = [
     STEP_ADD,
     RESULT_SET,
     CONCEPT_TAG,
@@ -32,6 +33,7 @@ pub const LOOP_TOOLS: [&str; 7] = [
     GUESS_JUDGE,
     ANSWER_CHECK,
     EVIDENCE_ADD,
+    BLANK_LEAVE,
 ];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
@@ -62,8 +64,9 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
     let result_set = run.says_if_it_passed(&own).then(result_set_tool);
     let concept_tag = concepts::is_the_scribe(&own).then(|| concepts::tool(daemon, &run));
     let evidence_add = learning::adds_evidence(&run, &own).then(evidence::tool);
+    let blank_leave = learning::may_leave_a_part(daemon, &run, &own).then(blank::tool);
     let tools = step_add.into_iter().chain(result_set).chain(concept_tag);
-    tools.chain(evidence_add).collect()
+    tools.chain(evidence_add).chain(blank_leave).collect()
 }
 
 pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {

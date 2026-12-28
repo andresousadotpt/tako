@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Div, Entity, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
+    AnyElement, App, AppContext, Bounds, Context, Div, ElementId, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, px,
 };
 use gpui_component::diff::{
     Diff, DiffAnnotation, DiffFile, DiffHunkSeparator, DiffLinePosition, DiffSide, DiffState,
@@ -18,16 +18,19 @@ use jiff::tz::TimeZone;
 use tako_app::worktrees::{CantList, Listing, OlderChanges};
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
+use tako_protocol::blank::Blank;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::learner::LearnerReadParams;
 use tako_protocol::session::{ArmState, SessionInfo};
 use tako_protocol::storage::RepoId;
 use tako_protocol::story::DiffStory;
-use tako_protocol::task::Pin;
+use tako_protocol::task::{DiffSide as ChangeSide, Pin, Task as TakoTask};
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
 
+use crate::blank_card::place::lines_of_your_part;
+use crate::blank_card::{BlankCard, WhereToWrite, YourPart};
 use crate::connection::Connection;
 use crate::diff_colors::{Marks, id_at, line_color, word_colors};
 use crate::editor::view::OpenInEditor;
@@ -37,6 +40,7 @@ use crate::link_state::LinkState;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
 use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
+use crate::parts::row_under::card_under;
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
@@ -52,6 +56,8 @@ use crate::story_list::{self, Entry, LineCounts, StoryFile, StoryList};
 use crate::story_order::{Fold, Row, StoryOrder, Told};
 use crate::unlisted_changes;
 
+const YOUR_PART: &str = "your-part";
+const GAP_AROUND_THE_CARD: f32 = 12.;
 const LINES_AROUND_A_CHANGE: usize = 3;
 const LESS_THAN_A_LINE: Pixels = px(1.);
 const HEIGHT_OF_A_LINE: Pixels = px(20.);
@@ -71,6 +77,8 @@ pub struct StoryView {
     rows: ChangedRows,
     marks: Marks,
     pins: Pins,
+    placed_part: Option<PlacedPart>,
+    blank_card: Entity<BlankCard>,
     diff: Entity<DiffState>,
     top_row: Rc<RefCell<Option<TopRow>>>,
     rows_on_screen: Rc<RefCell<HashSet<SharedString>>>,
@@ -84,7 +92,7 @@ pub struct StoryView {
     changes_ask_error: Option<String>,
     folder_undo: FolderUndo,
     repo_card: RepoCard,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -121,6 +129,13 @@ struct Pins {
     placed: Vec<PlacedPin>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlacedPart {
+    file: SharedString,
+    under: Option<DiffLinePosition>,
+    write_at: WhereToWrite,
+}
+
 struct ReadContent {
     revision: u64,
     content: FileContent,
@@ -144,7 +159,13 @@ impl EventEmitter<OpenInEditor> for StoryView {}
 
 impl StoryView {
     pub fn new(connection: Entity<Connection>, cx: &mut Context<StoryView>) -> StoryView {
-        let subscription = cx.observe(&connection, |view, _, cx| view.sync(cx));
+        let blank_card = cx.new(|_| BlankCard::new(connection.clone()));
+        let subscriptions = [
+            cx.observe(&connection, |view, _, cx| view.sync(cx)),
+            cx.subscribe(&blank_card, |_, _, file: &OpenInEditor, cx| {
+                cx.emit(file.clone())
+            }),
+        ];
         let diff = cx.new(|cx| {
             DiffState::new([], cx)
                 .with_inline_unit(None)
@@ -166,6 +187,8 @@ impl StoryView {
             rows: ChangedRows::default(),
             marks: Marks::default(),
             pins: Pins::default(),
+            placed_part: None,
+            blank_card,
             diff,
             top_row: Rc::default(),
             rows_on_screen: Rc::default(),
@@ -179,7 +202,7 @@ impl StoryView {
             changes_ask_error: None,
             folder_undo: FolderUndo::default(),
             repo_card: RepoCard::default(),
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -474,6 +497,7 @@ impl StoryView {
         self.watch(cx);
         self.sync_listing(cx);
         self.sync_pins(cx);
+        self.place_your_part(cx);
         let Some(session) = &self.session else {
             return;
         };
@@ -540,6 +564,104 @@ impl StoryView {
             })
         };
         self.pins.placed = self.pins.wanted.iter().filter_map(place).collect();
+    }
+
+    fn place_your_part(&mut self, cx: &mut Context<StoryView>) {
+        let part = self.your_part(cx);
+        let placed = part
+            .as_ref()
+            .and_then(|part| self.where_your_part_is(&part.blank));
+        let write_at = placed.as_ref().map(|placed| placed.write_at.clone());
+        let write_at = write_at.or_else(|| self.where_the_arm_left(&part.as_ref()?.blank, cx));
+        let is_in_the_diff = placed.is_some() || self.waits_for_the_files(cx);
+        self.blank_card
+            .update(cx, |card, cx| card.show(part, write_at, is_in_the_diff, cx));
+        if self.placed_part != placed {
+            self.placed_part = placed;
+            cx.notify();
+        }
+    }
+
+    fn your_part(&self, cx: &App) -> Option<YourPart> {
+        let session = self.session.clone()?;
+        let task = self.info(cx)?.task.as_ref()?;
+        Some(YourPart {
+            session,
+            task: task.task.clone(),
+            blank: TakoTask::open_blank(task)?.clone(),
+        })
+    }
+
+    fn where_your_part_is(&self, blank: &Blank) -> Option<PlacedPart> {
+        let file = self.list.file_in(&blank.repo, &blank.path, &blank.by.arm)?;
+        let lines = self.text(&file.key).and_then(|text| {
+            let new_lines = story_files::patch_lines(&text.hunks)
+                .filter_map(|line| Some((line.number_on(ChangeSide::New)?, line.text)));
+            lines_of_your_part(blank, new_lines)
+        });
+        let position = |line: usize| {
+            let side = story_files::view_side(ChangeSide::New);
+            DiffLinePosition::new(file.key.clone(), side, line)
+        };
+        let first = lines
+            .as_ref()
+            .and_then(|lines| u32::try_from(*lines.start()).ok());
+        Some(PlacedPart {
+            file: file.key.clone(),
+            under: lines.map(|lines| position(*lines.end())),
+            write_at: WhereToWrite {
+                path: file.worktree.join(&blank.path),
+                line: first.unwrap_or(blank.line),
+            },
+        })
+    }
+
+    fn where_the_arm_left(&self, blank: &Blank, cx: &App) -> Option<WhereToWrite> {
+        let info = self.info(cx)?;
+        let arm = info.arms.iter().find(|arm| arm.arm == blank.by.arm)?;
+        let folder = arm.work_folder().or_else(|| info.folder_of(&blank.repo))?;
+        Some(WhereToWrite {
+            path: folder.join(&blank.path),
+            line: blank.line,
+        })
+    }
+
+    fn waits_for_the_files(&self, cx: &App) -> bool {
+        let live = self.connection.read(cx).live_sessions();
+        let session = self.session.as_ref();
+        session.is_some_and(|session| live.worktree_listing(session).is_none())
+    }
+
+    pub fn blank_card(&self) -> &Entity<BlankCard> {
+        &self.blank_card
+    }
+
+    pub fn scroll_to_your_part(&mut self, cx: &mut Context<StoryView>) {
+        let Some(placed) = self.placed_part.clone() else {
+            return;
+        };
+        let Some(Entry::File(file)) = self.list.entry(&placed.file) else {
+            return;
+        };
+        let (worktree, path) = (file.worktree.clone(), file.changed.path.clone());
+        let line = placed.under.map(|line| (line.side(), line.line()));
+        self.scroll_to(&worktree, &path, line, cx);
+    }
+
+    #[cfg(test)]
+    pub fn line_above_your_part(&self) -> Option<usize> {
+        let under = self.placed_part.as_ref()?.under.as_ref()?;
+        Some(under.line())
+    }
+
+    fn part_under_the_header(&self, file: &SharedString, shows_lines: bool) -> Option<Div> {
+        let placed = self.placed_part.as_ref()?;
+        let is_here = placed.file == *file && !(shows_lines && placed.under.is_some());
+        is_here.then(|| {
+            div()
+                .p(px(GAP_AROUND_THE_CARD))
+                .child(self.blank_card.clone())
+        })
     }
 
     pub fn merge_order<'a>(&self, cx: &'a App) -> &'a MergeOrder {
@@ -735,6 +857,7 @@ impl StoryView {
         self.contents
             .retain(|key, _| self.list.place(key).is_some());
         self.place_pins();
+        self.place_your_part(cx);
         self.change_order(cx);
         let shown: Vec<SharedString> = self
             .contents
@@ -815,6 +938,7 @@ impl StoryView {
         self.rows = ChangedRows::of(shown.into_iter());
         self.marks = marks;
         self.place_pins();
+        self.place_your_part(cx);
         self.diff.update(cx, |diff, cx| diff.set_files(files, cx));
         self.go_to(reading, cx);
     }
@@ -920,6 +1044,11 @@ impl StoryView {
     fn rows_under_lines(&self) -> Vec<DiffAnnotation> {
         let mut rows = self.marks.rows.clone();
         rows.extend(self.lines_with_pins());
+        let your_part = self
+            .placed_part
+            .as_ref()
+            .and_then(|part| part.under.as_ref());
+        rows.extend(your_part.map(|line| DiffAnnotation::line(YOUR_PART, line.clone())));
         rows
     }
 
@@ -927,6 +1056,10 @@ impl StoryView {
         let Some(line) = row.position() else {
             return div().into_any_element();
         };
+        if *row.id() == ElementId::from(YOUR_PART) {
+            return card_under(self.blank_card.clone(), self.width.get(), window, cx)
+                .into_any_element();
+        }
         let marked = self
             .marks
             .render_row(row, line, self.width.get(), window, cx);
@@ -1063,6 +1196,7 @@ impl StoryView {
         let body = fold.shows_lines().then(|| self.render_body(key, cx));
         div()
             .child(header)
+            .children(self.part_under_the_header(key, fold.shows_lines()))
             .children(body.flatten())
             .into_any_element()
     }

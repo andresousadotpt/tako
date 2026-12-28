@@ -4,8 +4,6 @@ use gpui::{
     AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::Icon;
-use gpui_kit_assets::IconName;
 use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_terminal::visible;
 
@@ -14,7 +12,7 @@ use crate::editor::view::OpenInEditor;
 use crate::labels::explain as labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::question_card::{
-    question_card, question_field, question_title, question_trouble,
+    Ended, ended, question_card, question_field, question_title, question_trouble,
 };
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -164,7 +162,7 @@ impl ExplainCard {
     fn path_of(&self, at: &LineOfCode, cx: &App) -> Option<PathBuf> {
         let sessions = self.connection.read(cx).live_sessions();
         let session = sessions.session(self.session.as_ref()?)?;
-        Some(session.info().folder_of(&at.repo)?.join(&at.path))
+        session.info().path_of_a_change(&at.repo, &at.path)
     }
 
     fn buttons(&self, explain: &ExplainBack, asked: &Asked, cx: &Context<ExplainCard>) -> Div {
@@ -212,47 +210,22 @@ pub fn how_it_ended(
     goes_on: Option<String>,
     cx: &App,
 ) -> Option<AnyElement> {
-    let palette = cx.palette();
     let (is_right, text) = match &explain.state {
         ExplainState::Right { why, .. } => (true, labels::right(&visible(why))),
         ExplainState::Owed { .. } => (false, labels::IT_WAITS.to_string()),
         _ => return None,
     };
-    let check = is_right.then(|| {
-        div().mt(px(3.)).flex_none().child(
-            Icon::new(IconName::Check)
-                .size(px(14.))
-                .text_color(hsla(palette.success)),
-        )
-    });
-    let goes_on = goes_on.map(|text| {
-        div()
-            .text_role(TextRole::Detail, cx)
-            .text_color(hsla(palette.muted))
-            .child(text)
-    });
-    let row = div()
-        .debug_selector(|| "explain-ended".to_string())
-        .flex()
-        .gap(px(6.))
-        .px(px(15.))
-        .py(px(11.))
-        .rounded(px(10.))
-        .border_1()
-        .border_color(hsla(palette.border))
-        .bg(hsla(palette.background))
-        .children(check)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_role(TextRole::Label, cx)
-                        .text_color(hsla(palette.text))
-                        .child(text),
-                )
-                .children(goes_on),
-        );
-    Some(row.into_any_element())
+    let ended = ended(
+        Ended {
+            is_right,
+            text,
+            detail: goes_on.map(IntoElement::into_any_element),
+        },
+        cx,
+    );
+    Some(
+        ended
+            .debug_selector(|| "explain-ended".to_string())
+            .into_any_element(),
+    )
 }

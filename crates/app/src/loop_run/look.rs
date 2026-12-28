@@ -89,7 +89,7 @@ pub fn stage_now(run: &LoopRun) -> Option<&RunStage> {
 
 pub fn arms_to_show(run: &LoopRun) -> Vec<&RunStageArm> {
     match run.state {
-        LoopRunState::Running if run.sent_back.is_none() => {
+        LoopRunState::Running | LoopRunState::WaitsForYourPart if run.sent_back.is_none() => {
             stage_now(run).map_or_else(Vec::new, |stage| stage.arms.iter().collect())
         }
         LoopRunState::Done => {

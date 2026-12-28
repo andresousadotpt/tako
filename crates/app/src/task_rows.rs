@@ -1,8 +1,10 @@
 use gpui::{Pixels, px};
+use tako_protocol::blank::Blank;
 use tako_protocol::explain::ExplainBack;
 use tako_protocol::retro::Retro;
 use tako_protocol::task::{LoopRun, LoopRunState, PlanState, Task};
 
+use crate::blank_card::in_thread::is_in_the_thread;
 use crate::labels::explain::learning_took;
 use crate::transcript_view::ROW_GAP;
 
@@ -16,6 +18,7 @@ pub enum TaskRow {
     LoopRun,
     EveryArmIsOff,
     Plan,
+    YourPart(Box<Blank>),
     Compares,
     Retro,
     SavedAsANote,
@@ -58,6 +61,8 @@ impl TaskRows {
         {
             first.insert(1, TaskRow::LoopRun);
         }
+        let your_part = task.blank.clone().filter(is_in_the_thread);
+        let your_part = your_part.map(|blank| TaskRow::YourPart(Box::new(blank)));
         let compares = (!task.compares.is_empty()).then_some(TaskRow::Compares);
         let retro = match task.retro {
             Some(Retro::Open) => Some(TaskRow::Retro),
@@ -67,7 +72,7 @@ impl TaskRows {
         let explained = task.explain.as_ref().is_some_and(ExplainBack::is_over);
         let explained = explained.then_some(TaskRow::Explained);
         let took = how_long_learning_took(task).map(TaskRow::LearningTook);
-        let last = [compares, retro, explained, took]
+        let last = [your_part, compares, retro, explained, took]
             .into_iter()
             .flatten()
             .collect();

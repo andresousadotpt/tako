@@ -41,6 +41,7 @@ Per area, not global. It sets how much of the code the Writer leaves for you, an
 - A blank needs a decision from you, like what to do when a call fails. Code you can type without thinking isn't a blank.
 - You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt.
 - In a blank, the editor's completion opens only with ⌃Space, so you try to recall the name first. See [TDD 0015](../tdds/0015-code-intelligence.md#completion).
+- The loop waits for the blank, and so does **Open PR**. When you're done, the loop goes on, and the Coach checks what you decided.
 - A blank you fill moves the dial up. One you hand back or get wrong moves it down.
 
 ## Things you already know

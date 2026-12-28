@@ -1,0 +1,286 @@
+use std::fs;
+use std::path::{Component, Path};
+use std::sync::Arc;
+
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
+use tako_protocol::learner::{Ability, Question, SkillDial};
+use tako_protocol::storage::RepoId;
+use tako_protocol::task::Author;
+use tako_protocol::types::Empty;
+use time::OffsetDateTime;
+
+use super::coach::{self, CoachPart};
+use super::coach_prompt;
+use super::explain::{Checked, line_of_code};
+use crate::daemon::Daemon;
+use crate::learner::events::{Answer, Event, Outcome, What};
+use crate::loops::record::{RunArm, TaskRun};
+use crate::loops::{changes, runner};
+use crate::params::field;
+use crate::{learner, tasks};
+
+const NOT_OPEN: &str = "This part isn't yours to write now.";
+const NOT_CHANGED: &str = "You didn't change this part yet. Write it and save the file.";
+const ONE_IS_ENOUGH: &str = "The user got one part of this task already. Write this one yourself.";
+const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
+const STUB_CONTEXT: &str = "tako 2026-12-28 the file of a blank";
+
+#[derive(Debug)]
+pub struct Left {
+    pub path: String,
+    pub line: u32,
+    pub name: String,
+    pub decide: String,
+}
+
+pub fn size_for_you(daemon: &Daemon, run: &TaskRun, repo: &RepoId, may_edit: bool) -> SkillDial {
+    if !may_edit || !run.learning.leaves_a_part() {
+        return SkillDial::None;
+    }
+    let area = run.for_task.found.area.as_deref();
+    let now = OffsetDateTime::now_utc();
+    daemon.learner().smallest_part(repo, area, now)
+}
+
+pub fn part_for_you(
+    daemon: &Daemon,
+    run: &TaskRun,
+    repo: &RepoId,
+    may_edit: bool,
+) -> Option<&'static str> {
+    match size_for_you(daemon, run, repo, may_edit) {
+        SkillDial::None => None,
+        SkillDial::Small => Some("one function or one test"),
+        SkillDial::Medium => Some("two or three functions, or a test file"),
+        SkillDial::Large => Some("one whole step of the plan, except its tests"),
+    }
+}
+
+pub fn may_leave_a_part(daemon: &Daemon, run: &TaskRun, arm: &RunArm) -> bool {
+    size_for_you(daemon, run, &arm.repo, arm.may_edit) != SkillDial::None
+}
+
+pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> Result<(), String> {
+    let stub = file_as_it_is(run, &arm.repo, &left.path)
+        .ok_or_else(|| format!("This repo has no file {}.", left.path))?;
+    let blank = Blank {
+        by: Author {
+            name: arm.shown_name.clone(),
+            arm: arm.arm.clone(),
+        },
+        repo: arm.repo.clone(),
+        path: left.path,
+        line: left.line,
+        name: left.name,
+        decide: left.decide,
+        state: BlankState::New,
+    };
+    let is_there = changes::line_of(daemon, run, &blank.repo, &blank.path, blank.line)
+        .is_some_and(|line| line.contains(blank.identifier()));
+    if blank.identifier().is_empty() || !is_there {
+        let Blank { path, line, .. } = &blank;
+        let name = &blank.name;
+        return Err(format!("Line {line} of {path} doesn't have {name}."));
+    }
+    let new = blank.clone();
+    let left = tasks::change_blank(daemon, &run.session, &run.task, |own| {
+        if own.is_some() {
+            return Err(RpcError::invalid_request(ONE_IS_ENOUGH));
+        }
+        *own = Some(new);
+        Ok(())
+    });
+    left.map_err(|error| error.message)?;
+    daemon.change_run(&run.session, |run| {
+        run.learning.stub = Some(stub);
+        run.learning.a_part_is_yours = true;
+    });
+    tokio::spawn(coach_reads(Arc::clone(daemon), run.clone(), blank));
+    Ok(())
+}
+
+async fn coach_reads(daemon: Arc<Daemon>, run: TaskRun, blank: Blank) {
+    let prompt = |diffs: &[String]| coach_prompt::read_the_blank(&blank, diffs);
+    let part = CoachPart::ReadsTheBlank;
+    let tells = async {
+        if let Err(error) = coach::tell(&daemon, &run, part, Ability::Understanding, prompt).await {
+            tracing::warn!(error = error.message, "the Coach can't read a blank");
+            opens(&daemon, &run);
+        }
+    };
+    let gives_up = async {
+        tokio::time::sleep(daemon.config().coach.for_a_question).await;
+        opens(&daemon, &run);
+    };
+    tokio::join!(tells, gives_up);
+}
+
+pub fn opens(daemon: &Daemon, run: &TaskRun) {
+    if goes_from_new_to(daemon, run, BlankState::Open).is_some() {
+        coach::goes_from(daemon, &run.session, CoachPart::ReadsTheBlank);
+    }
+}
+
+fn goes_from_new_to(daemon: &Daemon, run: &TaskRun, state: BlankState) -> Option<Blank> {
+    let changed = tasks::change_blank(daemon, &run.session, &run.task, |blank| {
+        let blank = in_state(blank, |state| *state == BlankState::New)?;
+        blank.state = state;
+        Ok(blank.clone())
+    });
+    changed.ok()
+}
+
+fn in_state(
+    blank: &mut Option<Blank>,
+    is_right: impl Fn(&BlankState) -> bool,
+) -> Result<&mut Blank, RpcError> {
+    blank
+        .as_mut()
+        .filter(|blank| is_right(&blank.state))
+        .ok_or_else(|| RpcError::invalid_request(NOT_OPEN))
+}
+
+pub fn is_read(daemon: &Arc<Daemon>, run: &TaskRun, checked: &Checked) -> Result<(), String> {
+    coach::goes_from(daemon, &run.session, CoachPart::ReadsTheBlank);
+    if checked.is_right {
+        return goes_from_new_to(daemon, run, BlankState::Open)
+            .map(|_| ())
+            .ok_or_else(|| NOT_ASKED_NOW.to_string());
+    }
+    let refused = goes_from_new_to(daemon, run, BlankState::Refused).ok_or(NOT_ASKED_NOW)?;
+    let text = coach_prompt::write_it_yourself(&refused, &checked.why);
+    let (daemon, session) = (Arc::clone(daemon), run.session.clone());
+    tokio::spawn(async move {
+        let arm = &refused.by.arm;
+        if let Err(error) = runner::gives_your_part_to(&daemon, &session, arm, text).await {
+            tracing::warn!(error = error.message, %session, "the Writer can't take a part back");
+        }
+    });
+    Ok(())
+}
+
+pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let params = TaskBlankParams {
+        session: field(params.as_ref(), "session")?,
+        task: field(params.as_ref(), "task")?,
+        reply: field(params.as_ref(), "reply")?,
+    };
+    let run = daemon.runs().get(&params.session);
+    let run = run
+        .filter(|run| run.task == params.task)
+        .ok_or_else(|| RpcError::not_found("task", &params.task.0))?;
+    match params.reply {
+        BlankReply::Done => is_done(&daemon, &run).await?,
+        BlankReply::HandBack => is_handed_back(&daemon, &run).await?,
+    }
+    Ok(Empty {})
+}
+
+async fn is_done(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
+    let stub = run.learning.stub.as_ref();
+    let done = tasks::change_blank(daemon, &run.session, &run.task, |blank| {
+        let blank = in_state(blank, |state| *state == BlankState::Open)?;
+        if file_as_it_is(run, &blank.repo, &blank.path).as_ref() == stub {
+            return Err(RpcError::invalid_request(NOT_CHANGED));
+        }
+        blank.state = BlankState::Done { check: None };
+        Ok(blank.clone())
+    })?;
+    tokio::spawn(coach_checks(Arc::clone(daemon), run.clone(), done));
+    runner::goes_on_after_your_part(daemon, &run.session).await
+}
+
+async fn is_handed_back(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
+    let changes_to = |from: BlankState, to: BlankState| {
+        tasks::change_blank(daemon, &run.session, &run.task, |blank| {
+            let blank = in_state(blank, |state| *state == from)?;
+            blank.state = to;
+            Ok(blank.clone())
+        })
+    };
+    let blank = changes_to(BlankState::Open, BlankState::HandedBack)?;
+    let text = coach_prompt::write_the_users_part(&blank);
+    let given = runner::gives_your_part_to(daemon, &run.session, &blank.by.arm, text).await;
+    if let Err(error) = given {
+        changes_to(BlankState::HandedBack, BlankState::Open).ok();
+        return Err(error);
+    }
+    let debt = format!("{}-{}-blank", run.session, run.task.0);
+    let question = Question::Blank;
+    save(daemon, run, &blank, What::Skipped { question, debt });
+    Ok(())
+}
+
+async fn coach_checks(daemon: Arc<Daemon>, run: TaskRun, blank: Blank) {
+    let prompt = |diffs: &[String]| coach_prompt::check_the_part(&blank, diffs);
+    let part = CoachPart::ChecksYourPart;
+    let tells = async {
+        if let Err(error) = coach::tell(&daemon, &run, part, Ability::Understanding, prompt).await {
+            tracing::warn!(error = error.message, "the Coach can't check your part");
+            coach::goes_from(&daemon, &run.session, part);
+        }
+    };
+    let gives_up = async {
+        tokio::time::sleep(daemon.config().coach.for_a_verdict).await;
+        coach::goes_from(&daemon, &run.session, part);
+    };
+    tokio::join!(tells, gives_up);
+}
+
+pub fn is_checked(daemon: &Arc<Daemon>, run: &TaskRun, checked: Checked) -> Result<(), String> {
+    let at = checked
+        .at
+        .map(|(path, line)| line_of_code(daemon, run, path, line))
+        .transpose()?;
+    let check = BlankCheck {
+        is_right: checked.is_right,
+        why: checked.why,
+        at,
+    };
+    let shown = tasks::change_blank(daemon, &run.session, &run.task, |blank| {
+        let waits = |state: &BlankState| *state == BlankState::Done { check: None };
+        let blank = in_state(blank, waits)?;
+        blank.state = BlankState::Done { check: Some(check) };
+        Ok(blank.clone())
+    });
+    let blank = shown.map_err(|_| NOT_ASKED_NOW)?;
+    coach::goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
+    let outcome = if checked.is_right {
+        Outcome::Right
+    } else {
+        Outcome::Wrong
+    };
+    let answer = Answer {
+        question: Question::Blank,
+        ability: Ability::Understanding,
+        outcome,
+        confidence: None,
+        seconds: 0,
+    };
+    save(daemon, run, &blank, What::Answered(answer));
+    Ok(())
+}
+
+fn save(daemon: &Arc<Daemon>, run: &TaskRun, blank: &Blank, what: What) {
+    let event = Event::now(what)
+        .about(vec![blank.path.clone()])
+        .in_task(&run.session, Some(run.task.clone()));
+    if let Err(error) = learner::record(daemon, Some(&blank.repo), event) {
+        tracing::warn!(%error, "can't save how a blank went");
+    }
+}
+
+fn file_as_it_is(run: &TaskRun, repo: &RepoId, path: &str) -> Option<String> {
+    let path = Path::new(path);
+    let is_inside = path
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if !is_inside {
+        return None;
+    }
+    let bytes = fs::read(run.place_in(repo)?.folder().join(path)).ok()?;
+    let hash = blake3::derive_key(STUB_CONTEXT, &bytes);
+    Some(blake3::Hash::from_bytes(hash).to_hex().to_string())
+}

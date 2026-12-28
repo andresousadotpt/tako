@@ -72,6 +72,14 @@ impl SessionInfo {
         Some(&entry.folder)
     }
 
+    pub fn path_of_a_change(&self, repo: &RepoId, path: &str) -> Option<PathBuf> {
+        let of_the_repo = self.arms.iter().filter(|arm| arm.repo == *repo);
+        let worktree = of_the_repo
+            .filter_map(|arm| arm.worktree.as_deref())
+            .next_back();
+        Some(worktree.or_else(|| self.folder_of(repo))?.join(path))
+    }
+
     pub fn repos_now(&self) -> impl Iterator<Item = &RepoId> {
         let is_the_newest =
             |entry: &&SessionRepo| self.newest_repo_of(&entry.folder) == Some(&entry.repo);

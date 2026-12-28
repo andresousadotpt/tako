@@ -309,7 +309,7 @@ fn right(why: String, at: Option<LineOfCode>) -> ExplainState {
     ExplainState::Right { why, at }
 }
 
-fn line_of_code(
+pub fn line_of_code(
     daemon: &Daemon,
     run: &TaskRun,
     path: String,

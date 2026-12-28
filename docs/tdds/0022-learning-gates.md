@@ -132,12 +132,16 @@ Only for high stakes, and only before the change leaves: when you press **Open P
 
 The Writer leaves code for you, as big as your [skill dial](0021-learner-model.md#the-skill-dial) says. Only with the dial on Learn, or in a learning session. On Balanced, a blank would hold up a delivery, and learning during delivery ends when the arms finish ([Risks](../planning/risks.md#friction)).
 
-1. The Writer writes everything else, and a stub that builds. Then it calls `blank_leave` with the file, the function's name, and what you decide there.
-2. The diff marks it: "Yours to write". You write it in the editor and press **Done**, or **Hand it back**.
-3. **Done:** the Tester runs, and the Coach checks your decision. **Hand it back:** the Writer writes it, and it goes to learning debt.
-4. **Open PR** waits while a blank is open, and says so.
+1. The Writer writes everything else, and a stub that builds. Then it calls `blank_leave` with the file, the line, the function's name, and what you decide there. Each task has one blank at most.
+2. The Coach reads it first. It refuses a blank with no decision in it, and the Writer writes that code itself. With no answer in 20 seconds, the blank opens.
+3. The loop waits after the Writer's stage. The diff shows a card under the function: "Yours to write". When the diff doesn't show that function, the card is under the file's name. When the diff doesn't list the file, like in a folder with no repo, the card is in the thread.
+4. **Write it** opens the file at that line. Then the card has **Done**. In the blank, completion opens only with ⌃Space ([TDD 0015](0015-code-intelligence.md#completion)).
+5. **Done:** the loop goes on at once. The Coach checks your decision on the way, and the thread shows what it says. If the file didn't change, the card asks you to write it and save.
+6. **Hand it back:** the Writer writes it, and it goes to learning debt.
 
-The Coach refuses a blank with no decision in it: it sends the Writer one line, and the Writer writes that code itself.
+**Open PR** waits while a blank is open. A line in the thread says so, and a click on it shows the card. The blank is still yours after a restart.
+
+**Where it ends.** The card, and the rule for ⌃Space, find the function by its name, near the line the Writer gave. It ends where the indentation does. A language server isn't needed.
 
 ### Keep
 
@@ -273,29 +277,29 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                     |
 | `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
-| `blank_leave`  | Writer                                                 | `file`, `name`, `decide`                                                                   |
+| `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`                                                           |
 | `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
 | `item_add`     | Scribe                                                 | The fields of an item                                                                      |
 
 ### Parts
 
-| Part                                                             | Where                        | Job                                                  |
-| ---------------------------------------------------------------- | ---------------------------- | ---------------------------------------------------- |
-| `dose`                                                           | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
-| `dial`                                                           | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
-| `guess`, `compare`                                               | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
-| `coach`                                                          | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
-| `evidence`                                                       | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause  |
-| `keep`                                                           | `crates/takod/src/learning/` | The Keep stage                                       |
-| `explain`, `blanks`, `retro`                                     | `crates/takod/src/learning/` | One gate each                                        |
-| `friction`                                                       | `crates/takod/src/learning/` | Which form a question gets                           |
-| `items`                                                          | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
-| `fixed_errors`                                                   | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
-| `guess_card`, `explain_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
+| Part                                                                           | Where                        | Job                                                  |
+| ------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------- |
+| `dose`                                                                         | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
+| `dial`                                                                         | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
+| `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
+| `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
+| `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause  |
+| `keep`                                                                         | `crates/takod/src/learning/` | The Keep stage                                       |
+| `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                        |
+| `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                           |
+| `items`                                                                        | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
+| `fixed_errors`                                                                 | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
+| `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain` and `retro` on the task, and `took_seconds` on its loop, once the loop is done.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain`, `blank`, and `retro` on the task, the loop's state `waits_for_your_part`, and `took_seconds` on its loop, once the loop is done.
 
 ### Errors
 
@@ -341,9 +345,9 @@ When blanks show:
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
-5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. Then **friction** and **blanks** (#53).
+5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. Then **friction** (#53).
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54).
-7. **Side-by-side check** of screens 1, 2, 18, 238, 239, 242, and 243, in light and dark, with `make previews`.
+7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`.
 
 ## Open
 

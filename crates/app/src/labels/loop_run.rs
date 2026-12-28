@@ -101,6 +101,7 @@ pub fn waits_in_the_sidebar(run: Option<&LoopRun>) -> String {
             }
             LoopStopped::ByYou { .. } | LoopStopped::TakodCrashed => LOOP_STOPPED.to_string(),
         },
+        Some(LoopRunState::WaitsForYourPart) => super::blank::IN_THE_SIDEBAR.to_string(),
         _ => YOUR_TURN_IN_THE_LOOP.to_string(),
     }
 }

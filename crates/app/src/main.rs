@@ -6,6 +6,7 @@ mod arm_chip;
 mod arm_ending;
 mod arms_page;
 mod assets;
+mod blank_card;
 mod bundle;
 mod compare_card;
 mod composer;

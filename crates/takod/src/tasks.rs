@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
+use tako_protocol::blank::Blank;
 use tako_protocol::evidence::Evidence;
 use tako_protocol::explain::{ExplainBack, ExplainState};
 use tako_protocol::guess::Guess;
@@ -109,6 +110,7 @@ impl Tasks {
             compares: Vec::new(),
             explain,
             retro: had_a_retro.map(|_| Retro::Over),
+            blank: None,
             run: None,
         };
         redact_task(&mut task, known_values);
@@ -382,6 +384,15 @@ pub(crate) fn change_explain<T>(
     change: impl FnOnce(&mut Option<ExplainBack>) -> Result<T, RpcError>,
 ) -> Result<T, RpcError> {
     change_task(daemon, session, task, |task| change(&mut task.explain))
+}
+
+pub(crate) fn change_blank<T>(
+    daemon: &Daemon,
+    session: &SessionId,
+    task: &TaskId,
+    change: impl FnOnce(&mut Option<Blank>) -> Result<T, RpcError>,
+) -> Result<T, RpcError> {
+    change_task(daemon, session, task, |task| change(&mut task.blank))
 }
 
 pub(crate) fn change_retro(

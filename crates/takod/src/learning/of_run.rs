@@ -27,6 +27,10 @@ pub struct LearningOfRun {
     pub started_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub took_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stub: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub a_part_is_yours: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +53,8 @@ impl LearningOfRun {
             has_an_explain_back: false,
             started_at: Some(timestamp::now()),
             took_seconds: None,
+            stub: None,
+            a_part_is_yours: false,
         }
     }
 
@@ -66,6 +72,15 @@ impl LearningOfRun {
 
     pub fn asks_why_its_safe(&self, found: &Found) -> bool {
         found.stakes == Stakes::High && Dose::of(found, self.dial, self.of_loop).teaches()
+    }
+
+    pub fn leaves_a_part(&self) -> bool {
+        let you_learn = match self.of_loop {
+            LoopLearning::Full => true,
+            LoopLearning::Auto => self.dial == LearningDial::Learn,
+            LoopLearning::None => false,
+        };
+        you_learn && self.changes_files()
     }
 
     pub fn seconds_since_the_start(&self) -> Option<u32> {

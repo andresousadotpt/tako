@@ -460,8 +460,6 @@ How it works where the screen shows nothing. @andresousadotpt saw the renders an
 | A [blank](../learning/model.md#the-skill-dial) the Writer left you | Opens only with ⌃Space. The status line says "Your blank · ⌃Space shows names". You try to recall the name first, which is what makes you remember it ([science](../learning/science.md)) |
 | With the ghost prediction                                          | Never both. Completion works on the word you type. The ghost prediction shows after you leave the line                                                                                    |
 
-The blank and its rule ship with the learning loop.
-
 ### Signature help
 
 **It shows the parameters of the function you call,** and the first paragraph of its docs. It stays on in a blank: it tells you what a function needs, not what to write.

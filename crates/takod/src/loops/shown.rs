@@ -132,6 +132,7 @@ fn state(run: &TaskRun, plan: Option<&Plan>) -> LoopRunState {
             text: text.clone(),
             write_to: who_comes_after_the_gate(run, plan),
         },
+        RunState::WaitsForYourPart => LoopRunState::WaitsForYourPart,
         RunState::Stopped { why } => LoopRunState::Stopped {
             why: stopped(run, why),
         },

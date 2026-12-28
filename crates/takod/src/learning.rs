@@ -1,3 +1,4 @@
+mod blank;
 mod coach;
 mod coach_prompt;
 mod compare;
@@ -9,12 +10,15 @@ mod guess;
 mod of_run;
 mod retro;
 
-pub use coach::{ThenAsks, ask, asks_for_choices, coach_of, ended as coach_ended, judge};
+pub use blank::{
+    Left, answer as answer_blank, leave as leave_a_part, may_leave_a_part, part_for_you,
+};
+pub use coach::{ThenAsks, answered, ask, asks_for_choices, coach_of, ended as coach_ended, judge};
 pub use coach_prompt::ASK_WHY;
 pub use compare::{PinAt, Verdict};
 pub use dial::{LearningDial, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
-pub use explain::{Checked, answer as explain_back, check};
+pub use explain::{Checked, answer as explain_back};
 pub use guess::answer;
 pub use of_run::LearningOfRun;
 pub use retro::{answer as answer_retro, close_compare};
@@ -34,6 +38,7 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
         coach::gave_no_verdict(daemon, &session);
         if let Some(run) = daemon.runs().get(&session) {
             explain::gave_no_answer(daemon, &run);
+            blank::opens(daemon, &run);
         }
     }
 }

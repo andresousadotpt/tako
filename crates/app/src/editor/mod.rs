@@ -26,5 +26,6 @@ mod text;
 pub mod view;
 mod who;
 mod your_lines;
+mod your_part;
 
 pub use self::labels::file_size;

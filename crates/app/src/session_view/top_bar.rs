@@ -9,7 +9,7 @@ use gpui_component::Icon;
 use gpui_component::select::Select;
 use gpui_kit_assets::IconName;
 use tako_protocol::session::SessionInfo;
-use tako_protocol::task::PlanState;
+use tako_protocol::task::{PlanState, Task};
 use tako_protocol::types::SessionId;
 
 use super::{SessionView, is_narrow};
@@ -202,10 +202,16 @@ impl SessionView {
         Some(self.push_in_the_top_bar(info, cx)?.label)
     }
 
+    pub(super) fn what_you_can_push(&self, info: &SessionInfo, cx: &App) -> Option<Offer> {
+        let flow = self.connection.read(cx).push_flow(self.session.as_ref()?)?;
+        what_you_can_push(flow, info)
+    }
+
     fn push_in_the_top_bar(&self, info: &SessionInfo, cx: &App) -> Option<PushButton> {
         let session = self.session.as_ref()?;
         let flow = self.connection.read(cx).push_flow(session)?;
-        let offer = what_you_can_push(flow, info)?;
+        let offer = self.what_you_can_push(info, cx)?;
+        let has_your_part = info.task.as_ref().and_then(Task::open_blank).is_some();
         let (id, label) = match offer {
             Offer::OpenPrs => {
                 let draft = flow.draft()?;
@@ -219,7 +225,7 @@ impl SessionView {
             offer,
             id,
             label,
-            is_on: !card::shows(flow) && !flow.is_busy(),
+            is_on: !card::shows(flow) && !flow.is_busy() && !has_your_part,
         })
     }
 

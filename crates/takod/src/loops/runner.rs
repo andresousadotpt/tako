@@ -16,7 +16,7 @@ use super::for_task::ForThisTask;
 use super::handoff::Handoff;
 use super::prompt::{self, ArmPrompt, Given};
 use super::record::{RunArm, RunArmState, TaskRun};
-use super::run::{Next, RunState, Stopped};
+use super::run::{Next, RunState, StageEnd, Stopped};
 use super::stakes;
 use crate::arm_methods::{self, Joined, NewArm};
 use crate::arms;
@@ -33,6 +33,8 @@ use crate::worktrees::handoffs;
 const AGENT_MESSAGE: &str = "agent_message_chunk";
 const NOBODY_READS_IT: &str =
     "No arm comes next, so nobody reads what you wrote. Clear it, then continue.";
+
+const WRITE_YOUR_PART: &str = "Write your part or hand it back first.";
 
 pub async fn begin_again(
     daemon: &Arc<Daemon>,
@@ -99,8 +101,14 @@ pub async fn go_on(
 ) -> Result<(), RpcError> {
     let run = daemon.runs().get(session).filter(|run| run.task == *task);
     let run = run.ok_or_else(|| RpcError::not_found("task", &task.0))?;
-    if matches!(run.run.state, RunState::Running | RunState::Done) {
-        return Err(RpcError::invalid_request("This loop doesn't wait for you."));
+    match run.run.state {
+        RunState::Running | RunState::Done => {
+            return Err(RpcError::invalid_request("This loop doesn't wait for you."));
+        }
+        RunState::WaitsForYourPart => {
+            return Err(RpcError::invalid_request(WRITE_YOUR_PART));
+        }
+        _ => {}
     }
     let cast = cast_of(daemon, &run).await?;
     let words = words.map(str::trim).filter(|words| !words.is_empty());
@@ -115,6 +123,41 @@ pub async fn go_on(
         next
     });
     advance(daemon, session, &cast, next).await
+}
+
+pub async fn goes_on_after_your_part(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+) -> Result<(), RpcError> {
+    let waited = daemon.change_run(session, |run| {
+        run.learning.a_part_is_yours = false;
+        (run.run.state == RunState::WaitsForYourPart).then(|| run.clone())
+    });
+    let Some(run) = waited.flatten() else {
+        return Ok(());
+    };
+    let cast = cast_of(daemon, &run).await?;
+    let next = change(daemon, session, |run| {
+        run.run.go_on(|stage| cast.plays(stage))
+    });
+    advance(daemon, session, &cast, next).await
+}
+
+pub async fn gives_your_part_to(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    arm: &ArmId,
+    text: String,
+) -> Result<(), RpcError> {
+    tell(daemon, session, arm, text).await?;
+    daemon.change_run(session, |run| {
+        run.learning.a_part_is_yours = false;
+        run.run.waits_no_more_for_your_part();
+        if let Some(arm) = run.arm_mut(arm) {
+            arm.state = RunArmState::Working;
+        }
+    });
+    Ok(())
 }
 
 fn an_arm_comes_after_the_gate(run: &TaskRun, cast: &Cast) -> bool {
@@ -206,7 +249,11 @@ fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<
                 return None;
             }
             let end = run.stage_end()?;
-            let next = run.run.stage_ended(end, |stage| cast.plays(stage));
+            let next = if run.learning.a_part_is_yours && end == StageEnd::Passed {
+                run.run.wait_for_your_part()
+            } else {
+                run.run.stage_ended(end, |stage| cast.plays(stage))
+            };
             run.goes_to(&next);
             Some(next)
         })
@@ -498,6 +545,7 @@ async fn start_new(
         handoffs: given(&handoffs),
         changes_files: Vec::new(),
         writes_the_plan: arm.writes_the_plan(),
+        leaves_a_part: learning::part_for_you(daemon, run, &repo, arm.may_edit()),
         tells_the_story: arm.may_edit() && shares_a_worktree && stage.on_fail.is_none(),
         says_if_it_passed: stage.on_fail.is_some(),
     };

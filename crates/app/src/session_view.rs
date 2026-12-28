@@ -88,6 +88,7 @@ mod kept_rules;
 mod loops;
 mod new_arm;
 mod top_bar;
+mod your_part;
 
 pub const THREAD_WIDTH: f32 = 600.;
 const SIDE_PANE_WIDTH: f32 = 580.;
@@ -237,6 +238,7 @@ impl SessionView {
         let mode_select = cx.new(|cx| SelectState::new(mode_options.clone(), None, window, cx));
         let side_pane = cx.new(|cx| SidePane::new(connection.clone(), cx));
         let story = side_pane.read(cx).story().clone();
+        let blank_card = story.read(cx).blank_card().clone();
         let editor = cx.new(|cx| EditorView::new(connection.clone(), window, cx));
         let pull_request_story = side_pane.read(cx).pull_request_story().clone();
         let terminal = side_pane.read(cx).terminal().clone();
@@ -263,6 +265,7 @@ impl SessionView {
         let subscriptions = vec![
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
             cx.observe(&explain_card, |_, _, cx| cx.notify()),
+            cx.observe(&blank_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&retro_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&explain_card, |view, _, goes_on: &GoesOn, cx| {
                 view.goes_on_with(goes_on.0, cx)

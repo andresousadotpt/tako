@@ -11,6 +11,7 @@ pub mod http;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;
+mod sample_blank;
 mod sample_edits;
 mod sample_explain;
 mod sample_loop;
@@ -26,6 +27,7 @@ pub use fake_takod::{FAKE_PID, FakeTakod, THE_ASKED_FUNCTION};
 pub use fixed_power_mode::FixedPowerMode;
 pub use fixed_system_protection::FixedSystemProtection;
 pub use memory_secret_store::MemorySecretStore;
+pub use sample_blank::{sample_blank, sample_task_with_a_blank};
 pub use sample_edits::{places_of, rename_in};
 pub use sample_explain::{SENTENCE, one_gap, sample_explain};
 pub use sample_loop::{

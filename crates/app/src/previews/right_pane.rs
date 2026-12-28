@@ -49,6 +49,19 @@ const SECOND_CHANGE: &str = r#"   return body.changes
  async function push(batch: Change[]) {
    return post("/sync", batch, TIMEOUT_MS)
 "#;
+const WITH_A_BLANK: &str = r#"@@ -38,3 +38,11 @@
+ const TIMEOUT_MS = 10_000
+ 
++async function push(batch: Change[]) {
++  return withRetry(() => send(batch), giveUp)
++}
++
++function giveUp(error: Error, tries: number) {
++  return false
++}
++
+ async function pull(cursor: Cursor) {
+"#;
 const BANNER_CHANGE: &str = r#" export function SyncBanner({ state }: Props) {
 -  return <Banner>{state}</Banner>
 +  if (state === "retrying") {
@@ -171,6 +184,13 @@ pub fn show_the_compared_files(takod: &FakeTakod) {
     takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": worktrees}));
     takod.set_diff(&sample_worktree_folder(SYNC), CLIENT, client_diff());
     takod.set_diff(&sample_worktree_folder(WEB), BANNER, banner_diff());
+}
+
+pub fn show_the_blanks_file(takod: &FakeTakod) {
+    let client = json!([sample_changed_file(CLIENT, 8, 0)]);
+    let worktrees = [sample_worktree(SYNC, "writer-1", &client)];
+    takod.set_reply(method::WORKTREE_WATCH, json!({"worktrees": worktrees}));
+    takod.set_diff(&sample_worktree_folder(SYNC), CLIENT, patch(WITH_A_BLANK));
 }
 
 fn changed_words() -> Arc<FakeTakod> {

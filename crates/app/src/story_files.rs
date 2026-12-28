@@ -176,7 +176,7 @@ fn widest_number(hunks: &str) -> usize {
         .unwrap_or_default()
 }
 
-pub fn patch_lines(hunks: &str) -> impl Iterator<Item = PatchLine<'_>> {
+pub fn patch_lines(hunks: &str) -> impl Iterator<Item = PatchLine<'_>> + Clone {
     let (mut old, mut new) = (0, 0);
     hunks.lines().filter_map(move |line| {
         let kind = match line.as_bytes().first() {

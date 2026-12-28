@@ -1,5 +1,7 @@
-use gpui::{App, Div, Entity, FontWeight, ParentElement, Styled, div, px};
+use gpui::{AnyElement, App, Div, Entity, FontWeight, ParentElement, Styled, div, px};
+use gpui_component::Icon;
 use gpui_component::input::{Input, InputState};
+use gpui_kit_assets::IconName;
 
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -58,4 +60,42 @@ pub fn question_trouble(text: String, cx: &App) -> Div {
         .text_role(TextRole::Detail, cx)
         .text_color(hsla(cx.palette().error))
         .child(text)
+}
+
+pub struct Ended {
+    pub is_right: bool,
+    pub text: String,
+    pub detail: Option<AnyElement>,
+}
+
+pub fn ended(ended: Ended, cx: &App) -> Div {
+    let palette = cx.palette();
+    let check = ended.is_right.then(|| {
+        div().mt(px(3.)).flex_none().child(
+            Icon::new(IconName::Check)
+                .size(px(14.))
+                .text_color(hsla(palette.success)),
+        )
+    });
+    let detail = ended.detail.map(|detail| {
+        div()
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.muted))
+            .child(detail)
+    });
+    let text = div()
+        .text_role(TextRole::Label, cx)
+        .text_color(hsla(palette.text))
+        .child(ended.text);
+    div()
+        .flex()
+        .gap(px(6.))
+        .px(px(15.))
+        .py(px(11.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+        .children(check)
+        .child(div().flex_1().min_w_0().child(text).children(detail))
 }

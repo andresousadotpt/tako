@@ -126,6 +126,7 @@ A strip shows the loop's stages: what's done, who works now, and what comes next
 | What happens                     | What you do                                                                                                                                 |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | A gate waits for you             | Do your part, then press **Continue**. You can [write to the next arms](../../design/previews/build-your-own/231-gate-your-words.png) first |
+| The Writer left a part for you   | **Write it** or **Hand it back**, on the card in the diff ([a blank](../learning/model.md#the-skill-dial))                                  |
 | The Reviewer sends the work back | Nothing. You see what's wrong, and which round it is                                                                                        |
 | It said no too often             | **Go on** without a fix, or tell the Writer what to change                                                                                  |
 | An arm failed                    | **Start again**. The loop goes on when the arm is done                                                                                      |

@@ -12,7 +12,7 @@ use tako_protocol::index::{
 use super::learner_get;
 use super::output::{self, Listing};
 use super::token::Grant;
-use super::{coach_tools, concepts, evidence, history, loop_tools};
+use super::{blank, coach_tools, concepts, evidence, history, loop_tools};
 use crate::daemon::Daemon;
 use crate::index::{self, best_line};
 use crate::rules::of_arm::ReadRules;
@@ -128,6 +128,7 @@ pub async fn call(
         loop_tools::GUESS_JUDGE => coach_tools::judge(&daemon, arm, arguments).await,
         loop_tools::ANSWER_CHECK => coach_tools::check(&daemon, arm, arguments),
         loop_tools::EVIDENCE_ADD => evidence::add(&daemon, arm, arguments),
+        loop_tools::BLANK_LEAVE => blank::leave(&daemon, arm, arguments),
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
         _ => Err(format!("tako has no tool named {name}.")),

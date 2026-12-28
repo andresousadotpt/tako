@@ -247,6 +247,7 @@ mod tests {
             "question_ask",
             "guess_judge",
             "evidence_add",
+            "blank_leave",
             "search",
             "read",
             "history",

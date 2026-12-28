@@ -45,8 +45,13 @@ side_effects:
 ```
 
 `main` has the files that make the change, the most important one first. `side_effects` has the files that only follow from it. If every file here only follows from a change in another repo, leave out `main`. Don't name this file in your handoff.";
+const LEAVE_A_PART: &str = "# Leave one part for the user\n\nThe user wants to learn by writing. Leave them one part of the code to write: ";
+const HOW_TO_LEAVE_IT: &str = "\
+Pick code with a real decision in it, like what to do when a call fails. If nothing in your work needs one, write it all yourself.
+
+Write everything else first. In place of the user's part, put a stub that builds. Then call tako's `blank_leave` tool once. Don't write or say anywhere how you would do it. Name the part in your handoff, so the next arm knows that the user writes it.";
 const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
-const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
+pub const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
 const WORK_CHANGED: &str = "The work changed since your last turn. Do your part of the task again.";
 const DIDNT_END: &str = "Your last turn stopped before it ended. Look at what is already done, and go on with your part of the task.";
 const SENT_BACK: &str = "Your work didn't pass. Fix what the review below says, and nothing else.";
@@ -67,6 +72,7 @@ pub struct ArmPrompt<'a> {
     pub words_at_the_gate: Option<&'a str>,
     pub changes_files: Vec<String>,
     pub writes_the_plan: bool,
+    pub leaves_a_part: Option<&'a str>,
     pub tells_the_story: bool,
     pub says_if_it_passed: bool,
 }
@@ -80,6 +86,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.what_the_user_wrote());
         parts.extend(self.changes());
         parts.extend(self.writes_the_plan.then(|| ADD_STEPS.to_string()));
+        parts.extend(self.leaves_a_part.map(leave_a_part));
         parts.extend(self.tells_the_story.then(|| TELL_THE_STORY.to_string()));
         parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
         format!("{RULES}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
@@ -111,6 +118,10 @@ impl ArmPrompt<'_> {
             .collect();
         (!given.is_empty()).then(|| format!("{HANDOFFS}\n\n{}", given.join("\n\n")))
     }
+}
+
+fn leave_a_part(size: &str) -> String {
+    format!("{LEAVE_A_PART}{size}.\n\n{HOW_TO_LEAVE_IT}")
 }
 
 pub fn next_step(step: &str) -> String {
@@ -318,5 +329,18 @@ mod tests {
         );
 
         assert!(story.is_ok_and(|story| story != StoryFile::default()));
+    }
+
+    #[test]
+    fn an_arm_leaves_a_part_only_when_its_told_how_big() {
+        let size = "one function or one test";
+        let leaves = ArmPrompt {
+            leaves_a_part: Some(size),
+            ..for_the_writer(Vec::new())
+        };
+
+        assert!(leaves.text().contains(size));
+        assert!(leaves.text().contains("blank_leave"));
+        assert!(!for_the_writer(Vec::new()).text().contains("blank_leave"));
     }
 }

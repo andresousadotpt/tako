@@ -73,6 +73,7 @@ impl ThreadRows {
             TaskRow::Loop => view.read(cx).loop_line(cx),
             TaskRow::EveryArmIsOff => view.read(cx).every_arm_is_off(cx),
             TaskRow::LoopRun => Some(view.read(cx).loop_run().clone().into_any_element()),
+            TaskRow::YourPart(blank) => view.read(cx).your_part(blank, cx),
             TaskRow::Compares => Some(view.read(cx).compare_cards().clone().into_any_element()),
             TaskRow::Retro => Some(view.read(cx).retro_card().clone().into_any_element()),
             TaskRow::SavedAsANote => Some(named_line(

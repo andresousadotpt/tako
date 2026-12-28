@@ -14,13 +14,14 @@ use tako_protocol::{RpcError, Takod};
 use tako_testkit::sample_task;
 
 use super::model_names::claude_with_model_names;
-use super::right_pane::show_the_compared_files;
+use super::right_pane::{show_the_blanks_file, show_the_compared_files};
 use super::terminal::{outputs, picture_of, sample_terminal, settle};
 use super::*;
 use crate::side_pane::Tab;
 use crate::task_controls::TaskControls;
 
 mod activity;
+mod blank;
 mod compare;
 mod evidence;
 mod explain;
@@ -404,6 +405,9 @@ fn render_scene(mode: ThemeMode, scene: &Scene) -> Picture {
     let has_changes = scene.task.guess.is_some() || !scene.task.compares.is_empty();
     if has_changes {
         show_the_compared_files(&takod);
+    }
+    if scene.task.blank.is_some() {
+        show_the_blanks_file(&takod);
     }
     takod.set_reply(method::FILE_FIND, files_to_guess());
     if scene.task.open_guess().is_some() {

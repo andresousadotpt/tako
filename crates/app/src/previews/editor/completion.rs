@@ -1,4 +1,7 @@
+use tako_protocol::arm::ArmId;
+use tako_protocol::blank::BlankState;
 use tako_protocol::language_server::{CompletionRow, CompletionRowDocs, TextPlace, TextSpan};
+use tako_testkit::sample_task_with_a_blank;
 
 use super::language_server::{Shown, rust, typescript};
 use super::symbols::{QUEUE, QUEUE_TEXT, RETRY, RETRY_TEXT, queue_symbols};
@@ -9,6 +12,7 @@ const COMPLETION: &str = "code-intelligence/149-completion";
 const AWAIT: u32 = 22;
 const BATCHES: u32 = 20;
 const WAIT: u32 = 15;
+const WITH_RETRY: u32 = 6;
 
 pub(super) struct Line<'a> {
     pub(super) number: u32,
@@ -177,6 +181,25 @@ fn typed_with_many_names(preview: &mut Preview) {
     preview.press("up");
 }
 
+fn typed_in_your_blank(preview: &mut Preview) {
+    let mut task = sample_task_with_a_blank(BlankState::Open);
+    let blank = task.blank.as_mut().expect("the sample has a blank");
+    blank.by.arm = ArmId("writer".to_string());
+    blank.path = NET.to_string();
+    blank.line = WITH_RETRY;
+    blank.name = "withRetry(fn, tries)".to_string();
+    let changed = json!({"session": SAMPLE_SESSION, "task": task});
+    preview
+        .takod
+        .notify_app(method::TASK_CHANGED, Some(changed));
+    let text = with_line(NET_TEXT, WAIT, "      a");
+    preview.files.write("sync-service", NET, text.as_bytes());
+    preview.open_with(NET, WAIT, &typescript("running"));
+    preview.caret_at(WAIT, 8);
+    preview.write("w");
+    preview.a_second_later();
+}
+
 fn typed_a_path(preview: &mut Preview) {
     let line = Line {
         number: WAIT,
@@ -232,6 +255,7 @@ fn completion_list_screens() {
         WINDOW,
         typed_near_the_right_edge,
     );
+    preview_editor("149-your-blank", COMPLETION, WINDOW, typed_in_your_blank);
     preview_editor("149-rust-after-a-path", COMPLETION, WINDOW, typed_a_path);
     preview_editor("149-docs-with-code", COMPLETION, WINDOW, |preview| {
         typed_a_path_with_code_in_the_docs(preview);

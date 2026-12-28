@@ -871,7 +871,8 @@ impl EditorView {
         } else if file.mode.is_plain {
             Some(StatusNote::plain(labels::PLAIN_MODE))
         } else {
-            self.language_note(file, cx)
+            self.your_part_note(file, cx)
+                .or_else(|| self.language_note(file, cx))
         };
         let place_in_the_text = labels::place_in_the_text(caret.line, caret.character);
         div()

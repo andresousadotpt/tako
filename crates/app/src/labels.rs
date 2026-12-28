@@ -27,6 +27,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod activity;
+pub mod blank;
 pub mod compare;
 pub mod evidence;
 pub mod explain;

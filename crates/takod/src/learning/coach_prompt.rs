@@ -1,6 +1,9 @@
+use tako_protocol::blank::Blank;
 use tako_protocol::evidence::{Evidence, EvidenceVerdict};
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
 use tako_protocol::task::Confidence;
+
+use crate::loops::prompt::HAND_OVER_AGAIN;
 
 pub const ASK: &str = "\
 The user makes one guess about this task while the arms work. Write the question.
@@ -35,6 +38,20 @@ The user says in one sentence why this change is safe. Check it against the diff
 - `right` is true when the sentence names the real reason. Judge the idea, not the words.
 - `why` is one short sentence. When it's right, say what makes it safe. When it isn't, name the one biggest gap, not the whole answer.
 - `at` is the line that proves it.";
+const READ_THE_BLANK: &str = "\
+The Writer leaves this part for the user to write. The user wants to learn, so it must need a decision.
+
+- Call tako's `answer_check` tool once, without `at`. Then end your turn.
+- `right` is true when two good developers could write code here that behaves in different ways. It's false when anyone would type the same code.
+- `why` says it in one short sentence.";
+const CHECK_THE_PART: &str = "\
+The user wrote this part. Read it in the file, and check their decision.
+
+- Call tako's `answer_check` tool once. Then end your turn.
+- `right` is true when what they decided works for this task. Judge what the code does, not its style.
+- `why` is one short sentence. When it's right, say what the decision gives. When it isn't, name the one biggest gap, not the fix.
+- `at` is the line that proves it.
+- Don't change a file.";
 const NO_ANSWER: &str = "The user said: I don't know. Leave `guess` empty.";
 
 pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String {
@@ -89,6 +106,43 @@ fn what_was_found(evidence: &[&Evidence]) -> Option<String> {
     let lines: Vec<String> = evidence.iter().map(line).collect();
     let list = lines.join("\n");
     (!lines.is_empty()).then(|| format!("# The evidence\n\n{list}"))
+}
+
+pub fn read_the_blank(blank: &Blank, diffs: &[String]) -> String {
+    about_the_part(READ_THE_BLANK, blank, diffs)
+}
+
+pub fn check_the_part(blank: &Blank, diffs: &[String]) -> String {
+    about_the_part(CHECK_THE_PART, blank, diffs)
+}
+
+pub fn write_it_yourself(blank: &Blank, why: &str) -> String {
+    let Blank { name, path, .. } = blank;
+    format!(
+        "Write `{name}` in `{path}` yourself. The user gets no part in this task, because this one needs no decision: {why}\n\n{HAND_OVER_AGAIN}"
+    )
+}
+
+pub fn write_the_users_part(blank: &Blank) -> String {
+    let Blank {
+        name, path, decide, ..
+    } = blank;
+    format!(
+        "The user handed `{name}` in `{path}` back to you. Write it now. Decide this yourself, and say in one sentence why: {decide}\n\n{HAND_OVER_AGAIN}"
+    )
+}
+
+fn about_the_part(what_to_do: &str, blank: &Blank, diffs: &[String]) -> String {
+    let Blank {
+        name, path, decide, ..
+    } = blank;
+    let mut parts = vec![
+        what_to_do.to_string(),
+        format!("# The part\n\n`{name}` in `{path}`"),
+        format!("# What the user decides\n\n{decide}"),
+    ];
+    parts.extend(what_changed(diffs));
+    parts.join("\n\n")
 }
 
 fn answer(guess: &Guess) -> String {

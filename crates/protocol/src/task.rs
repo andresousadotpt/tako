@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::arm::ArmId;
+use crate::blank::Blank;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
 use crate::evidence::Evidence;
@@ -40,6 +41,8 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retro: Option<Retro>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<Blank>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,
 }
 
@@ -72,6 +75,7 @@ pub enum LoopRunState {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         write_to: Vec<String>,
     },
+    WaitsForYourPart,
     Stopped {
         why: LoopStopped,
     },
@@ -135,7 +139,9 @@ impl LoopRun {
     pub fn waits_for_you(&self) -> bool {
         matches!(
             self.state,
-            LoopRunState::WaitsForYou { .. } | LoopRunState::Stopped { .. }
+            LoopRunState::WaitsForYou { .. }
+                | LoopRunState::WaitsForYourPart
+                | LoopRunState::Stopped { .. }
         )
     }
 }

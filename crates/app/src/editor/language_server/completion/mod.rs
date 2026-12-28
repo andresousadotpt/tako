@@ -95,7 +95,10 @@ impl EditorView {
         let as_you_type =
             self.connection.read(cx).completion_setting() == CompletionSetting::AsYouType;
         let you_closed_it = self.language.completion.closed_in.as_ref() == Some(&word);
-        let opens = as_you_type && !you_closed_it && typing.opens_the_list();
+        let opens = as_you_type
+            && !you_closed_it
+            && typing.opens_the_list()
+            && !self.is_in_your_part(file, cx);
         if !you_closed_it {
             self.language.completion.closed_in = None;
         }

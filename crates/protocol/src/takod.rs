@@ -6,6 +6,7 @@ use crate::agent::{AgentListResult, PermissionMode};
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
+use crate::blank::TaskBlankParams;
 use crate::business_knowledge::{
     KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
 };
@@ -166,6 +167,7 @@ pub trait Takod: Send + Sync {
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError>;
     fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError>;
     fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError>;
+    fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -542,6 +544,10 @@ impl Takod for Client {
 
     fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError> {
         Client::answer_retro(self, params)
+    }
+
+    fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError> {
+        Client::answer_blank(self, params)
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

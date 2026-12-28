@@ -292,6 +292,12 @@ impl SidePane {
         self.pick(Tab::Story, cx);
     }
 
+    pub fn show_your_part(&mut self, cx: &mut Context<SidePane>) {
+        self.story
+            .update(cx, |story, cx| story.scroll_to_your_part(cx));
+        self.pick(Tab::Story, cx);
+    }
+
     pub fn show_changes_in(&mut self, worktree: &Path, cx: &mut Context<SidePane>) {
         if let Some(path) = self.first_change_in(worktree, cx) {
             self.story

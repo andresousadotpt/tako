@@ -119,7 +119,7 @@ pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Stri
         why: Words::of(daemon).one_line("why", &args.why, LONGEST_QUESTION)?,
         at: args.at.map(|at| (at.path, at.line)),
     };
-    learning::check(daemon, arm, checked)?;
+    learning::answered(daemon, arm, checked)?;
     Ok(SAVED.to_string())
 }
 

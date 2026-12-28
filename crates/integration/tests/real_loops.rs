@@ -211,6 +211,7 @@ impl Try {
             match &task.run.as_ref().unwrap().state {
                 LoopRunState::Running => {}
                 LoopRunState::Done => return,
+                LoopRunState::WaitsForYourPart => panic!("no test leaves a part for you"),
                 LoopRunState::WaitsForGo => {
                     let plan = task.plan.as_ref().unwrap();
                     assert_eq!(plan.state, PlanState::Waiting, "the plan has no steps");

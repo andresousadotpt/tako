@@ -133,6 +133,26 @@ impl Learner {
         Together(standings).is_known(now)
     }
 
+    pub fn smallest_part(
+        &self,
+        repo: &RepoId,
+        area: Option<&str>,
+        now: OffsetDateTime,
+    ) -> SkillDial {
+        let mut logs = self.logs();
+        let log = logs.of_repo(repo);
+        let files = match area {
+            Some(path) => log.files_in(path),
+            None => log.files_since(now - RECENT),
+        };
+        let dials = files.iter().map(|file| {
+            let events = log.of_file(file);
+            results::skill_dial(Standing::of(&events).level, &events)
+        });
+        let of_files_you_learn = dials.filter(|dial| *dial != SkillDial::None);
+        of_files_you_learn.min().unwrap_or(SkillDial::None)
+    }
+
     pub fn knows_the_concepts_in(&self, prompt: &str, now: OffsetDateTime) -> bool {
         let concepts = Concepts::read_or_none(&self.home);
         let logs = self.logs();
@@ -251,7 +271,9 @@ mod tests {
 
     use time::macros::datetime;
 
-    use super::events::Outcome;
+    use tako_protocol::learner::{Ability, Question};
+
+    use super::events::{Answer, Outcome};
     use super::test_events::{Story, sure};
     use super::*;
 
@@ -415,5 +437,37 @@ mod tests {
         fs::write(log, "").unwrap();
         assert!(setup.learner.read_again());
         assert!(!setup.knows(Some("src/a.ts"), START));
+    }
+
+    #[test]
+    fn your_part_is_as_big_as_the_file_you_know_least_of_those_you_learn() {
+        let filled = |file: &str, times: usize| {
+            let start = Story::starts(START).in_files(&[file]);
+            (0..times).fold(start, |story, _| {
+                let answer = What::Answered(Answer {
+                    question: Question::Blank,
+                    ability: Ability::Understanding,
+                    outcome: Outcome::Right,
+                    confidence: None,
+                    seconds: 90,
+                });
+                story.then(answer).next_task()
+            })
+        };
+        let once = filled("src/sync/client.rs", 1);
+        let twice = filled("src/sync/queue.rs", 2);
+        let now = twice.now;
+        let part = |stories: &[Story], area: Option<&str>| {
+            let setup = Setup::with(stories);
+            setup.learner.smallest_part(&repo(), area, now)
+        };
+        assert_eq!(part(&[], None), SkillDial::None);
+        assert_eq!(part(std::slice::from_ref(&twice), None), SkillDial::Large);
+        assert_eq!(
+            part(&[once.clone(), twice.clone()], None),
+            SkillDial::Medium
+        );
+        let queue = Some("src/sync/queue.rs");
+        assert_eq!(part(&[once, twice], queue), SkillDial::Large);
     }
 }

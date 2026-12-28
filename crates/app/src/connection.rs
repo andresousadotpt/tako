@@ -25,6 +25,7 @@ use tako_app::worktrees::{CantList, WhyNot};
 use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::blank::TaskBlankParams;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::explain::TaskExplainParams;
 use tako_protocol::file::{
@@ -624,6 +625,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
         self.call(cx, move |takod| takod.answer_retro(&params))
+    }
+
+    pub fn answer_blank(
+        &mut self,
+        params: TaskBlankParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.answer_blank(&params))
     }
 
     pub fn answer_guess(

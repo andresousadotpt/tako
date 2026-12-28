@@ -1,3 +1,4 @@
+use tako_protocol::blank::{Blank, BlankState};
 use tako_protocol::evidence::Evidence;
 use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
@@ -35,6 +36,9 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
     }
     if let Some(explain) = &mut task.explain {
         texts_of_the_explain(explain).into_iter().for_each(hide);
+    }
+    if let Some(blank) = &mut task.blank {
+        texts_of_the_blank(blank).into_iter().for_each(hide);
     }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
@@ -98,6 +102,20 @@ fn texts_of_the_explain(explain: &mut ExplainBack) -> Vec<&mut String> {
     texts
 }
 
+fn texts_of_the_blank(blank: &mut Blank) -> Vec<&mut String> {
+    let mut texts = vec![
+        &mut blank.by.name,
+        &mut blank.path,
+        &mut blank.name,
+        &mut blank.decide,
+    ];
+    if let BlankState::Done { check: Some(check) } = &mut blank.state {
+        texts.push(&mut check.why);
+        texts.extend(check.at.as_mut().map(|line| &mut line.path));
+    }
+    texts
+}
+
 fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
     let mut texts: Vec<&mut String> = Vec::new();
     match &mut run.state {
@@ -119,7 +137,10 @@ fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
             }
             LoopStopped::TakodCrashed => {}
         },
-        LoopRunState::Running | LoopRunState::WaitsForGo | LoopRunState::Done => {}
+        LoopRunState::Running
+        | LoopRunState::WaitsForGo
+        | LoopRunState::WaitsForYourPart
+        | LoopRunState::Done => {}
     }
     for stage in &mut run.stages {
         texts.push(&mut stage.name);

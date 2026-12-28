@@ -49,7 +49,9 @@ impl LoopRunCard {
         cx: &Context<LoopRunCard>,
     ) -> Vec<AnyElement> {
         let mut below = match &run.state {
-            LoopRunState::Running | LoopRunState::Done => self.who_works(run, plan, cx),
+            LoopRunState::Running | LoopRunState::WaitsForYourPart | LoopRunState::Done => {
+                self.who_works(run, plan, cx)
+            }
             LoopRunState::WaitsForGo => Vec::new(),
             LoopRunState::WaitsForYou { text, .. } => {
                 let gate = Ask {

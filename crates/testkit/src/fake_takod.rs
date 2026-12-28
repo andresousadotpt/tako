@@ -12,6 +12,7 @@ use tako_protocol::arm::{
 };
 use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
+use tako_protocol::blank::TaskBlankParams;
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
 };
@@ -942,6 +943,10 @@ impl Takod for FakeTakod {
 
     fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError> {
         self.answer(method::TASK_RETRO, json!(params), || Ok(Empty {}))
+    }
+
+    fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_BLANK, json!(params), || Ok(Empty {}))
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

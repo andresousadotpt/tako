@@ -27,6 +27,7 @@ pub enum RunState {
     Running,
     WaitsForGo,
     WaitsForYou { text: Option<String> },
+    WaitsForYourPart,
     Stopped { why: Stopped },
     Done,
 }
@@ -85,10 +86,21 @@ impl Run {
             RunState::Stopped {
                 why: Stopped::ArmFailed { .. } | Stopped::TakodCrashed,
             } => self.enter(has_arms),
-            RunState::Stopped { .. } | RunState::WaitsForGo | RunState::WaitsForYou { .. } => {
-                self.go_past(has_arms)
-            }
+            RunState::Stopped { .. }
+            | RunState::WaitsForGo
+            | RunState::WaitsForYou { .. }
+            | RunState::WaitsForYourPart => self.go_past(has_arms),
             RunState::Running | RunState::Done => Next::Wait,
+        }
+    }
+
+    pub fn wait_for_your_part(&mut self) -> Next {
+        self.wait(RunState::WaitsForYourPart)
+    }
+
+    pub fn waits_no_more_for_your_part(&mut self) {
+        if self.state == RunState::WaitsForYourPart {
+            self.state = RunState::Running;
         }
     }
 
@@ -277,6 +289,19 @@ mod tests {
 
         assert_eq!(run.start(|_| false), Next::Wait);
         assert_eq!(run.state, RunState::Done);
+    }
+
+    #[test]
+    fn your_part_holds_up_the_next_stage() {
+        let mut run = run_of("feature");
+        run.start(named);
+        run.stage_ended(StageEnd::Passed, named);
+        run.stage_ended(StageEnd::Passed, named);
+        assert_eq!(started(run.go_on(named)), "write");
+
+        assert_eq!(run.wait_for_your_part(), Next::Wait);
+        assert_eq!(run.stage().unwrap().name, "write");
+        assert_eq!(started(run.go_on(named)), "test");
     }
 
     #[test]

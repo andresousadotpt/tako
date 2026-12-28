@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::RpcError;
@@ -8,10 +9,11 @@ use tako_protocol::guess::{AnswerWith, Guess};
 use tako_protocol::learner::Ability;
 use tako_protocol::types::SessionId;
 
+use super::blank;
 use super::coach_prompt::{self, ASK};
 use super::compare::{self, Verdict};
 use super::evidence;
-use super::explain;
+use super::explain::{self, Checked};
 use super::guess::{self, COMPARE, PREDICT};
 use crate::daemon::Daemon;
 use crate::loops::changes::{self, Diff};
@@ -20,6 +22,7 @@ use crate::loops::{prompt, runner};
 use crate::{arms, comeback_methods};
 
 const COACH: &str = "coach";
+const BETWEEN_LOOKS: Duration = Duration::from_millis(200);
 const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +41,8 @@ pub enum CoachPart {
     Judges,
     AsksWhy,
     ChecksWhy,
+    ReadsTheBlank,
+    ChecksYourPart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,13 +127,22 @@ pub fn ask(
     }
     let answer_with = AnswerWith::Choice { choices };
     guess::open(daemon, &run.session, question, answer_with).map_err(|error| error.message)?;
+    goes_from(daemon, &run.session, CoachPart::Asks);
     daemon.change_run(&run.session, |run| {
         if let Some(coach) = &mut run.learning.coach {
-            coach.part = CoachPart::Rests;
             coach.ability = ability;
         }
     });
     Ok(())
+}
+
+pub fn answered(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<(), String> {
+    let (run, coach) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
+    match coach.part {
+        CoachPart::ReadsTheBlank => blank::is_read(daemon, &run, &checked),
+        CoachPart::ChecksYourPart => blank::is_checked(daemon, &run, checked),
+        _ => explain::check(daemon, arm, checked),
+    }
 }
 
 pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
@@ -143,6 +157,10 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
         CoachPart::Judges => gave_no_verdict(daemon, &run.session),
         CoachPart::AsksWhy => explain::asks_no_more(daemon, &run),
         CoachPart::ChecksWhy => explain::gave_no_answer(daemon, &run),
+        CoachPart::ReadsTheBlank => blank::opens(daemon, &run),
+        CoachPart::ChecksYourPart => {
+            goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
+        }
         CoachPart::Rests => {}
     }
     true
@@ -181,20 +199,33 @@ pub async fn tell(
     ability: Ability,
     text: impl Fn(&[String]) -> String,
 ) -> Result<(), RpcError> {
-    let known = daemon.change_run(&run.session, |run| {
-        let coach = run.learning.coach.as_mut()?;
-        coach.part = part;
-        Some(coach.clone())
-    });
+    until_your_part_is_checked(daemon, &run.session).await;
+    let known = daemon.runs().get(&run.session);
+    let known = known.and_then(|run| run.learning.coach);
     let diffs = changes::diffs(daemon, run).await;
-    let Some(coach) = known.flatten() else {
+    let Some(coach) = known else {
         return starts(daemon, run, part, ability, &text(&[]), &diffs).await;
     };
     let works_in = run.places.first().map(|(repo, _)| repo);
     let text = text(&changes::names_for(daemon, &diffs, &coach.arm, works_in));
     let in_full = prompt::for_a_new_agent_session(&coach.prompt, &text);
     comeback_methods::bring_back(daemon, &coach.arm).await;
+    daemon.change_run(&run.session, |run| {
+        if let Some(coach) = &mut run.learning.coach {
+            coach.part = part;
+        }
+    });
     arms::submit_takos(daemon, &coach.arm, text, in_full).map(|_| ())
+}
+
+async fn until_your_part_is_checked(daemon: &Daemon, session: &SessionId) {
+    let checks = || {
+        let coach = daemon.runs().get(session)?.learning.coach?;
+        Some(coach.part == CoachPart::ChecksYourPart)
+    };
+    while checks() == Some(true) {
+        tokio::time::sleep(BETWEEN_LOOKS).await;
+    }
 }
 
 async fn starts(

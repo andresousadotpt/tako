@@ -192,7 +192,7 @@ The dial says how big a [blank](../learning/model.md#the-skill-dial) the Writer 
 
 - **By level:** none at 0, 4, and 5. At 0 you first see an example. From 1 to 3, it starts at small.
 - **A blank you fill** moves it one up. One you hand back or get wrong moves it one down, never below small.
-- It's counted per file, from your blanks in the log. A task uses the smallest dial of the files it touches.
+- It's counted per file, from your blanks in the log. A task uses the smallest dial of the files it touches. Files at level 0, 4, or 5 don't count. If no file is left, the Writer leaves nothing.
 
 ### Three abilities
 

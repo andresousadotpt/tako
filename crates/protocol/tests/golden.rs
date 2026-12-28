@@ -23,6 +23,7 @@ use tako_protocol::arm_file::{
 };
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
+use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult, RuleToKeep,
 };
@@ -536,6 +537,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(business_knowledge_messages());
     all.extend(guess_messages());
     all.extend(explain_messages());
+    all.extend(blank_messages());
     all.extend(retro_messages());
     all
 }
@@ -3420,6 +3422,7 @@ fn task() -> Task {
         compares: vec![compare()],
         explain: None,
         retro: None,
+        blank: None,
         run: Some(loop_run()),
     }
 }
@@ -4392,6 +4395,69 @@ fn evidence_changed() -> String {
     }];
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn blank_messages() -> Vec<(&'static str, String)> {
+    let repo = RepoId("github.com/example/sync-service".to_string());
+    let reply = |reply: BlankReply| {
+        let params = TaskBlankParams {
+            session: session(),
+            task: task_id(),
+            reply,
+        };
+        request(method::TASK_BLANK, Some(value(params)))
+    };
+    let shown = |state: BlankState| {
+        let mut task = task();
+        if let Some(run) = &mut task.run
+            && state == BlankState::Open
+        {
+            run.state = LoopRunState::WaitsForYourPart;
+        }
+        task.blank = Some(Blank {
+            by: Author {
+                name: "Writer".to_string(),
+                arm: ArmId("a7".to_string()),
+            },
+            repo: repo.clone(),
+            path: "src/sync/client.ts".to_string(),
+            line: 46,
+            name: "giveUp(error, tries)".to_string(),
+            decide: "When does the client stop trying? You decide.".to_string(),
+            state,
+        });
+        let session = task.session.clone();
+        notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+    };
+    let check = BlankCheck {
+        is_right: true,
+        why: "A wrong password never works on the second try.".to_string(),
+        at: Some(LineOfCode {
+            repo: repo.clone(),
+            path: "src/sync/client.ts".to_string(),
+            line: 47,
+        }),
+    };
+    vec![
+        ("task-blank-done-request", reply(BlankReply::Done)),
+        ("task-blank-hand-back-request", reply(BlankReply::HandBack)),
+        ("task-blank-result", result(Empty {})),
+        ("task-changed-blank-new", shown(BlankState::New)),
+        ("task-changed-blank-refused", shown(BlankState::Refused)),
+        ("task-changed-blank-open", shown(BlankState::Open)),
+        (
+            "task-changed-blank-done",
+            shown(BlankState::Done { check: None }),
+        ),
+        (
+            "task-changed-blank-checked",
+            shown(BlankState::Done { check: Some(check) }),
+        ),
+        (
+            "task-changed-blank-handed-back",
+            shown(BlankState::HandedBack),
+        ),
+    ]
 }
 
 fn retro_messages() -> Vec<(&'static str, String)> {
