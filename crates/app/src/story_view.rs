@@ -711,7 +711,9 @@ impl StoryView {
             generation: connection.generation(),
             revision: connection.live_sessions().story_revision(&session),
         };
+        let knows_the_arms = self.info(cx).is_some();
         let can_read = connection.state() == LinkState::Connected
+            && knows_the_arms
             && self.shows_the_story()
             && !self.list.is_empty();
         let has_it = self.story.asked.is_some_and(|asked| asked.covers(version));
