@@ -14,7 +14,7 @@ pub struct Grant {
     pub arm: ArmId,
     pub agent: String,
     pub context: String,
-    pub search_tool_meta: Map<String, Value>,
+    pub search_tools_meta: Map<String, Value>,
 }
 
 type TokenHash = [u8; 32];
@@ -69,7 +69,7 @@ pub fn grant_for(arm: &str) -> Grant {
         arm: ArmId(arm.to_string()),
         agent: "fake".to_string(),
         context: "tako holds your notes.".to_string(),
-        search_tool_meta: Map::new(),
+        search_tools_meta: Map::new(),
     }
 }
 

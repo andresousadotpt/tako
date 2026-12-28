@@ -424,7 +424,7 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | `mcp/check.rs`   | The checks, in order: `Host` is `127.0.0.1:<port>` or `localhost:<port>`, no `Origin`, a live `Bearer` token       |
 | `mcp/token.rs`   | Make an MCP token: 32 random bytes, base64url. Keep only its SHA-256, compare in constant time, end it             |
 | `mcp/handler.rs` | The `rmcp` handler. `initialize` and `server/discover` return the token's context text as instructions             |
-| `mcp/tools.rs`   | `search` and `read` for arms. `search` carries the profile's `search_tool_meta` in `_meta`                         |
+| `mcp/tools.rs`   | `search` and `read` for arms. Both carry the profile's `search_tools_meta` in `_meta`                              |
 | `mcp/output.rs`  | Cut each result at 8,000 characters, with a note on how to get the rest                                            |
 | `mcp/context.rs` | The context text: the key line, then the names of the linked library sources, under 1,000 characters               |
 | `mcp/entry.rs`   | What an agent session call carries: tako's entry with a new token, the `systemPrompt` append, and the text to save |

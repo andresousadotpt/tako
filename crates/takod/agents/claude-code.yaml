@@ -27,7 +27,7 @@ isolate:
     meta:
         claudeCode.options.strictMcpConfig: true
         claudeCode.options.settingSources: []
-search_tool_meta:
+search_tools_meta:
     anthropic/alwaysLoad: true
 requests:
     command: [/rawInput/command]

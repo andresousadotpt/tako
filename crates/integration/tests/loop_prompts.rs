@@ -17,7 +17,7 @@ const SHIPPED_PROFILES: [&str; 2] = [
     include_str!("../../takod/agents/claude-code.yaml"),
     include_str!("../../takod/agents/codex.yaml"),
 ];
-const SHAPES_THE_AGENT_SESSION: [&str; 3] = ["search_tool_meta:", "deny:", "without_mcp:"];
+const SHAPES_THE_AGENT_SESSION: [&str; 3] = ["search_tools_meta:", "deny:", "without_mcp:"];
 const TAKES_A_SYSTEM_PROMPT: &str = "{ agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { systemPrompt: {} } } }";
 const TAKES_NO_SYSTEM_PROMPT: &str = "{ agentCapabilities: { mcpCapabilities: { http: true } } }";
 const ONE_TURN: &str = "    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n";

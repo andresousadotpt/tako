@@ -54,7 +54,7 @@ isolate:
     meta:
         claudeCode.options.strictMcpConfig: true
         claudeCode.options.settingSources: []
-search_tool_meta:
+search_tools_meta:
     anthropic/alwaysLoad: true
 requests:
     command: [/rawInput/command]
@@ -134,31 +134,31 @@ repo_config:
 
 The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.1 on 2026-12-19 ([spike results](#spike-results)). The `sandbox.bot` values come from the [sandbox spike](0014-trust-sandbox.md#spike-results), and `protect` from [TDD 0006](../tdds/0006-gates.md#agent-config). The `requests` values come from the adapter's source ([TDD 0006](../tdds/0006-gates.md#requests)). `sha256` is the npm tarball's. `mcp_add_http` comes from `claude mcp add --help` in Claude Code 2.1.353. `models` are the short names the `model` config option listed for the account in the spike. Another plan can list others. [0019](0019-shipped-agents.md) holds the values for every shipped profile.
 
-| Field              | What it holds                                                                                                                                                                                |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | The agent's ID. Arms use it to pick this agent                                                                                                                                               |
-| `shown_name`       | The agent's name on screen and in messages. See [Shown name](#shown-name). Optional                                                                                                          |
-| `start`            | How tako starts the agent in ACP mode: an npm adapter, or a command. See [Start](#start)                                                                                                     |
-| `lock`             | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
-| `version_args`     | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
-| `attach`           | The command that opens an agent session in the agent's own CLI. Optional                                                                                                                     |
-| `attach_trusted`   | Args tako adds to `attach`, like one that says you trust the worktree. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                  |
-| `attach_note`      | A line `tako attach` prints before it opens the agent's CLI. Optional                                                                                                                        |
-| `mcp_add`          | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)                                                                                     |
-| `mcp_add_http`     | The same for an http server, with `{url}`. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs)                                                                                  |
-| `mcp_reconnect`    | The command that makes the agent sign in to its MCP servers again. Optional                                                                                                                  |
-| `mcp_config`       | Where the agent keeps its own MCP servers: each file's `path`, `format` (`json` or `toml`), and a JSON Pointer to the list. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs) |
-| `models`           | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                                                                                            |
-| `efforts`          | The efforts each model in `models` takes, like `sonnet: [low, medium, high]`. See [Efforts](#efforts). Optional                                                                              |
-| `modes`            | How tako's five permission modes map to the agent's own. See [Modes](#modes)                                                                                                                 |
-| `isolate`          | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional                                                                          |
-| `search_tool_meta` | Extra `_meta` keys tako puts on its search tool for this agent. See [0010](0010-agent-context.md). Optional                                                                                  |
-| `requests`         | Where a permission request holds a command, a host, or an MCP tool. See [Requests](#requests). Optional                                                                                      |
-| `deny`             | How tako's deny rules reach the agent at the start. See [Deny](#deny). Optional                                                                                                              |
-| `sandbox`          | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional                                                                         |
-| `untrusted`        | What tells the agent not to trust a repo you haven't trusted in tako. See [Untrusted](#untrusted). Optional                                                                                  |
-| `without_mcp`      | What makes the agent load only the MCP servers tako sends: `meta`, `args`, or `env`. For an arm whose `tools` leave out `mcp`. Optional                                                      |
-| `repo_config`      | The repo files and folders the agent loads as its own config. Repo trust covers them. See [Repo config](#repo-config). Optional                                                              |
+| Field               | What it holds                                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`              | The agent's ID. Arms use it to pick this agent                                                                                                                                               |
+| `shown_name`        | The agent's name on screen and in messages. See [Shown name](#shown-name). Optional                                                                                                          |
+| `start`             | How tako starts the agent in ACP mode: an npm adapter, or a command. See [Start](#start)                                                                                                     |
+| `lock`              | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
+| `version_args`      | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
+| `attach`            | The command that opens an agent session in the agent's own CLI. Optional                                                                                                                     |
+| `attach_trusted`    | Args tako adds to `attach`, like one that says you trust the worktree. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                  |
+| `attach_note`       | A line `tako attach` prints before it opens the agent's CLI. Optional                                                                                                                        |
+| `mcp_add`           | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)                                                                                     |
+| `mcp_add_http`      | The same for an http server, with `{url}`. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs)                                                                                  |
+| `mcp_reconnect`     | The command that makes the agent sign in to its MCP servers again. Optional                                                                                                                  |
+| `mcp_config`        | Where the agent keeps its own MCP servers: each file's `path`, `format` (`json` or `toml`), and a JSON Pointer to the list. Optional. See [TDD 0007](../tdds/0007-mcp.md#agents-own-configs) |
+| `models`            | The models you can pick for this agent. See [RFC 0001](../rfcs/0001-token-use.md)                                                                                                            |
+| `efforts`           | The efforts each model in `models` takes, like `sonnet: [low, medium, high]`. See [Efforts](#efforts). Optional                                                                              |
+| `modes`             | How tako's five permission modes map to the agent's own. See [Modes](#modes)                                                                                                                 |
+| `isolate`           | What makes the agent ignore its own MCP config and settings: `meta`, `args`, or `env`. Bots always use it. Optional                                                                          |
+| `search_tools_meta` | Extra `_meta` keys tako puts on its `search` and `read` tools for this agent. See [0010](0010-agent-context.md). Optional                                                                    |
+| `requests`          | Where a permission request holds a command, a host, or an MCP tool. See [Requests](#requests). Optional                                                                                      |
+| `deny`              | How tako's deny rules reach the agent at the start. See [Deny](#deny). Optional                                                                                                              |
+| `sandbox`           | How to turn the agent's own sandbox on and off, and what the agent needs in a bot. See [Sandbox](#sandbox). Optional                                                                         |
+| `untrusted`         | What tells the agent not to trust a repo you haven't trusted in tako. See [Untrusted](#untrusted). Optional                                                                                  |
+| `without_mcp`       | What makes the agent load only the MCP servers tako sends: `meta`, `args`, or `env`. For an arm whose `tools` leave out `mcp`. Optional                                                      |
+| `repo_config`       | The repo files and folders the agent loads as its own config. Repo trust covers them. See [Repo config](#repo-config). Optional                                                              |
 
 - **Pinned adapters.** A profile names an exact adapter version, its checksum, and a lockfile. tako checks the checksum, then installs the adapter's dependencies from the lockfile, into `~/.tako/adapters/`. It records a hash of every installed file, and checks them all before each start. The checksum alone pins only the adapter's own files: its dependencies would float. tako updates its shipped profiles in its releases. You can edit your own profile to try a newer adapter. See [TDD 0005](../tdds/0005-agents.md#adapters).
 - **Isolate.** `isolate` takes `meta`, `args`, or `env`, like [`sandbox.on`](#sandbox). `{servers}` stands for the names of the MCP servers tako sends. For Claude Code, `strictMcpConfig: true` loads only the servers tako sends, and `settingSources: []` loads no settings files. A bot on an agent with no `isolate` field shows a warning: it also gets the agent's own servers and settings.

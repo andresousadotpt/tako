@@ -48,7 +48,7 @@ pub fn tako_setup(
         arm: caller.arm.clone(),
         agent: caller.agent.to_string(),
         context: text.clone(),
-        search_tool_meta: daemon.agents().search_tool_meta(caller.agent),
+        search_tools_meta: daemon.agents().search_tools_meta(caller.agent),
     };
     match daemon.mcp().tokens().issue(grant) {
         Ok(token) => TakoSetup {

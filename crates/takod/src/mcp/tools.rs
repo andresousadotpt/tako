@@ -53,13 +53,16 @@ pub struct ReadArgs {
 }
 
 pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
-    let mut tools = vec![search_tool(grant), read_tool()];
+    let mut tools: Vec<Tool> = [search_tool(), read_tool()]
+        .into_iter()
+        .map(|tool| with_the_profiles_meta(tool, grant))
+        .collect();
     tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
     tools
 }
 
-fn search_tool(grant: &Grant) -> Tool {
+fn search_tool() -> Tool {
     let schema = json!({
         "type": "object",
         "properties": {
@@ -70,11 +73,14 @@ fn search_tool(grant: &Grant) -> Tool {
         },
         "required": ["query"]
     });
-    let tool = Tool::new(SEARCH, SEARCH_ABOUT, schema_object(schema));
-    if grant.search_tool_meta.is_empty() {
+    Tool::new(SEARCH, SEARCH_ABOUT, schema_object(schema))
+}
+
+fn with_the_profiles_meta(tool: Tool, grant: &Grant) -> Tool {
+    if grant.search_tools_meta.is_empty() {
         tool
     } else {
-        tool.with_meta(MetaObject(grant.search_tool_meta.clone()))
+        tool.with_meta(MetaObject(grant.search_tools_meta.clone()))
     }
 }
 
@@ -406,17 +412,23 @@ mod tests {
     }
 
     #[test]
-    fn the_search_tool_carries_the_profiles_meta() {
+    fn search_and_read_carry_the_profiles_meta() {
         let mut grant = grant_for("fake-1");
         grant
-            .search_tool_meta
+            .search_tools_meta
             .insert("anthropic/alwaysLoad".to_string(), Value::Bool(true));
         let home = tempfile::tempdir().unwrap();
         let daemon = Daemon::new(Config::new(home.path().to_path_buf()));
         let tools = list(&daemon, &grant);
-        let meta = tools[0].meta.as_ref().unwrap();
-        assert_eq!(meta.0["anthropic/alwaysLoad"], Value::Bool(true));
-        assert!(tools[1].meta.is_none());
+        let names: Vec<&str> = tools
+            .iter()
+            .filter(|tool| {
+                let meta = tool.meta.as_ref();
+                meta.is_some_and(|meta| meta.0["anthropic/alwaysLoad"] == true)
+            })
+            .map(|tool| tool.name.as_ref())
+            .collect();
+        assert_eq!(names, [SEARCH, READ]);
     }
 
     #[test]

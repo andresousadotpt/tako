@@ -261,9 +261,9 @@ impl Agents {
             .collect()
     }
 
-    pub fn search_tool_meta(&self, name: &str) -> Map<String, Value> {
+    pub fn search_tools_meta(&self, name: &str) -> Map<String, Value> {
         match self.registry().profiles.get(name) {
-            Some(Loaded::Usable(definition)) => definition.profile.search_tool_meta.clone(),
+            Some(Loaded::Usable(definition)) => definition.profile.search_tools_meta.clone(),
             _ => Map::new(),
         }
     }
