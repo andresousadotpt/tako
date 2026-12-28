@@ -15,11 +15,11 @@ use super::compare::{self, Verdict};
 use super::evidence;
 use super::explain::{self, Checked};
 use super::guess::{self, COMPARE, PREDICT};
+use super::side_arm::Told;
 use crate::daemon::Daemon;
 use crate::loops::changes::{self, Diff};
 use crate::loops::record::{RunArmState, TaskRun};
-use crate::loops::{prompt, runner};
-use crate::{arms, comeback_methods};
+use crate::loops::runner;
 
 const COACH: &str = "coach";
 const BETWEEN_LOOKS: Duration = Duration::from_millis(200);
@@ -101,7 +101,11 @@ pub fn goes_from(daemon: &Daemon, session: &SessionId, part: CoachPart) -> bool 
 }
 
 pub fn coach_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, Coach)> {
-    let session = daemon.runs().session_coached_by(arm)?;
+    let is_the_coach = |run: &TaskRun| {
+        let coach = run.learning.coach.as_ref();
+        coach.is_some_and(|coach| coach.arm == *arm)
+    };
+    let session = daemon.runs().session_where(is_the_coach)?;
     let run = daemon.runs().get(&session)?;
     let coach = run.learning.coach.clone()?;
     Some((run, coach))
@@ -207,16 +211,18 @@ pub async fn tell(
     let Some(coach) = known else {
         return starts(daemon, run, part, ability, &text(&[]), &diffs).await;
     };
-    let works_in = run.places.first().map(|(repo, _)| repo);
-    let text = text(&changes::names_for(daemon, &diffs, &coach.arm, works_in));
-    let in_full = prompt::for_a_new_agent_session(&coach.prompt, &text);
-    comeback_methods::bring_back(daemon, &coach.arm).await;
-    daemon.change_run(&run.session, |run| {
-        if let Some(coach) = &mut run.learning.coach {
-            coach.part = part;
-        }
-    });
-    arms::submit_takos(daemon, &coach.arm, text, in_full).map(|_| ())
+    let told = Told {
+        arm: &coach.arm,
+        first_prompt: &coach.prompt,
+    };
+    let takes_the_part = || {
+        daemon.change_run(&run.session, |run| {
+            if let Some(coach) = &mut run.learning.coach {
+                coach.part = part;
+            }
+        });
+    };
+    told.hears(daemon, run, &diffs, text, takes_the_part).await
 }
 
 async fn until_the_question_is_asked(daemon: &Daemon, session: &SessionId) {

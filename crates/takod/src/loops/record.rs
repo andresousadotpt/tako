@@ -107,6 +107,12 @@ impl TaskRun {
         if let Some(coach) = &mut run.learning.coach {
             hide(&mut coach.prompt);
         }
+        if let Some(scribe) = &mut run.learning.scribe {
+            hide(&mut scribe.prompt);
+        }
+        for own in &mut run.learning.may_become {
+            hide(&mut own.what_happened);
+        }
         for words in &mut run.words {
             hide(&mut words.text);
         }

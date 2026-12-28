@@ -18,6 +18,7 @@ pub const TASK: &str = "Add retry to the sync client.";
 
 pub const HOME: &str = "{home}";
 
+const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n    url: [/rawInput/url]\n";
 const POLL: Duration = Duration::from_millis(20);
 const OPENS: &str = "    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } }\n    - expect: session/";
 
@@ -110,7 +111,7 @@ impl LoopTest {
             .map(|(actor, script)| FakeAgent {
                 name: actor.name,
                 script,
-                extra: "",
+                extra: REQUESTS,
             })
             .collect();
         write_agents(home.path(), Path::new(fake_agent), &agents);

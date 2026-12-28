@@ -68,14 +68,23 @@ fn clean_host(host: &str) -> String {
 }
 
 fn command(tool_call: &Value, requests: &Requests) -> Option<Action> {
-    match first_value(tool_call, &requests.command)? {
-        Value::String(line) => Some(Action::Run(line.clone())),
+    command_line(tool_call, Some(requests)).map(Action::Run)
+}
+
+pub fn command_line(tool_call: &Value, requests: Option<&Requests>) -> Option<String> {
+    match first_value(tool_call, &requests?.command)? {
+        Value::String(line) => Some(line.clone()),
         Value::Array(words) => {
             let words: Option<Vec<&str>> = words.iter().map(Value::as_str).collect();
-            Some(Action::Run(shell::join(&words?)))
+            Some(shell::join(&words?))
         }
         _ => None,
     }
+}
+
+pub fn url(tool_call: &Value, requests: Option<&Requests>) -> Option<String> {
+    let url = first_value(tool_call, &requests?.url)?;
+    url.as_str().map(str::to_string)
 }
 
 fn mcp_tool(tool_call: &Value, mcp: Option<&McpRequests>) -> Option<Action> {

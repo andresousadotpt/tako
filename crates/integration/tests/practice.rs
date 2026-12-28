@@ -1,0 +1,308 @@
+use std::fs;
+use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tako_integration::WAIT;
+use tako_integration::loops::{Actor, LoopTest, call, turn};
+use tako_protocol::guess::{GuessAnswer, GuessReply, GuessedFile, TaskAnswerParams};
+use tako_protocol::retro::{RetroReply, TaskRetroParams};
+use tako_protocol::task::{Confidence, LoopRunState, Task};
+use takod::CoachTimes;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const LEARNS: &str = "learning: full\n";
+const LIGHT: &str = "";
+const CLIENT: &str = "client.ts";
+const QUESTION: &str = "Why does the retry send a key?";
+const RUNS_TESTS: &str = "    - send: { sessionUpdate: tool_call, toolCallId: run-1, title: npm test, kind: execute, rawInput: { command: npm test } }\n    - send: { sessionUpdate: tool_call_update, toolCallId: run-1, status: completed, rawOutput: { stdout: \"saves once: passed\" } }\n";
+const OPENS_A_PAGE: &str = "    - send: { sessionUpdate: tool_call, toolCallId: page-1, title: Fetch, kind: fetch, rawInput: { url: \"https://example.com/spec\" } }\n";
+const POLL: Duration = Duration::from_millis(20);
+
+fn ship(learning: &str) -> String {
+    format!(
+        "name: ship\nintent: feature\n{learning}stages:\n    - stage: predict\n    - stage: write\n      arms: [writer]\n    - stage: compare\n    - stage: keep\n"
+    )
+}
+
+fn writes() -> String {
+    let write = format!("    - write: {{ path: {CLIENT}, text: \"send(key)\\nsave(key)\\n\" }}\n");
+    turn(&(write + RUNS_TESTS + OPENS_A_PAGE), "A retry sends a key.")
+}
+
+fn item(changes: Value) -> Value {
+    let mut item = json!({
+        "about": 1,
+        "question": QUESTION,
+        "answer": "A retry can send the same write twice.",
+        "is_shown_in_the_source": true,
+        "format": "explain",
+        "ability": "understanding",
+        "source": { "kind": "code", "file": CLIENT, "lines": "1-2" },
+    });
+    let changes = changes.as_object().unwrap().clone();
+    item.as_object_mut().unwrap().extend(changes);
+    item
+}
+
+fn adds(changes: Value) -> String {
+    call("item_add", item(changes))
+}
+
+fn start(learning: &str, scribe: &str) -> LoopTest {
+    let writer = writes();
+    let coach = turn("", "Nothing to ask.");
+    let actor = |name, fields, turns| Actor {
+        name,
+        fields,
+        turns,
+    };
+    let actors = [
+        actor("writer", "tools: [read, edit]", writer.as_str()),
+        actor("coach", "tools: [read]", coach.as_str()),
+        actor("scribe", "tools: [read]", scribe),
+    ];
+    let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship(learning), &actors);
+    test.arms.start("writer", "/ship Give each request a key.");
+    test.until_task(|task| is_done(task) && task.open_guess().is_some());
+    test
+}
+
+fn is_done(task: &Task) -> bool {
+    let run = task.run.as_ref();
+    run.is_some_and(|run| run.state == LoopRunState::Done)
+}
+
+fn answer(test: &LoopTest, reply: GuessReply) -> Task {
+    let params = TaskAnswerParams {
+        session: test.arms.session.clone(),
+        task: test.task().task,
+        reply,
+        seconds: 9,
+    };
+    test.arms.app.answer_guess(&params).unwrap();
+    test.until_task(|task| !task.compares.is_empty())
+}
+
+fn guesses(test: &LoopTest, path: &str, confidence: Confidence) -> Task {
+    let mut repos = test.arms.app.list_repos().unwrap().repos;
+    let file = GuessedFile {
+        repo: repos.remove(0).repo,
+        path: path.to_string(),
+    };
+    let answer_with = GuessAnswer::Files { files: vec![file] };
+    let reply = GuessReply::Guess {
+        answer: answer_with,
+        confidence,
+    };
+    answer(test, reply)
+}
+
+fn is_surprised(test: &LoopTest) -> Task {
+    guesses(test, "README.md", Confidence::Certain)
+}
+
+fn practice_folder(test: &LoopTest) -> PathBuf {
+    let mut repos = test.arms.app.list_repos().unwrap().repos;
+    let repo = repos.remove(0).repo;
+    test.home.path().join("repos").join(repo.0).join("practice")
+}
+
+fn items(test: &LoopTest) -> Vec<String> {
+    let entries = fs::read_dir(practice_folder(test)).into_iter().flatten();
+    let texts = entries.map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap());
+    texts.collect()
+}
+
+fn until(what: &str, is_so: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !is_so() {
+        assert!(started.elapsed() < WAIT, "never: {what}");
+        thread::sleep(POLL);
+    }
+}
+
+fn until_the_scribe_ends(test: &LoopTest, turns: usize) {
+    until("the Scribe ends its turn", || {
+        let activity = test.arms.app.list_activity(&test.arms.session).unwrap();
+        let rows = serde_json::to_value(activity.rows).unwrap();
+        let is_the_scribe = |row: &Value| row["arm"].as_str().unwrap().starts_with("scribe");
+        let ended = |row: &&Value| is_the_scribe(row) && row["state"]["is"] == "ended";
+        rows.as_array().unwrap().iter().filter(ended).count() >= turns
+    });
+}
+
+fn ends_with(test: &LoopTest) -> String {
+    let activity = test.arms.app.list_activity(&test.arms.session).unwrap();
+    serde_json::to_string(&activity.rows).unwrap()
+}
+
+#[test]
+fn a_surprise_becomes_an_item_with_its_source() {
+    let tag = json!({ "name": "Idempotency", "about": "Doing it twice changes nothing", "files": [CLIENT] });
+    let turns = turn(&(call("concept_tag", tag) + &adds(json!({}))), "Kept one.");
+    let test = start(LIGHT, &turns);
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+
+    let told = &test.prompts("scribe")[0];
+    assert!(told.contains("The user was certain."), "{told}");
+    assert!(told.contains("client.ts (a surprise)"), "{told}");
+    assert!(told.contains("1 item at most"), "{told}");
+    let items = items(&test);
+    assert_eq!(items.len(), 1, "{}", ends_with(&test));
+    for part in [
+        "from: surprise",
+        "code: client.ts",
+        "lines: 1-2",
+        QUESTION,
+        "## Answer",
+    ] {
+        assert!(items[0].contains(part), "{part} isn't in {}", items[0]);
+    }
+}
+
+#[test]
+fn a_right_guess_you_were_sure_of_makes_no_item() {
+    let test = start(LIGHT, &turn("", "Only tags."));
+    guesses(&test, CLIENT, Confidence::Certain);
+    until_the_scribe_ends(&test, 1);
+    let told = &test.prompts("scribe")[0];
+    assert!(told.contains("make no practice item"), "{told}");
+    assert!(items(&test).is_empty());
+}
+
+#[test]
+fn one_thing_makes_one_item() {
+    let first = json!({ "source": { "kind": "code", "file": CLIENT, "lines": "1-1" } });
+    let second = json!({ "question": "What does save do?", "source": { "kind": "code", "file": CLIENT, "lines": "2-2" } });
+    let test = start(LEARNS, &turn(&(adds(first) + &adds(second)), "Two."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    assert_eq!(items(&test).len(), 1);
+    assert!(ends_with(&test).contains("Each line can become one item"));
+}
+
+#[test]
+fn a_source_that_isnt_real_makes_no_item() {
+    let source = |source: Value| json!({ "source": source });
+    let refused = [
+        (
+            source(json!({ "kind": "code", "file": CLIENT, "lines": "1-9" })),
+            "has no lines 1-9",
+        ),
+        (
+            source(json!({ "kind": "code", "file": "../client.ts", "lines": "1-2" })),
+            "Not in the repo",
+        ),
+        (
+            source(json!({ "kind": "doc", "url": "https://example.com/other", "tier": 1 })),
+            "No arm opened",
+        ),
+        (
+            source(json!({ "kind": "doc", "url": "http://example.com/spec", "tier": 1 })),
+            "isn't an https link",
+        ),
+        (
+            source(
+                json!({ "kind": "test", "file": CLIENT, "lines": "1-2", "command": "npm run lint" }),
+            ),
+            "No arm ran npm run lint",
+        ),
+        (
+            json!({ "format": "trace", "choices": ["twice", "never"], "right": 1, "code": "send(key)", "command": "npm test" }),
+            "doesn't have the right choice",
+        ),
+    ];
+    for (changes, why) in refused {
+        let test = start(LIGHT, &turn(&adds(changes), "One."));
+        is_surprised(&test);
+        until_the_scribe_ends(&test, 1);
+        assert!(items(&test).is_empty(), "{why}");
+        assert!(
+            ends_with(&test).contains(why),
+            "{why}: {}",
+            ends_with(&test)
+        );
+    }
+}
+
+#[test]
+fn an_answer_that_ran_or_was_read_becomes_an_item() {
+    let page = json!({ "kind": "doc", "url": "https://example.com/spec", "tier": 1 });
+    let proven = [
+        json!({ "source": page }),
+        json!({ "source": { "kind": "test", "file": CLIENT, "lines": "1-2", "command": "npm test" } }),
+        json!({ "format": "trace", "choices": ["saves once", "saves twice"], "right": 1, "code": "send(key)", "command": "npm test" }),
+    ];
+    for changes in proven {
+        let test = start(LIGHT, &turn(&adds(changes), "One."));
+        is_surprised(&test);
+        until_the_scribe_ends(&test, 1);
+        assert_eq!(items(&test).len(), 1, "{}", ends_with(&test));
+    }
+}
+
+#[test]
+fn an_answer_the_scribe_only_reasoned_makes_no_item() {
+    let reasoned = json!({ "is_shown_in_the_source": false });
+    let test = start(LIGHT, &turn(&adds(reasoned), "None."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    assert!(items(&test).is_empty());
+    let has_room = test.run_file();
+    assert!(has_room.contains("items_made: 0"), "{has_room}");
+}
+
+#[test]
+fn your_note_reaches_the_scribe_too() {
+    let second = json!({ "about": 2, "question": "What does save do?", "source": { "kind": "code", "file": CLIENT, "lines": "2-2" } });
+    let turns = turn("", "None.") + &turn(&adds(second), "One.");
+    let test = start(LEARNS, &turns);
+    let task = is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    let session = &test.arms.session;
+    let app = &test.arms.app;
+    app.close_compare(session, &task.task, &task.compares[0].compare)
+        .unwrap();
+    app.answer_retro(&TaskRetroParams {
+        session: session.clone(),
+        task: task.task.clone(),
+        reply: RetroReply::Save {
+            text: "That save runs twice.".to_string(),
+        },
+    })
+    .unwrap();
+    until_the_scribe_ends(&test, 2);
+    let told = &test.prompts("scribe")[1];
+    assert!(
+        told.contains("2. The user wrote what surprised them: That save runs twice."),
+        "{told}"
+    );
+    let items = items(&test);
+    assert!(items[0].contains("from: your_note"), "{items:?}");
+}
+
+#[test]
+fn a_loop_that_doesnt_teach_starts_no_scribe() {
+    let writer = writes();
+    let actors = [
+        Actor {
+            name: "writer",
+            fields: "tools: [read, edit]",
+            turns: &writer,
+        },
+        Actor {
+            name: "scribe",
+            fields: "tools: [read]",
+            turns: "",
+        },
+    ];
+    let test = LoopTest::prepare(FAKE_AGENT, &ship("learning: none\n"), &actors);
+    test.arms.start("writer", "/ship Give each request a key.");
+    test.until_task(is_done);
+    test.arms.app.list_activity(&test.arms.session).unwrap();
+    assert!(!test.run_file().contains("has_kept: true"));
+    assert!(test.prompts("scribe").is_empty());
+}

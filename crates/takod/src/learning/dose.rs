@@ -33,6 +33,14 @@ impl Dose {
         self != Dose::JustShip
     }
 
+    pub fn most_items(self) -> usize {
+        match self {
+            Dose::JustShip => 0,
+            Dose::ExplainOnly | Dose::Light => 1,
+            Dose::Full => 3,
+        }
+    }
+
     pub fn has_a_guess(self) -> bool {
         matches!(self, Dose::Light | Dose::Full)
     }

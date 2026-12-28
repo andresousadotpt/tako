@@ -8,13 +8,13 @@ use tako_protocol::storage::RepoId;
 use tako_redact::redact;
 
 use super::loop_tools::{CONCEPT_TAG, NOT_YOURS, part_of, read, tool as new_tool};
+use super::task_files::TaskFiles;
 use crate::daemon::Daemon;
-use crate::files::FolderFiles;
 use crate::learner;
 use crate::learner::tags::NewTag;
-use crate::loops::record::{RunArm, TaskRun};
+use crate::learning::{SCRIBE, scribe_of};
+use crate::loops::record::TaskRun;
 
-const SCRIBE: &str = "scribe";
 const MOST_FILES: usize = 5;
 const LONGEST_NAME: usize = 60;
 const LONGEST_ABOUT: usize = 200;
@@ -35,8 +35,10 @@ struct Sorted {
     not_in_the_repo: Vec<String>,
 }
 
-pub fn is_the_scribe(own: &RunArm) -> bool {
-    own.name == SCRIBE
+pub fn run_of_a_scribe(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, Option<RepoId>)> {
+    let in_a_stage = part_of(daemon, arm).filter(|(_, own)| own.name == SCRIBE);
+    let in_a_stage = in_a_stage.map(|(run, own)| (run, Some(own.repo)));
+    in_a_stage.or_else(|| Some((scribe_of(daemon, arm)?, None)))
 }
 
 pub fn tool(daemon: &Daemon, run: &TaskRun) -> Tool {
@@ -65,15 +67,13 @@ pub fn tool(daemon: &Daemon, run: &TaskRun) -> Tool {
 
 pub async fn tag(daemon: Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String, String> {
     let args: TagArgs = read(arguments, CONCEPT_TAG)?;
-    let (run, own) = part_of(&daemon, arm)
-        .filter(|(_, own)| is_the_scribe(own))
-        .ok_or(NOT_YOURS)?;
+    let (run, repo) = run_of_a_scribe(&daemon, arm).ok_or(NOT_YOURS)?;
     let name = one_line("name", &args.name, LONGEST_NAME)?;
     let about = one_line("about", &args.about, LONGEST_ABOUT)?;
     if args.files.len() > MOST_FILES {
         return Err(format!("Name at most {MOST_FILES} files."));
     }
-    let sorted = sort(&daemon, &run, &own, args.files).await;
+    let sorted = sort(&daemon, &run, repo.as_ref(), args.files).await;
     let left_out = sorted.not_in_the_repo.join(", ");
     if sorted.found.is_empty() && !left_out.is_empty() {
         return Err(format!("Not in the repo: {left_out}."));
@@ -107,26 +107,20 @@ fn one_line(field: &str, text: &str, longest: usize) -> Result<String, String> {
     Ok(text)
 }
 
-async fn sort(daemon: &Daemon, run: &TaskRun, own: &RunArm, files: Vec<String>) -> Sorted {
-    let (mine, others): (Vec<_>, Vec<_>) =
-        run.places.iter().partition(|(repo, _)| *repo == own.repo);
-    let mut listed = Vec::new();
-    for (repo, place) in mine.into_iter().chain(others) {
-        if let Ok(files) = daemon.file_lists().files(place.folder()).await {
-            listed.push((repo, files));
-        }
-    }
+async fn sort(
+    daemon: &Daemon,
+    run: &TaskRun,
+    first: Option<&RepoId>,
+    files: Vec<String>,
+) -> Sorted {
+    let listed = TaskFiles::of(daemon, run, first).await;
     let mut sorted = Sorted {
         found: Vec::new(),
         not_in_the_repo: Vec::new(),
     };
     for file in files {
-        let holds_it = |(_, files): &&(&RepoId, FolderFiles)| {
-            let mut paths = files.paths.iter();
-            paths.any(|path| AsRef::<str>::as_ref(path) == file)
-        };
-        match listed.iter().find(holds_it) {
-            Some((repo, _)) => sorted.found.push(((*repo).clone(), file)),
+        match listed.repo_with(&file) {
+            Some(repo) => sorted.found.push((repo.clone(), file)),
             None => sorted.not_in_the_repo.push(file),
         }
     }

@@ -15,6 +15,7 @@ use super::coach;
 use super::coach_prompt::in_words;
 use super::evidence;
 use super::guess::COMPARE;
+use super::keep;
 use super::of_run::AsksYou;
 use crate::daemon::Daemon;
 use crate::git::changes::Change;
@@ -216,6 +217,7 @@ pub async fn show_unchecked(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) 
         ..unchecked(guess, by, result)
     };
     show(daemon, run, compare);
+    keep::starts_when_it_is_time(daemon, &run.session).await;
 }
 
 fn unchecked_result(run: &TaskRun, evidence: &[Evidence], changed: &Changes) -> Vec<String> {
@@ -349,6 +351,8 @@ impl Checked {
         if show(daemon, run, self.compare) {
             save(daemon, run, &what, self.files);
         }
+        let (daemon, session) = (Arc::clone(daemon), run.session.clone());
+        tokio::spawn(async move { keep::starts_when_it_is_time(&daemon, &session).await });
     }
 }
 

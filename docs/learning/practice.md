@@ -8,7 +8,7 @@ Only for things that aren't obvious **to you**. "Not obvious" is the gap between
 
 - your prediction was wrong (always when you were confident and wrong),
 - the concept is new to you,
-- a high-stakes change shipped without your review, or
+- you skipped the question about a high-stakes change, or left a gap in your answer, or
 - an arm hit [an error that teaches something](#errors-that-arms-fix).
 
 Your confidence decides what happens:
@@ -94,7 +94,7 @@ A wrong item teaches a wrong fact, and you trust it because it came from your ow
     - Tier 3: everything else, always labeled.
     - Confirm product behavior (limits, defaults, config) in Tier 1.
 - **Read the real code**, at the release tag. Not from memory, not the default branch.
-- **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. tako doesn't make an item that rests only on inferred claims, or it marks the item unconfirmed.
-- **Run it when possible.** For "predict the output" and "break it", the answer comes from running the code or tests, not from the model.
-- **"Read this"** on every item: 1–3 links to the primary source, best first, with what to look for and how long it takes. It also builds the habit of reading primary sources.
+- **`[AI INFERRED]`** marks anything the agent reasoned but didn't read in a source. tako doesn't make an item that rests only on inferred claims.
+- **It ran.** For "predict the output" and "break it", the answer comes from a command that an arm ran, not from the model.
+- **"Read this"** on every item: up to 3 pages that an arm read for this task, best first, with what to look for and how long it takes. With no page, it opens the source: the code or the test. It builds the habit of reading primary sources.
 - **Flag bad items.** One tap removes the item. It doesn't count against you.

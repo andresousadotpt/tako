@@ -145,18 +145,27 @@ The Writer leaves code for you, as big as your [skill dial](0021-learner-model.m
 
 ### Keep
 
-After Compare, the Scribe gets the compare, your answers, and the handoffs. It tags files with `concept_tag`, then makes items with `item_add`: as many as the dose allows, or none.
+Once the loop is done and your guess is checked, the Scribe starts next to the loop, like the Coach. It gets the diff, the handoffs, and a numbered list of what may become an item. It tags files with `concept_tag`, then makes items with `item_add`: as many as the dose allows, or none.
 
-`takod` tells it what may become an item, so the rule doesn't depend on the model:
+`takod` writes that list, so the rule doesn't depend on the model:
 
-| What happened                                       | Item                           |
-| --------------------------------------------------- | ------------------------------ |
-| Wrong, and certain or fairly sure                   | Yes, always                    |
-| Right, but guessing                                 | A light one, back soon         |
-| Close                                               | One, about the part you missed |
-| Wrong and guessing, or a gap                        | One that teaches first         |
-| Right, and certain or fairly sure                   | None                           |
-| An [error that an arm fixed](#errors-that-arms-fix) | One, when the dose has room    |
+| What happened                                       | Item                                | `from`        |
+| --------------------------------------------------- | ----------------------------------- | ------------- |
+| Wrong, and certain or fairly sure                   | Yes, always                         | `surprise`    |
+| Right, but guessing                                 | A light one, back soon              | `lucky_guess` |
+| Close                                               | One, about the part you missed      | `missed`      |
+| Wrong and guessing, or a gap                        | One that teaches first              | `new`         |
+| Right, and certain or fairly sure                   | None                                |               |
+| A gap in your explain back that you left            | One, about the gap                  | `missed`      |
+| An explain back that you skipped                    | One that teaches first              | `new`         |
+| Your line in the retro                              | One, when nothing asks about it yet | `your_note`   |
+| An [error that an arm fixed](#errors-that-arms-fix) | One, when the dose has room         | `fixed_error` |
+
+- **Each line makes one item at most.** `item_add` names the line's number, and `takod` crosses it off.
+- **What happens later,** like a skipped explain back or your retro line, goes to the same Scribe as a new line.
+- **Your weakest ability** in the area is in its prompt. When two formats fit, it picks the one that trains it.
+- **No list and no changed file:** the Scribe doesn't start.
+- **A loop with no `keep` stage** has no Scribe.
 
 ### Practice items
 
@@ -169,19 +178,29 @@ One Markdown file per item. You own it, and can change it.
 ---
 format: multiple_choice
 ability: understanding
-files: [src/sync/client.ts]
-concepts: [idempotency]
-choices: ["It's faster", "The server saves a write once", "The API needs it"]
+concepts:
+    - idempotency
+choices:
+    - It's faster
+    - The server saves a write once
+    - The API needs it
 right: 2
-source: { code: src/sync/client.ts, lines: 41-45, commit: 3f2c1ab }
+source:
+    code: src/sync/client.ts
+    lines: 41-45
+    hash: 9f2b61c07d3e4a18
+    commit: 3f2c1ab
 read_this:
-    - {
-          url: "https://example.com/spec#idempotency",
-          look_for: "What the server does with a key it knows",
-          minutes: 3,
-      }
+    - url: https://example.com/spec#idempotency
+      look_for: What the server does with a key it knows
+      minutes: 3
 made:
-    { at: 2026-12-28, by: scribe, from: surprise, session: add-retry, task: 2 }
+    at: 2026-12-28T10:04:00Z
+    by: scribe
+    from: surprise
+    session: add-retry
+    task: task-2
+    arm: scribe-4
 ---
 
 Why does the retry send a key with each batch?
@@ -191,20 +210,36 @@ Why does the retry send a key with each batch?
 A retry can send the same write twice. With the key, the server saves it once.
 ```
 
-- **`format`:** `flashcard`, `explain`, `trace`, `order_lines`, `multiple_choice`, `coding`, `break_it`, or `drill`. Each one has the extra fields its card on screen 17 needs, like `choices` or `lines`.
-- **`source`:** `code`, `test`, `doc`, or `error`.
+- **`format`:** one of the eight on screen 17. Some have more fields:
+
+    | Format                              | Fields                                                                      |
+    | ----------------------------------- | --------------------------------------------------------------------------- |
+    | `flashcard`, `explain`, and `drill` | None                                                                        |
+    | `multiple_choice`                   | `choices` (2 to 4) and `right`, which counts from 1                         |
+    | `trace`                             | `choices`, `right`, `code`, and `command`                                   |
+    | `order_lines`                       | `in_order`: 3 to 8 lines of the source                                      |
+    | `coding`                            | `code` with `____` once, where you write, and `command`: the test that runs |
+    | `break_it`                          | `choices`, `right`, `code` (the change), and `command`                      |
+
+- **`source`:** `code` with its `lines`, a `test` with its lines and the command it `passed_with`, or a `doc` with its `tier` and `version`.
+- **`hash`** is a hash of those lines, without their indentation.
+- **`commit`** is the commit that has them. A new item has none, because an arm's change isn't committed yet. `takod` fills it in later.
 - **`state`:** `changed` when its code changed, `flagged` when you flagged it, and `later` when it was too hard. Without it, the item is active.
+- **`read_this`** holds up to 3 pages that an arm opened in this task. With none, **Read this** opens the source itself.
 
 **`takod` checks each item** before it saves it:
 
-| Check                                                                       | When it fails                                 |
-| --------------------------------------------------------------------------- | --------------------------------------------- |
-| The file has these lines at this commit                                     | The Scribe gets the error, and can call again |
-| A `trace` or `break_it` item has a command, and it gave this answer         | The same                                      |
-| A doc link is `https`, and an arm opened it in this task                    | The same                                      |
-| The Scribe says that it inferred the answer, and the source doesn't hold it | No item                                       |
-| No [secret](../adrs/0014-trust-sandbox.md) in any field                     | Removed. When it's in the answer, no item     |
-| No active item asks about the same lines                                    | No item                                       |
+| Check                                                                                                            | When it fails                                 |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| The file is in the repo, has these lines, and no rule hides it                                                   | The Scribe gets the error, and can call again |
+| An arm ran the `command` in this task, and it didn't fail. For `trace` and `break_it`, its output has the answer | The same                                      |
+| The `code` of a `trace`, and the lines of `order_lines`, are lines of the source in the same order               | The same                                      |
+| A link is `https`, and an arm opened it in this task                                                             | The same                                      |
+| The source shows the answer. The Scribe says so in `is_shown_in_the_source`                                      | No item                                       |
+| No [secret](../adrs/0014-trust-sandbox.md) in any field                                                          | Removed. When it's in the answer, no item     |
+| No active item asks the same, or is about the same lines                                                         | No item                                       |
+
+`takod` runs no command for an item. It reads what the arms ran, from their tool calls. After a restart of `takod`, those calls are gone, so an item that needs one gets an error.
 
 **When the code changes.** An item with a `code` source keeps a hash of its lines. After `HEAD` moves, `takod` looks for those lines in the file. Moved: it updates the line numbers. Gone or different: the item gets `state: changed`. Its question is then "This changed. What do you think changed, and why?", and the answer is the diff. It needs no model until you answer.
 
@@ -242,7 +277,7 @@ That a retry can save a write twice.
 
 `repo` is the session's first one. A session with no repo has none.
 
-When the line names something no item asks about, the Scribe makes one. It counts toward the task's limit.
+The line also goes to the [Scribe](#keep). When no item asks about it yet, it makes one. It counts toward the task's limit.
 
 ### Friction
 
@@ -279,7 +314,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
 | `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`                                                           |
 | `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
-| `item_add`     | Scribe                                                 | The fields of an item                                                                      |
+| `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item      |
 
 ### Parts
 
@@ -290,10 +325,11 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
 | `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
 | `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause  |
-| `keep`                                                                         | `crates/takod/src/learning/` | The Keep stage                                       |
+| `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item |
 | `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                        |
 | `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                           |
-| `items`                                                                        | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
+| `item`, `check`, `shelf`                                                       | `crates/takod/src/practice/` | Read, check, and write items                         |
+| `calls`                                                                        | `crates/takod/src/practice/` | What an arm ran and opened, from its tool calls      |
 | `fixed_errors`                                                                 | `crates/takod/src/practice/` | Find an error that an arm fixed                      |
 | `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
 
@@ -332,7 +368,7 @@ When blanks show:
 
 - **Speed:** the arms' start times with and without a guess differ by 2 seconds at most, from the cache warm. The guess card opens in under 100 ms once its question is there.
 - **Tokens:** the Coach and the Scribe get the diff and the handoffs, not the threads. The usage log names them, so each task shows what learning cost. `make test-loops` measures it, with your OK for each run.
-- **Security and privacy:** what the Coach and the Scribe write is untrusted text from code they read. `takod` redacts it, limits its length, and shows it as plain text. The command of a `trace` item runs only under your permission rules, like an arm's.
+- **Security and privacy:** what the Coach and the Scribe write is untrusted text from code they read. `takod` redacts it, limits its length, and shows it as plain text. `takod` never runs a command that the Scribe names.
 - **Tests:**
     - **Unit:** the dose for each cell, dial, and loop field. The table of what becomes an item. The timer, with a fake clock. The easier forms. Each check of an item.
     - **Socket:** arms start while a question is open. The hidden parts are marked until the answer. A late Coach gives the question about files. A confident wrong guess reaches the Scribe. A blank you hand back is in learning debt. A restart keeps the question.

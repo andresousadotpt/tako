@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
@@ -6,6 +8,7 @@ use tako_protocol::types::Empty;
 use tako_redact::redact;
 use time::OffsetDateTime;
 
+use super::keep;
 use crate::daemon::Daemon;
 use crate::notes::{self, NewNote, WrittenBy};
 use crate::params::field;
@@ -39,7 +42,7 @@ fn is_on(settings: &Value) -> bool {
     }
 }
 
-pub fn answer(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
     let params = TaskRetroParams {
         session: field(params, "session")?,
         task: field(params, "task")?,
@@ -70,6 +73,11 @@ pub fn answer(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError
         *retro = Some(Retro::Saved);
         Ok(())
     })?;
+    let run = daemon.runs().get(&params.session);
+    let run = run.filter(|run| run.task == params.task);
+    if let (Some(run), Some(line)) = (run, &your_line) {
+        keep::wrote_a_note(daemon, &run, line);
+    }
     Ok(Empty {})
 }
 

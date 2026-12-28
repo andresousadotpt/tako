@@ -12,7 +12,7 @@ use tako_protocol::task::Task;
 use tako_protocol::types::{Empty, SessionId};
 
 use super::coach::{self, CoachPart, ThenAsks};
-use super::coach_prompt;
+use super::{coach_prompt, keep};
 use crate::daemon::Daemon;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::loops::record::TaskRun;
@@ -160,6 +160,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
                 save(daemon, &run, &now, answered(Outcome::Wrong, now.seconds));
             }
             is_owed(daemon, &run, &now);
+            keep::didnt_explain(daemon, &run, &now.question, &before);
         }
         _ => {}
     }

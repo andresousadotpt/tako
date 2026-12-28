@@ -169,22 +169,29 @@ pub fn line_of(
     path: &str,
     line: u32,
 ) -> Option<String> {
+    line_in(&text_of(daemon, run, repo, path)?, line)
+}
+
+pub fn text_of(daemon: &Daemon, run: &TaskRun, repo: &RepoId, path: &str) -> Option<String> {
     let target = target_of(daemon, run, run.place_in(repo)?)?;
     let full = target.worktree.join(path);
     if is_hidden(daemon, &target, &full) {
         return None;
     }
-    line_in(&full, line)
+    text_in(&full)
 }
 
-fn line_in(file: &Path, line: u32) -> Option<String> {
+fn text_in(file: &Path) -> Option<String> {
     let about = fs::symlink_metadata(file).ok()?;
     let is_small = usize::try_from(about.len()).is_ok_and(|bytes| bytes <= MOST_BYTES);
     if !about.is_file() || !is_small {
         return None;
     }
+    fs::read_to_string(file).ok()
+}
+
+fn line_in(text: &str, line: u32) -> Option<String> {
     let at = usize::try_from(line).ok()?.checked_sub(1)?;
-    let text = fs::read_to_string(file).ok()?;
     text.lines().nth(at).map(str::to_string)
 }
 
@@ -217,10 +224,11 @@ mod tests {
         let link = folder.path().join("link.ts");
         symlink(&file, &link).unwrap();
 
-        assert_eq!(line_in(&file, 2).as_deref(), Some("two"));
-        assert_eq!(line_in(&file, 0), None);
-        assert_eq!(line_in(&file, 3), None);
-        assert_eq!(line_in(&link, 2), None);
+        let line = |file: &Path, line| line_in(&text_in(file)?, line);
+        assert_eq!(line(&file, 2).as_deref(), Some("two"));
+        assert_eq!(line(&file, 0), None);
+        assert_eq!(line(&file, 3), None);
+        assert_eq!(line(&link, 2), None);
     }
 
     #[test]

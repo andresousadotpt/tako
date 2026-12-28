@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use super::coach::Coach;
 use super::dial::LearningDial;
 use super::dose::Dose;
+use super::keep::{MayBecomeAnItem, Scribe};
 use crate::timestamp;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +32,14 @@ pub struct LearningOfRun {
     pub stub: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub a_part_is_yours: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_kept: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scribe: Option<Scribe>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub may_become: Vec<MayBecomeAnItem>,
+    #[serde(default)]
+    pub items_made: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,13 +64,17 @@ impl LearningOfRun {
             took_seconds: None,
             stub: None,
             a_part_is_yours: false,
+            has_kept: false,
+            scribe: None,
+            may_become: Vec::new(),
+            items_made: 0,
         }
     }
 
     pub fn asks_for_a_guess(&self, found: &Found) -> AsksYou {
         if self.question.is_none() && !self.changes_files() {
             AsksYou::Never
-        } else if Dose::of(found, self.dial, self.of_loop).has_a_guess() {
+        } else if self.dose(found).has_a_guess() {
             AsksYou::Now
         } else if Dose::on_the_grid(found).has_a_guess() {
             AsksYou::NotButOwed
@@ -71,7 +84,11 @@ impl LearningOfRun {
     }
 
     pub fn asks_why_its_safe(&self, found: &Found) -> bool {
-        found.stakes == Stakes::High && Dose::of(found, self.dial, self.of_loop).teaches()
+        found.stakes == Stakes::High && self.dose(found).teaches()
+    }
+
+    pub fn dose(&self, found: &Found) -> Dose {
+        Dose::of(found, self.dial, self.of_loop)
     }
 
     pub fn leaves_a_part(&self) -> bool {

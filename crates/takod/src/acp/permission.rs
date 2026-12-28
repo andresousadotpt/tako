@@ -248,6 +248,7 @@ mod tests {
             "guess_judge",
             "evidence_add",
             "blank_leave",
+            "item_add",
             "search",
             "read",
             "history",

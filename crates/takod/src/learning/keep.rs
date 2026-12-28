@@ -1,0 +1,289 @@
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use tako_protocol::arm::ArmId;
+use tako_protocol::explain::ExplainState;
+use tako_protocol::guess::GuessState;
+use tako_protocol::learner::{Ability, Area};
+use tako_protocol::loop_file::LoopEntry;
+use tako_protocol::task::{Compare, CompareOutcome, Confidence, Task};
+use tako_protocol::types::SessionId;
+use time::OffsetDateTime;
+
+use super::keep_prompt;
+use super::side_arm::Told;
+use crate::daemon::Daemon;
+use crate::loops::record::TaskRun;
+use crate::loops::run::RunState;
+use crate::loops::{changes, runner};
+use crate::practice::MadeFrom;
+
+pub const SCRIBE: &str = "scribe";
+const KEEP: &str = "keep";
+const WHOLE_REPO: &str = "";
+const NOT_ON_THE_LIST: &str =
+    "about is the number of a line under What may become an item. Each line can become one item.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scribe {
+    pub arm: ArmId,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MayBecomeAnItem {
+    pub from: MadeFrom,
+    pub what_happened: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_told: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_an_item: bool,
+}
+
+impl MayBecomeAnItem {
+    pub fn new(from: MadeFrom, what_happened: String) -> MayBecomeAnItem {
+        MayBecomeAnItem {
+            from,
+            what_happened,
+            is_told: false,
+            is_an_item: false,
+        }
+    }
+
+    fn of(compare: &Compare) -> Option<MayBecomeAnItem> {
+        let from = made_from(compare.outcome(), compare.confidence)?;
+        Some(MayBecomeAnItem::new(from, keep_prompt::compared(compare)))
+    }
+}
+
+fn made_from(outcome: CompareOutcome, confidence: Option<Confidence>) -> Option<MadeFrom> {
+    let is_a_guess = confidence.is_none_or(|sure| sure == Confidence::Guessing);
+    match outcome {
+        CompareOutcome::Surprise if is_a_guess => Some(MadeFrom::New),
+        CompareOutcome::Surprise => Some(MadeFrom::Surprise),
+        CompareOutcome::Right if is_a_guess => Some(MadeFrom::LuckyGuess),
+        CompareOutcome::Close => Some(MadeFrom::Missed),
+        CompareOutcome::Gap => Some(MadeFrom::New),
+        CompareOutcome::Right | CompareOutcome::NotChecked => None,
+    }
+}
+
+pub fn scribe_of(daemon: &Daemon, arm: &ArmId) -> Option<TaskRun> {
+    let is_the_scribe = |run: &TaskRun| {
+        let scribe = run.learning.scribe.as_ref();
+        scribe.is_some_and(|scribe| scribe.arm == *arm)
+    };
+    let session = daemon.runs().session_where(is_the_scribe)?;
+    daemon.runs().get(&session)
+}
+
+pub async fn starts_when_it_is_time(daemon: &Arc<Daemon>, session: &SessionId) {
+    let Some(run) = daemon.runs().get(session) else {
+        return;
+    };
+    let task = daemon.task(session).filter(|task| task.task == run.task);
+    if !task.is_some_and(|task| has_answered(&task)) || !keeps_something(&run) {
+        return;
+    }
+    let compare = daemon
+        .task(session)
+        .and_then(|mut task| task.compares.pop());
+    let is_first = daemon.change_run(session, |run| {
+        let is_first = !std::mem::replace(&mut run.learning.has_kept, true);
+        if is_first {
+            let new = compare.as_ref().and_then(MayBecomeAnItem::of);
+            run.learning.may_become.extend(new);
+        }
+        is_first
+    });
+    if is_first != Some(true) {
+        return;
+    }
+    starts(daemon, session).await;
+    tells_what_is_new(daemon, session).await;
+}
+
+fn has_answered(task: &Task) -> bool {
+    match task.guess.as_ref().map(|guess| &guess.state) {
+        None | Some(GuessState::Peeked) => true,
+        Some(GuessState::Coming | GuessState::Open) => false,
+        Some(GuessState::Guessed { .. } | GuessState::Gap) => !task.compares.is_empty(),
+    }
+}
+
+fn keeps_something(run: &TaskRun) -> bool {
+    let has_the_stage = run.run.entries.iter().any(|entry| match entry {
+        LoopEntry::Stage(stage) => stage.name == KEEP && stage.arms.is_empty(),
+        LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => false,
+    });
+    has_the_stage && run.run.state == RunState::Done && most_items(run) > 0
+}
+
+pub fn most_items(run: &TaskRun) -> usize {
+    run.learning.dose(&run.for_task.found).most_items()
+}
+
+async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
+    let Some(run) = daemon.runs().get(session) else {
+        return;
+    };
+    let diffs = changes::diffs(daemon, &run).await;
+    if diffs.is_empty() && run.learning.may_become.is_empty() {
+        return;
+    }
+    let weakest = weakest_ability(daemon, &run).await;
+    let text = keep_prompt::keep(&run.learning.may_become, most_items(&run), weakest);
+    let told = run.learning.may_become.len();
+    let started = |arm: &ArmId, prompt: &str| {
+        let scribe = Scribe {
+            arm: arm.clone(),
+            prompt: prompt.to_string(),
+        };
+        daemon.change_run(session, |run| {
+            run.learning.scribe = Some(scribe);
+            let listed = run.learning.may_become.iter_mut().take(told);
+            listed.for_each(|own| own.is_told = true);
+        });
+    };
+    let start =
+        runner::start_beside_the_loop(daemon, &run, SCRIBE, KEEP, &text, &diffs, started).await;
+    if let Err(error) = start {
+        tracing::warn!(error = error.message, %session, "the Scribe can't start");
+    }
+}
+
+async fn weakest_ability(daemon: &Arc<Daemon>, run: &TaskRun) -> Ability {
+    let area = run.places.first().map(|(repo, _)| Area::Code {
+        repo: repo.clone(),
+        path: run
+            .for_task
+            .found
+            .area
+            .clone()
+            .unwrap_or_else(|| WHOLE_REPO.to_string()),
+    });
+    let Some(area) = area else {
+        return Ability::Understanding;
+    };
+    let daemon = Arc::clone(daemon);
+    let known = tokio::task::spawn_blocking(move || {
+        daemon.learner().area(&area, OffsetDateTime::now_utc())
+    });
+    known
+        .await
+        .map_or(Ability::Understanding, |known| known.weakest)
+}
+
+pub fn also_happened(daemon: &Arc<Daemon>, run: &TaskRun, new: MayBecomeAnItem) {
+    let is_added = daemon.change_run(&run.session, |newest| {
+        let is_the_same = newest.task == run.task;
+        if is_the_same {
+            newest.learning.may_become.push(new);
+        }
+        is_the_same
+    });
+    if is_added == Some(true) {
+        let (daemon, session) = (Arc::clone(daemon), run.session.clone());
+        tokio::spawn(async move { tells_what_is_new(&daemon, &session).await });
+    }
+}
+
+async fn tells_what_is_new(daemon: &Arc<Daemon>, session: &SessionId) {
+    let new = daemon.change_run(session, |run| {
+        let scribe = run.learning.scribe.clone()?;
+        let has_room = run.learning.items_made < most_items(run);
+        let listed = &mut run.learning.may_become;
+        let is_new = has_room && listed.iter().any(|own| !own.is_told);
+        listed.iter_mut().for_each(|own| own.is_told = true);
+        is_new.then_some(scribe)
+    });
+    let (Some(Some(scribe)), Some(run)) = (new, daemon.runs().get(session)) else {
+        return;
+    };
+    let left = most_items(&run).saturating_sub(run.learning.items_made);
+    let told = Told {
+        arm: &scribe.arm,
+        first_prompt: &scribe.prompt,
+    };
+    let text = |_: &[String]| keep_prompt::one_more(&run.learning.may_become, left);
+    if let Err(error) = told.hears(daemon, &run, &[], text, || {}).await {
+        tracing::warn!(error = error.message, %session, "can't tell the Scribe more");
+    }
+}
+
+pub fn takes_a_place(
+    daemon: &Daemon,
+    session: &SessionId,
+    about: usize,
+) -> Result<MadeFrom, String> {
+    let taken = daemon.change_run(session, |run| {
+        let most = most_items(run);
+        if run.learning.items_made >= most {
+            return Err(format!("This task has its {most} items. End your turn."));
+        }
+        let at = about.checked_sub(1).ok_or(NOT_ON_THE_LIST)?;
+        let listed = run.learning.may_become.get_mut(at);
+        let own = listed.filter(|own| own.is_told && !own.is_an_item);
+        let own = own.ok_or(NOT_ON_THE_LIST)?;
+        own.is_an_item = true;
+        run.learning.items_made += 1;
+        Ok(own.from)
+    });
+    taken.ok_or(NOT_ON_THE_LIST)?
+}
+
+pub fn gives_the_place_back(daemon: &Daemon, session: &SessionId, about: usize) {
+    daemon.change_run(session, |run| {
+        let listed = about
+            .checked_sub(1)
+            .and_then(|at| run.learning.may_become.get_mut(at));
+        if let Some(own) = listed.filter(|own| own.is_an_item) {
+            own.is_an_item = false;
+            run.learning.items_made = run.learning.items_made.saturating_sub(1);
+        }
+    });
+}
+
+pub fn didnt_explain(daemon: &Arc<Daemon>, run: &TaskRun, question: &str, before: &ExplainState) {
+    let (from, what) = match before {
+        ExplainState::OneGap { text, gap, .. } => (
+            MadeFrom::Missed,
+            keep_prompt::has_a_gap(question, text, gap),
+        ),
+        ExplainState::Open => (MadeFrom::New, keep_prompt::skipped(question)),
+        _ => return,
+    };
+    also_happened(daemon, run, MayBecomeAnItem::new(from, what));
+}
+
+pub fn wrote_a_note(daemon: &Arc<Daemon>, run: &TaskRun, line: &str) {
+    let what = keep_prompt::noted(line);
+    also_happened(daemon, run, MayBecomeAnItem::new(MadeFrom::YourNote, what));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn your_confidence_decides_what_becomes_an_item() {
+        use CompareOutcome::{Close, Gap, NotChecked, Right, Surprise};
+        use Confidence::{Certain, FairlySure, Guessing};
+        let table = [
+            (Surprise, Some(Certain), Some(MadeFrom::Surprise)),
+            (Surprise, Some(FairlySure), Some(MadeFrom::Surprise)),
+            (Surprise, Some(Guessing), Some(MadeFrom::New)),
+            (Right, Some(Guessing), Some(MadeFrom::LuckyGuess)),
+            (Right, Some(FairlySure), None),
+            (Right, Some(Certain), None),
+            (Close, Some(Certain), Some(MadeFrom::Missed)),
+            (Close, Some(Guessing), Some(MadeFrom::Missed)),
+            (Gap, None, Some(MadeFrom::New)),
+            (NotChecked, Some(Certain), None),
+        ];
+        for (outcome, confidence, expected) in table {
+            let found = made_from(outcome, confidence);
+            assert_eq!(found, expected, "{outcome:?} {confidence:?}");
+        }
+    }
+}

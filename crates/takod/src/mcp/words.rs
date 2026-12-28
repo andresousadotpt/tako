@@ -30,4 +30,15 @@ impl Words {
         }
         Ok(redact(&text, &self.secrets))
     }
+
+    pub(super) fn code(&self, field: &str, text: &str, longest: usize) -> Result<String, String> {
+        let text = text.trim_matches('\n').trim_end();
+        if text.trim().is_empty() {
+            return Err(format!("{field} needs a text."));
+        }
+        if text.lines().count() > longest {
+            return Err(format!("Keep {field} under {longest} lines."));
+        }
+        Ok(redact(text, &self.secrets))
+    }
 }

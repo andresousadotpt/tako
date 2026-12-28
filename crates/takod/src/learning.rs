@@ -7,8 +7,11 @@ mod dose;
 mod evidence;
 mod explain;
 mod guess;
+mod keep;
+mod keep_prompt;
 mod of_run;
 mod retro;
+mod side_arm;
 
 pub use blank::{
     Left, answer as answer_blank, leave as leave_a_part, may_leave_a_part, part_for_you,
@@ -20,6 +23,7 @@ pub use dial::{LearningDial, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back};
 pub use guess::answer;
+pub use keep::{SCRIBE, gives_the_place_back, scribe_of, takes_a_place};
 pub use of_run::LearningOfRun;
 pub use retro::{answer as answer_retro, close_compare};
 
@@ -54,7 +58,10 @@ pub fn follow(daemon: &Arc<Daemon>, session: &SessionId) {
     let (own_daemon, own_session) = (Arc::clone(daemon), session.clone());
     tokio::spawn(async move { explain::prepare(&own_daemon, &own_session).await });
     let (daemon, session) = (Arc::clone(daemon), session.clone());
-    tokio::spawn(async move { compare::make_when_both_are_there(&daemon, &session).await });
+    tokio::spawn(async move {
+        compare::make_when_both_are_there(&daemon, &session).await;
+        keep::starts_when_it_is_time(&daemon, &session).await;
+    });
 }
 
 fn say_how_long_it_took(daemon: &Daemon, session: &SessionId) {
