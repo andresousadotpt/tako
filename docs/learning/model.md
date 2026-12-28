@@ -98,7 +98,7 @@ A **bridge** in the graph links a concept you know in one repo to the same conce
 
 In both views:
 
-- **Color** shows how well you know each area. Dark areas are black boxes.
+- **Color** shows how well you know each area: the darker the blue, the better. A pale dashed box is code you never read.
 - **Click a node** to see its [notes](notes.md), practice items, last proven date, and learning debt.
 - **Filter** by repo, by level, or to show only what changed this week.
 
