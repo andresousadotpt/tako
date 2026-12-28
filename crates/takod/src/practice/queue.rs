@@ -3,14 +3,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use jiff::Timestamp;
 use jiff::civil::Date;
 use tako_protocol::storage::{FileError, RepoId};
 
+use super::days::Known;
 use super::item::Item;
 use super::ready::{Now, Turn};
 use super::reviews::{Review, ReviewLog};
-use super::shelf::{OnTheShelf, PRACTICE, Shelf};
+use super::shelf::{self, Named, OnTheShelf, PRACTICE, Shelf};
 use crate::repos_with::repos_with;
 
 pub struct Practice {
@@ -22,8 +22,9 @@ pub struct Practice {
 pub struct Waiting {
     pub repo: Option<RepoId>,
     pub name: String,
+    pub path: PathBuf,
     pub item: Item,
-    turn: Turn,
+    pub turn: Turn,
 }
 
 #[derive(Debug, Default)]
@@ -56,14 +57,8 @@ impl Practice {
                 .or_insert_with(|| ReviewLog::of(&self.home, repo.as_ref()));
             log.read_again();
             for own in Shelf::of(&self.home, repo.as_ref()).all()? {
-                match turn_of(own, log, now) {
-                    Ok(Some((name, item, turn))) => waiting.push(Waiting {
-                        repo: repo.clone(),
-                        name,
-                        item,
-                        turn,
-                    }),
-                    Ok(None) => {}
+                match waiting_one(repo.as_ref(), own, log, now) {
+                    Ok(own) => waiting.extend(own),
                     Err(error) => queue.broken.push(error),
                 }
             }
@@ -84,6 +79,16 @@ impl Practice {
         Ok(queue)
     }
 
+    pub fn known(&self, repo: Option<&RepoId>, own: &Named, now: &Now) -> Option<Known> {
+        let mut logs = self.logs();
+        let log = logs
+            .entry(repo.cloned())
+            .or_insert_with(|| ReviewLog::of(&self.home, repo));
+        log.read_again();
+        let reviews = log.since(&own.name, own.item.made_at());
+        Known::after(reviews, now.zone).unwrap_or_default()
+    }
+
     pub fn review(&self, repo: Option<&RepoId>, review: Review) -> io::Result<()> {
         let mut logs = self.logs();
         let log = logs
@@ -93,17 +98,24 @@ impl Practice {
     }
 }
 
-fn turn_of(
+fn waiting_one(
+    repo: Option<&RepoId>,
     own: OnTheShelf,
     log: &ReviewLog,
     now: &Now,
-) -> Result<Option<(String, Item, Turn)>, FileError> {
-    let name = own.path.file_stem().unwrap_or_default();
-    let name = name.to_string_lossy().into_owned();
-    let item = own.item?;
-    let made = item.head.made.at.parse().unwrap_or(Timestamp::UNIX_EPOCH);
+) -> Result<Option<Waiting>, FileError> {
+    let OnTheShelf { path, item } = own;
+    let item = item?;
+    let name = shelf::name_of(&path);
+    let made = item.made_at();
     let turn = Turn::of(&item, made, log.since(&name, made), now);
-    Ok(turn.map(|turn| (name, item, turn)))
+    Ok(turn.map(|turn| Waiting {
+        repo: repo.cloned(),
+        name,
+        path,
+        item,
+        turn,
+    }))
 }
 
 #[cfg(test)]

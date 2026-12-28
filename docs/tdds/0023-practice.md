@@ -147,23 +147,26 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ### Parts
 
-| Part               | Where                        | Its one job                                              |
-| ------------------ | ---------------------------- | -------------------------------------------------------- |
-| `practice/reviews` | `crates/takod/src/practice/` | The review log: add a review, and read them all          |
-| `practice/days`    | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`    |
-| `practice/ready`   | `crates/takod/src/practice/` | Is an item ready, and which one comes first              |
-| `practice/queue`   | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day |
-| `practice/answer`  | `crates/takod/src/practice/` | Check an answer for each format                          |
-| `practice/words`   | `crates/takod/src/practice/` | Ask the helper agent about your sentence                 |
-| `practice/try_it`  | `crates/takod/src/practice/` | Run the test with your line                              |
-| `practice_methods` | `crates/takod/src/`          | Answer the app's `practice.*` messages                   |
-| `practice_page`    | `crates/app/src/`            | The page, its filter, and one card per format            |
+| Part                    | Where                        | Its one job                                              |
+| ----------------------- | ---------------------------- | -------------------------------------------------------- |
+| `practice/reviews`      | `crates/takod/src/practice/` | The review log: add a review, and read them all          |
+| `practice/days`         | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`    |
+| `practice/ready`        | `crates/takod/src/practice/` | Is an item ready, and which one comes first              |
+| `practice/queue`        | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day |
+| `practice/answer`       | `crates/takod/src/practice/` | Check an answer for each format                          |
+| `practice/shown`        | `crates/takod/src/practice/` | Make the card the app gets, without the right answer     |
+| `practice/source_text`  | `crates/takod/src/practice/` | Read an item's lines at their commit                     |
+| `practice/what_changed` | `crates/takod/src/practice/` | Show how those lines changed since                       |
+| `practice/words`        | `crates/takod/src/practice/` | Ask the helper agent about your sentence                 |
+| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line                              |
+| `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                   |
+| `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format            |
 
 ### Messages
 
 | Message              | What it does                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `practice.list`      | The items that are ready, how many per repo, and the next day when nothing is ready                    |
+| `practice.list`      | The items that are ready, the next day, and the files that can't be read                               |
 | `practice.answer`    | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
 | `practice.set_aside` | **Flag** or **Too hard**, and their **Undo**                                                           |
 | `practice.source`    | The lines of an item's source                                                                          |
@@ -195,7 +198,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 ## Checks
 
 - **Speed:** measure `practice.list` with 1,000 items and 10,000 reviews. The goal is under 50 ms.
-- **CPU:** no timer and no watcher of its own. `takod` counts the ready items when it starts, after an answer, when an item changes, and once at midnight.
+- **CPU:** no timer. `takod` counts the ready items when an item or a review log changes, with the watcher it already has. The app asks again when its window becomes active on a new day.
 - **Size:** `fsrs` 7 has no machine-learning framework any more. It adds `ndarray`, `rayon`, and `wide`, and the first two are already in tako.
 - **Privacy:** only your sentence, the item, and its source lines go to an agent. Never to anyone else.
 - **Security:** a command runs only after you press ↵, only in the sandbox, and only when an arm ran the same one. Step 5 gets a security review of its own.

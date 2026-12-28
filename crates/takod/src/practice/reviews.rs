@@ -10,7 +10,7 @@ use super::shelf::PRACTICE;
 use crate::json_lines::{self, Stamp};
 use crate::trust::record::{create_folder, repo_folder};
 
-const REVIEWS_FILE: &str = "reviews.jsonl";
+pub const REVIEWS_FILE: &str = "reviews.jsonl";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {

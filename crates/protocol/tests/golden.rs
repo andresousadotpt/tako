@@ -108,6 +108,11 @@ use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
 };
+use tako_protocol::practice::{
+    Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
+    PracticeItem, PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
+    PracticeSourceResult, RatingDays, ReadThis, RightAnswer, SetAside, Verdict,
+};
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
     PullRequestReadAgainParams, PullRequestReadParams, PullRequestReadResult, PullRequestReading,
@@ -4693,6 +4698,113 @@ fn business_knowledge_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+fn practice_item(name: &str) -> ItemRef {
+    ItemRef {
+        repo: Some(RepoId("github.com/acme/sync-service".to_string())),
+        name: name.to_string(),
+    }
+}
+
+fn rating_days() -> RatingDays {
+    RatingDays {
+        forgot: "2026-12-29".to_string(),
+        with_effort: "2027-01-02".to_string(),
+        easily: "2027-01-11".to_string(),
+    }
+}
+
+fn what_is_ready() -> PracticeListResult {
+    let lines = ItemSource::Lines {
+        path: "lib/net.ts".to_string(),
+        lines: "41-45".to_string(),
+        commit: Some("3f2c1ab".to_string()),
+    };
+    let texts = |texts: [&str; 3]| texts.map(str::to_string).to_vec();
+    let item = |name: &str, format, asks| PracticeItem {
+        item: practice_item(name),
+        format,
+        question: "How many times does sleep() run?".to_string(),
+        code: None,
+        error: None,
+        has_changed: false,
+        asks,
+        source: lines.clone(),
+        read_this: Vec::new(),
+    };
+    PracticeListResult {
+        ready: vec![
+            PracticeItem {
+                item: ItemRef {
+                    repo: None,
+                    name: "what-is-oauth".to_string(),
+                },
+                source: ItemSource::Page {
+                    url: "https://example.com/oauth".to_string(),
+                },
+                read_this: vec![ReadThis {
+                    url: "https://example.com/oauth".to_string(),
+                    look_for: "Who gives the token".to_string(),
+                    minutes: 3,
+                }],
+                ..item(
+                    "what-is-oauth",
+                    Format::Flashcard,
+                    Asks::Rating {
+                        back: "A way to give an app access.".to_string(),
+                        days: rating_days(),
+                    },
+                )
+            },
+            PracticeItem {
+                code: Some("await sleep(backoff(i))".to_string()),
+                ..item(
+                    "how-many-times",
+                    Format::Trace,
+                    Asks::Choice {
+                        choices: texts(["1", "2", "3"]),
+                    },
+                )
+            },
+            PracticeItem {
+                error: Some("received Promise".to_string()),
+                source: ItemSource::Command {
+                    command: "npm test".to_string(),
+                },
+                ..item(
+                    "what-caused-it",
+                    Format::MultipleChoice,
+                    Asks::Choice {
+                        choices: texts(["Never awaited", "Server down", "Empty key"]),
+                    },
+                )
+            },
+            item(
+                "duplicate-check",
+                Format::OrderLines,
+                Asks::Order {
+                    lines: texts(["await save()", "if (seen) return", "await remember()"]),
+                },
+            ),
+            PracticeItem {
+                code: Some("return 200 * ____".to_string()),
+                ..item(
+                    "backoff",
+                    Format::Coding,
+                    Asks::Gap {
+                        command: "npm test".to_string(),
+                    },
+                )
+            },
+            PracticeItem {
+                has_changed: true,
+                ..item("push", Format::Explain, Asks::Words)
+            },
+        ],
+        next: Some("2027-01-02".to_string()),
+        broken: Vec::new(),
+    }
+}
+
 fn what_waits_for_you() -> LearnerDebtResult {
     let repo = RepoId("github.com/acme/sync-service".to_string());
     LearnerDebtResult {
@@ -4849,6 +4961,73 @@ fn model_messages() -> Vec<(&'static str, String)> {
         (
             "learner-reset-request",
             request(method::LEARNER_RESET, None),
+        ),
+        (
+            "practice-list-request",
+            request(method::PRACTICE_LIST, None),
+        ),
+        ("practice-list-result", result(what_is_ready())),
+        (
+            "practice-answer-request",
+            request(
+                method::PRACTICE_ANSWER,
+                Some(value(PracticeAnswerParams {
+                    item: practice_item("how-many-times"),
+                    reply: PracticeReply::Choice { choice: 1 },
+                    seconds: 12,
+                })),
+            ),
+        ),
+        (
+            "practice-answer-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::Wrong,
+                answer: "It sleeps after the last try too.".to_string(),
+                right: Some(RightAnswer::Choice { choice: 2 }),
+                diff: None,
+                comes_back: Some("2026-12-29".to_string()),
+            }),
+        ),
+        (
+            "practice-rate-yourself-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::RateYourself {
+                    days: Some(rating_days()),
+                },
+                answer: "The client sends it again with the same key.".to_string(),
+                right: None,
+                diff: None,
+                comes_back: None,
+            }),
+        ),
+        (
+            "practice-set-aside-request",
+            request(
+                method::PRACTICE_SET_ASIDE,
+                Some(value(PracticeSetAsideParams {
+                    item: practice_item("how-many-times"),
+                    to: SetAside::Back { has_changed: false },
+                })),
+            ),
+        ),
+        (
+            "practice-source-request",
+            request(
+                method::PRACTICE_SOURCE,
+                Some(value(PracticeSourceParams {
+                    item: practice_item("how-many-times"),
+                })),
+            ),
+        ),
+        (
+            "practice-source-result",
+            result(PracticeSourceResult {
+                text: Some("await sleep(backoff(i))".to_string()),
+            }),
+        ),
+        (
+            "practice-changed",
+            notification(method::PRACTICE_CHANGED, PracticeChanged { ready: 3 }),
         ),
         (
             "learner-changed",

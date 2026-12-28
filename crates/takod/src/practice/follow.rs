@@ -60,7 +60,11 @@ pub fn follow_the_code(git: &Git, folder: &Path, shelf: &Shelf) -> io::Result<()
 
 fn follows_code(own: &OnTheShelf) -> bool {
     let item = own.item.as_ref().ok();
-    item.is_some_and(|item| item.head.state != Some(ItemState::Flagged) && lines_of(item).is_some())
+    item.is_some_and(|item| !is_gone(item) && lines_of(item).is_some())
+}
+
+fn is_gone(item: &Item) -> bool {
+    matches!(item.head.state, Some(ItemState::Flagged | ItemState::Over))
 }
 
 fn lines_of(item: &Item) -> Option<&SourceLines> {

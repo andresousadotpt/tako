@@ -1,8 +1,10 @@
 use std::path::Path;
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
 use tako_protocol::learner::Ability;
+pub use tako_protocol::practice::{Format, ReadThis};
 use tako_protocol::storage::FileError;
 use tako_protocol::task::TaskId;
 use tako_protocol::types::SessionId;
@@ -48,44 +50,11 @@ pub struct Head {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Format {
-    Flashcard,
-    Explain,
-    Trace,
-    OrderLines,
-    MultipleChoice,
-    Coding,
-    BreakIt,
-    Drill,
-}
-
-impl Format {
-    pub fn needs_a_command(self) -> bool {
-        matches!(self, Format::Trace | Format::BreakIt | Format::Coding)
-    }
-
-    pub fn answer_is_in_the_output(self) -> bool {
-        matches!(self, Format::Trace | Format::BreakIt)
-    }
-
-    pub fn has_choices(self) -> bool {
-        matches!(
-            self,
-            Format::Trace | Format::BreakIt | Format::MultipleChoice
-        )
-    }
-
-    pub fn shows_code(self) -> bool {
-        matches!(self, Format::Trace | Format::BreakIt | Format::Coding)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum ItemState {
     Changed,
     Flagged,
     Later,
+    Over,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,13 +88,6 @@ impl Source {
             Source::Doc { .. } | Source::Error(_) => None,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReadThis {
-    pub url: String,
-    pub look_for: String,
-    pub minutes: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +134,10 @@ impl Item {
         Ok(format!(
             "---\n{head}---\n\n{question}\n\n{ANSWER}\n\n{answer}\n"
         ))
+    }
+
+    pub fn made_at(&self) -> Timestamp {
+        self.head.made.at.parse().unwrap_or(Timestamp::UNIX_EPOCH)
     }
 
     pub fn is_active(&self) -> bool {

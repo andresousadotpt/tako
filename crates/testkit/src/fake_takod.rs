@@ -52,6 +52,10 @@ use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
+use tako_protocol::practice::{
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
+    PracticeSourceParams, PracticeSourceResult,
+};
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::PullRequestReadResult;
 use tako_protocol::pull_request::{
@@ -595,6 +599,37 @@ impl Takod for FakeTakod {
 
     fn learner_reset(&self) -> Result<Empty, CallError> {
         self.answer(method::LEARNER_RESET, Value::Null, || Ok(Empty {}))
+    }
+
+    fn practice_list(&self) -> Result<PracticeListResult, CallError> {
+        self.answer(method::PRACTICE_LIST, Value::Null, || {
+            Ok(PracticeListResult::default())
+        })
+    }
+
+    fn practice_answer(
+        &self,
+        params: &PracticeAnswerParams,
+    ) -> Result<PracticeAnswerResult, CallError> {
+        self.answer(method::PRACTICE_ANSWER, json!(params), || {
+            Err(CallError::Rpc(RpcError::not_found(
+                "practice item",
+                &params.item.name,
+            )))
+        })
+    }
+
+    fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {
+        self.answer(method::PRACTICE_SET_ASIDE, json!(params), || Ok(Empty {}))
+    }
+
+    fn practice_source(
+        &self,
+        params: &PracticeSourceParams,
+    ) -> Result<PracticeSourceResult, CallError> {
+        self.answer(method::PRACTICE_SOURCE, json!(params), || {
+            Ok(PracticeSourceResult { text: None })
+        })
     }
 
     fn rule_in_a_prompt(

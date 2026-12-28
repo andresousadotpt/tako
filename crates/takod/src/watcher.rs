@@ -17,6 +17,7 @@ use crate::definitions::loop_file::LOOPS;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
 use crate::learner::LEARNER_FOLDER;
+use crate::practice::{PRACTICE, REVIEWS_FILE};
 use crate::scratch::SCRATCH;
 use crate::sessions::SESSIONS;
 use crate::trust::record::REPOS_FOLDER;
@@ -52,6 +53,7 @@ pub struct HomeChanged {
     pub syntax_themes: UnboundedSender<()>,
     pub repos: UnboundedSender<()>,
     pub learner: UnboundedSender<()>,
+    pub practice: UnboundedSender<()>,
 }
 
 pub fn watch_home(
@@ -98,6 +100,9 @@ pub fn watch_home(
         if touches_folder(&change, &learner) || touches_folder(&change, &repos) {
             let _ = changed.learner.send(());
         }
+        if touches_practice(&change) {
+            let _ = changed.practice.send(());
+        }
         files_changed(change);
     })?;
     watcher.watch(&home, RecursiveMode::Recursive)?;
@@ -133,6 +138,15 @@ fn touches_file(change: &Change, file: &PathBuf) -> bool {
     match change {
         Change::Rescan => true,
         Change::Paths(paths) => paths.contains(file),
+    }
+}
+
+fn touches_practice(change: &Change) -> bool {
+    let is_practice =
+        |path: &PathBuf| path.ends_with(REVIEWS_FILE) || path.iter().any(|part| part == PRACTICE);
+    match change {
+        Change::Rescan => true,
+        Change::Paths(paths) => paths.iter().any(is_practice),
     }
 }
 

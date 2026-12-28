@@ -26,6 +26,7 @@ pub struct Now<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Turn {
     pub due: Date,
+    pub known: Option<Known>,
     order: Order,
 }
 
@@ -69,7 +70,7 @@ impl Turn {
             Some(known) => known.due,
             None => first_day(item.head.made.from, made, now.zone),
         };
-        Some(Turn { due, order })
+        Some(Turn { due, known, order })
     }
 
     pub fn is_ready(&self, now: &Now) -> bool {

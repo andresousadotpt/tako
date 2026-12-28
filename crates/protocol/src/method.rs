@@ -94,6 +94,12 @@ pub const LEARNER_DEBT: &str = "learner.debt";
 pub const LEARNER_STATE: &str = "learner.state";
 pub const LEARNER_RESET: &str = "learner.reset";
 pub const LEARNER_CHANGED: &str = "learner.changed";
+
+pub const PRACTICE_LIST: &str = "practice.list";
+pub const PRACTICE_ANSWER: &str = "practice.answer";
+pub const PRACTICE_SET_ASIDE: &str = "practice.set_aside";
+pub const PRACTICE_SOURCE: &str = "practice.source";
+pub const PRACTICE_CHANGED: &str = "practice.changed";
 pub const BUSINESS_KNOWLEDGE_FIND: &str = "business_knowledge.find";
 pub const BUSINESS_KNOWLEDGE_KEEP: &str = "business_knowledge.keep";
 pub const BUSINESS_KNOWLEDGE_TAKE_BACK: &str = "business_knowledge.take_back";

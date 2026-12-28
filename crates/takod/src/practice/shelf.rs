@@ -22,6 +22,13 @@ pub struct OnTheShelf {
     pub item: Result<Item, FileError>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    pub path: PathBuf,
+    pub item: Item,
+}
+
 impl Shelf {
     pub fn of(home: &Path, repo: Option<&RepoId>) -> Shelf {
         let parent = repo.map_or_else(|| home.to_path_buf(), |repo| repo_folder(home, repo));
@@ -54,11 +61,28 @@ impl Shelf {
         Ok(paths.into_iter().map(read).collect())
     }
 
+    pub fn named(&self, name: &str) -> io::Result<Option<Named>> {
+        let mut all = self.all()?.into_iter();
+        let own = all.find(|own| name_of(&own.path) == name);
+        Ok(own.and_then(|OnTheShelf { path, item }| {
+            Some(Named {
+                name: name.to_string(),
+                path,
+                item: item.ok()?,
+            })
+        }))
+    }
+
     pub fn active_like(&self, item: &Item) -> io::Result<Option<Item>> {
         let all = self.all()?.into_iter().filter_map(|own| own.item.ok());
         let mut active = all.filter(Item::is_active);
         Ok(active.find(|own| asks_the_same(own, item)))
     }
+}
+
+pub fn name_of(path: &Path) -> String {
+    let name = path.file_stem().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 fn is_an_item(path: &Path) -> bool {

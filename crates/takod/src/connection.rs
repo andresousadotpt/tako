@@ -47,6 +47,7 @@ use crate::mode_methods;
 use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
+use crate::practice_methods;
 use crate::pull_request_methods;
 use crate::pull_request_story;
 use crate::repo_methods;
@@ -543,6 +544,21 @@ impl Connection {
             ),
             method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
             method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
+            method::PRACTICE_LIST => {
+                self.reply_later(id, practice_methods::list(Arc::clone(&self.daemon)));
+            }
+            method::PRACTICE_ANSWER => self.reply_later(
+                id,
+                practice_methods::answer(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PRACTICE_SET_ASIDE => self.reply_later(
+                id,
+                practice_methods::set_aside(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::PRACTICE_SOURCE => self.reply_later(
+                id,
+                practice_methods::source(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
             method::LEARNER_STATE => self.reply(id, Ok(learner_methods::state(&self.daemon))),
             method::LEARNER_RESET => self.reply(id, learner_methods::reset(&self.daemon)),

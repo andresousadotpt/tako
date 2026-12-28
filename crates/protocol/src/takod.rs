@@ -43,6 +43,10 @@ use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
+use crate::practice::{
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
+    PracticeSourceParams, PracticeSourceResult,
+};
 use crate::pull_request::link::PullRequestLink;
 use crate::pull_request::story::PullRequestReadResult;
 use crate::pull_request::{
@@ -102,6 +106,16 @@ pub trait Takod: Send + Sync {
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
     fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
     fn learner_reset(&self) -> Result<Empty, CallError>;
+    fn practice_list(&self) -> Result<PracticeListResult, CallError>;
+    fn practice_answer(
+        &self,
+        params: &PracticeAnswerParams,
+    ) -> Result<PracticeAnswerResult, CallError>;
+    fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError>;
+    fn practice_source(
+        &self,
+        params: &PracticeSourceParams,
+    ) -> Result<PracticeSourceResult, CallError>;
     fn rule_in_a_prompt(
         &self,
         params: &RuleInAPromptParams,
@@ -396,6 +410,28 @@ impl Takod for Client {
 
     fn learner_reset(&self) -> Result<Empty, CallError> {
         Client::learner_reset(self)
+    }
+
+    fn practice_list(&self) -> Result<PracticeListResult, CallError> {
+        Client::practice_list(self)
+    }
+
+    fn practice_answer(
+        &self,
+        params: &PracticeAnswerParams,
+    ) -> Result<PracticeAnswerResult, CallError> {
+        Client::practice_answer(self, params)
+    }
+
+    fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {
+        Client::practice_set_aside(self, params)
+    }
+
+    fn practice_source(
+        &self,
+        params: &PracticeSourceParams,
+    ) -> Result<PracticeSourceResult, CallError> {
+        Client::practice_source(self, params)
     }
 
     fn rule_in_a_prompt(
