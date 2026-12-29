@@ -65,7 +65,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                    |
 | [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)                           | The thread, with the **Editor** tab still there                                                               |
 | [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders  |
-| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | The search panel with matches, with no match, with replace, and in a read-only file                           |
+| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | Matches, no match, replace, a read-only file, and a valid and an invalid regular expression                   |
 | [118 Editor, expanded, in dark](../../design/previews/editor/118-expanded-dark.png)                                   | Screen 75 in dark                                                                                             |
 | [119 Files with limits, and a failed save, in dark](../../design/previews/editor/119-limits-and-failed-save-dark.png) | Screen 76 in dark                                                                                             |
 | [120 When a file changes on disk, in dark](../../design/previews/editor/120-changed-on-disk-dark.png)                 | Screen 77 in dark                                                                                             |
@@ -348,10 +348,11 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 
 ### Search in a file
 
-⌘F opens gpui-component's search panel over the text, with the text you selected ([screen 117](../../design/previews/editor/117-search-in-a-file.png)). tako changes nothing in it. gpui-component 1.2.0 adds a button for regular expressions, which screen 117 doesn't show yet.
+⌘F opens gpui-component's search panel over the text, with the text you selected ([screen 117](../../design/previews/editor/117-search-in-a-file.png)). tako changes nothing in it. gpui-component 1.2.0 brings the button for regular expressions, and @andresousadotpt accepted it on 2026-12-29.
 
 - **Enter** goes to the next match, and **⇧Enter** to the one before. **Esc** closes the panel, and you type in the file again.
-- **Buttons** match the case, match whole words, and open **Replace** and **Replace All**.
+- **Buttons** match the case, match whole words, turn on regular expressions (⌥⌘R), and open **Replace** and **Replace All**.
+- **An invalid regular expression** gets a red border, and "Invalid" in place of the count.
 - **A replace is an edit like any other.** The text is unsaved until you save it.
 - **A read-only file** has no replace.
 - **⇧⌘F opens [text search](0015-code-intelligence.md#text-search)** in the command palette. The library uses it to open replace, so tako turns that off.
