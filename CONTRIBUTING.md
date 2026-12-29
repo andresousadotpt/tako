@@ -50,7 +50,9 @@ Every commit follows [Conventional Commits](https://www.conventionalcommits.org/
 
 ## Pull requests
 
-CI runs on each push to `main`. A PR's checks run only when it has the `run-ci` label, and only a maintainer can add it. They add it when the PR is ready. If you're an outside contributor, a maintainer also approves each run.
+CI runs on each push to `main`. A PR's checks run only when it has the `run-ci` label. The team adds it to its own PRs when they're ready. On every other PR, a maintainer adds it. If you're an outside contributor, a maintainer also approves each run.
+
+A change to how tako works comes with tests. [AGENTS.md](AGENTS.md#tests) says which.
 
 To run the same checks on your Mac, see [PR checks](.github/about.md#pr-checks). Why CI works this way is in [ADR 0011](docs/adrs/0011-ci-security.md#run-ci-only-when-you-ask).
 

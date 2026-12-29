@@ -21,6 +21,7 @@ updates:
       directories:
           - /
           - /site
+          - /crates/integration/language-servers
       schedule:
           interval: weekly
       cooldown:

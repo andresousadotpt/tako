@@ -53,7 +53,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 ### Run CI only when you ask
 
-A PR's checks wait until the owner adds the `run-ci` label. Most PRs need many pushes before they're ready, and each push would start a run.
+A PR's checks wait until it has the `run-ci` label. The team adds it to its own PRs when they're ready. On every other PR, a maintainer adds it. Most PRs need many pushes before they're ready, and each push would start a run.
 
 ```yaml
 on:
@@ -97,7 +97,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 | Commit pins without a lockfile              | No: misses actions that other actions use, and impostor commits                                                                  |
 | Self-hosted macOS runner                    | No: GitHub says they should almost never be used for public repos. Fork code could stay on the machine                           |
 | Build and sign in one job                   | No: any crate's build script could read the signing secrets                                                                      |
-| Run PR checks on every push                 | No: most pushes are work in progress. The owner adds `run-ci` when a PR is ready to check                                        |
+| Run PR checks on every push                 | No: most pushes are work in progress. `run-ci` goes on when a PR is ready to check                                               |
 | Approve each run through an environment     | No: one click per push. A label is one click per PR                                                                              |
 | Do nothing until the first release          | No: the first workflow sets the pattern for the rest                                                                             |
 
@@ -117,6 +117,8 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - **2026-12-23:** @andresousadotpt decided to ban code comments, and to check it with a linter. A strictly necessary comment needs approval first. So `make check` also runs `make check-comments` ([AGENTS.md](../../AGENTS.md#code-comments)).
 - **2026-12-25:** @andresousadotpt decided that a change to only docs or designs skips the two Mac jobs. Each push of docs held them for about 40 minutes. The other jobs still run ([TDD 0004](../tdds/0004-tests.md#ci)).
 - **2026-12-27:** @andresousadotpt decided to publish the docs on GitHub Pages from a workflow ([0023](0023-docs-site.md)). It runs only on `main`. The build job has a read-only token. Only the deploy job can write to Pages, and it runs no code from npm.
+- **2026-12-29:** @andresousadotpt decided that the team adds `run-ci` to its own PRs when they're ready, without asking each time. This doesn't cover PRs from outside contributors, and it doesn't cover merging.
+- **2026-12-29:** @andresousadotpt decided that automated UI and end-to-end tests are part of the testing flow. So CI has two more Mac jobs, for the language server tests and the previews (#245). CI now downloads rust-analyzer, Rust's library source, and TypeScript 7 at pinned versions, and uploads the preview pictures. Both jobs have `cache-mode: read`, so they can restore a cache but never save one ([TDD 0004](../tdds/0004-tests.md#ci)).
 
 ## Sources
 
@@ -124,6 +126,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - `pull_request_target` blocked by default (Nov 2, 2026): https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/
 - Safer `actions/checkout` defaults (June 18, 2026): https://github.blog/changelog/2026-06-18-safer-pull_request_target-defaults-for-github-actions-checkout
 - Read-only cache for untrusted triggers (June 26, 2026): https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/
+- `cache-mode`, enforced through the cache token: https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#controlling-cache-access-with-cache-mode
 - Action policy with SHA pinning (Aug 15, 2025): https://github.blog/changelog/2025-08-15-github-actions-policy-now-supports-blocking-and-sha-pinning-actions/
 - Actions workflow lockfiles GA (Oct 28, 2026): https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/
 - A lockfile satisfies SHA pinning: https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles
