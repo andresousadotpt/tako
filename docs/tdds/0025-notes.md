@@ -39,7 +39,7 @@ Screens 248 to 251 are in pull request #268. [Still to draw](#still-to-draw) lis
 - `takod` answers a list, a search, or a filter in under 50 ms with 10,000 notes.
 - A note you write or change in another app shows up within a second.
 - tako never changes your text on its own, and never loses what you typed.
-- tako removes the secrets it recognizes from a note before an arm gets it, and an arm gets no note about a repo that isn't in its session.
+- tako removes the secrets it recognizes from a note before an arm gets it, and an arm gets no note linked to a repo that isn't in its session.
 
 ## Non-goals
 
@@ -148,6 +148,7 @@ The command palette finds notes with `docs.search`, as [TDD 0013](0013-command-p
 **The text saves on its own:** 1 second after your last key, at least every 10 seconds while you type, and when you leave the note, the page, or tako. ⌘S saves at once. The bottom line shows "saved", as on screen 19.
 
 - **The app writes the file,** with the editor's [file store](0012-editor.md#save) and `notes/` as its only folder. A save works while `takod` restarts. It keeps the fields byte for byte, and the line ends of the file.
+- **Notes are the one exception** to the rule that only `takod` writes in `~/.tako` for the app ([TDD 0003](0003-storage.md#tako)). A note's text is yours, like a file you edit in any app, and `takod` treats the save as a hand edit. Everything else in `~/.tako` stays with `takod`, also a note's fields, its links, and a delete.
 
 **The file changed meanwhile.** The app looks at the open file each second and before each save, as the [editor](0012-editor.md#a-file-that-changes-on-disk) does:
 
@@ -179,7 +180,7 @@ Links to the web and mail open, as in a message. Any other link does nothing yet
 
 Deleting asks nothing. The row turns into one line with **Undo**, as on the [Practice page](0023-practice.md#the-rest-of-the-card). The line goes away when you leave the page.
 
-`takod` moves the file to a folder per day, like `~/.tako/notes/.trash/2026-12-29/`, and **Undo** moves it back. When a name is in use, the file gets a number. No list, search, or arm finds what's in `.trash`. When `takod` starts, it deletes the days older than 30 days. Apple Notes keeps a deleted note as long.
+`takod` moves the file to a folder per day, like `~/.tako/notes/.trash/2026-12-29/`, and **Undo** moves it back. When a name is in use, the file gets a number. No list, search, or arm finds what's in `.trash`. When `takod` starts, and each time you delete a note, it removes the days older than 30 days. So a file stays for at least 30 days. Apple Notes keeps a deleted note for 30 days too.
 
 ### Save this
 
@@ -212,10 +213,12 @@ Retries must use the same **key**, or the server can't spot a repeat.
 </note-9f2b61c07d3e4a18>
 ```
 
+- **The page says which arms get a note.** The bottom line of a note with no repo says "Shown to every arm". With a repo, it says "Shown to arms in sync-service", with the repo's name. With broken fields, it says "Not shown to arms". Your read rules can still hide any note.
+- **A bot gets no notes yet.** Bots have `search` and `read` too, but a bot has no session, so rule 1 doesn't fit it. #86 decides which notes a bot sees, and tests it. Until then, both tools leave notes out for a bot.
 - **The number is random** in each result, so a note can't close its own block. The block counts toward the 8,000 characters.
 - **`read` gives the whole file,** fields too, in one block per part.
 - **This limits what tako hands out.** An arm's own file tools follow your permission mode and rules, as for any file.
-- **An arm can't write a note.** It reads code, web pages, and issues by other people. A trick in one of them could become a note that every later arm reads. [Bot memory](../product/bots/memory.md#safety) has the same risk.
+- **tako gives an arm no tool to write a note.** An arm reads code, web pages, and issues by other people. A trick in one of them could become a note that every later arm reads. [Bot memory](../product/bots/memory.md#safety) has the same risk.
 
 ### Parts
 
@@ -227,7 +230,7 @@ Retries must use the same **key**, or the server can't spot a repeat.
 | `notes/links`   | `crates/takod/src/`    | What a note can link to                                                        |
 | `index/notes`   | `crates/takod/src/`    | The list, the search, the filters, and their counts                            |
 | `note_methods`  | `crates/takod/src/`    | Answer the app's `note.*` messages                                             |
-| `mcp/notes`     | `crates/takod/src/`    | Which notes an arm sees                                                        |
+| `mcp/notes`     | `crates/takod/src/`    | Which notes an arm sees, and none for a bot                                    |
 | `mcp/untrusted` | `crates/takod/src/`    | The block around untrusted text. The bots work can use it too                  |
 | `note`          | `crates/protocol/src/` | The messages, and the split at the `---` lines, which `takod` and the app use  |
 | `notes_page`    | `crates/app/src/`      | The page: the list, the filters, the open note, saving, the buttons, and links |
@@ -278,7 +281,12 @@ Nobody builds these before @andresousadotpt approves a drawing:
 5. **What went wrong:** a note with broken fields in the list and open, a note that can't open, a failed save, a list that can't load, and "Indexing…".
 6. **The banners of screen 77** on the Notes page, and **Compare** for a note.
 
-Two texts on screen 19 change when it's drawn again. The page shows no dictation hint. And tako adds no "Retro:" to a title: a note starts with your words.
+These texts on screen 19 change when it's drawn again:
+
+- **The last line of the page** says "Capture from anywhere: ⌥⌘N" and shows how to dictate. ⌥⌘N works in tako only, and dictation isn't built yet, so the line names only ⌥⌘N, and "note" in ⌘K, as ways to make a note in tako.
+- **The file name** at the bottom of the note gets its day, like `2026-12-28-idempotency-keys.md`.
+- **The bottom line** also says which arms get the note, like "Shown to every arm".
+- **"Retro:"** goes away from the title. A note starts with your words.
 
 ## Options
 
@@ -324,7 +332,7 @@ Each step is one pull request, and leaves tako working.
 3. **List and search.** `note.list`, `note.get`, `note.list_filters`, `note.changed`, and the speed check.
 4. **The drawings** in [Still to draw](#still-to-draw), in light and dark. Steps 5 to 9 wait for their own drawings only.
 5. **The page, to read.** The list, the search, the filters, the open note, and screens 248 to 251. Notes in the palette.
-6. **Write.** `note.create`, the editor in the page, saving, a file that changed, the buttons, ⌥⌘N, and **New note**.
+6. **Write.** `note.create`, the editor in the page, saving, a file that changed, the buttons, ⌥⌘N, and **New note**. Update [TDD 0003](0003-storage.md), [TDD 0009](0009-theme.md), and [TDD 0013](0013-command-palette.md) with the exception for a note's text.
 7. **Links.** `note.find_links`, `note.link`, and the menu.
 8. **Delete and undo.** `.trash`, `note.delete`, and `note.restore`.
 9. **Save this.** `note.save_answer`, and the line in the thread.
@@ -337,8 +345,12 @@ Each step is one pull request, and leaves tako working.
 For @andresousadotpt to decide:
 
 1. **How does a note look while you edit it?** Recommended: like screen 19 while you read, and with its Markdown marks while you type. The other way is to build our own editor that hides the marks, as Obsidian does. That's a project of its own, and it can come later with no change to the files.
-2. **Which notes may an arm see?** Recommended: the ones about its session's repos, and the ones with no repo. An arm in a public repo then never reads what you wrote about a private one. The cost: it also misses a note about another repo that could help. [Notes](../learning/notes.md#where-notes-go) says only "your notes", so today that means all.
-3. **May an arm write notes?** [TDD 0007](0007-mcp.md#takos-mcp-server) lists `note_add` for arms, and left this open. Recommended: no, only bots. "Save this" keeps an arm's answer when you ask.
+2. **Which notes may an arm see?** Recommended: the ones linked to its session's repos, and the ones with no repo.
+    - **What you get:** your general notes help every arm. tako doesn't show a note linked to a private repo to an arm in another repo.
+    - **The cost:** **New note** on the Notes page links to nothing. So tako shows that note to every arm that searches, in every repo, until you link it to a repo. A note linked only to a concept has no repo either. The bottom line of the note says so. An arm also misses a note about another repo that could help.
+    - **The stricter way:** only the notes linked to its session's repos. Then tako never shows a note that you forgot to link, but your general notes never help an arm.
+    - **Today:** [Notes](../learning/notes.md#where-notes-go) says only "your notes", which means all.
+3. **May an arm write notes?** [TDD 0007](0007-mcp.md#takos-mcp-server) lists `note_add` for arms, and left this open. Recommended: no. tako gives arms no tool for it, and only bots get one (#86). "Save this" keeps an arm's answer when you ask.
 
 The numbers with no source are first guesses `[AI INFERRED]`: the times between saves, 100 rows, 80 characters, 1 MiB, and 10,000 notes.
 
