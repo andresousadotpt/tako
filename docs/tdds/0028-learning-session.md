@@ -1,6 +1,6 @@
 # 0028 Learning session
 
-**Status:** Review · 2026-12-29
+**Status:** Accepted · 2026-12-29
 
 ## Context
 
@@ -13,7 +13,7 @@ It builds on the runner ([TDD 0019](0019-arms-and-loops.md)), the gates ([TDD 00
 
 **The screen:** [screen 16](../../design/previews/practice-and-learning/16-learning.png) shows a session in the [Explore loop](../loops/explore.md), at step 3 of 6. You trace a write through the code, on a map. It doesn't show the Learning loop. [No drawing yet](#no-drawing-yet) lists what's missing.
 
-The [Progress page](https://github.com/andresousadotpt/tako/pull/288) (TDD 0027, in review) shows your learning debt. Its **Start** is the short way to clear one skip. A learning session is the long way, with the same [rule](#what-clears-learning-debt).
+The Progress page ([TDD 0027](0027-progress.md)) shows your learning debt. Its **Start** is the short way to clear one skip. A learning session is the long way, with the same [rule](#what-clears-learning-debt).
 
 ## Goals
 
@@ -21,7 +21,7 @@ The [Progress page](https://github.com/andresousadotpt/tako/pull/288) (TDD 0027,
 - The pick shows in under 100 ms, with no model.
 - Your line at the end is the first thing the next session offers.
 - The time limit never interrupts an answer.
-- A skip in a learning session never makes learning debt ([Open](#open), 3).
+- A skip in a learning session never makes learning debt.
 
 ## Non-goals
 
@@ -72,9 +72,9 @@ The Researcher reads code and web pages, so one arm covers a repo and a topic wi
 **What the loop format and `takod` can't do yet:**
 
 - **A stage with no arms can't wait for you.** The runner passes straight through it, and the stage strip leaves it out.
-- **Only `predict`, `compare`, and `keep` may have no arms.** The accepted [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) says so. This plan adds `pretest`, `explain`, `due`, and `close`, so @andresousadotpt has to accept that change first ([Open](#open), 2).
+- **Only `predict`, `compare`, and `keep` may have no arms.** That's what the code does. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) adds four more: `pretest`, `explain`, `due`, and `close`.
     - **They run only in a learning session.** In any other task, the runner passes through them.
-    - **Your files keep working:** a stage with such a name and arms of its own runs those arms, as before. An arm of yours can still join it.
+    - **Your files keep working:** a stage with such a name and arms of its own works as before, also for an arm that joins it.
 - **A loop can't have a branch,** so it can't pick a form by your level. It doesn't need one: `takod` adds the form to the Writer's prompt, as it does with the size of a blank.
 - **The learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
 - **The explain back needs a high-stakes diff,** and the retro needs a closed compare.
@@ -143,7 +143,7 @@ Your level in the topic before the pretest picks the form. For several files, it
 - **The size** of the blank is small in the first form, your [skill dial](0021-learner-model.md#the-skill-dial) in the second (small at least), and large in the third. Today the dial gives no blank at levels 0, 4, and 5, so `takod` needs a size per form.
 - **The Writer's own version** goes in a new field of `blank_leave`. `takod` keeps it in the run's file. Until you press **Done**, the app doesn't get it, and the Writer's thread is hidden.
 - **The Coach refuses the blank?** The Writer leaves another, once. Refused again, it opens as it is. Today a task has one blank at most, and the Writer writes a refused one itself.
-- **Hand it back** shows the Writer's version, or lets the Writer write it. Your next blank gets smaller, as today. It makes no debt ([Open](#open), 3).
+- **Hand it back** shows the Writer's version, or lets the Writer write it. Your next blank gets smaller, as today. It makes no debt.
 - **The Coach only reads your code,** as today. You can run it yourself.
 
 **Where the code goes:**
@@ -216,7 +216,7 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 
 ### What clears learning debt
 
-A skip clears when you explain its code back, and it's right on the first or on the second try. This is a proposal ([Open](#open), 1). It's the same here and on the [Progress page](https://github.com/andresousadotpt/tako/pull/288), for each type of question you skipped.
+A skip clears when you explain its code back, and it's right on the first or on the second try. It's the same here and on the [Progress page](0027-progress.md#what-clears-an-item), for each type of question you skipped.
 
 - **Reading isn't enough.** TDD 0021 clears a skip when "[you did it later](0021-learner-model.md#data)". What you skipped is a question, so you answer one. Reading clears only a black box.
 - **It must be right,** as [before a pull request](0022-learning-gates.md#explain-back). There too, a gap that you leave goes to learning debt.
@@ -321,7 +321,7 @@ Each needs an approved mockup, in light and dark, before its view is built:
 | **A time limit that waits for your answer**  | **Chosen.** You asked for time to learn                                  |
 | A hard stop                                  | No: it cuts you off in the middle of an answer                           |
 | A clock that runs while you're away          | No: a call would use up the session                                      |
-| **A right explain back clears a skip**       | **Proposed.** You did it later, and the Progress page has the same rule  |
+| **A right explain back clears a skip**       | **Chosen.** You did it later, and the Progress page has the same rule    |
 | Finishing the session clears it              | No: you could skip each question, and the debt would still go            |
 | **A pointer to your note**                   | **Chosen.** Your text is in one place, and you can edit or delete it     |
 | Your line in the session's file              | No: it would go away with the session                                    |
@@ -350,23 +350,27 @@ Steps 1 to 5 change no screen.
 
 1. **No folder:** events and items with no repo go to their own files. `debt` becomes optional in `skipped`, as [TDD 0026](0026-flash-rounds.md#friction) also plans. The note of the close gets no scratch folder as its repo.
 2. **The pick:** `learning.suggest` and the topic.
-3. **The stages that wait,** and the pretest. ADR 0024 gets the four names, once @andresousadotpt accepts them. It needs the reasons from #281.
+3. **The stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
 6. **The mockups** in [No drawing yet](#no-drawing-yet). Each one needs approval before step 7 builds it.
 7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.
-8. **The docs:** the learning loop, the learner model, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. Each change goes with the step that makes it.
+8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. TDDs 0021 and 0022 still say what's built today: a blank you hand back always goes to learning debt. Each change goes with the step that makes it.
 9. **The Explore loop** in a learning session, with screen 16. It needs #60.
 10. **Side-by-side check** of the new screens and screen 16, in light and dark, with `make previews`.
 
 ## Open
 
-1. **What clears a skipped review?** Recommended: a right explain back, here and on the [Progress page](https://github.com/andresousadotpt/tako/pull/288). The other way is that reading the code is enough. It costs no tokens and works with no agent, but it tests nothing. This is one question for both plans.
-2. **May ADR 0024 get four more stages that tako runs itself:** `pretest`, `explain`, `due`, and `close`? Recommended: yes. Your own loops keep working. The other way is to hide these steps inside `predict` and `keep`. The ADR stays as it is, but the stage strip can't show the six steps.
-3. **Does a skip in a learning session make learning debt?** Recommended: no, because nothing ships from it. The [learner model](../learning/model.md#the-skill-dial) says that a blank you hand back does, so that line changes. The other way changes no doc, but a session that clears debt can then add more.
-4. **What's left when the time is over?** Recommended: the explain back and the close, without the due items. The explain back is one or two sentences, and it's what clears debt. The other way is to stop at the close. It ends sooner, but a debt you worked on stays.
-5. **Do levels 0–1, 2–3, and 4–5 get the three forms, and may the pretest move the form by one?** Recommended: yes to both. The [table of levels](0021-learner-model.md#levels) puts an agent's example at 0 and 1, and blanks at 3. The other way is the form of your level only. It's simpler, but a wrong level gives you a part that's too easy or too hard.
-6. **Does the Learning loop ship before the Explore loop's trace?** Recommended: yes. The trace on screen 16 needs the brain map (#60). The other way is to ship both at once, and learning sessions then wait for #60.
+Nothing.
+
+What @andresousadotpt decided on 2026-12-29:
+
+- **A right explain back clears a skipped review,** here and on the Progress page. Reading clears only a black box.
+- **tako runs four more stages itself:** `pretest`, `explain`, `due`, and `close`, in [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file).
+- **A skip in a learning session makes no learning debt,** also a blank you hand back. Nothing ships from it.
+- **When the time is over,** the explain back and the close are left, without the due items.
+- **Levels 0–1, 2–3, and 4–5 get the three forms,** and the pretest may move the form by one.
+- **The Learning loop ships before the Explore loop's trace,** which waits for the brain map (#60).
 
 ## Sources
 
