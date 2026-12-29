@@ -33,6 +33,8 @@ The checks run when a PR has the `run-ci` label. Without it, they show as skippe
 
 **`site` runs for every change,** because a file anywhere in the repo can break a link. It also fails when a Markdown file is neither on the site nor on its list of files left out.
 
+**A newer run cancels the PR's older one,** so old commits don't hold Mac runners. A push or adding `run-ci` starts a newer run. Adding any other label cancels nothing. Runs on `main` are never canceled.
+
 Run the same checks on your Mac:
 
 ```sh
