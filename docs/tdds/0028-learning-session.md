@@ -1,6 +1,6 @@
 # 0028 Learning session
 
-**Status:** Draft · 2026-12-29
+**Status:** Review · 2026-12-29
 
 ## Context
 
@@ -13,13 +13,15 @@ It builds on the runner ([TDD 0019](0019-arms-and-loops.md)), the gates ([TDD 00
 
 **The screen:** [screen 16](../../design/previews/practice-and-learning/16-learning.png) shows a session in the [Explore loop](../loops/explore.md), at step 3 of 6. You trace a write through the code, on a map. It doesn't show the Learning loop. [No drawing yet](#no-drawing-yet) lists what's missing.
 
+The [Progress page](https://github.com/andresousadotpt/tako/pull/288) (TDD 0027, in review) shows your learning debt. Its **Start** is the short way to clear one skip. A learning session is the long way, with the same [rule](#what-clears-learning-debt).
+
 ## Goals
 
 - All six steps run, in a repo and in a session with no folder, and the learner model gets your answers.
 - The pick shows in under 100 ms, with no model.
 - Your line at the end is the first thing the next session offers.
 - The time limit never interrupts an answer.
-- A skip in a learning session never makes learning debt.
+- A skip in a learning session never makes learning debt ([Open](#open), 3).
 
 ## Non-goals
 
@@ -45,6 +47,7 @@ stages:
     - stage: read
       arms: [researcher]
     - stage: pretest
+    - gate: plan
     - stage: write
       arms: [writer]
     - stage: explain
@@ -64,16 +67,21 @@ stages:
 
 The Researcher reads code and web pages, so one arm covers a repo and a topic with no repo. It reads before the pretest because each question needs a source. Until you answer, its thread is hidden like other arms' results are today.
 
+**The Writer waits for Go,** like every arm that writes ([Loops](../loops/README.md#pick-a-loop)). Only the urgent loop goes without it. The gate comes after the pretest, so the plan can say which form you get, and where the code goes.
+
 **What the loop format and `takod` can't do yet:**
 
 - **A stage with no arms can't wait for you.** The runner passes straight through it, and the stage strip leaves it out.
-- **Only `predict`, `compare`, and `keep` may have no arms.** `pretest`, `explain`, `due`, and `close` join them, in [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file). They run only in a learning session. In any other task, the runner passes through them. A loop of yours that has arms in a stage with such a name works as before.
+- **Only `predict`, `compare`, and `keep` may have no arms.** The accepted [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) says so. This plan adds `pretest`, `explain`, `due`, and `close`, so @andresousadotpt has to accept that change first ([Open](#open), 2).
+    - **They run only in a learning session.** In any other task, the runner passes through them.
+    - **Your files keep working:** a stage with such a name and arms of its own runs those arms, as before. An arm of yours can still join it.
 - **A loop can't have a branch,** so it can't pick a form by your level. It doesn't need one: `takod` adds the form to the Writer's prompt, as it does with the size of a blank.
 - **The learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
 - **The explain back needs a high-stakes diff,** and the retro needs a closed compare.
+- **A skipped question, a blank you hand back, and a check that comes too late** always make learning debt.
 - **`/learning` with no words is an error.** It opens the pick instead.
 
-The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart and the sidebar work as they do for a blank today.
+The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart works as it does for a blank today. The words don't fit yet: the sidebar says "1 part is yours to write" in that state. Each stage needs its own.
 
 **`learning: full` wins over the dial.** That's why blanks show with any setting, also Ship. @andresousadotpt decided on 2026-12-28 that blanks show in a learning session with any setting ([Loops](../loops/README.md#how-much-learning-the-dose-grid)).
 
@@ -85,7 +93,7 @@ The new stages wait in the state the runner has for blanks, `waits_for_your_part
 | --------------------- | --------------------------------------------------------------------------------- | ------------------------- |
 | Your last line        | What was [still unclear](#the-close)                                              | The topic of that session |
 | What you just shipped | The newest task with a `shipped` event, from the last 7 days `[AI INFERRED]`      | Its files                 |
-| Learning debt         | High-stakes files first, then the oldest                                          | What you skipped          |
+| Learning debt         | The oldest skip, as on the Progress page                                          | Its files, or its repo    |
 | Black box ledger      | The file that arms changed most often                                             | That file                 |
 | Items for a session   | The file or concept with the most **Too hard** items. With none, items gone stale | That file or concept      |
 | Your weakest ability  | The area below level 4 with the lowest share right, from 3 answers or more        | That area                 |
@@ -96,7 +104,7 @@ Below the list, you can always **name a topic**. The list comes from the learner
 - **With a repo:** only the repos of the session. A file must be in your folder's `HEAD`, because the loop's worktree starts there. So a file that's new in an unmerged pull request comes later.
 - **With something inside a repo:** the field also takes a file or a folder. The rows then come only from there.
 - **With no folder:** only concepts, debt, and items that belong to no repo.
-- **What a row starts** is always the same loop. The source sets the topic, and what gets [cleared](#what-counts). The weakest ability also sets what the pretest trains.
+- **What a row starts** is always the same loop. The source sets the topic, and which skip you [picked](#what-clears-learning-debt). The weakest ability also sets what the pretest trains.
 - **A prompt skips the pick.** `/learning how retries work`, or a prompt that Auto reads as learning, is a topic you named, with 25 minutes.
 
 The topic is saved in the run: a repo or none, up to 10 files, and up to 3 concepts `[AI INFERRED]`. Each step below uses it.
@@ -134,8 +142,8 @@ Your level in the topic before the pretest picks the form. For several files, it
 - **The pretest can move the form by one,** for this session only. All right and none guessed: the next form. None right: the form before. This doesn't change your level.
 - **The size** of the blank is small in the first form, your [skill dial](0021-learner-model.md#the-skill-dial) in the second (small at least), and large in the third. Today the dial gives no blank at levels 0, 4, and 5, so `takod` needs a size per form.
 - **The Writer's own version** goes in a new field of `blank_leave`. `takod` keeps it in the run's file. Until you press **Done**, the app doesn't get it, and the Writer's thread is hidden.
-- **The Coach refuses the blank?** The Writer leaves another, once. Refused again, it opens as it is.
-- **Hand it back** shows the Writer's version, or lets the Writer write it. It makes no debt.
+- **The Coach refuses the blank?** The Writer leaves another, once. Refused again, it opens as it is. Today a task has one blank at most, and the Writer writes a refused one itself.
+- **Hand it back** shows the Writer's version, or lets the Writer write it. Your next blank gets smaller, as today. It makes no debt ([Open](#open), 3).
 - **The Coach only reads your code,** as today. You can run it yourself.
 
 **Where the code goes:**
@@ -146,11 +154,11 @@ Your level in the topic before the pretest picks the form. For several files, it
 | A plain folder | Your folder             | Make new files only                                                 |
 | No folder      | The scratch folder      | Make new files                                                      |
 
-A learning session never writes a `shipped` event. Otherwise, an exercise in a plain folder would enter your black box ledger.
+A learning session never writes a `shipped` event, and offers no **Open PR**. Otherwise, an exercise would enter your black box ledger.
 
 ### Explain it back
 
-The Coach asks for one or two sentences on the idea, in the same turn that checks your part. The card, the check, and the second try are the ones that exist. The question "Why is this safe?" doesn't come in this loop.
+The Coach asks for one or two sentences on the idea, in the same turn that checks your part. The card, the check, and the second try are the ones that exist. The question "Why is this safe?" doesn't come in this loop. A right answer also [clears learning debt](#what-clears-learning-debt).
 
 ### Due items
 
@@ -167,12 +175,14 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 
 "What's still unclear?" is the retro with another question. Your line is saved as a [note](../learning/notes.md) by you, as the retro's is today. The Scribe can make an item of it.
 
+**Who sees the note:** arms in a session with the same repo can find it. A note with no repo is shown to every arm ([TDD 0025](0025-notes.md#what-an-arm-gets)). With no folder, the note must get no `repo`. Today it gets the ID of the scratch folder.
+
 `takod` also writes a pointer to the note in `~/.tako/learner/unclear.json`. It holds no text of yours:
 
 ```json
 [
     {
-        "note": "2026-12-29-why-the-version-goes-up.md",
+        "note": "2026-12-29-why-the-version-goes-up",
         "repo": "github.com/example/sync-service",
         "files": ["routes/sync.ts"],
         "concepts": ["versioning"],
@@ -181,9 +191,10 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 ]
 ```
 
+- **`note`** is the note's [ID](0025-notes.md#the-file): its path under `notes/`, without `.md`.
 - **One line per repo,** and one for no repo. A new line takes the place of the old one.
-- **The next session with that repo** shows the note's first line at the top of the pick. A session with no folder shows the one with no repo.
-- **It goes away** when a session on it reaches the close, when you dismiss it, or when you delete the note. A reset of the learner model deletes it too.
+- **The next session with that repo** shows the note's title at the top of the pick. A session with no folder shows the one with no repo.
+- **It goes away** when a session on it reaches the close, when you dismiss it, or when `takod` can't find the note. That's when you deleted it, or renamed its file: a renamed file is a new note. A reset of the learner model deletes it too.
 - **Esc** saves nothing. With **Retro** off in Settings, the step is left out.
 
 ### What counts
@@ -192,18 +203,34 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 | -------------------------------- | ------------------------------------------------------------------------------------- |
 | A pretest answer                 | `answered` or `gap`, with `question: pretest`                                         |
 | Your part                        | `answered` with `question: blank`, once the Coach checked it. It moves the skill dial |
-| Explain back                     | `answered` or `gap`, with `question: explain_back`                                    |
-| The explain back is right        | Also one `cleared` event per open debt that this topic covers                         |
+| Explain back                     | `answered` with `question: explain_back`: right, close on the second try, or wrong    |
+| The explain back is right        | Also one `cleared` event for each skip it [clears](#what-clears-learning-debt)        |
 | A due item                       | What Practice writes                                                                  |
 | A skip, or a blank you hand back | `skipped` with no `debt`                                                              |
-
-**Learning debt** clears only with a right explain back, on the first or the second try. It clears the debt you picked, and each other debt whose files and concepts are all in the topic. That's the same for a guess, an explain back, a blank, or a review you skipped. The event goes in the log of the debt's repo. `cleared` exists in the log's format, but nothing writes it yet.
 
 **The black box ledger** needs no new event. A file leaves it with your first answer about it, or when you read it or write in it ([TDD 0021](0021-learner-model.md#ledgers)).
 
 **With no folder,** events and items go to the ID of the scratch folder today, which goes away with the session. They must go to `learner/events.jsonl` and `~/.tako/practice/`, with the concepts of the topic. The Coach names 1 to 3 concepts with the pretest. `takod` first matches them to the ones you have.
 
 **Practice items** from this session need a source that stays: code in `HEAD`, or a page. Never the exercise.
+
+### What clears learning debt
+
+A skip clears when you explain its code back, and it's right on the first or on the second try. This is a proposal ([Open](#open), 1). It's the same here and on the [Progress page](https://github.com/andresousadotpt/tako/pull/288), for each type of question you skipped.
+
+- **Reading isn't enough.** TDD 0021 clears a skip when "[you did it later](0021-learner-model.md#data)". What you skipped is a question, so you answer one. Reading clears only a black box.
+- **It must be right,** as [before a pull request](0022-learning-gates.md#explain-back). There too, a gap that you leave goes to learning debt.
+- **Not checked** clears nothing, and makes no new debt.
+
+What one right answer clears:
+
+- the skip you picked,
+- each other skip that has files, when all of them are in your topic,
+- each skip with no files but with concepts, when all of those are in your topic.
+
+A skip with no files and no concepts, like a question in the Explore loop, clears only when you picked it.
+
+`cleared` exists in the log's format, but nothing writes it yet. The Progress page builds the function for it, `learner::clear`, and this session calls the same one. It writes to the log of each repo that the skip is in. If this session is built first, it builds that function.
 
 ### What it costs
 
@@ -227,6 +254,7 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 | `form`, `pretest`                    | `crates/takod/src/learning_session/` | Level to form, the questions and their check       |
 | `time`, `due`, `unclear`             | `crates/takod/src/learning_session/` | The time used, the items, and the pointer          |
 | `run`, `runner`, `shown`             | `crates/takod/src/loops/`            | Stages that wait for you                           |
+| `learner/clear`                      | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page     |
 | `blank`, `explain`, `retro`, `coach` | `crates/takod/src/learning/`         | What this session changes in each gate             |
 | `learning_session`                   | `crates/protocol/src/`               | The messages                                       |
 | `learning_session`                   | `crates/app/src/`                    | The pick, the time, the pretest, and both versions |
@@ -267,20 +295,21 @@ Each needs an approved mockup, in light and dark, before its view is built:
 
 1. **The pick:** where it opens, the rows, your last line, naming a topic, the minutes, and the pick with no rows.
 2. **The pretest:** a question, the answers, and no pretest.
-3. **The three forms:** the worked example with its blank, both versions next to each other, and the review of your own code.
+3. **The three forms:** the plan with **Go**, the worked example with its blank, both versions next to each other, and the review of your own code.
 4. **Explain back** in this loop, and **Not checked.**
 5. **Due items** inside a session.
 6. **The close,** and its line at the next start.
 7. **The time limit:** running, standing still, over, and **Keep going.**
 8. **No folder,** in each step that shows code or a repo.
 9. **A narrow window,** for all of them.
-10. **The errors** above, and the session's row in the sidebar.
+10. **The errors** above, and the session's row in the sidebar, with its words for each step.
 
 ## Options
 
 | Option                                       | Verdict                                                                  |
 | -------------------------------------------- | ------------------------------------------------------------------------ |
 | **A loop file, with four stages tako runs**  | **Chosen.** The runner, restarts, and the stage strip already work       |
+| The steps inside `predict` and `keep`        | No: the stage strip couldn't show where you are                          |
 | Six steps in code of their own               | No: a second runner, and you couldn't change the loop                    |
 | Check gates and the Reviewer, as in research | No: your answers there don't count in the learner model                  |
 | One loop file per level                      | No: three files that differ in one prompt                                |
@@ -292,6 +321,8 @@ Each needs an approved mockup, in light and dark, before its view is built:
 | **A time limit that waits for your answer**  | **Chosen.** You asked for time to learn                                  |
 | A hard stop                                  | No: it cuts you off in the middle of an answer                           |
 | A clock that runs while you're away          | No: a call would use up the session                                      |
+| **A right explain back clears a skip**       | **Proposed.** You did it later, and the Progress page has the same rule  |
+| Finishing the session clears it              | No: you could skip each question, and the debt would still go            |
 | **A pointer to your note**                   | **Chosen.** Your text is in one place, and you can edit or delete it     |
 | Your line in the session's file              | No: it would go away with the session                                    |
 
@@ -299,7 +330,7 @@ Each needs an approved mockup, in light and dark, before its view is built:
 
 - **Speed:** measure `learning.suggest` with the 1,000 items and 10,000 reviews of TDD 0023, and 10,000 learner events. The app counts the time, so `takod` needs no timer for it.
 - **Privacy:** the pick, the time, and the checks of the pretest stay on your Mac.
-    - **An agent gets** the topic, the code it may read, the file of your part, your sentence, and your last line when you pick it. tako removes secrets from what you wrote, and the rules for files that agents can't read stay.
+    - **An agent gets** the topic, the code it may read, the file of your part, your sentence, and your last line when you pick it. Other arms can also find that line as a [note](#the-close). tako removes secrets from what you wrote, and the rules for files that agents can't read stay.
     - **With a topic from the web,** its words also go to the sites the Researcher opens.
     - **The learner log** gets no text of yours.
 - **Security:** a learning session gives no arm more rights.
@@ -307,9 +338,9 @@ Each needs an approved mockup, in light and dark, before its view is built:
     - **The Researcher and the Coach only read.** Web pages can hold tricks, and the Writer gets the Researcher's handoff. So the Writer's commands ask as in any loop.
     - **Text from an arm** has a length limit, has its secrets removed, and shows as plain text.
 - **Tests,** at the levels of [TDD 0004](0004-tests.md#levels):
-    - **Unit:** each row of the pick, their order, and no doubles. Level and pretest to form. The time with a fake clock. Which debt a topic covers. The time left after a restart. A pointer to a deleted note.
+    - **Unit:** each row of the pick, their order, and no doubles. Level and pretest to form. The time with a fake clock. Which skips a topic clears: all of its files, some of them, only concepts, and nothing at all. The time left after a restart. A pointer to a deleted note, and to a renamed one.
     - **Socket:** the right choice isn't sent before your answer. The Writer's version isn't sent before **Done**. The time ends while a question is open. A restart in each stage.
-    - **End to end,** with the fake agent: all six steps in a repo, in a plain folder, and with no folder. The dial on Ship still leaves a blank. A right explain back clears debt, a gap doesn't. A **Too hard** item goes back. The closing line is the first row of the next session.
+    - **End to end,** with the fake agent: all six steps in a repo, in a plain folder, and with no folder. The dial on Ship still leaves a blank. A right explain back clears debt, a gap and **Not checked** don't. No skip in the session makes debt. The Writer waits for **Go**. With no folder, the note has no repo. A **Too hard** item goes back. The closing line is the first row of the next session.
     - **UI:** each step, **Keep going**, the pick with no rows, and the keys.
     - **Real agents:** if the questions and the exercises are good. `make test-loops` runs them by command, after the owner's OK.
 
@@ -317,22 +348,25 @@ Each needs an approved mockup, in light and dark, before its view is built:
 
 Steps 1 to 5 change no screen.
 
-1. **No folder:** events and items with no repo go to their own files. `debt` becomes optional in `skipped`, as the draft for flash rounds also plans ([#272](https://github.com/andresousadotpt/tako/pull/272)).
+1. **No folder:** events and items with no repo go to their own files. `debt` becomes optional in `skipped`, as [TDD 0026](0026-flash-rounds.md#friction) also plans. The note of the close gets no scratch folder as its repo.
 2. **The pick:** `learning.suggest` and the topic.
-3. **The stages that wait,** and the pretest. ADR 0024 gets the four names. It needs the reasons from #281.
+3. **The stages that wait,** and the pretest. ADR 0024 gets the four names, once @andresousadotpt accepts them. It needs the reasons from #281.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
-5. **The end:** explain back, **Too hard** items back to normal, `cleared` events, `unclear.json`, and the time.
+5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
 6. **The mockups** in [No drawing yet](#no-drawing-yet). Each one needs approval before step 7 builds it.
 7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.
-8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. Each change goes with the step that makes it.
+8. **The docs:** the learning loop, the learner model, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. Each change goes with the step that makes it.
 9. **The Explore loop** in a learning session, with screen 16. It needs #60.
 10. **Side-by-side check** of the new screens and screen 16, in light and dark, with `make previews`.
 
 ## Open
 
-1. **What's left when the time is over?** Recommendation: the explain back and the close, without the due items. The explain back is one or two sentences, and it's what clears debt.
-2. **Do levels 0–1, 2–3, and 4–5 get the three forms, and may the pretest move the form by one?** Recommendation: yes to both. The [table of levels](0021-learner-model.md#levels) puts an agent's example at 0 and 1, and blanks at 3.
-3. **Does the Learning loop ship before the Explore loop's trace?** Recommendation: yes. The trace needs the brain map (#60), and the Learning loop needs nothing from it.
+1. **What clears a skipped review?** Recommended: a right explain back, here and on the [Progress page](https://github.com/andresousadotpt/tako/pull/288). The other way is that reading the code is enough. It costs no tokens and works with no agent, but it tests nothing. This is one question for both plans.
+2. **May ADR 0024 get four more stages that tako runs itself:** `pretest`, `explain`, `due`, and `close`? Recommended: yes. Your own loops keep working. The other way is to hide these steps inside `predict` and `keep`. The ADR stays as it is, but the stage strip can't show the six steps.
+3. **Does a skip in a learning session make learning debt?** Recommended: no, because nothing ships from it. The [learner model](../learning/model.md#the-skill-dial) says that a blank you hand back does, so that line changes. The other way changes no doc, but a session that clears debt can then add more.
+4. **What's left when the time is over?** Recommended: the explain back and the close, without the due items. The explain back is one or two sentences, and it's what clears debt. The other way is to stop at the close. It ends sooner, but a debt you worked on stays.
+5. **Do levels 0–1, 2–3, and 4–5 get the three forms, and may the pretest move the form by one?** Recommended: yes to both. The [table of levels](0021-learner-model.md#levels) puts an agent's example at 0 and 1, and blanks at 3. The other way is the form of your level only. It's simpler, but a wrong level gives you a part that's too easy or too hard.
+6. **Does the Learning loop ship before the Explore loop's trace?** Recommended: yes. The trace on screen 16 needs the brain map (#60). The other way is to ship both at once, and learning sessions then wait for #60.
 
 ## Sources
 
