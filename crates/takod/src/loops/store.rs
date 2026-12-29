@@ -74,9 +74,18 @@ impl Runs {
         Some(session)
     }
 
-    pub fn put(&self, run: TaskRun, known_values: &[String]) {
+    pub fn put(&self, mut run: TaskRun, known_values: &[String]) {
+        self.keep_the_reasons_of_an_open_question(&mut run);
         self.write(&run.redacted(known_values));
         self.newest().insert(run.session.clone(), run);
+    }
+
+    fn keep_the_reasons_of_an_open_question(&self, run: &mut TaskRun) {
+        if run.learning.reasons.is_none() {
+            let newest = self.newest();
+            let before = newest.get(&run.session);
+            run.learning.reasons = before.and_then(|before| before.learning.reasons.clone());
+        }
     }
 
     pub fn forget(&self, session: &SessionId) {

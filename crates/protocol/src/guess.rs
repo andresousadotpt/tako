@@ -26,7 +26,10 @@ pub enum AnswerWith {
     Words,
     Choice { choices: Vec<String> },
     Files,
+    YesOrNo,
 }
+
+pub const YES_OR_NO: [&str; 2] = ["Yes", "No"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "is")]

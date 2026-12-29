@@ -57,17 +57,22 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
     if changed.values().all(Vec::is_empty) && run.learning.question.is_none() {
         return;
     }
+    let question = run.learning.guess_type();
     let what = match ended {
-        Ended::Owed { debt } => What::Skipped {
-            question: Question::Guess,
-            debt,
-        },
+        Ended::Owed { debt, was_asked } => {
+            if !was_asked {
+                let left_out = What::NotAsked { question };
+                let files = files_about(&run, &task.evidence, &changed);
+                save(daemon, &run, &left_out, files);
+            }
+            What::Skipped { question, debt }
+        }
         Ended::Asked { guess, by } => {
             if guess.answer_with != AnswerWith::Files {
                 return coach::judges(daemon, &run, &guess).await;
             }
             let compare = by_rule(&guess, by, &changed);
-            let what = what_happened(&guess, &compare, Ability::Reading);
+            let what = what_happened(question, &guess, &compare, Ability::Reading);
             if !show(daemon, &run, compare) {
                 return;
             }
@@ -84,7 +89,7 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
 
 enum Ended {
     Asked { guess: Guess, by: Author },
-    Owed { debt: String },
+    Owed { debt: String, was_asked: bool },
 }
 
 impl Ended {
@@ -93,7 +98,10 @@ impl Ended {
         match &task.guess {
             Some(guess) => match guess.state {
                 GuessState::Coming | GuessState::Open => None,
-                GuessState::Peeked => Some(Ended::Owed { debt }),
+                GuessState::Peeked => Some(Ended::Owed {
+                    debt,
+                    was_asked: true,
+                }),
                 GuessState::Guessed { .. } | GuessState::Gap => Some(Ended::Asked {
                     guess: guess.clone(),
                     by: who_did_it(run, &task.evidence)?,
@@ -101,7 +109,10 @@ impl Ended {
             },
             None => {
                 let asks = run.learning.asks_for_a_guess(&run.for_task.found);
-                (asks == AsksYou::NotButOwed).then_some(Ended::Owed { debt })
+                (asks == AsksYou::NotButOwed).then_some(Ended::Owed {
+                    debt,
+                    was_asked: false,
+                })
             }
         }
     }
@@ -347,7 +358,8 @@ impl Checked {
     }
 
     pub fn show(self, daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess, ability: Ability) {
-        let what = what_happened(guess, &self.compare, ability);
+        let question = run.learning.guess_type();
+        let what = what_happened(question, guess, &self.compare, ability);
         if show(daemon, run, self.compare) {
             save(daemon, run, &what, self.files);
         }
@@ -388,8 +400,8 @@ fn why(touched: usize, found: usize, you_guessed: bool) -> String {
     }
 }
 
-fn what_happened(guess: &Guess, compare: &Compare, ability: Ability) -> What {
-    let (question, seconds) = (Question::Guess, guess.seconds);
+fn what_happened(question: Question, guess: &Guess, compare: &Compare, ability: Ability) -> What {
+    let seconds = guess.seconds;
     let outcome = match compare.outcome() {
         CompareOutcome::Right => Outcome::Right,
         CompareOutcome::Close => Outcome::Close,
@@ -527,7 +539,7 @@ mod tests {
         assert_eq!(gap.why, "1 file changed.");
         assert_eq!(gap.surprises(), 1);
         assert!(matches!(
-            what_happened(&guess, &gap, Ability::Reading),
+            what_happened(Question::Guess, &guess, &gap, Ability::Reading),
             What::Gap { seconds: 12, .. }
         ));
     }

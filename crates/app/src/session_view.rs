@@ -255,7 +255,7 @@ impl SessionView {
         let compare_cards = cx.new(|_| CompareCards::new(connection.clone(), side_pane.clone()));
         let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
         let retro_card = cx.new(|_| RetroCard::new(connection.clone()));
-        let explain_card = cx.new(|_| ExplainCard::new(connection.clone()));
+        let explain_card = cx.new(|cx| ExplainCard::new(connection.clone(), cx));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));

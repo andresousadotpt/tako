@@ -223,6 +223,11 @@ async fn cast_of(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<Cast, RpcError> 
     Ok(cast.after(changed))
 }
 
+pub async fn has_an_arm(daemon: &Arc<Daemon>, run: &TaskRun, name: &str) -> bool {
+    let cast = cast_with_every_file(daemon, run).await;
+    cast.is_ok_and(|cast| cast.arm_named(name).is_some())
+}
+
 pub(super) async fn cast_with_every_file(
     daemon: &Arc<Daemon>,
     run: &TaskRun,

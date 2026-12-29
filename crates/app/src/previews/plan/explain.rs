@@ -1,13 +1,19 @@
 use tako_protocol::explain::ExplainState;
-use tako_testkit::{SENTENCE, one_gap, sample_explain};
+use tako_protocol::task::Task;
+use tako_testkit::{SENTENCE, one_gap, sample_explain, sample_reasons};
 
 use super::*;
 
 const MOCKUP: &str = "ship-a-feature/239-explain-back.png";
+const EASIER: &str = "ship-a-feature/244-easier-question.png";
 const SAID: &str = "The server saves the key of each login, and ignores a key it knows.";
 
 fn explains(state: ExplainState) -> Scene {
-    let mut task = with_repos_of_acme(sample_explain(state));
+    shows(sample_explain(state))
+}
+
+fn shows(sample: Task) -> Scene {
+    let mut task = with_repos_of_acme(sample);
     task.compares.clear();
     if let Some(explain) = &mut task.explain {
         let about = explain.about.iter_mut().map(|about| &mut about.repo);
@@ -47,4 +53,9 @@ fn explain_screens() {
         ..explains(one_gap(true))
     };
     show("239-smallest-window", &smallest);
+    let pick = |name: &str, state| {
+        preview_next_to(name, EASIER, &shows(sample_reasons(state)));
+    };
+    pick("244-reasons", ExplainState::Open);
+    pick("244-not-that-one", one_gap(false));
 }
