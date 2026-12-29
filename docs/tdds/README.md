@@ -31,3 +31,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0021](0021-learner-model.md)     | The learner model and the data of the brain map: the log of what you answered, levels, the skill dial, ledgers, concepts, and business knowledge   | Accepted |
 | [0022](0022-learning-gates.md)    | The learning gates and practice items: the guess, compare, explain back, blanks, the retro, friction, and the item format with its checks          | Accepted |
 | [0023](0023-practice.md)          | The Practice page: which items are ready, how each format is checked, when an item comes back with FSRS, and the review log                        | Accepted |
+| [0028](0028-learning-session.md)  | The learning session: the Learning loop, the pick, the time limit, the pretest, a form for your level, and how learning debt gets cleared          | Draft    |
