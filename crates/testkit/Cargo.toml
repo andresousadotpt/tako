@@ -20,4 +20,5 @@ tempfile.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
 tokio.workspace = true
