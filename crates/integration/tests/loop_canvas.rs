@@ -114,6 +114,27 @@ fn a_change_on_the_canvas_changes_one_line_of_the_file() {
 }
 
 #[test]
+fn a_change_on_the_canvas_reaches_a_loop_with_its_stages_on_one_line() {
+    let canvas = open(false);
+    let text = "name: careful\nstages: [{stage: plan, arms: [splitter]}, {stage: write, arms: [writer]}] # short\n";
+    let typed = LoopEdit::Text {
+        text: text.to_string(),
+    };
+    let before = canvas.edit(&canvas.read().hash, typed).unwrap();
+
+    let after = canvas.change(with_an_arm_more(&before, "reader")).unwrap();
+
+    let on_disk = fs::read_to_string(after.path.as_ref().unwrap()).unwrap();
+    assert_eq!(on_disk, after.text);
+    assert_eq!(
+        after.text,
+        "name: careful\nstages: # short\n    - stage: plan\n      arms: [splitter, reader]\n    - stage: write\n      arms: [writer]\n"
+    );
+    assert_eq!(entries(&after).len(), after.entry_lines.len());
+    assert_eq!(after, canvas.read());
+}
+
+#[test]
 fn a_change_you_made_by_hand_isnt_lost() {
     let canvas = open(false);
     let seen = canvas.read();
