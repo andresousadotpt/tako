@@ -381,6 +381,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 You can answer and press every button without the mouse ([screen 212](../../design/previews/ship-a-feature/212-buttons-and-tab.png), approved by @andresousadotpt on 2026-12-25).
 
 - **Tab** goes to the next button, and **⇧Tab** goes back. Enter or Space presses it. Tab skips a gray button.
+- **A button that opens a menu** also closes it: click it again, or go back to it with Tab and press Enter or Space.
 - **The ring** shows only when you use the keyboard ([TDD 0009](0009-theme.md#shared-parts)).
 - **A click keeps the focus where it was,** so you can go on typing.
 - **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tako_protocol::index::root_of;
 use tako_terminal::visible;
 
 use crate::labels::home_path;
@@ -48,7 +48,7 @@ pub fn read(written: Vec<PathBuf>, home: Option<&Path>) -> Vec<Linked> {
     let mut linked: Vec<Linked> = written
         .into_iter()
         .map(|written| {
-            let path = real(&written);
+            let path = root_of(&written);
             let name = short_name(&path, home);
             Linked {
                 written,
@@ -67,10 +67,6 @@ pub fn read(written: Vec<PathBuf>, home: Option<&Path>) -> Vec<Linked> {
         }
     }
     linked
-}
-
-pub fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn short_name(path: &Path, home: Option<&Path>) -> String {
@@ -103,6 +99,8 @@ pub fn holds<'l>(linked: &'l [Linked], path: &Path) -> Option<&'l Linked> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use serde_json::json;
 
     use super::*;
@@ -110,7 +108,7 @@ mod tests {
     #[test]
     fn a_repo_shows_its_name_and_a_folder_its_path() {
         let home = tempfile::tempdir().unwrap();
-        let home = real(home.path());
+        let home = root_of(home.path());
         for folder in [
             "repos/handbook/.git",
             "work/handbook/.git",

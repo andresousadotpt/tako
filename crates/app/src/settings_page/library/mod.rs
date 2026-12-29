@@ -11,7 +11,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Value, json};
 use tako_protocol::ask::{ErrorSource, ShownError};
-use tako_protocol::index::{CodeHit, CodeSearchResult, IndexProgress, RootState, RootStatus};
+use tako_protocol::index::{
+    CodeHit, CodeSearchResult, IndexProgress, RootState, RootStatus, root_of,
+};
 use tako_protocol::storage::KeyPath;
 
 use crate::connection::settings::KNOWLEDGE_LIBRARY;
@@ -276,9 +278,7 @@ impl KnowledgeLibrary {
                 Ok(Ok(None)) | Err(_) => return,
             };
             let picked = cx
-                .background_spawn(
-                    async move { picked.iter().map(|path| folders::real(path)).collect() },
-                )
+                .background_spawn(async move { picked.iter().map(|path| root_of(path)).collect() })
                 .await;
             library
                 .update(cx, |library, cx| library.link(picked, cx))
