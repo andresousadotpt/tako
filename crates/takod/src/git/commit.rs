@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::hooks::Hooks;
+use super::staging;
 use super::status::{self, Entry, Kind};
 use super::{CHECKOUT_LIMIT, Git, GitError};
 
@@ -16,7 +17,9 @@ pub fn commit_all(
     let writes = git.with_hooks(hooks, worktree)?;
     let write = |args: &[&str]| writes.write(worktree, args, CHECKOUT_LIMIT);
     if !has_a_conflict(&entries) && !entries.is_empty() {
-        write(&["add", "--all"])?;
+        for step in staging::of_everything(&writes, worktree, &[])? {
+            writes.write_input(worktree, &step.args, &step.input, CHECKOUT_LIMIT)?;
+        }
     }
     if has_a_conflict(&entries) || has_staged_changes(git, worktree)? {
         write(&["commit", "--quiet", "-m", message])?;

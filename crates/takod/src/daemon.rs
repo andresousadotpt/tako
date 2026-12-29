@@ -176,7 +176,9 @@ impl Daemon {
             runs: Runs::new(&config.home),
             mcp: Mcp::default(),
             trust: Trust::default(),
-            git: Git::new(&config.git).with_ceiling(ceiling::above_scratch_folders(&config.home)),
+            git: Git::new(&config.git)
+                .with_ceiling(ceiling::above_scratch_folders(&config.home))
+                .with_worktrees_in(&config.home),
             worktrees: LiveWorktrees::default(),
             diffs: DiffCache::default(),
             file_lists: FileLists::in_home(&config.home),
@@ -319,6 +321,10 @@ impl Daemon {
 
     pub fn notify_status_changed(&self) {
         self.shared().notify_status_changed(&self.terminals);
+    }
+
+    pub fn git_without_your_path(&self) -> &Git {
+        &self.git
     }
 
     pub async fn git(&self) -> Git {
@@ -502,6 +508,19 @@ impl Daemon {
             .map_err(|error| RpcError::internal(without_code(&error)))?;
         self.notify_session_changed(&file);
         Ok(file)
+    }
+
+    pub fn worktrees_and_their_repos(&self) -> Vec<(PathBuf, PathBuf)> {
+        let of_each_session = |file: &SessionFile| {
+            let worktrees = file.arms.iter().filter_map(|record| {
+                let repo = file.folder_of(&record.repo)?;
+                Some((record.worktree()?.worktree.clone(), repo.to_path_buf()))
+            });
+            worktrees.collect::<Vec<_>>()
+        };
+        let shared = self.shared();
+        let files = shared.sessions.newest_first().iter();
+        files.flat_map(of_each_session).collect()
     }
 
     pub fn sessions_with_an_unfinished_save(&self) -> Vec<SessionFile> {

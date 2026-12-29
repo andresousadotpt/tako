@@ -8,6 +8,7 @@ use tako_protocol::types::SessionId;
 
 use super::remove::Removal;
 use super::{NewWorktree, WORKTREES, create};
+use crate::git::Git;
 use crate::git::test_repo::{self, ALLOW_FILES, TestRepo, git_in};
 
 pub const BRANCH: &str = "tako/api/fake-1";
@@ -34,7 +35,7 @@ impl TestWorktree {
             &session,
             &ArmId("fake-1".to_string()),
         );
-        let created = create(&test_repo::git(), &new).unwrap();
+        let created = create(&git_of_takod(home.path()), &new).unwrap();
         let removal = Removal {
             worktrees: home.path().join(WORKTREES),
             session,
@@ -49,6 +50,10 @@ impl TestWorktree {
             repo,
             removal,
         }
+    }
+
+    pub fn takods_git(&self) -> Git {
+        git_of_takod(self.home.path())
     }
 
     pub fn check_out_submodules(&self) {
@@ -83,6 +88,10 @@ impl TestWorktree {
     pub fn delete_the_repo(&self) {
         fs::remove_dir_all(self.repo.path()).unwrap();
     }
+}
+
+fn git_of_takod(home: &Path) -> Git {
+    test_repo::git().with_worktrees_in(home)
 }
 
 pub fn set_mode(path: &Path, mode: u32) {

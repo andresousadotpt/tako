@@ -1,6 +1,10 @@
+use std::fmt;
 use std::path::Path;
 
+use super::changes::SUBMODULE_MODE;
 use super::fields::{self, Fields};
+use super::inside_submodule::InsideSubmodule;
+use super::submodules::{Gitlink, gitlinks};
 use super::{Git, GitError};
 
 const ARGS: [&str; 6] = [
@@ -9,7 +13,7 @@ const ARGS: [&str; 6] = [
     "--branch",
     "-z",
     "--untracked-files=all",
-    "--ignore-submodules=none",
+    "--ignore-submodules=dirty",
 ];
 const IGNORED: &str = "--ignored=matching";
 const HEAD_COMMIT: &str = "# branch.oid ";
@@ -63,11 +67,66 @@ impl Entry {
         !self.path.ends_with('/') && !self.is_dirty_only_inside_a_submodule()
     }
 
-    fn is_dirty_only_inside_a_submodule(&self) -> bool {
+    pub fn is_dirty_only_inside_a_submodule(&self) -> bool {
         let mut columns = self.state.split(' ');
         let (staged_and_not, submodule) = (columns.next(), columns.next());
         staged_and_not.is_some_and(|state| state.starts_with('.'))
             && submodule.is_some_and(|state| state.starts_with("S."))
+    }
+
+    pub fn commit_in_the_index(&self) -> Option<&str> {
+        self.state.split(' ').next_back()
+    }
+
+    fn of_a_submodule(gitlink: Gitlink, inside: Inside) -> Entry {
+        let Gitlink { path, commit } = gitlink;
+        let mode = SUBMODULE_MODE;
+        Entry {
+            path,
+            old_path: None,
+            kind: Kind::Tracked,
+            state: format!(".M S.{inside} {mode} {mode} {mode} {commit} {commit}"),
+        }
+    }
+
+    fn add_changes_inside(&mut self, inside: Inside) {
+        if let Some((staged_and_not, rest)) = self.state.split_once(' ')
+            && let Some((submodule, rest)) = rest.split_once(' ')
+        {
+            let staged = staged_and_not.chars().next().unwrap_or('.');
+            let new_commits = submodule.chars().nth(1).unwrap_or('.');
+            self.state = format!("{staged}M S{new_commits}{inside} {rest}");
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Inside {
+    has_changes: bool,
+    has_new_files: bool,
+}
+
+impl Inside {
+    fn read(git: &Git, submodule: &Path) -> Result<Inside, GitError> {
+        let inside = InsideSubmodule::of(git, submodule)?;
+        let entries = read(inside.git(), submodule)?.entries;
+        let is_new = |entry: &Entry| entry.kind == Kind::Untracked;
+        Ok(Inside {
+            has_changes: !entries.iter().all(is_new),
+            has_new_files: entries.iter().any(is_new),
+        })
+    }
+
+    fn is_clean(self) -> bool {
+        !self.has_changes && !self.has_new_files
+    }
+}
+
+impl fmt::Display for Inside {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let changes = if self.has_changes { 'M' } else { '.' };
+        let new_files = if self.has_new_files { 'U' } else { '.' };
+        write!(formatter, "{changes}{new_files}")
     }
 }
 
@@ -90,7 +149,31 @@ pub fn read_with_ignored(git: &Git, worktree: &Path) -> Result<Status, GitError>
 
 fn read_with(git: &Git, worktree: &Path, args: &[&str]) -> Result<Status, GitError> {
     let printed = git.read(worktree, args)?;
-    parse(&printed).ok_or_else(|| fields::unreadable(args))
+    let mut status = parse(&printed).ok_or_else(|| fields::unreadable(args))?;
+    add_changes_inside_submodules(git, worktree, &mut status.entries)?;
+    Ok(status)
+}
+
+fn add_changes_inside_submodules(
+    git: &Git,
+    worktree: &Path,
+    entries: &mut Vec<Entry>,
+) -> Result<(), GitError> {
+    for gitlink in gitlinks(git, worktree)? {
+        if !gitlink.is_checked_out_in(worktree)? {
+            continue;
+        }
+        let inside = Inside::read(git, &worktree.join(&gitlink.path))?;
+        if inside.is_clean() {
+            continue;
+        }
+        match entries.iter_mut().find(|entry| entry.path == gitlink.path) {
+            Some(entry) if entry.kind == Kind::Tracked => entry.add_changes_inside(inside),
+            Some(_) => {}
+            None => entries.push(Entry::of_a_submodule(gitlink, inside)),
+        }
+    }
+    Ok(())
 }
 
 fn parse(printed: &[u8]) -> Option<Status> {

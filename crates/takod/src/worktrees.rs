@@ -9,7 +9,7 @@ mod pending;
 pub mod place;
 mod plain_folder;
 pub mod reading;
-mod record;
+pub mod record;
 pub mod remove;
 pub mod snapshot;
 pub mod stories;
@@ -93,6 +93,7 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
     git.write(&new.folder, &add, CHECKOUT_LIMIT)
+        .and_then(|()| record::keep(git, &new.folder, &new.worktree))
         .inspect_err(|_| leftovers.remove(git))?;
     keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {

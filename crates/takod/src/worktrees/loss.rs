@@ -11,6 +11,7 @@ use super::place::{self, Place};
 use super::reading::{self, OnDisk};
 use super::record::{self, Record};
 use super::remove::Removal;
+use crate::git::inside_submodule::InsideSubmodule;
 use crate::git::status::{self, Status};
 use crate::git::submodules::{self, NotPushed, Parent};
 use crate::git::{Git, GitError, changes};
@@ -67,7 +68,9 @@ fn in_the_worktree(git: &Git, removal: &Removal) -> Result<Loss, GitError> {
         .cloned()
         .collect();
     for submodule in &checked_out {
-        let inside = status::read_with_ignored(git, &worktree.join(submodule))?;
+        let folder = worktree.join(submodule);
+        let inside = InsideSubmodule::of(git, &folder)?;
+        let inside = status::read_with_ignored(inside.git(), &folder)?;
         ignored.extend(files_that_count(&inside.ignored).map(|path| format!("{submodule}/{path}")));
         if !inside.entries.is_empty() && !is_listed(submodule, &files) {
             files.push(submodule.clone());
@@ -219,10 +222,10 @@ mod tests {
 
     use super::super::test_worktree::{TestWorktree, set_mode};
     use super::*;
-    use crate::git::test_repo::{self, git_in};
+    use crate::git::test_repo::git_in;
 
     fn loss(setup: &TestWorktree) -> Loss {
-        of(&test_repo::git(), &setup.removal).unwrap()
+        of(&setup.takods_git(), &setup.removal).unwrap()
     }
 
     fn work_in(setup: &TestWorktree) -> UncommittedWorktree {
@@ -391,14 +394,13 @@ mod tests {
 
     #[test]
     fn a_repo_that_is_there_is_never_gone() {
-        let git = test_repo::git();
         let broken = TestWorktree::new();
         fs::remove_dir_all(broken.repo.path().join(".git")).unwrap();
-        assert!(of(&git, &broken.removal).is_err());
+        assert!(of(&broken.takods_git(), &broken.removal).is_err());
 
         let locked = TestWorktree::new();
         set_mode(locked.repo.path(), 0o000);
-        let read = of(&git, &locked.removal);
+        let read = of(&locked.takods_git(), &locked.removal);
         set_mode(locked.repo.path(), 0o755);
         assert!(read.is_err());
     }
@@ -415,6 +417,8 @@ mod tests {
     fn a_pointer_an_arm_broke_isnt_a_gone_repo() {
         let setup = TestWorktree::new();
         setup.write(".git", "gitdir: /no/such/repo/.git/worktrees/fake-1\n");
-        assert!(of(&test_repo::git(), &setup.removal).is_err());
+        assert_eq!(loss(&setup), Loss::Nothing);
+        setup.write("notes.txt", "mine\n");
+        assert_eq!(work_in(&setup).files, ["notes.txt"]);
     }
 }

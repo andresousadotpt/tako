@@ -2,13 +2,13 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use super::changes::SUBMODULE_MODE;
 use super::fields::Fields;
 use super::{Extra, Git, GitError};
 
 const LIST: [&str; 3] = ["ls-files", "--stage", "-z"];
-const GITLINK: &str = "160000";
 const GIT_DIR: [&str; 2] = ["rev-parse", "--absolute-git-dir"];
 const MODULES: &str = "modules";
 const RECORDED: [&str; 10] = [
@@ -65,20 +65,56 @@ fn add_checked_out(
     parent: &str,
     paths: &mut BTreeSet<String>,
 ) -> Result<(), GitError> {
-    let printed = git.read(&worktree.join(parent), &LIST)?;
-    for path in Fields::new(&printed).filter_map(|line| gitlink_path(&line)) {
-        let path = below(parent, &path);
-        let pointer = worktree.join(&path).join(".git");
-        if pointer.try_exists().map_err(GitError::Files)? && paths.insert(path.clone()) {
-            add_checked_out(git, worktree, &path, paths)?;
+    let folder = worktree.join(parent);
+    for gitlink in gitlinks(git, &folder)? {
+        let path = below(parent, &gitlink.path);
+        if gitlink.is_checked_out_in(&folder)? && paths.insert(path.clone()) {
+            add_checked_out(&git.for_a_submodule(), worktree, &path, paths)?;
         }
     }
     Ok(())
 }
 
-fn gitlink_path(line: &str) -> Option<String> {
-    let (columns, path) = line.split_once('\t')?;
-    columns.starts_with(GITLINK).then(|| path.to_string())
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gitlink {
+    pub path: String,
+    pub commit: String,
+}
+
+pub fn gitlinks(git: &Git, folder: &Path) -> Result<Vec<Gitlink>, GitError> {
+    let printed = git.read(folder, &LIST)?;
+    let mut gitlinks: Vec<Gitlink> = Fields::new(&printed)
+        .filter_map(|line| Gitlink::of(&line))
+        .collect();
+    gitlinks.dedup_by(|one, other| one.path == other.path);
+    Ok(gitlinks)
+}
+
+impl Gitlink {
+    fn of(line: &str) -> Option<Gitlink> {
+        let (columns, path) = line.split_once('\t')?;
+        let mut columns = columns.split(' ');
+        let (mode, commit) = (columns.next()?, columns.next()?);
+        (mode == SUBMODULE_MODE).then(|| Gitlink {
+            path: path.to_string(),
+            commit: commit.to_string(),
+        })
+    }
+
+    pub fn is_checked_out_in(&self, folder: &Path) -> Result<bool, GitError> {
+        let pointer = folder.join(&self.path).join(".git");
+        let has_a_pointer = pointer.try_exists().map_err(GitError::Files)?;
+        Ok(has_a_pointer && has_no_link(folder, Path::new(&self.path)))
+    }
+}
+
+fn has_no_link(folder: &Path, inside: &Path) -> bool {
+    let mut path = folder.to_path_buf();
+    inside.components().all(|part| {
+        path.push(part);
+        let is_a_name = matches!(part, Component::Normal(_));
+        is_a_name && fs::symlink_metadata(&path).is_ok_and(|found| found.is_dir())
+    })
 }
 
 fn below(parent: &str, name: &str) -> String {
@@ -116,7 +152,7 @@ pub fn not_pushed(git: &Git, parent: &Parent) -> Result<Vec<NotPushed>, GitError
 fn every_submodule(git: &Git, parent: &Parent) -> Result<Vec<Submodule>, GitError> {
     let mut submodules: Vec<Submodule> = Vec::new();
     for path in parent.checked_out {
-        let git_dir = git_dir(git, &parent.folder.join(path))?;
+        let git_dir = git_dir(&git.for_a_submodule(), &parent.folder.join(path))?;
         add_if_new(&mut submodules, path.clone(), git_dir)?;
     }
     let mut stored = Vec::new();
@@ -177,22 +213,22 @@ fn recorded_commits(
     let mut args = RECORDED.to_vec();
     args.extend(parent.tips.iter().map(String::as_str));
     args.extend(["--not", parent.base]);
-    let mut commits = gitlinks(&git.read(parent.folder, &args)?);
+    let mut commits = recorded_in(&git.read(parent.folder, &args)?);
     let args = [RECORDED.as_slice(), &EVERYTHING_NOT_PUSHED].concat();
     for submodule in submodules {
         let printed = read_git_dir(git, &submodule.git_dir, &args, None)?;
-        commits.extend(gitlinks(&printed));
+        commits.extend(recorded_in(&printed));
     }
     Ok(commits)
 }
 
-fn gitlinks(printed: &[u8]) -> BTreeSet<String> {
+fn recorded_in(printed: &[u8]) -> BTreeSet<String> {
     Fields::new(printed)
         .filter_map(|field| {
             let mut columns = field.strip_prefix(':')?.split(' ').skip(1);
             let (mode, _, commit) = (columns.next()?, columns.next()?, columns.next()?);
             let is_commit = commit.bytes().all(|byte| byte.is_ascii_hexdigit());
-            (mode == GITLINK && is_commit).then(|| commit.to_string())
+            (mode == SUBMODULE_MODE && is_commit).then(|| commit.to_string())
         })
         .collect()
 }
@@ -226,7 +262,7 @@ fn read_git_dir(
         input,
         ..Extra::default()
     };
-    git.read_with(git_dir, args, extra)
+    git.for_a_submodule().read_with(git_dir, args, extra)
 }
 
 #[cfg(test)]
@@ -249,6 +285,6 @@ mod tests {
         let printed = format!(
             ":160000 160000 {old} {new} M\0libs/net\0:100644 100644 {new} {old} M\0a.txt\0:000000 160000 {old} --all A\0x\0"
         );
-        assert_eq!(gitlinks(printed.as_bytes()), BTreeSet::from([new]));
+        assert_eq!(recorded_in(printed.as_bytes()), BTreeSet::from([new]));
     }
 }
