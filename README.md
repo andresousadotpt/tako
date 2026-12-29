@@ -14,6 +14,9 @@
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-262628?style=flat-square">
 </p>
 
+> [!WARNING]
+> tako is still in development. It isn't stable, and it isn't ready to use, in production or anywhere else. Anything can change or break, and some security problems aren't fixed yet.
+
 ---
 
 ## What is tako?
@@ -40,7 +43,7 @@ Read more on the [docs site](https://andresousadotpt.github.io/tako/): what tako
 
 ## Preview
 
-These are design mockups. The app isn't built yet. See all screens in [design/](design/README.md).
+These are design mockups. The app isn't finished yet. See all screens in [design/](design/README.md).
 
 <p align="center">
   <img src="design/previews/ship-a-feature/1-workspace.png" alt="The workspace: a session with two repos, the plan, the arms, and a quick guess while the diff stays hidden">
@@ -62,7 +65,7 @@ These are design mockups. The app isn't built yet. See all screens in [design/](
 
 ## Status
 
-tako is in early development. There is nothing to install yet.
+There is nothing to install yet.
 Star or watch the repo to get updates.
 
 ## Contributing
@@ -71,7 +74,7 @@ To build tako and open a PR, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
-Report a security problem in private. [SECURITY.md](SECURITY.md) says how.
+Until the first release, report a security problem in a public issue. [SECURITY.md](SECURITY.md) says how.
 
 ## License
 
