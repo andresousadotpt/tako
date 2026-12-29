@@ -553,6 +553,7 @@ GPUI renders offscreen, so tako can check a screen with no window on screen.
 - **Side by side:** for light, the test also writes `<name>-side-by-side.png`, with the mockup PNG on the left and the render on the right. Dark has no mockup. You compare it with the light render.
 - **The views get sample data:** the same sessions, repos, and arms as the mockups ("Add retry to sync client", `sync-service`, `web`), from the fake `takod`.
 - **In CI:** the `previews` job runs `make previews` and keeps the pictures with the run for 14 days ([TDD 0004](0004-tests.md#ci)). You can look at them without a Mac.
+- **Optimized picture code.** A debug build spends most of its time here on the pixels, not on tako's views. So `[profile.dev.package]` in the root `Cargo.toml` optimizes the `png` crate, the crates it compresses with, and `gpui_platform_apple`, which reads the pixels back from Metal. The pictures stay the same.
 - **Who checks:** the agent that builds the step lists the differences it sees. The user signs off.
 - **Not a test gate.** Fonts and antialiasing differ from FigCraft's renderer, so nothing compares pixels.
 - **If the headless renderer fails** on some Mac (no Metal device), the fallback is by hand on a real Mac: the user opens the app and captures only its window by its window ID (`screencapture -l <id>`). Never a full-screen capture.
