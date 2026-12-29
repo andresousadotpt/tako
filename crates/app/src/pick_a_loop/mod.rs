@@ -172,13 +172,15 @@ pub fn opens_the_menu(
     runs: &str,
     cx: &gpui::App,
 ) -> impl IntoElement + use<> {
-    let opened = menu.clone();
-    let runs = runs.to_string();
-    div()
-        .relative()
-        .flex_none()
-        .child(control.on_click(move |_, window, cx| {
+    let shown = menu.read(cx).under(place);
+    let control = if shown.is_some() {
+        control
+    } else {
+        let opened = menu.clone();
+        let runs = runs.to_string();
+        control.on_click(move |_, window, cx| {
             opened.update(cx, |menu, cx| menu.toggle(place, runs.clone(), window, cx));
-        }))
-        .children(menu.read(cx).under(place))
+        })
+    };
+    div().relative().flex_none().child(control).children(shown)
 }
