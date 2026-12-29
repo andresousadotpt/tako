@@ -381,7 +381,8 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 You can answer and press every button without the mouse ([screen 212](../../design/previews/ship-a-feature/212-buttons-and-tab.png), approved by @andresousadotpt on 2026-12-25).
 
 - **Tab** goes to the next button, and **⇧Tab** goes back. Enter or Space presses it. Tab skips a gray button.
-- **Tab also stops at each link in a message,** and Enter opens a web or mail link, as a click does. gpui-component 1.2.0 brings this, with a ring around the link, and tako can't turn it off. @andresousadotpt accepted the ring on 2026-12-29. When a link goes over two lines, only its part on the first line has the ring.
+- **Tab also stops at each link in a message,** and Enter opens a web or mail link, as a click does. gpui-component 1.2.0 brings this, with a ring around the link, and tako can't turn it off. @andresousadotpt accepted the ring on 2026-12-29. When a link goes over two lines, it's one stop, and only its part on the first line has the ring.
+- **In a paragraph with inline code, a link over two lines is two stops.** The ring is around its part on the first line, and after the next Tab around its part on the second line. Enter opens the same link from both. gpui-base 1.2.0 does this, and @andresousadotpt accepted it on 2026-12-29.
 - **The ring** shows only when you use the keyboard ([TDD 0009](0009-theme.md#shared-parts)).
 - **A click keeps the focus where it was,** so you can go on typing.
 - **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.
