@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -160,8 +162,25 @@ impl Client {
     }
 }
 
+pub fn root_of(folder: &Path) -> PathBuf {
+    let error = match fs::canonicalize(folder) {
+        Ok(real) => return real,
+        Err(error) => error,
+    };
+    let is_gone = error.kind() == ErrorKind::NotFound && folder.is_absolute();
+    match (folder.parent(), folder.file_name()) {
+        (Some(above), Some(name)) if is_gone => match fs::read_link(folder) {
+            Ok(target) => root_of(&above.join(target)),
+            Err(_) => root_of(above).join(name),
+        },
+        _ => folder.to_path_buf(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -183,5 +202,35 @@ mod tests {
         let params: DocsSearchParams = serde_json::from_str(r#"{"query":"retry"}"#).unwrap();
         assert_eq!(params.query, "retry");
         assert!(params.kinds.is_empty());
+    }
+
+    #[test]
+    fn a_folder_has_the_same_root_when_it_is_gone() {
+        let top = tempfile::tempdir().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let specs = top.join("disk/specs");
+        fs::create_dir_all(&specs).unwrap();
+        symlink(top.join("disk"), top.join("link-above")).unwrap();
+        symlink("disk/specs", top.join("link")).unwrap();
+        let written = [
+            specs.clone(),
+            top.join("link-above/specs"),
+            top.join("link"),
+        ];
+        let have_one_root = || written.iter().all(|folder| root_of(folder) == specs);
+        assert!(have_one_root());
+        fs::remove_dir(&specs).unwrap();
+        assert!(have_one_root());
+    }
+
+    #[test]
+    fn a_folder_with_no_root_stays_as_written() {
+        let top = tempfile::tempdir().unwrap();
+        let top = fs::canonicalize(top.path()).unwrap();
+        let circle = top.join("circle");
+        symlink(&circle, &circle).unwrap();
+        for folder in [circle.join("specs"), PathBuf::from("no/such/folder")] {
+            assert_eq!(root_of(&folder), folder);
+        }
     }
 }

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
-use super::buttons::press;
+use super::buttons::{opens_and_closes, press};
 use super::{Harness, session};
 use crate::loop_canvas::{LoopCanvas, Picked};
 
@@ -395,4 +395,15 @@ fn a_shipped_loop_offers_a_copy_and_opens_it(cx: &mut TestAppContext) {
     assert_eq!(read["name"], "feature-copy");
     assert_eq!(read["place"]["source"], "yours");
     assert!(!harness.is_on_screen("the-loop-is-shipped", cx));
+}
+
+#[gpui::test]
+fn a_second_click_closes_each_menu(cx: &mut TestAppContext) {
+    let harness = open_careful(cx);
+    change(&harness, cx, |canvas, window, cx| {
+        canvas.pick_a_part(Picked::Entry { at: 2 }, window, cx);
+    });
+    for button in ["stage-runs", "stage-if-it-fails", "stage-at-most"] {
+        opens_and_closes(&harness, button, "choice-menu", cx);
+    }
 }
