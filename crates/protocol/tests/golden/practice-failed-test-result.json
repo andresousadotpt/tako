@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"answer":"It doubles.","comes_back":"2026-12-29","diff":null,"right":{"kind":"gap","text":"return 200 * 2 ** i"},"tried":{"kind":"failed","output":"expected 1600, got 1200","says":"2 ** i"},"verdict":{"gap":null,"kind":"wrong"}}}

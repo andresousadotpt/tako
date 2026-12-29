@@ -15,6 +15,7 @@ use super::rows::{
     CODE_LINE, ChoiceLook, choice_row, code_box, diff_box, error_box, one_gap_box, rating_row,
     right_box, small_gray, text_under, wrong_box,
 };
+use super::test_run::{what_enter_runs, what_the_test_said};
 use super::{
     Answered, Card, ClosePopover, FIELD_CONTEXT, Field, Flip, KEY_CONTEXT, Open, PickFirst,
     PickFourth, PickSecond, PickThird, PracticePage, Stage, today,
@@ -186,7 +187,18 @@ impl PracticePage {
                 }
                 body.push(self.check_button(item, open, cx));
             }
-            Asks::Gap { .. } => {
+            Asks::Gap {
+                command: Some(command),
+            } if open.is_sending => {
+                body.extend(
+                    open.reply(item, cx)
+                        .map(|yours| what_you_wrote(item, &yours, cx))
+                        .into_iter()
+                        .flatten(),
+                );
+                body.extend(self.running(item, command, cx));
+            }
+            Asks::Gap { command } => {
                 if let (Some(Field::Gap(field)), Some(code)) = (&open.field, &item.code) {
                     let field = Input::new(field)
                         .appearance(false)
@@ -195,7 +207,10 @@ impl PracticePage {
                     let is_focused = self.is_typing(card, window, cx);
                     body.push(code_with_a_field(code, field, is_focused, cx));
                 }
-                body.push(self.check_button(item, open, cx));
+                body.push(match command {
+                    Some(command) => what_enter_runs(command, cx),
+                    None => self.check_button(item, open, cx),
+                });
             }
         }
         body
@@ -363,6 +378,10 @@ fn done_body(
         }
         (reply, _) => what_you_wrote(item, reply, cx),
     };
+    if let Some(tried) = &result.tried {
+        body.extend(what_the_test_said(tried, cx));
+        return body;
+    }
     let is_checked = matches!(
         answered.reply,
         PracticeReply::Words { .. } | PracticeReply::Gap { .. }
@@ -489,7 +508,7 @@ fn what_you_wrote(
                 .child(visible_lines(text))
                 .into_any_element(),
         ),
-        PracticeReply::Gap { text } => {
+        PracticeReply::Gap { text, .. } => {
             let code = item.code.as_deref().unwrap_or_default();
             let code = code.replacen(GAP_IN_THE_CODE, text, 1);
             shown.push(code_box(&visible_lines(&code), cx).into_any_element());

@@ -589,7 +589,13 @@ pub struct SandboxPolicy {
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub blocked_sockets: Vec<PathBuf>,
+    pub outside: Outside,
     pub env: Vec<(String, String)>,
+}
+
+pub enum Outside {
+    Open,
+    Closed,
 }
 
 pub enum PathRule {
@@ -615,6 +621,7 @@ pub enum PathRule {
 | `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                                           |
 | `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                                                  |
 | `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                                       |
+| `outside`         | `Open`. `Closed` turns off the network, most macOS services, and signals to other processes. Only the [coding exercise](0023-practice.md#the-coding-exercise) uses it                                            |
 | `env`             | `TMPDIR` set to the bot's temp, and `TMPPREFIX` to `zsh` inside it. Then `sandbox.bot.env` with `{tmp}` filled                                                                                                   |
 
 Every path is a real path: `/private/var/…`, not `/var/…` ([ADR 0014](../adrs/0014-trust-sandbox.md#the-profile)). The backend finds the real path of `blocked_sockets` itself, so a linked `TAKO_HOME` can't open the socket. If it can't find the folder, the bot doesn't start.

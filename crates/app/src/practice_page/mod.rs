@@ -6,6 +6,7 @@ mod popover;
 #[cfg(test)]
 mod preview_steps;
 mod rows;
+mod test_run;
 mod view;
 
 use std::time::Instant;
@@ -21,7 +22,7 @@ use tako_protocol::CallError;
 use tako_protocol::practice::{
     Asks, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeItem,
     PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams, Recall,
-    SetAside, Verdict,
+    SetAside, ShownGap, Verdict,
 };
 use tako_protocol::storage::RepoId;
 
@@ -256,14 +257,20 @@ impl Open {
         }
     }
 
-    fn reply(&self, asks: &Asks, cx: &App) -> Option<PracticeReply> {
+    fn reply(&self, item: &PracticeItem, cx: &App) -> Option<PracticeReply> {
         let typed = || {
             let text = self.field.as_ref()?.text(cx);
             (!text.is_empty()).then_some(text)
         };
-        match asks {
+        match &item.asks {
             Asks::Words => Some(PracticeReply::Words { text: typed()? }),
-            Asks::Gap { .. } => Some(PracticeReply::Gap { text: typed()? }),
+            Asks::Gap { command } => Some(PracticeReply::Gap {
+                text: typed()?,
+                shown: ShownGap {
+                    code: item.code.clone()?,
+                    command: command.clone(),
+                },
+            }),
             Asks::Order { .. } => Some(PracticeReply::Order {
                 lines: self.lines.iter().map(|line| line.text.clone()).collect(),
             }),
@@ -452,7 +459,7 @@ impl PracticePage {
     fn check(&mut self, item: &ItemRef, window: &mut Window, cx: &mut Context<PracticePage>) {
         let card = self.cards.iter().find(|card| card.item.item == *item);
         let reply = card.and_then(|card| match &card.stage {
-            Stage::Open(open) if open.compared.is_none() => open.reply(&card.item.asks, cx),
+            Stage::Open(open) if open.compared.is_none() => open.reply(&card.item, cx),
             _ => None,
         });
         if let Some(reply) = reply {
@@ -513,6 +520,7 @@ impl PracticePage {
             Ok(result) => result,
             Err(error) => {
                 open.trouble = Some(couldnt(&error));
+                self.read_again(cx);
                 return;
             }
         };

@@ -6,7 +6,7 @@ mod of_sessions;
 mod record;
 pub mod scope;
 mod store;
-mod tree;
+pub mod tree;
 pub mod undo;
 pub mod yours;
 

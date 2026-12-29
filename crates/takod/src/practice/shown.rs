@@ -50,7 +50,7 @@ fn asks(waiting: &Waiting, now: &Now) -> Asks {
             lines: mixed(&waiting.item, waiting.turn.known),
         },
         Format::Coding => Asks::Gap {
-            command: head.command.clone().unwrap_or_default(),
+            command: waiting.command.clone(),
         },
     }
 }

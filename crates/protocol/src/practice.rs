@@ -9,6 +9,7 @@ use crate::types::Empty;
 
 pub const WORDS_TIMEOUT: Duration = Duration::from_secs(20);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(35);
+const TEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,7 +78,7 @@ pub enum Asks {
     Words,
     Choice { choices: Vec<String> },
     Order { lines: Vec<String> },
-    Gap { command: String },
+    Gap { command: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,7 +133,13 @@ pub enum PracticeReply {
     Words { text: String },
     Choice { choice: usize },
     Order { lines: Vec<String> },
-    Gap { text: String },
+    Gap { text: String, shown: ShownGap },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShownGap {
+    pub code: String,
+    pub command: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,8 +147,16 @@ pub struct PracticeAnswerResult {
     pub verdict: Verdict,
     pub answer: String,
     pub right: Option<RightAnswer>,
+    pub tried: Option<Tried>,
     pub diff: Option<String>,
     pub comes_back: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Tried {
+    Passed { says: String },
+    Failed { says: String, output: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +192,11 @@ pub enum SetAside {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeStopTestParams {
+    pub item: ItemRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PracticeSourceParams {
     pub item: ItemRef,
 }
@@ -200,7 +220,15 @@ impl Client {
         &self,
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError> {
-        self.call_with_within(ANSWER_TIMEOUT, method::PRACTICE_ANSWER, params)
+        let limit = match &params.reply {
+            PracticeReply::Gap { .. } => TEST_TIMEOUT,
+            _ => ANSWER_TIMEOUT,
+        };
+        self.call_with_within(limit, method::PRACTICE_ANSWER, params)
+    }
+
+    pub fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {
+        self.call_with(method::PRACTICE_STOP_TEST, params)
     }
 
     pub fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {

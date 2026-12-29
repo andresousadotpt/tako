@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::{PathRule, SandboxError, SandboxPolicy, checked_path};
+use super::{Outside, PathRule, SandboxError, SandboxPolicy, checked_path};
 
 const HEADER: [&str; 5] = [
     "(version 1)",
@@ -8,6 +8,19 @@ const HEADER: [&str; 5] = [
     "(deny lsopen)",
     "(deny appleevent-send)",
     "(deny file-write*)",
+];
+const CLOSED: [&str; 5] = [
+    "(deny mach-lookup)",
+    "(allow mach-lookup
+    (global-name \"com.apple.bsd.dirhelper\")
+    (global-name \"com.apple.diagnosticd\")
+    (global-name \"com.apple.logd\")
+    (global-name \"com.apple.system.notification_center\")
+    (global-name \"com.apple.system.opendirectoryd.libinfo\")
+    (global-name \"com.apple.system.opendirectoryd.membership\"))",
+    "(deny signal)",
+    "(allow signal (target same-sandbox))",
+    "(deny network*)",
 ];
 const REGEX_SPECIAL: &str = "\\.^$|?*+()[]{}";
 const INDENT: &str = "    ";
@@ -36,6 +49,9 @@ pub fn render(policy: &SandboxPolicy) -> Result<Rendered, SandboxError> {
     builder.block("allow file-read*", &folders(&policy.readable))?;
     builder.block("allow file-read-metadata", &files(&policy.folders))?;
     builder.block("deny network-outbound", &files(&policy.blocked_sockets))?;
+    if policy.outside == Outside::Closed {
+        builder.lines.extend(CLOSED.map(String::from));
+    }
     Ok(Rendered {
         text: builder.lines.join("\n") + "\n",
         params: builder.params,
@@ -140,6 +156,7 @@ mod tests {
             readable: vec![PathBuf::from("/Users/example/.tako/adapters/x")],
             folders: vec![PathBuf::from("/Users/example/.tako")],
             blocked_sockets: vec![PathBuf::from("/Users/example/.tako/takod.sock")],
+            outside: Outside::Open,
             env: Vec::new(),
         }
     }
@@ -193,6 +210,35 @@ mod tests {
     #[test]
     fn renders_the_blocks_in_order() {
         assert_eq!(render(&policy()).unwrap().text, EXPECTED);
+    }
+
+    #[test]
+    fn a_closed_outside_ends_with_no_network_and_nothing_opens_it_again() {
+        let closed = SandboxPolicy {
+            outside: Outside::Closed,
+            ..policy()
+        };
+        let text = render(&closed).unwrap().text;
+        let added = text.strip_prefix(EXPECTED).unwrap();
+        assert!(added.starts_with("(deny mach-lookup)\n(allow mach-lookup\n"));
+        let end = "(deny signal)\n(allow signal (target same-sandbox))\n(deny network*)\n";
+        assert!(added.ends_with(end), "{added}");
+        assert!(!text.contains("allow network"));
+    }
+
+    #[test]
+    fn a_closed_outside_reaches_no_service_that_keeps_secrets_or_uses_the_network() {
+        let allowed = CLOSED[1];
+        for service in [
+            "nsurlsessiond",
+            "dnssd",
+            "SecurityServer",
+            "securityd",
+            "pasteboard",
+            "launchservicesd",
+        ] {
+            assert!(!allowed.contains(service), "{service}");
+        }
     }
 
     #[test]

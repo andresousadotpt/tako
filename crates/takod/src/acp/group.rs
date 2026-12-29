@@ -30,6 +30,10 @@ impl Group {
         }
     }
 
+    pub fn has_processes(&self) -> bool {
+        self.signal(ONLY_CHECK)
+    }
+
     pub async fn end_leftovers(&self) {
         for signal in LEFTOVER_SIGNALS {
             self.signal(signal);
@@ -40,7 +44,7 @@ impl Group {
     }
 
     async fn emptied(&self) {
-        while self.signal(ONLY_CHECK) {
+        while self.has_processes() {
             sleep(CHECK_GAP).await;
         }
     }

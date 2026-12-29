@@ -54,7 +54,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::PullRequestReadResult;
@@ -617,6 +617,10 @@ impl Takod for FakeTakod {
                 &params.item.name,
             )))
         })
+    }
+
+    fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {
+        self.answer(method::PRACTICE_STOP_TEST, json!(params), || Ok(Empty {}))
     }
 
     fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {

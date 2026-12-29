@@ -124,6 +124,29 @@ Two layers. The agent's own sandbox covers the commands it runs. tako's sandbox 
 - **No file or terminal hand-off.** For bots, tako doesn't offer the ACP `fs` and `terminal` capabilities. Otherwise the agent could hand file reads and commands to `takod`, which runs outside the sandbox.
 - **One interface.** tako's sandbox sits behind one interface, so it can move to Endpoint Security (`es_new_descendants_client`, macOS 27 and later) if Apple removes `sandbox-exec`. We ask Apple for its entitlement only then.
 
+#### Closed, for the coding exercise
+
+A [coding exercise](../tdds/0023-practice.md#the-coding-exercise) runs the repo's own test, so its sandbox is closed to the outside. The profile ends with these lines, and nothing after them opens the outside again:
+
+```scheme
+(deny mach-lookup)
+(allow mach-lookup
+    (global-name "com.apple.bsd.dirhelper")
+    (global-name "com.apple.diagnosticd")
+    (global-name "com.apple.logd")
+    (global-name "com.apple.system.notification_center")
+    (global-name "com.apple.system.opendirectoryd.libinfo")
+    (global-name "com.apple.system.opendirectoryd.membership"))
+(deny signal)
+(allow signal (target same-sandbox))
+(deny network*)
+```
+
+- **Network:** none, in or out, with localhost, DNS, and Unix sockets.
+- **macOS services:** only the ones that a plain program needs to start, log, and find its user. The keychain, the clipboard, background downloads, and `launchctl` aren't among them.
+- **Signals:** only to processes in the same sandbox.
+- **No fallback.** With no sandbox, nothing runs.
+
 #### What each agent adds
 
 Each agent profile's [`sandbox.bot`](0003-agents.md#sandbox) field lists what the agent needs inside tako's sandbox. tako adds it to the bot's profile. [0019](0019-shipped-agents.md#sandbox) holds the values for every shipped profile.

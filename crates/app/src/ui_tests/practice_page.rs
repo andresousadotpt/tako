@@ -9,6 +9,7 @@ use super::buttons::press;
 use super::{Harness, session};
 
 const API: &str = "github.com/acme/api";
+const CODE: &str = "fn backoff() {\n  return ____\n}";
 const WEB: &str = "github.com/acme/web";
 
 fn item(repo: &str, name: &str, format: &str, asks: Value) -> Value {
@@ -54,10 +55,20 @@ fn order() -> Value {
 }
 
 fn gap() -> Value {
-    let asks = json!({"kind": "gap", "command": "npm test"});
-    let mut gap = item(WEB, "gap", "coding", asks);
-    gap["code"] = json!("fn backoff() {\n  return ____\n}");
+    gap_with(json!("npm test"))
+}
+
+fn gap_with(command: Value) -> Value {
+    let asks = json!({"kind": "gap", "command": command});
+    let mut gap = item(WEB, "backoff", "coding", asks);
+    gap["code"] = json!(CODE);
     gap
+}
+
+fn fill_the_gap(harness: &Harness, cx: &mut TestAppContext) {
+    harness.click("practice-gap", cx);
+    type_text(harness, "2 * i", cx);
+    press(harness, "enter", cx);
 }
 
 fn listed(ready: &[Value]) -> Value {
@@ -67,7 +78,7 @@ fn listed(ready: &[Value]) -> Value {
 fn result(verdict: Value) -> Value {
     json!({
         "verdict": verdict, "answer": "It sleeps after the last try too.", "right": null,
-        "diff": null, "comes_back": "2027-01-02",
+        "tried": null, "diff": null, "comes_back": "2027-01-02",
     })
 }
 
@@ -197,13 +208,86 @@ fn you_move_a_line_with_the_keyboard(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn enter_checks_the_gap_in_the_code(cx: &mut TestAppContext) {
+fn enter_runs_only_the_command_and_the_code_that_the_card_shows(cx: &mut TestAppContext) {
     let harness = open(&[gap()], cx);
+    assert!(harness.is_on_screen("practice-command", cx));
+    assert!(!harness.is_on_screen("practice-check", cx));
+    fill_the_gap(&harness, cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    let shown = json!({"code": CODE, "command": "npm test"});
+    assert_eq!(
+        sent["reply"],
+        json!({"kind": "gap", "text": "2 * i", "shown": shown})
+    );
+}
+
+#[gpui::test]
+fn a_gap_with_no_command_to_run_only_checks(cx: &mut TestAppContext) {
+    let harness = open(&[gap_with(Value::Null)], cx);
+    assert!(!harness.is_on_screen("practice-command", cx));
     harness.click("practice-gap", cx);
     type_text(&harness, "2 * i", cx);
-    press(&harness, "enter", cx);
+    harness.click("practice-check", cx);
     let sent = last(&harness, method::PRACTICE_ANSWER);
-    assert_eq!(sent["reply"], json!({"kind": "gap", "text": "2 * i"}));
+    assert_eq!(sent["reply"]["shown"]["command"], Value::Null);
+}
+
+#[gpui::test]
+fn a_running_test_shows_its_command_and_stop_ends_it(cx: &mut TestAppContext) {
+    let harness = open(&[gap()], cx);
+    let window = harness.window(cx);
+    let run = window.update(cx, |workspace, window, cx| {
+        let page = workspace.practice_page().clone();
+        page.update(cx, |page, cx| {
+            page.do_in_a_preview("run backoff 2 * i", window, cx)
+        });
+    });
+    run.unwrap();
+    cx.run_until_parked();
+    assert!(harness.is_on_screen("practice-running", cx));
+    assert!(!harness.is_on_screen("practice-command", cx));
+    harness.click("practice-stop", cx);
+    let sent = last(&harness, method::PRACTICE_STOP_TEST);
+    assert_eq!(sent["item"], json!({"repo": WEB, "name": "backoff"}));
+}
+
+#[gpui::test]
+fn a_test_that_passes_or_fails_says_what_the_code_says(cx: &mut TestAppContext) {
+    for (verdict, tried, box_of_it) in [
+        (
+            "right",
+            json!({"kind": "passed", "says": "2 ** i"}),
+            "practice-right",
+        ),
+        (
+            "wrong",
+            json!({"kind": "failed", "says": "2 ** i", "output": "expected 4, got 2"}),
+            "practice-error",
+        ),
+    ] {
+        let harness = open(&[gap()], cx);
+        let mut answered = result(json!({"kind": verdict}));
+        answered["tried"] = tried;
+        harness.takod.set_reply(method::PRACTICE_ANSWER, answered);
+        fill_the_gap(&harness, cx);
+        assert!(harness.is_on_screen(box_of_it, cx), "{verdict}");
+        assert!(harness.is_on_screen("comes-back", cx), "{verdict}");
+        assert!(!harness.is_on_screen("practice-ratings", cx), "{verdict}");
+    }
+}
+
+#[gpui::test]
+fn an_item_that_changed_since_shows_its_card_again(cx: &mut TestAppContext) {
+    let harness = open(&[gap()], cx);
+    let changed = RpcError::invalid_request("the item changed, so look at it again");
+    harness.takod.fail_with(method::PRACTICE_ANSWER, changed);
+    let now = listed(&[gap_with(json!("npm run other"))]);
+    harness.takod.set_reply(method::PRACTICE_LIST, now);
+    fill_the_gap(&harness, cx);
+    harness.takod.answer_again(method::PRACTICE_ANSWER);
+    fill_the_gap(&harness, cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"]["shown"]["command"], "npm run other");
 }
 
 #[gpui::test]

@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use super::item::{Item, ItemState};
-use super::shelf::{OnTheShelf, Shelf};
+use super::shelf::{OnTheShelf, Shelf, name_of};
 use super::source_lines::{Lines, SourceLines};
 use crate::git::base_branch::is_ancestor;
 use crate::git::objects::{self, TextLimits};
@@ -52,6 +52,9 @@ pub fn follow_the_code(git: &Git, folder: &Path, shelf: &Shelf) -> io::Result<()
         let followed = repo.follow(item.clone(), &texts);
         let followed = followed.map_err(io::Error::other)?;
         if followed != item {
+            shelf
+                .proven_tests()
+                .follow(&name_of(&path), &item, &followed)?;
             shelf.replace(&path, &followed)?;
         }
     }

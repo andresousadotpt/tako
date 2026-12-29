@@ -240,7 +240,7 @@ A retry can send the same write twice. With the key, the server saves it once.
 | No [secret](../adrs/0014-trust-sandbox.md) in any field                                                          | Removed. When it's in the answer, no item     |
 | No active item asks the same, or is about the same lines                                                         | No item                                       |
 
-`takod` runs no command for an item. It reads what the arms ran, from their tool calls. After a restart of `takod`, those calls are gone, so an item that needs one gets an error.
+`takod` runs no command to make an item. It reads what the arms ran, from their tool calls. After a restart of `takod`, those calls are gone, so an item that needs one gets an error.
 
 **When the code changes.** Each time you start a task, `takod` looks for the lines of every item in the `HEAD` of your folder. It needs no watcher.
 
@@ -390,7 +390,7 @@ When blanks show:
 
 - **Speed:** the arms' start times with and without a guess differ by 2 seconds at most, from the cache warm. The guess card opens in under 100 ms once its question is there.
 - **Tokens:** the Coach and the Scribe get the diff and the handoffs, not the threads. The usage log names them, so each task shows what learning cost. `make test-loops` measures it, with your OK for each run.
-- **Security and privacy:** what the Coach and the Scribe write is untrusted text from code they read. `takod` redacts it, limits its length, and shows it as plain text. `takod` never runs a command that the Scribe names.
+- **Security and privacy:** what the Coach and the Scribe write is untrusted text from code they read. `takod` redacts it, limits its length, and shows it as plain text. `takod` runs a command that the Scribe names only for a [coding exercise](0023-practice.md#the-coding-exercise): after you press ↵, in the sandbox, and only when an arm ran the same one and it passed.
 - **Tests:**
     - **Unit:** the dose for each cell, dial, and loop field. The table of what becomes an item. The timer, with a fake clock. The easier forms. Each check of an item.
     - **Socket:** arms start while a question is open. The hidden parts are marked until the answer. A late Coach gives the question about files. A confident wrong guess reaches the Scribe. A blank you hand back is in learning debt. A restart keeps the question.

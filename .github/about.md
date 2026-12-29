@@ -21,7 +21,7 @@ The checks run when a PR has the `run-ci` label. Without it, they show as skippe
 | ------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `changes`          | `ubuntu-24.04` | [has-code-changes.sh](../scripts/has-code-changes.sh): does the push or PR change more than docs, designs, and the docs site?      |
 | `docs`             | `ubuntu-24.04` | `make check-md check-comments`, when only docs, designs, or the docs site change                                                   |
-| `rust`             | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`                                                        |
+| `rust`             | `macos-15`     | `make check`, `make test-e2e`, `make test-coding-exercise`, then `cargo build --workspace --locked`                                |
 | `speed`            | `macos-15`     | `make check-speed` with a real window                                                                                              |
 | `language-servers` | `macos-15`     | `make install-language-servers check-language-servers test-language-servers`: `takod` with the real rust-analyzer and TypeScript 7 |
 | `previews`         | `macos-15`     | `make previews`. The pictures stay with the run for 14 days                                                                        |
@@ -39,6 +39,7 @@ Run the same checks on your Mac:
 make check
 make check-site
 make test-e2e
+make test-coding-exercise
 make test-language-servers
 make previews
 make check-linux

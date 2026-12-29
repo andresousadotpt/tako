@@ -1,4 +1,4 @@
-use tako_protocol::practice::{PracticeReply, Recall, RightAnswer};
+use tako_protocol::practice::{PracticeReply, Recall, RightAnswer, Tried};
 
 use super::check::GAP;
 use super::item::{Item, ItemState};
@@ -32,6 +32,10 @@ impl Mark {
         }
     }
 
+    pub fn of_a_test(tried: &Tried) -> Mark {
+        Mark::of(matches!(tried, Tried::Passed { .. }))
+    }
+
     fn of(is_right: bool) -> Mark {
         if is_right { Mark::Right } else { Mark::Wrong }
     }
@@ -61,7 +65,7 @@ pub fn mark(item: &Item, reply: &PracticeReply, source: Option<&str>) -> Result<
             };
             marked(Mark::of(*lines == head.in_order), Some(right))
         }
-        PracticeReply::Gap { text } => {
+        PracticeReply::Gap { text, .. } => {
             let code = head.code.as_deref().ok_or(NOT_ITS_ANSWER)?;
             let right = source.and_then(|source| line_with_the_gap(code, source));
             let written = gap_line(code).map(|line| line.replacen(GAP, text, 1));
@@ -120,6 +124,7 @@ mod tests {
     use super::super::item::{Source, samples::why_a_key};
     use super::super::source_lines::SourceLines;
     use super::*;
+    use tako_protocol::practice::ShownGap;
 
     const BACKOFF: &str = "function backoff(i) {\n  return 200 * 2 ** i\n}";
 
@@ -166,6 +171,10 @@ mod tests {
         item.head.code = Some("function backoff(i) {\n  return 200 * ____\n}".to_string());
         let gap = |text: &str| PracticeReply::Gap {
             text: text.to_string(),
+            shown: ShownGap {
+                code: String::new(),
+                command: None,
+            },
         };
         assert_eq!(mark_of(&item, gap("2**i")), Mark::Right);
         let other = mark(&item, &gap("(1 << i)"), Some(BACKOFF)).unwrap();

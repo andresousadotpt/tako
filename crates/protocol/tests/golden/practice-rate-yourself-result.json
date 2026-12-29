@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"answer":"The client sends it again with the same key.","comes_back":null,"diff":null,"right":null,"verdict":{"days":{"easily":"2027-01-11","forgot":"2026-12-29","with_effort":"2027-01-02"},"kind":"rate_yourself"}}}
+{"id":1,"jsonrpc":"2.0","result":{"answer":"The client sends it again with the same key.","comes_back":null,"diff":null,"right":null,"tried":null,"verdict":{"days":{"easily":"2027-01-11","forgot":"2026-12-29","with_effort":"2027-01-02"},"kind":"rate_yourself"}}}

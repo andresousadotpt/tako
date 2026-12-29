@@ -6,8 +6,8 @@ use serde_json::Value;
 use tako_protocol::learner::Question;
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult, Recall,
-    SetAside, Verdict,
+    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+    PracticeStopTestParams, Recall, SetAside, ShownGap, Tried, Verdict,
 };
 use tako_protocol::task::Confidence;
 use tako_protocol::types::Empty;
@@ -18,12 +18,14 @@ use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::params::field;
 use crate::practice::{
-    Checked, Code, Drills, Facts, Item, ItemState, Mark, Marked, Named, Now, Rating, Review, Shelf,
-    Source, helper, mark, next_day, rating_days, shown,
+    Checked, Code, Drills, Facts, Item, ItemState, Mark, Marked, Named, Now, ProvenTest, Rating,
+    Review, Shelf, Source, helper, mark, next_day, rating_days, shown, try_it,
 };
 
 const DRILLS: &str = "no_ai_drills";
 const ITEM: &str = "practice item";
+const HAS_ANOTHER_LOOK: &str = "the item changed, so look at it again";
+const ANOTHER_TEST_RUNS: &str = "another test still runs";
 
 struct Clock {
     zone: TimeZone,
@@ -81,6 +83,10 @@ pub async fn answer(
         seconds: field(params.as_ref(), "seconds")?,
     };
     let own = named(&daemon, &params.item)?;
+    let test = match &params.reply {
+        PracticeReply::Gap { shown, .. } => test_you_saw(&daemon, &params.item, &own, shown)?,
+        _ => None,
+    };
     let code = Code::of(&daemon, params.item.repo.as_ref(), &own.item).await;
     let read = blocking(move || {
         let source = code.as_ref().and_then(Code::lines);
@@ -97,10 +103,14 @@ pub async fn answer(
             code,
             source,
             marked,
+            tried: None,
             diff,
         })
     });
-    let answered = read.await?;
+    let mut answered = read.await?;
+    if let (Some(test), Mark::CompareItYourself) = (test, answered.marked.mark) {
+        answered.tried = try_your_line(&daemon, &answered, test).await?;
+    }
     let checked = check_the_words(&daemon, &answered).await;
     blocking(move || save(&daemon, answered, checked)).await
 }
@@ -111,7 +121,52 @@ struct Answered {
     code: Option<Code>,
     source: Option<String>,
     marked: Marked,
+    tried: Option<Tried>,
     diff: Option<String>,
+}
+
+fn test_you_saw(
+    daemon: &Daemon,
+    item: &ItemRef,
+    own: &Named,
+    shown: &ShownGap,
+) -> Result<Option<ProvenTest>, RpcError> {
+    let shelf = Shelf::of(&daemon.config().home, item.repo.as_ref());
+    let test = shelf.proven_tests().that_can_run(&own.name, &own.item);
+    let is_the_same = own.item.head.code.as_ref() == Some(&shown.code)
+        && test.as_ref().map(|test| &test.command) == shown.command.as_ref();
+    if is_the_same {
+        Ok(test)
+    } else {
+        Err(RpcError::invalid_request(HAS_ANOTHER_LOOK))
+    }
+}
+
+async fn try_your_line(
+    daemon: &Daemon,
+    answered: &Answered,
+    test: ProvenTest,
+) -> Result<Option<Tried>, RpcError> {
+    let Answered { params, code, .. } = answered;
+    let (PracticeReply::Gap { text, .. }, Some(code)) = (&params.reply, code) else {
+        return Ok(None);
+    };
+    let is_of_this_repo = Some(&test.repo) == params.item.repo.as_ref();
+    if !is_of_this_repo || daemon.refuse_new_work().is_err() {
+        return Ok(None);
+    }
+    let turn = daemon.practice_tries().begin(&params.item);
+    let turn = turn.ok_or_else(|| RpcError::invalid_request(ANOTHER_TEST_RUNS))?;
+    let stop = turn.stop.clone();
+    Ok(try_it::try_it(daemon, code.folder(), test, text.clone(), stop).await)
+}
+
+pub fn stop_test(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let params = PracticeStopTestParams {
+        item: field(params, "item")?,
+    };
+    daemon.practice_tries().stop(&params.item);
+    Ok(Empty {})
 }
 
 async fn check_the_words(daemon: &Arc<Daemon>, answered: &Answered) -> Option<Checked> {
@@ -135,12 +190,14 @@ fn save(
         params,
         own,
         marked,
+        tried,
         diff,
         ..
     } = answered;
-    let (mark, gap) = match checked {
-        Some(Checked { mark, gap }) => (mark, gap),
-        None => (marked.mark, None),
+    let (mark, gap) = match (checked, &tried) {
+        (Some(Checked { mark, gap }), _) => (mark, gap),
+        (None, Some(tried)) => (Mark::of_a_test(tried), None),
+        (None, None) => (marked.mark, None),
     };
     let repo = params.item.repo.as_ref();
     let clock = Clock::of(daemon);
@@ -161,6 +218,7 @@ fn save(
         },
         answer: own.item.answer.clone(),
         right: marked.right,
+        tried,
         diff,
         comes_back: None,
     };

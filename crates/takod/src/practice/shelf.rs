@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::storage::{FileError, RepoId};
 
 use super::item::{Item, Source};
+use super::proven::ProvenTests;
 use crate::trust::record::{create_folder, repo_folder};
 use crate::yaml::file_error;
 use crate::{atomic, numbered_file};
@@ -42,6 +43,10 @@ impl Shelf {
         create_folder(&self.folder)?;
         let name = numbered_file::name_from(&item.question);
         numbered_file::create(&self.folder, &name, &text)
+    }
+
+    pub fn proven_tests(&self) -> ProvenTests {
+        ProvenTests::in_folder(self.folder.parent().unwrap_or(&self.folder))
     }
 
     pub fn replace(&self, path: &Path, item: &Item) -> io::Result<()> {

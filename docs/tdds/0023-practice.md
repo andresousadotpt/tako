@@ -124,14 +124,58 @@ After an answer, the card stays. It shows the right answer and its source in one
 You fill the blank and press ↵:
 
 1. **The same as the source,** apart from spaces: right. Nothing runs.
-2. **Else `takod` runs the test** in a new worktree at the item's `commit`, with your line in it.
-3. **It passes:** right. Your way works too. **It fails:** wrong, and the card shows the last lines of the output.
-4. **It can't run,** like with no commit or a missing package, or it takes longer than 60 seconds: the card shows the source's line, and you rate yourself.
+2. **Else `takod` runs the test** in a copy of the item's `commit`, with your line in it.
+3. **It passes:** right. Your way works too.
+4. **It fails:** `takod` runs the same test on a second copy, with the source's own line. When that passes, your answer is wrong, and the card shows the last lines of your test's output.
+5. **It can't run:** the card shows the source's line, and you rate yourself. The same goes when the source's own line fails too, when it takes longer than 60 seconds, and when you press Stop.
 
-- **The card shows the command** before you press ↵. An arm ran the same command in the task that made the item.
-- **It runs in tako's own sandbox,** the one for bots ([ADR 0014](../adrs/0014-trust-sandbox.md)): it writes only in that worktree, and has no network. That sandbox can't turn off the network yet, so this step adds it.
-- **With no sandbox,** nothing runs, and you rate yourself.
-- **The worktree** goes away after the answer.
+**Which command runs.** An item is a file that you or anyone else can edit, so the item alone never decides what runs. When the Scribe makes a coding exercise, `takod` looks for the command in the calls of the task's arms. It must be the whole command of a call, and its last run must have finished and passed. Then `takod` adds one line to `repos/<repo ID>/proven-tests.jsonl`:
+
+```json
+{
+    "item": "how-long-does-try-3-wait",
+    "made_at": "2026-12-28T10:04:00Z",
+    "command": "npm test net.test.ts",
+    "repo": "github.com/acme/sync-service",
+    "folder": "",
+    "code": "return 200 * ____",
+    "source": {
+        "code": "src/net.ts",
+        "lines": "10-10",
+        "hash": "0e1df0c9211b3b58",
+        "commit": "3f2c1ab93f2c1ab93f2c1ab93f2c1ab93f2c1ab9"
+    }
+}
+```
+
+- **`folder`** is where the command ran, inside the repo.
+- **Any difference means nothing runs.** The item's command, code, file, lines, hash, and commit must all be the same as in the newest line. An item with no line, like one from before this step, lets you rate yourself.
+- **The record follows the code.** When `takod` finds an item's lines [in a new place](0022-learning-gates.md#practice-items), it adds a line with the new source. It does that only for an item that was the same as its record.
+- **The card shows the whole command** before you press ↵. `takod` never keeps one with hidden or control characters. The app sends back the command and the code it showed. When the item changed since, nothing runs, and the card shows the item again.
+- **The code around the blank** must be the same as the source's lines at the commit, and fit in one place. Your text goes only into the file, never into the command.
+- **You trust the repo as it is now.** The rule is the one of [language servers](../adrs/0014-trust-sandbox.md#language-servers).
+
+**The copy.** `takod` reads the files out of git's objects and writes them to `~/.tako/tries/<random name>/copy/`:
+
+- **Only what the commit has:** no `.git`, no submodules, no ignored files, and no changes you didn't commit. So a test that needs installed packages can't run.
+- **No code of the repo runs** while the copy is made: no hooks, no filters, and nothing is fetched.
+- **The file with the blank** is a normal file in the commit. `takod` never writes through a link.
+- **Afterwards nothing in it runs.** `takod` deletes the folder once every process has ended, without following a link. When `takod` starts, it clears what a crash left.
+
+**The sandbox.** The test runs in tako's own sandbox ([ADR 0014](../adrs/0014-trust-sandbox.md#closed-for-the-coding-exercise)), closed to the outside. With no sandbox, nothing runs, and you rate yourself.
+
+| What        | Rule                                                                                                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Writes      | Its copy, its temp folder, and the `/dev` files of every sandbox                                                                                     |
+| No reads    | What bots can't read, the keychain, the rest of `~/.tako`, and your own folders of the repo                                                          |
+| Network     | None, in or out: no localhost, no DNS, and no Unix sockets                                                                                           |
+| Other apps  | No macOS service outside a short list. So no download by macOS itself, no job that starts later, no keychain, and no clipboard                       |
+| Signals     | Only to its own processes                                                                                                                            |
+| Environment | Your `PATH`, a language, its temp folder, an empty home folder, and where Cargo and Rust are. The shell is a plain `/bin/bash` with no startup files |
+
+**How it ends.** After a pass, a fail, 60 seconds, **Stop**, and when `takod` quits, every process in its group gets SIGTERM, then SIGKILL. `takod` checks that the group is empty. It also ends the test's children that left the group. One test runs at a time.
+
+**The output** is plain text: the last 10 lines, with no colors, control characters, links, or [secrets](../adrs/0014-trust-sandbox.md). `takod` keeps only the last 64 KB while it reads. The output stays on the card: it's in no log, not in the learner log, and no agent gets it.
 
 ### When its code changed
 
@@ -152,21 +196,23 @@ The item is over after that: it gets `state: over`, and its file stays.
 
 ### Parts
 
-| Part                    | Where                        | Its one job                                                    |
-| ----------------------- | ---------------------------- | -------------------------------------------------------------- |
-| `practice/reviews`      | `crates/takod/src/practice/` | The review log: add a review, and read them all                |
-| `practice/days`         | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`          |
-| `practice/ready`        | `crates/takod/src/practice/` | Is an item ready, and which one comes first                    |
-| `practice/queue`        | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day       |
-| `practice/answer`       | `crates/takod/src/practice/` | Check an answer for each format                                |
-| `practice/shown`        | `crates/takod/src/practice/` | Make the card the app gets, without the right answer           |
-| `practice/source_text`  | `crates/takod/src/practice/` | Read an item's lines at their commit                           |
-| `practice/what_changed` | `crates/takod/src/practice/` | Show how those lines changed since                             |
-| `practice/words`        | `crates/takod/src/practice/` | The prompt for your sentence, and the verdict in the answer    |
-| `practice/helper`       | `crates/takod/src/practice/` | Ask the helper agent, or nobody when the file isn't for agents |
-| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line                                    |
-| `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                         |
-| `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format                  |
+| Part                    | Where                        | Its one job                                                        |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------ |
+| `practice/reviews`      | `crates/takod/src/practice/` | The review log: add a review, and read them all                    |
+| `practice/days`         | `crates/takod/src/practice/` | Turn an item's reviews into its next day, with `fsrs`              |
+| `practice/ready`        | `crates/takod/src/practice/` | Is an item ready, and which one comes first                        |
+| `practice/queue`        | `crates/takod/src/practice/` | The items of every repo that are ready, and the next day           |
+| `practice/answer`       | `crates/takod/src/practice/` | Check an answer for each format                                    |
+| `practice/shown`        | `crates/takod/src/practice/` | Make the card the app gets, without the right answer               |
+| `practice/source_text`  | `crates/takod/src/practice/` | Read an item's lines at their commit                               |
+| `practice/what_changed` | `crates/takod/src/practice/` | Show how those lines changed since                                 |
+| `practice/words`        | `crates/takod/src/practice/` | The prompt for your sentence, and the verdict in the answer        |
+| `practice/helper`       | `crates/takod/src/practice/` | Ask the helper agent, or nobody when the file isn't for agents     |
+| `practice/proven`       | `crates/takod/src/practice/` | Keep which command passed for an item, and say if it still can run |
+| `practice/gap`          | `crates/takod/src/practice/` | Find the blank in the source, and put your line there              |
+| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line, in a copy and in the sandbox          |
+| `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                             |
+| `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format                      |
 
 ### Messages
 
@@ -174,9 +220,12 @@ The item is over after that: it gets `state: over`, and its file stays.
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | `practice.list`      | The items that are ready, the next day, and the files that can't be read                               |
 | `practice.answer`    | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
+| `practice.stop_test` | Stop the test that runs for an item. Its answer then lets you rate yourself                            |
 | `practice.set_aside` | **Flag** or **Too hard**, and their **Undo**                                                           |
 | `practice.source`    | The lines of an item's source                                                                          |
 | `practice.changed`   | From `takod`: how many are ready. For the sidebar, and for the "Practice items are ready" notification |
+
+A coding exercise's card has a `command` only when that command can run. The answer sends back what the card `shown`: the code and the command. When a test ran, the result has `tried`: passed or failed, what the source says, and the output.
 
 `practice.list` leaves out the right answer, except the back of a flashcard. So a mistake in the app can't show it too early.
 
@@ -187,19 +236,22 @@ The item is over after that: it gets `state: over`, and its file stays.
 | An item's file can't be read | A line on the page with its name and the reason. The other items show |
 | The log can't be written     | "tako can't save your answer." with the reason. The item stays ready  |
 | The source is gone           | "The code is gone", in place of the lines. You can still answer       |
+| The item changed before ↵    | "the item changed, so look at it again", and the card shows it again  |
+| Another test still runs      | "another test still runs". Answer again when it ended                 |
 
 ## Options
 
-| Option                                    | Verdict                                                                           |
-| ----------------------------------------- | --------------------------------------------------------------------------------- |
-| **Count FSRS from the log at start**      | **Chosen.** One source, no migration                                              |
-| Copy the log into SQLite                  | No: a second copy to keep the same, for 7,300 lines a year                        |
-| Save the next day in the item's file      | No: your answers would change the file you edit, and a lost log would stay hidden |
-| **The helper agent checks your words**    | **Chosen.** It works with no session open                                         |
-| The Coach checks them                     | No: an arm needs a session                                                        |
-| You always rate your own words            | Only when no agent is ready. You can't see your own gap                           |
-| **Run the test in a worktree of its own** | **Chosen.** Your folder never changes                                             |
-| Run it in your folder                     | No: it would write over your work                                                 |
+| Option                                 | Verdict                                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Count FSRS from the log at start**   | **Chosen.** One source, no migration                                                    |
+| Copy the log into SQLite               | No: a second copy to keep the same, for 7,300 lines a year                              |
+| Save the next day in the item's file   | No: your answers would change the file you edit, and a lost log would stay hidden       |
+| **The helper agent checks your words** | **Chosen.** It works with no session open                                               |
+| The Coach checks them                  | No: an arm needs a session                                                              |
+| You always rate your own words         | Only when no agent is ready. You can't see your own gap                                 |
+| **Run the test in a plain copy**       | **Chosen.** Your folder never changes, and none of the repo's code runs while it's made |
+| Run it in a worktree of its own        | No: git runs the repo's hooks and filters, and the test could reach your `.git`         |
+| Run it in your folder                  | No: it would write over your work                                                       |
 
 ## Checks
 
@@ -207,8 +259,8 @@ The item is over after that: it gets `state: over`, and its file stays.
 - **CPU:** no timer. `takod` counts the ready items when an item or a review log changes, with the watcher it already has. The app asks again when its window becomes active on a new day.
 - **Size:** `fsrs` 7 has no machine-learning framework any more. It adds `ndarray`, `rayon`, and `wide`, and the first two are already in tako.
 - **Privacy:** only your sentence, the item, and its source lines go to an agent. Never to anyone else.
-- **Security:** a command runs only after you press ↵, only in the sandbox, and only when an arm ran the same one. Step 5 gets a security review of its own.
-- **Tests:** the first days, the limit of 20, a log with a broken line, each format right and wrong, no agent ready, and a test that hangs.
+- **Security:** a command runs only after you press ↵, only in the sandbox, and only when `takod` kept that it passed. Step 5 gets a security review of its own.
+- **Tests:** the first days, the limit of 20, a log with a broken line, each format right and wrong, no agent ready, and a test that passes, fails, hangs, or prints without end. For each rule of the [coding exercise](#the-coding-exercise), an item that breaks it runs nothing. `make test-coding-exercise` checks the sandbox on a real Mac.
 
 ## Plan
 
@@ -216,12 +268,13 @@ The item is over after that: it gets `state: over`, and its file stays.
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
-5. **The coding exercise,** with the sandbox.
+5. **The coding exercise,** with the sandbox. Built. Its security review comes before it lands.
 6. **The no-AI drill.** Its editor gets a mockup first.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open
 
+- **The coding exercise.** @andresousadotpt has to confirm that takod may run a command that an agent put in a practice item, with the rules above.
 - **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
 
 What @andresousadotpt decided on 2026-12-28:

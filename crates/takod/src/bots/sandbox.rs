@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use tako_platform::sandbox::{PathRule, SandboxPolicy, device_writes};
+use tako_platform::sandbox::{Outside, PathRule, SandboxPolicy, device_writes};
 
 use super::paths::{self, Slots, TMP_SLOT};
 use crate::agents::profile::BotNeeds;
@@ -54,6 +54,7 @@ pub fn bot_policy(
         folders: metadata_folders(&folders.tako_home, &readable),
         readable,
         blocked_sockets: vec![takods_socket(&folders.tako_home)],
+        outside: Outside::Open,
         env: bot_env(needs, &tmp),
     })
 }

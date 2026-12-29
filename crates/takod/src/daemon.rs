@@ -49,6 +49,7 @@ use crate::mcp::Mcp;
 use crate::mode_methods;
 use crate::plain_folders;
 use crate::practice::Practice;
+use crate::practice::try_it::Tries;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
@@ -158,6 +159,7 @@ pub struct Daemon {
     learner: Learner,
     practice: Practice,
     practice_words: Arc<KeptAgent>,
+    practice_tries: Tries,
     rule_offers: Offers,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
@@ -191,6 +193,7 @@ impl Daemon {
             learner: Learner::new(&config.home),
             practice: Practice::new(&config.home),
             practice_words: KeptAgent::new(SideJob::PracticeWords),
+            practice_tries: Tries::default(),
             rule_offers: Offers::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -295,6 +298,10 @@ impl Daemon {
 
     pub fn practice_words(&self) -> &Arc<KeptAgent> {
         &self.practice_words
+    }
+
+    pub fn practice_tries(&self) -> &Tries {
+        &self.practice_tries
     }
 
     pub fn ghost_predictions(&self) -> &GhostPredictions {

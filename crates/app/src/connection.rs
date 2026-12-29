@@ -43,7 +43,7 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+    PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
 };
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::retro::TaskRetroParams;
@@ -638,6 +638,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<PracticeAnswerResult, CallError>> {
         self.call(cx, move |takod| takod.practice_answer(&params))
+    }
+
+    pub fn stop_practice_test(
+        &mut self,
+        params: PracticeStopTestParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.practice_stop_test(&params))
     }
 
     pub fn set_practice_aside(

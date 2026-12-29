@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use jiff::Timestamp;
@@ -11,6 +12,7 @@ use tako_protocol::storage::RepoId;
 use url::Url;
 
 use super::loop_tools::{ITEM_ADD, NOT_YOURS, read, tool as tako_tool};
+use super::passed_tests::passed_in;
 use super::proof::Proof;
 use super::task_files::TaskFiles;
 use super::words::Words;
@@ -19,8 +21,8 @@ use crate::learning::{self, SCRIBE};
 use crate::loops::changes;
 use crate::loops::record::TaskRun;
 use crate::practice::{
-    FixedError, Format, GAP, Head, Item, Lines, Made, MadeFrom, ReadThis, Shelf, Source,
-    SourceLines, first_day, fits_its_format,
+    FixedError, Format, GAP, Head, Item, Lines, Made, MadeFrom, Passed, ProvenTest, ReadThis,
+    Shelf, Source, SourceLines, first_day, fits_its_format, name_of,
 };
 use crate::{tasks, timestamp};
 
@@ -116,6 +118,7 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
         Some(fixed) => error_source(&args.source, fixed)?,
         None => check_source(daemon, &run, &proof, &words, &args.source).await?,
     };
+    let typed_command = args.command.clone();
     let item = item(
         args,
         answer,
@@ -125,7 +128,8 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
         made(&run, arm),
     )?;
     fits_its_format(&item, checked.text.as_deref())?;
-    let repo = checked.repo.or_else(|| first_repo(&run));
+    let checked_repo = checked.repo;
+    let repo = checked_repo.clone().or_else(|| first_repo(&run));
     let shelf = Shelf::of(&daemon.config().home, repo.as_ref());
     let like_it = shelf.active_like(&item);
     if like_it.map_err(|error| not_saved(&error))?.is_some() {
@@ -133,8 +137,12 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     }
     let from = learning::takes_a_place(daemon, &run.session, about)?;
     let item = made_from(item, from);
+    let passed = test_that_passed(daemon, &run, checked_repo.as_ref(), &item, typed_command);
     match shelf.put(&item) {
-        Ok(_) => {
+        Ok(path) => {
+            if let Some(passed) = passed {
+                keep_the_test(&shelf, &path, &item, passed);
+            }
             say_when_it_comes_back(daemon, &run, from);
             Ok(SAVED.to_string())
         }
@@ -142,6 +150,30 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
             learning::gives_the_place_back(daemon, &run.session, about);
             Err(not_saved(&error))
         }
+    }
+}
+
+fn test_that_passed(
+    daemon: &Daemon,
+    run: &TaskRun,
+    repo: Option<&RepoId>,
+    item: &Item,
+    typed_command: Option<String>,
+) -> Option<Passed> {
+    let command = typed_command.filter(|_| item.head.format == Format::Coding)?;
+    let is_shown_as_it_ran = item.head.command.as_ref() == Some(&command);
+    if !is_shown_as_it_ran {
+        return None;
+    }
+    passed_in(daemon, run, repo?, &command)
+}
+
+fn keep_the_test(shelf: &Shelf, path: &Path, item: &Item, passed: Passed) {
+    let Some(test) = ProvenTest::new(&name_of(path), item, passed) else {
+        return;
+    };
+    if let Err(error) = shelf.proven_tests().keep(&test) {
+        tracing::warn!(%error, "can't keep the test of a practice item");
     }
 }
 

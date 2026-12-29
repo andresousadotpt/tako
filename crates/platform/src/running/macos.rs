@@ -3,6 +3,7 @@ use std::{io, mem, ptr};
 
 use super::Running;
 
+const SPARE_PROCESSES: usize = 64;
 const KINFO_PROC_WORDS: usize = 648 / 8;
 const KINFO_PROC_BYTES: usize = KINFO_PROC_WORDS * 8;
 const KP_PROC_P_STARTTIME_TV_SEC: usize = 0;
@@ -19,6 +20,24 @@ pub fn look_up(process: u32) -> io::Result<Option<Running>> {
         }
         _ => Ok(None),
     }
+}
+
+pub fn every_id() -> Vec<libc::pid_t> {
+    let mut room = count(unsafe { libc::proc_listallpids(ptr::null_mut(), 0) }) + SPARE_PROCESSES;
+    loop {
+        let mut processes = vec![0; room];
+        let bytes = (room * mem::size_of::<libc::pid_t>()) as libc::c_int;
+        let found = count(unsafe { libc::proc_listallpids(processes.as_mut_ptr().cast(), bytes) });
+        if found < room {
+            processes.truncate(found);
+            return processes;
+        }
+        room *= 2;
+    }
+}
+
+fn count(answer: libc::c_int) -> usize {
+    usize::try_from(answer).unwrap_or(0)
 }
 
 fn record_of(process: c_int) -> io::Result<Option<[u8; KINFO_PROC_BYTES]>> {

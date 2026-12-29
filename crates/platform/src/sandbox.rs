@@ -1,4 +1,4 @@
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 mod render;
 #[cfg(target_os = "macos")]
 mod seatbelt;
@@ -45,7 +45,15 @@ pub struct SandboxPolicy {
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub blocked_sockets: Vec<PathBuf>,
+    pub outside: Outside,
     pub env: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Outside {
+    #[default]
+    Open,
+    Closed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

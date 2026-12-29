@@ -155,7 +155,7 @@ fn changed() -> Value {
 
 fn result(verdict: Value, answer: &str, comes_back: Option<i64>) -> Value {
     json!({
-        "verdict": verdict, "answer": answer, "right": null, "diff": null,
+        "verdict": verdict, "answer": answer, "right": null, "tried": null, "diff": null,
         "comes_back": comes_back.map(day),
     })
 }
@@ -252,6 +252,14 @@ fn practice_answered_screens() {
     ]});
     let mut filled = result(rate_yourself(), "", None);
     filled["right"] = json!({"kind": "gap", "text": "  return 200 * 2 ** i"});
+    let mut passed = result(right(), "", Some(5));
+    passed["tried"] = json!({"kind": "passed", "says": "2 ** i"});
+    let mut failed = result(wrong(), "", Some(1));
+    failed["tried"] = json!({
+        "kind": "failed", "says": "2 ** i",
+        "output": "× doubles each try\nexpected 1600, got 1200",
+    });
+    let gap_named = |name: &str| with(gap(), "item", json!({"repo": SYNC, "name": name}));
     let stored = "After a failed write, the client sends it again with the same key.";
     let named = |name: &str| with(explain(), "item", json!({"repo": API, "name": name}));
     let gap = "The server must remember the keys it has seen. routes/sync.ts:31";
@@ -269,6 +277,9 @@ fn practice_answered_screens() {
             named("explain-2"),
             self::gap(),
             named("wrong"),
+            gap_named("runs-now"),
+            gap_named("passes"),
+            gap_named("fails"),
         ],
         answers: vec![
             ("pick trace 1", traced),
@@ -290,8 +301,10 @@ fn practice_answered_screens() {
                 result(rate_yourself(), stored, None),
             ),
             ("write gap i * 2", filled),
+            ("write passes (1 << i)", passed),
+            ("write fails i * 2", failed),
         ],
-        clicks: &["flip flashcard"],
+        clicks: &["flip flashcard", "run runs-now (1 << i)"],
     });
 }
 

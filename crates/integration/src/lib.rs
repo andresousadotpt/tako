@@ -8,6 +8,7 @@ pub mod one_agent;
 pub mod program;
 pub mod real_agent;
 pub mod remote_mcp;
+pub mod runs_directly;
 #[cfg(target_os = "macos")]
 pub mod signed_apps;
 #[cfg(debug_assertions)]
