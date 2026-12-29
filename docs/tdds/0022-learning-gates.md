@@ -167,7 +167,7 @@ Once the loop is done and your guess is checked, the Scribe starts next to the l
 - **Your weakest ability** in the area is in its prompt. When two formats fit, it picks the one that trains it.
 - **No list and no changed file:** the Scribe doesn't start.
 - **A loop with no `keep` stage** has no Scribe.
-- **A Scribe that fails** and made no item leaves one line in the thread ([Errors](#errors)). One that you turned off, or that found nothing to keep, leaves none.
+- **A Scribe that fails** and made no item leaves one line in the thread ([Errors](#errors)). @andresousadotpt approved its look, with no mockup, on 2026-12-29. One that you turned off, or that found nothing to keep, leaves none.
 
 ### Practice items
 
