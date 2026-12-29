@@ -1,7 +1,8 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, App, Div, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
-    Styled, anchored, deferred, div, px,
+    Anchor, App, ClickEvent, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div,
+    px,
 };
 use gpui_component::{Disableable, Sizable};
 
@@ -14,6 +15,31 @@ const GAP_UNDER_THE_CONTROL: f32 = 3.;
 const WINDOW_MARGIN: f32 = 8.;
 const PRIORITY: usize = 200;
 const PRIORITY_OVER_A_DIALOG: usize = 400;
+
+pub fn opens_a_menu(
+    control: Stateful<Div>,
+    is_open: bool,
+    open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    close: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    if is_open {
+        control.on_key_down(on_enter_or_space(close))
+    } else {
+        control.on_click(open)
+    }
+}
+
+pub fn on_enter_or_space(
+    act: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let pressed = &event.keystroke;
+        if matches!(pressed.key.as_str(), "enter" | "space") && !pressed.modifiers.modified() {
+            cx.stop_propagation();
+            act(event, window, cx);
+        }
+    }
+}
 
 pub fn under_the_control(menu: impl IntoElement, anchor: Anchor) -> Div {
     under(menu, anchor, PRIORITY)

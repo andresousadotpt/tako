@@ -9,7 +9,7 @@ When you find work outside the issue you're on, don't fix it. File an issue and 
 
 ## File an issue
 
-Is it a security problem? Read [Security problems](../../../AGENTS.md#security-problems) first. Only a low one can be an issue, and only until tako's first release.
+Is it a security problem? Until tako's first release, it gets an issue like any other bug. Say what an attacker could do with it. After the release, it's private: read [Security problems](../../../AGENTS.md#security-problems).
 
 1. **Look for a duplicate.** Run `gh issue list --state all --search "<words>"`. If you find one, add a comment to it instead.
 2. **Pick a type** from the [table](#types).
@@ -121,5 +121,5 @@ Anyone can read the issues. Never put these in a title, body, or comment:
 - [ ] The issue has a type and either an area label and a milestone, or `triage`.
 - [ ] The body links the issue you were on.
 - [ ] The text has no secrets, personal data, or home paths.
-- [ ] It isn't a security problem that must stay private.
+- [ ] If tako has a release, it isn't a security problem.
 - [ ] You told the user in one line and went back to your work.

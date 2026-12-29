@@ -11,7 +11,7 @@ use tako_protocol::storage::FileError;
 use tako_protocol::{RpcError, code, method};
 use tako_testkit::FakeTakod;
 
-use super::buttons::press;
+use super::buttons::{opens_and_closes, press};
 use super::shortcut::{give_tako_shortcuts, press_the_shortcut};
 use super::{Harness, appearance_file, session};
 use crate::connection::Connection;
@@ -162,10 +162,9 @@ fn the_arrow_keys_pick_in_a_menu_and_escape_closes_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_second_click_closes_the_menu(cx: &mut TestAppContext) {
     let harness = open(cx);
-    harness.click("pick-ui-font", cx);
-    assert!(harness.is_on_screen("choice-menu", cx));
-    harness.click("pick-ui-font", cx);
-    assert!(!harness.is_on_screen("choice-menu", cx));
+    for button in ["pick-ui-font", "pick-shortcut"] {
+        opens_and_closes(&harness, button, "choice-menu", cx);
+    }
 }
 
 #[gpui::test]
