@@ -7,7 +7,7 @@ use gpui::{
     AnyWindowHandle, App, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     PlatformInput, point,
 };
-use gpui_component::input::Position;
+use gpui_component::input::{Position, Replace};
 use tempfile::TempDir;
 
 use crate::editor::file_store::{CantSave, WhyNot};
@@ -376,6 +376,28 @@ impl Preview {
         self.write(text);
     }
 
+    fn match_case(&mut self) {
+        self.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let state = editor.shown_file().expect("no file is open").text.clone();
+            state.update(cx, |state, cx| {
+                let query = state.search_session().query.clone();
+                state.set_search_query(query, false, cx);
+            });
+        });
+    }
+
+    fn replace_with(&mut self, text: &str) {
+        self.in_window(|window, cx| window.dispatch_action(Box::new(Replace), cx));
+        self.write(text);
+        self.update(|workspace, _, cx| {
+            let editor = workspace.session_view().read(cx).editor().read(cx);
+            let state = editor.shown_file().expect("no file is open").text.read(cx);
+            assert!(state.search_session().replace_mode);
+            assert!(!state.value().contains(text), "the file got the text");
+        });
+    }
+
     fn write(&mut self, text: &str) {
         for letter in text.chars() {
             self.send_key(Keystroke {
@@ -460,8 +482,6 @@ const NARROW: (f32, f32) = (900., 780.);
 const FIRST_PATH: (f32, f32) = (390., 214.);
 const PATH_IN_THE_OPEN_CALL: (f32, f32) = (340., 234.);
 const LAST_ENTRY: usize = 3;
-const MATCH_CASE: (f32, f32) = (1177., 104.);
-const REPLACE: (f32, f32) = (1226., 104.);
 const IN_THE_TEXT: (f32, f32) = (1_020., 200.);
 const IN_THE_NARROW_TEXT: (f32, f32) = (500., 165.);
 const FROM_THE_RIGHT_CLICK_TO_DEFINITION: f32 = 113.;
@@ -650,9 +670,8 @@ fn search_screens() {
     preview_editor("117-replace", drawn, WINDOW, |preview| {
         preview.open("sync-service", NET, 6);
         preview.search("tries");
-        preview.click(MATCH_CASE);
-        preview.click(REPLACE);
-        preview.write("attempts");
+        preview.match_case();
+        preview.replace_with("attempts");
     });
     preview_editor("117-read-only", drawn, WINDOW, |preview| {
         preview.open("outside", LIBRARY, 5);
