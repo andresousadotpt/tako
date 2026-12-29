@@ -24,6 +24,11 @@ impl Daemon {
         status
     }
 
+    pub fn look_at_the_index(&self) -> IndexStatusResult {
+        self.storage().index().send(Job::LookForFolders);
+        self.index_status()
+    }
+
     pub fn rebuild_index(&self) -> Empty {
         self.storage().index().rebuild();
         Empty {}

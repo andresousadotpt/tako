@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use tako_protocol::index::RootKind;
+use tako_protocol::index::{RootKind, root_of};
 use tako_protocol::storage::RepoId;
 
 use crate::index::cache::CacheFolder;
@@ -37,6 +37,7 @@ impl Batch {
         match job {
             Job::Changed(paths) => self.changed.extend(paths),
             Job::Rescan => self.rescan = true,
+            Job::LookForFolders => {}
             Job::Library(paths) => self.library = Some(paths),
             Job::Folder { path, repo } => self.folders.push((path, repo)),
             Job::Rebuild => self.rebuild = true,
@@ -53,6 +54,7 @@ pub struct Worker {
     store: Option<Store>,
     library: Vec<PathBuf>,
     walked: HashSet<PathBuf>,
+    gone: HashSet<PathBuf>,
 }
 
 impl Worker {
@@ -66,6 +68,7 @@ impl Worker {
             store: None,
             library: Vec::new(),
             walked: HashSet::new(),
+            gone: HashSet::new(),
         }
     }
 
@@ -116,6 +119,7 @@ impl Worker {
         for (folder, repo) in batch.folders {
             self.record_folder(&folder, &repo);
         }
+        self.look_for_the_folders();
         if batch.rescan {
             self.walked.clear();
             self.walk_tako();
@@ -240,6 +244,16 @@ impl Worker {
         }
     }
 
+    fn look_for_the_folders(&mut self) {
+        for path in self.library.clone() {
+            let is_gone = readable_folder(&path).is_err();
+            if is_gone != self.gone.contains(&path) {
+                self.walked.remove(&path);
+                self.walk_library_root(&path);
+            }
+        }
+    }
+
     fn walk_library_root(&mut self, path: &Path) {
         if self.walked.contains(path) {
             return;
@@ -248,9 +262,11 @@ impl Worker {
             return;
         };
         if let Err(error) = readable_folder(path) {
+            self.gone.insert(path.to_path_buf());
             self.reporter.stopped(path, RootKind::Library, &error);
             return;
         }
+        self.gone.remove(path);
         let repo = repo_id::identify(&self.git, &self.home, path)
             .ok()
             .flatten();
@@ -274,7 +290,8 @@ impl Worker {
     }
 
     fn sync_library(&mut self, paths: Vec<PathBuf>) {
-        self.library = paths.iter().map(|path| canonical(path)).collect();
+        self.library = paths.iter().map(|path| root_of(path)).collect();
+        self.gone.clear();
         self.remove_unlinked_roots();
         self.commit_live();
         self.walk_library();
@@ -331,6 +348,7 @@ impl Worker {
         let mut listed = walk::ListedPlaces::default();
         for path in paths {
             if let Some(root) = root_for(&roots, path)
+                && !self.gone.contains(&root.path)
                 && is_indexed_place(root, path, &mut listed)
                 && let Err(error) = index_changed(store, root, path)
             {

@@ -2,6 +2,7 @@ use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px}
 use serde_json::{Value, json};
 use tako_protocol::{RpcError, code, method};
 
+use super::buttons::opens_and_closes;
 use super::{API_FOLDER, Harness, WEB_FOLDER, api_session, listed_arm, type_in_composer};
 use crate::labels::keep_rule as labels;
 
@@ -210,4 +211,10 @@ fn a_right_click_with_nothing_selected_shows_no_menu(cx: &mut TestAppContext) {
     window.simulate_mouse_down(bounds.center(), MouseButton::Right, Modifiers::none());
     window.run_until_parked();
     assert!(!harness.is_on_screen("copy-the-selection", cx));
+}
+
+#[gpui::test]
+fn a_second_click_closes_the_menu_of_repos(cx: &mut TestAppContext) {
+    let harness = asked(cx);
+    opens_and_closes(&harness, "repo-of-the-rule", "repos-to-keep-in", cx);
 }
