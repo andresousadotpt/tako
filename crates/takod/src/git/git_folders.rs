@@ -108,7 +108,11 @@ impl GitFolders {
     fn record(&self, inside: &Path) -> io::Result<PathBuf> {
         let names: Option<Vec<&OsStr>> = inside.components().map(name).collect();
         match names.as_deref() {
-            Some([_, .., session, arm]) => Ok(self.sessions.join(session).join(RECORDS).join(arm)),
+            Some([repo @ .., session, arm]) if !repo.is_empty() => {
+                let of_the_session = self.sessions.join(session).join(RECORDS);
+                let of_the_repo = of_the_session.join(repo.iter().collect::<PathBuf>());
+                Ok(of_the_repo.join(arm))
+            }
             _ => Err(not_a_worktree()),
         }
     }
@@ -173,6 +177,22 @@ mod tests {
         let folders = GitFolders::in_home(&home);
         folders.keep(&worktree, Path::new(OWN)).unwrap();
         assert!(folders.has(&worktree.canonicalize().unwrap()));
+    }
+
+    #[test]
+    fn worktrees_with_one_name_in_two_repos_each_have_their_own_git_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let folders = GitFolders::in_home(home.path());
+        let worktrees = home.path().join(WORKTREES);
+        let api = worktrees.join(INSIDE);
+        let web = worktrees.join("github.com/acme/web/retry/writer-1");
+        folders.keep(&api, Path::new(OWN)).unwrap();
+        assert!(!folders.has(&web));
+        let own_of_web = PathBuf::from("/code/web/.git/worktrees/writer-1");
+        folders.keep(&web, &own_of_web).unwrap();
+        let own = |worktree: &Path| folders.of(worktree).unwrap().unwrap().own;
+        assert_eq!(own(&api), Path::new(OWN));
+        assert_eq!(own(&web), own_of_web);
     }
 
     #[test]

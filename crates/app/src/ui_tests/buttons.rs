@@ -17,6 +17,36 @@ pub(super) fn press(harness: &Harness, keys: &'static str, cx: &mut TestAppConte
     }
 }
 
+pub(super) fn opens_and_closes(
+    harness: &Harness,
+    button: &'static str,
+    menu: &'static str,
+    cx: &mut TestAppContext,
+) {
+    for is_open in [true, false, true, false] {
+        harness.click(button, cx);
+        assert_eq!(harness.is_on_screen(menu, cx), is_open, "{button}");
+    }
+}
+
+pub(super) fn closes_with_the_keyboard(
+    harness: &Harness,
+    button: &'static str,
+    menu: &'static str,
+    tabs_back_to_the_button: usize,
+    cx: &mut TestAppContext,
+) {
+    for key in ["enter", "space"] {
+        harness.click(button, cx);
+        for _ in 0..tabs_back_to_the_button {
+            press(harness, "tab", cx);
+        }
+        assert!(harness.is_on_screen(menu, cx), "{button}");
+        press(harness, key, cx);
+        assert!(!harness.is_on_screen(menu, cx), "{button}: {key}");
+    }
+}
+
 fn type_text(harness: &Harness, text: &str, cx: &mut TestAppContext) {
     let window = harness.window(cx);
     cx.simulate_input(window.into(), text);

@@ -138,7 +138,7 @@ You can talk to an arm at any time. The loop waits until the arm has answered.
 ## Custom loops
 
 - A loop is a named list of stages, plus rules: when it starts, and how much learning it adds.
-- A stage names its arms, which run at the same time. Predict, Compare, and Keep are stages that tako runs itself.
+- A stage names its arms, which run at the same time. Predict, Compare, and Keep are stages that tako runs itself. In a [learning session](learning.md), so are Pretest, Explain, Due, and Close.
 - A stage can say what its arms do there. So the Splitter plans steps to build in one loop, and ideas to test in another.
 - Predict can ask a question of its own, like "What do you think the cause is?" You answer in your own words.
 - A gate between two stages waits for you: for **Go** on the plan, or for **Continue**.

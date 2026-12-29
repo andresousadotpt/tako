@@ -14,7 +14,7 @@ So tako rewards **learning behavior**, not volume:
 
 ## Your tako is your knowledge
 
-- The tako pet is a picture of what you know, not a coin counter. An arm grows or changes color when you master an area.
+- The tako pet is a picture of what you know, not a coin counter. It grows a tentacle for each concept you master, which is level 5. The tentacle gets paler when it's time to check if you still know it, and only a wrong answer takes it away. @andresousadotpt decided this on 2026-12-29.
 - **Fog of war**: a new repo's map starts dark. It lights up as you explore and prove what you know.
 - **No streaks.** tako never counts days in a row, so a break costs you nothing. Items wait for you, and the [Practice page](practice.md#the-practice-page) shows only a few a day when you're back.
 
@@ -22,7 +22,7 @@ So tako rewards **learning behavior**, not volume:
 
 > **Soon.** Sharing needs a server. It comes with self-hosting.
 
-Share with a team or publicly. Show your pet, the areas you mastered, and your scores. Teams can see who knows which part of the codebase.
+Share with a team or publicly. Show your pet, the concepts you mastered, and your scores. Teams can see who knows which part of the codebase.
 
 ## Why this works
 
