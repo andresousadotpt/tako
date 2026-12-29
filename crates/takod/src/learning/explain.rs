@@ -100,36 +100,37 @@ async fn asks(daemon: &Arc<Daemon>, run: &TaskRun) {
 pub fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
     if coach::is_the_newest(daemon, run) {
         coach::goes_from(daemon, &run.session, CoachPart::AsksWhy);
-        is_asked(daemon, run, None);
+        saves_the_question(daemon, run, None);
     }
 }
 
-pub fn is_asked(daemon: &Daemon, run: &TaskRun, question: Option<String>) {
-    saves_the_question(daemon, run, question, Vec::new());
+struct NewQuestion {
+    text: String,
+    reasons: Vec<String>,
+}
+
+pub fn is_asked(daemon: &Daemon, run: &TaskRun, text: String) {
+    let reasons = Vec::new();
+    saves_the_question(daemon, run, Some(NewQuestion { text, reasons }));
 }
 
 pub fn is_asked_with_reasons(
     daemon: &Daemon,
     run: &TaskRun,
     by: &ArmId,
-    question: String,
+    text: String,
     each: Vec<Reason>,
 ) {
     let each = reasons::in_no_telling_order(each);
-    let texts = each.iter().map(|reason| reason.text.clone()).collect();
+    let reasons = each.iter().map(|reason| reason.text.clone()).collect();
     let by = by.clone();
     daemon.change_run(&run.session, |run| {
         run.learning.reasons = Some(Reasons { by, each });
     });
-    saves_the_question(daemon, run, Some(question), texts);
+    saves_the_question(daemon, run, Some(NewQuestion { text, reasons }));
 }
 
-fn saves_the_question(
-    daemon: &Daemon,
-    run: &TaskRun,
-    question: Option<String>,
-    reasons: Vec<String>,
-) {
+fn saves_the_question(daemon: &Daemon, run: &TaskRun, new: Option<NewQuestion>) {
     let has_no_pr = run
         .places
         .iter()
@@ -139,10 +140,10 @@ fn saves_the_question(
             .as_mut()
             .filter(|explain| explain.state == ExplainState::Ready)
             .ok_or_else(|| RpcError::invalid_request(NOT_OPEN))?;
-        if let Some(question) = question {
-            ready.question = question;
+        if let Some(new) = new {
+            ready.question = new.text;
+            ready.reasons = new.reasons;
         }
-        ready.reasons = reasons;
         if has_no_pr {
             ready.state = ExplainState::Open;
         }

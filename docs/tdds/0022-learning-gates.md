@@ -112,7 +112,7 @@ The debug loop has an **Evidence** tab next to the diff. It opens by itself when
 2. Each arm that works before Compare can call `evidence_add`, up to 6 times. The card shows the arm, the idea it tests, what it found, the line of code, and the source. A click on `file:line` opens the file.
 3. The evidence is hidden until you guess, like the diff.
 4. **The cause comes first.** It's the result that your guess is compared with, and its files are what you learned about.
-5. **No cause:** no Coach starts. The card shows your guess with `not_checked`, and it counts for nothing. The tab says that no idea is proven yet.
+5. **No cause:** the Coach doesn't check your guess. The card shows your guess with `not_checked`, and it counts for nothing. The tab says that no idea is proven yet.
 
 ### Explain back
 
@@ -127,7 +127,7 @@ Only for high stakes, and only before the change leaves: when you press **Open P
 - **It never blocks you.** **Skip** sends it to learning debt. So does **Go on** after a gap, and a check that takes over 20 seconds, with your sentence kept. When `takod` can't open the question, the PR's card opens at once.
 - **What counts:** right the first time is right, and right the second time is close. **Go on** after a gap is wrong. It's about the high-stakes file only.
 - **With no PR,** like in [a folder with no repo](0017-no-repo.md), there's no button to press. The question opens by itself when the arms are done.
-- **A new task** keeps a question that you didn't answer, because the PR holds both changes.
+- **A new task** keeps a question that you didn't answer, because the PR holds both changes. A gap with no try left stays a gap.
 - Your sentence stays in the task's file. It never goes into the pull request.
 
 ### Blanks
@@ -322,7 +322,7 @@ The explain back for high stakes never gets rarer, only easier. A blank has no s
 
 **The explain back.** The Coach calls `question_ask` with 3 reasons. Each one says if it's right, why, and where in the code. Exactly one is right.
 
-- You pick once. The right one shows why, and the line that proves it. A wrong one shows what it misses, with **Go on**.
+- You pick once, and a new task gives you no second pick. The right one shows why, and the line that proves it. A wrong one shows what it misses, with **Go on**.
 - With no 3 reasons from the Coach, you write one sentence.
 - `takod` keeps the reasons in the run's file, and sends the app only their texts, in an order that tells nothing.
 - Until you answer, the Coach's thread shows no messages or thoughts, and its tool calls show no input or output.
@@ -384,6 +384,8 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | A peek fails before the question    | The reason, in red, where the card comes                             |
 | `takod` restarts while you guess    | The question stays, with what you picked                             |
 | An item's file is broken            | The Practice page shows its name, with **Open** and **Ask an agent** |
+
+@andresousadotpt approved two of these looks with no mockup on 2026-12-29: the card with only the red line when a peek fails, and the red line "tako couldn't send your answer" on the explain back.
 
 ## Options
 

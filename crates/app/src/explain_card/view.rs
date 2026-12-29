@@ -211,11 +211,12 @@ impl ExplainCard {
 
     fn buttons(&self, explain: &ExplainBack, asked: &Asked, cx: &Context<ExplainCard>) -> Div {
         let row = div().mt(px(10.)).flex().gap(px(8.));
-        let skip = |label: &'static str| {
-            button("explain-skip", label, ButtonKind::Secondary, cx)
+        let skip_as = |kind, label: &'static str| {
+            button("explain-skip", label, kind, cx)
                 .debug_selector(|| "explain-skip".to_string())
                 .on_click(cx.listener(|card, _, _, cx| card.skip(cx)))
         };
+        let skip = |label| skip_as(ButtonKind::Secondary, label);
         let check = || {
             button("explain-check", labels::CHECK, ButtonKind::Primary, cx)
                 .debug_selector(|| "explain-check".to_string())
@@ -230,6 +231,9 @@ impl ExplainCard {
                     cx,
                 ))
                 .child(skip(labels::SKIP)),
+            ExplainState::OneGap { .. } if has_reasons(explain) => {
+                row.child(skip_as(ButtonKind::Primary, labels::GO_ON))
+            }
             ExplainState::OneGap { .. } if asked.tries_again => {
                 row.child(check()).child(skip(labels::GO_ON))
             }

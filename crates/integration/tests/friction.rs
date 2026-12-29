@@ -3,9 +3,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tako_integration::loops::{Actor, HOME, LoopTest, call, turn, two_steps};
 use tako_protocol::arm_file::{ArmOffPlace, ArmSetOffParams};
+use tako_protocol::evidence::EvidenceVerdict;
 use tako_protocol::explain::{ExplainBack, ExplainReply, ExplainState, TaskExplainParams};
 use tako_protocol::guess::{AnswerWith, GuessAnswer, GuessReply, GuessState, TaskAnswerParams};
-use tako_protocol::task::{CompareOutcome, Confidence, LoopRunState, Task};
+use tako_protocol::task::{Compare, CompareOutcome, Confidence, LoopRunState, Task};
+use takod::CoachTimes;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const SHIP: &str = "name: ship\nintent: feature\nstages:\n    - stage: predict\n    - stage: write\n      arms: [writer]\n    - stage: compare\n    - stage: keep\n";
@@ -59,31 +61,59 @@ fn after(log: &str, test: LoopTest, coach: &str) -> LoopTest {
 }
 
 fn ships(log: &str, path: &str, coach: &str) -> LoopTest {
+    ships_with(CoachTimes::default(), log, path, coach)
+}
+
+fn ships_with(times: CoachTimes, log: &str, path: &str, coach: &str) -> LoopTest {
     let write = format!("    - write: {{ path: {path}, text: \"send(key)\\nsave(key)\\n\" }}\n");
     let writer = turn(&write, "A login has a key.");
     let actors = [
         actor("writer", "tools: [read, edit]", &writer),
         actor("coach", "tools: [read]", coach),
     ];
-    let test = LoopTest::prepare(FAKE_AGENT, SHIP, &actors);
+    let test = LoopTest::prepare_with(times, FAKE_AGENT, SHIP, &actors);
     let test = after(log, test, coach);
     test.arms.start("writer", "/ship Give each request a key.");
     test
 }
 
 fn debugs(log: &str, coach: &str) -> LoopTest {
+    debugs_with(log, &turn("", "I tested one idea."), coach)
+}
+
+fn debugs_with(log: &str, tests: &str, coach: &str) -> LoopTest {
     let waits = format!("session/prompt\n    - wait_for_file: \"{HOME}/asked\"\n");
     let splits = two_steps().replacen("session/prompt\n", &waits, 1);
-    let tests = turn("", "I tested one idea.");
     let actors = [
         actor("splitter", "tools: [read]\noutput: plan", &splits),
-        actor("tester", "tools: [read]", &tests),
+        actor("tester", "tools: [read]", tests),
         actor("coach", "tools: [read]", coach),
     ];
     let test = LoopTest::prepare(FAKE_AGENT, DEBUG, &actors);
     let test = after(log, test, coach);
     test.arms.start("splitter", "/ship The cache never hits.");
     test
+}
+
+fn finds(verdict: EvidenceVerdict) -> String {
+    let evidence = json!({
+        "verdict": verdict,
+        "text": "The client sends the time zone with seconds.",
+        "source": "README.md:1",
+    });
+    turn(&call("evidence_add", evidence), "I tested one idea.")
+}
+
+fn after_you_pick_a_cause(found: EvidenceVerdict) -> (LoopTest, Compare) {
+    let verdict = judges(json!([{ "text": CAUSES[1], "right": false }]));
+    let coach = turn(&gives(&CAUSES), "I asked.") + &turn(&verdict, "I compared.");
+    let test = debugs_with(&skipped("hypothesis", 6), &finds(found), &coach);
+    open_question(&test);
+    answer(&test, picks(1));
+    std::fs::write(test.home.path().join("asked"), "").unwrap();
+    let mut task = test.until_task(|task| !task.compares.is_empty());
+    let compare = task.compares.remove(0);
+    (test, compare)
 }
 
 fn judges(guess: Value) -> String {
@@ -271,6 +301,24 @@ fn a_hypothesis_you_skipped_often_gets_three_causes_to_pick_from() {
 }
 
 #[test]
+fn with_no_cause_the_one_you_picked_counts_for_nothing() {
+    let (test, compare) = after_you_pick_a_cause(EvidenceVerdict::Supports);
+    assert_eq!(compare.outcome(), CompareOutcome::NotChecked);
+    assert_eq!(compare.guess[0].text, CAUSES[1]);
+    assert_eq!(compare.result[0].text, "No idea is proven yet.");
+    assert_eq!(test.prompts("coach").len(), 1);
+    assert!(!test.learner_events().contains("answered"));
+}
+
+#[test]
+fn with_a_cause_the_coach_checks_the_one_you_picked() {
+    let (test, compare) = after_you_pick_a_cause(EvidenceVerdict::Cause);
+    assert_eq!(compare.outcome(), CompareOutcome::Surprise);
+    assert_eq!(test.prompts("coach").len(), 2);
+    assert!(test.until_answered().contains("hypothesis"));
+}
+
+#[test]
 fn a_coach_that_cant_give_three_causes_leaves_you_your_own_words() {
     let two = json!({ "text": "Why?", "choices": ["One", "Two"], "ability": "debugging" });
     let tries = format!(
@@ -400,6 +448,47 @@ fn a_new_task_keeps_the_reasons_you_didnt_pick_from() {
         panic!("not right: {:?}", right.state);
     };
     assert_eq!(why, WHY_RIGHT);
+}
+
+#[test]
+fn the_reasons_stay_when_the_time_for_the_coach_is_over() {
+    let times = CoachTimes {
+        for_a_question: Duration::from_secs(2),
+        ..CoachTimes::default()
+    };
+    let coach = nothing_to_ask() + &turn(&gives_reasons(), "I asked.");
+    let test = ships_with(times, &skipped("explain_back", 6), LOGIN, &coach);
+    let explain = until_explain(&test, has_reasons);
+    assert_eq!(explain.reasons.len(), 3);
+    std::thread::sleep(times.for_a_question + Duration::from_secs(1));
+    assert_eq!(test.task().explain.unwrap(), explain);
+}
+
+#[test]
+fn a_new_task_gives_you_no_second_pick() {
+    let coach = nothing_to_ask() + &turn(&gives_reasons(), "I asked.");
+    let test = ships(&skipped("explain_back", 6), LOGIN, &coach);
+    let explain = until_explain(&test, has_reasons);
+    reply(&test, ExplainReply::Ask);
+    pick(&test, &explain, WRONG);
+    let gap = test.task().explain.unwrap();
+    assert!(matches!(gap.state, ExplainState::OneGap { .. }), "{gap:?}");
+    let first = test.task().task;
+    test.set_turns("writer", &turn("", "Nothing to write."));
+    test.arms.start("writer", "/ship Rename a file.");
+    let task = test.until_task(|task| task.task != first && task.explain.is_some());
+    assert_eq!(task.explain.unwrap(), gap);
+
+    let again = TaskExplainParams {
+        session: test.arms.session.clone(),
+        task: task.task,
+        reply: ExplainReply::Pick { choice: 0 },
+        seconds: 14,
+    };
+    assert!(test.arms.app.explain_back(&again).is_err());
+    reply(&test, ExplainReply::Skip);
+    let events = test.learner_events();
+    assert!(events.contains("\"outcome\":\"wrong\""), "{events}");
 }
 
 #[test]

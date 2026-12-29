@@ -159,7 +159,7 @@ pub fn ask(
     let (run, coach) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
     if coach.part == CoachPart::AsksWhy {
         goes_from(daemon, &run.session, CoachPart::AsksWhy);
-        explain::is_asked(daemon, &run, Some(question));
+        explain::is_asked(daemon, &run, question);
         return Ok(());
     }
     let (question, ability) = match &run.learning.question {
@@ -223,7 +223,8 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
 
 pub async fn judges(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
     let evidence = compare::evidence_of(daemon, run);
-    if !has_a_coach(daemon, run) && !can_start_to_judge(run, guess, &evidence) {
+    let can_judge = has_a_coach(daemon, run) || can_start_to_judge(run, guess);
+    if !can_judge || still_looks_for_the_cause(run, &evidence) {
         return compare::show_unchecked(daemon, run, guess).await;
     }
     let that_counts = evidence::that_counts(&evidence);
@@ -242,12 +243,12 @@ fn has_a_coach(daemon: &Daemon, run: &TaskRun) -> bool {
     newest.is_some_and(|newest| newest.learning.coach.is_some())
 }
 
-fn can_start_to_judge(run: &TaskRun, guess: &Guess, evidence: &[Evidence]) -> bool {
-    if run.learning.question.is_none() {
-        return guess.answer_with == AnswerWith::YesOrNo;
-    }
-    let is_proven = evidence.iter().any(Evidence::is_the_cause);
-    is_proven || !run.learning.looks_for_a_cause()
+fn can_start_to_judge(run: &TaskRun, guess: &Guess) -> bool {
+    run.learning.question.is_some() || guess.answer_with == AnswerWith::YesOrNo
+}
+
+fn still_looks_for_the_cause(run: &TaskRun, evidence: &[Evidence]) -> bool {
+    run.learning.looks_for_a_cause() && !evidence.iter().any(Evidence::is_the_cause)
 }
 
 pub async fn tell(

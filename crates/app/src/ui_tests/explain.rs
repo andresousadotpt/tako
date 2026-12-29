@@ -186,6 +186,18 @@ fn not_that_one_says_what_it_misses_and_lets_you_go_on(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn after_a_wrong_pick_only_go_on_is_left_even_when_it_cant_be_sent(cx: &mut TestAppContext) {
+    let harness = to_pick_from(one_gap(false), cx);
+    let error = RpcError::internal("No space left on device.");
+    harness.takod.fail_with(method::TASK_EXPLAIN, error);
+    harness.click("explain-skip", cx);
+    assert!(harness.is_on_screen("explain-not-sent", cx));
+    assert!(!harness.is_on_screen("explain-check", cx));
+    harness.click("explain-skip", cx);
+    assert_eq!(replies(&harness).len(), 2);
+}
+
+#[gpui::test]
 fn a_pick_that_cant_be_sent_says_why(cx: &mut TestAppContext) {
     let harness = to_pick_from(ExplainState::Open, cx);
     let error = RpcError::internal("No space left on device.");
