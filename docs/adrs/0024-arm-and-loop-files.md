@@ -69,7 +69,7 @@ Every migration needs a down step. List any that don't.
 
 - **`tools` takes away.** The five words are the [rule types](0013-permission-modes.md#rules). What the list leaves out is denied for this arm. A tool in the list still follows your mode and your rules, so it never gives an arm more than you allow.
 - **tako's own tools always work,** like search, with any `tools`.
-- **Every arm gets the [writing rule](../product/arms.md#the-writing-rule)** and hands off in the same way ([0017](0017-handoffs.md)). No field turns that off.
+- **Every arm gets the [writing rule](../product/arms.md#the-writing-rule)** and hands off in the same way ([0017](0017-handoffs.md)). No field turns that off. Only the Coach and the Scribe hand nothing off, because they [work beside the loop](../tdds/0022-learning-gates.md#the-guess).
 
 ### Loop file
 
