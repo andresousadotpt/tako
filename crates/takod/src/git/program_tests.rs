@@ -82,7 +82,7 @@ impl Planted {
         .unwrap();
         git_in(&folder, &["read-tree", "HEAD"]);
         std::fs::write(folder.join(".gitattributes"), FILTERED).unwrap();
-        std::fs::write(folder.join("README.md"), "# new\n").unwrap();
+        std::fs::write(folder.join("README.md"), "# a longer title\n").unwrap();
         std::fs::remove_file(self.mark()).ok();
     }
 

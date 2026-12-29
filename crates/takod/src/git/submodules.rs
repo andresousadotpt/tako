@@ -102,7 +102,7 @@ impl Gitlink {
     }
 
     pub fn is_checked_out_in(&self, folder: &Path) -> Result<bool, GitError> {
-        if !has_no_link(folder, Path::new(&self.path)) {
+        if !has_no_link(folder, Path::new(&self.path)).map_err(GitError::Files)? {
             return Ok(false);
         }
         let pointer = folder.join(&self.path).join(".git");
@@ -110,13 +110,25 @@ impl Gitlink {
     }
 }
 
-fn has_no_link(folder: &Path, inside: &Path) -> bool {
+fn has_no_link(folder: &Path, inside: &Path) -> io::Result<bool> {
     let mut path = folder.to_path_buf();
-    inside.components().all(|part| {
+    for part in inside.components() {
         path.push(part);
         let is_a_name = matches!(part, Component::Normal(_));
-        is_a_name && fs::symlink_metadata(&path).is_ok_and(|found| found.is_dir())
-    })
+        if !is_a_name || !is_a_real_folder(&path)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn is_a_real_folder(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        found => Ok(found?.is_dir()),
+    }
 }
 
 fn below(parent: &str, name: &str) -> String {
@@ -271,6 +283,7 @@ fn read_git_dir(
 mod tests {
     use super::*;
     use crate::git::test_repo::{self, TestRepo};
+    use crate::worktrees::test_worktree::set_mode;
 
     #[test]
     fn lists_only_the_submodules_on_disk() {
@@ -279,6 +292,26 @@ mod tests {
         assert_eq!(checked_out(&git, repo.path()).unwrap(), ["libs/net"]);
         fs::remove_dir_all(repo.path().join("libs/net")).unwrap();
         assert!(checked_out(&git, repo.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_submodule_in_a_folder_that_cant_be_opened_is_an_error() {
+        let repo = TestRepo::with_a_submodule("libs/net");
+        let libs = repo.path().join("libs");
+        set_mode(&libs, 0o000);
+        let found = checked_out(&test_repo::git(), repo.path());
+        set_mode(&libs, 0o755);
+        let error = found.unwrap_err();
+        assert!(error.to_string().contains("Permission denied"), "{error}");
+    }
+
+    #[test]
+    fn a_file_in_place_of_the_folder_above_a_submodule_means_it_isnt_checked_out() {
+        let repo = TestRepo::with_a_submodule("libs/net");
+        fs::remove_dir_all(repo.path().join("libs")).unwrap();
+        repo.write("libs", "a file\n");
+        let found = checked_out(&test_repo::git(), repo.path()).unwrap();
+        assert!(found.is_empty());
     }
 
     #[test]
