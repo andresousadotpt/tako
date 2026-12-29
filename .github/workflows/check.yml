@@ -216,6 +216,10 @@ jobs:
             - name: Run the language server tests
               run: make test-language-servers
 
+            - name: Push large files with the real git-lfs
+              if: ${{ !cancelled() }}
+              run: make test-git-lfs
+
     previews:
         needs: changes
         if: needs.changes.outputs.code == 'true'

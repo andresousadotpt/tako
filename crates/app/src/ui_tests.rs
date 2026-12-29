@@ -64,6 +64,8 @@ mod practice_page;
 mod privacy;
 mod pull_request_story;
 mod pull_requests;
+#[cfg(debug_assertions)]
+mod real_window;
 mod rename_session;
 mod reset;
 mod restart;

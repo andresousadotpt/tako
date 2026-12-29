@@ -1,12 +1,9 @@
+use std::env;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::rc::Rc;
-use std::thread;
-use std::time::{Duration, Instant};
 
-use gpui::WindowHandle;
 use tako_protocol::arm::ArmStartParams;
 use tako_protocol::types::SessionId;
 use tako_testkit::fake_agent::FakeAgentProfile;
@@ -14,9 +11,8 @@ use tako_testkit::fake_agent::FakeAgentProfile;
 use super::*;
 use crate::pull_requests::merge_order::Chip;
 use crate::real_takod::RealTakod;
-use crate::workspace::{Selection, Workspace};
+use crate::ui_tests::real_window::{RealWindow, wait_until};
 
-const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const AGENT: &str = r#"while IFS= read -r line; do
     id=${line#*'"id":"'}
     id=${id%%'"'*}
@@ -109,6 +105,27 @@ impl Repo {
         Repo { folder, remote }
     }
 
+    fn keeps_rust_files_in_git_lfs(&self) {
+        git(&self.folder, &["lfs", "install", "--local"]);
+        let server = format!("file://{}", self.remote.display());
+        git(&self.folder, &["config", "lfs.url", &server]);
+        git(&self.folder, &["lfs", "track", "*.rs"]);
+        git(&self.folder, &["add", ".gitattributes"]);
+        git(&self.folder, &["commit", "-q", "-m", "Use Git LFS"]);
+        git(&self.folder, &["push", "-q", "origin", "main"]);
+    }
+
+    fn large_file_on_the_remote(&self, name: &str) -> String {
+        let (_, branch) = self.arms_worktree();
+        let link = git(&self.remote, &["show", &format!("{branch}:{name}")]);
+        let id = link
+            .lines()
+            .find_map(|line| line.strip_prefix("oid sha256:"))
+            .unwrap_or_else(|| panic!("not a link to a large file: {link}"));
+        let objects = self.remote.join("lfs/objects");
+        fs::read_to_string(objects.join(&id[..2]).join(&id[2..4]).join(id)).unwrap()
+    }
+
     fn arms_worktree(&self) -> (PathBuf, String) {
         let listed = git(&self.folder, &["worktree", "list", "--porcelain"]);
         let arms = listed.split("\n\n").nth(1).unwrap();
@@ -143,68 +160,14 @@ impl Repo {
     }
 }
 
-struct Shown {
-    window: WindowHandle<Workspace>,
-}
-
-impl Shown {
-    fn open(takod: &RealTakod, session: SessionId, cx: &mut TestAppContext) -> Shown {
-        cx.executor().allow_parking();
-        cx.update(|cx| shell::start(takod.connector(), Rc::new(|_| {}), cx));
-        wait_until("the list of sessions", cx, |cx| {
-            cx.update(|cx| shell::connection(cx).read(cx).sessions_loaded())
-        });
-        let window = cx.update(|cx| shell::window(cx)).unwrap();
-        VisualTestContext::from_window(window.into(), cx)
-            .simulate_resize(size(px(1_440.), px(900.)));
-        window
-            .update(cx, |workspace, _, cx| {
-                workspace.select(Selection::Session(session), cx)
-            })
-            .unwrap();
-        Shown { window }
-    }
-
-    fn wait_for(&self, selector: &'static str, cx: &mut TestAppContext) {
-        wait_until(selector, cx, |cx| {
-            let mut window = VisualTestContext::from_window(self.window.into(), cx);
-            window.debug_bounds(selector).is_some()
-        });
-    }
-
-    fn click(&self, selector: &'static str, cx: &mut TestAppContext) {
-        self.wait_for(selector, cx);
-        let mut window = VisualTestContext::from_window(self.window.into(), cx);
-        let bounds = window.debug_bounds(selector).unwrap();
-        window.simulate_click(bounds.center(), gpui::Modifiers::none());
-        cx.run_until_parked();
-    }
-
-    fn chips(&self, cx: &mut TestAppContext) -> Vec<Chip> {
-        self.window
-            .read_with(cx, |workspace, cx| {
-                let pane = workspace.session_view().read(cx).side_pane().read(cx);
-                pane.story().read(cx).merge_order(cx).chips.clone()
-            })
-            .unwrap()
-    }
-}
-
-fn wait_until(
-    what: &str,
-    cx: &mut TestAppContext,
-    mut is_done: impl FnMut(&mut TestAppContext) -> bool,
-) {
-    let started = Instant::now();
-    loop {
-        cx.executor().advance_clock(Duration::from_millis(100));
-        cx.run_until_parked();
-        if is_done(cx) {
-            return;
-        }
-        assert!(started.elapsed() < LONGEST_WAIT, "{what} didn't happen");
-        thread::sleep(Duration::from_millis(5));
-    }
+fn chips(window: &RealWindow, cx: &mut TestAppContext) -> Vec<Chip> {
+    window
+        .handle
+        .read_with(cx, |workspace, cx| {
+            let pane = workspace.session_view().read(cx).side_pane().read(cx);
+            pane.story().read(cx).merge_order(cx).chips.clone()
+        })
+        .unwrap()
 }
 
 fn start_an_arm_in(repos: [&Repo; 2], takod: &RealTakod) -> SessionId {
@@ -232,11 +195,15 @@ struct Pushing {
     _takod: RealTakod,
     api: Repo,
     web: Repo,
-    shown: Shown,
+    shown: RealWindow,
 }
 
 impl Pushing {
     fn with_a_summary(cx: &mut TestAppContext) -> Pushing {
+        Pushing::with_a_summary_after(|_| {}, cx)
+    }
+
+    fn with_a_summary_after(set_up_api: impl FnOnce(&Repo), cx: &mut TestAppContext) -> Pushing {
         let programs = tempfile::tempdir().unwrap();
         let log = programs.path().display();
         let gh = program(programs.path().join("gh"), &format!("FOLDER='{log}'\n{GH}"));
@@ -246,13 +213,15 @@ impl Pushing {
             config.shipped_agents = Vec::new();
             config.git = tako_testkit::git_with_no_settings();
             config.gh = gh;
+            config.agent_env.launch_path = env::var_os("PATH").unwrap();
         });
         let api = Repo::new(&takod, "api");
         let web = Repo::new(&takod, "web");
+        set_up_api(&api);
         let session = start_an_arm_in([&api, &web], &takod);
-        let shown = Shown::open(&takod, session, cx);
+        let shown = RealWindow::open(&takod, session, cx);
         shown.click("pr-summary-box", cx);
-        cx.simulate_input(shown.window.into(), "Retry failed uploads");
+        cx.simulate_input(shown.handle.into(), "Retry failed uploads");
         Pushing {
             programs,
             _takod: takod,
@@ -275,7 +244,7 @@ impl Pushing {
     fn wait_for_the_links(&self, cx: &mut TestAppContext) {
         let links = self.programs.path().join("web-links");
         wait_until("the pull requests", cx, |cx| {
-            let chips = self.shown.chips(cx);
+            let chips = chips(&self.shown, cx);
             let numbers: Vec<_> = chips
                 .iter()
                 .map(|chip| chip.opened.as_ref().map(|opened| opened.number))
@@ -302,6 +271,19 @@ fn a_real_takod_pushes_two_repos_and_links_their_pull_requests(cx: &mut TestAppC
     let links = read("api-links");
     let web_link = "https://github.com/acme/web/pull/31";
     assert!(links.contains(web_link), "{links}");
+}
+
+#[gpui::test]
+#[ignore = "needs git-lfs on your PATH"]
+fn git_lfs_sends_the_large_files_to_a_folder(cx: &mut TestAppContext) {
+    let pushing = Pushing::with_a_summary_after(Repo::keeps_rust_files_in_git_lfs, cx);
+    pushing.shown.click("open-prs", cx);
+    pushing.shown.wait_for("large-files", cx);
+    pushing.shown.click("push-and-open", cx);
+    pushing.wait_for_the_links(cx);
+    let pushed = pushing.api.large_file_on_the_remote("client.rs");
+    assert_eq!(pushed, "one\n");
+    assert_eq!(pushing.web.pushed_files(), ["client.rs"]);
 }
 
 #[gpui::test]
