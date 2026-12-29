@@ -1,6 +1,6 @@
 # 0026 Flash rounds
 
-**Status:** Draft · 2026-12-29
+**Status:** Accepted · 2026-12-29
 
 ## Context
 
@@ -14,8 +14,6 @@ A [flash round](../learning/practice.md#flash-rounds) is 3 quick practice items 
 - The setting **Flash rounds** is on by default ([Settings](../product/settings.md#loops-and-learning)).
 - tako measures the time and the skips of a flash round, and asks less when you skip a lot ([Friction](../learning/model.md#friction)).
 - The review log is a file, and FSRS counts from it ([ADR 0005](../adrs/0005-storage-search.md)).
-
-Everything else here is a proposal.
 
 **No screen shows a flash round yet.** Step 1 draws it. It matches these:
 
@@ -305,12 +303,14 @@ Each step is one pull request. Steps 2 to 6 add their parts and messages to [cra
 
 ## Open
 
-For @andresousadotpt:
+Nothing.
 
-1. **Does a round wait for Start?** The docs say it starts while arms run, not how. Recommended: yes, an offer in one line. The other way: the first item shows on its own.
-2. **Are flashcards in?** The docs say one tap each, and a flashcard needs Space first. Recommended: yes, since they're the quickest to read. A no means fewer rounds, since fewer ready items fit.
-3. **Is one offer an hour right?** The hour limits how often tako interrupts you. The 20 answers a day, which the Practice page shares, and the few items that are ready limit how much you answer. Recommended: yes, at most one an hour, and at most one every 3 hours when you skip a lot. The other ways are in [Options](#options): one every 2 hours, or 3 a day.
-4. **Does the open item stay when the arms finish?** [Practice](../learning/practice.md#flash-rounds) says a round stops then, and [Risks](../planning/risks.md#friction) says learning ends then, except for the explain back. Recommended: yes, only the item you're reading, and no new one. The other way: the card closes at once.
+What @andresousadotpt decided on 2026-12-29:
+
+- **A round waits for Start.** tako offers it in one line.
+- **Flashcards are in,** since they're the quickest to read. They need Space first, so not every item is one tap.
+- **At most one offer an hour,** and at most one every 3 hours when you skip a lot.
+- **The open item stays when the arms finish,** and no new one comes. The plan updates [Practice](../learning/practice.md#flash-rounds) and [Risks](../planning/risks.md#friction), which still say that a round ends then.
 
 ## Sources
 
