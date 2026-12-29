@@ -60,6 +60,24 @@ fn change_picks_another_loop_for_the_task(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_second_click_closes_the_menu(cx: &mut TestAppContext) {
+    let harness = open_with_loops(Some(&sample_task("plan-waiting")), cx);
+    for control in ["change-loop", "pick-another-loop"] {
+        harness.click(control, cx);
+        assert!(harness.is_on_screen("choice-menu", cx));
+        harness.click(control, cx);
+        assert!(!harness.is_on_screen("choice-menu", cx));
+        harness.click(control, cx);
+        assert!(harness.is_on_screen("choice-menu", cx));
+        press(&harness, "escape", cx);
+        assert!(!harness.is_on_screen("choice-menu", cx));
+    }
+    harness.click("change-loop", cx);
+    harness.click("pick-another-loop", cx);
+    assert!(harness.is_on_screen("choice-menu", cx));
+}
+
+#[gpui::test]
 fn the_loop_that_runs_is_picked_already(cx: &mut TestAppContext) {
     let harness = open_with_loops(Some(&sample_task("plan-waiting")), cx);
     harness.click("change-loop", cx);

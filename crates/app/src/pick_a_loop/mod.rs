@@ -1,9 +1,10 @@
+use std::mem;
 use std::path::PathBuf;
 
 use gpui::{
-    Anchor, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Window, div,
+    Anchor, AppContext, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 use tako_protocol::CallError;
 use tako_protocol::loop_file::LoopFile;
@@ -46,6 +47,7 @@ pub struct LoopMenu {
     connection: Entity<Connection>,
     session: Option<SessionId>,
     open: Option<OpenMenu>,
+    pressed_while_open: bool,
 }
 
 impl LoopMenu {
@@ -54,6 +56,7 @@ impl LoopMenu {
             connection,
             session: None,
             open: None,
+            pressed_while_open: false,
         }
     }
 
@@ -65,15 +68,20 @@ impl LoopMenu {
         }
     }
 
-    fn toggle(
+    fn pressed(&mut self, place: MenuPlace) {
+        self.pressed_while_open = self.open.as_ref().is_some_and(|open| open.place == place);
+    }
+
+    fn clicked(
         &mut self,
+        click: &ClickEvent,
         place: MenuPlace,
         runs: String,
         window: &mut Window,
         cx: &mut Context<LoopMenu>,
     ) {
-        if self.open.is_some() {
-            self.close(window, cx);
+        let press_closed_it = mem::take(&mut self.pressed_while_open);
+        if press_closed_it && matches!(click, ClickEvent::Mouse(_)) {
             return;
         }
         let session = self.session.clone();
@@ -172,13 +180,19 @@ pub fn opens_the_menu(
     runs: &str,
     cx: &gpui::App,
 ) -> impl IntoElement + use<> {
-    let opened = menu.clone();
+    let pressed = menu.clone();
+    let clicked = menu.clone();
     let runs = runs.to_string();
     div()
         .relative()
         .flex_none()
-        .child(control.on_click(move |_, window, cx| {
-            opened.update(cx, |menu, cx| menu.toggle(place, runs.clone(), window, cx));
+        .capture_any_mouse_down(move |_, _, cx| {
+            pressed.update(cx, |menu, _| menu.pressed(place));
+        })
+        .child(control.on_click(move |click, window, cx| {
+            clicked.update(cx, |menu, cx| {
+                menu.clicked(click, place, runs.clone(), window, cx)
+            });
         }))
         .children(menu.read(cx).under(place))
 }
