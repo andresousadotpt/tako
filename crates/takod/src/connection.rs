@@ -330,7 +330,7 @@ impl Connection {
                 id,
                 index_methods::search_code(Arc::clone(&self.daemon), params.cloned()),
             ),
-            method::INDEX_STATUS => self.reply(id, Ok(self.daemon.index_status())),
+            method::INDEX_STATUS => self.reply(id, Ok(self.daemon.look_at_the_index())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
             method::INDEX_READ_AGAIN => self.reply(id, self.daemon.read_again(params)),
             method::ARM_FILE_LIST => self.reply_later(

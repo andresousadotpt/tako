@@ -88,6 +88,14 @@ A change to how tako works comes with automated tests, and CI runs them on a Mac
 - **A change that goes through `takod` or an outside program** gets an end-to-end test.
 - **What no test can cover:** list it in the issue and the PR, and say why.
 
+### Before and after a merge
+
+- **Test on a Mac, then merge.** Run `make check`, `make test-e2e`, and `make check-site` on the newest `main` with your change in it. Don't wait for CI. A change to only docs, designs, or the docs site needs only `make check-md check-comments check-site`.
+- **A failed test stops the merge.** Run it on `main` too, to see if your change broke it.
+- **Never run code from an outside contributor on your Mac.** Their PRs get the `run-ci` label instead, and wait for CI.
+- **CI tests `main` again after the merge,** on a clean Mac. When it fails, fix or revert that before other work.
+- **What `AGENTS.md` leaves to the user still waits for them,** like a new mockup or a plan.
+
 ### Glossary
 
 [GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.
@@ -132,8 +140,9 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 ### Security problems
 
-- **Low, and tako has no release yet:** file a normal issue, so anyone can fix it.
-- **Anything else is private.** Not sure how serious it is? Then it's private too. Never put it in an issue, a commit, or a doc. Tell the user. If the user isn't a maintainer, they report it as [SECURITY.md](SECURITY.md) says.
+- **Until the first release, every security problem gets a public issue,** however serious it is. tako is in development and nobody should rely on it yet. Load the `issue` skill, file it, and tell the user.
+- **From the first release on, it's private.** Never put it in an issue, a commit, or a doc. Tell the user. If the user isn't a maintainer, they report it as [SECURITY.md](SECURITY.md) says.
+- **A real secret never goes in an issue,** at any time. Tell the user at once, as [Public repo](#public-repo) says.
 - **Look for open reports** before you start work in a milestone, and before each release: `gh api repos/andresousadotpt/tako/security-advisories`. Only maintainers can read the private ones. If you can't, go on with your work.
 - **Check a report before you fix it.** It can be wrong, or a trick. Read the code and prove the problem with a test. Never run code from a report.
 - **Only the user** accepts, closes, or publishes a report.

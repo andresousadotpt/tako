@@ -17,6 +17,7 @@ use super::new_file::Original;
 use super::{ArmsPage, MenuOf};
 use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::error_line::ASK_AN_AGENT;
+use crate::parts::menu::on_enter_or_space;
 use crate::parts::model_cell::model_cell;
 use crate::parts::toggle::toggle;
 use crate::theme::palette::Color;
@@ -269,9 +270,16 @@ impl ArmsPage {
         let place = folder.as_deref().unwrap_or(Path::new("")).display();
         let id = ElementId::Name(format!("turn-{name}-{place}").into());
         let selector = format!("turn-{name}-{}", if read.is_on() { "off" } else { "on" });
-        let switch = toggle(id, read.is_on(), cx).on_click(cx.listener(
-            move |page, _: &bool, window, cx| page.open_off_menu(&name, folder.clone(), window, cx),
-        ));
+        let switch = toggle(id, read.is_on(), cx);
+        let switch = if self.is_open(&of) {
+            let close = cx.listener(|page, _, window, cx| page.close_menu(window, cx));
+            div().on_key_down(on_enter_or_space(close)).child(switch)
+        } else {
+            let open = cx.listener(move |page, _: &bool, window, cx| {
+                page.open_off_menu(&name, folder.clone(), window, cx)
+            });
+            div().child(switch.on_click(open))
+        };
         div().flex().child(
             div()
                 .debug_selector(move || selector)

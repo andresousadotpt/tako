@@ -43,6 +43,7 @@ pub const KNOWLEDGE_LIBRARY_KEY: &str = "knowledge_library";
 pub enum Job {
     Changed(Vec<PathBuf>),
     Rescan,
+    LookForFolders,
     Library(Vec<PathBuf>),
     Folder { path: PathBuf, repo: RepoId },
     Rebuild,

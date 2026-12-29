@@ -552,6 +552,8 @@ The fields, as #8 built them:
 - `line` and `text` are the best line of a `code.search` hit: the one with the most words of your query. `text` is redacted, and at most 300 characters. Both are `null` when `takod` can't read the file.
 - The library's index leaves out hidden files, and files whose names often hold secrets ([TDD 0018](0018-settings.md#knowledge-library)).
 - **Knowledge library roots** come from `knowledge_library` in `settings.yaml`: a list of absolute folder paths. Change the list, and `takod` indexes the new folders and drops the ones you removed. A path that isn't absolute or can't be read shows as `stopped`, with the error.
+- **A library folder that disappears,** like one on a disk you eject, shows as `stopped` too. Its index stays, so search still finds its files. When the folder is back, `takod` reads it again. `takod` checks the folders when a file changes, and on each `index.status`.
+- **The `root` of a library folder** is its real path, with every link followed. It stays the same when the folder is gone. `takod` and the app both get it from `root_of` in `tako-protocol`.
 
 `takod`'s MCP server uses the same two searches for arms, and the memory search for `recall` ([Bot memory](../product/bots/memory.md#what-a-bot-can-do)).
 
