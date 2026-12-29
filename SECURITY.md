@@ -1,16 +1,21 @@
 # Security
 
-Report a security problem in private, never in a public issue.
+tako is in development and has no release yet. Don't rely on it to keep anything safe. Until the first release, report a security problem in a public issue, however serious it is.
 
 ## How to report
 
+1. Open [the Bug form](https://github.com/andresousadotpt/tako/issues/new?template=bug.yml).
+2. Say what you found, how to reproduce it, and what an attacker could do with it.
+3. Leave out real secrets, like tokens and keys, and personal data. Anyone can read the issue.
+
+## After the first release
+
+Then you report a security problem in private, never in a public issue:
+
 1. Open the repo's **Security** tab.
 2. Click **Report a vulnerability**. Or go straight to [the form](https://github.com/andresousadotpt/tako/security/advisories/new).
-3. Say what you found, how to reproduce it, and what an attacker could do with it.
 
 Only you and the maintainers see the report. We confirm it, fix it, and publish an advisory that credits you, unless you'd rather not be named.
-
-tako has no release yet. Until the first one, the maintainers can turn a low-severity report into a public issue, so anyone can fix it.
 
 ## In scope
 
@@ -28,4 +33,4 @@ tako has no release yet. Until the first one, the maintainers can turn a low-sev
 
 ## Versions that get fixes
 
-Only the latest release gets fixes. tako updates itself, so the fix reaches you in the next update. tako has no release yet.
+Until the first release, fixes go only to `main`. After it, only the latest release gets fixes. tako updates itself, so the fix reaches you in the next update.

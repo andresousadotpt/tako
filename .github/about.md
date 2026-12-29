@@ -17,22 +17,24 @@ Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKI
 
 The checks run when a PR has the `run-ci` label. Without it, they show as skipped, and `gate` fails. [CONTRIBUTING.md](../CONTRIBUTING.md#pull-requests) says who adds it. They also run on each push to `main`.
 
-| Job                | Runner         | What it runs                                                                                                                       |
-| ------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `changes`          | `ubuntu-24.04` | [has-code-changes.sh](../scripts/has-code-changes.sh): does the push or PR change more than docs, designs, and the docs site?      |
-| `docs`             | `ubuntu-24.04` | `make check-md check-comments`, when only docs, designs, or the docs site change                                                   |
-| `rust`             | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`                                                        |
-| `speed`            | `macos-15`     | `make check-speed` with a real window                                                                                              |
-| `language-servers` | `macos-15`     | `make install-language-servers check-language-servers test-language-servers`: `takod` with the real rust-analyzer and TypeScript 7 |
-| `previews`         | `macos-15`     | `make previews`. The pictures stay with the run for 14 days                                                                        |
-| `site`             | `ubuntu-24.04` | `make check-site`: the docs site's tests and build, for every change                                                               |
-| `linux`            | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux                                               |
-| `workflows`        | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                                                                  |
-| `gate`             | `ubuntu-24.04` | Fails without the `run-ci` label, or when a job above didn't pass. A job the change doesn't need may be skipped                    |
+| Job                | Runner         | What it runs                                                                                                                                                                                                       |
+| ------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `changes`          | `ubuntu-24.04` | [has-code-changes.sh](../scripts/has-code-changes.sh): does the push or PR change more than docs, designs, and the docs site?                                                                                      |
+| `docs`             | `ubuntu-24.04` | `make check-md check-comments`, when only docs, designs, or the docs site change                                                                                                                                   |
+| `rust`             | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`                                                                                                                                        |
+| `speed`            | `macos-15`     | `make check-speed` with a real window                                                                                                                                                                              |
+| `language-servers` | `macos-15`     | `make install-language-servers check-language-servers test-language-servers`: `takod` and the editor's keys with the real rust-analyzer and TypeScript 7. Then `make test-git-lfs`: a push with the real `git-lfs` |
+| `previews`         | `macos-15`     | `make previews`. The pictures stay with the run for 14 days                                                                                                                                                        |
+| `site`             | `ubuntu-24.04` | `make check-site`: the docs site's tests and build, for every change                                                                                                                                               |
+| `linux`            | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux                                                                                                                               |
+| `workflows`        | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                                                                                                                                                  |
+| `gate`             | `ubuntu-24.04` | Fails without the `run-ci` label, or when a job above didn't pass. A job the change doesn't need may be skipped                                                                                                    |
 
 **A change to only docs, designs, or the docs site skips the four Mac jobs,** the slow ones. That's a change to only `docs/`, `design/`, `site/`, and the Markdown files at the top of the repo.
 
 **`site` runs for every change,** because a file anywhere in the repo can break a link. It also fails when a Markdown file is neither on the site nor on its list of files left out.
+
+**A newer run cancels the PR's older one,** so old commits don't hold Mac runners. A push or adding `run-ci` starts a newer run. Adding any other label cancels nothing. Runs on `main` are never canceled.
 
 Run the same checks on your Mac:
 
@@ -41,6 +43,7 @@ make check
 make check-site
 make test-e2e
 make test-language-servers
+make test-git-lfs
 make previews
 make check-linux
 make check-speed
