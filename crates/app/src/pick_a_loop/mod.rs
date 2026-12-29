@@ -2,8 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{
     Anchor, AppContext, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Window, div,
+    ParentElement, SharedString, Stateful, Styled, Subscription, Window, div,
 };
 use tako_protocol::CallError;
 use tako_protocol::loop_file::LoopFile;
@@ -11,7 +10,7 @@ use tako_protocol::types::SessionId;
 
 use self::choices::{Choice, choices};
 use crate::connection::Connection;
-use crate::parts::menu::under_the_control;
+use crate::parts::menu::{opens_a_menu, under_the_control};
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 pub mod cant_start;
@@ -173,14 +172,15 @@ pub fn opens_the_menu(
     cx: &gpui::App,
 ) -> impl IntoElement + use<> {
     let shown = menu.read(cx).under(place);
-    let control = if shown.is_some() {
-        control
-    } else {
-        let opened = menu.clone();
-        let runs = runs.to_string();
-        control.on_click(move |_, window, cx| {
+    let (opened, closed) = (menu.clone(), menu.clone());
+    let runs = runs.to_string();
+    let control = opens_a_menu(
+        control,
+        shown.is_some(),
+        move |_, window, cx| {
             opened.update(cx, |menu, cx| menu.toggle(place, runs.clone(), window, cx));
-        })
-    };
+        },
+        move |_, window, cx| closed.update(cx, |menu, cx| menu.close(window, cx)),
+    );
     div().relative().flex_none().child(control).children(shown)
 }
