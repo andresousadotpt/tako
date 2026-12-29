@@ -386,6 +386,8 @@ The main `ThemeColor` fields and their roles. `components.rs` sets the rest the 
 | `danger`, `warning`, `success`                                      | `error`, `soon`, `success`                                  |
 | `scrollbar`, `scrollbar_thumb`                                      | Transparent, so it floats over the content, `border_strong` |
 
+**The library's own scroll bars,** like the editor's, show while you scroll or when you point at them. With "Show scroll bars: Always" in macOS, gpui-component 1.2.0 would keep them on screen. No mockup shows that, so `apply` changes that mode to `Hover`.
+
 **Colors that aren't in `ThemeColor`** (repo badges, `ice`, `soon_badge`, `error_box`, `tako_blue` as a fill) come from `cx.palette()`. A widget that would pick the wrong field gets a thin wrapper in `parts/`: the toggle wraps `Switch` with `.color(tako_blue)`, because `Switch` paints `primary`, and tako's `primary` is black.
 
 ### Fonts

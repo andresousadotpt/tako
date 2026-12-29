@@ -381,6 +381,7 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 You can answer and press every button without the mouse ([screen 212](../../design/previews/ship-a-feature/212-buttons-and-tab.png), approved by @andresousadotpt on 2026-12-25).
 
 - **Tab** goes to the next button, and **⇧Tab** goes back. Enter or Space presses it. Tab skips a gray button.
+- **Tab also stops at each link in a message,** and Enter opens a web or mail link, as a click does. gpui-component 1.2.0 brings this, with a ring around the link. tako can't turn it off, and no mockup shows that ring yet.
 - **The ring** shows only when you use the keyboard ([TDD 0009](0009-theme.md#shared-parts)).
 - **A click keeps the focus where it was,** so you can go on typing.
 - **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.
@@ -569,6 +570,7 @@ Each step ships on its own and leaves tako working. The last column says which i
     - **A link tako won't open** is blue with a solid line, not in the text color with a dotted one. The library can color a single link now, but GPUI 0.3.0 can't draw a dotted underline.
     - **The box with the address** is next to the mouse, not 6 px under the link. `link_tooltip` and the new `on_link_hover` give the address, but not the place of the link.
     - **A link around an image** has no box. Both work only for links in text.
+- **Tab doesn't scroll to a link.** In a long message, the link that has the focus can be out of view, so you don't see its ring. gpui-base 1.2.0 doesn't scroll to it, and it doesn't tell tako which link has the focus.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
 What @andresousadotpt decided on 2026-12-21:
