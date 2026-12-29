@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use blake3::Hash;
 use serde::{Deserialize, Serialize};
 
+use super::arm_config::Setting;
 use crate::atomic;
 use crate::sessions::SESSIONS;
 use crate::worktrees::WORKTREES;
@@ -25,12 +27,22 @@ pub struct ArmFolders {
     last_read: Arc<Mutex<Option<(Stamp, List)>>>,
 }
 
-type List = Arc<BTreeSet<PathBuf>>;
+type List = Arc<Saved>;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Saved {
     #[serde(default)]
     folders: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    settings: BTreeMap<PathBuf, BTreeSet<String>>,
+}
+
+#[derive(Debug)]
+pub struct StartingSettings {
+    pub config: PathBuf,
+    pub settings: Vec<Setting>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,22 +67,40 @@ impl ArmFolders {
     }
 
     pub fn add<'a>(&self, folders: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+        self.add_with(folders, |_| Vec::new())
+    }
+
+    pub fn add_with<'a>(
+        &self,
+        folders: impl IntoIterator<Item = &'a Path>,
+        settings_in: impl FnOnce(&[PathBuf]) -> Vec<StartingSettings>,
+    ) -> io::Result<()> {
         let folders: Vec<PathBuf> = folders.into_iter().map(real).collect::<io::Result<_>>()?;
         let _one = ONE_CHANGE_AT_A_TIME
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut all = BTreeSet::clone(&*self.read()?);
-        let before = all.len();
-        all.extend(folders);
-        if all.len() == before {
+        let mut saved = Saved::clone(&*self.read()?);
+        let is_new = |folder: &PathBuf| !saved.folders.contains(folder);
+        let new: Vec<PathBuf> = folders.into_iter().filter(is_new).collect();
+        if new.is_empty() {
             return Ok(());
         }
-        let text = serde_saphyr::to_string(&Saved { folders: all }).map_err(io::Error::other)?;
+        let mut no_arm_yet = Vec::new();
+        for folder in &new {
+            if !self.cover(folder)? {
+                no_arm_yet.push(folder.clone());
+            }
+        }
+        for starting in settings_in(&no_arm_yet) {
+            saved.keep(starting)?;
+        }
+        saved.folders.extend(new);
+        let text = serde_saphyr::to_string(&saved).map_err(io::Error::other)?;
         atomic::replace_file(&self.file(), text.as_bytes())
     }
 
     pub fn is_empty(&self) -> io::Result<bool> {
-        self.read().map(|folders| folders.is_empty())
+        self.read().map(|saved| saved.folders.is_empty())
     }
 
     pub fn cover(&self, real: &Path) -> io::Result<bool> {
@@ -81,8 +111,17 @@ impl ArmFolders {
         if is_takods {
             return Ok(false);
         }
-        let folders = self.read()?;
-        Ok(folders.iter().any(|folder| real.starts_with(folder)))
+        let saved = self.read()?;
+        Ok(saved.folders.iter().any(|folder| real.starts_with(folder)))
+    }
+
+    pub fn is_a_starting_setting(&self, config: &Path, setting: &Setting) -> io::Result<bool> {
+        let saved = self.read()?;
+        let Some(hashes) = saved.settings.get(config) else {
+            return Ok(false);
+        };
+        let key = saved.key()?;
+        Ok(key.is_some_and(|key| hashes.contains(&setting.hash(&key))))
     }
 
     fn read(&self) -> io::Result<List> {
@@ -95,16 +134,43 @@ impl ArmFolders {
             .last_read
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, folders)) = last_read.as_ref().filter(|(last, _)| *last == stamp) {
-            return Ok(Arc::clone(folders));
+        if let Some((_, saved)) = last_read.as_ref().filter(|(last, _)| *last == stamp) {
+            return Ok(Arc::clone(saved));
         }
         let text = fs::read_to_string(&file)?;
         let saved: Saved =
             yaml::parse(&file, &text).map_err(|error| io::Error::other(error.message))?;
-        let folders = Arc::new(saved.folders);
-        *last_read = stamp.is_settled().then(|| (stamp, Arc::clone(&folders)));
-        Ok(folders)
+        let saved = Arc::new(saved);
+        *last_read = stamp.is_settled().then(|| (stamp, Arc::clone(&saved)));
+        Ok(saved)
     }
+}
+
+impl Saved {
+    fn keep(&mut self, starting: StartingSettings) -> io::Result<()> {
+        if self.settings.contains_key(&starting.config) {
+            return Ok(());
+        }
+        let key = match self.key()? {
+            Some(key) => key,
+            None => new_key()?,
+        };
+        self.key = Some(key.to_hex().to_string());
+        let hashes = starting.settings.iter().map(|setting| setting.hash(&key));
+        self.settings.insert(starting.config, hashes.collect());
+        Ok(())
+    }
+
+    fn key(&self) -> io::Result<Option<Hash>> {
+        let key = self.key.as_ref().map(Hash::from_hex);
+        key.transpose().map_err(io::Error::other)
+    }
+}
+
+fn new_key() -> io::Result<Hash> {
+    let mut bytes = [0; blake3::KEY_LEN];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(Hash::from_bytes(bytes))
 }
 
 impl From<&fs::Metadata> for Stamp {

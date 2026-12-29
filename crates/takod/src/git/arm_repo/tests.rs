@@ -19,6 +19,7 @@ use crate::worktrees::{self, NewWorktree, Worktree};
 const FILTERED: &str = "*.txt filter=planted\n";
 const URL: &str = "https://github.com/acme/api.git";
 const REPO: &str = "github.com/acme/api";
+const VALUE: &str = "your-own-value";
 
 struct Arm {
     home: tempfile::TempDir,
@@ -65,6 +66,21 @@ impl Arm {
             .arm_folders()
             .add([folder.as_path()])
             .unwrap();
+    }
+
+    fn list_before_the_first_arm(&self, folder: &str) {
+        let folder = self.yours.path().join(folder);
+        let known = [self.repo.clone()];
+        super::list_before_the_first_arm(&self.takods_git(), &[folder], &known).unwrap();
+    }
+
+    fn with_settings_of_yours() -> Arm {
+        let yours = Arm::in_no_listed_folder("courses/api");
+        yours.plant_a_hook("pre-commit");
+        yours.git(&["config", "core.hooksPath", ".git/hooks"]);
+        yours.git(&["config", "diff.words.command", VALUE]);
+        yours.list_before_the_first_arm("courses");
+        yours
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -455,4 +471,83 @@ fn a_refused_repo_is_a_plain_folder_only_before_its_first_commit() {
     let found = identify().unwrap();
     assert!(found.is_plain && found.repo.is_a_folder());
     assert!(!arm.ran());
+}
+
+#[test]
+fn a_repo_keeps_the_settings_it_had_before_the_first_arm() {
+    let yours = Arm::with_settings_of_yours();
+    assert_eq!(yours.status().unwrap(), 0);
+    yours.write("b.md", "new\n");
+    commit_all(&yours.takods_git(), &yours.repo, "Save", Hooks::On).unwrap();
+    assert!(!yours.ran());
+    yours.git(&["config", "branch.main.remote", "origin"]);
+    yours.git(&["config", "--unset", "diff.words.command"]);
+    assert_eq!(yours.status().unwrap(), 0);
+}
+
+#[test]
+fn a_setting_added_after_the_first_arm_is_refused() {
+    let yours = Arm::with_settings_of_yours();
+    yours.plant_a_filter();
+    yours.write("a.txt", "two\n");
+    yours.assert_refused(yours.status(), "filter.planted.clean");
+    yours.list_before_the_first_arm("courses");
+    yours.list_before_the_first_arm("courses/api");
+    yours.list_before_the_first_arm(".");
+    yours.assert_refused(yours.status(), "filter.planted.clean");
+}
+
+#[test]
+fn a_starting_setting_with_another_value_is_refused() {
+    let yours = Arm::with_settings_of_yours();
+    yours.git(&["config", "diff.words.command", "touch other"]);
+    yours.assert_refused(yours.status(), "diff.words.command");
+    yours.git(&["config", "diff.words.command", VALUE]);
+    assert_eq!(yours.status().unwrap(), 0);
+}
+
+#[test]
+fn the_list_holds_no_value_of_a_setting() {
+    let yours = Arm::with_settings_of_yours();
+    let list = fs::read_to_string(yours.takods_git().arm_folders().file()).unwrap();
+    assert!(list.contains("courses/api/.git/config"), "{list}");
+    for plain in [VALUE, "words", "hooksPath", "hookspath", ".git/hooks"] {
+        assert!(!list.contains(plain), "{plain} in {list}");
+    }
+}
+
+#[test]
+fn only_repos_tako_knows_keep_their_settings() {
+    let yours = Arm::in_no_listed_folder("courses/api");
+    yours.git(&["config", "core.hooksPath", ".git/hooks"]);
+    let folder = yours.yours.path().join("courses");
+    super::list_before_the_first_arm(&yours.takods_git(), &[folder], &[]).unwrap();
+    yours.assert_refused(yours.status(), "core.hookspath");
+}
+
+#[test]
+fn a_repo_where_an_arm_could_work_already_gets_no_starting_settings() {
+    let arm = Arm::made_a_repo_in("courses/api", "courses/api");
+    arm.plant_a_filter();
+    arm.list_before_the_first_arm("courses");
+    arm.write("a.txt", "two\n");
+    arm.assert_refused(arm.status(), "filter.planted.clean");
+}
+
+#[test]
+fn a_repo_with_an_include_or_a_hook_setting_keeps_no_settings() {
+    for (name, value) in [
+        ("include.path", "more"),
+        ("includeIf.gitdir:/.path", "more"),
+        ("hook.planted.command", "true"),
+    ] {
+        let yours = Arm::in_no_listed_folder("courses/api");
+        yours.git(&["config", "diff.words.command", VALUE]);
+        yours.git(&["config", name, value]);
+        yours.list_before_the_first_arm("courses");
+        yours.assert_refused(yours.status(), "diff.words.command");
+        yours.git(&["config", "--unset", "diff.words.command"]);
+        let section = name.split('.').next().unwrap().to_lowercase();
+        yours.assert_refused(yours.status(), &section);
+    }
 }

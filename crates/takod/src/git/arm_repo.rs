@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -8,8 +8,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::arm_config::{self, Read};
-use super::arm_folders::{ArmFolders, Stamp};
+use super::arm_config::{self, Read, Setting};
+use super::arm_folders::{ArmFolders, Stamp, StartingSettings};
 use super::git_folders::GitFolder;
 use super::{Git, GitError};
 use crate::scratch::ceiling::CEILING;
@@ -82,6 +82,48 @@ pub fn check(
             Ok(Some(pinned(top, own, shared)))
         }
     }
+}
+
+pub fn list_before_the_first_arm(
+    git: &Git,
+    folders: &[PathBuf],
+    known_repos: &[PathBuf],
+) -> io::Result<()> {
+    let folders = folders.iter().map(PathBuf::as_path);
+    git.arm_folders.add_with(folders, |new| {
+        let known = known_repos
+            .iter()
+            .filter_map(|repo| repo.canonicalize().ok());
+        let inside = known.filter(|repo| new.iter().any(|folder| repo.starts_with(folder)));
+        let all: BTreeSet<PathBuf> = new.iter().cloned().chain(inside).collect();
+        all.iter()
+            .filter_map(|folder| starting_settings(git, folder))
+            .collect()
+    })
+}
+
+fn starting_settings(git: &Git, folder: &Path) -> Option<StartingSettings> {
+    let Found::Repo { shared, .. } = find(git, folder) else {
+        return None;
+    };
+    if git.arm_folders.cover(&shared).unwrap_or(true) {
+        return None;
+    }
+    let config = shared.join(CONFIG);
+    let settings = match arm_config::read(git, &config) {
+        Ok(Read::Settings(settings, _)) => settings,
+        Ok(Read::NoFile | Read::NotAFile) => return None,
+        Err(error) => {
+            tracing::warn!(%error, "can't read the git settings of a repo before its first arm");
+            return None;
+        }
+    };
+    if !settings.iter().all(Setting::can_be_saved) {
+        return None;
+    }
+    let is_unknown = |setting: &Setting| !setting.is_allowed();
+    let settings: Vec<Setting> = settings.into_iter().filter(is_unknown).collect();
+    (!settings.is_empty()).then_some(StartingSettings { config, settings })
 }
 
 fn check_shared(git: &Git, shared: &Path) -> Result<Option<Env>, GitError> {
@@ -194,8 +236,12 @@ fn check_config(git: &Git, shared: &Path) -> Result<(), GitError> {
         Read::NotAFile => return Err(refused(config, Why::ConfigIsNoFile)),
         Read::Settings(settings, stamp) => (settings, stamp),
     };
-    if let Some(setting) = settings.iter().find(|setting| !setting.is_allowed()) {
-        return Err(refused(config, Why::Setting(setting.to_string())));
+    let arms = &git.arm_folders;
+    for setting in settings.iter().filter(|setting| !setting.is_allowed()) {
+        let was_there = arms.is_a_starting_setting(&config, setting);
+        if !was_there.map_err(|error| no_list(arms, &error))? {
+            return Err(refused(config, Why::Setting(setting.to_string())));
+        }
     }
     if stamp.is_settled() {
         passed().insert(config, stamp);

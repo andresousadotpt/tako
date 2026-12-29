@@ -12,6 +12,8 @@ use super::runner::ArmSpec;
 use super::temp;
 use crate::daemon::Daemon;
 use crate::folder_id;
+use crate::git::Git;
+use crate::git::arm_repo;
 use crate::sessions::file::ArmRecord;
 use crate::trust_methods;
 use crate::worktrees::{self, NewWorktree, Worktree};
@@ -120,7 +122,7 @@ pub async fn list_its_folders(
 ) -> Result<(), String> {
     let others = spec.other_folders.iter().filter_map(OtherFolder::plain);
     let folders = place.your_folder().into_iter().chain(others);
-    list_folders(daemon, folders.map(Path::to_path_buf).collect()).await
+    list_before_the_first_arm(daemon, folders.map(Path::to_path_buf).collect()).await
 }
 
 pub async fn list_the_plain_ones(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<(), String> {
@@ -137,34 +139,45 @@ pub async fn list_the_plain_ones(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result
             .ok_or_else(|| format!("tako can't tell which repo {} is in.", own.display()))?;
         folders.extend(identity.is_plain.then_some(own));
     }
-    list_folders(daemon, folders).await
+    list_before_the_first_arm(daemon, folders).await
+}
+
+async fn list_before_the_first_arm(
+    daemon: &Arc<Daemon>,
+    folders: Vec<PathBuf>,
+) -> Result<(), String> {
+    let known_repos = daemon.folders_of_known_repos();
+    change_the_list(daemon, move |git| {
+        arm_repo::list_before_the_first_arm(git, &folders, &known_repos)
+    })
+    .await
 }
 
 pub async fn list_folder(daemon: &Arc<Daemon>, folder: &Path) -> Result<(), String> {
-    list_folders(daemon, vec![folder.to_path_buf()]).await
+    let folder = folder.to_path_buf();
+    change_the_list(daemon, move |git| git.arm_folders().add([folder.as_path()])).await
 }
 
-async fn list_folders(daemon: &Arc<Daemon>, folders: Vec<PathBuf>) -> Result<(), String> {
-    let list = daemon.git_without_your_path().arm_folders().clone();
-    let file = list.file();
-    let listed =
-        tokio::task::spawn_blocking(move || list.add(folders.iter().map(PathBuf::as_path)));
-    listed
-        .await
-        .map_err(io::Error::from)
-        .flatten()
-        .map_err(|error| {
-            format!(
-                "tako can't add the folder to {}, its list of the folders where arms work: {error}.",
-                file.display()
-            )
-        })
+async fn change_the_list(
+    daemon: &Daemon,
+    change: impl FnOnce(&Git) -> io::Result<()> + Send + 'static,
+) -> Result<(), String> {
+    let git = daemon.git_without_your_path().clone();
+    let file = git.arm_folders().file();
+    let changed = tokio::task::spawn_blocking(move || change(&git)).await;
+    changed.map_err(io::Error::from).flatten().map_err(|error| {
+        format!(
+            "tako can't add the folder to {}, its list of the folders where arms work: {error}.",
+            file.display()
+        )
+    })
 }
 
 pub async fn list_folders_of_every_session(daemon: &Arc<Daemon>) {
-    let folders = daemon.folders_arms_worked_in();
-    if let Err(error) = list_folders(daemon, folders).await {
-        tracing::warn!(%error, "can't list the folders of older sessions");
+    for folder in daemon.folders_arms_worked_in() {
+        if let Err(error) = list_folder(daemon, &folder).await {
+            tracing::warn!(%error, "can't list a folder of an older session");
+        }
     }
 }
 

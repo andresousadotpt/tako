@@ -531,6 +531,12 @@ impl Daemon {
             .collect()
     }
 
+    pub fn folders_of_known_repos(&self) -> Vec<PathBuf> {
+        let shared = self.shared();
+        let repos = repo_methods::list(&self.config.home, shared.sessions.newest_first());
+        repos.into_iter().flat_map(|repo| repo.folders).collect()
+    }
+
     pub fn sessions_with_an_unfinished_save(&self) -> Vec<SessionFile> {
         let shared = self.shared();
         let files = shared.sessions.newest_first().iter();

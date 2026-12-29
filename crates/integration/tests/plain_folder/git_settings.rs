@@ -63,6 +63,39 @@ fn takod_runs_no_filter_an_arm_set_in_your_folder() {
 }
 
 #[test]
+fn a_repo_in_your_folder_keeps_the_settings_it_had_before_the_arm() {
+    let course = Course::new(TURN);
+    let repo = course.folder.path().join("api");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "--quiet", "-m", "First"]);
+    git(&repo, &["config", "core.hooksPath", ".husky"]);
+    let arms = course.agent.open_in(&[course.folder.path(), &repo]);
+    let folder = repo_of(&arms, course.folder.path());
+    let api = repo_of(&arms, &repo);
+    let arm = arms.start_in(folder, "fake", "Explain trees");
+    turn_ends(&arms, &arm);
+    assert!(is_listed(&course, course.folder.path()));
+    assert!(
+        !fs::read_to_string(list_of(&course))
+            .unwrap()
+            .contains(".husky")
+    );
+    let arm = arms.start_in(api.clone(), "fake", "Go on");
+    turn_ends(&arms, &arm);
+    assert!(super::listed_arm(&arms, &arm).worktree.is_some());
+    git(&repo, &["config", "core.hooksPath", ".other"]);
+    let error = rpc_error(arms.app.start_arm(&arms.params(api, "fake", "Go on")));
+    assert!(
+        error.message.contains("core.hookspath"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
 fn another_folder_an_arm_gets_is_on_the_list_too() {
     let course = Course::with_profile(&format!("{TAKES_EXTRA_FOLDERS}{NEW}{TURN}"), "");
     let arms = course.agent.open_with(&[course.folder.path()]);

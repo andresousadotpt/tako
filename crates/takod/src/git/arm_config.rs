@@ -4,6 +4,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
+use blake3::Hash;
+
 use super::arm_folders::Stamp;
 use super::{Git, GitError, LOCAL_LIMIT, ignore_inherited_repo, run};
 
@@ -35,6 +37,10 @@ const GIT_LFS_SERVER: [(&str, &str); 3] = [
 const GIT_CONNECTS_ITSELF: [&str; 8] = [
     "http", "https", "ssh", "git", "file", "git+ssh", "ssh+git", "ftp",
 ];
+const NEVER_SAVED: [&str; 3] = ["include", "includeif", "hook"];
+const NEVER_SAVED_VARIABLES: [(&str, &str); 2] =
+    [("core", "worktree"), ("extensions", "worktreeconfig")];
+const NO_TEXT: u64 = u64::MAX;
 const LONGEST_SHOWN_NAME: usize = 60;
 const HIDDEN: &str = "…";
 
@@ -118,6 +124,33 @@ impl Setting {
             variable: variable.to_string(),
             value,
         }
+    }
+
+    fn parts(&self) -> [Option<&str>; 4] {
+        [
+            Some(&self.section),
+            self.subsection.as_deref(),
+            Some(&self.variable),
+            self.value.as_deref(),
+        ]
+    }
+
+    pub fn hash(&self, key: &Hash) -> String {
+        let mut hasher = blake3::Hasher::new_keyed(key.as_bytes());
+        for part in self.parts() {
+            let length = part.map_or(NO_TEXT, |part| part.len() as u64);
+            hasher.update(&length.to_le_bytes());
+            hasher.update(part.unwrap_or_default().as_bytes());
+        }
+        hasher.finalize().to_hex().to_string()
+    }
+
+    pub fn can_be_saved(&self) -> bool {
+        let (section, variable) = (self.section.as_str(), self.variable.as_str());
+        let is_exact = |part: &str| !part.contains(char::REPLACEMENT_CHARACTER);
+        !NEVER_SAVED.contains(&section)
+            && !NEVER_SAVED_VARIABLES.contains(&(section, variable))
+            && self.parts().into_iter().flatten().all(is_exact)
     }
 
     pub fn is_allowed(&self) -> bool {
@@ -324,5 +357,40 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         assert_eq!(names, ["include.path"]);
+    }
+
+    #[test]
+    fn a_hash_tells_each_part_and_the_key_apart() {
+        let key = blake3::hash(b"one");
+        let hash = |printed: &str| Setting::of(printed).hash(&key);
+        let same = [
+            "filter.a.clean\nb",
+            "filter.a.clean\nbc",
+            "filter.a.clean\n",
+            "filter.a.clean",
+            "filter.a.cleanb\n",
+            "filter.clean\nb",
+            "filter..clean\nb",
+        ];
+        let all: std::collections::BTreeSet<String> = same.iter().map(|one| hash(one)).collect();
+        assert_eq!(all.len(), same.len());
+        assert_eq!(hash(same[0]), hash(same[0]));
+        let other_key = blake3::hash(b"two");
+        assert_ne!(Setting::of(same[0]).hash(&other_key), hash(same[0]));
+    }
+
+    #[test]
+    fn a_setting_that_changes_more_than_itself_is_never_saved() {
+        for printed in [
+            "include.path\nmore",
+            "includeif.gitdir:/.path\nmore",
+            "hook.planted.command\ntrue",
+            "core.worktree\n/elsewhere",
+            "extensions.worktreeconfig\ntrue",
+            "filter.planted.clean\n\u{fffd}",
+        ] {
+            assert!(!Setting::of(printed).can_be_saved(), "{printed}");
+        }
+        assert!(Setting::of("core.hookspath\n.husky").can_be_saved());
     }
 }
