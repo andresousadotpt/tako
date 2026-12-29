@@ -1,13 +1,14 @@
 use std::path::Path;
 
 use tako_protocol::loop_change::LoopChange;
-use tako_protocol::loop_file::{BackTo, LoopEntry, LoopStage, StageRuns};
+use tako_protocol::loop_file::{BackTo, LoopEntry, LoopFields, LoopStage, StageRuns};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::FileError;
 
 use self::lines::{FieldValue, Lines};
 use super::parse;
 
+mod brackets;
 mod lines;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,12 +29,19 @@ pub fn first_and_last_lines(text: &str) -> Vec<(u64, u64)> {
 pub fn changed(path: &Path, text: &str, change: &LoopChange) -> Result<String, CantChange> {
     let before = parse(path, text).map_err(CantChange::HasAMistake)?.fields;
     let wanted = change.applied_to(&before).ok_or(CantChange::NoSuchEntry)?;
+    if wanted == before {
+        return Ok(text.to_string());
+    }
     let is_wanted = |text: &String| {
         parse(path, text)
             .map(|read| read.fields == wanted)
             .map_err(CantChange::HasAMistake)
     };
-    let mut lines = Lines::of(text);
+    let start = match change {
+        LoopChange::Model { .. } => Lines::of(text),
+        _ => with_each_stage_in_a_block(path, text, &before),
+    };
+    let mut lines = start.clone();
     match change {
         LoopChange::Model { model } => {
             lines.set_above_the_stages("model", model.as_ref().map(model_block))
@@ -56,13 +64,24 @@ pub fn changed(path: &Path, text: &str, change: &LoopChange) -> Result<String, C
         return Ok(lines.text());
     }
     if let LoopChange::Set { at, entry } = change {
-        lines = Lines::of(text);
+        lines = start;
         lines.write_entry_again(*at, &fields_of(entry));
     }
     match is_wanted(&lines.text())? {
         true => Ok(lines.text()),
         false => Err(CantChange::ReadsBackWrong),
     }
+}
+
+fn with_each_stage_in_a_block(path: &Path, text: &str, before: &LoopFields) -> Lines {
+    let as_written = Lines::of(text);
+    let entries: Vec<_> = before.entries.iter().map(fields_of).collect();
+    let reads_the_same =
+        |lines: &Lines| parse(path, &lines.text()).is_ok_and(|read| read.fields == *before);
+    as_written
+        .with_the_list_in_a_block(&entries)
+        .filter(reads_the_same)
+        .unwrap_or(as_written)
 }
 
 fn fields_of(entry: &LoopEntry) -> Vec<(&'static str, FieldValue)> {

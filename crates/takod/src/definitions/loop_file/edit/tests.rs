@@ -1,6 +1,8 @@
 use super::*;
 use crate::definitions::shipped::LOOP_FILES;
 
+mod in_brackets;
+
 const CAREFUL: &str = "\
 # Our loop for the API
 name: careful
@@ -229,15 +231,6 @@ fn a_change_that_breaks_the_loop_says_why() {
     assert_eq!(error.message, "No earlier stage with arms is named write.");
     let outside = changed(path(), CAREFUL, &LoopChange::Remove { at: 6 });
     assert_eq!(outside, Err(CantChange::NoSuchEntry));
-}
-
-#[test]
-fn a_loop_with_every_stage_on_one_line_cant_change() {
-    let text = "name: careful\nstages: [{ stage: read, arms: [reader] }, { stage: keep }]\n";
-    assert_eq!(
-        changed(path(), text, &LoopChange::Remove { at: 1 }),
-        Err(CantChange::ReadsBackWrong)
-    );
 }
 
 #[test]
