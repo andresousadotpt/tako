@@ -1,6 +1,9 @@
-use std::fs;
+use std::fs::{self, File};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use tako_integration::{TestTakod, WAIT, next_notification_named};
 use tako_protocol::file::{FileSearchTextParams, FileWithText, TextFound, TextSearchId};
@@ -8,6 +11,8 @@ use tako_protocol::types::{ClientKind, SessionId};
 use tako_protocol::{CallError, Client, code, method};
 
 const MANY_FILES: usize = 3_000;
+const POLL: Duration = Duration::from_millis(10);
+const LONGER_THAN_A_SEARCH_TAKES: Duration = Duration::from_millis(1500);
 
 fn open(client: &Client, folders: &[&Path]) -> SessionId {
     let folders = folders.iter().map(PathBuf::from).collect();
@@ -91,28 +96,61 @@ fn searches_every_folder_and_names_the_one_it_cant_read() {
     assert!(!last.cut_short);
 }
 
+fn pipe_at(path: &Path) {
+    let made = Command::new("/usr/bin/mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+fn hold_what_reads(pipe: &Path) -> File {
+    let started = Instant::now();
+    loop {
+        let opened = File::options()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(pipe);
+        match opened {
+            Ok(held) => return held,
+            Err(error) => assert_eq!(error.raw_os_error(), Some(libc::ENXIO), "{error}"),
+        }
+        assert!(started.elapsed() < WAIT, "nothing reads the pipe");
+        thread::sleep(POLL);
+    }
+}
+
+fn searches_that_end(client: &Client, awaited: TextSearchId) -> Vec<TextSearchId> {
+    let mut ended = Vec::new();
+    loop {
+        let limit = if ended.contains(&awaited) {
+            LONGER_THAN_A_SEARCH_TAKES
+        } else {
+            WAIT
+        };
+        let Ok(told) = client.notifications().recv_timeout(limit) else {
+            return ended;
+        };
+        if told.method == method::FILE_TEXT_FOUND {
+            let found: TextFound = serde_json::from_value(told.params.unwrap()).unwrap();
+            ended.extend(found.done.then_some(found.search));
+        }
+    }
+}
+
 #[test]
 fn a_new_search_cancels_the_old_one() {
     let takod = TestTakod::start();
     let client = takod.connect_as(ClientKind::Test);
     let folder = tempfile::tempdir().unwrap();
-    write_many(folder.path());
+    fs::write(folder.path().join("net.ts"), "retry\n").unwrap();
     let session = open(&client, &[folder.path()]);
-    let first = client.search_text(&text(&session, "nothing")).unwrap();
-    let second = client.search_text(&text(&session, "nothing else")).unwrap();
-    assert_ne!(first.search, second.search);
-    let started = Instant::now();
-    loop {
-        let found = next_found(&client);
-        assert!(
-            found.search == second.search || !found.done,
-            "the old search went on to its end"
-        );
-        if found.search == second.search && found.done {
-            break;
-        }
-        assert!(started.elapsed() < WAIT, "the search doesn't end");
-    }
+    let ignored = folder.path().join(".gitignore");
+    pipe_at(&ignored);
+    let first = client.search_text(&text(&session, "retry")).unwrap().search;
+    let held = hold_what_reads(&ignored);
+    fs::remove_file(&ignored).unwrap();
+    let second = client.search_text(&text(&session, "retry")).unwrap().search;
+    assert_ne!(first, second);
+    drop(held);
+    assert_eq!(searches_that_end(&client, second), [second]);
 }
 
 #[test]
