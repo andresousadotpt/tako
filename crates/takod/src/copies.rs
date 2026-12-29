@@ -81,6 +81,26 @@ impl Copies {
         self.store.git()
     }
 
+    pub fn with_own_objects(&self, own: &Path) -> Git {
+        let objects = self.store.objects();
+        self.git().clone().with_objects(own, &objects)
+    }
+
+    pub fn tree_now(&self, git: &Git) -> Result<String, CantSave> {
+        let is_over = self.one_at_a_time();
+        if *is_over {
+            return Err(CantSave::from(io::Error::from(io::ErrorKind::NotFound)));
+        }
+        let mut listing = Listing::of(&self.folder, self.limits, &Scope::Everything)?;
+        self.store.make_if_missing()?;
+        let place = tempfile::tempdir()?;
+        let own_index = place.path().join("index");
+        self.store.copy_index_to(&own_index)?;
+        let git = git.clone().with_index(&own_index);
+        index::update(&git, &self.folder, &mut listing)?;
+        Ok(git.read_line(&self.folder, &["write-tree"])?)
+    }
+
     pub fn save(&self) -> Result<Save, CantSave> {
         let is_over = self.one_at_a_time();
         self.save_now(&is_over)

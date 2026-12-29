@@ -40,14 +40,30 @@ fn runs(id: &str, status: &str, output: &str) -> String {
 }
 
 fn fixes(error: &str) -> String {
-    let diff = json!([{ "type": "diff", "path": CLIENT, "oldText": "send(key)", "newText": "await send(key)" }]);
-    let edit = json!({ "sessionUpdate": "tool_call", "toolCallId": "edit-1", "title": "Edit", "kind": "edit", "status": "completed", "content": diff });
-    let write = format!("    - write: {{ path: {CLIENT}, text: \"await send(key)\\n\" }}\n");
-    let steps = runs("run-1", "failed", error)
-        + &format!("    - send: {edit}\n")
-        + &write
+    let write = |text: &str| format!("    - write: {{ path: {CLIENT}, text: \"{text}\\n\" }}\n");
+    let sed = json!({ "toolCallId": "fix-1", "title": "sed", "kind": "execute", "rawInput": { "command": "sed -i 's/send/await send/' client.ts" } });
+    let steps = write("send(key)")
+        + &runs("run-1", "failed", error)
+        + &format!("    - ask_permission: {{ tool_call: {sed}, expect: allow_once }}\n")
+        + &write("await send(key)")
         + &runs("run-2", "completed", "ok");
     turn(&steps, "It waits now.")
+}
+
+fn lets_the_fix_run(test: &LoopTest) {
+    let started = Instant::now();
+    loop {
+        let session = Some(&test.arms.session);
+        let open = test.arms.app.list_permissions(session).unwrap();
+        if let Some(asked) = open.permissions.first() {
+            let app = &test.arms.app;
+            app.answer_permission(&asked.permission, "allow-once")
+                .unwrap();
+            return;
+        }
+        assert!(started.elapsed() < WAIT, "the fix never asked to run");
+        thread::sleep(POLL);
+    }
 }
 
 fn item(changes: Value) -> Value {
@@ -81,12 +97,15 @@ fn start_with(writer: &str, learning: &str, scribe: &str) -> LoopTest {
         turns,
     };
     let actors = [
-        actor("writer", "tools: [read, edit]", writer),
+        actor("writer", "tools: [read, edit, run]", writer),
         actor("coach", "tools: [read]", coach.as_str()),
         actor("scribe", "tools: [read]", scribe),
     ];
     let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship(learning), &actors);
     test.arms.start("writer", "/ship Give each request a key.");
+    if writer.contains("ask_permission") {
+        lets_the_fix_run(&test);
+    }
     test.until_task(|task| is_done(task) && task.open_guess().is_some());
     test
 }
@@ -344,7 +363,7 @@ fn your_note_reaches_the_scribe_too() {
 }
 
 #[test]
-fn an_error_that_an_arm_fixed_becomes_an_item_that_hides_the_fix() {
+fn an_error_that_an_arm_fixed_with_a_command_becomes_an_item_that_hides_the_fix() {
     let cause = json!({
         "question": "The Writer hit this error. What caused it?",
         "answer": "send() was never awaited, so the test got a Promise.",
@@ -356,6 +375,7 @@ fn an_error_that_an_arm_fixed_becomes_an_item_that_hides_the_fix() {
     guesses(&test, CLIENT, Confidence::Certain);
     until_the_scribe_ends(&test, 1);
     let told = &test.prompts("scribe")[0];
+    assert!(told.contains("-send(key)"), "{told}");
     assert!(told.contains("+await send(key)"), "{told}");
     let items = items(&test);
     assert_eq!(items.len(), 1, "{}", ends_with(&test));

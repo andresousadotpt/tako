@@ -96,7 +96,9 @@ impl GoneAgent {
         let model = arm_model::apply(&client, &id, "Codex", &spec.model, Vec::new())
             .await
             .unwrap();
+        let fixes = ArmFixes::new(&self.daemon, &api(), &codex(), &place, None);
         Runner {
+            fixes,
             rules_in_system_prompt: None,
             knowledge_above_a_prompt: None,
             daemon: Arc::clone(&self.daemon),

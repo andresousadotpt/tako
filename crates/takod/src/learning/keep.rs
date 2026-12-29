@@ -8,17 +8,16 @@ use tako_protocol::learner::{Ability, Area, LearnerAreaResult};
 use tako_protocol::loop_file::LoopEntry;
 use tako_protocol::task::{Compare, CompareOutcome, Confidence, Task};
 use tako_protocol::types::SessionId;
-use tako_redact::redact;
 use time::OffsetDateTime;
 
 use super::keep_prompt;
-use super::side_arm::{Told, calls_of};
+use super::side_arm::Told;
 use crate::daemon::Daemon;
 use crate::learner::KNOWN_FROM;
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
-use crate::practice::{self, FixedError, MadeFrom};
+use crate::practice::{FixedError, MadeFrom};
 
 pub const SCRIBE: &str = "scribe";
 const KEEP: &str = "keep";
@@ -178,7 +177,7 @@ fn with_a_fixed_error(daemon: &Daemon, run: TaskRun, known: Option<&LearnerAreaR
     if !is_learning || !has_room {
         return run;
     }
-    let Some(fixed) = newest_fixed_error(daemon, &run) else {
+    let Some(fixed) = run.learning.fixed.clone() else {
         return run;
     };
     let new = MayBecomeAnItem {
@@ -190,20 +189,6 @@ fn with_a_fixed_error(daemon: &Daemon, run: TaskRun, known: Option<&LearnerAreaR
         run.clone()
     });
     changed.unwrap_or(run)
-}
-
-fn newest_fixed_error(daemon: &Daemon, run: &TaskRun) -> Option<FixedError> {
-    let mut newest_first = run.arms.iter().rev();
-    let fixed = newest_first.find_map(|arm| {
-        let (calls, requests) = calls_of(daemon, &arm.arm)?;
-        practice::newest_fixed_error(&calls, requests.as_ref())
-    })?;
-    let secrets = daemon.secret_values();
-    Some(FixedError {
-        error: redact(&fixed.error, &secrets),
-        fix: redact(&fixed.fix, &secrets),
-        passed_with: redact(&fixed.passed_with, &secrets),
-    })
 }
 
 pub fn fixed_error(run: &TaskRun, about: usize) -> Option<FixedError> {

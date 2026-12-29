@@ -252,7 +252,7 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 ### Errors that arms fix
 
-`takod` sees each command an arm runs and how it ended. It looks for this order in one task:
+`takod` sees each command an arm runs and how it ended. It looks for this order in one task, in a loop that can still make an item:
 
 1. A command fails.
 2. The same arm changes a file.
@@ -260,13 +260,28 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 Then the rules leave out what teaches nothing: a missing import, a name that doesn't exist, a syntax error, formatting, a missing program, or the network. The words are in one list in `takod`.
 
-The rest goes on the Scribe's list: the error's last 40 lines, and the change between the two runs, with secrets removed. The Scribe can say no. It gets the newest one only, only in an area below level 4, and only when nothing else took the dose's last place.
+The rest goes on the Scribe's list: the error's last 40 lines, and the change between the two runs, with secrets removed. `takod` keeps the newest one in the task's file. The Scribe can say no. It gets the newest one only, only in an area below level 4, and only when nothing else took the dose's last place.
 
 The item's `source` holds the `error`, the `fix`, and the command it `passed_with`. The Scribe can't change them.
 
-**How a command ended.** Both agents mark the tool call as `failed`: claude-agent-acp 0.118.1 and codex-acp 2.16.1. Codex also sends an `exit_code`, and any code but 0 counts as failed. A command you refused has no error.
+**How a command ended.** A command passed only when the agent says it completed, with no exit code or 0. A command that was stopped proves nothing: it's no pass and no failure. `takod` knows that in three ways:
 
-**What counts as a change.** An edit that the agent sends with its diff. A file changed by a shell command doesn't count.
+| Sign                                                              | When                                                     |
+| ----------------------------------------------------------------- | -------------------------------------------------------- |
+| `_meta.claudeCode.nonExecutionKind`                               | Claude Code didn't run the command, or cut it off        |
+| The output has the line `[Command was aborted before completion]` | Claude Code cut the command off and calls it `completed` |
+| You stopped the turn                                              | Any agent                                                |
+
+claude-agent-acp 0.118.1 adds that line in `dist/tool-calls/reporters/bash.js`, and picks the status in `dist/tool-calls/renderer.js`. codex-acp 2.16.1 calls an interrupted command `failed`. Codex also sends an `exit_code`, and any code but 0 counts as failed.
+
+**What counts as a change.** What the arm's folder holds, never what a command or a tool says. `takod` reads the folder as a git tree when a command fails, and again when the same command starts. It writes nothing to your repo. So a fix made with `sed` counts like one made with the edit tool.
+
+- **The test run's own files** don't count. They're the same when it fails and when it starts again.
+- **An ignored file, or a file outside the folder,** doesn't count. A file that can hold secrets, or that a rule hides, never shows in the fix.
+- **A change to many files:** `takod` reads the first 100 only.
+- **The change must be the arm's.** A fix in a later turn counts only when the folder is still as the arm left it. A turn that can't write counts for nothing. A change that you make by hand while the arm's turn runs counts too.
+- **The same command** has the same line, and the same folder when the agent sends one. Codex does, Claude Code doesn't.
+- **After `takod` starts again,** it has forgotten the failures from before. A fix it already found is in the task's file.
 
 ### The retro
 
@@ -340,20 +355,20 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 ### Parts
 
-| Part                                                                           | Where                        | Job                                                              |
-| ------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------- |
-| `dose`                                                                         | `crates/takod/src/learning/` | The dial, the grid, and the loop's field                         |
-| `dial`                                                                         | `crates/takod/src/learning/` | Your learning dial, and the one of each repo                     |
-| `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule                |
-| `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict             |
-| `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause              |
-| `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item             |
-| `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                                    |
-| `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                                       |
-| `item`, `check`, `shelf`, `follow`                                             | `crates/takod/src/practice/` | Read, check, and write items, and follow their code              |
-| `calls`, `fixed_error`                                                         | `crates/takod/src/practice/` | What an arm ran, opened, and changed, and an error that it fixed |
-| `fixed_errors`                                                                 | `crates/takod/src/practice/` | Find an error that an arm fixed                                  |
-| `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff                    |
+| Part                                                                           | Where                        | Job                                                  |
+| ------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------- |
+| `dose`                                                                         | `crates/takod/src/learning/` | The dial, the grid, and the loop's field             |
+| `dial`                                                                         | `crates/takod/src/learning/` | Your learning dial, and the one of each repo         |
+| `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule    |
+| `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict |
+| `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause  |
+| `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item |
+| `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                        |
+| `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                           |
+| `item`, `check`, `shelf`, `follow`                                             | `crates/takod/src/practice/` | Read, check, and write items, and follow their code  |
+| `calls`, `fixed_error`                                                         | `crates/takod/src/practice/` | What an arm ran, and an error that it fixed          |
+| `fix_watch`, `folder_trees`                                                    | `crates/takod/src/practice/` | Compare a folder between a failed and a passed run   |
+| `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff        |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
