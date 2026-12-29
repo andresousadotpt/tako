@@ -15,7 +15,7 @@ Exports of the page "13 Editor" in [mockups.figcraft](../../mockups.figcraft). T
 11. [114-narrow-editor.png](114-narrow-editor.png): the editor in the thread's place, under 1,180 px
 12. [115-narrow-thread.png](115-narrow-thread.png): the thread, with a file still open in the **Editor** tab
 13. [116-path-in-the-thread.png](116-path-in-the-thread.png): a path in a tool call, normal and with the mouse on it
-14. [117-search-in-a-file.png](117-search-in-a-file.png): ⌘F with matches, with no match, with replace, and in a read-only file
+14. [117-search-in-a-file.png](117-search-in-a-file.png): ⌘F with matches, with no match, with replace, in a read-only file, and with a valid and an invalid regular expression
 15. [118-expanded-dark.png](118-expanded-dark.png): screen 75 in dark
 16. [119-limits-and-failed-save-dark.png](119-limits-and-failed-save-dark.png): screen 76 in dark
 17. [120-changed-on-disk-dark.png](120-changed-on-disk-dark.png): screen 77 in dark
