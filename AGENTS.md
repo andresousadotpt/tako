@@ -88,6 +88,14 @@ A change to how tako works comes with automated tests, and CI runs them on a Mac
 - **A change that goes through `takod` or an outside program** gets an end-to-end test.
 - **What no test can cover:** list it in the issue and the PR, and say why.
 
+### Before and after a merge
+
+- **Test on a Mac, then merge.** Run `make check`, `make test-e2e`, and `make check-site` on the newest `main` with your change in it. Don't wait for CI. A change to only docs, designs, or the docs site needs only `make check-md check-comments check-site`.
+- **A failed test stops the merge.** Run it on `main` too, to see if your change broke it.
+- **Never run code from an outside contributor on your Mac.** Their PRs get the `run-ci` label instead, and wait for CI.
+- **CI tests `main` again after the merge,** on a clean Mac. When it fails, fix or revert that before other work.
+- **What `AGENTS.md` leaves to the user still waits for them,** like a new mockup or a plan.
+
 ### Glossary
 
 [GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.
