@@ -26,7 +26,7 @@ pub fn of(git: &Git, folder: &Path, path: &str) -> Result<Vec<PastCommit>, GitEr
         "--",
         path,
     ];
-    let printed = git.read(folder, &args)?;
+    let printed = git.with_no_network().read(folder, &args)?;
     let fields: Vec<String> = Fields::new(&printed).collect();
     let commits = fields.chunks(FIELDS).map(|commit| match commit {
         [id, date, author, title] => Ok(PastCommit {

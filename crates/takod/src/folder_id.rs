@@ -73,7 +73,8 @@ pub fn identify(git: &Path, home: &Path, folder: &Path) -> Option<Identity> {
 }
 
 pub fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
-    Ok(git.read_lines(folder, &HEAD_COMMIT)?.is_some())
+    let found = git.with_no_network().read_lines(folder, &HEAD_COMMIT)?;
+    Ok(found.is_some())
 }
 
 pub fn repo_or_folder(git: &Path, home: &Path, folder: &Path) -> Option<RepoId> {

@@ -116,10 +116,15 @@ impl Git {
     }
 
     pub fn for_a_submodule(&self) -> Git {
-        let mut git = self.clone();
+        let mut git = self.with_no_network();
         git.git_folders = None;
         git.own_env
             .retain(|(name, _)| !name.to_str().is_some_and(is_about_a_repo));
+        git
+    }
+
+    pub fn with_no_network(&self) -> Git {
+        let mut git = self.clone();
         git.own_env.push(NO_PROTOCOLS.map(OsString::from).into());
         git
     }

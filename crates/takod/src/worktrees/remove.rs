@@ -26,6 +26,7 @@ pub struct Removal {
 }
 
 pub fn remove(git: &Git, removal: &Removal) -> Result<Vec<KeptBranch>, GitError> {
+    let git = &git.with_no_network();
     let place = place::of(removal)?;
     if place == Place::Empty {
         fs::remove_dir(&removal.worktree).map_err(GitError::Files)?;
