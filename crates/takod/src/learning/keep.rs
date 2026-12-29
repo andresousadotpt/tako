@@ -11,13 +11,15 @@ use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 
 use super::keep_prompt;
-use super::side_arm::Told;
+use super::side_arm::{Told, calls_of};
+use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::learner::KNOWN_FROM;
-use crate::loops::record::TaskRun;
+use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
-use crate::practice::{FixedError, MadeFrom};
+use crate::practice::{self, FixedError, MadeFrom};
+use crate::tasks;
 
 pub const SCRIBE: &str = "scribe";
 const KEEP: &str = "keep";
@@ -29,6 +31,8 @@ const NOT_ON_THE_LIST: &str =
 pub struct Scribe {
     pub arm: ArmId,
     pub prompt: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub works: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +152,7 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
         let scribe = Scribe {
             arm: arm.clone(),
             prompt: prompt.to_string(),
+            works: true,
         };
         daemon.change_run(session, |run| {
             run.learning.scribe = Some(scribe);
@@ -159,6 +164,49 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
         runner::start_beside_the_loop(daemon, &run, SCRIBE, KEEP, &text, &diffs, started).await;
     if let Err(error) = start {
         tracing::warn!(error = error.message, %session, "the Scribe can't start");
+        if !runner::is_turned_off(daemon, &run, SCRIBE).await {
+            rests(daemon, session, true);
+        }
+    }
+}
+
+pub fn ended(daemon: &Daemon, arm: &ArmId, how: RunArmState) -> bool {
+    let Some(run) = scribe_of(daemon, arm) else {
+        return false;
+    };
+    let ran_fine = how == RunArmState::Done;
+    if ran_fine && daemon.arms().has_a_prompt(arm) {
+        return true;
+    }
+    let worked = run.learning.scribe.is_some_and(|scribe| scribe.works);
+    rests(daemon, &run.session, worked && !ran_fine);
+    true
+}
+
+pub fn stopped_by_a_restart(daemon: &Daemon, session: &SessionId) {
+    let scribe = daemon
+        .runs()
+        .get(session)
+        .and_then(|run| run.learning.scribe);
+    let Some(scribe) = scribe.filter(|scribe| scribe.works) else {
+        return;
+    };
+    let goes_on = arm_record(daemon, &scribe.arm).is_ok_and(|(_, record)| !record.queue.is_empty());
+    if !goes_on {
+        rests(daemon, session, true);
+    }
+}
+
+fn rests(daemon: &Daemon, session: &SessionId, has_failed: bool) {
+    let failed_in_this_task = daemon.change_run(session, |run| {
+        if let Some(scribe) = &mut run.learning.scribe {
+            scribe.works = false;
+        }
+        run.learning.scribe_failed |= has_failed;
+        run.learning.scribe_failed
+    });
+    if failed_in_this_task == Some(true) {
+        tasks::show_run(daemon, session);
     }
 }
 
@@ -232,8 +280,16 @@ async fn tells_what_is_new(daemon: &Arc<Daemon>, session: &SessionId) {
         first_prompt: &scribe.prompt,
     };
     let text = |_: &[String]| keep_prompt::one_more(&run.learning.may_become, left);
-    if let Err(error) = told.hears(daemon, &run, &[], text, || {}).await {
+    let works_again = || {
+        daemon.change_run(session, |run| {
+            if let Some(scribe) = &mut run.learning.scribe {
+                scribe.works = true;
+            }
+        });
+    };
+    if let Err(error) = told.hears(daemon, &run, &[], text, works_again).await {
         tracing::warn!(error = error.message, %session, "can't tell the Scribe more");
+        rests(daemon, session, true);
     }
 }
 

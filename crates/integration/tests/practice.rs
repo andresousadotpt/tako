@@ -8,9 +8,11 @@ use serde_json::{Value, json};
 use tako_integration::WAIT;
 use tako_integration::git::git;
 use tako_integration::loops::{Actor, LoopTest, call, turn};
+use tako_protocol::arm::ArmId;
+use tako_protocol::arm_file::{ArmOffPlace, ArmSetOffParams};
 use tako_protocol::guess::{GuessAnswer, GuessReply, GuessedFile, TaskAnswerParams};
 use tako_protocol::retro::{RetroReply, TaskRetroParams};
-use tako_protocol::task::{Confidence, LoopRunState, Task};
+use tako_protocol::task::{Confidence, LoopRun, LoopRunState, Task};
 use takod::CoachTimes;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -21,6 +23,7 @@ const QUESTION: &str = "Why does the retry send a key?";
 const RUNS_TESTS: &str = "    - send: { sessionUpdate: tool_call, toolCallId: run-1, title: npm test, kind: execute, rawInput: { command: npm test } }\n    - send: { sessionUpdate: tool_call_update, toolCallId: run-1, status: completed, rawOutput: { stdout: \"saves once: passed\" } }\n";
 const OPENS_A_PAGE: &str = "    - send: { sessionUpdate: tool_call, toolCallId: page-1, title: Fetch, kind: fetch, rawInput: { url: \"https://example.com/spec\" } }\n";
 const POLL: Duration = Duration::from_millis(20);
+const LONG_ENOUGH_TO_FAIL: Duration = Duration::from_secs(2);
 
 fn ship(learning: &str) -> String {
     format!(
@@ -98,8 +101,8 @@ fn start_with(writer: &str, learning: &str, scribe: &str) -> LoopTest {
     };
     let actors = [
         actor("writer", "tools: [read, edit, run]", writer),
-        actor("coach", "tools: [read]", coach.as_str()),
-        actor("scribe", "tools: [read]", scribe),
+        actor("coach", "tools: [read]\nshown_name: Coach", coach.as_str()),
+        actor("scribe", "tools: [read]\nshown_name: Scribe", scribe),
     ];
     let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship(learning), &actors);
     test.arms.start("writer", "/ship Give each request a key.");
@@ -396,6 +399,114 @@ fn a_missing_import_or_a_surprise_leaves_no_room_for_the_error() {
     is_surprised(&test);
     until_the_scribe_ends(&test, 1);
     assert!(!test.prompts("scribe")[0].contains("An arm hit this error"));
+}
+
+const ENDS_IN_AN_ERROR: &str = "    - expect: session/prompt\n    - error:\n          code: -32000\n          message: The model is overloaded.\n";
+const HANGS: &str = "    - expect: session/prompt\n    - wait_for_cancel\n";
+const HEADINGS: &str = "# Your handoff";
+
+fn run_of(task: &Task) -> &LoopRun {
+    task.run.as_ref().unwrap()
+}
+
+fn until_there_is_no_item(test: &LoopTest) {
+    let task = test.until_task(|task| run_of(task).no_practice_item);
+    assert_eq!(run_of(&task).state, LoopRunState::Done);
+    assert!(items(test).is_empty());
+}
+
+fn the_scribes_arm(test: &LoopTest) -> ArmId {
+    until("the Scribe gets its prompt", || {
+        !test.prompts("scribe").is_empty()
+    });
+    let info = test.arms.app.get_session(&test.arms.session).unwrap();
+    let mut arms = info.arms.into_iter().map(|arm| arm.arm);
+    arms.find(|arm| arm.0.starts_with("scribe")).unwrap()
+}
+
+#[test]
+fn a_scribe_that_ends_in_an_error_says_it_made_no_item() {
+    let test = start(LIGHT, ENDS_IN_AN_ERROR);
+    is_surprised(&test);
+    until_there_is_no_item(&test);
+}
+
+#[test]
+fn a_scribe_that_cant_start_says_it_made_no_item() {
+    let test = start(LIGHT, "");
+    let arm = "name: scribe\ntools: [read]\nmodel: { agent: missing }\nprompt: Keep.\n";
+    fs::write(test.home.path().join("arms/scribe.yaml"), arm).unwrap();
+    is_surprised(&test);
+    until_there_is_no_item(&test);
+}
+
+#[test]
+fn a_scribe_you_stop_says_it_made_no_item() {
+    let test = start(LIGHT, HANGS);
+    is_surprised(&test);
+    let scribe = the_scribes_arm(&test);
+    test.arms.app.stop_arm(&scribe).unwrap();
+    until_there_is_no_item(&test);
+}
+
+#[test]
+fn a_restart_that_stops_the_scribe_says_it_made_no_item() {
+    let test = start(LIGHT, HANGS);
+    is_surprised(&test);
+    the_scribes_arm(&test);
+    let test = test.restart_takod("scribe", "");
+    until_there_is_no_item(&test);
+}
+
+#[test]
+fn a_scribe_that_ran_fine_and_kept_nothing_says_nothing() {
+    let test = start(LIGHT, &turn("", "Nothing to keep."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    let scribe = the_scribes_arm(&test);
+    test.arms.app.stop_arm(&scribe).unwrap();
+    assert!(!run_of(&test.task()).no_practice_item);
+    assert!(!test.run_file().contains("scribe_failed"));
+}
+
+#[test]
+fn a_scribe_you_turned_off_says_nothing() {
+    let test = start_with(&writes(), LIGHT, "");
+    let params = ArmSetOffParams {
+        name: "scribe".to_string(),
+        place: ArmOffPlace::You,
+        is_off: true,
+    };
+    test.arms.app.set_arm_off(&params).unwrap();
+    is_surprised(&test);
+    until("tako tries to keep", || {
+        test.run_file().contains("has_kept: true")
+    });
+    thread::sleep(LONG_ENOUGH_TO_FAIL);
+    assert!(!run_of(&test.task()).no_practice_item);
+}
+
+#[test]
+fn the_coach_and_the_scribe_go_by_name_and_owe_no_handoff() {
+    let test = start(LIGHT, &turn("", "None."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+
+    let rows = test
+        .arms
+        .app
+        .list_activity(&test.arms.session)
+        .unwrap()
+        .rows;
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    for name in ["Coach", "Scribe"] {
+        assert!(names.contains(&name), "{names:?}");
+    }
+    assert!(test.prompts("writer")[0].contains(HEADINGS));
+    for side_arm in ["coach", "scribe"] {
+        let told = &test.prompts(side_arm)[0];
+        assert!(!told.contains(HEADINGS), "{told}");
+    }
 }
 
 #[test]

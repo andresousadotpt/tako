@@ -39,7 +39,7 @@ Per area, not global. It sets how much of the code the Writer leaves for you, an
 - In areas you know well, the Writer does the whole task.
 - In areas you're learning, the Writer leaves a **blank**: code for you to write, marked in the diff. It starts small, like one function or one test, and grows as you improve.
 - A blank needs a decision from you, like what to do when a call fails. Code you can type without thinking isn't a blank.
-- You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt.
+- You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt, except in a learning session.
 - In a blank, the editor's completion opens only with ⌃Space, so you try to recall the name first. See [TDD 0015](../tdds/0015-code-intelligence.md#completion).
 - The loop waits for the blank, and so does **Open PR**. When you're done, the loop goes on, and the Coach checks what you decided.
 - A blank you fill moves the dial up. One you hand back or get wrong moves it down.
@@ -62,7 +62,7 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 ## Ledgers
 
 - **Black box ledger**: code you shipped but never reviewed, predicted, or wrote. A "bus factor of you" for each module. Keep it small, not empty.
-- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time. A skip never lowers your level.
+- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time. A skip never lowers your level. It clears when you explain its code back, and it's right on the first or on the second try. Reading the code clears only a black box. A skip in a [learning session](../loops/learning.md) makes no debt, because nothing ships from it. @andresousadotpt decided this on 2026-12-29.
 - **Delegation ratio**: per area, how much you predicted or wrote versus only approved. Shown, not enforced. There is no limit on prompts.
 
 ## Friction

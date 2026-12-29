@@ -42,18 +42,18 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 ### Workflows
 
-7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets. They run only when a PR has the `run-ci` label. See [Run CI only when you ask](#run-ci-only-when-you-ask). The same checks also run on each push to `main`. See [Changes](#changes).
+7. PR checks run on `pull_request` only, with `permissions: contents: read` and no secrets. They run only when a PR has the `run-ci` label. See [Run CI only when you ask](#run-ci-only-when-you-ask). The same checks also run on `main` after a push, and the slow ones run there every night. See [Changes](#changes). One job, `changes`, can also read the list of runs (`actions: read`).
 8. No workflow uses `pull_request_target`, `issue_comment`, or `workflow_run` to run PR code.
 9. Every action that a workflow uses is in `.github/workflows/actions.lock`, made with `gh actions-lock`. Dependabot updates it. The `require lockfile` Actions policy blocks any workflow that isn't in it.
 10. Event data reaches scripts through `env:`, never as `${{ github.event.* }}` inside `run:`.
 11. zizmor checks every workflow in CI, with its online audits on, so `impostor-commit` runs.
 12. No Docker actions that build their image at run time. Use JavaScript or composite actions, or an image pinned by digest.
 13. GitHub-hosted runners only.
-14. CI runs `cargo deny check` on every PR: known vulnerabilities, licenses, and crate sources. Every build uses `cargo build --locked`.
+14. CI runs `cargo deny check` on `main`, and on every PR with `run-ci`: known vulnerabilities, licenses, and crate sources. Every build uses `cargo build --locked`.
 
 ### Run CI only when you ask
 
-A PR's checks wait until it has the `run-ci` label. The team adds it to its own PRs when they're ready. On every other PR, a maintainer adds it. Most PRs need many pushes before they're ready, and each push would start a run.
+A PR's checks wait until it has the `run-ci` label. The team tests its own PRs on a Mac and doesn't need it. On every other PR, a maintainer adds it. Most PRs need many pushes before they're ready, and each push would start a run.
 
 ```yaml
 on:
@@ -121,6 +121,10 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - **2026-12-29:** @andresousadotpt decided that the team adds `run-ci` to its own PRs when they're ready, without asking each time. This doesn't cover PRs from outside contributors, and it doesn't cover merging.
 - **2026-12-29:** @andresousadotpt decided that automated UI and end-to-end tests are part of the testing flow. So CI has two more Mac jobs, for the language server tests and the previews (#245). CI now downloads rust-analyzer, Rust's library source, and TypeScript 7 at pinned versions, and uploads the preview pictures. Both jobs have `cache-mode: read`, so they can restore a cache but never save one ([TDD 0004](../tdds/0004-tests.md#ci)).
 - **2026-12-29:** @andresousadotpt decided to prepare branch rules for `main`. Ahead of them, CODEOWNERS names the owner for more files, and the checks get a `gate` job. The rules aren't on yet.
+- **2026-12-29:** @andresousadotpt decided that the team tests on a Mac, merges to `main`, and doesn't wait for CI. A full run needed four Macs for about 106 minutes in total, and the repo gets five Macs at once. So the last green run took 130 minutes, most of them in the queue. Now:
+    - **After a merge,** one Mac job checks `main` again. A newer push takes the place of a run that waits. So some commits get no run of their own.
+    - **Every night,** `nightly.yml` runs the speed, language server, and preview jobs on `main`. They no longer run on PRs.
+    - **A PR from outside the team** still waits for `run-ci` and its checks. Its code never runs on the team's Macs.
 
 ## Sources
 
