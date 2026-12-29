@@ -38,7 +38,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 3. Only GitHub's own actions are allowed. Any other action must go on the allowed list first. SHA pinning is required. The lockfile counts as a pin, so workflows can use tags like `@v7.0.1`.
 4. Immutable releases are on. Nobody can swap a `.dmg` after it ships.
 5. Rulesets protect `main` and `v*` tags. Only the owner can push to `main` or create a `v*` tag.
-6. CODEOWNERS covers `.github/workflows/` and `.github/workflows/actions.lock`.
+6. CODEOWNERS names the owner for the files that need their review: CI and `.github/`, dependencies and the build, ADRs and mockups, agent instructions, and the code for permissions, secrets, trust, downloads, personal data, git, and deleting data.
 
 ### Workflows
 
@@ -53,7 +53,7 @@ Untrusted code never runs where a secret or a write token is. Every action is lo
 
 ### Run CI only when you ask
 
-A PR's checks wait until the owner adds the `run-ci` label. Most PRs need many pushes before they're ready, and each push would start a run.
+A PR's checks wait until it has the `run-ci` label. The team adds it to its own PRs when they're ready. On every other PR, a maintainer adds it. Most PRs need many pushes before they're ready, and each push would start a run.
 
 ```yaml
 on:
@@ -66,8 +66,9 @@ jobs:
 ```
 
 - **Add the label:** the checks run. Each later push runs them again.
-- **Remove the label:** pushes stop starting runs.
-- **No label:** the job shows as skipped. A skipped job takes no runner.
+- **Remove the label:** later pushes skip the checks.
+- **No label:** the checks show as skipped. A skipped job takes no runner.
+- **`gate` sums them up.** It runs every time. It fails without the label, and when a check failed, was canceled, or was skipped by mistake.
 - **Only people with triage access or more can add a label,** so a stranger can't start CI. Rule 2 still applies to outside contributors.
 - **Minutes cost nothing either way.** GitHub doesn't bill Actions minutes in public repos. The label saves runner time and keeps the PR's checks list short.
 
@@ -97,7 +98,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 | Commit pins without a lockfile              | No: misses actions that other actions use, and impostor commits                                                                  |
 | Self-hosted macOS runner                    | No: GitHub says they should almost never be used for public repos. Fork code could stay on the machine                           |
 | Build and sign in one job                   | No: any crate's build script could read the signing secrets                                                                      |
-| Run PR checks on every push                 | No: most pushes are work in progress. The owner adds `run-ci` when a PR is ready to check                                        |
+| Run PR checks on every push                 | No: most pushes are work in progress. `run-ci` goes on when a PR is ready to check                                               |
 | Approve each run through an environment     | No: one click per push. A label is one click per PR                                                                              |
 | Do nothing until the first release          | No: the first workflow sets the pattern for the rest                                                                             |
 
@@ -117,6 +118,9 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - **2026-12-23:** @andresousadotpt decided to ban code comments, and to check it with a linter. A strictly necessary comment needs approval first. So `make check` also runs `make check-comments` ([AGENTS.md](../../AGENTS.md#code-comments)).
 - **2026-12-25:** @andresousadotpt decided that a change to only docs or designs skips the two Mac jobs. Each push of docs held them for about 40 minutes. The other jobs still run ([TDD 0004](../tdds/0004-tests.md#ci)).
 - **2026-12-27:** @andresousadotpt decided to publish the docs on GitHub Pages from a workflow ([0023](0023-docs-site.md)). It runs only on `main`. The build job has a read-only token. Only the deploy job can write to Pages, and it runs no code from npm.
+- **2026-12-29:** @andresousadotpt decided that the team adds `run-ci` to its own PRs when they're ready, without asking each time. This doesn't cover PRs from outside contributors, and it doesn't cover merging.
+- **2026-12-29:** @andresousadotpt decided that automated UI and end-to-end tests are part of the testing flow. So CI has two more Mac jobs, for the language server tests and the previews (#245). CI now downloads rust-analyzer, Rust's library source, and TypeScript 7 at pinned versions, and uploads the preview pictures. Both jobs have `cache-mode: read`, so they can restore a cache but never save one ([TDD 0004](../tdds/0004-tests.md#ci)).
+- **2026-12-29:** @andresousadotpt decided to prepare branch rules for `main`. Ahead of them, CODEOWNERS names the owner for more files, and the checks get a `gate` job. The rules aren't on yet.
 
 ## Sources
 
@@ -124,6 +128,7 @@ The release runs as two jobs. `cargo build` runs the `build.rs` scripts and proc
 - `pull_request_target` blocked by default (Nov 2, 2026): https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/
 - Safer `actions/checkout` defaults (June 18, 2026): https://github.blog/changelog/2026-06-18-safer-pull_request_target-defaults-for-github-actions-checkout
 - Read-only cache for untrusted triggers (June 26, 2026): https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/
+- `cache-mode`, enforced through the cache token: https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#controlling-cache-access-with-cache-mode
 - Action policy with SHA pinning (Aug 15, 2025): https://github.blog/changelog/2025-08-15-github-actions-policy-now-supports-blocking-and-sha-pinning-actions/
 - Actions workflow lockfiles GA (Oct 28, 2026): https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/
 - A lockfile satisfies SHA pinning: https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles

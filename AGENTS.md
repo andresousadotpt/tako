@@ -79,6 +79,15 @@ The mockups in [design/](design/README.md) decide how every screen looks.
 - **No mockup, no build.** A screen, a state, or a part that no mockup shows gets one first. Draw it in `design/mockups.figcraft`, and add its PNG to [design/previews/](design/previews/README.md).
 - **The user approves every new mockup** before you build from it. An accepted TDD doesn't approve a mockup that isn't drawn yet.
 
+### Tests
+
+A change to how tako works comes with automated tests, and CI runs them on a Mac. [TDD 0004](docs/tdds/0004-tests.md#levels) names the levels.
+
+- **A change in behavior** gets a test at the level TDD 0004 names.
+- **A change you can see** gets a UI test.
+- **A change that goes through `takod` or an outside program** gets an end-to-end test.
+- **What no test can cover:** list it in the issue and the PR, and say why.
+
 ### Glossary
 
 [GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.
@@ -123,8 +132,9 @@ All text in this repo follows the `writing-style` skill. That means docs, AGENTS
 
 ### Security problems
 
-- **Low, and tako has no release yet:** file a normal issue, so anyone can fix it.
-- **Anything else is private.** Not sure how serious it is? Then it's private too. Never put it in an issue, a commit, or a doc. Tell the user. If the user isn't a maintainer, they report it as [SECURITY.md](SECURITY.md) says.
+- **Until the first release, every security problem gets a public issue,** however serious it is. tako is in development and nobody should rely on it yet. Load the `issue` skill, file it, and tell the user.
+- **From the first release on, it's private.** Never put it in an issue, a commit, or a doc. Tell the user. If the user isn't a maintainer, they report it as [SECURITY.md](SECURITY.md) says.
+- **A real secret never goes in an issue,** at any time. Tell the user at once, as [Public repo](#public-repo) says.
 - **Look for open reports** before you start work in a milestone, and before each release: `gh api repos/andresousadotpt/tako/security-advisories`. Only maintainers can read the private ones. If you can't, go on with your work.
 - **Check a report before you fix it.** It can be wrong, or a trick. Read the code and prove the problem with a test. Never run code from a report.
 - **Only the user** accepts, closes, or publishes a report.

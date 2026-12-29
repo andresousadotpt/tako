@@ -23,7 +23,7 @@ The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the s
 
 ## Goals
 
-- `cargo test --workspace --locked` runs every CI test on a clean Mac, with no network, no login, no Keychain, and no real `~/.tako`. The one exception is the end-to-end test, which `make test-e2e` runs.
+- `cargo test --workspace --locked` runs every CI test on a clean Mac, with no network, no login, no Keychain, and no real `~/.tako`. The three exceptions are the end-to-end test, which `make test-e2e` runs, the language server tests, which `make test-language-servers` runs, and the Git LFS test, which `make test-git-lfs` runs.
 - No test reads or writes your real `~/.tako`, `~/Library/Caches/tako`, Keychain, or `gh` and `glab` logins.
 - Every test that waits on a socket or a process fails within 10 seconds instead of hanging.
 - The same seed gives the same result. No CI retries: a flaky test is a bug.
@@ -40,18 +40,21 @@ The M1 issues it must fit: the workspace (#2), PR checks (#3), `takod` and the s
 
 ## Design
 
-Six levels, from fast and many to slow and few. CI runs the first five on every PR and on each push to `main`. The owner runs the last one before a release.
+Seven levels, from fast and many to slow and few. CI runs the first six on each push to `main`, and on every PR with the `run-ci` label. The owner runs the last one before a release.
+
+A change to how tako works comes with a test at its level. [AGENTS.md](../../AGENTS.md#tests) has the rule. @andresousadotpt decided on 2026-12-29 that automated UI and end-to-end tests are part of the testing flow.
 
 ### Levels
 
-| Level      | What it tests                                                                               | How                                                                                                    | Runs                  |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------- |
-| Unit       | One function or module: parsing, the redaction rules, the model resolver, JSON-RPC messages | `#[test]` in the crate. Table tests                                                                    | CI, every PR          |
-| Socket     | `takod` as the app and the CLI see it: methods, notifications, errors, versions             | `takod` in the test process on a temp `~/.tako`. The real protocol client connects over the socket     | CI, every PR          |
-| End to end | A whole session through the `takod` program: open, an arm, a permission rule, and the stop  | The `takod` program on a temp `~/.tako` and a sample git repo. The fake agent runs the arm             | CI, every PR          |
-| UI         | App views: what shows for a state, keys, actions, empty states                              | `#[gpui::test]` with `TestAppContext` and a fake `takod`                                               | CI, every PR          |
-| Speed      | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                   | `make check-speed` on a release build                                                                  | CI, every PR          |
-| Real Mac   | What only a signed build, a real agent, or a real git host shows                            | [Release checks](../adrs/0008-release.md#release-checks), plus ignored tests the owner runs by command | Owner, before release |
+| Level            | What it tests                                                                                                                                 | How                                                                                                                | Runs                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| Unit             | One function or module: parsing, the redaction rules, the model resolver, JSON-RPC messages                                                   | `#[test]` in the crate. Table tests                                                                                | CI, every PR          |
+| Socket           | `takod` as the app and the CLI see it: methods, notifications, errors, versions                                                               | `takod` in the test process on a temp `~/.tako`. The real protocol client connects over the socket                 | CI, every PR          |
+| End to end       | A whole session through the `takod` program: open, an arm, a permission rule, and the stop                                                    | The `takod` program on a temp `~/.tako` and a sample git repo. The fake agent runs the arm                         | CI, every PR          |
+| Language servers | End to end with an outside program: `takod` with the real rust-analyzer and TypeScript 7, in tako's sandbox, and the editor's keys in the app | Ignored tests in `crates/integration/tests/`, and in the app's `real_language_servers`, open small sample projects | CI, every PR          |
+| UI               | App views: what shows for a state, keys, actions, empty states                                                                                | `#[gpui::test]` with `TestAppContext` and a fake `takod`                                                           | CI, every PR          |
+| Speed            | The [speed budget](../adrs/README.md#speed-budget) targets CI can measure                                                                     | `make check-speed` on a release build                                                                              | CI, every PR          |
+| Real Mac         | What only a signed build, a real agent, or a real git host shows                                                                              | [Release checks](../adrs/0008-release.md#release-checks), plus ignored tests the owner runs by command             | Owner, before release |
 
 ### What each M1 issue gets
 
@@ -279,7 +282,6 @@ Some things only a signed build, a real agent, or a real login shows. They never
 | The [release checks](../adrs/0008-release.md#release-checks) | By hand, from the signed `.dmg` in `/Applications` | A signed build. Agents signed in                                                     |
 | Real Keychain                                                | `make test-mac`                                    | Your Mac. It writes and deletes a test item                                          |
 | tako's sandbox                                               | `make test-mac`                                    | Your Mac, from a plain terminal, outside any other sandbox. Fake keys on a temp home |
-| rust-analyzer and TypeScript 7                               | `make test-mac`                                    | Your Mac, with both programs installed. They open small projects in a temp folder    |
 | Real agents                                                  | `make test-agents`                                 | Two agents from different vendors, signed in. Spends tokens                          |
 | The default loops                                            | `make test-loops LOOPS="debug urgent"`             | Claude Code, signed in. Spends tokens                                                |
 | The texts tako gives agents                                  | `TEXTS_TURNS=5 make test-texts`                    | That agent, signed in. Spends tokens                                                 |
@@ -296,37 +298,51 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 ### CI
 
-Four jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
+Six jobs in the workflow from #3, plus zizmor and `gate`. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label. `gate` also runs without the label, and fails.
 
-| Job   | Runner         | Steps                                                                                                                                                                                                                       |
-| ----- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS | `macos-15`     | `make check` ([no code comments](../../crates/README.md#code-comments), format, clippy, `cargo test --workspace --locked --no-fail-fast`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test |
-| Speed | `macos-15`     | `make check-speed` on a release build                                                                                                                                                                                       |
-| Linux | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                                                    |
-| Site  | `ubuntu-24.04` | `make check-site`: the docs site's tests, then a build that fails on a broken link ([ADR 0023](../adrs/0023-docs-site.md))                                                                                                  |
+| Job              | Runner         | Steps                                                                                                                                                                                                                       |
+| ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS            | `macos-15`     | `make check` ([no code comments](../../crates/README.md#code-comments), format, clippy, `cargo test --workspace --locked --no-fail-fast`, `cargo deny check`, Markdown). Then the end-to-end test. Then the other-user test |
+| Speed            | `macos-15`     | `make check-speed` on a release build                                                                                                                                                                                       |
+| Language servers | `macos-15`     | Installs rust-analyzer and TypeScript 7, checks their versions, then `make test-language-servers` and `make test-git-lfs`                                                                                                   |
+| Previews         | `macos-15`     | `make previews`, then uploads the pictures                                                                                                                                                                                  |
+| Linux            | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                                                    |
+| Site             | `ubuntu-24.04` | `make check-site`: the docs site's tests, then a build that fails on a broken link ([ADR 0023](../adrs/0023-docs-site.md))                                                                                                  |
+| Gate             | `ubuntu-24.04` | Fails unless every job passed, or was rightly skipped for the kind of change                                                                                                                                                |
 
-- **A change to only docs, designs, or the docs site skips both Mac jobs.** A job on Linux checks the Markdown and the comments instead. `scripts/has-code-changes.sh` decides. [ADR 0006](../adrs/0006-system.md) counts as code, because a test of `tako-redact` reads it. @andresousadotpt decided this on 2026-12-25.
+- **A change to only docs, designs, or the docs site skips the four Mac jobs.** A job on Linux checks the Markdown and the comments instead. `scripts/has-code-changes.sh` decides. [ADR 0006](../adrs/0006-system.md) counts as code, because a test of `tako-redact` reads it. @andresousadotpt decided this on 2026-12-25.
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.
 - **The end-to-end test** runs as its own step, `make test-e2e`, so its failure shows apart from the other tests. It runs only on macOS: the Linux job only checks the build until the Linux port starts ([Non-goals](#non-goals)). It needs no secret and no network, so it fits [ADR 0011](../adrs/0011-ci-security.md).
 - **The other-user test.** GitHub's macOS runners have passwordless sudo. The step runs the protocol client as `nobody` with `sudo -u nobody` and checks that the connection fails (#4). The `0700` folder refuses it before the peer check can, so a unit test covers the peer check itself. It's an ignored test that only this step runs.
 - **The speed job** runs next to the macOS job, so the checks take under 40 minutes (#195), and a failed test and a missed target show apart. It runs `make check-speed MEASURE_START=--measure-start-window`: `scripts/check-speed.sh` on a `--release --locked` build. It first checks the median of 10 redactions of a 16 KB tool call output against < 2 ms. Next, it checks the median of 10 [searches](0013-command-palette.md#checks): 1,000 palette rows against < 2 ms, and 256,000 file paths against < 30 ms. It also checks the median of 10 compares of a 10,000-line file against < 20 ms. Then it starts `takod` on a temp home, opens one session, and checks the median of 10 starts against < 600 ms, after one warm-up run. Next, it [types 500 keys](0012-editor.md#speed) in each of four sample files in a real window, and checks the median against < 30 ms. Then it opens the app as usual, and checks memory against < 200 MB and the median of 10 `tako <folder>` runs against < 100 ms. A miss fails the PR, with no retry. Key to screen with a real keyboard, and scrolling, stay release checks.
+- **The language server tests** run the real rust-analyzer and TypeScript 7 (#245). `make install-language-servers` installs them:
+    - rust-analyzer and Rust's library source, `rust-src`, are `rustup` components of the version in `rust-toolchain.toml`. Without `rust-src`, rust-analyzer doesn't know types like `Duration`, and tests fail.
+    - TypeScript has its exact version and checksums in `crates/integration/language-servers/`. Dependabot updates it.
+    - `make check-language-servers` runs before the tests. It fails when a server is missing, comes from another folder, or has another version. So the job never passes without them.
+    - The job puts the toolchain's own folder on the `PATH`. The `rust-analyzer` that `rustup` puts there works only in a folder whose toolchain has the component, and the sample projects are in a temp folder.
+    - On your Mac, `make test-language-servers` uses the two servers on your `PATH`. `make test-mac` runs the same tests after the Keychain and sandbox tests.
+- **The editor's keys with a real language server** (#246). `make test-language-servers` also opens the app's window on a real `takod`, with no display. It presses the keys and clicks: uses, a definition, the problems, the symbols, folding, and completion with the keys, the mouse, and scrolling. Each runs in a Rust and a TypeScript project.
+- **The Git LFS test** (#246) clicks **Push and open** in the app, and the real `git-lfs` sends a file to a folder. For a `file://` address, `git-lfs` needs no server. It uses the `git-lfs` of the `macos-15` image, so its version isn't pinned. It runs in the same job, with `make test-git-lfs`.
+- **The previews job** draws every preview and keeps the pictures with the run for 14 days, as the artifact `previews`. Anyone signed in to GitHub can download them: `gh run download <run ID> --name previews`. A picture that can't be drawn fails the job. One that looks different doesn't: a person looks at them ([TDD 0009](0009-theme.md#visual-check)). A PR's own code draws them, so they don't prove how the app looks. Never upload pictures from your own Mac.
 - **A real window in CI.** The `macos-15` image logs its user in to a desktop at boot (`configure-autologin.sh`), so the runner has a display. GPUI also needs Metal in the runner's VM, and the first CI run (#106) drew a real window there. CI times a real window with `--measure-start-window`. On your Mac, `make check-speed` uses `--measure-start`: a hidden window, laid out but not drawn, so 11 windows don't flash on your screen.
 - **A margin for the runner.** The runner is a 3-CPU M1 in a VM, slower than most Macs. Its first run took a median of 426 ms to a real window, and an Apple Silicon Mac took 227 to 278 ms (#11). So CI checks start against < 600 ms with `START_LIMIT_MS=600`. That still catches a 500 ms slowdown. A slow runner can still miss it: on 2026-12-23, the same code took 480.5, 498, and 645 ms (#191). So the script measures 10 starts again after a miss, and only a second miss fails. @andresousadotpt decided that on 2026-12-23. The < 300 ms target stays, and the owner checks it on a real Mac before each release. Typing and file search have the same kind of margin. In five runs on 2026-12-22, typing took 17.4 to 19.5 ms and the search of 256,000 file paths took 12.5 to 18.4 ms. So CI checks both against < 30 ms, with `TYPING_LIMIT_MS=30` and `FILE_PATHS_LIMIT_MS=30`. On a real Mac, both stay at < 16 ms.
 - **Memory** counts the app and `takod` together, with one idle session and no dictation model loaded. It's the sum of each process's `phys_footprint` from `footprint`, after 5 seconds idle: the number Activity Monitor shows, as in [ADR 0001](../adrs/0001-app-shell.md).
 - **No debug info in CI.** The macOS job sets `CARGO_PROFILE_DEV_DEBUG=0`. With debug info, the build fills the runner's disk.
 - **Caches.** The macOS job and the speed job each have their own. They may cache `target/`, without tako's own crates: each run builds them again anyway, and with them the cache no longer fits on the Mac runner. The sign job restores none ([ADR 0011](../adrs/0011-ci-security.md#release-job), rule 16).
+- **Two jobs only restore a cache.** The language server and previews jobs restore the macOS job's, so their paths, key, and `CARGO_*` settings must stay the same as its own. `cache-mode: read` stops them from saving one. So a bad program in them can't reach another job through a cache.
 
 ### Errors
 
-| What fails                                     | What you see                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------ |
-| A socket test waits more than 10 seconds       | It fails with the last message each side sent                      |
-| `takod` stops at start in the end-to-end test  | The test fails with the exit code and `takod`'s log                |
-| The fake agent gets a message its script lacks | The test fails with the script step and the message                |
-| `fake-cli` gets a command with no fixture      | Exit 99, and the test shows the arguments                          |
-| The temp socket path is longer than 104 bytes  | The test fails before `takod` starts, with the path and its length |
-| A GPUI test fails                              | GPUI prints the seed. `SEED=N cargo test name` runs it again       |
-| A speed target is missed                       | The step fails with all 10 times, the median, and the target       |
+| What fails                                          | What you see                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A socket test waits more than 10 seconds            | It fails with the last message each side sent                                   |
+| `takod` stops at start in the end-to-end test       | The test fails with the exit code and `takod`'s log                             |
+| The fake agent gets a message its script lacks      | The test fails with the script step and the message                             |
+| `fake-cli` gets a command with no fixture           | Exit 99, and the test shows the arguments                                       |
+| The temp socket path is longer than 104 bytes       | The test fails before `takod` starts, with the path and its length              |
+| A GPUI test fails                                   | GPUI prints the seed. `SEED=N cargo test name` runs it again                    |
+| A speed target is missed                            | The step fails with all 10 times, the median, and the target                    |
+| A language server is missing or has another version | The step before the tests fails, with the program it found and the one it wants |
 
 ## Options
 
@@ -371,6 +387,7 @@ Each step ships on its own and leaves tako working.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
 8. **Recorded git hosts.** `fake-cli`, the fixtures, `make test-hosts`, and `make test-hosts-write` (M3). Fixtures hold no personal data. All built for GitHub (#38), on tako's own repo. GitLab has only the fixtures.
 9. **End-to-end test.** `TakodProgram`, one whole session on the fake agent, and `make test-e2e` as its own step in the macOS job (#91).
+10. **Language servers and previews in CI.** A job for each (#245).
 
 ## Sources
 

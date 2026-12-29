@@ -7613,6 +7613,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "futures",
+ "libc",
  "serde",
  "serde-saphyr 3.1.0",
  "serde_json",

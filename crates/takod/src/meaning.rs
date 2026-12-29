@@ -7,7 +7,6 @@ mod vectors;
 mod worker;
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -15,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use tako_platform::power::PowerMode;
-use tako_protocol::index::{CodeHit, CodeSearchParams};
+use tako_protocol::index::{CodeHit, CodeSearchParams, root_of};
 use tako_protocol::meaning::{Meaning, MeaningState};
 
 use crate::index::Index;
@@ -180,7 +179,7 @@ impl SearchByMeaning {
     }
 
     pub fn read_again(&self, root: &Path) {
-        let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let root = root_of(root);
         let mut again = HashSet::from([root.clone()]);
         if self.shared.status(&root).state == MeaningState::NoModel {
             again.extend(self.shared.roots_with_no_model());

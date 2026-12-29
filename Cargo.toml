@@ -104,3 +104,13 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-toml-ng = "0.7.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-yaml = "0.7.2"
+
+[profile.dev.package]
+adler2.opt-level = 3
+crc32fast.opt-level = 3
+fdeflate.opt-level = 3
+flate2.opt-level = 3
+gpui_platform_apple.opt-level = 3
+miniz_oxide.opt-level = 3
+png.opt-level = 3
+simd-adler32.opt-level = 3

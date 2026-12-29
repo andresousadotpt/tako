@@ -16,7 +16,7 @@ use crate::arms_page::labels::shown_model;
 use crate::labels::task::capitalized;
 use crate::model_picker::{self, InAFile, ModelPicks, Picker};
 use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
-use crate::parts::menu::under_the_control;
+use crate::parts::menu::{opens_a_menu, under_the_control};
 use crate::parts::model_cell::model_cell;
 use crate::parts::raised::raised;
 use crate::pull_requests::draw::blue_text;
@@ -267,13 +267,17 @@ impl LoopCanvas {
             MenuOf::IfItFails => ("stage-if-it-fails", labels::IF_IT_FAILS),
             MenuOf::AtMost => ("stage-at-most", labels::AT_MOST),
         };
-        let field = match self.can_change(cx) {
-            true => dropdown(id, value, cx).on_click(
-                cx.listener(move |canvas, _, window, cx| canvas.open_menu(of, window, cx)),
-            ),
-            false => dropdown_you_cant_open(id, value, cx),
-        };
         let menu = self.menu.as_ref().filter(|menu| menu.of == of);
+        let field = if self.can_change(cx) {
+            opens_a_menu(
+                dropdown(id, value, cx),
+                menu.is_some(),
+                cx.listener(move |canvas, _, window, cx| canvas.open_menu(of, window, cx)),
+                cx.listener(|canvas, _, window, cx| canvas.close_the_menu(window, cx)),
+            )
+        } else {
+            dropdown_you_cant_open(id, value, cx)
+        };
         let field = div()
             .relative()
             .child(
