@@ -13,7 +13,7 @@ use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
 use crate::parts::key_cap::key_to_press;
-use crate::parts::menu::under_the_control;
+use crate::parts::menu::{opens_a_menu, under_the_control};
 use crate::parts::picture_cards::{PictureCard, PictureCards};
 use crate::settings_page::parts::{
     Note, RowLook, block_heading, card, detail_text, picture_row, quiet_text, row, section_row,
@@ -326,10 +326,11 @@ impl SettingsPage {
         cx: &Context<SettingsPage>,
     ) -> Div {
         let menu = self.menu.as_ref().filter(|menu| menu.of == of);
-        let control = match (self.can_change(cx), menu) {
-            (false, _) => dropdown_you_cant_open(id, now, cx),
-            (true, Some(_)) => dropdown(id, now, cx),
-            (true, None) => dropdown(id, now, cx).on_click(open),
+        let control = if self.can_change(cx) {
+            let close = cx.listener(|page, _, window, cx| page.close_menu(window, cx));
+            opens_a_menu(dropdown(id, now, cx), menu.is_some(), open, close)
+        } else {
+            dropdown_you_cant_open(id, now, cx)
         };
         let menu = menu.map(|menu| under_the_control(menu.view.clone(), Anchor::TopRight));
         div()
