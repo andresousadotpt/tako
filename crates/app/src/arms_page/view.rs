@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Anchor, App, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    Anchor, App, ClickEvent, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::Input;
 use gpui_component::{Icon, Sizable};
@@ -12,7 +12,7 @@ use super::{ArmsPage, Group, MenuOf, Show, Tab};
 use crate::loop_canvas::LoopCanvas;
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
-use crate::parts::menu::{under_a_control_in_a_dialog, under_the_control};
+use crate::parts::menu::{opens_a_menu, under_a_control_in_a_dialog, under_the_control};
 use crate::pull_requests::draw::main_button;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -146,18 +146,17 @@ impl ArmsPage {
         let repo = repo.map(|folder| {
             let is_picked = shown == Show::Repo(folder.clone());
             let name = labels::this_repo(&self.name_of(&folder, cx));
-            let button = scope("show-this-repo", name, is_picked, cx)
-                .child(CHEVRON)
-                .on_click(cx.listener(move |page, _, window, cx| {
-                    if is_picked {
-                        page.open_repos_menu(window, cx);
-                    } else {
-                        page.show(Show::Repo(folder.clone()), cx);
-                    }
-                }));
+            let button = scope("show-this-repo", name, is_picked, cx).child(CHEVRON);
+            let open = cx.listener(move |page, _, window, cx| {
+                if is_picked {
+                    page.open_repos_menu(window, cx);
+                } else {
+                    page.show(Show::Repo(folder.clone()), cx);
+                }
+            });
             div()
                 .relative()
-                .child(button)
+                .child(self.opens(&MenuOf::Repos, button, open, cx))
                 .children(self.menu_under(&MenuOf::Repos, Anchor::TopLeft))
         });
         let other = |id, name: &str, show: Show| {
@@ -174,6 +173,21 @@ impl ArmsPage {
             .children(repo)
             .child(other("show-global", labels::GLOBAL_ONLY, Show::Global))
             .child(other("show-all", labels::ALL_REPOS_GROUPED, Show::AllRepos))
+    }
+
+    pub(super) fn is_open(&self, of: &MenuOf) -> bool {
+        self.menu.as_ref().is_some_and(|menu| menu.of == *of)
+    }
+
+    pub(super) fn opens(
+        &self,
+        of: &MenuOf,
+        control: Stateful<Div>,
+        open: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        cx: &Context<ArmsPage>,
+    ) -> Stateful<Div> {
+        let close = cx.listener(|page, _, window, cx| page.close_menu(window, cx));
+        opens_a_menu(control, self.is_open(of), open, close)
     }
 
     pub(super) fn menu_under(&self, of: &MenuOf, anchor: Anchor) -> Option<Div> {

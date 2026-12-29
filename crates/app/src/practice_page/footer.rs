@@ -10,6 +10,7 @@ use super::view::line_in_the_grid;
 use super::{Card, Popover, PracticePage};
 use crate::labels::practice as labels;
 use crate::parts::button::text_button;
+use crate::parts::menu::opens_a_menu;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -62,8 +63,12 @@ impl PracticePage {
         cx: &Context<PracticePage>,
     ) -> Stateful<Div> {
         let item = card.item.item.clone();
-        action(id_of(part, &card.item), cx)
-            .on_click(cx.listener(move |page, _, _, cx| page.show_popover(&item, popover, cx)))
+        opens_a_menu(
+            action(id_of(part, &card.item), cx),
+            card.popover == Some(card.what_opens(popover)),
+            cx.listener(move |page, _, _, cx| page.show_popover(&item, popover, cx)),
+            cx.listener(|page, _, _, cx| page.close_popovers(cx)),
+        )
     }
 
     fn puts_aside(

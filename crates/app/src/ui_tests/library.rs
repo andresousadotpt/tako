@@ -1,7 +1,8 @@
-use std::env;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use std::{env, fs};
 
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -166,6 +167,25 @@ fn a_folder_that_stops_says_so_and_you_ask_an_agent(cx: &mut TestAppContext) {
     assert_eq!(
         asked["shown"]["output"],
         "/Users/example/specs: No space left on the disk."
+    );
+}
+
+#[gpui::test]
+fn a_folder_that_is_gone_says_so_even_behind_a_link(cx: &mut TestAppContext) {
+    let disk = tempfile::tempdir().unwrap();
+    let disk = fs::canonicalize(disk.path()).unwrap();
+    fs::create_dir(disk.join("work")).unwrap();
+    symlink(disk.join("work"), disk.join("link")).unwrap();
+    let (written, real) = (disk.join("link/specs"), disk.join("work/specs"));
+    let why = Some("The folder isn't there anymore.");
+    let gone = root(real.to_str().unwrap(), "stopped", 0, why);
+    let harness = open(takod_with(&[written.to_str().unwrap()], vec![gone]), cx);
+    harness.click("ask-about-the-library", cx);
+    let asked = harness.takod.sent(method::ERROR_ASK).pop().unwrap();
+    assert_eq!(asked["shown"]["message"], "1 folder stopped");
+    assert_eq!(
+        asked["shown"]["output"],
+        format!("{}: The folder isn't there anymore.", real.display())
     );
 }
 

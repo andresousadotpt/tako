@@ -139,7 +139,7 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 ### Change the loop
 
-**Change** in the loop line and **Pick another loop** open the same menu: the loops from `loop.list` that can run, with the repo's name after a repo's own. The menu marks the one that runs. A second click on the button closes it.
+**Change** in the loop line and **Pick another loop** open the same menu: the loops from `loop.list` that can run, with the repo's name after a repo's own. The menu marks the one that runs.
 
 - **Before Go,** the app sends `task.change_plan` with `{kind: loop, name}`. `takod` first checks that the new loop can start. If it can't, the old loop and its plan stay.
 - **Then** it saves a new plan and a new run, stops the old loop's arms, and starts the first stage. The new arms work in the same worktrees. The old steps go.

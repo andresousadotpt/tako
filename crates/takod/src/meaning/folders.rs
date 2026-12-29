@@ -1,5 +1,6 @@
-use std::fs;
 use std::path::{Path, PathBuf};
+
+use tako_protocol::index::root_of;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folders {
@@ -9,10 +10,10 @@ pub struct Folders {
 
 impl Folders {
     pub fn new(library: &[PathBuf], by_meaning: &[PathBuf]) -> Folders {
-        let library: Vec<PathBuf> = library.iter().map(|path| real(path)).collect();
+        let library: Vec<PathBuf> = library.iter().map(|path| root_of(path)).collect();
         let by_meaning = by_meaning
             .iter()
-            .map(|path| real(path))
+            .map(|path| root_of(path))
             .filter(|path| library.contains(path))
             .collect();
         Folders {
@@ -32,10 +33,6 @@ impl Folders {
     pub fn reads(&self, root: &Path) -> bool {
         self.by_meaning.iter().any(|folder| folder == root)
     }
-}
-
-fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]
