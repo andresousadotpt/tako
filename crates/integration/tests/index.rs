@@ -223,7 +223,7 @@ fn a_file_that_often_holds_secrets_stays_out_of_the_library() {
 #[test]
 fn a_hit_shows_no_secret_and_a_folder_that_is_gone_says_so() {
     let setup = Setup::new();
-    let library = setup.library.path().to_path_buf();
+    let library = canonical(setup.library.path());
     let token = sample::github_token();
     let line = format!("zebra uses {token} here\n");
     fs::write(library.join("notes.md"), line).unwrap();
