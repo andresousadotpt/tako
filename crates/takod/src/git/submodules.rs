@@ -102,9 +102,11 @@ impl Gitlink {
     }
 
     pub fn is_checked_out_in(&self, folder: &Path) -> Result<bool, GitError> {
+        if !has_no_link(folder, Path::new(&self.path)) {
+            return Ok(false);
+        }
         let pointer = folder.join(&self.path).join(".git");
-        let has_a_pointer = pointer.try_exists().map_err(GitError::Files)?;
-        Ok(has_a_pointer && has_no_link(folder, Path::new(&self.path)))
+        pointer.try_exists().map_err(GitError::Files)
     }
 }
 

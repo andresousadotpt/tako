@@ -211,6 +211,8 @@ fn entry(line: &str, fields: &mut Fields) -> Option<Entry> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::git::test_repo::{self, TestRepo};
 
@@ -290,5 +292,26 @@ mod tests {
         assert!(status_of(&repo).entries.is_empty());
         repo.write("mod/README.md", "# changed\n");
         assert_eq!(paths(&status_of(&repo)), [("mod", Kind::Tracked)]);
+    }
+
+    #[test]
+    fn a_file_in_place_of_a_submodule_is_a_change_of_type() {
+        let repo = TestRepo::with_a_submodule("mod");
+        fs::remove_dir_all(repo.path().join("mod")).unwrap();
+        repo.write("mod", "a file\n");
+        let status = status_of(&repo);
+        assert_eq!(paths(&status), [("mod", Kind::Tracked)]);
+        assert!(status.entries[0].state.starts_with(".T "));
+    }
+
+    #[test]
+    fn a_file_in_place_of_the_folder_above_a_submodule_can_be_read() {
+        let repo = TestRepo::with_a_submodule("libs/net");
+        fs::remove_dir_all(repo.path().join("libs")).unwrap();
+        repo.write("libs", "a file\n");
+        assert_eq!(
+            paths(&status_of(&repo)),
+            [("libs/net", Kind::Tracked), ("libs", Kind::Untracked)]
+        );
     }
 }

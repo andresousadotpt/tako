@@ -7,11 +7,12 @@ const ADD: [&str; 2] = ["add", "--all"];
 const PATHS: [&str; 2] = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 const EVERYTHING: &str = ".";
 const LEFT_OUT: &str = ":(top,exclude,literal)";
-const UPDATE_SUBMODULES: [&str; 6] = [
+const UPDATE_SUBMODULES: [&str; 7] = [
     "update-index",
     "--add",
     "--remove",
     "--replace",
+    "--ignore-skip-worktree-entries",
     "-z",
     "--stdin",
 ];
