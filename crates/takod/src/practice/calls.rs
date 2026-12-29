@@ -1,9 +1,10 @@
 use serde_json::{Map, Value};
 
-use crate::acp::request;
+use crate::acp::request::{self, READ_KINDS};
 use crate::agents::requests::Requests;
 
 pub const UPDATES: [&str; 2] = ["tool_call", "tool_call_update"];
+const IN_PROGRESS: &str = "in_progress";
 const COMPLETED: &str = "completed";
 const FAILED: &str = "failed";
 const ABORTED: &str = "[Command was aborted before completion]";
@@ -64,6 +65,15 @@ impl Call {
 
     fn status(&self) -> Option<&str> {
         self.fields.get("status").and_then(Value::as_str)
+    }
+
+    pub fn has_started(&self) -> bool {
+        self.status() == Some(IN_PROGRESS)
+    }
+
+    pub fn only_reads(&self) -> bool {
+        let kind = self.fields.get("kind").and_then(Value::as_str);
+        kind.is_some_and(|kind| READ_KINDS.contains(&kind))
     }
 
     pub fn has_ended(&self) -> bool {

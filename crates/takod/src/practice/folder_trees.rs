@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::fixed_error::Edit;
 use crate::activity::turn_lines::{tree_of, with_own_objects};
@@ -46,6 +47,11 @@ impl FolderTrees {
             copies: Some(copies),
             _own_objects: own,
         })
+    }
+
+    pub fn until(&mut self, deadline: Instant) -> &FolderTrees {
+        self.git = self.git.clone().until(deadline);
+        self
     }
 
     pub fn now(&self) -> Result<String, GitError> {

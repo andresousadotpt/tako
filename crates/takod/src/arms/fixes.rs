@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tako_protocol::arm::ArmId;
@@ -16,6 +17,8 @@ use crate::learning;
 use crate::practice::{FixWatch, FixedError, FolderTrees, Watched, is_about_a_call};
 use crate::rule_methods::agent_may_read;
 
+const LONGEST_READ: Duration = Duration::from_secs(3);
+
 #[derive(Clone)]
 pub struct ArmFixes {
     daemon: Arc<Daemon>,
@@ -31,6 +34,12 @@ struct Watching {
     task: Option<TaskId>,
     watch: FixWatch,
     trees: Option<FolderTrees>,
+}
+
+struct Heard {
+    task: TaskId,
+    update: Value,
+    turn_was_stopped: bool,
 }
 
 impl ArmFixes {
@@ -52,17 +61,17 @@ impl ArmFixes {
     }
 
     pub async fn turn_began(&self, holds_the_folder: bool) {
-        self.blocking(move |own| {
+        self.blocking(move |own, deadline| {
             let Watching { watch, trees, .. } = &mut *own.watching();
-            watch.turn_began(trees.as_ref(), holds_the_folder);
+            watch.turn_began(own.still_read(trees, deadline), holds_the_folder);
         })
         .await;
     }
 
     pub async fn turn_ended(&self) {
-        self.blocking(|own| {
+        self.blocking(|own, deadline| {
             let Watching { watch, trees, .. } = &mut *own.watching();
-            watch.turn_ended(trees.as_ref());
+            watch.turn_ended(own.still_read(trees, deadline));
         })
         .await;
     }
@@ -77,34 +86,44 @@ impl ArmFixes {
         let git = self.daemon.git().await;
         let (update, heard_in) = (update.clone(), task.clone());
         let heard = self
-            .blocking(move |own| own.hear_now(&git, heard_in, &update, turn_was_stopped))
+            .blocking(move |own, deadline| {
+                let heard = Heard {
+                    task: heard_in,
+                    update,
+                    turn_was_stopped,
+                };
+                own.hear_now(&git, heard, deadline)
+            })
             .await;
         if let Some(fixed) = heard.flatten() {
             self.keep(&task, &fixed);
         }
     }
 
+    fn still_read<'a>(
+        &self,
+        trees: &'a mut Option<FolderTrees>,
+        deadline: Instant,
+    ) -> Option<&'a FolderTrees> {
+        self.task_that_learns()?;
+        trees.as_mut().map(|trees| trees.until(deadline))
+    }
+
     fn task_that_learns(&self) -> Option<TaskId> {
         let run = self.daemon.runs().get(&self.session)?;
-        let learns = run.arm(&self.arm).is_some() && learning::most_items(&run) > 0;
+        let learns = run.arm(&self.arm).is_some() && learning::can_still_make_an_item(&run);
         learns.then_some(run.task)
     }
 
-    fn hear_now(
-        &self,
-        git: &Git,
-        task: TaskId,
-        update: &Value,
-        turn_was_stopped: bool,
-    ) -> Option<FixedError> {
+    fn hear_now(&self, git: &Git, heard: Heard, deadline: Instant) -> Option<FixedError> {
         let Watching {
             task: watched_task,
             watch,
             trees,
         } = &mut *self.watching();
-        if watched_task.as_ref() != Some(&task) {
+        if watched_task.as_ref() != Some(&heard.task) {
             watch.forget();
-            *watched_task = Some(task);
+            *watched_task = Some(heard.task);
         }
         if trees.is_none() {
             *trees = self
@@ -120,11 +139,11 @@ impl ArmFixes {
                 && agent_may_read(&self.daemon, folder, &session.folders, [&file])
         };
         let watched = Watched {
-            trees: trees.as_ref()?,
+            trees: trees.as_mut()?.until(deadline),
             is_shown: &is_shown,
             requests: self.requests.as_ref(),
         };
-        watch.hear(&watched, update, turn_was_stopped)
+        watch.hear(&watched, &heard.update, heard.turn_was_stopped)
     }
 
     fn trees(&self, git: &Git) -> Result<FolderTrees, GitError> {
@@ -157,13 +176,97 @@ impl ArmFixes {
 
     async fn blocking<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&ArmFixes) -> T + Send + 'static,
+        work: impl FnOnce(&ArmFixes, Instant) -> T + Send + 'static,
     ) -> Option<T> {
         let own = self.clone();
-        tokio::task::spawn_blocking(move || work(&own)).await.ok()
+        let deadline = Instant::now() + LONGEST_READ;
+        let working = tokio::task::spawn_blocking(move || work(&own, deadline));
+        working.await.ok()
     }
 
     fn watching(&self) -> MutexGuard<'_, Watching> {
         self.watching.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::learning::LearningDial;
+    use crate::loops::record::TaskRun;
+
+    const WRITE: &str = "write";
+    const KEEP: &str = "keep";
+
+    fn run(stages: &[&str]) -> TaskRun {
+        let stages = stages.iter().map(|name| {
+            let arms = if *name == KEEP { vec![] } else { vec!["maker"] };
+            json!({
+                "kind": "stage", "name": name, "arms": arms, "runs": "once",
+                "model": null, "on_fail": null,
+            })
+        });
+        let run = json!({
+            "task": "task-1", "session": "retry", "agent": "codex", "prompt": "Add retry.",
+            "model": null, "places": [],
+            "arms": [{
+                "arm": "maker-1", "name": "maker", "shown_name": "maker", "stage": WRITE,
+                "repo": "github.com/example/api", "state": "working", "step": null,
+                "steps_done": [], "own_step": null, "handoff": null, "result": null,
+                "writes_the_plan": false, "prompt": "",
+            }],
+            "for_task": {
+                "picked_by": "you", "names_only_docs": false, "repos": 1,
+                "found": {
+                    "intent": "feature", "area": null, "known": false, "stakes": "low",
+                },
+            },
+            "run": {
+                "loop_name": "quick", "entries": stages.collect::<Vec<_>>(), "at": 0,
+                "times_back": {}, "last_no": null, "state": { "is": "running" },
+            },
+        });
+        let mut run: TaskRun = serde_json::from_value(run).unwrap();
+        run.learning.dial = LearningDial::Learn;
+        run
+    }
+
+    fn is_watched(run: TaskRun) -> bool {
+        let home = tempfile::tempdir().unwrap();
+        let daemon = Arc::new(Daemon::new(Config::new(home.path().to_path_buf())));
+        let (session, arm) = (run.session.clone(), run.arms[0].arm.clone());
+        daemon.runs().put(run, &[]);
+        let place = Place::YourFolder {
+            your_folder: home.path().to_path_buf(),
+        };
+        let fixes = ArmFixes::new(&daemon, &session, &arm, &place, None);
+        fixes.task_that_learns().is_some()
+    }
+
+    #[test]
+    fn a_loop_with_a_keep_stage_is_watched() {
+        assert!(is_watched(run(&[WRITE, KEEP])));
+    }
+
+    #[test]
+    fn a_loop_with_no_keep_stage_is_not_watched() {
+        assert!(!is_watched(run(&[WRITE])));
+    }
+
+    #[test]
+    fn a_loop_that_has_kept_is_not_watched_anymore() {
+        let mut kept = run(&[WRITE, KEEP]);
+        kept.learning.has_kept = true;
+        assert!(!is_watched(kept));
+    }
+
+    #[test]
+    fn a_loop_that_teaches_nothing_is_not_watched() {
+        let mut ships = run(&[WRITE, KEEP]);
+        ships.learning.dial = LearningDial::Ship;
+        assert!(!is_watched(ships));
     }
 }

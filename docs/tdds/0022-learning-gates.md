@@ -252,7 +252,7 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 ### Errors that arms fix
 
-`takod` sees each command an arm runs and how it ended. It looks for this order in one task, in a loop that can still make an item:
+`takod` sees each command an arm runs and how it ended. It looks for this order in one task, in a loop that can still make an item. That loop has a `keep` stage, a dose with room for an item, and a Scribe that hasn't started yet:
 
 1. A command fails.
 2. The same arm changes a file.
@@ -277,6 +277,9 @@ claude-agent-acp 0.118.1 adds that line in `dist/tool-calls/reporters/bash.js`, 
 **What counts as a change.** What the arm's folder holds, never what a command or a tool says. `takod` reads the folder as a git tree when a command fails, and again when the same command starts. It writes nothing to your repo. So a fix made with `sed` counts like one made with the edit tool.
 
 - **The test run's own files** don't count. They're the same when it fails and when it starts again.
+- **When another call ends before the test run does,** `takod` reads the folder again only if the run still waits for that call. A call that only reads or searches changes nothing. Once the run is `in_progress`, `takod` keeps what it read before. When `takod` can't tell if the run has started, it keeps no fix.
+- **A very fast fix** can be missed. The agent doesn't wait while `takod` reads the folder, so the fix can land before the read ends. In the same way, a file that the test run writes in its first moments can count as the fix.
+- **A big folder:** `takod` stops reading after 3 seconds and keeps no fix. Stop waits for a read that runs, so it can wait that long too.
 - **An ignored file, or a file outside the folder,** doesn't count. A file that can hold secrets, or that a rule hides, never shows in the fix.
 - **A change to many files:** `takod` reads the first 100 only.
 - **The change must be the arm's.** A fix in a later turn counts only when the folder is still as the arm left it. A turn that can't write counts for nothing. A change that you make by hand while the arm's turn runs counts too.

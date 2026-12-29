@@ -1,13 +1,14 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde_json::json;
 use tako_protocol::types::SessionId;
 
 use super::*;
 use crate::copies::Copies;
-use crate::git::test_repo;
+use crate::git::{LOCAL_LIMIT, test_repo};
 use crate::practice::calls::samples::requests;
 use crate::worktrees::test_worktree::TestWorktree;
 
@@ -60,6 +61,13 @@ impl Arm {
         id
     }
 
+    fn asks_for(&mut self, id: &str, about: Value) {
+        let mut call = json!({"sessionUpdate": "tool_call", "toolCallId": id, "status": "pending"});
+        let about = about.as_object().unwrap().clone();
+        call.as_object_mut().unwrap().extend(about);
+        assert_eq!(self.hear(&call, false), None);
+    }
+
     fn starts(&mut self) -> String {
         self.starts_in(None)
     }
@@ -92,6 +100,10 @@ fn ended(id: &str, status: &str, output: &str) -> Value {
     json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status, "content": content})
 }
 
+fn said(id: &str, status: &str) -> Value {
+    json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": status})
+}
+
 #[test]
 fn a_fix_that_no_edit_tool_made_counts() {
     let mut arm = Arm::new();
@@ -107,6 +119,7 @@ fn a_fix_that_no_edit_tool_made_counts() {
 fn a_rerun_announced_before_the_fix_ran_still_sees_it() {
     let mut arm = Arm::new();
     arm.fails();
+    arm.asks_for("sed-1", json!({"kind": "execute"}));
     let rerun = arm.starts();
     arm.fixes();
     assert_eq!(arm.ends("sed-1", "completed", ""), None);
@@ -136,8 +149,79 @@ fn what_the_test_run_writes_itself_is_no_fix() {
     arm.test.write("report.xml", "<failed/>\n");
     assert_eq!(arm.ends(&first, "failed", ERROR), None);
     let second = arm.starts();
+    arm.asks_for("read-1", json!({"kind": "read"}));
     arm.test.write("report.xml", "<passed/>\n");
+    assert_eq!(arm.ends("read-1", "completed", ""), None);
     assert_eq!(arm.ends(&second, "completed", "2 passed"), None);
+}
+
+#[test]
+fn a_call_that_ends_in_the_middle_of_the_test_run_makes_no_fix() {
+    let other_subagent = json!({"claudeCode": {"parentToolUseId": "agent-1"}});
+    for (when, before_the_run, status, other) in [
+        ("reads", true, "pending", json!({"kind": "read"})),
+        ("searches", true, "pending", json!({"kind": "search"})),
+        ("runs", true, "in_progress", json!({"kind": "execute"})),
+        ("came later", false, "pending", json!({"kind": "execute"})),
+        (
+            "is of a subagent",
+            true,
+            "pending",
+            json!({"kind": "execute", "_meta": other_subagent}),
+        ),
+    ] {
+        let mut arm = Arm::new();
+        arm.test.write("report.xml", "<failed/>\n");
+        arm.fails();
+        if before_the_run {
+            arm.asks_for("other-1", other.clone());
+        }
+        let rerun = arm.starts();
+        arm.hear(&said(&rerun, status), false);
+        if !before_the_run {
+            arm.asks_for("other-1", other);
+        }
+        arm.test.write("report.xml", "<passed/>\n");
+        assert_eq!(arm.ends("other-1", "completed", ""), None);
+        let passed = arm.ends(&rerun, "completed", "2 passed");
+        assert_eq!(passed, None, "the other call {when}");
+    }
+}
+
+#[test]
+fn a_call_that_ends_in_the_middle_of_the_test_run_leaves_a_clear_fix() {
+    for (status, kind) in [("pending", "read"), ("in_progress", "execute")] {
+        let mut arm = Arm::new();
+        arm.fails();
+        arm.asks_for("other-1", json!({ "kind": kind }));
+        arm.fixes();
+        let rerun = arm.starts();
+        arm.hear(&said(&rerun, status), false);
+        assert_eq!(arm.ends("other-1", "completed", ""), None);
+        let fixed = arm.ends(&rerun, "completed", "2 passed").unwrap();
+        assert_eq!(fixed.fix, FIX, "{status} {kind}");
+    }
+}
+
+#[test]
+fn news_from_a_test_run_that_started_before_the_failure_reads_nothing() {
+    let mut arm = Arm::new();
+    let first = arm.starts();
+    let second = arm.starts();
+    assert_eq!(arm.ends(&first, "failed", ERROR), None);
+    arm.test.write("report.xml", "<passed/>\n");
+    arm.hear(&said(&second, "in_progress"), false);
+    assert_eq!(arm.ends(&second, "completed", "2 passed"), None);
+}
+
+#[test]
+fn a_read_that_takes_too_long_leaves_no_fix() {
+    let mut arm = Arm::new();
+    arm.trees.until(Instant::now());
+    arm.fails();
+    arm.trees.until(Instant::now() + LOCAL_LIMIT);
+    arm.fixes();
+    assert_eq!(arm.fix_found(), None);
 }
 
 #[test]
@@ -249,10 +333,11 @@ fn a_folder_with_no_repo_shows_the_fix_too() {
     let session = SessionId("course".to_string());
     let git = test_repo::git();
     let copies = Copies::new(&git, home.path(), &session, folder.path(), "0a1b2c");
-    let trees = FolderTrees::of_a_plain_folder(Arc::new(copies), folder.path()).unwrap();
+    let mut trees = FolderTrees::of_a_plain_folder(Arc::new(copies), folder.path()).unwrap();
     let failed = trees.now().unwrap();
     fs::write(folder.path().join("client.ts"), AFTER).unwrap();
     let edits = trees.edits(&failed, &trees.now().unwrap(), &|_| true);
     let fixed = FixedError::of(ERROR, &edits.unwrap(), "npm test".to_string());
     assert_eq!(fixed.unwrap().fix, FIX);
+    assert!(trees.until(Instant::now()).now().is_err());
 }

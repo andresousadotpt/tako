@@ -10,9 +10,11 @@ use crate::agents::requests::Requests;
 
 const ID: &str = "toolCallId";
 const RAN_IN: &str = "/rawInput/cwd";
+const SUBAGENT: &str = "/_meta/claudeCode/parentToolUseId";
 
 #[derive(Debug, Default)]
 pub struct FixWatch {
+    heard: u64,
     open: HashMap<String, Open>,
     failed: HashMap<Command, Failed>,
     left: Option<String>,
@@ -21,8 +23,11 @@ pub struct FixWatch {
 
 #[derive(Debug, Default)]
 struct Open {
+    number: u64,
+    subagent: Option<String>,
     call: Call,
     ran_in: Option<String>,
+    command: Option<Command>,
     before: Option<String>,
 }
 
@@ -47,6 +52,27 @@ pub struct Watched<'a> {
 pub fn is_about_a_call(update: &Value) -> bool {
     let kind = update["sessionUpdate"].as_str();
     kind.is_some_and(|kind| UPDATES.contains(&kind))
+}
+
+impl Open {
+    fn add(&mut self, update: &Value, requests: Option<&Requests>) {
+        self.call.add(update);
+        let text = |field: &str| update.pointer(field).and_then(Value::as_str);
+        if let Some(folder) = text(RAN_IN) {
+            self.ran_in = Some(folder.to_string());
+        }
+        if let Some(subagent) = text(SUBAGENT) {
+            self.subagent = Some(subagent.to_string());
+        }
+        self.command = self.call.command(requests).map(|line| Command {
+            line,
+            ran_in: self.ran_in.clone(),
+        });
+    }
+
+    fn waits_for(&self, other: &Open) -> bool {
+        other.number < self.number && other.subagent == self.subagent
+    }
 }
 
 impl FixWatch {
@@ -84,28 +110,26 @@ impl FixWatch {
             return None;
         }
         let id = update[ID].as_str()?;
-        let open = self.open.entry(id.to_string()).or_default();
-        open.call.add(update);
-        if let Some(folder) = update.pointer(RAN_IN).and_then(Value::as_str) {
-            open.ran_in = Some(folder.to_string());
-        }
-        let command = open.call.command(watched.requests).map(|line| Command {
-            line,
-            ran_in: open.ran_in.clone(),
+        self.heard += 1;
+        let open = self.open.entry(id.to_string()).or_insert_with(|| Open {
+            number: self.heard,
+            ..Open::default()
         });
+        let is_new = open.command.is_none();
+        open.add(update, watched.requests);
         if !open.call.has_ended() {
-            let runs_again = command.is_some_and(|own| self.failed.contains_key(&own));
-            if runs_again && open.before.is_none() {
+            let command = open.command.as_ref().filter(|_| is_new);
+            if command.is_some_and(|own| self.failed.contains_key(own)) {
                 open.before = tree_now(watched.trees);
             }
             return None;
         }
         let open = self.open.remove(id)?;
-        self.another_call_ended(watched.trees);
+        self.another_call_ended(&open, watched.trees);
         if turn_was_stopped || open.call.was_stopped() {
             return None;
         }
-        let command = command?;
+        let command = open.command?;
         if open.call.has_failed() {
             self.failed.remove(&command);
             if open.call.has_an_error()
@@ -128,11 +152,17 @@ impl FixWatch {
         FixedError::of(&failed.output, &edits, command.line)
     }
 
-    fn another_call_ended(&mut self, trees: &FolderTrees) {
-        let waiting = self.open.values_mut().filter(|own| own.before.is_some());
-        let mut waiting = waiting.peekable();
-        if waiting.peek().is_some() {
+    fn another_call_ended(&mut self, ended: &Open, trees: &FolderTrees) {
+        if ended.call.only_reads() {
+            return;
+        }
+        let open = self.open.values_mut();
+        let may_wait = open.filter(|own| own.before.is_some() && !own.call.has_started());
+        let (waiting, unclear): (Vec<_>, Vec<_>) = may_wait.partition(|own| own.waits_for(ended));
+        unclear.into_iter().for_each(|own| own.before = None);
+        if !waiting.is_empty() {
             let now = tree_now(trees);
+            let waiting = waiting.into_iter();
             waiting.for_each(|own| own.before.clone_from(&now));
         }
     }

@@ -116,14 +116,18 @@ fn has_answered(task: &Task) -> bool {
 }
 
 fn keeps_something(run: &TaskRun) -> bool {
+    run.run.state == RunState::Done && can_still_make_an_item(run)
+}
+
+pub fn can_still_make_an_item(run: &TaskRun) -> bool {
     let has_the_stage = run.run.entries.iter().any(|entry| match entry {
         LoopEntry::Stage(stage) => stage.name == KEEP && stage.arms.is_empty(),
         LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => false,
     });
-    has_the_stage && run.run.state == RunState::Done && most_items(run) > 0
+    has_the_stage && !run.learning.has_kept && most_items(run) > 0
 }
 
-pub fn most_items(run: &TaskRun) -> usize {
+fn most_items(run: &TaskRun) -> usize {
     run.learning.dose(&run.for_task.found).most_items()
 }
 
