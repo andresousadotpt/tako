@@ -60,4 +60,4 @@ To run the same checks on your Mac, see [PR checks](.github/about.md#pr-checks).
 
 Open an issue with one of the [issue forms](https://github.com/andresousadotpt/tako/issues/new/choose): Bug, Crash, Feature, Task, Spike, Docs, or Test.
 
-Never report a security problem in a public issue. [SECURITY.md](SECURITY.md) says how to report it in private.
+A security problem gets a public issue too, until tako's first release. [SECURITY.md](SECURITY.md) says what to put in it, and what changes after the release.

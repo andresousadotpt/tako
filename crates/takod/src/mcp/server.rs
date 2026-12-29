@@ -148,6 +148,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::os::fd::AsFd;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use http::header::{ACCEPT, AUTHORIZATION, HOST, ORIGIN};
     use serde_json::{Value, json};
@@ -157,6 +158,7 @@ mod tests {
     use crate::mcp::token::grant_for;
 
     const PORT: u16 = 49_152;
+    const WAIT: Duration = Duration::from_secs(10);
     const OLDER_VERSION: &str = "2025-11-25";
     const CURRENT_VERSION: &str = "2026-07-28";
 
@@ -207,7 +209,7 @@ mod tests {
         let server = server();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
-        let mut client = std::net::TcpStream::connect(address).unwrap();
+        let mut client = std::net::TcpStream::connect_timeout(&address, WAIT).unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         let _copy = is_held_twice.then(|| stream.as_fd().try_clone_to_owned().unwrap());
         client

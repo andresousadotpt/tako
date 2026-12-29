@@ -100,9 +100,9 @@ For anyone who wants to know why tako works this way, or wants to change it. Sta
 
 ### Contributing
 
-| Page                               | What you learn                              |
-| ---------------------------------- | ------------------------------------------- |
-| [Contributing](../CONTRIBUTING.md) | Build tako, run it, and open a PR           |
-| [Rules](../AGENTS.md)              | The rules every person and agent follows    |
-| [Checks](../.github/about.md)      | What CI runs, and the settings of the repo  |
-| [Security](../SECURITY.md)         | How to report a security problem in private |
+| Page                               | What you learn                             |
+| ---------------------------------- | ------------------------------------------ |
+| [Contributing](../CONTRIBUTING.md) | Build tako, run it, and open a PR          |
+| [Rules](../AGENTS.md)              | The rules every person and agent follows   |
+| [Checks](../.github/about.md)      | What CI runs, and the settings of the repo |
+| [Security](../SECURITY.md)         | How to report a security problem           |

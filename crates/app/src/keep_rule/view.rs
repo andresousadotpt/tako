@@ -14,7 +14,7 @@ use crate::labels::keep_rule as labels;
 use crate::parts::button::{ButtonKind, button, is_a_stop_for_tab};
 use crate::parts::dropdown::dropdown;
 use crate::parts::error_line::ASK_AN_AGENT;
-use crate::parts::menu::{menu_box, under_the_control};
+use crate::parts::menu::{menu_box, opens_a_menu, under_the_control};
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -153,10 +153,13 @@ impl KeepRule {
             .debug_selector(|| "repo-of-the-rule".to_string())
             .when(shows, |control| {
                 control.border_color(hsla(cx.palette().active))
-            })
-            .when(!shows, |control| {
-                control.on_click(cx.listener(|keep, _, _, cx| keep.show_the_repos(true, cx)))
             });
+        let control = opens_a_menu(
+            control,
+            shows,
+            cx.listener(|keep, _, _, cx| keep.show_the_repos(true, cx)),
+            cx.listener(|keep, _, _, cx| keep.show_the_repos(false, cx)),
+        );
         div()
             .relative()
             .flex_none()

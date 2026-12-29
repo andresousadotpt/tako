@@ -80,7 +80,9 @@ impl Setup {
     fn view_and_settle(&self) -> Worktree {
         let mut latest = self.view();
         while let Some(changed) = self.next_change(LONGER_THAN_A_CHANGE_TAKES) {
-            latest = changed;
+            if changed.revision >= latest.revision {
+                latest = changed;
+            }
         }
         latest
     }
