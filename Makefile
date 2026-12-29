@@ -13,10 +13,12 @@ TYPING_LIMIT_MS ?= 16
 FILE_PATHS_LIMIT_MS ?= 16
 SPEED_LIMITS := START_LIMIT_MS=$(START_LIMIT_MS) TYPING_LIMIT_MS=$(TYPING_LIMIT_MS) FILE_PATHS_LIMIT_MS=$(FILE_PATHS_LIMIT_MS)
 ARGS ?=
+LANGUAGE_SERVERS := crates/integration/language-servers
+LANGUAGE_SERVER_TESTS := mac_language_servers mac_language_server_edits mac_language_server_calls mac_language_server_colors mac_language_server_hints mac_language_server_sandbox
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-language-servers install-language-servers check-language-servers test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -71,7 +73,18 @@ check-speed:
 	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && $(SPEED_LIMITS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
 
 test-mac:
-	cargo test --locked -p tako-integration --test mac --test mac_language_servers --test mac_language_server_edits --test mac_language_server_calls --test mac_language_server_colors --test mac_language_server_hints --test mac_language_server_sandbox -- --ignored
+	cargo test --locked -p tako-integration --test mac -- --ignored
+	$(MAKE) test-language-servers
+
+test-language-servers:
+	cargo test --locked --no-fail-fast -p tako-integration $(foreach test,$(LANGUAGE_SERVER_TESTS),--test $(test)) -- --ignored
+
+install-language-servers:
+	rustup component add rust-analyzer rust-src
+	npm ci --ignore-scripts --prefix $(LANGUAGE_SERVERS)
+
+check-language-servers:
+	scripts/check-language-servers.sh $(LANGUAGE_SERVERS)
 
 test-hosts:
 	cargo test --locked -p tako-integration --test hosts -- --ignored reads
@@ -90,7 +103,7 @@ check-workflows:
 	$(ZIZMOR) .github
 
 previews:
-	cargo test -p tako-app --bin tako-app previews -- --ignored --test-threads=1 --nocapture
+	cargo test --locked -p tako-app --bin tako-app previews -- --ignored --test-threads=1 --nocapture
 
 run-takod:
 	cargo build --locked -p takod -p tako -p tako-model

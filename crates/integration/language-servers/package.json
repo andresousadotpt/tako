@@ -1,0 +1,7 @@
+{
+    "name": "tako-language-servers",
+    "private": true,
+    "devDependencies": {
+        "typescript": "7.1.2"
+    }
+}

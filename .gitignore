@@ -15,6 +15,7 @@
 /target
 /spikes/*/target
 /node_modules
+/crates/integration/language-servers/node_modules
 
 /site/node_modules
 /site/dist

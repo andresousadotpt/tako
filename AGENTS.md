@@ -79,6 +79,15 @@ The mockups in [design/](design/README.md) decide how every screen looks.
 - **No mockup, no build.** A screen, a state, or a part that no mockup shows gets one first. Draw it in `design/mockups.figcraft`, and add its PNG to [design/previews/](design/previews/README.md).
 - **The user approves every new mockup** before you build from it. An accepted TDD doesn't approve a mockup that isn't drawn yet.
 
+### Tests
+
+A change to how tako works comes with automated tests, and CI runs them on a Mac. [TDD 0004](docs/tdds/0004-tests.md#levels) names the levels.
+
+- **A change in behavior** gets a test at the level TDD 0004 names.
+- **A change you can see** gets a UI test.
+- **A change that goes through `takod` or an outside program** gets an end-to-end test.
+- **What no test can cover:** list it in the issue and the PR, and say why.
+
 ### Glossary
 
 [GLOSSARY.md](GLOSSARY.md) lists every tako term. Use it, and keep it up to date.

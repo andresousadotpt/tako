@@ -9,6 +9,9 @@ on:
 permissions:
     contents: read
 
+env:
+    CARGO_DENY_VERSION: 0.22.3
+
 jobs:
     changes:
         if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
@@ -71,7 +74,6 @@ jobs:
         runs-on: macos-15
         timeout-minutes: 60
         env:
-            CARGO_DENY_VERSION: 0.22.3
             CARGO_INCREMENTAL: 0
             CARGO_PROFILE_DEV_DEBUG: 0
             CARGO_TERM_COLOR: always
@@ -163,6 +165,107 @@ jobs:
                   cargo clean --workspace --release
                   du -sh target
                   df -h /
+
+    language-servers:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: macos-15
+        timeout-minutes: 45
+        cache-mode: read
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/bin/cargo-deny
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+
+            - name: Install rust-analyzer and TypeScript 7
+              run: make install-language-servers
+
+            - name: Put both on the PATH
+              run: |
+                  dirname "$(rustup which rust-analyzer)" >> "${GITHUB_PATH}"
+                  echo "${GITHUB_WORKSPACE}/crates/integration/language-servers/node_modules/.bin" >> "${GITHUB_PATH}"
+
+            - name: Check that both have the pinned version
+              run: make check-language-servers
+
+            - name: Run the language server tests
+              run: make test-language-servers
+
+    previews:
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: macos-15
+        timeout-minutes: 60
+        cache-mode: read
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/bin/cargo-deny
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+
+            - name: Remove old pictures
+              run: rm -rf target/previews
+
+            - name: Draw the previews
+              run: make previews
+
+            - uses: actions/upload-artifact@v7.0.1
+              if: ${{ !cancelled() }}
+              with:
+                  name: previews
+                  path: target/previews/*.png
+                  if-no-files-found: error
+                  retention-days: 14
+                  compression-level: 0
 
     linux:
         if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci')
