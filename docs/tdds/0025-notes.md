@@ -1,6 +1,6 @@
 # 0025 Notes
 
-**Status:** Draft · 2026-12-29
+**Status:** Accepted · 2026-12-29
 
 ## Context
 
@@ -274,7 +274,7 @@ Retries must use the same **key**, or the server can't spot a repeat.
 
 Nobody builds these before @andresousadotpt approves a drawing:
 
-1. **The note while you edit,** with its marks. The biggest one: see [Open](#open).
+1. **The note while you edit,** with its marks. It's the biggest one.
 2. **The menus** of **Repo**, **Area**, and **+ Link**, also with nothing in them.
 3. **Delete:** a **Delete note** row in the menu of a right-click on a note in the list, ⌫ on the picked row, and the line with **Undo**.
 4. **"Saved as a note."** under an arm's answer, and "There's no answer to save yet."
@@ -342,17 +342,13 @@ Each step is one pull request, and leaves tako working.
 
 ## Open
 
-For @andresousadotpt to decide:
-
-1. **How does a note look while you edit it?** Recommended: like screen 19 while you read, and with its Markdown marks while you type. The other way is to build our own editor that hides the marks, as Obsidian does. That's a project of its own, and it can come later with no change to the files.
-2. **Which notes may an arm see?** Recommended: the ones linked to its session's repos, and the ones with no repo.
-    - **What you get:** your general notes help every arm. tako doesn't show a note linked to a private repo to an arm in another repo.
-    - **The cost:** **New note** on the Notes page links to nothing. So tako shows that note to every arm that searches, in every repo, until you link it to a repo. A note linked only to a concept has no repo either. The bottom line of the note says so. An arm also misses a note about another repo that could help.
-    - **The stricter way:** only the notes linked to its session's repos. Then tako never shows a note that you forgot to link, but your general notes never help an arm.
-    - **Today:** [Notes](../learning/notes.md#where-notes-go) says only "your notes", which means all.
-3. **May an arm write notes?** [TDD 0007](0007-mcp.md#takos-mcp-server) lists `note_add` for arms, and left this open. Recommended: no. tako gives arms no tool for it, and only bots get one (#86). "Save this" keeps an arm's answer when you ask.
-
 The numbers with no source are first guesses `[AI INFERRED]`: the times between saves, 100 rows, 80 characters, 1 MiB, and 10,000 notes.
+
+What @andresousadotpt decided on 2026-12-29:
+
+- **A note shows its Markdown marks while you type,** and looks like screen 19 while you read. An editor that hides the marks, as in Obsidian, can come later with no change to the files.
+- **An arm sees the notes linked to its session's repos, and the ones with no repo.** So a new note is shown to every arm until you link it to a repo. The bottom line of the note says so. An arm never sees a note linked only to a repo outside its session.
+- **Arms can't write notes.** Only bots get a tool for it (#86). "Save this" keeps an arm's answer when you ask.
 
 ## Sources
 
