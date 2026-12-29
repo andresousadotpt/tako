@@ -35,16 +35,29 @@ pub fn write(home: &Path, repo: &RepoId, changes: &[(KeyPath, Value)]) -> Result
     if changes.is_empty() {
         return Ok(());
     }
+    change(home, repo, |values| {
+        let changes = changes.iter();
+        changes
+            .map(|(key, value)| change_from(values, key, value))
+            .collect()
+    })
+}
+
+pub fn set(home: &Path, repo: &RepoId, setting: &SettingsSetParams) -> Result<(), SetError> {
+    change(home, repo, |_| vec![setting.clone()])
+}
+
+fn change(
+    home: &Path,
+    repo: &RepoId,
+    changes: impl FnOnce(&Value) -> Vec<SettingsSetParams>,
+) -> Result<(), SetError> {
     let _one_write = ONE_WRITE_AT_A_TIME
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
     let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
-    let values = store.snapshot().values;
-    let changes: Vec<SettingsSetParams> = changes
-        .iter()
-        .map(|(key, value)| change_from(&values, key, value))
-        .collect();
+    let changes = changes(&store.snapshot().values);
     store.write_together(&changes).map(drop)
 }
 

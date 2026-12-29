@@ -1,9 +1,11 @@
+use std::path::Path;
+
 use gpui::{
     Anchor, AppContext, Context, Div, InteractiveElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use serde_json::{Value, json};
-use tako_protocol::loop_file::LoopFileContent;
+use tako_protocol::loop_file::{LoopFile, LoopFileContent};
 use tako_terminal::visible;
 
 use super::nearest::{Definition, nearest};
@@ -15,21 +17,44 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 const SETTING: &str = "default_loop";
-const AUTO: &str = "auto";
+pub const AUTO: &str = "auto";
 
-struct Choice {
-    name: String,
-    label: String,
+pub struct LoopToPick {
+    pub name: String,
+    pub label: String,
+}
+
+pub fn loops_to_pick(files: &[LoopFile], folder: Option<&Path>) -> Vec<LoopToPick> {
+    let auto = LoopToPick {
+        name: AUTO.to_string(),
+        label: labels::AUTO.to_string(),
+    };
+    let loops = nearest(files, folder).into_iter();
+    let loops = loops.filter_map(|file| match &file.content {
+        LoopFileContent::Loop(fields) => Some(LoopToPick {
+            name: file.name().to_string(),
+            label: match &fields.shown_name {
+                Some(shown) => visible(shown),
+                None => capitalized(&visible(&file.name)),
+            },
+        }),
+        LoopFileContent::Error(_) => None,
+    });
+    std::iter::once(auto).chain(loops).collect()
+}
+
+pub fn label_of(name: &str, choices: &[LoopToPick]) -> String {
+    let choice = choices.iter().find(|choice| choice.name == name);
+    choice.map_or_else(
+        || capitalized(&visible(name)),
+        |choice| choice.label.clone(),
+    )
 }
 
 impl ArmsPage {
     pub(super) fn default_loop(&self, cx: &Context<ArmsPage>) -> Div {
         let picked = self.picked_default(cx);
-        let choices = self.loops_for_every_repo();
-        let label = choices
-            .into_iter()
-            .find(|choice| choice.name == picked)
-            .map_or_else(|| capitalized(&visible(&picked)), |choice| choice.label);
+        let label = label_of(&picked, &self.loops_for_every_repo());
         let connection = self.connection.read(cx);
         let can_save = connection.settings_arrived() && connection.settings_file_error().is_none();
         let control = if can_save {
@@ -97,23 +122,8 @@ impl ArmsPage {
         name.to_string()
     }
 
-    fn loops_for_every_repo(&self) -> Vec<Choice> {
-        let auto = Choice {
-            name: AUTO.to_string(),
-            label: labels::AUTO.to_string(),
-        };
-        let loops = nearest(&self.loops.files, None).into_iter();
-        let loops = loops.filter_map(|file| match &file.content {
-            LoopFileContent::Loop(fields) => Some(Choice {
-                name: file.name().to_string(),
-                label: match &fields.shown_name {
-                    Some(shown) => visible(shown),
-                    None => capitalized(&visible(&file.name)),
-                },
-            }),
-            LoopFileContent::Error(_) => None,
-        });
-        std::iter::once(auto).chain(loops).collect()
+    fn loops_for_every_repo(&self) -> Vec<LoopToPick> {
+        loops_to_pick(&self.loops.files, None)
     }
 }
 

@@ -51,6 +51,7 @@ pub struct SidebarData<'a> {
     pub rename: &'a Entity<RenameSession>,
     pub arms: u32,
     pub ready: usize,
+    pub repos: usize,
     pub window: &'a Window,
 }
 
@@ -109,7 +110,7 @@ pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .child(traffic_lights_space())
         .child(brand(cx))
         .child(new_session(cx))
-        .child(nav(data.selection, data.ready, cx))
+        .child(nav(&data, cx))
         .children(sessions(&data, cx))
         .child(footer(data.arms, data.selection, cx))
 }
@@ -188,23 +189,24 @@ fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
         .child(shortcut_hint(labels::NEW_SESSION_KEYS, cx))
 }
 
-fn nav(selection: &Selection, ready: usize, cx: &Context<Workspace>) -> impl IntoElement {
+fn nav(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
         .flex_none()
         .mt(px(7.))
-        .children(Page::ALL.map(|page| nav_item(page, selection, ready, cx)))
+        .children(Page::ALL.map(|page| nav_item(page, data, cx)))
 }
 
-fn nav_item(
-    page: Page,
-    selection: &Selection,
-    ready: usize,
-    cx: &Context<Workspace>,
-) -> AnyElement {
-    let selected = selection == &Selection::Page(page);
-    let count = (page == Page::Practice && ready > 0).then(|| labels::practice::ready(ready));
+fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyElement {
+    let selected = data.selection == &Selection::Page(page);
+    let count = match page {
+        Page::Practice if data.ready > 0 => {
+            Some(("practice-count", labels::practice::ready(data.ready)))
+        }
+        Page::Repos if data.repos > 0 => Some(("repos-count", data.repos.to_string())),
+        _ => None,
+    };
     row(page.id().into(), selected, cx)
         .debug_selector(move || page.id().to_string())
         .on_click(
@@ -216,9 +218,9 @@ fn nav_item(
         .h(px(30.))
         .child(icon(page.icon(), cx))
         .child(div().flex_1().child(page.label()))
-        .children(count.map(|count| {
+        .children(count.map(|(id, count)| {
             div()
-                .debug_selector(|| "practice-count".to_string())
+                .debug_selector(move || id.to_string())
                 .text_role(TextRole::Small, cx)
                 .text_color(hsla(cx.palette().muted))
                 .child(count)

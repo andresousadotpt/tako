@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::business_knowledge::{
-    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+    KeepRuleParams, KeepRuleResult, KeptRules, RuleInAPromptParams, RuleInAPromptResult,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{Empty, SessionId};
@@ -13,10 +13,25 @@ use tako_protocol::{RpcError, code};
 use crate::business_knowledge::{self, RepoToRead, file};
 use crate::daemon::Daemon;
 use crate::error::without_code;
+use crate::index::KNOWLEDGE_FILE;
 use crate::params::field;
-use crate::scratch;
+use crate::{repo_methods, scratch};
 
 const LONGEST_RULE: usize = 2000;
+
+pub fn list(daemon: &Daemon, params: Option<&Value>) -> Result<KeptRules, RpcError> {
+    let repo: RepoId = field(params, "repo")?;
+    repo_methods::one_of_yours(daemon, &repo)?;
+    let home = &daemon.config().home;
+    let text = file::read(home, &repo).map_err(|error| {
+        let reason = without_code(&error);
+        RpcError::internal(format!("tako can't read {KNOWLEDGE_FILE}: {reason}."))
+    })?;
+    Ok(KeptRules {
+        file: file::path(home, &repo),
+        rules: file::rules_in(&text).map(str::to_string).collect(),
+    })
+}
 
 pub async fn find(
     daemon: Arc<Daemon>,

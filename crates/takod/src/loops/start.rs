@@ -6,6 +6,7 @@ use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, ArmStartParams};
 use tako_protocol::loop_file::{LoopEntry, LoopStage};
 use tako_protocol::model::ModelSetting;
+use tako_protocol::repo_settings::LearningDial;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     ArmOff, Intent, LoopCantStartData, LoopChoice, Plan, PlanArm, PlanState, TaskId, WhyNoLoop,
@@ -28,13 +29,13 @@ use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::arm::Arm;
 use crate::definitions::loop_file::Loop;
-use crate::learning::{LearningDial, LearningOfRun, dial_of};
+use crate::learning::{LearningOfRun, dial_of};
 use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
 use crate::{repo_settings, scratch, tasks};
 
-const DEFAULT_LOOP: &str = "default_loop";
+pub const DEFAULT_LOOP: &str = "default_loop";
 pub(super) const EVERY_ARM_IS_OFF: &str = "Every arm in this loop is off.";
 const STARTS_WITH_A_GATE: &str = "This loop starts with a gate. Put a stage before it.";
 const ONE_LOOP_AT_A_TIME: &str =

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"repo_settings.set","params":{"repo":"github.com/acme/api","setting":"learning_dial","shown":"ship","value":"learn"}}

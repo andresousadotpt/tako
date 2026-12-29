@@ -8,6 +8,17 @@ use crate::storage::RepoId;
 use crate::types::{Empty, SessionId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRulesParams {
+    pub repo: RepoId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRules {
+    pub file: PathBuf,
+    pub rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleInAPromptParams {
     pub session: SessionId,
     pub prompt: String,
@@ -38,6 +49,11 @@ pub struct KeepRuleResult {
 }
 
 impl Client {
+    pub fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError> {
+        let repo = repo.clone();
+        self.call_with(method::BUSINESS_KNOWLEDGE_LIST, &KeptRulesParams { repo })
+    }
+
     pub fn rule_in_a_prompt(
         &self,
         params: &RuleInAPromptParams,

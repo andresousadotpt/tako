@@ -65,6 +65,7 @@ mod privacy;
 mod pull_request_story;
 mod pull_requests;
 mod rename_session;
+mod repos_page;
 mod reset;
 mod restart;
 mod retro;

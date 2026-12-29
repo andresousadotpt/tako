@@ -11,6 +11,7 @@ use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
 use crate::pages::{EmptyState, Page};
 use crate::practice_page::PracticePage;
+use crate::repos_page::ReposPage;
 use crate::session_view::SessionView;
 use crate::settings_page::SettingsPage;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -30,6 +31,7 @@ pub struct Views<'a> {
     pub settings: &'a Entity<SettingsPage>,
     pub arms: &'a Entity<ArmsPage>,
     pub practice: &'a Entity<PracticePage>,
+    pub repos: &'a Entity<ReposPage>,
 }
 
 pub fn render(
@@ -54,6 +56,9 @@ fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpu
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
+        Selection::Page(Page::Repos) if views.repos.read(cx).has_repos(cx) => {
+            views.repos.clone().into_any_element()
+        }
         Selection::Page(page) => match page.empty_state() {
             Some(EmptyState { title, body }) => {
                 empty_state(title, body.to_string(), cx).into_any_element()

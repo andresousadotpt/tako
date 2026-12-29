@@ -8,7 +8,7 @@ use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
 use crate::blank::TaskBlankParams;
 use crate::business_knowledge::{
-    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+    KeepRuleParams, KeepRuleResult, KeptRules, RuleInAPromptParams, RuleInAPromptResult,
 };
 use crate::client::{CallError, Client};
 use crate::definition::{DefinitionCreateParams, DefinitionCreated};
@@ -53,6 +53,7 @@ use crate::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestOpenParams,
     PullRequests,
 };
+use crate::repo_settings::{RepoSettingsList, RepoSettingsSetParams};
 use crate::retro::TaskRetroParams;
 use crate::rule::PermissionRuleChangeParams;
 use crate::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
@@ -60,7 +61,8 @@ use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use crate::storage::{
-    FileVaultCheckResult, RepoBranchResult, RepoListResult, SettingsGetResult, SettingsSetParams,
+    FileVaultCheckResult, RepoBranchResult, RepoId, RepoListResult, SettingsGetResult,
+    SettingsSetParams,
 };
 use crate::story::DiffStory;
 use crate::task::{CompareId, PlanChange, TaskId};
@@ -116,6 +118,9 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeSourceParams,
     ) -> Result<PracticeSourceResult, CallError>;
+    fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError>;
+    fn set_repo_setting(&self, params: &RepoSettingsSetParams) -> Result<Empty, CallError>;
+    fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError>;
     fn rule_in_a_prompt(
         &self,
         params: &RuleInAPromptParams,
@@ -432,6 +437,18 @@ impl Takod for Client {
         params: &PracticeSourceParams,
     ) -> Result<PracticeSourceResult, CallError> {
         Client::practice_source(self, params)
+    }
+
+    fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError> {
+        Client::list_repo_settings(self)
+    }
+
+    fn set_repo_setting(&self, params: &RepoSettingsSetParams) -> Result<Empty, CallError> {
+        Client::set_repo_setting(self, params)
+    }
+
+    fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError> {
+        Client::kept_rules(self, repo)
     }
 
     fn rule_in_a_prompt(

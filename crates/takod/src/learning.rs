@@ -20,7 +20,7 @@ pub use blank::{
 pub use coach::{ThenAsks, answered, ask, asks_for_choices, coach_of, ended as coach_ended, judge};
 pub use coach_prompt::ASK_WHY;
 pub use compare::{PinAt, Verdict};
-pub use dial::{LearningDial, dial_of};
+pub use dial::{LEARNING_DIAL, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back};
 pub use guess::answer;

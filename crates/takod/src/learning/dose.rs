@@ -1,7 +1,6 @@
 use tako_protocol::loop_file::LoopLearning;
+use tako_protocol::repo_settings::LearningDial;
 use tako_protocol::task::{Found, Stakes};
-
-use super::dial::LearningDial;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dose {
