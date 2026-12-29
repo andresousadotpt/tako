@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -9,7 +9,7 @@ use tako_integration::git::git;
 use tako_integration::{TestTakod, WAIT, next_notification_named};
 use tako_protocol::Client;
 use tako_protocol::index::{
-    CodeSearchParams, DocKind, DocsSearchParams, IndexProgress, RootKind, RootState,
+    CodeSearchParams, DocKind, DocsSearchParams, IndexProgress, RootKind, RootState, RootStatus,
 };
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
@@ -53,6 +53,10 @@ impl Setup {
 
     fn cache(&self) -> PathBuf {
         self.cache.path().join("tako")
+    }
+
+    fn link(&self) -> PathBuf {
+        self.cache.path().join("link")
     }
 
     fn start(&self) -> TestTakod {
@@ -118,6 +122,19 @@ fn doc_titles(client: &Client, params: &DocsSearchParams) -> Vec<String> {
 fn code_paths(client: &Client, query: &str) -> Vec<PathBuf> {
     let result = client.search_code(&code(query)).unwrap();
     result.hits.into_iter().map(|hit| hit.path).collect()
+}
+
+fn library_root(client: &Client) -> RootStatus {
+    let roots = client.index_status().unwrap().roots;
+    let is_library = |root: &RootStatus| root.kind == RootKind::Library;
+    roots.into_iter().find(is_library).unwrap()
+}
+
+fn wait_until_the_library_is(client: &Client, state: RootState) -> RootStatus {
+    wait_for("the state of the library", || {
+        let library = library_root(client);
+        (library.state == state).then_some(library)
+    })
 }
 
 fn database_inode(cache: &Path) -> u64 {
@@ -222,6 +239,63 @@ fn a_hit_shows_no_secret_and_a_folder_that_is_gone_says_so() {
         roots.into_iter().find(|root| root.root == gone)?.error
     });
     assert_eq!(why, "The folder isn't there anymore.");
+}
+
+#[test]
+fn a_folder_that_disappears_says_so_until_it_comes_back() {
+    let setup = Setup::new();
+    let takod = setup.start();
+    let client = takod.connect_as(ClientKind::Test);
+    let app = takod.connect_as(ClientKind::App);
+    let root = library_root(&client).root;
+    let elsewhere = setup.cache.path().join("elsewhere");
+    fs::rename(&root, &elsewhere).unwrap();
+    let stopped = wait_for("the folder to stop", || {
+        let progress = next_notification_named(&app, method::INDEX_PROGRESS);
+        let progress: IndexProgress = serde_json::from_value(progress.params.unwrap()).unwrap();
+        (progress.state == RootState::Stopped).then_some(progress)
+    });
+    assert_eq!(stopped.root, root);
+    let gone = library_root(&client);
+    assert_eq!(
+        gone.error.as_deref(),
+        Some("The folder isn't there anymore.")
+    );
+    assert_eq!(code_paths(&client, "getUserName").len(), 1);
+    fs::rename(&elsewhere, &root).unwrap();
+    let back = wait_until_the_library_is(&client, RootState::Ready);
+    assert_eq!((back.files, back.error), (1, None));
+    fs::write(root.join("src/user.rs"), "pub fn deleteAccount() {}\n").unwrap();
+    wait_for("the code to update", || {
+        (!code_paths(&client, "delete account").is_empty()).then_some(())
+    });
+}
+
+#[test]
+fn a_linked_folder_that_is_gone_at_the_start_keeps_its_index() {
+    let setup = Setup::new();
+    symlink(setup.library.path(), setup.link()).unwrap();
+    let home = setup.home();
+    let settings = format!("knowledge_library:\n  - {}\n", setup.link().display());
+    write(home.path(), takod::SETTINGS_FILE, &settings);
+    let home = Arc::new(home);
+    drop(setup.start_in(Arc::clone(&home)));
+    let root = canonical(setup.library.path());
+    let elsewhere = setup.cache.path().join("elsewhere");
+    fs::rename(&root, &elsewhere).unwrap();
+    let cache = setup.cache();
+    let takod = TestTakod::start_shared(home, move |config| config.cache = cache);
+    let client = takod.connect_as(ClientKind::Test);
+    let gone = wait_for("the library", || {
+        let roots = client.index_status().unwrap().roots;
+        roots
+            .into_iter()
+            .find(|root| root.kind == RootKind::Library)
+    });
+    assert_eq!((gone.state, &gone.root), (RootState::Stopped, &root));
+    assert_eq!(code_paths(&client, "getUserName").len(), 1);
+    fs::rename(&elsewhere, &root).unwrap();
+    wait_until_the_library_is(&client, RootState::Ready);
 }
 
 #[test]

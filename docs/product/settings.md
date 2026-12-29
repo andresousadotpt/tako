@@ -128,6 +128,7 @@ Each event goes to a macOS notification, stays in tako, or is off.
 ## Knowledge library
 
 - Link repos and folders. Each one shows how many files are indexed, or how far indexing got. The list is `knowledge_library` in `settings.yaml`.
+- A folder that disappears, like one on a disk you eject, says so. Search still finds what tako indexed before.
 - **Unlink** a folder when you don't need it. tako drops its index, never your files.
 - Search the library from here. You see each file's best line, with secrets removed. Click one to show it in Finder.
 - tako leaves out hidden files, and files whose names often hold secrets, like `*.pem`.
