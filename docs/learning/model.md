@@ -62,7 +62,7 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 ## Ledgers
 
 - **Black box ledger**: code you shipped but never reviewed, predicted, or wrote. A "bus factor of you" for each module. Keep it small, not empty.
-- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time. A skip never lowers your level.
+- **Learning debt**: reviews you skipped (urgent loop, skipped questions). tako offers to clear them in calm time. A skip never lowers your level. It clears when you explain its code back, and it's right on the first or on the second try. Reading the code clears only a black box. @andresousadotpt decided this on 2026-12-29.
 - **Delegation ratio**: per area, how much you predicted or wrote versus only approved. Shown, not enforced. There is no limit on prompts.
 
 ## Friction

@@ -1,6 +1,6 @@
 # 0027 Progress
 
-**Status:** Review · 2026-12-29
+**Status:** Accepted · 2026-12-29
 
 ## Context
 
@@ -74,7 +74,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 
 - **A month** is a month on your calendar, in your Mac's time zone, as a day is in [Practice](0023-practice.md#which-items-are-ready). The files hold UTC. When you travel, an answer near midnight can move to the other month.
 - **This month** goes from its first day until now. **Last month** is the whole month before it.
-- **The change** shows only for predictions and concepts, as on screen 20 ([Open](#open), 4). No arrows, and no color for up or down.
+- **The change** shows only for predictions and concepts, as on screen 20. No arrows, and no color for up or down.
 - **The first month,** or a last month with too few answers: no "up from".
 - **A new month:** the page asks again when its window becomes active on a new day.
 
@@ -93,7 +93,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 - **A branch you merge with no PR** doesn't count: the number says "PRs".
 - **"Most while arms worked"** shows when it's true for more than half of this month's answers that know it.
 
-**The page says "concept", not "area".** In the [glossary](../../GLOSSARY.md), an area is a concept or a code area, and only concepts count here ([Open](#open), 1).
+**The page says "concept", not "area".** In the [glossary](../../GLOSSARY.md), an area is a concept or a code area, and only concepts count here.
 
 - **Files would count too much.** One guess can name 10 files, so one good guess could prove 10 areas at once.
 - **One guess can still move several concepts:** those of its first file.
@@ -136,7 +136,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 | Black box | You read the file, answer about it, or write in it ([TDD 0021](0021-learner-model.md#ledgers))      |
 | Skip      | You explain the code back in one or two sentences, and it's right on the first or on the second try |
 
-The rule for a black box works today. The rule for a skip is a proposal ([Open](#open), 3). It's the same on this page and in a learning session ([TDD 0028](https://github.com/andresousadotpt/tako/pull/290)):
+The rule for a black box works today. The rule for a skip is new. It's the same on this page and in a learning session ([TDD 0028](https://github.com/andresousadotpt/tako/pull/290)):
 
 - **Reading isn't enough.** TDD 0021 clears a skip when "you did it later". What you skipped is a question, so you answer one.
 - **It must be right,** as [before a pull request](0022-learning-gates.md#explain-back). There too, a gap that you leave goes to learning debt.
@@ -190,13 +190,13 @@ The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for 
 - **Time alone takes nothing away.** The levels don't drop with time today: only a check comes due.
 - **A skip changes nothing.** A gap, like "I don't know", makes the check due now. So the tentacle gets paler at once, but it stays.
 - **Proven and mastered differ.** Level 4 is proven, and level 5 is mastered. So the page can show 9 proven concepts and 5 tentacles, the numbers of screen 20.
-- **"Tentacle", never "arm",** in the app: an arm is an agent. The glossary and Motivation say that an arm grows when you master an area. With the build, both say that a tentacle grows for each concept you master.
+- **"Tentacle", never "arm",** in the app: an arm is an agent. A tentacle grows for each concept you master, as in [Motivation](../learning/motivation.md#your-tako-is-your-knowledge).
 
 ### No streaks, and no reward for volume
 
 - **Nothing counts days in a row,** and nothing says how long you were away.
 - **No goal, no target, and no record.** The page never asks for more PRs or more items.
-- **Shipped and Practice are plain facts:** no blue, and no change from last month ([Open](#open), 4).
+- **Shipped and Practice are plain facts:** no blue, and no change from last month.
 - **The pet grows from right answers on different days or tasks,** never from the number of items. [One step per task](0021-learner-model.md#levels), or per day in practice, is the limit already.
 
 ### Parts
@@ -269,7 +269,7 @@ Screen 20 shows one full month in light. No drawing shows these:
 | **A log of merged PRs per repo**          | **Chosen.** It stays when a session goes                                 |
 | Read the PRs from the sessions            | No: a deleted session would lower your number                            |
 | Ask the git host each time                | No: it's slow, fails offline, and counts PRs that tako didn't open       |
-| **A right explain back clears a skip**    | **Proposed.** You did it later, and the learning session has one too     |
+| **A right explain back clears a skip**    | **Chosen.** You did it later, and the learning session has one too       |
 | Reading the file clears it                | No: it tests nothing, and the learning session would need the same rule  |
 | Only the learning session clears it       | No: it takes 25 minutes, and the reminder says 5                         |
 | **Start opens the code first**            | **Chosen.** It works with what's there, and costs nothing until you send |
@@ -307,10 +307,14 @@ Each step updates the docs it touches, like the file list in [TDD 0003](0003-sto
 
 ## Open
 
-1. **Do only concepts count as "proven" and "mastered"?** Recommended: yes. Proven is level 4 or 5, and mastered is level 5. The page then says "concept" in place of "area", the pet gets other names on screen 20, the pet's row in the glossary changes, and most people start near 0. The other way is to count code too. It keeps the words of screen 20, but one guess can prove 10 files at once.
-2. **Can the pet lose a tentacle?** Recommended: only a wrong answer takes one away. A due check makes it paler, and "I don't know" does that at once. The other way is that it goes when the check is due. Then a long break costs you.
-3. **What clears a skipped review?** Recommended: a right explain back, here and in the [learning session](https://github.com/andresousadotpt/tako/pull/290). The other way is that reading the code is enough. It needs no card, no agent, and no tokens, but it tests nothing, and the learning session must then use that rule too.
-4. **Do Shipped and Practice show the change from last month?** Recommended: no, as on screen 20, because tako doesn't reward volume. #61 asks for the change, so its text then changes. The other way needs a new drawing, and makes "more" look better.
+Nothing.
+
+What @andresousadotpt decided on 2026-12-29:
+
+- **Only concepts count** as proven and mastered. Proven is level 4 or 5, and mastered is level 5. So the page says "concept", not "area", and the pet gets other names than on screen 20.
+- **Only a wrong answer takes a tentacle away.** A due check makes it paler, and "I don't know" does that at once.
+- **A right explain back clears a skipped review,** here and in the learning session. Reading clears only a black box.
+- **Shipped and Practice show no change from last month,** because tako doesn't reward volume.
 
 ## Sources
 
