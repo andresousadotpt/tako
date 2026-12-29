@@ -298,7 +298,7 @@ Some things only a signed build, a real agent, or a real login shows. They never
 
 ### CI
 
-Six jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label.
+Six jobs in the workflow from #3, plus zizmor and `gate`. All follow [ADR 0011](../adrs/0011-ci-security.md): `contents: read` and no secrets. They run on each push to `main`, and on a PR with the `run-ci` label. `gate` also runs without the label, and fails.
 
 | Job              | Runner         | Steps                                                                                                                                                                                                                       |
 | ---------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -308,6 +308,7 @@ Six jobs in the workflow from #3, plus zizmor. All follow [ADR 0011](../adrs/001
 | Previews         | `macos-15`     | `make previews`, then uploads the pictures                                                                                                                                                                                  |
 | Linux            | `ubuntu-24.04` | `cargo check --locked` on `takod`, the CLI, and the protocol crate (#97)                                                                                                                                                    |
 | Site             | `ubuntu-24.04` | `make check-site`: the docs site's tests, then a build that fails on a broken link ([ADR 0023](../adrs/0023-docs-site.md))                                                                                                  |
+| Gate             | `ubuntu-24.04` | Fails unless every job passed, or was rightly skipped for the kind of change                                                                                                                                                |
 
 - **A change to only docs, designs, or the docs site skips the four Mac jobs.** A job on Linux checks the Markdown and the comments instead. `scripts/has-code-changes.sh` decides. [ADR 0006](../adrs/0006-system.md) counts as code, because a test of `tako-redact` reads it. @andresousadotpt decided this on 2026-12-25.
 - **`macos-15`, not `macos-latest`.** macOS 15 is the oldest macOS tako runs on ([ADR 0008](../adrs/0008-release.md)). `macos-latest` points at macOS 26 today and moves without a change in the repo. It's an arm64 M1 with 3 CPUs and 7 GB.

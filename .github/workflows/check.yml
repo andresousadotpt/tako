@@ -306,3 +306,24 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: make check-workflows
+
+    gate:
+        if: always()
+        needs: [changes, docs, site, rust, speed, language-servers, previews, linux, workflows]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions: {}
+        steps:
+            - name: Every check ran and passed
+              env:
+                  LABELLED: ${{ github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'run-ci') }}
+                  CODE: ${{ needs.changes.outputs.code }}
+                  NEEDS: ${{ toJSON(needs) }}
+              run: |
+                  [ "$LABELLED" = true ] || { echo "Add the run-ci label."; exit 1; }
+                  case "$CODE" in
+                      true) skipped='["docs"]' ;;
+                      false) skipped='["rust","speed","language-servers","previews"]' ;;
+                      *) echo "The changes job gave no answer."; exit 1 ;;
+                  esac
+                  jq -e --argjson skipped "$skipped" 'to_entries | all(.value.result == (if .key | IN($skipped[]) then "skipped" else "success" end))' <<<"$NEEDS"
