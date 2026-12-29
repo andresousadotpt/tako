@@ -136,7 +136,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 | Black box | You read the file, answer about it, or write in it ([TDD 0021](0021-learner-model.md#ledgers))      |
 | Skip      | You explain the code back in one or two sentences, and it's right on the first or on the second try |
 
-The rule for a black box works today. The rule for a skip is new. It's the same on this page and in a learning session ([TDD 0028](https://github.com/andresousadotpt/tako/pull/290)):
+The rule for a black box works today. The rule for a skip is new. It's the same on this page and in a learning session ([TDD 0028](0028-learning-session.md#what-clears-learning-debt)):
 
 - **Reading isn't enough.** TDD 0021 clears a skip when "you did it later". What you skipped is a question, so you answer one.
 - **It must be right,** as [before a pull request](0022-learning-gates.md#explain-back). There too, a gap that you leave goes to learning debt.
