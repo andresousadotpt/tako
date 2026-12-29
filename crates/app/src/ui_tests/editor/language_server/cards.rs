@@ -89,6 +89,15 @@ fn first_choice() -> Value {
     choices(Value::Null, Value::Null, &[])
 }
 
+fn title_for_a_repo(id: &str, cx: &mut TestAppContext) -> String {
+    let has_the_id = |_: &Repo, info: &mut Value| info["repos"][0]["repo"] = json!(id);
+    let repo = Repo::in_a_folder("ask", has_the_id, cx);
+    repo.offers(first_choice());
+    repo.click(BUTTON, cx);
+    assert!(repo.sees(CHOICE, cx));
+    repo.card_title(cx).unwrap()
+}
+
 #[gpui::test]
 fn choose_starts_with_worktrees_and_never(cx: &mut TestAppContext) {
     let repo = Repo::asks(first_choice(), cx);
@@ -108,6 +117,18 @@ fn choose_starts_with_worktrees_and_never(cx: &mut TestAppContext) {
         repo.status(cx).as_deref(),
         Some("rust-analyzer is reading the repo…")
     );
+}
+
+#[gpui::test]
+fn a_repo_with_no_remote_is_named_by_its_folder(cx: &mut TestAppContext) {
+    let title = title_for_a_repo("local/9f2c4e1b7a3d5c80", cx);
+    assert_eq!(title, "When may rust-analyzer run in api?");
+}
+
+#[gpui::test]
+fn a_repo_with_a_remote_keeps_its_own_name(cx: &mut TestAppContext) {
+    let title = title_for_a_repo("github.com/acme/backend", cx);
+    assert_eq!(title, "When may rust-analyzer run in backend?");
 }
 
 #[gpui::test]

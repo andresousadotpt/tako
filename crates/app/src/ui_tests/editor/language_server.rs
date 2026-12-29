@@ -131,6 +131,11 @@ impl Repo {
         cx.read_entity(&editor, |editor, cx| editor.status_text(cx))
     }
 
+    fn card_title(&self, cx: &mut TestAppContext) -> Option<String> {
+        let editor = self.editor(cx);
+        cx.read_entity(&editor, |editor, _| editor.card_title())
+    }
+
     fn sent(&self, method: &str) -> Vec<Value> {
         self.harness.takod.sent(method)
     }
