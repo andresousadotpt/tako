@@ -273,7 +273,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::git::test_repo::TestRepo;
+    use crate::git::test_repo::{self, TestRepo};
 
     const NO_SSH: &str = "/no/such/ssh";
 
@@ -367,7 +367,7 @@ mod tests {
     }
 
     fn pushes_to(repo: &TestRepo) -> Option<String> {
-        let git = Git::new(Path::new("/usr/bin/git"));
+        let git = test_repo::git_of(Path::new("/usr/bin/git"));
         let names = names(&git, repo.path()).unwrap();
         let urls = PushUrls::read(&git, repo.path(), &names).unwrap();
         let push_to = urls.push_to(Path::new(NO_SSH));
@@ -411,7 +411,7 @@ mod tests {
                 repo.git(&["remote", "set-url", "--push", "origin", first]);
             }
             repo.git(&[&["remote", "set-url"], option, &[second]].concat());
-            let git = Git::new(Path::new("/usr/bin/git"));
+            let git = test_repo::git_of(Path::new("/usr/bin/git"));
             let names = names(&git, repo.path()).unwrap();
             let urls = PushUrls::read(&git, repo.path(), &names).unwrap();
             assert_eq!(urls.push_to(Path::new(NO_SSH)), PushTo::SeveralUrls);
@@ -471,7 +471,7 @@ mod tests {
     }
 
     fn base(repo: &TestRepo, you_set: Option<&str>) -> (Option<String>, Option<String>) {
-        let git = Git::new(Path::new("/usr/bin/git"));
+        let git = test_repo::git_of(Path::new("/usr/bin/git"));
         let remotes = read(&git, Path::new(NO_SSH), repo.path(), you_set).unwrap();
         (remotes.base, remotes.repo.map(|repo| repo.to_string()))
     }

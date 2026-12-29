@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 use crate::arms::attach::arm_works;
 use crate::arms::old_thread;
+use crate::arms::workplace;
 use crate::arms::write_lock::Writer;
 use crate::arms::{self, writes};
 use crate::comeback_methods;
@@ -199,6 +200,9 @@ async fn move_everything(
         }
     }
     keep_old_threads(daemon, &daemon.session_file(session)?)?;
+    workplace::list_folder(daemon, &save.to)
+        .await
+        .map_err(|error| RpcError::cant_save_the_scratch_folder(&error))?;
     let planned = Arc::new(planned);
     let moving = Arc::clone(&planned);
     let way = in_background(move || {

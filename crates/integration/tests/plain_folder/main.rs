@@ -25,6 +25,7 @@ mod empty_clone;
 mod extra;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod first_commit;
+mod git_settings;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod own_cli;
 #[cfg(all(target_os = "macos", debug_assertions))]

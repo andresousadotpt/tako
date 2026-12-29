@@ -215,6 +215,16 @@ impl SessionFile {
             .find(|first| first.folder == folder)
     }
 
+    pub fn folders_arms_worked_in(&self) -> Vec<PathBuf> {
+        let own = self.arms.iter().filter_map(ArmRecord::your_folder);
+        let had_no_commit = self.repos.iter().filter(|entry| entry.repo.is_a_folder());
+        let saves = [&self.saving, &self.saved].into_iter().flatten();
+        own.chain(had_no_commit.map(|entry| entry.folder.as_path()))
+            .chain(saves.map(|saving| saving.to.as_path()))
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
     pub fn repo_in(&self, folder: &Path) -> Option<&RepoId> {
         let mut arms = self.arms.iter();
         let works_there = arms.find(|arm| arm.worktree_folder() == Some(folder));

@@ -13,7 +13,7 @@ pub fn identify(git: &Path, home: &Path, folder: &Path) -> Result<Option<RepoId>
     if scratch::holds(home, folder) {
         return Ok(None);
     }
-    let git = Git::new(git).with_no_network();
+    let git = Git::new(git, home).with_no_network();
     let Some(remotes) = git.read_lines(folder, &["remote"])? else {
         return Ok(None);
     };

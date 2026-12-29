@@ -139,6 +139,7 @@ fn has_a_commit(git: &Git, folder: &Path, head: &str) -> Result<bool, GitError> 
 fn remove_worktree(git: &Git, removal: &Removal) -> Result<(), GitError> {
     let path = removal.worktree.to_string_lossy();
     let args = ["worktree", "remove", "--force", "--force", &path];
+    let git = git.with_hooks(Hooks::Off, &removal.folder)?;
     match git.write(&removal.folder, &args, CHECKOUT_LIMIT) {
         Err(GitError::Failed { .. }) if !removal.worktree.exists() => Ok(()),
         removed => removed,
@@ -174,7 +175,7 @@ fn delete_if_merged(
         }));
     }
     if checked_out_in.is_empty() {
-        git.write(
+        git.with_hooks(Hooks::Off, &removal.folder)?.write(
             &removal.folder,
             &["branch", "--quiet", "-D", branch],
             LOCAL_LIMIT,
@@ -193,7 +194,7 @@ pub fn delete_branch_at(git: &Git, removal: &Removal, commit: &str) -> Result<()
     if is_there.is_none() || checked_out.is_some_and(|worktree| !worktree.is_empty()) {
         return Ok(());
     }
-    git.write(
+    git.with_hooks(Hooks::Off, &removal.folder)?.write(
         &removal.folder,
         &["update-ref", "-d", &reference, commit],
         LOCAL_LIMIT,

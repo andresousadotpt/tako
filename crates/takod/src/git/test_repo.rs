@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use super::{Git, ignore_inherited_repo};
 use crate::config::GIT;
 
+const NO_HOME: &str = "/no/home";
 pub const ALLOW_FILES: &str = "protocol.file.allow=always";
 
 pub struct TestRepo {
@@ -13,7 +14,15 @@ pub struct TestRepo {
 }
 
 pub fn git() -> Git {
-    Git::new(&tako_testkit::git_with_no_settings())
+    git_of(&tako_testkit::git_with_no_settings())
+}
+
+pub fn git_of(program: &Path) -> Git {
+    Git::new(program, Path::new(NO_HOME))
+}
+
+pub fn git_in_home(home: &Path) -> Git {
+    Git::new(&tako_testkit::git_with_no_settings(), home).with_worktrees_in(home)
 }
 
 pub fn git_in(folder: &Path, args: &[&str]) -> String {

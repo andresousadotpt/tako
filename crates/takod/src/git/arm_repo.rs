@@ -1,0 +1,281 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::arm_config::{self, Read};
+use super::arm_folders::{ArmFolders, Stamp};
+use super::git_folders::GitFolder;
+use super::{Git, GitError};
+use crate::scratch::ceiling::CEILING;
+use crate::worktrees::WORKTREES;
+use crate::worktrees::place::POINTS_TO;
+
+const GIT_FOLDER: &str = ".git";
+const CONFIG: &str = "config";
+const SHARED_FOLDER: &str = "commondir";
+const OTHER_REF_STORAGE: &str = "reftable";
+const IN_EVERY_GIT_FOLDER: [&str; 3] = ["HEAD", "objects", "refs"];
+
+pub type Passed = Arc<Mutex<BTreeMap<PathBuf, Stamp>>>;
+type Env = Vec<(&'static str, OsString)>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    place: PathBuf,
+    why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Why {
+    Setting(String),
+    ConfigIsNoFile,
+    LeadsElsewhere,
+    IsBare,
+    CantRead(String),
+    CantReadTheList(String),
+}
+
+enum Found {
+    Nothing,
+    Bare(PathBuf),
+    LeadsElsewhere(PathBuf),
+    Repo {
+        top: PathBuf,
+        own: PathBuf,
+        shared: PathBuf,
+    },
+}
+
+pub fn check(
+    git: &Git,
+    folder: &Path,
+    worktree: Option<&GitFolder>,
+) -> Result<Option<Env>, GitError> {
+    let arms = &git.arm_folders;
+    if let Some(store) = git.store() {
+        return check_shared(git, &real(Path::new(store)));
+    }
+    if let Some(worktree) = worktree {
+        return check_shared(git, &real(worktree.shared()));
+    }
+    if arms.is_empty().map_err(|error| no_list(arms, &error))? {
+        return Ok(None);
+    }
+    let Ok(folder) = fs::canonicalize(folder) else {
+        return Ok(None);
+    };
+    let is_covered = is_covered(arms, &folder)?;
+    match find(git, &folder) {
+        Found::Bare(place) if is_covered => Err(refused(place, Why::IsBare)),
+        Found::LeadsElsewhere(place) if is_covered => Err(refused(place, Why::LeadsElsewhere)),
+        Found::Nothing | Found::Bare(_) => Ok(None),
+        Found::LeadsElsewhere(place) => check_a_link(git, &place),
+        Found::Repo { .. } if !is_covered => Ok(None),
+        Found::Repo { top, own, shared } => {
+            check_config(git, &shared)?;
+            Ok(Some(pinned(top, own, shared)))
+        }
+    }
+}
+
+fn check_shared(git: &Git, shared: &Path) -> Result<Option<Env>, GitError> {
+    if !is_covered(&git.arm_folders, shared)? {
+        return Ok(None);
+    }
+    check_config(git, shared)?;
+    Ok(Some(Env::new()))
+}
+
+fn check_a_link(git: &Git, link: &Path) -> Result<Option<Env>, GitError> {
+    let Some(own) = follow(link) else {
+        return Ok(None);
+    };
+    let shared = shared_folder_of(&own);
+    let arms = &git.arm_folders;
+    if !is_covered(arms, &own)? && !is_covered(arms, &shared)? {
+        return Ok(None);
+    }
+    let above = own.parent().filter(|above| above.ends_with(WORKTREES));
+    let is_a_worktree = above.and_then(Path::parent) == Some(shared.as_path());
+    if own != shared && !is_a_worktree {
+        return Err(refused(own, Why::LeadsElsewhere));
+    }
+    check_config(git, &shared)?;
+    let top = link.parent().unwrap_or(link).to_path_buf();
+    Ok(Some(pinned(top, own, shared)))
+}
+
+fn pinned(top: PathBuf, own: PathBuf, shared: PathBuf) -> Env {
+    vec![
+        ("GIT_DIR", own.into()),
+        ("GIT_COMMON_DIR", shared.into()),
+        ("GIT_WORK_TREE", top.into()),
+    ]
+}
+
+fn find(git: &Git, folder: &Path) -> Found {
+    let ceilings = ceilings(git);
+    for top in folder.ancestors() {
+        if top != folder && ceilings.iter().any(|ceiling| ceiling == top) {
+            return Found::Nothing;
+        }
+        let inside = top.join(GIT_FOLDER);
+        match fs::symlink_metadata(&inside) {
+            Ok(found) if found.is_dir() => return repo_in(top, inside),
+            Ok(_) => return Found::LeadsElsewhere(inside),
+            Err(_) => {}
+        }
+        if is_a_git_folder(top) {
+            return match top.parent() {
+                Some(above) if top.ends_with(GIT_FOLDER) => repo_in(above, top.to_path_buf()),
+                _ => Found::Bare(top.to_path_buf()),
+            };
+        }
+    }
+    Found::Nothing
+}
+
+fn repo_in(top: &Path, git_folder: PathBuf) -> Found {
+    if git_folder.join(SHARED_FOLDER).symlink_metadata().is_ok() {
+        return Found::LeadsElsewhere(git_folder);
+    }
+    Found::Repo {
+        top: top.to_path_buf(),
+        own: git_folder.clone(),
+        shared: git_folder,
+    }
+}
+
+fn is_a_git_folder(folder: &Path) -> bool {
+    let has = |name: &&str| folder.join(name).symlink_metadata().is_ok();
+    IN_EVERY_GIT_FOLDER.iter().all(has)
+}
+
+fn ceilings(git: &Git) -> Vec<PathBuf> {
+    let own = git.own_value(CEILING).map(OsStr::to_os_string);
+    let all = own.or_else(|| env::var_os(CEILING)).unwrap_or_default();
+    env::split_paths(&all).map(|one| real(&one)).collect()
+}
+
+fn follow(link: &Path) -> Option<PathBuf> {
+    if fs::metadata(link).ok()?.is_dir() {
+        return fs::canonicalize(link).ok();
+    }
+    let text = fs::read(link).ok()?;
+    let to = text.strip_prefix(POINTS_TO.as_bytes())?;
+    let to = Path::new(OsStr::from_bytes(to.trim_ascii()));
+    fs::canonicalize(link.parent()?.join(to)).ok()
+}
+
+fn shared_folder_of(own: &Path) -> PathBuf {
+    let shared = fs::read(own.join(SHARED_FOLDER))
+        .ok()
+        .map(|text| own.join(OsStr::from_bytes(text.trim_ascii())));
+    real(&shared.unwrap_or_else(|| own.to_path_buf()))
+}
+
+fn check_config(git: &Git, shared: &Path) -> Result<(), GitError> {
+    let config = shared.join(CONFIG);
+    let cant_read = |error: GitError| refused(config.clone(), Why::CantRead(error.to_string()));
+    let passed = || git.passed.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Ok(stamp) = arm_config::stamp_of(&config).map_err(cant_read)?
+        && passed().get(&config) == Some(&stamp)
+    {
+        return Ok(());
+    }
+    let (settings, stamp) = match arm_config::read(git, &config).map_err(cant_read)? {
+        Read::NoFile => return Ok(()),
+        Read::NotAFile => return Err(refused(config, Why::ConfigIsNoFile)),
+        Read::Settings(settings, stamp) => (settings, stamp),
+    };
+    if let Some(setting) = settings.iter().find(|setting| !setting.is_allowed()) {
+        return Err(refused(config, Why::Setting(setting.to_string())));
+    }
+    if stamp.is_settled() {
+        passed().insert(config, stamp);
+    }
+    Ok(())
+}
+
+fn is_covered(arms: &ArmFolders, real: &Path) -> Result<bool, GitError> {
+    arms.cover(real).map_err(|error| no_list(arms, &error))
+}
+
+fn no_list(arms: &ArmFolders, error: &io::Error) -> GitError {
+    refused(arms.file(), Why::CantReadTheList(error.to_string()))
+}
+
+fn refused(place: PathBuf, why: Why) -> GitError {
+    GitError::Refused(Refusal { place, why })
+}
+
+fn real(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+impl Refusal {
+    pub fn is_before_the_first_commit(&self) -> bool {
+        match self.why {
+            Why::Setting(_) | Why::ConfigIsNoFile | Why::CantRead(_) => {
+                self.place.parent().is_some_and(has_no_commit)
+            }
+            Why::LeadsElsewhere | Why::IsBare | Why::CantReadTheList(_) => false,
+        }
+    }
+}
+
+fn has_no_commit(git_folder: &Path) -> bool {
+    let read = |name: &str| fs::read_to_string(git_folder.join(name)).unwrap_or_default();
+    let head = read("HEAD");
+    let Some(branch) = head.trim().strip_prefix("ref: refs/heads/") else {
+        return false;
+    };
+    let name = format!("refs/heads/{branch}");
+    let is_packed = read("packed-refs").lines().any(|line| {
+        line.split_once(' ')
+            .is_some_and(|(_, packed)| packed == name)
+    });
+    let is_there = |name: &str| git_folder.join(name).symlink_metadata().is_ok();
+    !is_packed && !is_there(OTHER_REF_STORAGE) && !is_there(&name)
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let place = self.place.display();
+        match &self.why {
+            Why::Setting(name) => write!(
+                formatter,
+                "tako runs no git in this repo, because an arm could have changed its settings. {place} sets {name}, and tako doesn't know if you did that. Remove {name} from that file, or move it to your own git config, then try again."
+            ),
+            Why::ConfigIsNoFile => write!(
+                formatter,
+                "tako runs no git in this repo, because an arm could have changed its settings. {place} isn't a normal file. Replace it with one, then try again."
+            ),
+            Why::LeadsElsewhere => write!(
+                formatter,
+                "tako runs no git here, because an arm could have changed which repo this is. {place} leads to another folder. Open the folder that holds the repo's own .git folder."
+            ),
+            Why::IsBare => write!(
+                formatter,
+                "tako runs no git here, because an arm could have made this repo. {place} is a git repo with no files of its own. Open a clone of it."
+            ),
+            Why::CantRead(error) => write!(
+                formatter,
+                "tako runs no git in this repo, because an arm could have changed its settings, and tako can't read {place}: {error}"
+            ),
+            Why::CantReadTheList(error) => write!(
+                formatter,
+                "tako runs no git now, because it can't read {place}, its list of the folders where arms work: {error}. Fix that file, then try again."
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

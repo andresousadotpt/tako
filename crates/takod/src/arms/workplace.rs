@@ -1,14 +1,17 @@
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tako_protocol::arm::ArmId;
 use tako_protocol::types::SessionId;
 
 use super::agent_session::AgentSessionId;
+use super::other_folder::OtherFolder;
 use super::place::Place;
 use super::runner::ArmSpec;
 use super::temp;
 use crate::daemon::Daemon;
+use crate::folder_id;
 use crate::sessions::file::ArmRecord;
 use crate::trust_methods;
 use crate::worktrees::{self, NewWorktree, Worktree};
@@ -108,6 +111,61 @@ pub async fn make_worktree(
     let worktree = create_worktree(daemon, new).await?;
     trust_methods::arm::remember_new_worktree(daemon, session, &worktree.worktree).await;
     Ok(Place::from(worktree))
+}
+
+pub async fn list_its_folders(
+    daemon: &Arc<Daemon>,
+    spec: &ArmSpec,
+    place: &Place,
+) -> Result<(), String> {
+    let others = spec.other_folders.iter().filter_map(OtherFolder::plain);
+    let folders = place.your_folder().into_iter().chain(others);
+    list_folders(daemon, folders.map(Path::to_path_buf).collect()).await
+}
+
+pub async fn list_the_plain_ones(daemon: &Arc<Daemon>, spec: &ArmSpec) -> Result<(), String> {
+    let others = spec.other_folders.iter().filter_map(OtherFolder::plain);
+    let mut folders: Vec<PathBuf> = others.map(Path::to_path_buf).collect();
+    if let Some(own) = spec.workplace.your_folder().map(Path::to_path_buf) {
+        let (looking, looked_at) = (Arc::clone(daemon), own.clone());
+        let identity = tokio::task::spawn_blocking(move || {
+            let config = looking.config();
+            folder_id::identify(&config.git, &config.home, &looked_at)
+        });
+        let identity = identity.await.map_err(|error| error.to_string())?;
+        let identity = identity
+            .ok_or_else(|| format!("tako can't tell which repo {} is in.", own.display()))?;
+        folders.extend(identity.is_plain.then_some(own));
+    }
+    list_folders(daemon, folders).await
+}
+
+pub async fn list_folder(daemon: &Arc<Daemon>, folder: &Path) -> Result<(), String> {
+    list_folders(daemon, vec![folder.to_path_buf()]).await
+}
+
+async fn list_folders(daemon: &Arc<Daemon>, folders: Vec<PathBuf>) -> Result<(), String> {
+    let list = daemon.git_without_your_path().arm_folders().clone();
+    let file = list.file();
+    let listed =
+        tokio::task::spawn_blocking(move || list.add(folders.iter().map(PathBuf::as_path)));
+    listed
+        .await
+        .map_err(io::Error::from)
+        .flatten()
+        .map_err(|error| {
+            format!(
+                "tako can't add the folder to {}, its list of the folders where arms work: {error}.",
+                file.display()
+            )
+        })
+}
+
+pub async fn list_folders_of_every_session(daemon: &Arc<Daemon>) {
+    let folders = daemon.folders_arms_worked_in();
+    if let Err(error) = list_folders(daemon, folders).await {
+        tracing::warn!(%error, "can't list the folders of older sessions");
+    }
 }
 
 async fn create_worktree(daemon: &Daemon, new: &NewWorktree) -> Result<Worktree, String> {

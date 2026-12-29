@@ -36,6 +36,10 @@ impl GitFolder {
         })
     }
 
+    pub fn shared(&self) -> &Path {
+        &self.shared
+    }
+
     pub fn pointer(&self) -> Vec<u8> {
         [
             POINTS_TO.as_bytes(),

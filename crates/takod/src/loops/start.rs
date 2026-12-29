@@ -70,6 +70,12 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let own_scratch = scratch::own_folder(&daemon.config().home, &file);
     let all_folders = folders_of(&identified, params.repo.as_ref());
     let folders = without_scratch(all_folders, own_scratch.as_deref());
+    if let Some(error) = identified
+        .why_git_doesnt_run()
+        .filter(|_| folders.is_empty())
+    {
+        return Err(error);
+    }
     let paths = folders.iter().map(|(folder, _)| folder.clone()).collect();
     let loops = read_definitions(daemon, paths, Places::read_loops).await?;
     let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();

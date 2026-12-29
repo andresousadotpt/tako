@@ -8,8 +8,7 @@ use tako_protocol::worktree::{FileStatus, WhyLeftOut};
 
 use super::*;
 use crate::copies::Limits;
-use crate::git::Git;
-use crate::git::test_repo::git_in;
+use crate::git::test_repo::{self, git_in};
 use crate::worktrees::file_diff::{self, NewSide};
 
 struct Course {
@@ -27,7 +26,13 @@ impl Course {
         let home = tempfile::tempdir().unwrap();
         let folder = tempfile::tempdir().unwrap();
         let session = SessionId("course".to_string());
-        let copies = Copies::new(&Git::new(git), home.path(), &session, folder.path(), "0a1b");
+        let copies = Copies::new(
+            &test_repo::git_of(git),
+            home.path(),
+            &session,
+            folder.path(),
+            "0a1b",
+        );
         let course = Course {
             _home: home,
             folder,
