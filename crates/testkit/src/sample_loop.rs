@@ -279,6 +279,7 @@ fn at(now: usize, state: LoopRunState, arms: Vec<RunStageArm>) -> LoopRun {
         your_words: Vec::new(),
         shows_evidence: false,
         took_seconds: None,
+        no_practice_item: false,
     };
     run.stages[now].arms = arms;
     run
@@ -327,5 +328,6 @@ fn at_a_gate() -> LoopRun {
         your_words: Vec::new(),
         shows_evidence: false,
         took_seconds: None,
+        no_practice_item: false,
     }
 }

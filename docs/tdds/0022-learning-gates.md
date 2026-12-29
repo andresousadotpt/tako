@@ -67,7 +67,7 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 
 **When the Coach is late.** No question 20 seconds after Predict started, or the loop stops first, like when the plan is ready: tako asks "Which files will this touch?" You pick them from a list you can search. It asks the same when the Coach is off, fails, or ends with no question, and after `takod` restarts. This question needs no model, and tako checks it with `git`.
 
-**The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`.
+**The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`. tako asks neither the Coach nor the Scribe for a handoff.
 
 **The loop's own question.** The last three rows come from `question` on the loop's `predict` stage, so a loop you wrote can ask its own too. No Coach is needed to ask it, so it's there at once, and you answer in your own words. The Coach starts only to check your answer. It gets the handoffs, the evidence, and the diff if there is one.
 
@@ -167,6 +167,7 @@ Once the loop is done and your guess is checked, the Scribe starts next to the l
 - **Your weakest ability** in the area is in its prompt. When two formats fit, it picks the one that trains it.
 - **No list and no changed file:** the Scribe doesn't start.
 - **A loop with no `keep` stage** has no Scribe.
+- **A Scribe that fails** and made no item leaves one line in the thread ([Errors](#errors)). One that you turned off, or that found nothing to keep, leaves none.
 
 ### Practice items
 
@@ -357,17 +358,17 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain`, `blank`, and `retro` on the task, the loop's state `waits_for_your_part`, and `took_seconds` on its loop, once the loop is done.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain`, `blank`, and `retro` on the task, the loop's state `waits_for_your_part`, `took_seconds` on its loop, once the loop is done, and `no_practice_item`, when the Scribe failed.
 
 ### Errors
 
-| What fails                          | What you see                                                         |
-| ----------------------------------- | -------------------------------------------------------------------- |
-| The Coach can't start, like a limit | The question about files. At the end, the compare has no verdict     |
-| The Scribe fails                    | Nothing stops. The thread says "No practice item this time"          |
-| Your answer can't be saved          | The reason, in red on the card. Your answer stays, and 30 seconds    |
-| `takod` restarts while you guess    | The question stays, with what you picked                             |
-| An item's file is broken            | The Practice page shows its name, with **Open** and **Ask an agent** |
+| What fails                                      | What you see                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| The Coach can't start, like a limit             | The question about files. At the end, the compare has no verdict               |
+| The Scribe can't start, stops, or ends in error | Nothing stops. With no item made, the thread says "No practice item this time" |
+| Your answer can't be saved                      | The reason, in red on the card. Your answer stays, and 30 seconds              |
+| `takod` restarts while you guess                | The question stays, with what you picked                                       |
+| An item's file is broken                        | The Practice page shows its name, with **Open** and **Ask an agent**           |
 
 ## Options
 

@@ -33,11 +33,12 @@ pub struct ArmInTurn<'a> {
 pub fn turn_began(daemon: &Daemon, turn: &ArmInTurn<'_>) {
     let run = daemon.runs().get(turn.session);
     let in_the_loop = run.as_ref().and_then(|run| run.arm(turn.arm));
+    let shown_name = run.as_ref().and_then(|run| run.shown_name_of(turn.arm));
     let began = Began {
         session: turn.session.clone(),
         arm: turn.arm.clone(),
         arm_file: in_the_loop.map(|arm| arm.name.clone()),
-        name: in_the_loop.map_or_else(|| turn.arm.0.clone(), |arm| arm.shown_name.clone()),
+        name: shown_name.map_or_else(|| turn.arm.0.clone(), str::to_string),
         repo: turn.repo.clone(),
     };
     let row = daemon.activity().began(began, Instant::now());
