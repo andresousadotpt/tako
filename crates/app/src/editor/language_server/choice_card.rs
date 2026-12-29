@@ -44,7 +44,7 @@ pub fn choice_card(
         .gap(px(14.))
         .px(px(PADDING - 1.))
         .pt(px(PADDING - 2.))
-        .child(title_line(cx).child(labels::when_may_it_run(language, &card.repo)))
+        .child(title_line(cx).child(card.title()))
         .child(
             div()
                 .my(px(-(INTRO_LINE - BODY_LINE) / 2.))

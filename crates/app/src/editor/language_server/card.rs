@@ -23,7 +23,7 @@ use crate::connection::ServerKey;
 use crate::editor::open_files::{FileKey, OpenFile};
 use crate::editor::view::{EditorView, Failure};
 use crate::editor::who::who_wrote;
-use crate::parts::repo_badge::{is_scratch, repo_name};
+use crate::parts::repo_badge::{is_scratch, name_of_folder, name_of_repo};
 use crate::parts::status_line::{OnClick, StatusNote, status_button};
 use crate::theme::{TakoTheme, hsla};
 use tako_protocol::repo_or_folder::RepoOrFolder;
@@ -73,6 +73,10 @@ impl Kind {
 }
 
 impl Card {
+    pub(super) fn title(&self) -> String {
+        labels::when_may_it_run(self.choice.choices.language, &self.repo)
+    }
+
     pub(super) fn has_failed_save(&self) -> bool {
         self.save_error.is_some()
     }
@@ -176,6 +180,11 @@ impl EditorView {
     pub fn status_text(&self, cx: &App) -> Option<String> {
         let note = self.what_to_say(self.shown_file()?, cx)?;
         Some(note.text)
+    }
+
+    #[cfg(test)]
+    pub fn card_title(&self) -> Option<String> {
+        self.language.card.as_ref().map(Card::title)
     }
 
     #[cfg(test)]
@@ -291,8 +300,10 @@ impl EditorView {
         let mut choice = Choice::new(choices, here(file, cx));
         let kind = kind.for_choice(&choice);
         let folder = file.disk.place.as_ref().map(|place| &place.folder);
-        let repo = repo_name(folder.map_or("", |folder| &folder.badge));
-        let repo = SharedString::from(repo.to_string());
+        let repo = folder.map_or_else(String::new, |folder| match &folder.repo {
+            Some(repo) => name_of_repo(repo, cx),
+            None => name_of_folder(&folder.path, cx),
+        });
         let question = folder.map(|folder| Question {
             place: match &folder.repo {
                 Some(repo) => AskedIn::Repo(repo.clone()),
@@ -312,7 +323,7 @@ impl EditorView {
         focus.focus(window, cx);
         self.language.card = Some(Card {
             file: key.clone(),
-            repo,
+            repo: repo.into(),
             question,
             keeps_answers: kept.is_some(),
             kind,
