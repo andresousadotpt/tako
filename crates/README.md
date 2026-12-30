@@ -976,7 +976,7 @@ make check
 ```
 
 - **Target:** `aarch64-apple-darwin`, macOS 15 and later. See `.cargo/config.toml`.
-- **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.0.0`, yaml-edit `=0.3.6`, and agent-client-protocol `=5.9.0`, in the root `Cargo.toml`.
+- **Pinned versions:** GPUI `=0.3.0`, gpui-component `=1.2.0`, yaml-edit `=0.3.6`, and agent-client-protocol `=5.9.0`, in the root `Cargo.toml`.
 - **Shaders:** GPUI compiles its Metal shaders when the app starts (`runtime_shaders`). So the build needs no full Xcode.
 - **`make check`** runs the Markdown check, the [comment check](#code-comments), then `cargo fmt --check`, `cargo clippy` with warnings as errors, `cargo test`, and `cargo deny check`. Install cargo-deny with `cargo install --locked cargo-deny`.
 - **`make check-linux`** runs `cargo check` on `takod`, the CLI, `tako-protocol`, `tako-platform`, `tako-redact`, `tako-search`, `tako-crash`, `tako-trace`, and `tako-terminal` for `x86_64-unknown-linux-gnu`. It keeps them free of macOS-only calls, so a Linux port stays open ([ADR README › Goals](../docs/adrs/README.md#goals)). `tako-platform` puts its macOS-only parts behind `cfg(target_os = "macos")`. `takod`'s tree-sitter grammars are macOS-only dependencies, because they're C code ([TDD 0011](../docs/tdds/0011-git.md#no-story-file)). The app stays macOS-only. It adds the Linux target with `rustup` the first time. It sets `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`, so the bundled SQLite's C code isn't compiled: a type check doesn't need it, and a Mac has no C compiler for Linux. The CLI's HTTP library, `reqwest`, always compiles C code (`aws-lc-sys`), so a Mac leaves the CLI out. CI checks it on Linux.

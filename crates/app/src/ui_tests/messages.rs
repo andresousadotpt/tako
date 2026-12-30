@@ -8,6 +8,7 @@ use serde_json::json;
 use tako_protocol::method;
 use tako_testkit::FakeTakod;
 
+use super::buttons::press;
 use super::{API_FOLDER, Harness, api_session, listed_arm, open_api_session, ready_agent, session};
 
 const WEB_LINK: &str = "[report](https://example.com/a)";
@@ -235,4 +236,29 @@ fn a_link_inside_the_message_has_no_box(cx: &mut TestAppContext) {
     let on_the_second_link = on_the_first_link + point(px(40.), px(0.));
     harness.move_the_mouse_to(on_the_second_link, cx);
     assert!(harness.is_on_screen("address https://example.com/a", cx));
+}
+
+#[gpui::test]
+fn tab_stops_at_each_link_and_enter_opens_it(cx: &mut TestAppContext) {
+    let links = "[one](https://example.com/1) [two](https://example.com/2)";
+    let harness = session_with(links, cx);
+    harness.click("composer-input", cx);
+    for (keys, address) in [
+        ("shift-tab enter", "https://example.com/2"),
+        ("shift-tab enter", "https://example.com/1"),
+        ("tab enter", "https://example.com/2"),
+    ] {
+        press(&harness, keys, cx);
+        assert_eq!(cx.opened_url().as_deref(), Some(address));
+    }
+}
+
+#[gpui::test]
+fn enter_opens_only_web_and_mail_links(cx: &mut TestAppContext) {
+    let harness = session_with(&format!("{WEB_LINK} {FILE_LINK}"), cx);
+    harness.click("composer-input", cx);
+    press(&harness, "shift-tab enter", cx);
+    assert_eq!(cx.opened_url(), None);
+    press(&harness, "shift-tab enter", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/a"));
 }
