@@ -24,7 +24,7 @@ impl Part {
         match top_folder {
             "worktrees" => Part::Worktrees,
             "sessions" => Part::Sessions,
-            "adapters" | "agents" => Part::Agents,
+            "adapters" | "agents" | "installed-agents" | "node" => Part::Agents,
             "notes" => Part::Notes,
             _ => Part::EverythingElse,
         }

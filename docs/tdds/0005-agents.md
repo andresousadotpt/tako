@@ -84,9 +84,9 @@ Facts this design starts from, checked on 2026-12-19:
 - **MCP servers and tako's system prompt.** [TDD 0007](0007-mcp.md) plans both. #25 sends tako's MCP server and the `systemPrompt`. #30 adds your MCP servers.
 - **Loops, the planner, and handoffs.** [TDD 0001](0001-token-use.md) and the loops work (M4) start arms through this TDD's runner.
 - **ACP `fs` and `terminal` for sessions.** tako doesn't offer them, for sessions or bots. Agents use their own file and shell tools, so arms and bots act the same way.
-- **Agent login.** tako never signs an agent in ([ADR 0003](../adrs/0003-agents.md#consequences)). It only says the agent isn't signed in, and how to sign in with the agent's own CLI.
+- **A login of tako's own.** tako never sees a password or a token ([ADR 0003](../adrs/0003-agents.md#consequences)). **Sign in** runs the agent's own command in a terminal. See [Not signed in](#not-signed-in).
 - **Arms that survive a `takod` crash.** As in [TDD 0002](0002-takod.md#non-goals). After a restart, tako loads each arm's agent session again when you use the arm.
-- **Bundled Node.** tako uses the Node and npm on your Mac.
+- **Node inside tako's app.** tako uses the Node on your Mac, or fetches [its own](#node).
 
 ## Design
 
@@ -210,7 +210,7 @@ modes:
 
 - **A slow shell doesn't hold up the rest.** Other work waits at most 3 seconds for it. After that, it uses the `PATH` for a failed read until your shell answers.
 - **When a program is missing, `takod` reads the `PATH` again,** and looks once more. That counts for an agent, its `attach` command, and a [language server](0012-editor.md#language-servers). After a read that worked, it waits 10 seconds before the next one, since opening a file can ask for it too. A read that started before the question counts only if it worked. The start of an arm waits at most 5 seconds for the new `PATH`.
-- **When your shell gives no `PATH`,** the reason says so: "tako can't find Gemini CLI: it couldn't read your shell's PATH" ([screen 217](../../design/previews/editor/217-language-server-last-texts.png)). For an npm adapter with no Node, it names Node.
+- **When your shell gives no `PATH`,** the reason says so: "tako can't find Gemini CLI: it couldn't read your shell's PATH" ([screen 217](../../design/previews/editor/217-language-server-last-texts.png)).
 - **When the `PATH` changes,** `agent.changed` brings the new state of each agent.
 - **MCP servers and git don't read it again.** They use the `PATH` that `takod` has at that moment.
 
@@ -223,14 +223,23 @@ modes:
 | `ready`         | It can start now                                                                      |
 | `not_installed` | The command isn't on `PATH`. npm form: you don't have the agent, and tako has no copy |
 | `too_old`       | npm form: your agent is older than `oldest_version`. `reason` names both versions     |
-| `needs_fetch`   | npm form: the adapter isn't installed yet                                             |
-| `needs_node`    | npm form: no `node` or `npm` on `PATH`                                                |
+| `needs_fetch`   | npm form: the adapter or Node isn't installed yet                                     |
 | `fetching`      | The fetch runs. Progress comes in `agent.fetching`                                    |
 | `broken`        | A checksum failed, or the profile has an error. `reason` says which                   |
 
 For the command form, `agent.list` also runs the command with `version_args` and returns what it printed, with a 2-second limit. It asks your own agent the same way.
 
 A new arm can start on an agent that is `ready`, `needs_fetch`, or `fetching`.
+
+Each agent also has these fields:
+
+| Field           | What it holds                                                                   |
+| --------------- | ------------------------------------------------------------------------------- |
+| `copy`          | `yours`, `takos`, or `null` when nothing can run                                |
+| `update`        | The newer version in the registry, for an agent from **More agents**, or `null` |
+| `is_signed_out` | The agent said that you're signed out. See [Not signed in](#not-signed-in)      |
+| `can_sign_in`   | Its profile has `sign_in`                                                       |
+| `copy_bytes`    | The size of tako's copy, or `null` when it can't have one                       |
 
 ### Your own agent
 
@@ -244,6 +253,35 @@ With `own_program` in its profile, tako looks for your agent on the `PATH` befor
 
 tako's copy never wins over an agent of yours that works.
 
+### Agents you install
+
+**Add agent** in Settings opens the [list of agents](../../design/previews/repos-and-settings/257-add-agent.png) ([ADR 0025](../adrs/0025-getting-agents.md)). `agent.catalog` returns it.
+
+- **Tested with tako** holds the agents with a shipped profile. **More agents** holds the rest of the ACP registry.
+- **`takod` reads the registry when the list opens,** and on the New session page when no agent can start. It keeps the last copy in the cache, for when you're offline.
+- **The sizes** come after the list, in `agent.catalog_changed`. `takod` asks each server for the size of a download and keeps the answer for that version. An npm agent shows no size, because npm gives only the size of the top package.
+
+The registry is data from the network, so `takod` checks each entry before it shows it. It leaves out an entry with an unsafe name, a version that isn't exact, a URL that isn't `https`, or a program outside its own folder. It also leaves out an entry that sets a variable such as `PATH`, `NODE_OPTIONS`, `DYLD_*`, `GIT_*`, or `TAKO_*`.
+
+**Install** depends on how the agent comes:
+
+| It comes as                             | What tako checks                                                                                                                                                  |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A program or an archive, with a SHA-256 | The SHA-256, before it unpacks. Then that no link leads out of the folder, and that the program is there                                                          |
+| An npm package                          | npm first makes only a lockfile. Every package in it must come from npm's registry, with a SHA-512. Then `npm ci --ignore-scripts` installs exactly that lockfile |
+| Anything else, like `uvx`               | Nothing. tako doesn't install it, and the card links to the agent's page                                                                                          |
+
+- **Where it goes:** `~/.tako/installed-agents/<name>@<version>/`, with a manifest, as for an [adapter](#adapters). `<name>.json` next to it records what the registry said, so a later change there never changes how an installed agent starts.
+- **What it runs:** an agent from **More agents** runs only tako's copy, never a program with the same name on your `PATH`. A profile file of yours with that name wins.
+- **It's never the first choice.** A new arm picks an agent from **More agents** only when you choose it, or when there's no other.
+- **Update** shows only when the registry has a higher version. tako deletes the old version when no arm uses the agent.
+- **Remove** asks first and says how many arms stop. It deletes tako's copy, not your sign-in.
+- **Cancel** stops the download and deletes what came.
+
+### Node
+
+An npm adapter needs Node 22 or newer. When your `PATH` has none, `takod` fetches Node 26.15.1 from nodejs.org, 31 MB, into `~/.tako/node/`, before the adapter. It checks the SHA-256 that tako pins, and the manifest before each start. Your arms don't get this Node on their `PATH`.
+
 ### Adapters
 
 An npm adapter installs once per version, into `~/.tako/adapters/` ([TDD 0003](0003-storage.md#tako)). `<package>@<version>-alone/` holds the adapter alone, and `<package>@<version>/` holds it with the agent. It lives in `~/.tako`, not in the cache, so deleting the cache never breaks an agent while you're offline.
@@ -256,7 +294,7 @@ Two things pin it: the profile's lockfile pins every dependency, and a hash of e
 4. **Record** a manifest: the `blake3` hash of every file in the folder, in `.tako-manifest.json`.
 5. **Rename** the temp folder to the target. A crash leaves a temp folder, which the next start removes.
 
-At each agent start, `takod` hashes the installed files again and compares them with the manifest. Any change, extra file, or missing file stops the start with `broken`, and the reason names the first file that differs. **Reinstall** in Settings deletes the folder and fetches it again.
+At each agent start, `takod` hashes the installed files again and compares them with the manifest. Any change, extra file, or missing file stops the start with `broken`, and the reason names the first file that differs. **Try again** in Settings deletes the folder and fetches it again.
 
 The fetch starts with your first message to that agent, or from `agent.fetch`. It never starts on its own at login.
 
@@ -595,45 +633,51 @@ A profile with `pty: true` runs the agent's own terminal UI in a PTY that `takod
 
 New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md#names):
 
-| Name                 | Kind         | Params                                                          | Result or payload                                                                                                                                                         |
-| -------------------- | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.list`         | Request      | none                                                            | `agents`: each with `name`, `shown_name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                                                                       |
-| `agent.fetch`        | Request      | `agent`                                                         | `{}` at once. Progress in `agent.fetching`                                                                                                                                |
-| `agent.changed`      | Notification |                                                                 | One agent, in the `agent.list` shape                                                                                                                                      |
-| `agent.fetching`     | Notification |                                                                 | `agent`, `bytes` on the disk so far, and `total_bytes`, or `null` when the profile has no `megabytes`                                                                     |
-| `session.get`        | Request      | `session`                                                       | Title, folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below                                        |
-| `session.add_folder` | Request      | `session`, `folder`                                             | `repo`: its repo ID, or `null`                                                                                                                                            |
-| `session.rename`     | Request      | `session`, `title`: empty clears yours                          | `{}`. `session.changed` follows. See [Session title](#session-title)                                                                                                      |
-| `session.set_mode`   | Request      | `session`, `mode`                                               | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                                                                                                     |
-| `session.set_model`  | Request      | `session`, `model`: a [model setting](#models) or `null`        | `{}`. Arms that start after it use it. `session.changed` follows                                                                                                          |
-| `session.stop`       | Request      | `session`                                                       | `arms` stopped                                                                                                                                                            |
-| `session.changed`    | Notification |                                                                 | The `session.get` shape                                                                                                                                                   |
-| `session.state`      | Notification |                                                                 | `session`, `state`: `needs_you`, `running`, or `done`, `waits_for`, and `pull_requests_ended`. See [Session state](#session-state)                                        |
-| `arm.start`          | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`, `arm_file` | `arm`: its ID, like `claude-code-1`                                                                                                                                       |
-| `arm.prompt`         | Request      | `arm`, `prompt`                                                 | `{}` once sent or queued. Brings a stopped or failed arm back                                                                                                             |
-| `arm.cancel`         | Request      | `arm`                                                           | `{}`                                                                                                                                                                      |
-| `arm.stop`           | Request      | `arm`                                                           | `{}` once the process exits. A failed arm becomes `stopped`                                                                                                               |
-| `arm.start_again`    | Request      | `arm`                                                           | `{}` once the agent starts, or if the arm already runs. A prompt that waits because tako couldn't save a copy goes on. See [Start again](#start-again)                    |
-| `arm.history`        | Request      | `arm`                                                           | `updates`: every `arm.update` so far, your prompts too. `lost`: `takod` restarted after the arm failed, so it holds none. Brings a stopped arm back, but not a failed one |
-| `arm.attach`         | Request      | `arm`                                                           | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                                                                     |
-| `arm.cli_started`    | Request      | `arm`, `process`: the process ID of the agent's CLI             | `{}`. Only from the connection that attached the arm, once                                                                                                                |
-| `arm.detach`         | Request      | `arm`                                                           | `{}`, or `-32010` while the agent's CLI runs                                                                                                                              |
-| `arm.started`        | Notification |                                                                 | `arm`, `session`, `agent`, `folder`: the worktree or the plain folder it works in                                                                                         |
-| `arm.update`         | Notification |                                                                 | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed                                                                                      |
-| `arm.turn_started`   | Notification |                                                                 | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                                                                                                        |
-| `arm.turn_ended`     | Notification |                                                                 | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue                                                                                 |
-| `arm.failed`         | Notification |                                                                 | The arm is gone: `arm`, `code`, `message`, `stderr`: its last lines, and `at`: the time                                                                                   |
-| `arm.turn_failed`    | Notification |                                                                 | The turn failed and the arm still runs. The `arm.failed` payload                                                                                                          |
-| `arm.paused`         | Notification |                                                                 | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces))                                                                                 |
-| `arm.resumed`        | Notification |                                                                 | `arm`                                                                                                                                                                     |
-| `arm.waits`          | Notification |                                                                 | `arm`, `waits_for`: the arm that writes in the same folder now, or `null` when the wait is over                                                                           |
-| `arm.stopped`        | Notification |                                                                 | `arm`                                                                                                                                                                     |
-| `arm.mode`           | Notification |                                                                 | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`                                                                                      |
-| `arm.model`          | Notification |                                                                 | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)                                                                                  |
-| `permission.asked`   | Notification |                                                                 | `permission`, `session`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`                                                                                        |
-| `permission.answer`  | Request      | `permission`, `option`: an `optionId`                           | `{}`, or `-32004` if it's already closed                                                                                                                                  |
-| `permission.list`    | Request      | `session`, or none for every session                            | `permissions`: the open ones                                                                                                                                              |
-| `permission.closed`  | Notification |                                                                 | `permission`, `outcome`                                                                                                                                                   |
+| Name                    | Kind         | Params                                                          | Result or payload                                                                                                                                                         |
+| ----------------------- | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.list`            | Request      | none                                                            | `agents`: each with `name`, `shown_name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                                                                       |
+| `agent.fetch`           | Request      | `agent`                                                         | `{}` at once. Progress in `agent.fetching`. Also installs or updates an agent from the list                                                                               |
+| `agent.stop_fetch`      | Request      | `agent`                                                         | `{}`. Stops the fetch and deletes what came                                                                                                                               |
+| `agent.used_by`         | Request      | `agent`                                                         | `arms`: how many arms use it now                                                                                                                                          |
+| `agent.remove`          | Request      | `agent`                                                         | `{}`. Stops its arms, then deletes tako's copy                                                                                                                            |
+| `agent.catalog`         | Request      | none                                                            | `agents`, `read_at`, and `is_offline`. See [Agents you install](#agents-you-install)                                                                                      |
+| `agent.catalog_changed` | Notification |                                                                 | `agents`: only the ones that changed                                                                                                                                      |
+| `agent.list_changed`    | Notification |                                                                 | Empty. An agent was added or removed, so the app reads `agent.list` again                                                                                                 |
+| `agent.changed`         | Notification |                                                                 | One agent, in the `agent.list` shape                                                                                                                                      |
+| `agent.fetching`        | Notification |                                                                 | `agent`, `bytes` on the disk so far, and `total_bytes`, or `null` when the profile has no `megabytes`                                                                     |
+| `session.get`           | Request      | `session`                                                       | Title, folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below                                        |
+| `session.add_folder`    | Request      | `session`, `folder`                                             | `repo`: its repo ID, or `null`                                                                                                                                            |
+| `session.rename`        | Request      | `session`, `title`: empty clears yours                          | `{}`. `session.changed` follows. See [Session title](#session-title)                                                                                                      |
+| `session.set_mode`      | Request      | `session`, `mode`                                               | `arms`: each with `arm`, `outcome`, and `reason`. See [Modes](#modes)                                                                                                     |
+| `session.set_model`     | Request      | `session`, `model`: a [model setting](#models) or `null`        | `{}`. Arms that start after it use it. `session.changed` follows                                                                                                          |
+| `session.stop`          | Request      | `session`                                                       | `arms` stopped                                                                                                                                                            |
+| `session.changed`       | Notification |                                                                 | The `session.get` shape                                                                                                                                                   |
+| `session.state`         | Notification |                                                                 | `session`, `state`: `needs_you`, `running`, or `done`, `waits_for`, and `pull_requests_ended`. See [Session state](#session-state)                                        |
+| `arm.start`             | Request      | `session`, `repo`, `agent`, `prompt`, `worktree_of`, `arm_file` | `arm`: its ID, like `claude-code-1`                                                                                                                                       |
+| `arm.prompt`            | Request      | `arm`, `prompt`                                                 | `{}` once sent or queued. Brings a stopped or failed arm back                                                                                                             |
+| `arm.cancel`            | Request      | `arm`                                                           | `{}`                                                                                                                                                                      |
+| `arm.stop`              | Request      | `arm`                                                           | `{}` once the process exits. A failed arm becomes `stopped`                                                                                                               |
+| `arm.start_again`       | Request      | `arm`                                                           | `{}` once the agent starts, or if the arm already runs. A prompt that waits because tako couldn't save a copy goes on. See [Start again](#start-again)                    |
+| `arm.history`           | Request      | `arm`                                                           | `updates`: every `arm.update` so far, your prompts too. `lost`: `takod` restarted after the arm failed, so it holds none. Brings a stopped arm back, but not a failed one |
+| `arm.attach`            | Request      | `arm`                                                           | `command`, `args`, `folder`, `env`, and `note` if the profile has one                                                                                                     |
+| `arm.cli_started`       | Request      | `arm`, `process`: the process ID of the agent's CLI             | `{}`. Only from the connection that attached the arm, once                                                                                                                |
+| `arm.detach`            | Request      | `arm`                                                           | `{}`, or `-32010` while the agent's CLI runs                                                                                                                              |
+| `arm.started`           | Notification |                                                                 | `arm`, `session`, `agent`, `folder`: the worktree or the plain folder it works in                                                                                         |
+| `arm.update`            | Notification |                                                                 | `arm`, `update`: the ACP `SessionUpdate`, as the agent sent it, with secrets removed                                                                                      |
+| `arm.turn_started`      | Notification |                                                                 | `arm`: `takod` sent a prompt to the agent, so the arm is in a turn                                                                                                        |
+| `arm.turn_ended`        | Notification |                                                                 | `arm`, `stop_reason`: the ACP stop reason, or `queued` for a turn back in the pause queue                                                                                 |
+| `arm.failed`            | Notification |                                                                 | The arm is gone: `arm`, `code`, `message`, `stderr`: its last lines, and `at`: the time                                                                                   |
+| `arm.turn_failed`       | Notification |                                                                 | The turn failed and the arm still runs. The `arm.failed` payload                                                                                                          |
+| `arm.paused`            | Notification |                                                                 | `arm`, `agent`, `until`, or `null` for backoff ([TDD 0001](0001-token-use.md#interfaces))                                                                                 |
+| `arm.resumed`           | Notification |                                                                 | `arm`                                                                                                                                                                     |
+| `arm.waits`             | Notification |                                                                 | `arm`, `waits_for`: the arm that writes in the same folder now, or `null` when the wait is over                                                                           |
+| `arm.stopped`           | Notification |                                                                 | `arm`                                                                                                                                                                     |
+| `arm.mode`              | Notification |                                                                 | `arm`, `mode`, `reason`, `deny_warning`, `grayed_out`: each with `mode` and `reason`                                                                                      |
+| `arm.model`             | Notification |                                                                 | `arm`, `agent`, `model`, `effort`, `from`, `reason`, `grayed_out`. See [Models](#models)                                                                                  |
+| `permission.asked`      | Notification |                                                                 | `permission`, `session`, `arm`, `tool_call`, `options`, `suggested`, `repo_folder`                                                                                        |
+| `permission.answer`     | Request      | `permission`, `option`: an `optionId`                           | `{}`, or `-32004` if it's already closed                                                                                                                                  |
+| `permission.list`       | Request      | `session`, or none for every session                            | `permissions`: the open ones                                                                                                                                              |
+| `permission.closed`     | Notification |                                                                 | `permission`, `outcome`                                                                                                                                                   |
 
 - **`update` is ACP's own JSON,** with ACP's `camelCase` fields, inside tako's `snake_case` message. It's the one exception to [TDD 0002's field rule](0002-takod.md#message-format). `takod` passes it on as is, so a new ACP update type reaches the app with no `takod` change. The app reads it with the schema types of the pinned crate. The protocol golden files hold one sample.
 - **Some updates are tako's own.** `takod` puts them in the arm's history:
@@ -679,21 +723,20 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 
 ### Errors
 
-| What fails                               | What you see                                                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| A profile doesn't parse                  | Settings › Agents: the file, line, column, and the parser's message                                          |
-| No Node or npm for an npm adapter        | "Claude Code needs Node. Install it, then try again"                                                         |
-| The fetch fails                          | "tako couldn't get Claude Code ready", why, and **Show details**, **Use Codex**, and **Try again**           |
-| The tarball's checksum differs           | The same, with "The download isn't what its maker published. tako deleted it."                               |
-| Your agent is too old                    | "You have v0.162.1, and tako needs v0.178.0 or newer."                                                       |
-| An installed file changed                | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall**          |
-| A command form's version differs         | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                             |
-| The agent isn't signed in                | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
-| The agent exits during a turn            | `arm.failed` with its last stderr lines, and **Start again**                                                 |
-| The agent answers a prompt with an error | `arm.turn_failed` with its message. The arm still runs. A rate limit [pauses](#pause-queue) instead          |
-| The agent sends an ID tako can't use     | `arm.failed`: "Claude Code sent an agent session ID that tako can't use."                                    |
-| `git worktree add` fails                 | The arm fails, with git's message. See [No worktree](#no-worktree)                                           |
-| The mode isn't offered                   | The mode is grayed out, with the reason. The arm doesn't start in another mode                               |
+| What fails                               | What you see                                                                                                                |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| A profile doesn't parse                  | Settings › Agents: the file, line, column, and the parser's message                                                         |
+| The fetch fails                          | "tako couldn't get Claude Code ready", why, and **Show details**, **Use Codex**, and **Try again**                          |
+| The tarball's checksum differs           | The same, with "The download isn't what its maker published. tako deleted it."                                              |
+| Your agent is too old                    | "Your Codex is too old", both versions, and **Get tako's copy** and **Try again**                                           |
+| An installed file changed                | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it". **Try again** in Settings fetches it again |
+| A command form's version differs         | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                                            |
+| The agent isn't signed in                | "Sign in to Claude Code", with **Sign in**. See [Not signed in](#not-signed-in)                                             |
+| The agent exits during a turn            | `arm.failed` with its last stderr lines, and **Start again**                                                                |
+| The agent answers a prompt with an error | `arm.turn_failed` with its message. The arm still runs. A rate limit [pauses](#pause-queue) instead                         |
+| The agent sends an ID tako can't use     | `arm.failed`: "Claude Code sent an agent session ID that tako can't use."                                                   |
+| `git worktree add` fails                 | The arm fails, with git's message. See [No worktree](#no-worktree)                                                          |
+| The mode isn't offered                   | The mode is grayed out, with the reason. The arm doesn't start in another mode                                              |
 
 #### Not signed in
 
@@ -705,6 +748,22 @@ ACP's code for it is `-32000`, Authentication required. JSON-RPC lets any server
 | Codex       | At the start, on `session/new`, `session/load`, and `session/resume`. At the prompt on a rejected login |
 
 At the start, the arm fails. At the prompt, only the turn fails, and the arm still runs. The agent's own text goes to the log, with secrets removed.
+
+`takod` sends the failure with the code `-32041`. When the profile has `sign_in`, the arm shows the sign-in card of [screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png):
+
+1. **Sign in** opens a terminal in `~/.tako` that runs the program tako starts the agent with, plus the profile's `sign_in` args.
+2. You sign in there. tako doesn't read the terminal.
+3. When the command ends with exit code 0, the app sends your message again. With any other exit code, the card stays.
+
+| Agent       | `sign_in`              | Runs                                          |
+| ----------- | ---------------------- | --------------------------------------------- |
+| Claude Code | `[--cli, auth, login]` | `claude auth login`, through the adapter      |
+| Codex       | `[cli, login]`         | `codex login`, through the adapter            |
+| OpenCode    | None                   | It has only `/connect`, inside its own screen |
+
+An agent with no `sign_in` keeps the text "OpenCode isn't signed in. Sign in with its own CLI."
+
+**tako knows only what an agent said.** It remembers "signed out" in memory, and forgets it after a turn that works or a sign-in that ends with 0. So Settings shows **Signed out**, and never "signed in".
 
 ## Options
 
@@ -764,11 +823,12 @@ At the start, the arm fails. At the prompt, only the turn fails, and the arm sti
     - **Repo trust.** A repo's MCP servers and rules reach `session/new` only after you trust it ([ADR 0014](../adrs/0014-trust-sandbox.md)). `codex-acp` still loads a repo's `.codex/config.toml` itself.
     - **Session files** hold paths, IDs, and queued prompts, not transcripts. The agent keeps the transcript.
     - **No secrets in `arm.update`.** `takod` runs `tako-redact` on the text and tool call content of each update before it sends it and keeps it in the history ([TDD 0008](0008-session-view.md#redaction)).
-    - **What leaves your Mac:** the npm fetch, to the npm registry. Agents talk to their own APIs.
+    - **What leaves your Mac:** the fetches, to the npm registry, nodejs.org, the ACP registry, and the servers it names for each agent's download and size. No request says who you are or what you have installed. Agents talk to their own APIs.
 - **Tests:** around the [fake agent](0004-tests.md#fake-agent), at the levels in [TDD 0004](0004-tests.md#levels):
     - **Unit, profiles:** both `start` forms, a profile in `~/.tako/agents/` over a shipped one, a broken file, two files with one name, `modes` rows, `refuse_all`.
     - **Unit, adapters:** behind an `Installer` trait, so no test calls npm. A tarball fixture with a good and a bad SHA-256. A manifest with one changed, one extra, and one missing file.
     - **Your own agent:** unit tests cover each row of the [table](#your-own-agent). `tests/getting_an_agent.rs` sends a first message to a real `takod` with a fake npm: the progress, a failed fetch and **Try again**, two arms with one fetch, and a stop.
+    - **The list:** unit tests cover the checks on each registry entry, the lockfile, and the archive. `tests/agent_catalog.rs` installs, updates, cancels, and removes through a real `takod`, with a fake registry and fake downloads. `tests/signed_out.rs` runs a sign-in in a terminal. UI tests cover the dialog, the Settings rows, and the cards. Every other test uses an installer that refuses to download.
     - **Unit, ACP client:** `fake_agent::serve` over an in-memory pipe. Every step type reaches `arm.update`. A permission prompt waits for `permission.answer`. Cancel answers open prompts with `cancelled`. A `-32003` with and without `resetsAt`, and a `-32603` with `errorKind`, pause the agent. Any other error fails only the arm.
     - **Unit, session IDs:** `~/repos/api` gives `api`, and a second session on it gives `api-2`. `My App!` gives `my-app`. Adding a folder keeps the name.
     - **Unit, session state:** a turn makes a session `running`, a prompt makes it `needs_you`, even during a turn, and neither makes it `done`. Only a changed state is sent.
@@ -856,16 +916,16 @@ One `PROTOCOL` bump covers these:
 
 ### When it can't
 
-| Case                                   | What happens                                                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| It fails again                         | A new `arm.failed` replaces the old one. The queue stays. tako never tries again by itself                                                                      |
-| The agent isn't ready                  | `-32009` with the agent's reason. The arm stays failed                                                                                                          |
-| The agent isn't signed in              | The start fails with ACP's `-32000`: "Claude Code isn't signed in. Sign in with its own CLI". If the agent says so only at the prompt, that's `arm.turn_failed` |
-| The arm is attached                    | `-32010`. You can attach a failed arm when no prompt waits. That clears the failure, and the arm comes back after the CLI like any other                        |
-| The worktree is gone                   | `-32004` with `kind: worktree`: "The worktree is gone." and its path. tako doesn't make a new one, as [TDD 0011](0011-git.md#errors) says                       |
-| `takod` waits to restart               | `-32003`, like `arm.start`                                                                                                                                      |
-| `takod` restarted after the arm failed | The error and the button come back from the session file. The transcript is empty until you press **Start again**, since tako saves no transcript               |
-| `takod` itself crashed during a turn   | As today: the arm is `stopped`, not `failed`, and comes back when you use it. The turn that ran is lost                                                         |
+| Case                                   | What happens                                                                                                                                           |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| It fails again                         | A new `arm.failed` replaces the old one. The queue stays. tako never tries again by itself                                                             |
+| The agent isn't ready                  | `-32009` with the agent's reason. The arm stays failed                                                                                                 |
+| The agent isn't signed in              | The start fails with `-32041`, and the arm shows [the sign-in card](#not-signed-in). If the agent says so only at the prompt, that's `arm.turn_failed` |
+| The arm is attached                    | `-32010`. You can attach a failed arm when no prompt waits. That clears the failure, and the arm comes back after the CLI like any other               |
+| The worktree is gone                   | `-32004` with `kind: worktree`: "The worktree is gone." and its path. tako doesn't make a new one, as [TDD 0011](0011-git.md#errors) says              |
+| `takod` waits to restart               | `-32003`, like `arm.start`                                                                                                                             |
+| `takod` restarted after the arm failed | The error and the button come back from the session file. The transcript is empty until you press **Start again**, since tako saves no transcript      |
+| `takod` itself crashed during a turn   | As today: the arm is `stopped`, not `failed`, and comes back when you use it. The turn that ran is lost                                                |
 
 ### No worktree
 
@@ -946,6 +1006,14 @@ Read on 2026-12-19.
 - git worktree: https://git-scm.com/docs/git-worktree
 - Both shipped adapters run over ACP: [ADR 0003 spike results](../adrs/0003-agents.md#spike-results)
 - The fake agent: [TDD 0004 › Fake agent](0004-tests.md#fake-agent), and `crates/testkit/src/fake_agent/`
+
+Read on 2026-12-30, for [Agents you install](#agents-you-install) and the sign-in commands:
+
+- The ACP registry's list: https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json
+- `claude-agent-acp` 0.118.1, `--cli`: https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.118.1/src/index.ts
+- `codex-acp` 2.16.1, `cli`: https://github.com/agentclientprotocol/codex-acp/blob/v2.16.1/src/index.ts
+- OpenCode, `/connect`: https://opencode.ai/docs/providers.md
+- Node 26.15.1 and its checksums: https://nodejs.org/dist/v26.15.1/
 
 Read on 2026-12-21, for [Not signed in](#not-signed-in) and the replay in [Pause queue](#pause-queue):
 

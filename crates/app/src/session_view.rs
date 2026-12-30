@@ -17,7 +17,7 @@ use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_component::select::{SelectEvent, SelectState};
 use jiff::tz::TimeZone;
 use tako_app::live_sessions::{Ending, History, LiveSession};
-use tako_protocol::agent::{Agent, AgentState, PermissionMode, shown_name};
+use tako_protocol::agent::{Agent, AgentSource, AgentState, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
@@ -37,7 +37,7 @@ use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
 use crate::compare_card::{AskedTheArm, CompareCards};
 use crate::composer;
-use crate::connection::{Connection, note_changed_agent};
+use crate::connection::{Connection, ConnectionEvent, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
@@ -82,11 +82,13 @@ use crate::trust::stage::{self, Answer, Scene, Stage};
 use crate::{editor, loop_line, terminal_tab};
 
 use self::loops::{NotStarted, controls_of};
+use self::sign_in::SigningIn;
 
 mod composer_card;
 mod kept_rules;
 mod loops;
 mod new_arm;
+mod sign_in;
 mod top_bar;
 mod your_part;
 
@@ -205,6 +207,7 @@ pub struct SessionView {
     asking_to_stop_all: bool,
     adding_folder: bool,
     header_error: Option<String>,
+    signing_in: Option<SigningIn>,
     ask_error: Option<(ErrorSource, String)>,
     focused_notes: bool,
     message_card: MessageCardState,
@@ -308,6 +311,9 @@ impl SessionView {
                 let mut agents = view.agents.clone();
                 note_changed_agent(&mut agents, event);
                 view.set_agents(agents, cx);
+                if let ConnectionEvent::TerminalExited(terminal, exit) = event {
+                    view.terminal_exited(terminal, *exit, cx);
+                }
                 cx.notify();
             }),
             cx.observe(&side_pane, |_, _, cx| cx.notify()),
@@ -411,6 +417,7 @@ impl SessionView {
             asking_to_stop_all: false,
             adding_folder: false,
             header_error: None,
+            signing_in: None,
             ask_error: None,
             focused_notes: false,
             message_card: MessageCardState::default(),
@@ -1089,6 +1096,13 @@ impl SessionView {
 
     pub fn shown_agent(&self, agent: &str) -> String {
         shown_name(&self.agents, agent).to_string()
+    }
+
+    pub fn listed_agent(&self, agent: &str) -> Option<Agent> {
+        self.agents
+            .iter()
+            .find(|listed| listed.name == agent)
+            .cloned()
     }
 
     pub fn another_ready_agent(&self, agent: &str) -> Option<&Agent> {
@@ -2892,9 +2906,10 @@ pub fn agent_for_new_arm(
         .and_then(|model| model.agent.clone())
         .or_else(|| your_model.and_then(|model| model.agent.clone()))
         .or_else(|| {
-            agents
-                .iter()
-                .find(|agent| agent.state.can_start_an_arm())
+            let can_start = || agents.iter().filter(|agent| agent.state.can_start_an_arm());
+            can_start()
+                .find(|agent| agent.source != AgentSource::Installed)
+                .or_else(|| can_start().next())
                 .map(|agent| agent.name.clone())
         })
 }
@@ -2920,7 +2935,6 @@ fn line(text: String, cx: &Context<SessionView>) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::agent::AgentSource;
 
     use super::*;
 
@@ -2941,6 +2955,11 @@ mod tests {
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         }
     }
 
@@ -2955,7 +2974,7 @@ mod tests {
     #[test]
     fn a_new_arm_uses_the_session_model_then_yours_then_the_first_ready_agent() {
         let agents = [
-            agent("codex", AgentState::NeedsNode),
+            agent("codex", AgentState::NotInstalled),
             agent("claude-code", AgentState::Ready),
         ];
         let session = model("gemini");

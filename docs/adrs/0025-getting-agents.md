@@ -37,7 +37,7 @@ On 2026-12-30, @andresousadotpt decided that tako uses the agents you have, with
 
 | Group            | What's in it                                                   | What tako knows about it                     |
 | ---------------- | -------------------------------------------------------------- | -------------------------------------------- |
-| Tested with tako | The eight agents of [0019](0019-shipped-agents.md)             | Its modes, deny rules, sandbox, and config   |
+| Tested with tako | The agents with a [shipped profile](0019-shipped-agents.md)    | Its modes, deny rules, sandbox, and config   |
 | More agents      | The rest of the ACP registry, and **Your own**, a profile file | How to start it. The row says what's missing |
 
 **5. How tako installs one.**
@@ -76,17 +76,19 @@ This changes [0003](0003-agents.md): the agent itself is no longer pinned. When 
 
 1. Fix #296: your own agent, the small adapter, and the fetch with the first message.
 2. The six missing profiles, OpenCode first (#297).
-3. The list with **Install**, **Update**, and **Remove**. Node when you have none.
+3. The list with **Install**, **Update**, and **Remove**. Node when you have none. [TDD 0005](../tdds/0005-agents.md#agents-you-install) says how it works.
 
 @andresousadotpt approved the mockups on 2026-12-30:
 
 - [Screen 257](../../design/previews/repos-and-settings/257-add-agent.png): the list.
-- [Screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png): the first message, no agent, the install and sign-in, and what goes wrong.
+- [Screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png): the first message, no agent, the install and sign-in, and what goes wrong. Its buttons **Use yours** and **Use tako's copy** aren't built: @andresousadotpt decided on 2026-12-30 that your own agent always wins, with no choice to make.
+- A failed install in the list on the New session page, removing an agent that no arm uses, and no **Sign in** in Settings with no session. @andresousadotpt approved these too on 2026-12-30.
 
 ## Open
 
 - **Claude Desktop without the `claude` command.** Does it hold a Claude Code that tako can run? Until we know, tako offers its own copy.
-- **A sign-in check.** Which agents can say that you're signed in, without tako reading a token?
+- **A sign-in check.** Which agents can say that you're signed in, without tako reading a token? Until we know, tako only says **Signed out**, after the agent itself said so.
+- **Kiro CLI and Grok Build.** They stay in **More agents** until their profiles ship ([0019](0019-shipped-agents.md#not-shipped-yet)).
 
 ## Sources
 

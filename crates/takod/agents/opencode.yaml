@@ -1,9 +1,19 @@
 name: opencode
 shown_name: OpenCode
+about:
+    maker: Anomaly
+    license: MIT
+    page: https://opencode.ai
+    registry: [opencode]
 start:
     command: opencode
     args: [acp]
     version: 2.5.1
+    takos_copy:
+        url: https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-darwin-arm64.zip
+        sha256: f24bb17c7176a9064827b5098d953583aed4df89b01432ae99abfe3e6068e5ca
+        program: opencode
+        megabytes: 118
 attach: opencode --session {session}
 mcp_add: opencode mcp add --global {name} -- {command}
 mcp_add_http: opencode mcp add --global {name} --url {url}

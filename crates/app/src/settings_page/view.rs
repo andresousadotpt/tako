@@ -9,6 +9,8 @@ use gpui_kit_assets::IconName;
 use serde_json::Value;
 use tako_protocol::storage::KeyPath;
 
+use crate::agent_catalog::OpenTheCatalog;
+use crate::labels::agent_catalog::ADD_AGENT;
 use crate::parts::button::{ButtonKind, button, text_button};
 use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
 use crate::parts::error_line::{ASK_AN_AGENT, error_box};
@@ -118,16 +120,24 @@ impl SettingsPage {
             None if self.section == Section::KnowledgeLibrary => {
                 content.child(self.library.clone())
             }
-            None => content
-                .child(
-                    div()
-                        .text_role(TextRole::SectionTitle, cx)
-                        .text_color(hsla(cx.palette().text))
-                        .child(self.section.label()),
-                )
-                .children(self.blocks(rows::of(self.section), Names::Short, cx))
-                .children((self.section == Section::AgentsAndModels).then(|| self.tokens.clone())),
+            None if self.section == Section::AgentsAndModels => content
+                .child(self.section_title(cx).child(add_agent_button(cx)))
+                .child(self.agents.clone())
+                .child(self.tokens.clone()),
+            None => content.child(self.section_title(cx)).children(self.blocks(
+                rows::of(self.section),
+                Names::Short,
+                cx,
+            )),
         }
+    }
+
+    fn section_title(&self, cx: &App) -> Div {
+        let title = div()
+            .text_role(TextRole::SectionTitle, cx)
+            .text_color(hsla(cx.palette().text))
+            .child(self.section.label());
+        div().flex().items_center().justify_between().child(title)
     }
 
     fn blocks(&self, blocks: Vec<Block>, names: Names, cx: &Context<SettingsPage>) -> Vec<Div> {
@@ -448,6 +458,12 @@ fn commands(cx: &App) -> Div {
             .child(detail_text(what_it_starts, false, cx))
     });
     div().mt(px(2.)).children(lines)
+}
+
+fn add_agent_button(cx: &Context<SettingsPage>) -> Stateful<Div> {
+    button("add-agent", ADD_AGENT, ButtonKind::Secondary, cx)
+        .debug_selector(|| "add-agent".to_string())
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenTheCatalog)))
 }
 
 fn settings_file_lines(cx: &App) -> Div {

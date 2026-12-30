@@ -9,11 +9,13 @@ use serde_json::{Value, json};
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::storage::{FileError, KeyPath};
 
+use crate::agent_catalog::OpenTheCatalog;
 use crate::connection::Connection;
 use crate::install_cli::{self, InstallError};
 use crate::labels::in_your_time;
 use crate::link_state::LinkState;
 use crate::session_view::AskAnAgent;
+use crate::settings_page::agents::{SignIn, YourAgents};
 use crate::settings_page::library::KnowledgeLibrary;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 use crate::settings_page::reset::ResetLearnerModel;
@@ -27,6 +29,7 @@ use crate::shortcut::{
 };
 use crate::theme::fonts;
 
+pub mod agents;
 pub mod labels;
 mod library;
 pub mod menu;
@@ -84,12 +87,15 @@ pub struct SettingsPage {
     ask_error: Option<String>,
     your_mac: YourMac,
     library: Entity<KnowledgeLibrary>,
+    agents: Entity<YourAgents>,
     tokens: Entity<TokensThisWeek>,
     reset: Entity<ResetLearnerModel>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<AskAnAgent> for SettingsPage {}
+impl EventEmitter<OpenTheCatalog> for SettingsPage {}
+impl EventEmitter<SignIn> for SettingsPage {}
 
 impl SettingsPage {
     pub fn new(
@@ -99,11 +105,13 @@ impl SettingsPage {
     ) -> SettingsPage {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SETTINGS));
         let library = cx.new(|cx| KnowledgeLibrary::new(connection.clone(), window, cx));
+        let agents = cx.new(|cx| YourAgents::new(connection.clone(), cx));
         let tokens = cx.new(|cx| TokensThisWeek::new(connection.clone(), cx));
         let reset = cx.new(|cx| ResetLearnerModel::new(connection.clone(), cx));
         let subscriptions = vec![
             cx.subscribe(&reset, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.observe(&reset, |_, _, cx| cx.notify()),
+            cx.subscribe(&agents, |_, _, to: &SignIn, cx| cx.emit(to.clone())),
             cx.subscribe(&library, |_, _, ask: &AskAnAgent, cx| cx.emit(ask.clone())),
             cx.observe(&connection, |page, _, cx| {
                 if page.recording.is_some() {
@@ -135,6 +143,7 @@ impl SettingsPage {
             ask_error: None,
             your_mac: YourMac::default(),
             library,
+            agents,
             tokens,
             reset,
             _subscriptions: subscriptions,
@@ -170,6 +179,7 @@ impl SettingsPage {
         self.forget_your_mac();
         self.reset.update(cx, |reset, _| reset.forget());
         self.library.update(cx, |library, cx| library.close(cx));
+        self.agents.update(cx, |agents, _| agents.close());
         self.tokens.update(cx, |tokens, _| tokens.close());
         self.stop_recording(cx);
         cx.notify();
@@ -204,8 +214,15 @@ impl SettingsPage {
             self.library.update(cx, |library, cx| library.open(cx));
         }
         if self.section == Section::AgentsAndModels {
+            self.agents.update(cx, |agents, cx| agents.open(cx));
             self.tokens.update(cx, |tokens, cx| tokens.open(cx));
         }
+    }
+
+    #[cfg(test)]
+    pub fn ask_to_remove(&mut self, agent: &str, cx: &mut Context<SettingsPage>) {
+        self.agents
+            .update(cx, |agents, cx| agents.ask_to_remove(agent.to_string(), cx));
     }
 
     #[cfg(test)]

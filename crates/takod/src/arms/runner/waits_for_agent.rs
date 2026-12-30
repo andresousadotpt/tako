@@ -12,7 +12,7 @@ use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
 use crate::loops::record::RunArmState;
-use crate::{agent_methods, arm_methods};
+use crate::{agent_fetch, arm_methods};
 
 pub enum Waited {
     CanStart(StartPlan),
@@ -47,7 +47,7 @@ async fn until_fetched_or_stopped(
     spec: &ArmSpec,
     commands: &mut Commands,
 ) -> Result<Option<Command>, Failure> {
-    let fetching = agent_methods::until_fetched(daemon, &spec.agent);
+    let fetching = agent_fetch::until_fetched(daemon, &spec.agent);
     tokio::pin!(fetching);
     let mut for_later = Vec::new();
     let fetched = loop {

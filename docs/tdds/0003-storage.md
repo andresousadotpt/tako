@@ -114,6 +114,8 @@ It follows these docs:
 ├── sessions/<session>/merged/<arm>.yaml  what the diff story of a merged change needs
 ├── sessions/<session>/copies/<folder hash>/  tako's copies of a folder with no repo (TDD 0017)
 ├── adapters/                    npm adapters, in <package>@<version>/, or with -alone
+├── installed-agents/            agents you installed from the list, in <name>@<version>/
+├── node/                        tako's own Node, when you have none
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
 ├── tries/<random name>/         the copy that a coding exercise's test runs in (TDD 0023)
 ├── scratch/<session>/           the scratch folder of a session with no folder (TDD 0017)
@@ -147,6 +149,8 @@ Each file, its format, and who writes it:
 | `sessions/<session>/`               | YAML: one file per task, with your prompt, its plan, and its compares ([TDD 0014](0014-plan-compare.md#data)), one per task with a loop, for the run ([TDD 0019](0019-arms-and-loops.md#data)), `pull-requests.yaml` ([TDD 0011](0011-git.md#push-and-pull-requests)), and one file per merged arm in `merged/` ([TDD 0011](0011-git.md#after-a-pull-request-merges)). Goes with its session | `takod`                                  | Tasks, pull requests |
 | `sessions/<session>/copies/`        | One bare git repo per plain folder, with no remote and mode `0700` ([TDD 0017](0017-no-repo.md#the-copies)). Goes with its session                                                                                                                                                                                                                                                           | `takod`                                  | Diff tab, undo       |
 | `adapters/`                         | An npm install, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#adapters))                                                                                                                                                                                                                                                                                                     | `takod`                                  | Adapters             |
+| `installed-agents/`                 | One folder per agent and version, with a `blake3` hash of every file, and `<name>.json`: what the registry said about it ([TDD 0005](0005-agents.md#agents-you-install))                                                                                                                                                                                                                     | `takod`                                  | Agents you install   |
+| `node/`                             | The pinned Node, with a `blake3` hash of every file ([TDD 0005](0005-agents.md#node))                                                                                                                                                                                                                                                                                                        | `takod`                                  | Node                 |
 | `worktrees/`                        | Git worktrees, one per arm ([TDD 0005](0005-agents.md#worktrees)). Each goes with its session                                                                                                                                                                                                                                                                                                | `git`, and the arms                      | Arms, code views     |
 | `tries/`                            | The files of one commit, a temp folder, and the sandbox profile, mode `0700` ([TDD 0023](0023-practice.md#the-coding-exercise)). Goes after the answer, and when `takod` starts                                                                                                                                                                                                              | `takod`                                  | Practice page        |
 | `scratch/<session>/`                | Any files, mode `0700` ([TDD 0017](0017-no-repo.md#a-session-with-no-folder)). Goes with its session, after `takod` shows you the files, or when you save it as a folder                                                                                                                                                                                                                     | The arms, you                            | Arms, code views     |
@@ -304,21 +308,21 @@ This keeps your comments, your order, and every other line. A new list or block 
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.
-- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, `worktrees/` (#23), `scratch/`, `tries/`, and `cargo/`. It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
+- **What #7 and #8 built.** One watcher on `~/.tako`, recursive. It drops paths in `sessions/`, `adapters/`, `installed-agents/`, `node/`, `worktrees/` (#23), `scratch/`, `tries/`, and `cargo/`. It sends `settings.yaml` to the settings store, and every other path to the indexer, which keeps only `notes/`, `memory/`, `repos/`, and library roots. Each library root gets its own recursive watch on the same watcher. An error or a `Rescan` flag reads `settings.yaml` again and walks every root. Definitions and the review logs come with their features.
 - **What #28 built.** Repo trust has its own watcher on each session folder. It keeps only `.tako/` and `.agents/mcp.json`, and sends them to repo trust ([TDD 0006](0006-gates.md#repo-trust)).
 - **Router.**
 
-    | Path                                                            | Goes to                                                                            |
-    | --------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-    | `settings.yaml`, `repos/*/settings.yaml`                        | Settings store                                                                     |
-    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/` | Definitions: reload, then `tako check`                                             |
-    | `notes/`, `memory/`, `repos/*/knowledge.md`                     | Indexer, FTS5                                                                      |
-    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`               | Practice, which keeps them in memory ([TDD 0023](0023-practice.md#the-review-log)) |
-    | `usage/`                                                        | Its owner, which copies new lines into SQLite                                      |
-    | `syntax-themes/`                                                | The app, as a `settings.changed` with `syntax_theme`                               |
-    | A library root                                                  | Indexer, tantivy                                                                   |
-    | A repo's `.tako/` or `.agents/`                                 | Repo trust                                                                         |
-    | `sessions/`, `adapters/`, `worktrees/`, `scratch/`, `tries/`    | Nothing: the router drops them, and a walk skips them                              |
+    | Path                                                                                       | Goes to                                                                            |
+    | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+    | `settings.yaml`, `repos/*/settings.yaml`                                                   | Settings store                                                                     |
+    | `mcp.json`, `agents/`, `arms/`, `loops/`, `bots/`, `schedules/`                            | Definitions: reload, then `tako check`                                             |
+    | `notes/`, `memory/`, `repos/*/knowledge.md`                                                | Indexer, FTS5                                                                      |
+    | `repos/*/reviews.jsonl`, `practice/reviews.jsonl`                                          | Practice, which keeps them in memory ([TDD 0023](0023-practice.md#the-review-log)) |
+    | `usage/`                                                                                   | Its owner, which copies new lines into SQLite                                      |
+    | `syntax-themes/`                                                                           | The app, as a `settings.changed` with `syntax_theme`                               |
+    | A library root                                                                             | Indexer, tantivy                                                                   |
+    | A repo's `.tako/` or `.agents/`                                                            | Repo trust                                                                         |
+    | `sessions/`, `adapters/`, `installed-agents/`, `node/`, `worktrees/`, `scratch/`, `tries/` | Nothing: the router drops them, and a walk skips them                              |
 
 ### The cache
 
@@ -329,6 +333,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 ├── code/            the tantivy index
 ├── meaning.db       the vectors for search by meaning
 ├── usage.db         the tokens used, added up from the usage log
+├── acp-registry.json  the last list of agents tako read (TDD 0005)
 └── models/          the model files for search by meaning
 ```
 
@@ -336,7 +341,7 @@ On Linux the folder is `$XDG_CACHE_HOME/tako`, or `~/.cache/tako` ([ADR 0005](..
 
 - **`version`.** `takod` has one index format number, now `1`. It goes up when the tokenizer, the chunker, or the tantivy schema changes. If the file is missing or holds another number, `takod` deletes the cache and starts a new one. It keeps `meaning.db` and `models/`, because they take long to get back, and `usage.db`, which has its own source.
 - **A new cache starts empty.** The walk on start fills it, the same walk that catches changes made while `takod` was off. Search finds each file as soon as it's indexed.
-- **Nothing in the cache is source.** Every row comes from a file. Lose it, and you lose only time.
+- **Nothing in the cache is source.** Every row comes from a file, or from the ACP registry. Lose it, and you lose only time.
 
 ### Logs
 

@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::activity::ActivityListResult;
-use crate::agent::{AgentListResult, PermissionMode};
+use crate::agent::{AgentListResult, AgentUsedByResult, PermissionMode};
+use crate::agent_catalog::AgentCatalog;
 use crate::arm::{ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use crate::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use crate::ask::{ErrorAskParams, ErrorAskResult};
@@ -239,6 +240,11 @@ pub trait Takod: Send + Sync {
     fn check_git_host(&self, folder: &Path) -> Result<GitHostCheckResult, CallError>;
     fn set_git_host(&self, params: &GitHostSetParams) -> Result<Empty, CallError>;
     fn list_agents(&self) -> Result<AgentListResult, CallError>;
+    fn agent_catalog(&self) -> Result<AgentCatalog, CallError>;
+    fn fetch_agent(&self, agent: &str) -> Result<Empty, CallError>;
+    fn stop_fetch(&self, agent: &str) -> Result<Empty, CallError>;
+    fn arms_on_agent(&self, agent: &str) -> Result<AgentUsedByResult, CallError>;
+    fn remove_agent(&self, agent: &str) -> Result<Empty, CallError>;
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError>;
     fn start_arm(&self, params: &ArmStartParams) -> Result<ArmStartResult, CallError>;
     fn prompt_arm(&self, arm: &ArmId, prompt: &str) -> Result<Empty, CallError>;
@@ -738,6 +744,26 @@ impl Takod for Client {
 
     fn list_agents(&self) -> Result<AgentListResult, CallError> {
         Client::list_agents(self)
+    }
+
+    fn agent_catalog(&self) -> Result<AgentCatalog, CallError> {
+        Client::agent_catalog(self)
+    }
+
+    fn fetch_agent(&self, agent: &str) -> Result<Empty, CallError> {
+        Client::fetch_agent(self, agent)
+    }
+
+    fn stop_fetch(&self, agent: &str) -> Result<Empty, CallError> {
+        Client::stop_fetch(self, agent)
+    }
+
+    fn arms_on_agent(&self, agent: &str) -> Result<AgentUsedByResult, CallError> {
+        Client::arms_on_agent(self, agent)
+    }
+
+    fn remove_agent(&self, agent: &str) -> Result<Empty, CallError> {
+        Client::remove_agent(self, agent)
     }
 
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError> {

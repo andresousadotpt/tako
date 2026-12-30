@@ -84,7 +84,7 @@ async fn start_once_more(
     revive(daemon, &coming_back).await
 }
 
-fn didnt_come_back(daemon: &Daemon, record: &ArmRecord, error: RpcError) {
+fn didnt_come_back(daemon: &Arc<Daemon>, record: &ArmRecord, error: RpcError) {
     let failing = Failing {
         arm: &record.arm,
         agent: &record.agent,

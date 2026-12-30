@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"agent.catalog_changed","params":{"agents":[{"bytes":71000000,"group":"more","license":"Apache-2.0","maker":"Block","name":"goose","page":"https://block.github.io/goose/","reason":"github.com gave no answer. Check your network.","shown_name":"goose","state":"failed","version":"1.64.0"}]}}

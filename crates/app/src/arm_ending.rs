@@ -25,6 +25,12 @@ pub struct Details {
 }
 
 pub fn render(rows: &Rows, ending: &Ending, details: Details, cx: &App) -> AnyElement {
+    let sign_in = is_signed_out(ending)
+        .then(|| getting_an_agent::sign_in(rows, cx))
+        .flatten();
+    if let Some(sign_in) = sign_in {
+        return sign_in;
+    }
     match ending {
         Ending::EmptyTranscript => named(
             "empty-transcript",
@@ -43,6 +49,15 @@ pub fn render(rows: &Rows, ending: &Ending, details: Details, cx: &App) -> AnyEl
         Ending::TurnFailed(failure) => turn_failed(rows, failure, cx),
         Ending::GettingReady { agent } => getting_an_agent::getting_ready(rows, agent, cx),
         Ending::StartingAgain(starting) => starting_again(&rows.arm, *starting, cx),
+    }
+}
+
+fn is_signed_out(ending: &Ending) -> bool {
+    match ending {
+        Ending::ArmFailed(failure, _) | Ending::TurnFailed(failure) => {
+            failure.code == code::AGENT_SIGNED_OUT
+        }
+        _ => false,
     }
 }
 

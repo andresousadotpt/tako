@@ -37,6 +37,23 @@ impl TerminalTab {
             .update(cx, |connection, cx| connection.open_terminal(params, cx))
     }
 
+    pub fn open_sign_in(
+        &mut self,
+        agent: String,
+        cx: &mut Context<TerminalTab>,
+    ) -> Task<Result<TerminalKey, CallError>> {
+        let Some(session) = self.session.clone() else {
+            return Task::ready(Err(CallError::Closed));
+        };
+        let params = TerminalOpenParams {
+            session,
+            size: self.last_size,
+            start: TerminalStart::SignIn { agent },
+        };
+        self.connection
+            .update(cx, |connection, cx| connection.open_terminal(params, cx))
+    }
+
     pub(super) fn cli_in(&self, key: &TerminalKey, cx: &App) -> Option<Cli> {
         let terminals = self.connection.read(cx).terminals();
         self.cli_of(terminals.find(self.session.as_ref()?, key)?, cx)

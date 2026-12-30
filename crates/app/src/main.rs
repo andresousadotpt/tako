@@ -1,5 +1,6 @@
 mod actions;
 mod activity;
+mod agent_catalog;
 mod appearance;
 mod arm_card;
 mod arm_chip;

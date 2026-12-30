@@ -24,6 +24,7 @@ pub mod hover_card;
 pub mod hover_text;
 pub mod key_cap;
 pub mod line_under_a_card;
+pub mod link;
 pub mod link_box;
 pub mod marked_row;
 pub mod menu;

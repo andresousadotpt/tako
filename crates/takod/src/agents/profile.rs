@@ -7,19 +7,24 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm_file::ArmTool;
 use tako_protocol::storage::FileError;
 
+use super::acp_registry::ListedAgent;
+use super::download::Download;
 use super::requests::{self, Requests};
 use crate::yaml;
 
+pub const BYTES_IN_A_MEGABYTE: u64 = 1_000_000;
 pub const DEFAULT_VERSION_ARGS: [&str; 1] = ["--version"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub name: String,
     pub shown_name: String,
+    pub about: Option<About>,
     pub start: Start,
     pub lock: Option<String>,
     pub version_args: Vec<String>,
     pub attach: Option<Attach>,
+    pub sign_in: Vec<String>,
     pub mcp_add: Option<String>,
     pub mcp_add_http: Option<String>,
     pub mcp_reconnect: Option<String>,
@@ -54,6 +59,32 @@ impl Attach {
 pub enum Start {
     Npm(NpmStart),
     Command(CommandStart),
+    Installed(ListedAgent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    pub maker: String,
+    pub license: String,
+    pub page: String,
+    pub registry: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakosCopy {
+    pub download: Download,
+    pub version: String,
+    pub megabytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyFields {
+    url: String,
+    sha256: String,
+    program: PathBuf,
+    megabytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +126,7 @@ pub struct CommandStart {
     pub version: Option<String>,
     pub sha256: Option<String>,
     pub pty: bool,
+    pub takos_copy: Option<TakosCopy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -248,12 +280,15 @@ pub struct Protect {
 struct ProfileFile {
     name: String,
     shown_name: Option<String>,
+    about: Option<About>,
     start: StartFields,
     lock: Option<String>,
     version_args: Option<Vec<String>>,
     attach: Option<String>,
     attach_trusted: Option<String>,
     attach_note: Option<String>,
+    #[serde(default)]
+    sign_in: Vec<String>,
     mcp_add: Option<String>,
     mcp_add_http: Option<String>,
     mcp_reconnect: Option<String>,
@@ -288,6 +323,7 @@ struct StartFields {
     agent_version: Option<AgentVersion>,
     own_program: Option<OwnProgram>,
     megabytes: Option<AdapterMegabytes>,
+    takos_copy: Option<CopyFields>,
     #[serde(default)]
     pty: bool,
 }
@@ -318,7 +354,46 @@ impl Modes {
     }
 }
 
+impl Start {
+    pub fn copy_bytes(&self) -> Option<u64> {
+        let megabytes = match self {
+            Start::Npm(npm) => npm.megabytes.map(|sizes| sizes.with_agent),
+            Start::Command(command) => command.takos_copy.as_ref().map(|copy| copy.megabytes),
+            Start::Installed(_) => None,
+        };
+        megabytes.map(|megabytes| megabytes * BYTES_IN_A_MEGABYTE)
+    }
+}
+
 impl Profile {
+    pub fn installed(agent: ListedAgent) -> Profile {
+        Profile {
+            name: agent.name.clone(),
+            shown_name: agent.shown_name.clone(),
+            about: None,
+            start: Start::Installed(agent),
+            lock: None,
+            version_args: Vec::new(),
+            attach: None,
+            sign_in: Vec::new(),
+            mcp_add: None,
+            mcp_add_http: None,
+            mcp_reconnect: None,
+            mcp_config: Vec::new(),
+            models: Vec::new(),
+            efforts: BTreeMap::new(),
+            modes: None,
+            isolate: None,
+            search_tools_meta: Map::new(),
+            requests: None,
+            deny: None,
+            sandbox: None,
+            untrusted: None,
+            without_mcp: None,
+            repo_config: Vec::new(),
+        }
+    }
+
     pub fn offered_modes(&self) -> Vec<PermissionMode> {
         self.modes.as_ref().map(Modes::offered).unwrap_or_default()
     }
@@ -344,12 +419,14 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
     Ok(Profile {
         shown_name: file.shown_name.unwrap_or_else(|| file.name.clone()),
         name: file.name,
+        about: file.about,
         start,
         lock: file.lock,
         version_args: file
             .version_args
             .unwrap_or_else(|| DEFAULT_VERSION_ARGS.map(String::from).to_vec()),
         attach,
+        sign_in: file.sign_in,
         mcp_add: file.mcp_add,
         mcp_add_http: file.mcp_add_http,
         mcp_reconnect: file.mcp_reconnect,
@@ -471,21 +548,50 @@ fn start_form(fields: StartFields) -> Result<Start, String> {
         (None, Some(_)) if fields.own_program.is_some() || fields.megabytes.is_some() => {
             Err("own_program and megabytes work only with adapter, not with command.".to_string())
         }
-        (None, Some(command)) => Ok(Start::Command(CommandStart {
-            command,
-            args: fields.args,
-            version: fields.version,
-            sha256: fields.sha256.map(checked_sha256).transpose()?,
-            pty: fields.pty,
-        })),
+        (None, Some(command)) => {
+            let takos_copy = fields
+                .takos_copy
+                .map(|copy| takos_copy(copy, fields.version.as_deref()))
+                .transpose()?;
+            Ok(Start::Command(CommandStart {
+                command,
+                args: fields.args,
+                version: fields.version,
+                sha256: fields.sha256.map(checked_sha256).transpose()?,
+                pty: fields.pty,
+                takos_copy,
+            }))
+        }
         (Some(_), Some(_)) => Err("start has both adapter and command. Keep one.".to_string()),
         (None, None) => Err("start needs adapter or command.".to_string()),
     }
 }
 
+fn takos_copy(fields: CopyFields, version: Option<&str>) -> Result<TakosCopy, String> {
+    let version = version.ok_or("takos_copy needs version: the one tako tested.")?;
+    check_version(version)?;
+    let download = Download {
+        url: fields.url,
+        sha256: checked_sha256(fields.sha256)?,
+        program: fields.program,
+    };
+    if !download.is_safe() {
+        return Err(
+            "takos_copy needs an https url, and a program inside the download.".to_string(),
+        );
+    }
+    Ok(TakosCopy {
+        download,
+        version: version.to_string(),
+        megabytes: fields.megabytes,
+    })
+}
+
 fn npm_start(adapter: String, fields: StartFields) -> Result<Start, String> {
-    if !fields.args.is_empty() || fields.pty {
-        return Err("args and pty work only with command, not with adapter.".to_string());
+    if !fields.args.is_empty() || fields.pty || fields.takos_copy.is_some() {
+        return Err(
+            "args, pty, and takos_copy work only with command, not with adapter.".to_string(),
+        );
     }
     let version = fields
         .version
@@ -715,6 +821,7 @@ mod tests {
                 version: Some("0.74.1".to_string()),
                 sha256: None,
                 pty: false,
+                takos_copy: None,
             })
         );
     }

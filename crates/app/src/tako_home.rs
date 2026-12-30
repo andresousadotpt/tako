@@ -5,6 +5,7 @@ use gpui::{App, Global};
 pub mod sizes;
 
 const SETTINGS_FILE: &str = "settings.yaml";
+const AGENTS_FOLDER: &str = "agents";
 
 struct TakoHome(PathBuf);
 
@@ -21,6 +22,12 @@ pub fn folder(cx: &App) -> Option<&Path> {
 pub fn open_settings_file(cx: &App) {
     if let Some(home) = folder(cx) {
         cx.open_with_system(&home.join(SETTINGS_FILE));
+    }
+}
+
+pub fn show_your_agents(cx: &App) {
+    if let Some(home) = folder(cx) {
+        cx.open_with_system(&home.join(AGENTS_FOLDER));
     }
 }
 

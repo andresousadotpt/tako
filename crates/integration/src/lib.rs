@@ -5,6 +5,7 @@ pub mod development_build;
 pub mod git;
 pub mod language_servers;
 pub mod loops;
+pub mod no_downloads;
 pub mod one_agent;
 pub mod program;
 pub mod real_agent;
@@ -24,6 +25,7 @@ use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::no_downloads::NoDownloads;
 use serde_json::Value;
 use tako_platform::only_holder;
 use tako_protocol::socket::SharedSocket;
@@ -67,6 +69,7 @@ impl TestTakod {
         config.arm_temp = arm_temp.path().to_path_buf();
         config.disk_encryption = Arc::new(FixedFileVault(FileVaultState::On));
         config.system_protection = Arc::new(FixedSystemProtection::On);
+        config.installer = Arc::new(NoDownloads);
         config.gh = PathBuf::from(NO_CLI);
         config.glab = PathBuf::from(NO_CLI);
         change(&mut config);

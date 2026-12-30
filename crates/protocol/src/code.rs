@@ -42,3 +42,4 @@ pub const CANT_SAVE_THERE: i32 = -32037;
 pub const LOOP_CANT_START: i32 = -32038;
 pub const LOOP_CHANGED: i32 = -32039;
 pub const HAS_A_SECRET: i32 = -32040;
+pub const AGENT_SIGNED_OUT: i32 = -32041;

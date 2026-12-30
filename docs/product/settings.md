@@ -63,13 +63,21 @@ A choice shows each value as a picture, like a small window or a few lines of co
 
 ## Agents and models
 
-tako runs the agents you already use, over ACP, with their own login. With Claude Code or Codex on your Mac, your first message works: tako fetches a small [adapter](../../GLOSSARY.md) once, and shows the progress in the arm. It never sees your tokens ([ADR 0003](../adrs/0003-agents.md)).
+tako runs the agents you already use, over ACP, with their own login. With Claude Code or Codex on your Mac, your first message works: tako fetches a small [adapter](../../GLOSSARY.md) once, and shows the progress in the arm. With no agent, the New session page offers three to install, and your message stays. tako never sees your tokens ([ADR 0003](../adrs/0003-agents.md)).
 
-- **Agents found on this Mac**: each agent on your Mac that has a [profile](workspace.md#agent-profiles). Each row shows the version, whether you're signed in, and whether it supports ACP. ACP is the protocol tako uses to talk to agents.
+- **Agents found on this Mac**: each agent on your Mac that has a [profile](workspace.md#agent-profiles). Each row says if it's yours or tako's copy, and its version. ACP is the protocol tako uses to talk to agents.
     - An agent with ACP gets a model picker.
-    - A signed-out agent says how to sign in, with **Open terminal**. It opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command. tako never signs in for you.
+    - A signed-out agent has **Sign in**. It runs the agent's own sign-in command in the **Terminal** tab of your last session, and you sign in there. tako knows that you're signed out only after the agent says so. With no session, the row only says **Signed out**, and the next arm that needs it offers **Sign in**.
+    - An agent that's too old for tako says so, with **Get tako's copy**.
+    - An agent that tako installed has **Remove**. One that isn't tested with tako also has **Update**, when a newer version is out.
     - An agent without ACP runs in a terminal pane, with raw output only. It's off until you turn it on.
-- **Add agent**: creates a new profile in `~/.tako/agents/`.
+- **Add agent** opens the [list of agents](../../design/previews/repos-and-settings/257-add-agent.png) that tako can install ([ADR 0025](../adrs/0025-getting-agents.md)).
+    - **Tested with tako**: tako knows their modes and settings.
+    - **More agents**: from the ACP registry, a public list. tako hasn't tested these, and can't pass them your deny rules.
+    - Each card shows who makes the agent, its license, and the size, when tako knows it. **Install** puts it in `~/.tako`, and changes nothing else on your Mac.
+    - tako installs only what it can check with a checksum. For the rest, the card links to the agent's own page.
+    - Offline, you see the last list, and can't install.
+    - **Add your own with a file** opens `~/.tako/agents/`, for an agent that isn't in the list. It needs a [profile](workspace.md#agent-profiles).
 - **Default**: one agent, model, and effort for every arm that doesn't set its own. An arm, a loop, or a session can set its own. See [ADR 0016](../adrs/0016-model-settings.md).
 - **Permission mode for sessions**: Accept edits. Arms edit their own worktree without asking, and ask before commands, the network, or files outside it. Your agent settings can let a command in the agent's sandbox run without asking. The modes are Read only, Ask, Accept edits, Auto review, and Full access. A mode the agent doesn't offer is grayed out. See [ADR 0013](../adrs/0013-permission-modes.md).
 - **Permission rules**: your allow, ask, and deny rules, like `run(npm test *)` or `read(.env)`. tako ships deny rules for pushes and your keys. To turn one off, list it under `permissions.drop`. **Always allow** on a prompt adds a rule here.

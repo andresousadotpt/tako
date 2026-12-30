@@ -1,6 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,7 @@ use tako_protocol::agent::AgentState;
 use tako_protocol::permission::PermissionAsked;
 use takod::Config;
 use takod::agents::env::AgentEnvSetup;
+use takod::agents::installer::NpmInstaller;
 
 use crate::arms::Arms;
 use crate::git::{git, new_repo};
@@ -64,6 +66,7 @@ fn commit_as(name: &str, repo: &Path, files: &str, title: &str) {
 }
 
 pub fn use_your_path(config: &mut Config) {
+    config.installer = Arc::new(NpmInstaller);
     config.agent_env = AgentEnvSetup {
         shell: env::var_os("SHELL").map(PathBuf::from),
         launch_path: env::var_os("PATH").unwrap_or_default(),

@@ -71,6 +71,7 @@ use crate::mcp::entry::{SetupFor, TakoSetup};
 use crate::mcp::sign_in::Owner;
 use crate::plain_folders;
 use crate::scratch::ceiling;
+use crate::sign_in;
 use crate::tasks;
 use crate::trust_methods;
 use crate::usage;
@@ -1308,6 +1309,7 @@ impl Runner {
             Ok(response) => {
                 self.knows_the_old_thread();
                 self.went_on();
+                sign_in::note_signed_in(&self.daemon, &self.spec.agent);
                 self.count_the_turn(&response);
                 self.show_what_it_did(row_end(&response), lines);
                 self.notify_turn_ended(&response);

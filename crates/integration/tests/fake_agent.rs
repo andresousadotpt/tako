@@ -38,7 +38,7 @@ async fn connect_through_profile(script: &str, answer: Answer) -> Result<Turn, E
 }
 
 fn start_plan(home: &Path) -> Result<StartPlan, NotReady> {
-    let agents = Agents::new(home, Vec::new());
+    let agents = Agents::new(home, &home.join("cache"), Vec::new());
     agents.reload();
     agents.start_plan("fake", &AgentEnv::default())
 }

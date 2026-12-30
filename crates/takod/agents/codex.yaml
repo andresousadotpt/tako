@@ -1,5 +1,10 @@
 name: codex
 shown_name: Codex
+about:
+    maker: OpenAI
+    license: Apache-2.0
+    page: https://github.com/openai/codex
+    registry: [codex-acp]
 start:
     adapter: "@agentclientprotocol/codex-acp"
     version: 2.16.1
@@ -13,6 +18,7 @@ start:
         oldest_version: 0.162.1
     megabytes: { alone: 15, with_agent: 395 }
 lock: codex.lock.json
+sign_in: [cli, login]
 attach: codex resume {session}
 attach_trusted: -c projects={{quoted_worktree}={trust_level="trusted"}}
 mcp_add: codex mcp add {name} -- {command}

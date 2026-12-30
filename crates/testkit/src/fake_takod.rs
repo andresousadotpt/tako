@@ -6,7 +6,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tako_protocol::activity::ActivityListResult;
-use tako_protocol::agent::{AgentListResult, PermissionMode};
+use tako_protocol::agent::{AgentListResult, AgentUsedByResult, PermissionMode};
+use tako_protocol::agent_catalog::AgentCatalog;
 use tako_protocol::arm::{
     ArmHistoryResult, ArmId, ArmStartParams, ArmStartResult, SessionStopResult,
 };
@@ -1145,6 +1146,36 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn agent_catalog(&self) -> Result<AgentCatalog, CallError> {
+        self.answer(method::AGENT_CATALOG, Value::Null, || {
+            Ok(AgentCatalog::default())
+        })
+    }
+
+    fn fetch_agent(&self, agent: &str) -> Result<Empty, CallError> {
+        self.answer(method::AGENT_FETCH, json!({"agent": agent}), || {
+            Ok(Empty {})
+        })
+    }
+
+    fn stop_fetch(&self, agent: &str) -> Result<Empty, CallError> {
+        self.answer(method::AGENT_STOP_FETCH, json!({"agent": agent}), || {
+            Ok(Empty {})
+        })
+    }
+
+    fn arms_on_agent(&self, agent: &str) -> Result<AgentUsedByResult, CallError> {
+        self.answer(method::AGENT_USED_BY, json!({"agent": agent}), || {
+            Ok(AgentUsedByResult { arms: 0 })
+        })
+    }
+
+    fn remove_agent(&self, agent: &str) -> Result<Empty, CallError> {
+        self.answer(method::AGENT_REMOVE, json!({"agent": agent}), || {
+            Ok(Empty {})
+        })
+    }
+
     fn ask_about_error(&self, params: &ErrorAskParams) -> Result<ErrorAskResult, CallError> {
         self.answer(method::ERROR_ASK, json!(params), || {
             Ok(ErrorAskResult {
@@ -1218,6 +1249,7 @@ impl Takod for FakeTakod {
             let (folder, arm, title) = match &params.start {
                 TerminalStart::Shell { folder } => (folder.clone(), None, "zsh"),
                 TerminalStart::Arm { arm } => (PathBuf::new(), Some(arm.clone()), "Claude Code"),
+                TerminalStart::SignIn { .. } => (PathBuf::new(), None, "Claude Code"),
             };
             Ok(Terminal {
                 terminal: TerminalId("1".to_string()),

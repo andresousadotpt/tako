@@ -536,6 +536,11 @@ mod tests {
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         }
     }
 
@@ -600,7 +605,7 @@ mod tests {
 
     #[test]
     fn an_agent_that_isnt_ready_is_grayed_out_with_its_reason() {
-        let mut codex = agent("codex", AgentState::NeedsNode);
+        let mut codex = agent("codex", AgentState::NotInstalled);
         codex.reason = Some("codex needs Node.".to_string());
         let agents = [agent("claude-code", AgentState::Ready), codex];
         let choices = choices(None, Some("claude-code"), &agents, &[]);
@@ -679,7 +684,7 @@ mod tests {
 
     #[test]
     fn with_no_agent_only_the_agents_show() {
-        let agents = [agent("codex", AgentState::NeedsNode)];
+        let agents = [agent("codex", AgentState::NotInstalled)];
         let choices = choices(None, None, &agents, &[]);
         assert_eq!(labels_of(&choices.agents), ["codex"]);
         assert!(choices.models.is_empty());

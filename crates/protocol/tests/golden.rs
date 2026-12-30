@@ -9,8 +9,11 @@ use tako_protocol::activity::{
     LinesChanged, TurnState,
 };
 use tako_protocol::agent::{
-    Agent, AgentCli, AgentFetchParams, AgentFetching, AgentListResult, AgentSource, AgentState,
-    PermissionMode,
+    Agent, AgentCli, AgentCopy, AgentFetching, AgentListResult, AgentParams, AgentSource,
+    AgentState, AgentUsedByResult, PermissionMode,
+};
+use tako_protocol::agent_catalog::{
+    AgentCatalog, AgentCatalogChanged, CatalogAgent, CatalogGroup, CatalogState,
 };
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
@@ -2611,6 +2614,11 @@ fn claude_code() -> Agent {
         hides_tools: vec![ArmTool::Edit, ArmTool::Run],
         has_sandbox: true,
         details: None,
+        copy: Some(AgentCopy::Yours),
+        update: None,
+        is_signed_out: false,
+        can_sign_in: true,
+        copy_bytes: Some(381_000_000),
     }
 }
 
@@ -2631,6 +2639,11 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         hides_tools: Vec::new(),
         has_sandbox: false,
         details: None,
+        copy: None,
+        update: None,
+        is_signed_out: false,
+        can_sign_in: false,
+        copy_bytes: None,
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -2644,7 +2657,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
             "agent-fetch-request",
             request(
                 method::AGENT_FETCH,
-                Some(value(AgentFetchParams {
+                Some(value(AgentParams {
                     agent: "claude-code".to_string(),
                 })),
             ),
@@ -2683,7 +2696,90 @@ fn agent_messages() -> Vec<(&'static str, String)> {
                 },
             ),
         ),
+        (
+            "agent-stop-fetch-request",
+            request(method::AGENT_STOP_FETCH, about_goose()),
+        ),
+        ("agent-stop-fetch-result", result(Empty {})),
+        (
+            "agent-used-by-request",
+            request(method::AGENT_USED_BY, about_goose()),
+        ),
+        (
+            "agent-used-by-result",
+            result(AgentUsedByResult { arms: 1 }),
+        ),
+        (
+            "agent-remove-request",
+            request(method::AGENT_REMOVE, about_goose()),
+        ),
+        ("agent-remove-result", result(Empty {})),
+        (
+            "agent-list-changed",
+            notification(method::AGENT_LIST_CHANGED, Empty {}),
+        ),
+        (
+            "agent-catalog-request",
+            request(method::AGENT_CATALOG, None),
+        ),
+        (
+            "agent-catalog-result",
+            result(AgentCatalog {
+                agents: vec![yours_in_the_catalog(), goose()],
+                read_at: Some("2026-12-28T10:00:00Z".to_string()),
+                is_offline: true,
+            }),
+        ),
+        (
+            "agent-catalog-changed",
+            notification(
+                method::AGENT_CATALOG_CHANGED,
+                AgentCatalogChanged {
+                    agents: vec![CatalogAgent {
+                        state: CatalogState::Failed,
+                        reason: Some("github.com gave no answer. Check your network.".to_string()),
+                        ..goose()
+                    }],
+                },
+            ),
+        ),
     ]
+}
+
+fn about_goose() -> Option<Value> {
+    Some(value(AgentParams {
+        agent: "goose".to_string(),
+    }))
+}
+
+fn goose() -> CatalogAgent {
+    CatalogAgent {
+        name: "goose".to_string(),
+        shown_name: "goose".to_string(),
+        group: CatalogGroup::More,
+        state: CatalogState::CanInstall,
+        reason: None,
+        version: Some("1.64.0".to_string()),
+        maker: Some("Block".to_string()),
+        license: Some("Apache-2.0".to_string()),
+        page: Some("https://block.github.io/goose/".to_string()),
+        bytes: Some(71_000_000),
+    }
+}
+
+fn yours_in_the_catalog() -> CatalogAgent {
+    CatalogAgent {
+        name: "claude-code".to_string(),
+        shown_name: "Claude Code".to_string(),
+        group: CatalogGroup::Tested,
+        state: CatalogState::Yours,
+        reason: None,
+        version: Some("2.1.358".to_string()),
+        maker: Some("Anthropic".to_string()),
+        license: Some("proprietary".to_string()),
+        page: Some("https://code.claude.com/docs".to_string()),
+        bytes: Some(381_000_000),
+    }
 }
 
 fn arm() -> ArmId {
@@ -3928,6 +4024,19 @@ fn terminal_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("terminal-open-arm-result", result(arm_terminal())),
+        (
+            "terminal-open-sign-in-request",
+            request(
+                method::TERMINAL_OPEN,
+                Some(value(TerminalOpenParams {
+                    session: session(),
+                    size: grid_size(),
+                    start: TerminalStart::SignIn {
+                        agent: "claude-code".to_string(),
+                    },
+                })),
+            ),
+        ),
         (
             "terminal-list-request",
             request(

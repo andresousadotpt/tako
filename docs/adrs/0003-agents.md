@@ -138,10 +138,12 @@ The values above are Claude Code's, checked by running `claude-agent-acp` 0.118.
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`              | The agent's ID. Arms use it to pick this agent                                                                                                                                               |
 | `shown_name`        | The agent's name on screen and in messages. See [Shown name](#shown-name). Optional                                                                                                          |
+| `about`             | What the [list of agents](0025-getting-agents.md) shows: `maker`, `license`, and `page`. `registry` names the same agent in the ACP registry, so the list shows it once. Optional            |
 | `start`             | How tako starts the agent in ACP mode: an npm adapter, or a command. See [Start](#start)                                                                                                     |
 | `lock`              | For an npm adapter: a `package-lock.json` that pins every dependency. Shipped profiles ship one. Optional for yours                                                                          |
 | `version_args`      | For a command: the arguments that print its version. The default is `["--version"]`                                                                                                          |
 | `attach`            | The command that opens an agent session in the agent's own CLI. Optional                                                                                                                     |
+| `sign_in`           | The args that make the start program run the agent's own sign-in, like `[cli, login]`. tako runs it in a terminal. Without it, the agent has no **Sign in** button. Optional                 |
 | `attach_trusted`    | Args tako adds to `attach`, like one that says you trust the worktree. `{quoted_worktree}` is the worktree's real path, in quotes. Optional                                                  |
 | `attach_note`       | A line `tako attach` prints before it opens the agent's CLI. Optional                                                                                                                        |
 | `mcp_add`           | The command that adds an MCP server to the agent's own config. Optional. See [0012](0012-mcp-servers.md)                                                                                     |
@@ -206,6 +208,7 @@ start:
 | `megabytes`     | npm     | How much a fetch puts on the disk, for the progress: the adapter `alone`, and `with_agent`. Optional                                                       |
 | `command`       | command | A program name, found on `PATH`, or an absolute path                                                                                                       |
 | `args`          | command | Its arguments                                                                                                                                              |
+| `takos_copy`    | command | What **Install** fetches when you don't have the agent: `url`, `sha256`, the `program` inside, and `megabytes`. Optional                                   |
 | `pty`           | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)                                       |
 
 **Two versions.** An npm adapter has its own version, like `claude-agent-acp` 0.118.1. The agent it runs has another, like Claude Code 2.1.347. ACP's `initialize` answer names only the adapter's. So `agent_version` points at the package that holds the agent's: `claudeCodeVersion` in `@anthropic-ai/claude-agent-sdk`, and `version` in `@openai/codex`. When tako runs your own agent, it shows your agent's version, and warns when it isn't the one tako tested.
@@ -389,7 +392,7 @@ Some agents speak ACP themselves, like `gemini --acp`. Others need an adapter, l
 
 ## Consequences
 
-- **Login rule.** tako never offers a login for an agent and never reads its tokens. Each agent signs in on its own, with its own CLI. Claude Code is no exception: it runs over ACP like every other agent.
+- **Login rule.** tako has no login of its own for an agent and never reads its tokens. Each agent signs in on its own, with its own CLI. **Sign in** only runs the agent's own command in a terminal ([0025](0025-getting-agents.md)). Claude Code is no exception: it runs over ACP like every other agent.
 - **Risk: Anthropic's terms.** The Agent SDK overview says: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods described in the Quickstart instead." `claude-agent-acp` is built on the Agent SDK. tako still treats Claude Code like any other agent: ACP, with Claude Code's own login. If Anthropic enforces the rule, you set an API key in Claude Code itself, not in tako.
 - **Usage.** Arms and bots draw from each agent's own plan or API key. tako shows tokens per arm, per session, per agent, and per bot. It adds them up from the per-turn `usage` on the `session/prompt` result. An agent that sends no per-turn `usage` shows its context only ([TDD 0001](../tdds/0001-token-use.md#usage-meter)). tako shows no "% of plan". Both shipped adapters do report plan use, through ACP's unstable `quota/status` ([spike results](#spike-results)). tako doesn't use it: see Stable features only.
 - **Fast changes.** ACP has a new release every few days, and v2 is in beta. Pin the schema. Check what each agent supports in `initialize`.
@@ -439,6 +442,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-30:** Three new optional fields for the list of agents: [`about`, `sign_in`](#agent-profiles), and [`takos_copy`](#start). See [0025](0025-getting-agents.md).
 - **2026-12-30:** Two new optional fields for OpenCode: [`modes.env`](#modes) and [`deny.relative_paths`](#deny). `mcp_config` also reads a server with its whole `command` in one list, with the types `local` and `remote` ([#297](https://github.com/andresousadotpt/tako/issues/297)).
 - **2026-12-30:** @andresousadotpt decided that tako runs the agent you have, and pins only its adapter. A profile gets [`own_program` and `megabytes`](#start). See [0025](0025-getting-agents.md).
 - **2026-12-27:** @andresousadotpt decided that an agent profile lists the whole tools behind each word of an arm's `tools`, in [`deny.tools`](#deny). A rule like `run(*)` covers one tool, and an agent can have several that do the same job. `without_mcp` came with it, so an arm without `mcp` doesn't load the agent's own servers ([TDD 0019](../tdds/0019-arms-and-loops.md#tools)).

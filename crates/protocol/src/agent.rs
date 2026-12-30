@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::arm_file::ArmTool;
@@ -8,11 +10,21 @@ use crate::method;
 use crate::model::{GrayedOutModel, ModelEfforts};
 use crate::types::Empty;
 
+const REMOVE_LIMIT: Duration = Duration::from_secs(60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSource {
     Shipped,
     Yours,
+    Installed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCopy {
+    Yours,
+    Takos,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +34,6 @@ pub enum AgentState {
     NotInstalled,
     TooOld,
     NeedsFetch,
-    NeedsNode,
     Fetching,
     Broken,
 }
@@ -87,6 +98,15 @@ pub struct Agent {
     pub has_sandbox: bool,
     #[serde(default)]
     pub details: Option<String>,
+    #[serde(default)]
+    pub copy: Option<AgentCopy>,
+    #[serde(default)]
+    pub update: Option<String>,
+    #[serde(default)]
+    pub is_signed_out: bool,
+    #[serde(default)]
+    pub can_sign_in: bool,
+    pub copy_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,8 +144,13 @@ pub struct AgentFetching {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentFetchParams {
+pub struct AgentParams {
     pub agent: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentUsedByResult {
+    pub arms: usize,
 }
 
 impl Client {
@@ -134,11 +159,34 @@ impl Client {
     }
 
     pub fn fetch_agent(&self, agent: &str) -> Result<Empty, CallError> {
-        let params = AgentFetchParams {
+        self.call_about_agent(method::AGENT_FETCH, agent)
+    }
+
+    pub fn stop_fetch(&self, agent: &str) -> Result<Empty, CallError> {
+        self.call_about_agent(method::AGENT_STOP_FETCH, agent)
+    }
+
+    pub fn remove_agent(&self, agent: &str) -> Result<Empty, CallError> {
+        let params = AgentParams {
+            agent: agent.to_string(),
+        };
+        self.call_with_within(REMOVE_LIMIT, method::AGENT_REMOVE, &params)
+    }
+
+    pub fn arms_on_agent(&self, agent: &str) -> Result<AgentUsedByResult, CallError> {
+        self.call_about_agent(method::AGENT_USED_BY, agent)
+    }
+
+    fn call_about_agent<Answer: DeserializeOwned>(
+        &self,
+        method: &str,
+        agent: &str,
+    ) -> Result<Answer, CallError> {
+        let params = AgentParams {
             agent: agent.to_string(),
         };
         let params = serde_json::to_value(params).map_err(CallError::Json)?;
-        self.call(method::AGENT_FETCH, Some(params))
+        self.call(method, Some(params))
     }
 }
 
@@ -163,6 +211,11 @@ mod tests {
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         }
     }
 

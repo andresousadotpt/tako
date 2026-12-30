@@ -1,6 +1,8 @@
 pub mod acp;
 mod activity;
 mod activity_methods;
+mod agent_catalog_methods;
+mod agent_fetch;
 mod agent_methods;
 pub mod agents;
 pub mod app_check;
@@ -86,6 +88,7 @@ mod session_delete;
 mod session_methods;
 mod sessions;
 mod settings;
+mod sign_in;
 mod start;
 mod storage;
 pub mod story;

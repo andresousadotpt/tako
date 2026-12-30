@@ -42,7 +42,7 @@ pub fn create(home: &Path) -> Result<(), ServeError> {
     create_file(&settings_path(home), NEW_SETTINGS)
 }
 
-fn create_folder(path: &Path) -> Result<(), ServeError> {
+pub fn create_folder(path: &Path) -> Result<(), ServeError> {
     DirBuilder::new()
         .recursive(true)
         .mode(FOLDER_MODE)

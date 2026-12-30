@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::agent::AgentSource;
 use tako_protocol::storage::{FileCheckResult, FileError};
 
+use super::installed;
 use super::profile::{self, Profile};
 use super::shipped::ShippedProfile;
 use crate::yaml::file_error;
@@ -32,9 +33,32 @@ pub fn agents_folder(home: &Path) -> PathBuf {
 }
 
 pub fn load(home: &Path, shipped: &[ShippedProfile]) -> Profiles {
-    let mut profiles: Profiles = shipped.iter().filter_map(load_shipped).collect();
+    let mut profiles: Profiles = load_installed(home);
+    profiles.extend(shipped.iter().filter_map(load_shipped));
     profiles.extend(load_yours(&agents_folder(home)));
     profiles
+}
+
+fn load_installed(home: &Path) -> Profiles {
+    let agents = installed::read_all(home).into_iter();
+    agents
+        .map(|agent| {
+            let definition = Definition {
+                profile: Profile::installed(agent),
+                source: AgentSource::Installed,
+                lock: None,
+            };
+            (definition.profile.name.clone(), usable(definition))
+        })
+        .collect()
+}
+
+pub fn shipped_names(shipped: &[ShippedProfile]) -> Vec<String> {
+    shipped
+        .iter()
+        .filter_map(load_shipped)
+        .map(|(name, _)| name)
+        .collect()
 }
 
 fn load_shipped(shipped: &ShippedProfile) -> Option<(String, Loaded)> {

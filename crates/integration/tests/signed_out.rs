@@ -3,12 +3,18 @@ use std::path::Path;
 use std::sync::{Mutex, Once};
 
 use tako_integration::TestTakod;
-use tako_integration::arms::{Arms, FakeAgent, write_agents};
+use tako_integration::arms::{Arms, FakeAgent, params, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_integration::one_agent::wrapped_agent;
+use tako_protocol::agent::Agent;
 use tako_protocol::arm::{ArmFailed, ArmTurnEnded};
-use tako_protocol::method;
+use tako_protocol::terminal::{
+    GridSize, TerminalExit, TerminalExited, TerminalOpenParams, TerminalStart,
+};
+use tako_protocol::{code, method};
 use tako_redact::REDACTED;
 use tako_testkit::{TempHome, sample};
+use takod::app_check::AppRule;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -73,7 +79,7 @@ fn an_agent_that_says_it_at_the_start_shows_how_to_sign_in() {
         ));
         let arm = arms.start("claude-code", "Fix the bug");
         let failed: ArmFailed = arms.next_of(method::ARM_FAILED, &arm);
-        assert_eq!(failed.code, -32000);
+        assert_eq!(failed.code, code::AGENT_SIGNED_OUT);
         assert_eq!(failed.message, SIGNED_OUT);
     }
 }
@@ -89,6 +95,60 @@ fn an_agent_that_says_it_at_the_prompt_shows_how_to_sign_in_and_still_runs() {
     arms.app.prompt_arm(&arm, "Try again").unwrap();
     let ended: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
     assert_eq!(ended.stop_reason, "end_turn");
+}
+
+fn when_signed_out(arms: &Arms) -> Agent {
+    loop {
+        let changed: Agent = params(&arms.next(method::AGENT_CHANGED));
+        if changed.is_signed_out {
+            return changed;
+        }
+    }
+}
+
+#[test]
+fn sign_in_runs_the_agents_own_command_in_a_terminal() {
+    let home = TempHome::new();
+    let program = wrapped_agent(
+        home.path(),
+        FAKE_AGENT,
+        "case \"$*\" in *'auth login'*) echo \"$*\" > \"$0.asked\"; exit 0;; esac",
+    );
+    let agent = FakeAgent {
+        name: "claude-code",
+        script: "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          error: { code: -32000, message: Authentication required }\n",
+        extra: "shown_name: Claude Code\nsign_in: [auth, login]\n",
+    };
+    write_agents(home.path(), &program, &[agent]);
+    let takod = TestTakod::start_in(home, |config| {
+        config.shipped_agents = Vec::new();
+        config.app_rule = AppRule::ThisProcess;
+    });
+    let repo = repo_with_readme("# api\n");
+    let arms = Arms::open(takod, &[repo.path()]);
+    arms.start("claude-code", "Fix the bug");
+    assert!(when_signed_out(&arms).can_sign_in);
+    let opened = arms
+        .app
+        .open_terminal(&TerminalOpenParams {
+            session: arms.session.clone(),
+            size: GridSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            start: TerminalStart::SignIn {
+                agent: "claude-code".to_string(),
+            },
+        })
+        .unwrap();
+    assert_eq!(opened.title, "Claude Code");
+    let exited: TerminalExited = params(&arms.next(method::TERMINAL_EXITED));
+    assert_eq!(exited.exit, TerminalExit::Code(0));
+    assert!(!arms.app.list_agents().unwrap().agents[0].is_signed_out);
+    let asked = std::fs::read_to_string(format!("{}.asked", program.display())).unwrap();
+    assert!(asked.trim_end().ends_with("auth login"), "{asked}");
 }
 
 #[test]

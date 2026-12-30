@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use tako_integration::no_downloads::NoDownloads;
 use tako_integration::{TestTakod, next_notification_named};
 use tako_protocol::agent::{Agent, AgentSource, AgentState};
 use tako_protocol::types::ClientKind;
@@ -11,8 +12,7 @@ use tako_protocol::{CallError, Client, code, method};
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::{FakeAgentProfile, script_path};
 use takod::agents::adapter::Contents;
-use takod::agents::env::AgentEnv;
-use takod::agents::installer::{InstallError, Installer, LockState};
+use takod::agents::installer::{InstallError, Installer, Job, LockState};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const TARBALL: &[u8] = b"a tarball fixture";
@@ -23,7 +23,19 @@ struct FixtureInstaller {
 }
 
 impl Installer for FixtureInstaller {
-    fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), InstallError> {
+    fn read(&self, url: &str, job: &Job) -> Result<String, InstallError> {
+        NoDownloads.read(url, job)
+    }
+
+    fn size(&self, _url: &str, _job: &Job) -> Option<u64> {
+        None
+    }
+
+    fn make_lock(&self, folder: &Path, job: &Job) -> Result<(), InstallError> {
+        NoDownloads.make_lock(folder, job)
+    }
+
+    fn download(&self, _url: &str, to: &Path, _job: &Job) -> Result<(), InstallError> {
         fs::write(to, self.tarball).map_err(|error| error.to_string().into())
     }
 
@@ -32,7 +44,7 @@ impl Installer for FixtureInstaller {
         folder: &Path,
         _lock: LockState,
         _contents: Contents,
-        _env: &AgentEnv,
+        _job: &Job,
     ) -> Result<(), InstallError> {
         let package = folder.join("node_modules/@acme/agent-acp");
         fs::create_dir_all(package.join("dist")).map_err(|error| error.to_string())?;

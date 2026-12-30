@@ -1,10 +1,16 @@
+pub mod acp_registry;
 pub mod adapter;
+pub mod catalog;
 pub mod delivery;
 pub mod deny;
+pub mod download;
 pub mod env;
+pub mod installed;
 pub mod installer;
 pub mod load;
 pub mod manifest;
+pub mod node;
+pub mod npm_package;
 pub mod own_agent;
 pub mod path_forms;
 pub mod profile;
@@ -25,12 +31,14 @@ use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::model::ModelEfforts;
 use tokio::sync::Notify;
 
+use self::catalog::Catalog;
 use self::env::{AgentEnv, AgentEnvSetup};
 use self::load::{Loaded, Profiles};
 use self::manifest::HashCache;
 use self::profile::{Attach, Delivery, Modes, Profile, Start};
+use self::run::StopSwitch;
 use self::shipped::ShippedProfile;
-use self::start::{NotReady, StartPlan};
+use self::start::{Named, NotReady, StartPlan};
 use self::status::Activity;
 use self::your_path::{Read, YourPath};
 use crate::model_settings::offer::{self, ModelNames, Offer};
@@ -39,7 +47,7 @@ use crate::trust::files::AgentConfig;
 #[derive(Debug, Default)]
 struct Registry {
     profiles: Profiles,
-    fetching: BTreeSet<String>,
+    fetching: BTreeMap<String, StopSwitch>,
     problems: BTreeMap<String, NotReady>,
 }
 
@@ -55,8 +63,10 @@ pub struct Snapshot {
 pub struct Agents {
     home: PathBuf,
     shipped: Vec<ShippedProfile>,
+    catalog: Catalog,
     registry: Mutex<Registry>,
     fetch_ended: Notify,
+    signed_out: Mutex<BTreeSet<String>>,
     hashes: Mutex<HashCache>,
     your_path: YourPath,
     versions: Mutex<BTreeMap<String, String>>,
@@ -66,12 +76,14 @@ pub struct Agents {
 }
 
 impl Agents {
-    pub fn new(home: &Path, shipped: Vec<ShippedProfile>) -> Agents {
+    pub fn new(home: &Path, cache: &Path, shipped: Vec<ShippedProfile>) -> Agents {
         Agents {
             home: home.to_path_buf(),
             shipped,
+            catalog: Catalog::new(cache),
             registry: Mutex::new(Registry::default()),
             fetch_ended: Notify::new(),
+            signed_out: Mutex::new(BTreeSet::new()),
             hashes: Mutex::new(HashCache::default()),
             your_path: YourPath::default(),
             versions: Mutex::new(BTreeMap::new()),
@@ -83,6 +95,14 @@ impl Agents {
 
     pub fn home(&self) -> &Path {
         &self.home
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    pub fn shipped_names(&self) -> Vec<String> {
+        load::shipped_names(&self.shipped)
     }
 
     pub fn reload(&self) -> Vec<String> {
@@ -125,10 +145,29 @@ impl Agents {
         snapshot_of(&self.registry(), name)
     }
 
-    pub fn begin_fetch(&self, name: &str) -> bool {
+    pub fn begin_fetch(&self, name: &str) -> Option<StopSwitch> {
         let mut registry = self.registry();
+        if registry.fetching.contains_key(name) {
+            return None;
+        }
         registry.problems.remove(name);
-        registry.fetching.insert(name.to_string())
+        let switch = StopSwitch::default();
+        registry.fetching.insert(name.to_string(), switch.clone());
+        Some(switch)
+    }
+
+    pub fn stop_fetch(&self, name: &str) {
+        if let Some(switch) = self.registry().fetching.get(name) {
+            switch.stop();
+        }
+    }
+
+    pub fn problem(&self, name: &str) -> Option<NotReady> {
+        self.registry().problems.get(name).cloned()
+    }
+
+    pub fn forget_problem(&self, name: &str) {
+        self.registry().problems.remove(name);
     }
 
     pub fn end_fetch(&self, name: &str, problem: Option<NotReady>) {
@@ -139,8 +178,22 @@ impl Agents {
         self.fetch_ended.notify_waiters();
     }
 
+    pub fn note_signed_out(&self, name: &str) -> bool {
+        self.signed_out().insert(name.to_string())
+    }
+
+    pub fn note_signed_in(&self, name: &str) -> bool {
+        self.signed_out().remove(name)
+    }
+
+    fn signed_out(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.signed_out
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn is_fetching(&self, name: &str) -> bool {
-        self.registry().fetching.contains(name)
+        self.registry().fetching.contains_key(name)
     }
 
     pub async fn until_fetched(&self, name: &str) -> Result<(), NotReady> {
@@ -176,8 +229,11 @@ impl Agents {
         };
         let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
         let start = &definition.profile.start;
-        let shown_name = &definition.profile.shown_name;
-        let planned = start::plan(&self.home, shown_name, start, env, &mut hashes)
+        let agent = Named {
+            name,
+            shown_name: &definition.profile.shown_name,
+        };
+        let planned = start::plan(&self.home, agent, start, env, &mut hashes)
             .map(|plan| with_its_modes(plan, definition.profile.modes.as_ref()));
         drop(hashes);
         let problem = planned
@@ -312,8 +368,23 @@ impl Agents {
         agent.grayed_out_models = offer.grayed_out;
         agent.model_names = self.model_names(&snapshot.name);
         agent.efforts = self.efforts(&snapshot.name, &snapshot.loaded);
+        agent.update = self.update_of(&snapshot.loaded);
+        agent.is_signed_out = self.signed_out().contains(&snapshot.name);
         self.remember_version(&agent, &snapshot.loaded);
         agent
+    }
+
+    fn update_of(&self, loaded: &Loaded) -> Option<String> {
+        let Loaded::Usable(definition) = loaded else {
+            return None;
+        };
+        let Start::Installed(installed) = &definition.profile.start else {
+            return None;
+        };
+        let last = self.catalog.last_read();
+        let listed = last.find(&installed.name)?;
+        let is_an_update = listed.get.is_something() && listed.is_newer_than(installed);
+        is_an_update.then(|| listed.version.clone())
     }
 
     pub fn last_version(&self, name: &str) -> Option<String> {
@@ -327,7 +398,7 @@ impl Agents {
                     Some(format!("adapter {}", npm.version))
                 }
                 Start::Npm(_) => agent.version.clone(),
-                Start::Command(_) => agent.version.clone(),
+                Start::Command(_) | Start::Installed(_) => agent.version.clone(),
             },
             Loaded::Broken { .. } => None,
         };
@@ -401,7 +472,7 @@ fn remember(registry: &mut Registry, name: &str, problem: Option<NotReady>) {
 
 fn snapshot_of(registry: &Registry, name: &str) -> Option<Snapshot> {
     let loaded = registry.profiles.get(name)?.clone();
-    let activity = if registry.fetching.contains(name) {
+    let activity = if registry.fetching.contains_key(name) {
         Activity::Fetching
     } else {
         Activity::Idle
@@ -448,7 +519,7 @@ mod tests {
         for (name, text) in files {
             fs::write(home.path().join("agents").join(name), text).unwrap();
         }
-        let agents = Agents::new(home.path(), Vec::new());
+        let agents = Agents::new(home.path(), &home.path().join("cache"), Vec::new());
         agents.reload();
         (home, agents)
     }
@@ -525,9 +596,11 @@ mod tests {
     #[test]
     fn one_fetch_at_a_time() {
         let (_home, agents) = agents_with(&[("a.yaml", "name: a\nstart:\n    command: a\n")]);
-        assert!(agents.begin_fetch("a"));
-        assert!(!agents.begin_fetch("a"));
+        let switch = agents.begin_fetch("a").unwrap();
+        assert!(agents.begin_fetch("a").is_none());
         assert_eq!(agents.snapshot("a").unwrap().activity, Activity::Fetching);
+        agents.stop_fetch("a");
+        assert!(switch.is_stopped());
         agents.end_fetch("a", None);
         assert_eq!(agents.snapshot("a").unwrap().activity, Activity::Idle);
     }

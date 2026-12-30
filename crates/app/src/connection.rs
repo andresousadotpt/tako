@@ -1,3 +1,4 @@
+mod agents;
 mod definitions;
 pub mod folder_saves;
 mod indexes;
@@ -7,6 +8,8 @@ mod pull_requests;
 pub mod repo_settings;
 pub mod settings;
 mod terminals;
+
+pub use self::agents::{Catalog, note_changed_agent};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,9 +24,9 @@ use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tako_app::live_sessions::{LiveSession, LiveSessions};
-use tako_app::terminal::TerminalLists;
+use tako_app::terminal::{TerminalKey, TerminalLists};
 use tako_app::worktrees::{CantList, WhyNot};
-use tako_protocol::agent::{Agent, AgentFetching, AgentListResult, PermissionMode};
+use tako_protocol::agent::{Agent, AgentFetching, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::blank::TaskBlankParams;
@@ -55,7 +58,7 @@ use tako_protocol::session::{
 use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoListResult};
 use tako_protocol::story::DiffStory;
 use tako_protocol::task::{CompareId, PlanChange, TaskId};
-use tako_protocol::terminal::{TerminalChanged, TerminalColors};
+use tako_protocol::terminal::{TerminalChanged, TerminalColors, TerminalExit, TerminalExited};
 use tako_protocol::trust::{
     RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustNotice, TrustPlace,
 };
@@ -89,6 +92,8 @@ pub enum ConnectionEvent {
     ShowSession { request: u64, session: SessionId },
     AskToRestart,
     AgentChanged(Box<Agent>),
+    AgentsListed(Vec<Agent>),
+    TerminalExited(TerminalKey, TerminalExit),
     LanguageServerProblems(Box<LanguageServerProblems>),
     LineDetailsChanged(LineDetail, ServerKey),
     TextFound(Box<TextFound>),
@@ -132,6 +137,7 @@ pub struct Connection {
     push_flows: BTreeMap<SessionId, PushFlow>,
     refuses_every_push: bool,
     agents: Vec<Agent>,
+    catalog: Catalog,
     fetches: BTreeMap<String, AgentFetching>,
     terminal_colors: Option<TerminalColors>,
     takod_crashed: bool,
@@ -147,7 +153,9 @@ impl EventEmitter<ConnectionEvent> for Connection {}
 fn can_change_a_session(method: &str) -> bool {
     !matches!(
         method,
-        method::AGENT_FETCHING
+        method::AGENT_CATALOG_CHANGED
+            | method::AGENT_FETCHING
+            | method::AGENT_LIST_CHANGED
             | method::ARM_FILE_CHANGED
             | method::ARM_UPDATE
             | method::FILE_TEXT_FOUND
@@ -161,15 +169,6 @@ fn can_change_a_session(method: &str) -> bool {
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
-}
-
-pub fn note_changed_agent(agents: &mut [Agent], event: &ConnectionEvent) {
-    let ConnectionEvent::AgentChanged(changed) = event else {
-        return;
-    };
-    if let Some(agent) = agents.iter_mut().find(|agent| agent.name == changed.name) {
-        agent.clone_from(changed);
-    }
 }
 
 impl Connection {
@@ -203,6 +202,7 @@ impl Connection {
             push_flows: BTreeMap::new(),
             refuses_every_push: false,
             agents: Vec::new(),
+            catalog: Catalog::default(),
             fetches: BTreeMap::new(),
             terminal_colors: None,
             takod_crashed: false,
@@ -518,30 +518,6 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<FileSearchTextResult, CallError>> {
         self.call(cx, move |takod| takod.search_text(&params))
-    }
-
-    pub fn list_agents(
-        &mut self,
-        cx: &mut Context<Connection>,
-    ) -> Task<Result<AgentListResult, CallError>> {
-        let listing = self.call(cx, |takod| takod.list_agents());
-        cx.spawn(async move |this, cx| {
-            let listed = listing.await?;
-            this.update(cx, |connection, cx| {
-                connection.agents.clone_from(&listed.agents);
-                cx.notify();
-            })
-            .ok();
-            Ok(listed)
-        })
-    }
-
-    pub fn fetch_of(&self, agent: &str) -> Option<&AgentFetching> {
-        self.fetches.get(agent)
-    }
-
-    pub fn agents(&self) -> &[Agent] {
-        &self.agents
     }
 
     pub fn start_arm(
@@ -1294,18 +1270,10 @@ impl Connection {
                     self.note_trust_changed(notice, cx);
                 }
             }
-            method::AGENT_CHANGED => {
-                if let Some(agent) = read_params::<Agent>(notification.params) {
-                    self.fetches.remove(&agent.name);
-                    cx.emit(ConnectionEvent::AgentChanged(Box::new(agent)));
-                }
-            }
-            method::AGENT_FETCHING => {
-                if let Some(fetching) = read_params::<AgentFetching>(notification.params) {
-                    self.fetches.insert(fetching.agent.clone(), fetching);
-                    cx.notify();
-                }
-            }
+            method::AGENT_CHANGED
+            | method::AGENT_FETCHING
+            | method::AGENT_LIST_CHANGED
+            | method::AGENT_CATALOG_CHANGED => self.agents_changed(notification, cx),
             method::STOPPING => {
                 if let Some(stopping) = read_params::<Stopping>(notification.params) {
                     self.stop_reason = Some(stopping.reason);
@@ -1319,6 +1287,12 @@ impl Connection {
             method::TERMINAL_CHANGED => {
                 if let Some(changed) = read_params::<TerminalChanged>(notification.params) {
                     self.terminals_changed(changed, cx);
+                }
+            }
+            method::TERMINAL_EXITED => {
+                if let Some(exited) = read_params::<TerminalExited>(notification.params) {
+                    let key = self.terminals.key_of(&exited.terminal);
+                    cx.emit(ConnectionEvent::TerminalExited(key, exited.exit));
                 }
             }
             method::INDEX_PROGRESS => {
@@ -1430,6 +1404,7 @@ impl Connection {
 
     fn forget_takod(&mut self) {
         self.fetches.clear();
+        self.catalog.is_reading = false;
         self.generation += 1;
         self.takod = None;
         self.language_servers = LanguageServers::default();

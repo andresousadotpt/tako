@@ -173,7 +173,7 @@ impl Daemon {
         Daemon {
             secrets,
             storage: Storage::new(&config),
-            agents: Agents::new(&config.home, config.shipped_agents.clone()),
+            agents: Agents::new(&config.home, &config.cache, config.shipped_agents.clone()),
             arms: Arms::default(),
             runs: Runs::new(&config.home),
             mcp: Mcp::default(),

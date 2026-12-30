@@ -11,7 +11,9 @@ use tako_protocol::syntax_themes;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::agents::adapter::ADAPTERS_FOLDER;
+use crate::agents::download::INSTALLED_AGENTS;
 use crate::agents::load::agents_folder;
+use crate::agents::node::NODE_FOLDER;
 use crate::definitions::arm::ARMS;
 use crate::definitions::loop_file::LOOPS;
 use crate::language_servers::CARGO_FOLDERS;
@@ -25,9 +27,11 @@ use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-pub const SKIPPED: [&str; 6] = [
+pub const SKIPPED: [&str; 8] = [
     SESSIONS,
     ADAPTERS_FOLDER,
+    INSTALLED_AGENTS,
+    NODE_FOLDER,
     WORKTREES,
     SCRATCH,
     CARGO_FOLDERS,

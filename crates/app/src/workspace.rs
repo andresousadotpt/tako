@@ -1,5 +1,6 @@
 use std::fs;
 
+use crate::agent_catalog::{AgentCatalogDialog, OpenTheCatalog};
 use crate::focus;
 use gpui::prelude::FluentBuilder;
 
@@ -51,7 +52,7 @@ use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::{AskAnAgent, SessionView};
-use crate::settings_page::{SettingsPage, sections::Section};
+use crate::settings_page::{SettingsPage, agents::SignIn, sections::Section};
 use crate::side_pane::SaveAsAFolder;
 use crate::sidebar::{self, SidebarData};
 use crate::{appearance, labels, main_area, shell};
@@ -84,6 +85,7 @@ pub struct Workspace {
     session_view: Entity<SessionView>,
     new_session_view: Entity<NewSessionView>,
     settings_page: Entity<SettingsPage>,
+    agent_catalog: Entity<AgentCatalogDialog>,
     arms_page: Entity<ArmsPage>,
     practice_page: Entity<PracticePage>,
     repos_page: Entity<ReposPage>,
@@ -114,6 +116,7 @@ impl Workspace {
         let new_session_view = cx.new(|cx| NewSessionView::new(connection.clone(), window, cx));
         new_session_view.update(cx, |view, cx| view.show(None, cx));
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
+        let agent_catalog = cx.new(|cx| AgentCatalogDialog::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
@@ -138,6 +141,26 @@ impl Workspace {
             cx.observe(&connection, |_, _, cx| cx.notify()),
             cx.observe(&practice_page, |_, _, cx| cx.notify()),
             cx.observe(&delete_session, |_, _, cx| cx.notify()),
+            cx.observe(&agent_catalog, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &settings_page,
+                window,
+                |workspace, _, _: &OpenTheCatalog, window, cx| {
+                    workspace.open_the_agent_catalog(window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &settings_page,
+                window,
+                |workspace, _, to: &SignIn, window, cx| workspace.sign_in(to, window, cx),
+            ),
+            cx.subscribe_in(
+                &new_session_view,
+                window,
+                |workspace, _, _: &OpenTheCatalog, window, cx| {
+                    workspace.open_the_agent_catalog(window, cx)
+                },
+            ),
             cx.observe(&rename_session, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &session_menu,
@@ -248,6 +271,7 @@ impl Workspace {
             session_view,
             new_session_view,
             settings_page,
+            agent_catalog,
             arms_page,
             practice_page,
             repos_page,
@@ -544,6 +568,7 @@ impl Workspace {
             || self.save_question.read(cx).is_asking()
             || self.restart_question.read(cx).is_asking()
             || self.crash_question.read(cx).is_asking()
+            || self.agent_catalog.read(cx).is_open()
             || pane.terminal().read(cx).is_asking()
     }
 
@@ -664,6 +689,23 @@ impl Workspace {
         self.go_to(Selection::Settings, window, cx);
         self.settings_page
             .update(cx, |page, cx| page.show(section, window, cx));
+    }
+
+    pub fn open_the_agent_catalog(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if !self.has_a_question(cx) {
+            self.agent_catalog
+                .update(cx, |catalog, cx| catalog.open(window, cx));
+        }
+    }
+
+    fn sign_in(&mut self, to: &SignIn, window: &mut Window, cx: &mut Context<Workspace>) {
+        let last = self.connection.read(cx).sessions().first();
+        let Some(session) = last.map(|summary| summary.session.clone()) else {
+            return;
+        };
+        self.go_to(Selection::Session(session), window, cx);
+        self.session_view
+            .update(cx, |view, cx| view.open_sign_in(to.agent.clone(), None, cx));
     }
 
     fn pick_task_folder(&mut self, text: &str, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -1076,6 +1118,7 @@ impl Render for Workspace {
             .child(self.session_menu.clone())
             .child(self.delete_session.clone())
             .child(self.settings_page.read(cx).reset_question().clone())
+            .child(self.agent_catalog.clone())
             .child(self.crash_question.clone())
             .child(self.restart_question.clone())
             .child(self.save_question.clone())

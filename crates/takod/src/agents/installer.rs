@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use super::adapter::Contents;
 use super::env::AgentEnv;
-use super::run::{RunError, run_within};
+use super::run::{Finished, RunError, StopSwitch, run_until_stopped};
 
 pub const CURL: &str = "curl";
 pub const NPM: &str = "npm";
-pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(300);
+pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub const READ_LIMIT: Duration = Duration::from_secs(15);
 pub const INSTALL_LIMIT: Duration = Duration::from_secs(600);
 pub const NPM_CI: [&str; 5] = [
     "ci",
@@ -25,6 +26,19 @@ pub const NPM_INSTALL: [&str; 5] = [
     "--no-audit",
     "--no-fund",
 ];
+pub const NPM_LOCK_ONLY: [&str; 7] = [
+    "--package-lock-only",
+    "--allow-git=none",
+    "--allow-remote=none",
+    "--allow-file=none",
+    "--allow-directory=none",
+    "--registry=https://registry.npmjs.org/",
+    "--no-progress",
+];
+const LARGEST_READ: &str = "8000000";
+const GIVES_UP_ON_A_CONNECTION: [&str; 2] = ["--connect-timeout", "10"];
+const GIVES_UP_ON_A_STALL: [&str; 4] = ["--speed-limit", "1000", "--speed-time", "30"];
+const CONTENT_LENGTH: &str = "content-length";
 pub const WITHOUT_THE_AGENT: &str = "--omit=optional";
 const OUTPUT_TAIL_LINES: usize = 20;
 
@@ -33,7 +47,7 @@ pub const NOT_WHAT_ITS_MAKER_PUBLISHED: &str =
     "The download isn't what its maker published. tako deleted it.";
 const BAD_CHECKSUM: [&str; 1] = ["eintegrity"];
 const NO_SPACE: [&str; 2] = ["enospc", "no space left"];
-const NO_ANSWER: [&str; 10] = [
+const NO_ANSWER: [&str; 11] = [
     "enotfound",
     "etimedout",
     "econnreset",
@@ -44,7 +58,9 @@ const NO_ANSWER: [&str; 10] = [
     "could not resolve host",
     "failed to connect",
     "timed out",
+    "too slow",
 ];
+pub const STOPPED: &str = "The install was stopped.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockState {
@@ -68,7 +84,7 @@ impl InstallError {
         }
     }
 
-    pub fn reason(&self) -> String {
+    pub fn reason(&self, source: &str) -> String {
         let says = |words: &[&str]| {
             let output = self.output.to_lowercase();
             words.iter().any(|word| output.contains(word))
@@ -78,13 +94,17 @@ impl InstallError {
         } else if says(&BAD_CHECKSUM) {
             NOT_WHAT_ITS_MAKER_PUBLISHED.to_string()
         } else if says(&NO_ANSWER) {
-            "npm gave no answer. Check your network.".to_string()
+            no_answer_from(source)
         } else if self.output.trim().is_empty() {
             self.problem.clone()
         } else {
-            "npm stopped with an error.".to_string()
+            format!("{source} stopped with an error.")
         }
     }
+}
+
+fn no_answer_from(source: &str) -> String {
+    format!("{source} gave no answer. Check your network.")
 }
 
 impl From<String> for InstallError {
@@ -96,14 +116,32 @@ impl From<String> for InstallError {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct Job {
+    pub env: AgentEnv,
+    pub switch: StopSwitch,
+}
+
+impl Job {
+    pub fn with(env: AgentEnv) -> Job {
+        Job {
+            env,
+            switch: StopSwitch::default(),
+        }
+    }
+}
+
 pub trait Installer: Debug + Send + Sync {
-    fn download(&self, url: &str, to: &Path, env: &AgentEnv) -> Result<(), InstallError>;
+    fn read(&self, url: &str, job: &Job) -> Result<String, InstallError>;
+    fn size(&self, url: &str, job: &Job) -> Option<u64>;
+    fn download(&self, url: &str, to: &Path, job: &Job) -> Result<(), InstallError>;
+    fn make_lock(&self, folder: &Path, job: &Job) -> Result<(), InstallError>;
     fn install(
         &self,
         folder: &Path,
         lock: LockState,
         contents: Contents,
-        env: &AgentEnv,
+        job: &Job,
     ) -> Result<(), InstallError>;
 }
 
@@ -111,13 +149,34 @@ pub trait Installer: Debug + Send + Sync {
 pub struct NpmInstaller;
 
 impl Installer for NpmInstaller {
-    fn download(&self, url: &str, to: &Path, env: &AgentEnv) -> Result<(), InstallError> {
-        let mut curl = command(CURL, env)?;
-        curl.args(["--fail", "--silent", "--show-error", "--location"])
-            .args(["--proto", "=https", "--output"])
+    fn read(&self, url: &str, job: &Job) -> Result<String, InstallError> {
+        let mut curl = curl(job)?;
+        curl.args(["--max-filesize", LARGEST_READ]).arg(url);
+        run(&mut curl, READ_LIMIT, job).map(|finished| finished.stdout)
+    }
+
+    fn size(&self, url: &str, job: &Job) -> Option<u64> {
+        let mut curl = curl(job).ok()?;
+        curl.arg("--head").arg(url);
+        let headers = run(&mut curl, READ_LIMIT, job).ok()?.stdout;
+        last_content_length(&headers)
+    }
+
+    fn download(&self, url: &str, to: &Path, job: &Job) -> Result<(), InstallError> {
+        let mut curl = curl(job)?;
+        curl.args(GIVES_UP_ON_A_STALL)
+            .arg("--output")
             .arg(to)
             .arg(url);
-        run_quietly(&mut curl, DOWNLOAD_LIMIT)
+        run(&mut curl, DOWNLOAD_LIMIT, job).map(|_| ())
+    }
+
+    fn make_lock(&self, folder: &Path, job: &Job) -> Result<(), InstallError> {
+        let mut npm = command(NPM, &job.env)?;
+        npm.current_dir(folder)
+            .args(NPM_INSTALL)
+            .args(NPM_LOCK_ONLY);
+        run(&mut npm, INSTALL_LIMIT, job).map(|_| ())
     }
 
     fn install(
@@ -125,9 +184,9 @@ impl Installer for NpmInstaller {
         folder: &Path,
         lock: LockState,
         contents: Contents,
-        env: &AgentEnv,
+        job: &Job,
     ) -> Result<(), InstallError> {
-        let mut npm = command(NPM, env)?;
+        let mut npm = command(NPM, &job.env)?;
         npm.current_dir(folder).args(match lock {
             LockState::Pinned => NPM_CI,
             LockState::MakeOne => NPM_INSTALL,
@@ -135,8 +194,26 @@ impl Installer for NpmInstaller {
         if contents == Contents::AdapterAlone {
             npm.arg(WITHOUT_THE_AGENT);
         }
-        run_quietly(&mut npm, INSTALL_LIMIT)
+        run(&mut npm, INSTALL_LIMIT, job).map(|_| ())
     }
+}
+
+fn curl(job: &Job) -> Result<Command, String> {
+    let mut curl = command(CURL, &job.env)?;
+    curl.args(["--fail", "--silent", "--show-error", "--location"])
+        .args(["--proto", "=https"])
+        .args(GIVES_UP_ON_A_CONNECTION);
+    Ok(curl)
+}
+
+fn last_content_length(headers: &str) -> Option<u64> {
+    headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.trim().eq_ignore_ascii_case(CONTENT_LENGTH))
+        .filter_map(|(_, value)| value.trim().parse().ok())
+        .next_back()
+        .filter(|bytes| *bytes > 0)
 }
 
 fn command(program: &str, env: &AgentEnv) -> Result<Command, String> {
@@ -148,15 +225,16 @@ fn command(program: &str, env: &AgentEnv) -> Result<Command, String> {
     Ok(command)
 }
 
-fn run_quietly(command: &mut Command, limit: Duration) -> Result<(), InstallError> {
+fn run(command: &mut Command, limit: Duration, job: &Job) -> Result<Finished, InstallError> {
     let program = command.get_program().to_string_lossy().into_owned();
-    match run_within(command, limit) {
-        Ok(finished) if finished.status.success() => Ok(()),
+    match run_until_stopped(command, limit, &job.switch) {
+        Ok(finished) if finished.status.success() => Ok(finished),
         Ok(finished) => Err(InstallError {
             problem: format!("{} failed:", short_name(&program)),
             output: finished.stderr,
         }),
         Err(RunError::Start(error)) => Err(format!("Can't run {program}: {error}.").into()),
+        Err(RunError::Stopped) => Err(STOPPED.to_string().into()),
         Err(RunError::TooSlow(limit)) => Err(format!(
             "{} still ran after {} seconds, so tako stopped it.",
             short_name(&program),
@@ -195,7 +273,7 @@ mod tests {
                 problem: "npm failed:".to_string(),
                 output: output.to_string(),
             };
-            error.reason()
+            error.reason("npm")
         };
         assert_eq!(
             failed("npm error code ENOTFOUND"),
@@ -212,9 +290,29 @@ mod tests {
         );
         assert_eq!(failed("npm error code E500"), "npm stopped with an error.");
         assert_eq!(
-            InstallError::from("npm isn't on your PATH.".to_string()).reason(),
+            InstallError::from("npm isn't on your PATH.".to_string()).reason("npm"),
             "npm isn't on your PATH."
         );
+    }
+
+    #[test]
+    fn names_the_host_that_gave_no_answer() {
+        let error = InstallError {
+            problem: "curl failed:".to_string(),
+            output: "curl: (28) Operation too slow.".to_string(),
+        };
+        assert_eq!(
+            error.reason("github.com"),
+            "github.com gave no answer. Check your network."
+        );
+    }
+
+    #[test]
+    fn a_size_comes_from_the_last_answer() {
+        let headers =
+            "HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 4096\r\n";
+        assert_eq!(last_content_length(headers), Some(4096));
+        assert_eq!(last_content_length("HTTP/2 200\r\n"), None);
     }
 
     #[test]
@@ -224,7 +322,7 @@ mod tests {
                 Path::new("/"),
                 LockState::Pinned,
                 Contents::WithAgent,
-                &AgentEnv::default(),
+                &Job::default(),
             )
             .unwrap_err();
         assert_eq!(error.shown(&[]), "npm isn't on your PATH.");

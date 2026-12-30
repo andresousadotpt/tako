@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use super::adapter::{self, Contents};
+use super::download;
 use super::env::AgentEnv;
-use super::profile::{DEFAULT_VERSION_ARGS, NpmStart, OwnProgram};
+use super::installed;
+use super::profile::{CommandStart, DEFAULT_VERSION_ARGS, NpmStart, OwnProgram, TakosCopy};
 use super::version;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,38 @@ impl Choice {
             Choice::Installed(copy) | Choice::NeedsFetch(copy) => copy.contents,
             Choice::NoAgent | Choice::TooOld { .. } => Contents::WithAgent,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandChoice {
+    Yours(PathBuf),
+    Takos(PathBuf),
+    NeedsFetch,
+    Nothing,
+}
+
+pub fn choose_command(
+    home: &Path,
+    name: &str,
+    command: &CommandStart,
+    env: &AgentEnv,
+) -> CommandChoice {
+    if let Some(yours) = env.find(&command.command) {
+        return CommandChoice::Yours(yours);
+    }
+    match &command.takos_copy {
+        Some(copy) if installed::is_complete(&copy.folder(home, name)) => {
+            CommandChoice::Takos(copy.folder(home, name))
+        }
+        Some(_) if installed::has_a_copy(home, name) => CommandChoice::NeedsFetch,
+        _ => CommandChoice::Nothing,
+    }
+}
+
+impl TakosCopy {
+    pub fn folder(&self, home: &Path, name: &str) -> PathBuf {
+        download::folder(home, name, &self.version)
     }
 }
 
@@ -68,6 +102,7 @@ pub fn choose(home: &Path, npm: &NpmStart, env: &AgentEnv) -> Choice {
                 )
         }
         _ if is_installed(Contents::WithAgent) => Choice::Installed(takos_copy),
+        _ if adapter::has_an_older_copy(home, npm) => Choice::NeedsFetch(takos_copy),
         Found::TooOld { version, oldest } => Choice::TooOld { version, oldest },
         Found::Nothing => Choice::NoAgent,
     }
@@ -96,6 +131,7 @@ mod tests {
 
     use super::*;
     use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start};
+    use crate::agents::installer::Job;
 
     struct Mac {
         home: tempfile::TempDir,
@@ -139,7 +175,7 @@ mod tests {
                 lock: None,
                 contents,
             };
-            adapter::fetch(self.home.path(), &what, &installer, &self.env()).unwrap();
+            adapter::fetch(self.home.path(), &what, &installer, &Job::with(self.env())).unwrap();
         }
 
         fn choice(&self) -> Choice {

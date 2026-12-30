@@ -383,6 +383,10 @@ impl TerminalBox {
         }
     }
 
+    pub fn show(&self, key: TerminalKey, cx: &mut Context<TerminalBox>) {
+        cx.emit(ShowTerminal(key));
+    }
+
     fn show_the_terminal(
         &mut self,
         key: TerminalKey,

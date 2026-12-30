@@ -22,6 +22,7 @@ use crate::daemon::Daemon;
 use crate::params::field;
 use crate::scratch::{self, ceiling};
 use crate::sessions::file::SessionFile;
+use crate::sign_in;
 use crate::terminals::shell::{login_shell, reason, title_of};
 use crate::terminals::{
     self, Attach, Change, Command, Connected, Leftovers, Listener, Opened, Origin, Place, Start,
@@ -37,6 +38,9 @@ pub async fn open(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Terminal
         TerminalStart::Shell { folder } => open_shell(&daemon, &file, size, folder).await?,
         TerminalStart::Arm { arm } => {
             arm_terminal::open(&daemon, session.clone(), size, &arm).await?
+        }
+        TerminalStart::SignIn { agent } => {
+            sign_in::open(&daemon, session.clone(), size, &agent).await?
         }
     };
     if let Err(error) = still_wanted(&daemon, &session) {

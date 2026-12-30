@@ -17,6 +17,7 @@ use tako_protocol::permission::{PermissionAsked, PermissionClosed};
 use tako_protocol::types::ClientKind;
 use tako_redact::REDACTED;
 use tako_testkit::{MemorySecretStore, TempHome, sample};
+use takod::agents::installer::NpmInstaller;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 
@@ -281,6 +282,7 @@ fn a_secret_in_a_failed_adapter_install_reaches_the_app_redacted() {
     store.set("deploy-password", &secret).unwrap();
     let takod = TestTakod::start_in(home, |config| {
         config.shipped_agents = Vec::new();
+        config.installer = Arc::new(NpmInstaller);
         config.secrets = store;
         config.agent_env.launch_path = bin.into_os_string();
     });

@@ -37,6 +37,7 @@ use crate::shortcut::host::Refusal;
 use crate::theme;
 use crate::workspace::{Selection, Workspace};
 
+mod agent_catalog;
 mod arms_page;
 mod buttons;
 mod copy_text;

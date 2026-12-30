@@ -147,7 +147,7 @@ impl Client {
         self.call_within(CALL_TIMEOUT, method, params)
     }
 
-    fn call_within<R: DeserializeOwned>(
+    pub(crate) fn call_within<R: DeserializeOwned>(
         &self,
         limit: Duration,
         method: &str,

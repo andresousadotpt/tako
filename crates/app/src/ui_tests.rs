@@ -34,6 +34,7 @@ use crate::theme::{self, TakoTheme};
 use crate::workspace::{Selection, Workspace};
 
 mod activity;
+mod agent_catalog;
 mod appearance;
 mod arms_page;
 mod ask_an_agent;
@@ -1660,7 +1661,7 @@ fn agents_with_models() -> serde_json::Value {
         json!([{"model": "haiku", "reason": "Claude Code doesn't list haiku."}]);
     claude["efforts"] = json!([{"model": "sonnet", "efforts": ["low", "medium", "high"]}]);
     let mut codex = ready_agent("codex");
-    codex["state"] = json!("needs_node");
+    codex["state"] = json!("not_installed");
     codex["reason"] = json!("Codex needs Node. Install it, then try again.");
     json!({"agents": [claude, codex]})
 }

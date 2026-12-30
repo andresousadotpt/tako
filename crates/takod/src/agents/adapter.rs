@@ -1,12 +1,11 @@
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::env::AgentEnv;
-use super::installer::{InstallError, Installer, LockState};
+use super::installer::{InstallError, Installer, Job, LockState};
 use super::manifest::{self, Difference, HashCache, MANIFEST_FILE};
 use super::profile::NpmStart;
 
@@ -19,6 +18,7 @@ pub const PARTIAL_SUFFIX: &str = ".partial";
 pub const PACKAGE_NAME: &str = "tako-adapter";
 
 pub const ALONE_SUFFIX: &str = "-alone";
+const BYTES_AT_ONCE: usize = 1 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Contents {
@@ -38,6 +38,8 @@ pub enum FetchError {
     Download(InstallError),
     Checksum,
     Install(InstallError),
+    NoChecksum(String),
+    Unpack(String),
     Disk(io::Error),
 }
 
@@ -82,11 +84,36 @@ pub fn is_installed(home: &Path, npm: &NpmStart, contents: Contents) -> bool {
         .is_file()
 }
 
-pub fn fetched_bytes(home: &Path, npm: &NpmStart, contents: Contents) -> u64 {
-    bytes_in(&partial_folder(&install_folder(home, npm, contents)))
+pub fn has_an_older_copy(home: &Path, npm: &NpmStart) -> bool {
+    copies_with_agent(home, npm)
+        .iter()
+        .any(|copy| copy.join(MANIFEST_FILE).is_file())
 }
 
-fn bytes_in(folder: &Path) -> u64 {
+pub fn remove_copies_with_agent(home: &Path, npm: &NpmStart) -> io::Result<()> {
+    copies_with_agent(home, npm)
+        .iter()
+        .try_for_each(|copy| remove_if_present(copy))
+}
+
+fn copies_with_agent(home: &Path, npm: &NpmStart) -> Vec<PathBuf> {
+    let newest = install_folder(home, npm, Contents::WithAgent);
+    let start = format!("{}@", bare_name(&npm.adapter));
+    let entries = newest.parent().map(fs::read_dir);
+    entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with(&start) && !name.ends_with(ALONE_SUFFIX)
+        })
+        .map(|entry| entry.path())
+        .collect()
+}
+
+pub fn bytes_in(folder: &Path) -> u64 {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries
         .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
@@ -104,19 +131,27 @@ pub fn fetch(
     home: &Path,
     what: &Fetch,
     installer: &dyn Installer,
-    env: &AgentEnv,
+    job: &Job,
 ) -> Result<(), FetchError> {
     let target = install_folder(home, what.npm, what.contents);
-    let partial = partial_folder(&target);
+    in_a_partial_folder(&target, |partial| {
+        install_into(partial, what, installer, job)
+    })
+}
+
+pub fn in_a_partial_folder(
+    target: &Path,
+    fill: impl FnOnce(&Path) -> Result<(), FetchError>,
+) -> Result<(), FetchError> {
+    let partial = partial_folder(target);
     remove_if_present(&partial)?;
     fs::create_dir_all(&partial)?;
-    let installed = install_into(&partial, what, installer, env);
-    if let Err(error) = installed {
+    if let Err(error) = fill(&partial) {
         let _ = fs::remove_dir_all(&partial);
         return Err(error);
     }
-    remove_if_present(&target)?;
-    fs::rename(&partial, &target)?;
+    remove_if_present(target)?;
+    fs::rename(&partial, target)?;
     Ok(())
 }
 
@@ -124,18 +159,21 @@ fn install_into(
     folder: &Path,
     what: &Fetch,
     installer: &dyn Installer,
-    env: &AgentEnv,
+    job: &Job,
 ) -> Result<(), FetchError> {
     let npm = what.npm;
     let tarball = folder.join(TARBALL_FILE);
     installer
-        .download(&tarball_url(npm), &tarball, env)
+        .download(&tarball_url(npm), &tarball, job)
         .map_err(FetchError::Download)?;
     if sha256_of(&tarball)? != npm.sha256 {
         return Err(FetchError::Checksum);
     }
     fs::remove_file(&tarball)?;
-    fs::write(folder.join(PACKAGE_FILE), package_json(npm))?;
+    fs::write(
+        folder.join(PACKAGE_FILE),
+        package_json(&npm.adapter, &npm.version),
+    )?;
     let lock_state = match what.lock {
         Some(lock) => {
             fs::write(folder.join(LOCK_FILE), lock)?;
@@ -144,7 +182,7 @@ fn install_into(
         None => LockState::MakeOne,
     };
     installer
-        .install(folder, lock_state, what.contents, env)
+        .install(folder, lock_state, what.contents, job)
         .map_err(FetchError::Install)?;
     manifest::record(folder)?;
     Ok(())
@@ -156,8 +194,11 @@ pub fn check(
     contents: Contents,
     cache: &mut HashCache,
 ) -> Result<(), CheckError> {
-    let folder = install_folder(home, npm, contents);
-    match manifest::verify(&folder, cache).map_err(CheckError::Disk)? {
+    check_folder(&install_folder(home, npm, contents), cache)
+}
+
+pub fn check_folder(folder: &Path, cache: &mut HashCache) -> Result<(), CheckError> {
+    match manifest::verify(folder, cache).map_err(CheckError::Disk)? {
         Ok(()) => Ok(()),
         Err(Difference::NoManifest) => Err(CheckError::NotInstalled),
         Err(Difference::Changed(path) | Difference::Extra(path) | Difference::Missing(path)) => {
@@ -167,13 +208,15 @@ pub fn check(
 }
 
 pub fn entry_point(home: &Path, npm: &NpmStart, contents: Contents) -> io::Result<PathBuf> {
-    let package = install_folder(home, npm, contents)
-        .join("node_modules")
-        .join(&npm.adapter);
+    entry_point_in(&install_folder(home, npm, contents), &npm.adapter)
+}
+
+pub fn entry_point_in(folder: &Path, name: &str) -> io::Result<PathBuf> {
+    let package = folder.join("node_modules").join(name);
     let fields: Value =
         serde_json::from_slice(&fs::read(package.join(PACKAGE_FILE))?).map_err(io::Error::other)?;
-    let bin = bin_path(&fields, bare_name(&npm.adapter))
-        .ok_or_else(|| io::Error::other(format!("{} names no program in bin.", npm.adapter)))?;
+    let bin = bin_path(&fields, bare_name(name))
+        .ok_or_else(|| io::Error::other(format!("{name} names no program in bin.")))?;
     Ok(package.join(bin))
 }
 
@@ -201,22 +244,22 @@ pub fn bare_name(adapter: &str) -> &str {
     adapter.rsplit('/').next().unwrap_or(adapter)
 }
 
-fn partial_folder(target: &Path) -> PathBuf {
+pub fn partial_folder(target: &Path) -> PathBuf {
     let mut name = target.file_name().unwrap_or_default().to_os_string();
     name.push(PARTIAL_SUFFIX);
     target.with_file_name(name)
 }
 
-fn package_json(npm: &NpmStart) -> String {
+pub fn package_json(name: &str, version: &str) -> String {
     let fields = json!({
         "name": PACKAGE_NAME,
         "private": true,
-        "dependencies": { npm.adapter.clone(): npm.version.clone() },
+        "dependencies": { name: version },
     });
     format!("{fields}\n")
 }
 
-fn remove_if_present(folder: &Path) -> io::Result<()> {
+pub fn remove_if_present(folder: &Path) -> io::Result<()> {
     match fs::remove_dir_all(folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed,
@@ -224,8 +267,21 @@ fn remove_if_present(folder: &Path) -> io::Result<()> {
 }
 
 pub fn sha256_of(path: &Path) -> io::Result<String> {
-    let digest = Sha256::digest(fs::read(path)?);
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    let mut hasher = Sha256::new();
+    let mut file = File::open(path)?;
+    let mut bytes = vec![0; BYTES_AT_ONCE];
+    loop {
+        let read = file.read(&mut bytes)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&bytes[..read]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 #[cfg(test)]
@@ -240,6 +296,7 @@ pub mod tests {
     #[derive(Debug, Default)]
     pub struct FakeInstaller {
         pub tarball: Vec<u8>,
+        pub made_lock: String,
         pub fail_install: Option<String>,
         pub installs: Mutex<Vec<LockState>>,
     }
@@ -254,8 +311,21 @@ pub mod tests {
     }
 
     impl Installer for FakeInstaller {
-        fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Result<(), InstallError> {
+        fn read(&self, url: &str, _job: &Job) -> Result<String, InstallError> {
+            Err(format!("No test answers {url}.").into())
+        }
+
+        fn size(&self, _url: &str, _job: &Job) -> Option<u64> {
+            None
+        }
+
+        fn download(&self, _url: &str, to: &Path, _job: &Job) -> Result<(), InstallError> {
             fs::write(to, &self.tarball).map_err(|error| error.to_string().into())
+        }
+
+        fn make_lock(&self, folder: &Path, _job: &Job) -> Result<(), InstallError> {
+            fs::write(folder.join(LOCK_FILE), &self.made_lock)
+                .map_err(|error| error.to_string().into())
         }
 
         fn install(
@@ -263,7 +333,7 @@ pub mod tests {
             folder: &Path,
             lock: LockState,
             _contents: Contents,
-            _env: &AgentEnv,
+            _job: &Job,
         ) -> Result<(), InstallError> {
             self.installs.lock().unwrap().push(lock);
             if let Some(error) = &self.fail_install {
@@ -339,7 +409,7 @@ pub mod tests {
                 ..whole(&npm)
             },
             installer,
-            &AgentEnv::default(),
+            &Job::default(),
         )
         .unwrap();
         (home, npm)
@@ -377,7 +447,7 @@ pub mod tests {
             ..whole(&npm)
         };
         let installer = FakeInstaller::serving(TARBALL);
-        fetch(home.path(), &alone, &installer, &AgentEnv::default()).unwrap();
+        fetch(home.path(), &alone, &installer, &Job::default()).unwrap();
         assert!(
             home.path()
                 .join("adapters/@acme/agent-acp@1.2.3-alone")
@@ -391,7 +461,8 @@ pub mod tests {
     fn counts_what_a_fetch_has_so_far() {
         let home = tempfile::tempdir().unwrap();
         let npm = npm_start(TARBALL);
-        let so_far = || fetched_bytes(home.path(), &npm, Contents::WithAgent);
+        let target = install_folder(home.path(), &npm, Contents::WithAgent);
+        let so_far = || bytes_in(&partial_folder(&target));
         assert_eq!(so_far(), 0);
         let partial = home
             .path()
@@ -419,7 +490,7 @@ pub mod tests {
         let home = tempfile::tempdir().unwrap();
         let npm = npm_start(TARBALL);
         let installer = FakeInstaller::serving(TARBALL);
-        fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap();
+        fetch(home.path(), &whole(&npm), &installer, &Job::default()).unwrap();
         assert_eq!(*installer.installs.lock().unwrap(), [LockState::MakeOne]);
         assert!(
             install_folder(home.path(), &npm, Contents::WithAgent)
@@ -433,7 +504,7 @@ pub mod tests {
         let home = tempfile::tempdir().unwrap();
         let npm = npm_start(TARBALL);
         let installer = FakeInstaller::serving(b"a changed tarball");
-        let error = fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap_err();
+        let error = fetch(home.path(), &whole(&npm), &installer, &Job::default()).unwrap_err();
         assert!(matches!(error, FetchError::Checksum));
         assert!(installer.installs.lock().unwrap().is_empty());
         assert!(!home.path().join("adapters/@acme/agent-acp@1.2.3").exists());
@@ -453,7 +524,7 @@ pub mod tests {
             ..FakeInstaller::serving(TARBALL)
         };
         let npm = npm_start(TARBALL);
-        let error = fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap_err();
+        let error = fetch(home.path(), &whole(&npm), &installer, &Job::default()).unwrap_err();
         assert!(
             matches!(error, FetchError::Install(failed) if failed.problem == "npm failed: E404")
         );
@@ -471,7 +542,7 @@ pub mod tests {
             home.path(),
             &whole(&npm),
             &FakeInstaller::serving(TARBALL),
-            &AgentEnv::default(),
+            &Job::default(),
         )
         .unwrap();
         assert!(!partial.exists());

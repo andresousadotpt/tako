@@ -286,7 +286,7 @@ Every session screen has a **Terminal** tab in its right pane, next to **Diff**.
 - **Text you typed before** stays in the composer, in place of that sentence. You can select and copy it, but not change or send it until the arm is back.
 - **A [PTY arm](0005-agents.md#pty-arms)** lives in this tab too. Its chip says "Terminal only". Its card names the command that starts it, and says "This agent has no ACP. It asks for permission in its terminal, and tako can't count its tokens." It has **Show the terminal** too. The composer is off, with "Type in the terminal to use this arm".
 - **Focus decides what ⌘T does.** In the editor, it finds [symbols in the repo](0015-code-intelligence.md#keys), so it never opens the box there.
-- **Open terminal** in Settings, for a signed-out agent, opens the **Terminal** tab of your last session, with the command typed but not run. With no session, it copies the command.
+- **Sign in,** in Settings or in an arm, runs the agent's own sign-in command in a terminal of the session ([TDD 0005](0005-agents.md#not-signed-in)). From Settings, that's your last session.
 
 ### Open in terminal
 
@@ -500,18 +500,18 @@ tako uses **its own small binding** to the official prebuilt library.
 
 A `Terminal` holds `terminal`, `session`, `folder`, `arm` or `null`, `title`, `program` (the one in front of the shell or the CLI, or `null`), and `exit`: `null`, or a code or a signal.
 
-| Method                | Params                                                                                         | Result                                                  |
-| --------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `app_check.start`     | `method`, only for the text of a refusal                                                       | `code`                                                  |
-| `app_check.finish`    | `code`                                                                                         | none                                                    |
-| `terminal.open`       | `session`, `size`, and `start`: `kind` `shell` with a `folder`, or `kind` `arm` with an arm ID | A `Terminal`                                            |
-| `terminal.list`       | `session`                                                                                      | Its `Terminal`s, oldest first                           |
-| `terminal.attach`     | `terminal`, `size`                                                                             | `snapshot_bytes`. Then the connection carries raw bytes |
-| `terminal.resize`     | `terminal`, `size`: `columns`, `rows`, and a cell's width and height in pixels                 | none                                                    |
-| `terminal.set_colors` | `text`, `background`, `cursor`, 16 colors, and `dark`                                          | none                                                    |
-| `terminal.clear`      | `terminal`                                                                                     | none                                                    |
-| `terminal.close`      | `terminal`                                                                                     | none                                                    |
-| `session.delete`      | New: `end_terminals`, the IDs you saw                                                          | As in TDD 0011                                          |
+| Method                | Params                                                                                                                           | Result                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `app_check.start`     | `method`, only for the text of a refusal                                                                                         | `code`                                                  |
+| `app_check.finish`    | `code`                                                                                                                           | none                                                    |
+| `terminal.open`       | `session`, `size`, and `start`: `kind` `shell` with a `folder`, `kind` `arm` with an arm ID, or `kind` `sign_in` with an `agent` | A `Terminal`                                            |
+| `terminal.list`       | `session`                                                                                                                        | Its `Terminal`s, oldest first                           |
+| `terminal.attach`     | `terminal`, `size`                                                                                                               | `snapshot_bytes`. Then the connection carries raw bytes |
+| `terminal.resize`     | `terminal`, `size`: `columns`, `rows`, and a cell's width and height in pixels                                                   | none                                                    |
+| `terminal.set_colors` | `text`, `background`, `cursor`, 16 colors, and `dark`                                                                            | none                                                    |
+| `terminal.clear`      | `terminal`                                                                                                                       | none                                                    |
+| `terminal.close`      | `terminal`                                                                                                                       | none                                                    |
+| `session.delete`      | New: `end_terminals`, the IDs you saw                                                                                            | As in TDD 0011                                          |
 
 - **A size** is 1 to 2,000 columns and rows. Any other gets `-32602`.
 - **`program`** is what runs in front at the moment you ask. No notification says when it changes, so the app asks for the list again before it closes a terminal. It's the name macOS has for the process, so `npm` shows as `node`. A program can pick that name itself, so `takod` cleans it like a title.

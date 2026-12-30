@@ -15,7 +15,6 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::activity_methods;
-use crate::agent_methods;
 use crate::app_check::{AppGate, SentBefore};
 use crate::arm_file_methods;
 use crate::arm_methods;
@@ -65,6 +64,7 @@ use crate::text_search_methods::TextSearches;
 use crate::trust_methods;
 use crate::usage_methods;
 use crate::worktree_methods;
+use crate::{agent_catalog_methods, agent_fetch, agent_methods};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -370,8 +370,22 @@ impl Connection {
             }
             method::AGENT_FETCH => self.reply_later(
                 id,
-                agent_methods::fetch(Arc::clone(&self.daemon), params.cloned()),
+                agent_fetch::fetch(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::AGENT_STOP_FETCH => {
+                self.reply(id, agent_fetch::stop_fetch(&self.daemon, params))
+            }
+            method::AGENT_REMOVE => self.reply_later(
+                id,
+                agent_catalog_methods::remove(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::AGENT_USED_BY => self.reply_later(
+                id,
+                agent_catalog_methods::used_by(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::AGENT_CATALOG => {
+                self.reply_later(id, agent_catalog_methods::catalog(Arc::clone(&self.daemon)))
+            }
             method::TASK_CHANGE_PLAN => self.reply_later(
                 id,
                 task_methods::change_plan(Arc::clone(&self.daemon), params.cloned()),

@@ -1,5 +1,10 @@
 name: claude-code
 shown_name: Claude Code
+about:
+    maker: Anthropic
+    license: proprietary
+    page: https://code.claude.com/docs
+    registry: [claude-acp]
 start:
     adapter: "@agentclientprotocol/claude-agent-acp"
     version: 0.118.1
@@ -13,6 +18,7 @@ start:
         oldest_version: 2.1.327
     megabytes: { alone: 56, with_agent: 381 }
 lock: claude-code.lock.json
+sign_in: [--cli, auth, login]
 attach: claude --resume {session}
 attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.
 mcp_add: claude mcp add --scope user {name} -- {command}

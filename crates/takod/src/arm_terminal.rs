@@ -84,18 +84,22 @@ fn cli(daemon: &Daemon, agent: &str, attach: ArmAttachResult) -> Start {
         meta: Map::new(),
     };
     let own = with_own_sandbox(daemon, agent, own);
-    let inherited =
-        env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value)));
     Start {
         title: daemon.agents().shown_name(agent),
         command: PtyCommand {
             program: attach.command,
             start_as: StartAs::Program { args: attach.args },
             folder: attach.folder,
-            env: environment(inherited, own.env, locale()),
+            env: environment_with(own.env),
         },
         leftovers: Leftovers::End,
     }
+}
+
+pub fn environment_with(own: Vec<(String, OsString)>) -> BTreeMap<String, OsString> {
+    let inherited =
+        env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value)));
+    environment(inherited, own, locale())
 }
 
 fn environment(

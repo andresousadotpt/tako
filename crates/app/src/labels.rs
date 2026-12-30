@@ -27,6 +27,7 @@ use crate::story_files::Modes;
 use crate::story_order::Section;
 
 pub mod activity;
+pub mod agent_catalog;
 pub mod blank;
 pub mod compare;
 pub mod evidence;
@@ -1215,6 +1216,11 @@ mod tests {
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         }
     }
 

@@ -3,11 +3,19 @@ use tako_protocol::agent::AgentFetching;
 pub const GETTING_READY: &str = "Getting ready";
 pub const SHOW_DETAILS: &str = "Show details";
 pub const HIDE_DETAILS: &str = "Hide details";
+pub const THEN_YOUR_MESSAGE_GOES_OUT: [&str; 2] = [
+    "It opens in a terminal, and you sign in there.",
+    "Then your message goes out.",
+];
 const ONLY_THE_FIRST_TIME: &str = "Only the first time.";
 const BYTES_IN_A_MEGABYTE: u64 = 1_000_000;
 
 pub fn getting_ready(agent: &str) -> String {
     format!("Getting {agent} ready")
+}
+
+pub fn sign_in_to(agent: &str) -> String {
+    format!("Sign in to {agent}")
 }
 
 pub fn couldnt_get_ready(agent: &str) -> String {

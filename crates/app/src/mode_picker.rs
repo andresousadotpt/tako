@@ -255,6 +255,11 @@ mod tests {
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         }
     }
 

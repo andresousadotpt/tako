@@ -411,6 +411,8 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         ConnectionEvent::ShowSession { request, session } => show_session(request, session, cx),
         ConnectionEvent::AskToRestart => main_window(cx).detach(),
         ConnectionEvent::AgentChanged(_)
+        | ConnectionEvent::AgentsListed(_)
+        | ConnectionEvent::TerminalExited(..)
         | ConnectionEvent::DefinitionsChanged
         | ConnectionEvent::PracticeChanged(_)
         | ConnectionEvent::LanguageServerProblems(_)

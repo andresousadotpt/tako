@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod agent;
+pub mod agent_catalog;
 pub mod arm;
 pub mod arm_file;
 pub mod ask;
@@ -61,5 +62,5 @@ pub use message::{Message, Notification, Outcome, Request, Response};
 pub use start::{LaunchError, Launcher, StartError, connect_or_start};
 pub use takod::{Incoming, Listener, Takod};
 
-pub const PROTOCOL: u32 = 129;
+pub const PROTOCOL: u32 = 130;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

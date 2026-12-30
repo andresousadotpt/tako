@@ -12,6 +12,7 @@ use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
 use crate::loops::record::RunArmState;
+use crate::sign_in;
 use crate::timestamp;
 
 pub struct Failure {
@@ -57,17 +58,17 @@ impl Failing<'_> {
         loops::runner::arm_ended(daemon, self.arm, RunArmState::Failed);
     }
 
-    pub fn arm_didnt_come_back(&self, daemon: &Daemon, failure: &Failure) {
+    pub fn arm_didnt_come_back(&self, daemon: &Arc<Daemon>, failure: &Failure) {
         daemon.arm_didnt_come_back(self.shown(daemon, failure));
     }
 
-    pub fn turn_failed(&self, daemon: &Daemon, failure: &Failure) {
+    pub fn turn_failed(&self, daemon: &Arc<Daemon>, failure: &Failure) {
         let shown = self.shown(daemon, failure);
         activity::turn_failed(daemon, self.arm, &shown.message);
         daemon.notify_apps(method::ARM_TURN_FAILED, shown);
     }
 
-    fn shown(&self, daemon: &Daemon, failure: &Failure) -> ArmFailed {
+    fn shown(&self, daemon: &Arc<Daemon>, failure: &Failure) -> ArmFailed {
         let known_values = daemon.secret_values();
         let said = Said {
             agent: self.agent,
@@ -75,10 +76,14 @@ impl Failing<'_> {
             code: failure.code,
             message: &failure.message,
         };
+        let shown = signed_out::shown(&said, &known_values);
+        if shown.code == code::AGENT_SIGNED_OUT {
+            sign_in::note_signed_out(daemon, self.agent);
+        }
         ArmFailed {
             arm: self.arm.clone(),
-            code: failure.code,
-            message: signed_out::shown_message(&said, &known_values),
+            code: shown.code,
+            message: shown.message,
             stderr: self
                 .process
                 .map(|process| process.last_stderr_lines(&known_values))

@@ -1,5 +1,6 @@
 pub mod folder_menu;
 pub mod layout;
+mod no_agent;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ use tako_protocol::types::{BadFolderData, SessionId};
 use self::folder_menu::{
     CloseMenu, FIELD_CONTEXT, FolderMenu, FolderMenuEvent, PickRow, SelectNext, SelectPrevious,
 };
+use self::no_agent::Missing;
+use crate::agent_catalog::OpenTheCatalog;
 use crate::composer;
 use crate::connection::{Connection, note_changed_agent};
 use crate::labels;
@@ -55,6 +58,7 @@ pub struct StartTask {
 }
 
 impl EventEmitter<StartTask> for NewSessionView {}
+impl EventEmitter<OpenTheCatalog> for NewSessionView {}
 
 struct OpenMenu {
     view: Entity<FolderMenu>,
@@ -207,12 +211,25 @@ impl NewSessionView {
             if let Ok(listed) = listing.await {
                 view.update(cx, |view, cx| {
                     view.agents = listed.agents;
+                    view.read_the_catalog_with_no_agent(cx);
                     cx.notify();
                 })
                 .ok();
             }
         })
         .detach();
+    }
+
+    fn read_the_catalog_with_no_agent(&self, cx: &mut Context<NewSessionView>) {
+        let is_unread = self.connection.read(cx).catalog().last.is_none();
+        if is_unread && self.missing(cx).is_some() {
+            self.connection
+                .update(cx, |connection, cx| connection.read_the_catalog(cx));
+        }
+    }
+
+    fn missing(&self, cx: &App) -> Option<Missing<'_>> {
+        Missing::of(&self.agents, self.agent(cx).as_deref())
     }
 
     fn load_branch(&mut self, folder: PathBuf, cx: &mut Context<NewSessionView>) {
@@ -374,7 +391,8 @@ impl NewSessionView {
     fn can_send(&self, cx: &App) -> bool {
         let has_your_folders = self.has_picks || !self.folders.is_empty();
         let knows_your_folders = self.connection.read(cx).sessions_loaded();
-        !self.opening && (has_your_folders || knows_your_folders)
+        let can_open = has_your_folders || knows_your_folders;
+        !self.opening && can_open && self.missing(cx).is_none()
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<NewSessionView>) {
@@ -543,8 +561,10 @@ impl NewSessionView {
     }
 
     fn composer(&self, cx: &Context<NewSessionView>) -> impl IntoElement {
+        let missing = self.missing(cx);
         let note = self
             .agent(cx)
+            .filter(|_| missing.is_none())
             .map(|agent| labels::new_arm_note(shown_name(&self.agents, &agent)))
             .unwrap_or_default();
         let picks = ModelPicks::new(
@@ -553,6 +573,16 @@ impl NewSessionView {
             NewSessionView::pick_model,
         );
         let can_send = self.can_send(cx);
+        let chip_without_a_pick = missing
+            .as_ref()
+            .and_then(|missing| no_agent::chip(missing, cx));
+        let agent_chip = match chip_without_a_pick {
+            Some(chip) => chip.into_any_element(),
+            None => model_picker::render(self.model_picker(cx), Anchor::TopLeft, picks, cx)
+                .into_any_element(),
+        };
+        let no_agent =
+            missing.map(|missing| no_agent::draw(missing, &self.agents, &self.connection, cx));
         let view = cx.entity().downgrade();
         let on_send = move |window: &mut Window, cx: &mut App| {
             view.update(cx, |view, cx| view.send(window, cx)).ok();
@@ -574,18 +604,14 @@ impl NewSessionView {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
-                                .child(model_picker::render(
-                                    self.model_picker(cx),
-                                    Anchor::TopLeft,
-                                    picks,
-                                    cx,
-                                ))
+                                .child(agent_chip)
                                 .child(self.folder_button(cx))
                                 .child(composer::note(note, cx))
                                 .child(composer::send_button(can_send, on_send, cx)),
                         ),
                 ),
             )
+            .children(no_agent)
             .children(
                 self.error
                     .clone()

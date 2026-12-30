@@ -66,6 +66,7 @@ pub enum TerminalExit {
 pub enum TerminalStart {
     Shell { folder: PathBuf },
     Arm { arm: ArmId },
+    SignIn { agent: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

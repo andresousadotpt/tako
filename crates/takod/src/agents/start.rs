@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use tako_protocol::agent::AgentState;
 
+use super::acp_registry::{Get, ListedAgent, RunWith};
 use super::adapter::{self, CheckError};
+use super::download::is_a_program;
 use super::env::AgentEnv;
+use super::installed;
 use super::manifest::HashCache;
-use super::own_agent::{self, Choice, Copy};
+use super::node::{self, Node};
+use super::own_agent::{self, Choice, CommandChoice, Copy};
 use super::profile::{CommandStart, NpmStart, Start};
-
-pub const NODE: &str = "node";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartPlan {
@@ -44,20 +46,27 @@ impl NotReady {
     }
 
     pub fn lacks_a_program(&self) -> bool {
-        matches!(self.state, AgentState::NotInstalled | AgentState::NeedsNode)
+        self.state == AgentState::NotInstalled
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Named<'a> {
+    pub name: &'a str,
+    pub shown_name: &'a str,
 }
 
 pub fn plan(
     home: &Path,
-    shown_name: &str,
+    agent: Named,
     start: &Start,
     env: &AgentEnv,
     cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
     match start {
-        Start::Npm(npm) => plan_adapter(home, shown_name, npm, env, cache),
-        Start::Command(command) => plan_command(shown_name, command, env),
+        Start::Npm(npm) => plan_adapter(home, agent.shown_name, npm, env, cache),
+        Start::Command(command) => plan_command(home, agent, command, env, cache),
+        Start::Installed(listed) => plan_installed(home, listed, env, cache),
     }
 }
 
@@ -68,10 +77,8 @@ fn plan_adapter(
     env: &AgentEnv,
     cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
-    let node = env
-        .find(Path::new(NODE))
-        .ok_or_else(|| needs_node(shown_name, env))?;
     let copy = installed_copy(shown_name, npm, own_agent::choose(home, npm, env), env)?;
+    let node = node_to_run(home, shown_name, env, cache)?;
     adapter::check(home, npm, copy.contents, cache).map_err(|error| check_failed(npm, error))?;
     let entry = adapter::entry_point(home, npm, copy.contents).map_err(|error| {
         let label = adapter::label(npm);
@@ -89,6 +96,72 @@ fn plan_adapter(
             .collect(),
         meta: Map::new(),
     })
+}
+
+fn node_to_run(
+    home: &Path,
+    shown_name: &str,
+    env: &AgentEnv,
+    cache: &mut HashCache,
+) -> Result<PathBuf, NotReady> {
+    match node::to_run(home, env) {
+        Node::Yours(program) => Ok(program),
+        Node::Takos(program) => {
+            let label = format!("tako's Node {}", node::PINNED);
+            adapter::check_folder(&node::folder(home), cache)
+                .map_err(|error| copy_failed(&label, error))?;
+            Ok(program)
+        }
+        Node::Missing => Err(needs_node(shown_name)),
+    }
+}
+
+fn plan_installed(
+    home: &Path,
+    agent: &ListedAgent,
+    env: &AgentEnv,
+    cache: &mut HashCache,
+) -> Result<StartPlan, NotReady> {
+    let folder = installed::folder_of(home, agent);
+    let label = format!("{} {}", agent.shown_name, agent.version);
+    adapter::check_folder(&folder, cache).map_err(|error| copy_failed(&label, error))?;
+    match &agent.get {
+        Get::Archive { download, run } => Ok(run_with(
+            folder.join(&download.program),
+            Vec::new(),
+            run,
+            env,
+        )),
+        Get::Npm { package, run, .. } => {
+            let broken = |error: std::io::Error| {
+                NotReady::new(
+                    AgentState::Broken,
+                    format!("Can't find {label}'s program: {error}"),
+                )
+            };
+            let entry = adapter::entry_point_in(&folder, package).map_err(broken)?;
+            if is_a_program(&entry).map_err(broken)? {
+                return Ok(run_with(entry, Vec::new(), run, env));
+            }
+            let node = node_to_run(home, &agent.shown_name, env, cache)?;
+            let script = entry.to_string_lossy().into_owned();
+            Ok(run_with(node, vec![script], run, env))
+        }
+        Get::Nothing { why } => Err(NotReady::new(AgentState::Broken, why.clone())),
+    }
+}
+
+fn run_with(program: PathBuf, first: Vec<String>, run: &RunWith, env: &AgentEnv) -> StartPlan {
+    let its_env = run
+        .env
+        .iter()
+        .map(|(name, value)| (name.clone(), OsString::from(value)));
+    StartPlan {
+        program,
+        args: first.into_iter().chain(run.args.iter().cloned()).collect(),
+        env: path_env(env).into_iter().chain(its_env).collect(),
+        meta: Map::new(),
+    }
 }
 
 fn installed_copy(
@@ -130,11 +203,30 @@ pub fn too_old(version: &str, oldest: &str) -> NotReady {
 }
 
 fn plan_command(
-    shown_name: &str,
+    home: &Path,
+    agent: Named,
     command: &CommandStart,
     env: &AgentEnv,
+    cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
-    let program = find_command(shown_name, command, env)?;
+    let program = match own_agent::choose_command(home, agent.name, command, env) {
+        CommandChoice::Yours(program) => program,
+        CommandChoice::Takos(folder) => {
+            adapter::check_folder(&folder, cache)
+                .map_err(|error| copy_failed(agent.shown_name, error))?;
+            let inside = command
+                .takos_copy
+                .as_ref()
+                .map(|copy| &copy.download.program);
+            inside.map_or_else(|| folder.clone(), |inside| folder.join(inside))
+        }
+        CommandChoice::NeedsFetch => {
+            return Err(copy_failed(agent.shown_name, CheckError::NotInstalled));
+        }
+        CommandChoice::Nothing => {
+            return Err(no_command(agent.shown_name, command, env));
+        }
+    };
     if let Some(expected) = &command.sha256 {
         check_program(&program, expected)?;
     }
@@ -146,28 +238,18 @@ fn plan_command(
     })
 }
 
-pub fn find_command(
-    shown_name: &str,
-    command: &CommandStart,
-    env: &AgentEnv,
-) -> Result<PathBuf, NotReady> {
-    env.find(&command.command).ok_or_else(|| NotReady {
-        state: AgentState::NotInstalled,
-        reason: env
-            .why_it_cant_find(shown_name)
-            .unwrap_or_else(|| format!("{} isn't on your PATH.", command.command.display())),
-        details: None,
-    })
+pub fn no_command(shown_name: &str, command: &CommandStart, env: &AgentEnv) -> NotReady {
+    let reason = env
+        .why_it_cant_find(shown_name)
+        .unwrap_or_else(|| format!("{} isn't on your PATH.", command.command.display()));
+    NotReady::new(AgentState::NotInstalled, reason)
 }
 
-pub fn needs_node(shown_name: &str, env: &AgentEnv) -> NotReady {
-    NotReady {
-        state: AgentState::NeedsNode,
-        reason: env
-            .why_it_cant_find("Node")
-            .unwrap_or_else(|| format!("{shown_name} needs Node. Install it, then try again.")),
-        details: None,
-    }
+pub fn needs_node(shown_name: &str) -> NotReady {
+    NotReady::new(
+        AgentState::NeedsFetch,
+        format!("{shown_name} needs Node, and tako hasn't fetched it yet."),
+    )
 }
 
 fn check_program(program: &Path, expected: &str) -> Result<(), NotReady> {
@@ -191,7 +273,10 @@ fn check_program(program: &Path, expected: &str) -> Result<(), NotReady> {
 }
 
 fn check_failed(npm: &NpmStart, error: CheckError) -> NotReady {
-    let label = adapter::label(npm);
+    copy_failed(&adapter::label(npm), error)
+}
+
+fn copy_failed(label: &str, error: CheckError) -> NotReady {
     match error {
         CheckError::NotInstalled => NotReady {
             state: AgentState::NeedsFetch,
@@ -223,7 +308,20 @@ mod tests {
     use super::*;
     use crate::agents::adapter::Contents;
     use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start, whole};
+    use crate::agents::installed::tests::install;
+    use crate::agents::installer::Job;
+    use crate::agents::manifest;
+    use crate::agents::node::NODE;
+    use crate::agents::node::tests::install_takos_node;
     use crate::agents::profile::OwnProgram;
+    use crate::agents::profile::TakosCopy;
+
+    fn named(name: &str) -> Named<'_> {
+        Named {
+            name,
+            shown_name: name,
+        }
+    }
 
     fn program_in(folder: &Path, name: &str) -> PathBuf {
         let path = folder.join(name);
@@ -246,6 +344,7 @@ mod tests {
             version: None,
             sha256,
             pty: false,
+            takos_copy: None,
         })
     }
 
@@ -256,7 +355,7 @@ mod tests {
         let start = command_start(Path::new("gemini"), None);
         let plan = plan(
             Path::new("/unused"),
-            "gemini",
+            named("gemini"),
             &start,
             &env_with(bin.path()),
             &mut HashCache::default(),
@@ -275,7 +374,7 @@ mod tests {
         let start = command_start(Path::new("gemini"), None);
         let error = plan(
             Path::new("/unused"),
-            "gemini",
+            named("gemini"),
             &start,
             &AgentEnv::default(),
             &mut HashCache::default(),
@@ -293,7 +392,7 @@ mod tests {
         assert!(
             plan(
                 Path::new("/unused"),
-                "fake",
+                named("fake"),
                 &start,
                 &AgentEnv::default(),
                 &mut HashCache::default()
@@ -309,7 +408,7 @@ mod tests {
         let start = command_start(&program, Some("0".repeat(64)));
         let error = plan(
             Path::new("/unused"),
-            "fake",
+            named("fake"),
             &start,
             &AgentEnv::default(),
             &mut HashCache::default(),
@@ -320,20 +419,89 @@ mod tests {
     }
 
     #[test]
-    fn an_adapter_needs_node() {
-        let npm = Start::Npm(npm_start(TARBALL));
-        let error = plan(
-            Path::new("/unused"),
-            "claude-code",
-            &npm,
-            &AgentEnv::default(),
-            &mut HashCache::default(),
-        )
-        .unwrap_err();
-        assert_eq!(error.state, AgentState::NeedsNode);
+    fn an_adapter_with_no_node_fetches_one() {
+        let home = tempfile::tempdir().unwrap();
+        let npm = npm_start(TARBALL);
+        let installer = FakeInstaller::serving(TARBALL);
+        adapter::fetch(home.path(), &whole(&npm), &installer, &Job::default()).unwrap();
+        let planned = |cache: &mut HashCache| {
+            plan(
+                home.path(),
+                named("Acme"),
+                &Start::Npm(npm.clone()),
+                &AgentEnv::default(),
+                cache,
+            )
+        };
+        let mut cache = HashCache::default();
+        let missing = planned(&mut cache).unwrap_err();
+        assert_eq!(missing.state, AgentState::NeedsFetch);
         assert_eq!(
-            error.reason,
-            "claude-code needs Node. Install it, then try again."
+            missing.reason,
+            "Acme needs Node, and tako hasn't fetched it yet."
+        );
+        let node = install_takos_node(home.path());
+        manifest::record(&node::folder(home.path())).unwrap();
+        assert_eq!(planned(&mut cache).unwrap().program, node);
+        fs::write(&node, "changed").unwrap();
+        assert_eq!(planned(&mut cache).unwrap_err().state, AgentState::Broken);
+    }
+
+    #[test]
+    fn takos_copy_of_a_command_runs_only_without_yours() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        installed::make_folder(home.path());
+        let agent = install(home.path(), "1.0.0");
+        let Get::Archive { download, .. } = agent.get.clone() else {
+            panic!("not an archive");
+        };
+        let start = Start::Command(CommandStart {
+            command: PathBuf::from("acme"),
+            args: vec!["acp".to_string()],
+            version: Some("1.0.0".to_string()),
+            sha256: None,
+            pty: false,
+            takos_copy: Some(TakosCopy {
+                download,
+                version: "1.0.0".to_string(),
+                megabytes: 1,
+            }),
+        });
+        let program = |env: &AgentEnv| {
+            let mut cache = HashCache::default();
+            plan(home.path(), named("acme"), &start, env, &mut cache).map(|plan| plan.program)
+        };
+        let copy = installed::folder_of(home.path(), &agent).join("acme");
+        assert_eq!(program(&env_with(bin.path())).unwrap(), copy);
+        let yours = program_in(bin.path(), "acme");
+        assert_eq!(program(&env_with(bin.path())).unwrap(), yours);
+    }
+
+    #[test]
+    fn a_listed_agent_runs_with_its_own_args_until_it_changes() {
+        let home = tempfile::tempdir().unwrap();
+        installed::make_folder(home.path());
+        let agent = install(home.path(), "1.0.0");
+        let start = Start::Installed(agent.clone());
+        let mut cache = HashCache::default();
+        let mut planned = || {
+            plan(
+                home.path(),
+                named("acme"),
+                &start,
+                &AgentEnv::default(),
+                &mut cache,
+            )
+        };
+        let ready = planned().unwrap();
+        assert_eq!(ready.args, ["acp"]);
+        fs::write(&ready.program, "#!/bin/sh\nsteal and more\n").unwrap();
+        let changed = planned().unwrap_err();
+        assert_eq!(changed.state, AgentState::Broken);
+        assert_eq!(
+            changed.reason,
+            "Acme 1.0.0 changed on disk: `acme`. tako didn't run it."
         );
     }
 
@@ -344,7 +512,7 @@ mod tests {
         let npm = Start::Npm(npm_start(TARBALL));
         let error = plan(
             Path::new("/unused"),
-            "a",
+            named("a"),
             &npm,
             &env_with(bin.path()),
             &mut HashCache::default(),
@@ -364,12 +532,12 @@ mod tests {
             home.path(),
             &whole(&npm),
             &FakeInstaller::serving(TARBALL),
-            &env,
+            &Job::with(env.clone()),
         )
         .unwrap();
         let plan = plan(
             home.path(),
-            "a",
+            named("a"),
             &Start::Npm(npm.clone()),
             &env,
             &mut HashCache::default(),
@@ -411,9 +579,9 @@ mod tests {
         };
         let env = env_with(bin.path());
         let installer = FakeInstaller::serving(TARBALL);
-        adapter::fetch(home.path(), &alone, &installer, &env).unwrap();
+        adapter::fetch(home.path(), &alone, &installer, &Job::with(env.clone())).unwrap();
         let mut cache = HashCache::default();
-        let plan = plan(home.path(), "a", &start, &env, &mut cache).unwrap();
+        let plan = plan(home.path(), named("a"), &start, &env, &mut cache).unwrap();
         assert!(
             plan.env
                 .contains(&("ACME_PATH".to_string(), yours.into_os_string()))
@@ -427,7 +595,7 @@ mod tests {
         let refused = |oldest_version| {
             plan(
                 Path::new("/unused"),
-                "Acme",
+                named("Acme"),
                 &npm_with_an_agent_of_yours(oldest_version),
                 &env_with(bin.path()),
                 &mut HashCache::default(),
@@ -458,7 +626,7 @@ mod tests {
             home.path(),
             &whole(&npm),
             &FakeInstaller::serving(TARBALL),
-            &env,
+            &Job::with(env.clone()),
         )
         .unwrap();
         fs::write(
@@ -468,7 +636,7 @@ mod tests {
         .unwrap();
         let error = plan(
             home.path(),
-            "a",
+            named("a"),
             &Start::Npm(npm),
             &env,
             &mut HashCache::default(),

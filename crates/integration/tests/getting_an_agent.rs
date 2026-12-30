@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, rpc_error};
 use tako_integration::git::repo_with_readme;
+use tako_integration::no_downloads::NoDownloads;
 use tako_integration::one_agent::{LOADS, NEW, TURN, listed_arm};
 use tako_protocol::agent::{AgentFetching, AgentState};
 use tako_protocol::arm::{AgentNotReadyData, ArmFailed, ArmId, ArmParams, ArmTurnEnded};
@@ -14,8 +15,7 @@ use tako_protocol::session::ArmState;
 use tako_protocol::{code, method};
 use tako_testkit::TempHome;
 use takod::agents::adapter::Contents;
-use takod::agents::env::AgentEnv;
-use takod::agents::installer::{InstallError, Installer, LockState};
+use takod::agents::installer::{InstallError, Installer, Job, LockState};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const TARBALL: &[u8] = b"a tarball fixture";
@@ -30,17 +30,23 @@ struct Npm {
 }
 
 impl Installer for Npm {
-    fn download(&self, _url: &str, to: &Path, _env: &AgentEnv) -> Install {
+    fn read(&self, url: &str, job: &Job) -> Result<String, InstallError> {
+        NoDownloads.read(url, job)
+    }
+
+    fn size(&self, _url: &str, _job: &Job) -> Option<u64> {
+        None
+    }
+
+    fn make_lock(&self, folder: &Path, job: &Job) -> Install {
+        NoDownloads.make_lock(folder, job)
+    }
+
+    fn download(&self, _url: &str, to: &Path, _job: &Job) -> Install {
         fs::write(to, TARBALL).map_err(|error| error.to_string().into())
     }
 
-    fn install(
-        &self,
-        folder: &Path,
-        _lock: LockState,
-        contents: Contents,
-        _env: &AgentEnv,
-    ) -> Install {
+    fn install(&self, folder: &Path, _lock: LockState, contents: Contents, _job: &Job) -> Install {
         self.installed.lock().unwrap().push(contents);
         let package = folder.join("node_modules/@acme/agent-acp");
         fs::create_dir_all(&package).unwrap();

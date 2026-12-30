@@ -1,6 +1,7 @@
 use std::io::{self, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,9 +19,31 @@ pub struct Finished {
 pub enum RunError {
     Start(io::Error),
     TooSlow(Duration),
+    Stopped,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StopSwitch(Arc<AtomicBool>);
+
+impl StopSwitch {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 pub fn run_within(command: &mut Command, limit: Duration) -> Result<Finished, RunError> {
+    run_until_stopped(command, limit, &StopSwitch::default())
+}
+
+pub fn run_until_stopped(
+    command: &mut Command,
+    limit: Duration,
+    switch: &StopSwitch,
+) -> Result<Finished, RunError> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -30,7 +53,7 @@ pub fn run_within(command: &mut Command, limit: Duration) -> Result<Finished, Ru
     let deadline = Instant::now() + limit;
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
-    let status = wait_until(&mut child, deadline, limit)?;
+    let status = wait_until(&mut child, deadline, limit, switch)?;
     Ok(Finished {
         status,
         stdout: printed_by(&stdout, deadline),
@@ -49,10 +72,15 @@ fn wait_until(
     child: &mut Child,
     deadline: Instant,
     limit: Duration,
+    switch: &StopSwitch,
 ) -> Result<ExitStatus, RunError> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
+            Ok(None) if switch.is_stopped() => {
+                stop(child);
+                return Err(RunError::Stopped);
+            }
             Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
             Ok(None) => {
                 stop(child);
@@ -116,5 +144,20 @@ mod tests {
             Duration::from_secs(1),
         );
         assert!(matches!(result, Err(RunError::Start(_))));
+    }
+
+    #[test]
+    fn a_pressed_switch_stops_the_program() {
+        let switch = StopSwitch::default();
+        let presser = switch.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            presser.stop();
+        });
+        let started = Instant::now();
+        let mut command = Command::new("sleep");
+        let stopped = run_until_stopped(command.arg("20"), Duration::from_secs(20), &switch);
+        assert!(matches!(stopped, Err(RunError::Stopped)));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

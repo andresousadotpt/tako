@@ -56,7 +56,7 @@ fn your_first_message_shows_the_agent_getting_ready_until_it_starts(cx: &mut Tes
 
 #[gpui::test]
 fn try_again_starts_the_same_arm(cx: &mut TestAppContext) {
-    let harness = open(arm_whose_agent_didnt_come(), "needs_node", cx);
+    let harness = open(arm_whose_agent_didnt_come(), "not_installed", cx);
     assert!(harness.is_on_screen("agent-not-ready", cx));
     assert!(!harness.is_on_screen("start-again", cx));
     harness.click("try-again", cx);
@@ -95,7 +95,7 @@ fn another_ready_agent_can_take_your_message(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn with_no_other_ready_agent_there_is_only_try_again(cx: &mut TestAppContext) {
-    let harness = open(arm_whose_agent_didnt_come(), "needs_node", cx);
+    let harness = open(arm_whose_agent_didnt_come(), "not_installed", cx);
     assert!(!harness.is_on_screen("use-another-agent", cx));
     assert!(harness.is_on_screen("try-again", cx));
 }

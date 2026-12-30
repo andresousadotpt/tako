@@ -2,15 +2,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use tako_protocol::agent::{Agent, AgentCli, AgentState};
+use tako_protocol::agent::{Agent, AgentCli, AgentCopy, AgentState};
 
-use super::adapter::{self, Contents};
+use super::acp_registry::{Get, ListedAgent};
+use super::adapter;
 use super::env::AgentEnv;
-use super::installer;
+use super::installed;
 use super::load::{Definition, Loaded};
-use super::own_agent::{self, Choice, Copy};
-use super::profile::{Attach, CommandStart, NpmStart, Start};
-use super::start::{self, NODE, NotReady};
+use super::node::{self, Node};
+use super::own_agent::{self, Choice, CommandChoice, Copy};
+use super::profile::{Attach, CommandStart, NpmStart, Profile, Start};
+use super::start::{self, NotReady};
 use super::version::{self, VERSION_LIMIT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,13 +66,18 @@ fn describe_with(
             hides_tools: Vec::new(),
             has_sandbox: false,
             details: None,
+            copy: None,
+            update: None,
+            is_signed_out: false,
+            can_sign_in: false,
+            copy_bytes: None,
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, probe);
             if activity == Activity::Fetching {
                 agent.state = AgentState::Fetching;
                 agent.reason = None;
-            } else if let Some(problem) = problem.filter(|_| agent.state != AgentState::NeedsNode) {
+            } else if let Some(problem) = problem.filter(|problem| explains(problem, &agent)) {
                 agent.details.clone_from(&problem.details);
                 agent.state = problem.state;
                 agent.reason = Some(problem.reason.clone());
@@ -80,21 +87,42 @@ fn describe_with(
     }
 }
 
+fn explains(problem: &NotReady, agent: &Agent) -> bool {
+    problem.state == AgentState::Broken || agent.state == AgentState::NeedsFetch
+}
+
+struct Condition {
+    state: AgentState,
+    reason: Option<String>,
+    version: Option<String>,
+    copy: Option<AgentCopy>,
+}
+
+impl Condition {
+    fn refused(not_ready: NotReady, version: Option<String>) -> Condition {
+        Condition {
+            state: not_ready.state,
+            reason: Some(not_ready.reason),
+            version,
+            copy: None,
+        }
+    }
+}
+
 fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent {
     let profile = &definition.profile;
-    let (state, reason, version) = match &profile.start {
+    let condition = match &profile.start {
         Start::Npm(npm) => npm_state(home, &profile.shown_name, npm, probe.env),
-        Start::Command(command) => {
-            command_state(&profile.shown_name, command, &profile.version_args, probe)
-        }
+        Start::Command(command) => command_state(home, profile, command, probe),
+        Start::Installed(agent) => installed_state(home, agent, probe.env),
     };
     Agent {
         name: profile.name.clone(),
         shown_name: profile.shown_name.clone(),
         source: definition.source,
-        state,
-        reason,
-        version,
+        state: condition.state,
+        reason: condition.reason,
+        version: condition.version,
         modes: profile.offered_modes(),
         models: Vec::new(),
         model_names: BTreeMap::new(),
@@ -108,6 +136,11 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
             .unwrap_or_default(),
         has_sandbox: profile.sandbox.is_some(),
         details: None,
+        copy: condition.copy,
+        update: None,
+        is_signed_out: false,
+        can_sign_in: !profile.sign_in.is_empty(),
+        copy_bytes: profile.start.copy_bytes(),
     }
 }
 
@@ -120,57 +153,86 @@ fn cli(attach: &Attach, env: &AgentEnv) -> AgentCli {
     }
 }
 
-type State = (AgentState, Option<String>, Option<String>);
-
-fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
-    let version = Some(npm.version.clone());
-    let packaged_version =
-        |contents| adapter::agent_version(home, npm, contents).or_else(|| version.clone());
-    let has_node = [NODE, installer::NPM]
-        .iter()
-        .all(|program| env.find(Path::new(program)).is_some());
-    if !has_node {
-        return (
-            AgentState::NeedsNode,
-            Some(start::needs_node(shown_name, env).reason),
-            packaged_version(Contents::WithAgent),
-        );
-    }
+fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> Condition {
     let describe = |state, copy: &Copy| {
         let packaged = adapter::agent_version(home, npm, copy.contents);
         match copy.own_agent.as_ref().map(|own| own.version.clone()) {
-            Some(own) => {
-                let warning = version_warning(packaged.as_deref(), own.as_deref());
-                (state, warning, own)
-            }
-            None => (state, None, packaged_version(copy.contents)),
+            Some(own) => Condition {
+                state,
+                reason: version_warning(packaged.as_deref(), own.as_deref()),
+                version: own,
+                copy: Some(AgentCopy::Yours),
+            },
+            None => Condition {
+                state,
+                reason: None,
+                version: packaged.or_else(|| Some(npm.version.clone())),
+                copy: Some(AgentCopy::Takos),
+            },
         }
     };
-    let refuse = |not_ready: NotReady, version| (not_ready.state, Some(not_ready.reason), version);
     match own_agent::choose(home, npm, env) {
-        Choice::Installed(copy) => describe(AgentState::Ready, &copy),
+        Choice::Installed(copy) => describe(ready_with_node(home, env), &copy),
         Choice::NeedsFetch(copy) => describe(AgentState::NeedsFetch, &copy),
-        Choice::NoAgent => refuse(start::no_agent(shown_name, npm, env), None),
+        Choice::NoAgent => Condition::refused(start::no_agent(shown_name, npm, env), None),
         Choice::TooOld {
             version: yours,
             oldest,
-        } => refuse(start::too_old(&yours, &oldest), Some(yours)),
+        } => Condition::refused(start::too_old(&yours, &oldest), Some(yours)),
+    }
+}
+
+fn ready_with_node(home: &Path, env: &AgentEnv) -> AgentState {
+    match node::to_run(home, env) {
+        Node::Yours(_) | Node::Takos(_) => AgentState::Ready,
+        Node::Missing => AgentState::NeedsFetch,
     }
 }
 
 fn command_state(
-    shown_name: &str,
+    home: &Path,
+    profile: &Profile,
     command: &CommandStart,
-    version_args: &[String],
     probe: &Probe,
-) -> State {
-    let program = match start::find_command(shown_name, command, probe.env) {
-        Ok(program) => program,
-        Err(not_ready) => return (not_ready.state, Some(not_ready.reason), None),
+) -> Condition {
+    let takos = |state| Condition {
+        state,
+        reason: None,
+        version: command.version.clone(),
+        copy: Some(AgentCopy::Takos),
     };
-    let installed = installed_version(&program, version_args, probe);
-    let warning = version_warning(command.version.as_deref(), installed.as_deref());
-    (AgentState::Ready, warning, installed)
+    match own_agent::choose_command(home, &profile.name, command, probe.env) {
+        CommandChoice::Yours(program) => {
+            let installed = installed_version(&program, &profile.version_args, probe);
+            Condition {
+                state: AgentState::Ready,
+                reason: version_warning(command.version.as_deref(), installed.as_deref()),
+                version: installed,
+                copy: Some(AgentCopy::Yours),
+            }
+        }
+        CommandChoice::Takos(_) => takos(AgentState::Ready),
+        CommandChoice::NeedsFetch => takos(AgentState::NeedsFetch),
+        CommandChoice::Nothing => Condition::refused(
+            start::no_command(&profile.shown_name, command, probe.env),
+            None,
+        ),
+    }
+}
+
+fn installed_state(home: &Path, agent: &ListedAgent, env: &AgentEnv) -> Condition {
+    let is_there = installed::is_complete(&installed::folder_of(home, agent));
+    let state = match agent.get {
+        _ if !is_there => AgentState::NeedsFetch,
+        Get::Npm { .. } => ready_with_node(home, env),
+        Get::Archive { .. } | Get::Nothing { .. } => AgentState::Ready,
+    };
+    Condition {
+        state,
+        reason: None,
+        version: Some(agent.version.clone()),
+        copy: Some(AgentCopy::Takos),
+    }
 }
 
 fn installed_version(program: &Path, version_args: &[String], probe: &Probe) -> Option<String> {
@@ -195,6 +257,9 @@ mod tests {
 
     use super::*;
     use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start, whole};
+    use crate::agents::installed::tests::install;
+    use crate::agents::installer::Job;
+    use crate::agents::node::{NODE, NPM};
     use crate::agents::profile;
 
     const TEST_LIMIT: Duration = Duration::from_secs(60);
@@ -299,24 +364,47 @@ mod tests {
     }
 
     #[test]
-    fn an_adapter_with_no_node_needs_node() {
-        let agent = agent(Path::new("/unused"), &npm_loaded(), &AgentEnv::default());
-        assert_eq!(agent.state, AgentState::NeedsNode);
+    fn an_adapter_with_no_node_needs_a_fetch() {
+        let home = tempfile::tempdir().unwrap();
+        let env = AgentEnv::default();
+        let npm = npm_start(TARBALL);
+        let installer = FakeInstaller::serving(TARBALL);
+        adapter::fetch(home.path(), &whole(&npm), &installer, &Job::default()).unwrap();
+        let agent = agent(home.path(), &npm_loaded(), &env);
+        assert_eq!(agent.state, AgentState::NeedsFetch);
         assert_eq!(agent.shown_name, "Acme Agent");
-        assert_eq!(
-            agent.reason.as_deref(),
-            Some("Acme Agent needs Node. Install it, then try again.")
-        );
         assert_eq!(agent.version.as_deref(), Some("1.2.3"));
+        assert_eq!(agent.copy, Some(AgentCopy::Takos));
         assert_eq!(agent.modes, [PermissionMode::Ask]);
     }
 
     #[test]
-    fn an_adapter_with_no_npm_needs_node() {
-        let bin = tempfile::tempdir().unwrap();
-        script(bin.path(), NODE, "true");
-        let agent = agent(Path::new("/unused"), &npm_loaded(), &env_of(bin.path()));
-        assert_eq!(agent.state, AgentState::NeedsNode);
+    fn a_failed_update_leaves_the_agent_ready() {
+        let home = tempfile::tempdir().unwrap();
+        installed::make_folder(home.path());
+        let installed = install(home.path(), "1.0.0");
+        let loaded = Loaded::Usable(Box::new(Definition {
+            profile: Profile::installed(installed),
+            source: AgentSource::Installed,
+            lock: None,
+        }));
+        let failed = NotReady::new(AgentState::NeedsFetch, "github.com gave no answer.");
+        let describe = |problem| {
+            let env = AgentEnv::default();
+            describe(
+                home.path(),
+                "acme",
+                &loaded,
+                &env,
+                Activity::Idle,
+                Some(problem),
+            )
+        };
+        let agent = describe(&failed);
+        assert_eq!(agent.state, AgentState::Ready);
+        assert_eq!(agent.version.as_deref(), Some("1.0.0"));
+        let changed = NotReady::new(AgentState::Broken, "changed on disk");
+        assert_eq!(describe(&changed).state, AgentState::Broken);
     }
 
     #[test]
@@ -324,7 +412,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let bin = tempfile::tempdir().unwrap();
         script(bin.path(), NODE, "true");
-        script(bin.path(), installer::NPM, "true");
+        script(bin.path(), NPM, "true");
         let env = env_of(bin.path());
         let loaded = npm_loaded();
         assert_eq!(
@@ -336,7 +424,7 @@ mod tests {
             home.path(),
             &whole(&npm),
             &FakeInstaller::serving(TARBALL),
-            &env,
+            &Job::with(env.clone()),
         )
         .unwrap();
         assert_eq!(agent(home.path(), &loaded, &env).state, AgentState::Ready);
@@ -346,7 +434,7 @@ mod tests {
     fn a_fetch_shows_as_fetching() {
         let bin = tempfile::tempdir().unwrap();
         script(bin.path(), NODE, "true");
-        script(bin.path(), installer::NPM, "true");
+        script(bin.path(), NPM, "true");
         let agent = describe(
             Path::new("/unused"),
             "acme",
@@ -362,7 +450,7 @@ mod tests {
     fn a_remembered_problem_shows_its_reason() {
         let bin = tempfile::tempdir().unwrap();
         script(bin.path(), NODE, "true");
-        script(bin.path(), installer::NPM, "true");
+        script(bin.path(), NPM, "true");
         let problem = NotReady {
             state: AgentState::Broken,
             reason: "changed on disk".to_string(),
