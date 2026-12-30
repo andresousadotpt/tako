@@ -1,3 +1,4 @@
+mod confined;
 #[cfg(any(target_os = "macos", test))]
 mod render;
 #[cfg(target_os = "macos")]
@@ -9,6 +10,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+pub use self::confined::Confined;
 #[cfg(target_os = "macos")]
 pub use self::render::{Rendered, escape_regex, render};
 #[cfg(target_os = "macos")]

@@ -315,6 +315,12 @@ fn a_test_cant_read_your_secrets_tako_or_your_repo() {
     for path in [
         ".ssh/id_ed25519",
         ".aws/credentials",
+        ".netrc",
+        ".npmrc",
+        ".kube/config",
+        ".docker/config.json",
+        ".git-credentials",
+        ".config/gcloud/credentials.db",
         "Library/Keychains/login.keychain-db",
         ".tako/settings.yaml",
         ".tako/repos/example/practice/item.md",

@@ -36,6 +36,21 @@ pub fn every_id() -> Vec<libc::pid_t> {
     }
 }
 
+pub fn is_yours(process: libc::pid_t) -> bool {
+    let mut found = mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = mem::size_of::<libc::proc_bsdinfo>() as c_int;
+    let filled = unsafe {
+        libc::proc_pidinfo(
+            process,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            found.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    filled == size && unsafe { found.assume_init().pbi_uid == libc::getuid() }
+}
+
 fn count(answer: libc::c_int) -> usize {
     usize::try_from(answer).unwrap_or(0)
 }
@@ -126,6 +141,7 @@ mod tests {
     #[test]
     fn a_process_of_another_user_is_seen() {
         assert!(look_up(1).unwrap().is_some());
+        assert!(!is_yours(1));
     }
 
     #[test]

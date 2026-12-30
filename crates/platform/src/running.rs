@@ -21,10 +21,7 @@ pub fn every_id() -> Vec<libc::pid_t> {
     system::every_id()
 }
 
-pub fn every_process() -> Vec<(u32, Running)> {
-    let ids = every_id()
-        .into_iter()
-        .filter_map(|id| u32::try_from(id).ok());
-    ids.filter_map(|id| Some((id, look_up(id).ok()??)))
-        .collect()
+#[cfg(target_os = "macos")]
+pub fn is_yours(process: libc::pid_t) -> bool {
+    system::is_yours(process)
 }

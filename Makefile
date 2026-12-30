@@ -78,6 +78,7 @@ test-mac:
 	$(MAKE) test-language-servers
 
 test-coding-exercise:
+	cargo test --locked -p takod --lib practice::try_it::real_sandbox -- --ignored
 	cargo test --locked --no-fail-fast -p tako-integration --test practice_try_it --test mac_practice_try_it -- --ignored
 
 test-language-servers:

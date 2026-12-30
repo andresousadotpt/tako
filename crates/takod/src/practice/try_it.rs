@@ -1,5 +1,5 @@
 mod commit;
-mod family;
+mod leftovers;
 mod output;
 mod policy;
 mod program;
@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tako_platform::sandbox::{Command, Sandbox, SandboxState};
+use tako_platform::sandbox::{Command, Confined, Sandbox, SandboxState};
 use tako_protocol::practice::Tried;
 use tako_protocol::storage::RepoId;
 
@@ -44,6 +44,7 @@ struct Attempt {
 struct Prepared {
     room: Room,
     command: Command,
+    confined: Confined,
     folder: PathBuf,
 }
 
@@ -139,10 +140,11 @@ impl Attempt {
         let Prepared {
             room,
             command,
+            confined,
             folder,
         } = prepared;
         let keep = |process, started| room.keep_the_leader(process, started);
-        let ran = program::run(&command, &folder, limit, stop, keep).await;
+        let ran = program::run(&command, &folder, &confined, limit, stop, keep).await;
         let is_gone = ran.as_ref().map_or(true, |ran| ran.is_gone);
         if is_gone {
             blocking(move || {
@@ -168,9 +170,10 @@ impl Attempt {
         };
         let room = Room::new(&folders)?;
         match self.fill(&folders, yours, stop) {
-            Ok((command, folder)) => Ok(Prepared {
+            Ok((command, confined, folder)) => Ok(Prepared {
                 room,
                 command,
+                confined,
                 folder,
             }),
             Err(error) => {
@@ -185,7 +188,7 @@ impl Attempt {
         folders: &TestFolders,
         yours: Option<&str>,
         stop: &Stop,
-    ) -> io::Result<(Command, PathBuf)> {
+    ) -> io::Result<(Command, Confined, PathBuf)> {
         let commit = Commit::open(&self.git, &self.folder, &self.commit)?;
         let yours = yours.map(|text| WithYourLine {
             path: Path::new(&self.test.source.path),
@@ -195,7 +198,8 @@ impl Attempt {
         let folder = real_folder_in(&folders.copy(), &self.test.folder)?;
         let command = test_command(&self.test.command, &self.path, folders);
         let wrapped = self.sandbox.wrap(command, &test_policy(folders));
-        Ok((wrapped.map_err(io::Error::other)?, folder))
+        let confined = Confined::to(&folders.copy(), &folders.own)?;
+        Ok((wrapped.map_err(io::Error::other)?, confined, folder))
     }
 }
 
@@ -235,6 +239,8 @@ async fn blocking<T: Send + 'static>(
     done.map_err(io::Error::other)?
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod real_sandbox;
 #[cfg(test)]
 mod tests {
     use std::fs;

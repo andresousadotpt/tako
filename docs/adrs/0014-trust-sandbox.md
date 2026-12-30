@@ -145,6 +145,8 @@ A [coding exercise](../tdds/0023-practice.md#the-coding-exercise) runs the repo'
 - **Network:** none, in or out, with localhost, DNS, and Unix sockets.
 - **macOS services:** only the ones that a plain program needs to start, log, and find its user. The keychain, the clipboard, background downloads, and `launchctl` aren't among them.
 - **Signals:** only to processes in the same sandbox.
+- **More logins stay hidden** than for a bot, like `~/.npmrc` and `~/.kube` ([the list](../tdds/0023-practice.md#other-logins)).
+- **Every process ends with its test,** also one that left its group ([how](../tdds/0023-practice.md#processes-that-left-the-group)).
 - **No fallback.** With no sandbox, nothing runs.
 
 #### What each agent adds

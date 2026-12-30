@@ -6,20 +6,20 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tako_platform::sandbox::Command;
+use tako_platform::running::look_up;
+use tako_platform::sandbox::{Command, Confined};
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::Child;
-use tokio::time::{Instant, interval, sleep_until, timeout};
+use tokio::time::{Instant, sleep_until, timeout};
 
-use super::family::Family;
+use super::leftovers;
 use super::output::Tail;
 use super::stop::Stop;
 use crate::acp::group::Group;
 use crate::acp::inherited::keep_only_the_streams;
 use crate::acp::leader::{Ended, LeaderWatch};
 
-const LOOK_EVERY: Duration = Duration::from_millis(200);
 const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
@@ -47,6 +47,7 @@ enum Until {
 pub async fn run(
     command: &Command,
     folder: &Path,
+    confined: &Confined,
     limit: Duration,
     stop: &mut Stop,
     started: impl FnOnce(u32, u64),
@@ -60,34 +61,28 @@ pub async fn run(
     let group = Group::led_by(leader);
     let held = group.hold();
     let start = Instant::now();
-    let mut family = Family::of(process);
-    if let Some(at) = family.started(process) {
-        started(process, at);
+    if let Ok(Some(leader)) = look_up(process) {
+        started(process, leader.started_micros);
     }
     let tail = Arc::new(Mutex::new(Tail::default()));
     let mut reading = tokio::spawn(keep_the_end(output, Arc::clone(&tail)));
     let until = {
         let mut ended = pin!(watch.end_of(leader));
-        let mut looks = interval(LOOK_EVERY);
-        loop {
-            tokio::select! {
-                biased;
-                ended = &mut ended => break Until::ItEnded(ended),
-                () = stop.asked() => break Until::Stopped,
-                () = sleep_until(start + limit) => break Until::TooLong,
-                _ = looks.tick() => family.look(),
-            }
+        tokio::select! {
+            biased;
+            ended = &mut ended => Until::ItEnded(ended),
+            () = stop.asked() => Until::Stopped,
+            () = sleep_until(start + limit) => Until::TooLong,
         }
     };
     let took = start.elapsed();
-    family.look();
     if !matches!(until, Until::ItEnded(Ended::Reaped)) {
         group.end_leftovers().await;
     }
     let status = timeout(EXIT_WAIT, child.wait()).await;
     let is_group_gone = status.is_ok() && !group.has_processes();
     drop(held);
-    let is_family_gone = family.end().await;
+    let is_every_other_gone = leftovers::end_every(confined).await;
     let how = match until {
         Until::TooLong => How::TooLong,
         Until::Stopped => How::Stopped,
@@ -104,7 +99,7 @@ pub async fn run(
         how,
         took,
         output,
-        is_gone: is_group_gone && is_family_gone,
+        is_gone: is_group_gone && is_every_other_gone,
     })
 }
 
@@ -158,7 +153,10 @@ mod tests {
 
     async fn ran_within(script: &str, limit: Duration, mut stop: Stop) -> (Ran, tempfile::TempDir) {
         let folder = tempfile::tempdir().unwrap();
-        let ran = run(&shell(script), folder.path(), limit, &mut stop, |_, _| {}).await;
+        let command = shell(script);
+        let path = folder.path();
+        let confined = Confined::to(path, path).unwrap();
+        let ran = run(&command, path, &confined, limit, &mut stop, |_, _| {}).await;
         (ran.unwrap(), folder)
     }
 
@@ -218,20 +216,12 @@ mod tests {
     async fn a_program_that_isnt_there_cant_start() {
         let mut missing = shell("true");
         missing.program = PathBuf::from("/nowhere/bash");
-        let folder = Path::new("/");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        let confined = Confined::to(path, path).unwrap();
         let mut stop = Stop::never();
-        let ran = run(&missing, folder, LIMIT, &mut stop, |_, _| {}).await;
+        let ran = run(&missing, path, &confined, LIMIT, &mut stop, |_, _| {}).await;
         assert!(ran.is_err());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn a_child_that_left_the_group_ends_too() {
-        let script = "/usr/bin/perl -e 'use POSIX; exit if fork; POSIX::setsid(); open(F, \">child\"); print F $$; close F; sleep 60' & while [ ! -s child ]; do sleep 0.1; done; sleep 1";
-        let (ran, folder) = ran_within(script, LIMIT, Stop::never()).await;
-        assert_eq!(ran.how, How::Passed);
-        assert!(ran.is_gone);
-        assert!(is_over(&folder.path().join("child")));
     }
 
     fn is_over(file: &Path) -> bool {

@@ -168,15 +168,36 @@ You fill the blank and press ↵:
 | What        | Rule                                                                                                                                                 |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Writes      | Its copy, its temp folder, and the `/dev` files of every sandbox                                                                                     |
-| No reads    | What bots can't read, the keychain, the rest of `~/.tako`, and your own folders of the repo                                                          |
+| No reads    | What bots can't read, the keychain, [other logins](#other-logins), the rest of `~/.tako`, and your own folders of the repo                           |
 | Network     | None, in or out: no localhost, no DNS, and no Unix sockets                                                                                           |
 | Other apps  | No macOS service outside a short list. So no download by macOS itself, no job that starts later, no keychain, and no clipboard                       |
 | Signals     | Only to its own processes                                                                                                                            |
 | Environment | Your `PATH`, a language, its temp folder, an empty home folder, and where Cargo and Rust are. The shell is a plain `/bin/bash` with no startup files |
 
-**How it ends.** After a pass, a fail, 60 seconds, **Stop**, and when `takod` quits, every process in its group gets SIGTERM, then SIGKILL. `takod` checks that the group is empty. While the test runs, `takod` also looks for its processes every 200 ms, and ends the ones it saw leave the group. It misses some, so [this is still open](#open). One test runs at a time.
+**How it ends.** After a pass, a fail, 60 seconds, **Stop**, and when `takod` quits, every process in its group gets SIGTERM, then SIGKILL. `takod` checks that the group is empty. Then it looks for [processes that left the group](#processes-that-left-the-group), and ends them too. One test runs at a time.
 
 **The output** is plain text: the last 10 lines, with no colors, control characters, links, or [secrets](../adrs/0014-trust-sandbox.md). `takod` keeps only the last 64 KB while it reads. The output stays on the card: it's in no log, not in the learner log, and no agent gets it.
+
+#### Processes that left the group
+
+A program can start a child that leaves the group, and then end at once, like a daemon does. Nothing links that child to its test anymore. But it stays in the test's sandbox, and each test has a folder of its own.
+
+So `takod` asks macOS about each of your processes, with `sandbox_check`. A process belongs to the test when all three are true:
+
+- It's in a sandbox.
+- It may write in the test's copy.
+- It may not write in the folder around the copy.
+
+`takod` sends it SIGKILL, and looks again until it finds none twice in a row. It gives up after 2 seconds, and then keeps the copy. After a crash, `takod` does the same for each copy it finds when it starts.
+
+Apple doesn't document `sandbox_check`, so an update of macOS can change it. `takod` first asks about itself, because it may write in both folders. If macOS says anything else, or the call is gone, no test runs and no process ends. You rate yourself.
+
+#### Other logins
+
+A test can't read these in your home folder:
+
+- **Folders:** `.azure`, `.config/gcloud`, `.config/git`, `.docker`, `.kube`, `.password-store`, and `.terraform.d`
+- **Files:** `.gem/credentials`, `.git-credentials`, `.netrc`, `.npmrc`, `.pypirc`, and `.vault-token`
 
 ### When its code changed
 
@@ -269,18 +290,20 @@ A coding exercise's card has a `command` only when that command can run. The ans
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
-5. **The coding exercise,** with the sandbox. Built. The first run of its tests on a Mac found a process that stays alive, which is [still open](#open).
+5. **The coding exercise,** with the sandbox. Done.
 6. **The no-AI drill.** Its editor gets a mockup first.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open
 
-- **A process of a test can stay alive.** Some programs start a child that leaves the group, and then end at once, like a daemon does. On a Mac, `takod` doesn't see that child, and the unit test `a_child_that_left_the_group_ends_too` fails. After a crash, `takod` also can't find processes whose first process has ended. Such a process stays in the sandbox: it has no network, and can't write new files. But it can read the files that the test could read, use the processor, and make a file it has open larger. @andresousadotpt has to decide how to close this before the step lands.
+- **Other files in your home folder.** A test can still read what isn't a known login file, like the `.env` of another repo. It has no network, but the card shows the last lines of its output.
 - **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
 
 What @andresousadotpt decided on 2026-12-30:
 
 - **`takod` may run a test command that an agent put in a practice item.** It runs on its own when you answer, inside the Mac sandbox with no network, with the rules of [the coding exercise](#the-coding-exercise).
+- **`takod` uses `sandbox_check`,** which Apple doesn't document, to find processes that left a test's group.
+- **A test can't read other logins** in your home folder, like `~/.npmrc` and `~/.kube`.
 
 What @andresousadotpt decided on 2026-12-28:
 

@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tako_platform::running::look_up;
 
-use super::policy::TestFolders;
+use super::leftovers;
+use super::policy::{COPY, TestFolders};
 use crate::acp::group::Group;
 use crate::layout::FOLDER_MODE;
 use crate::scratch::removal::delete_all;
@@ -85,6 +86,7 @@ pub async fn clear(rooms: Vec<Room>) {
         if let Some(group) = room.group_still_running() {
             group.end_leftovers().await;
         }
+        leftovers::end_what_a_crash_left(&room.0.join(COPY), &room.0).await;
         let _ = tokio::task::spawn_blocking(|| room.delete()).await;
     }
 }

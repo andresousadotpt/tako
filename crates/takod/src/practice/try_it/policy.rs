@@ -8,6 +8,23 @@ use crate::sandbox_rules::{PROFILE_FILE, TMP_FOLDER, hidden, metadata_folders, t
 pub const COPY: &str = "copy";
 const EMPTY_HOME: &str = "home";
 const KEYCHAINS: &str = "Library/Keychains";
+const LOGIN_FOLDERS: [&str; 7] = [
+    ".azure",
+    ".config/gcloud",
+    ".config/git",
+    ".docker",
+    ".kube",
+    ".password-store",
+    ".terraform.d",
+];
+const LOGIN_FILES: [&str; 6] = [
+    ".gem/credentials",
+    ".git-credentials",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".vault-token",
+];
 const SHELL: &str = "/bin/bash";
 const PLAIN_SHELL: [&str; 6] = ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c"];
 const LANGUAGE: &str = "en_US.UTF-8";
@@ -41,6 +58,8 @@ pub fn test_policy(folders: &TestFolders) -> SandboxPolicy {
     writes.extend(device_writes());
     let mut hidden = hidden(&folders.home, &folders.tako_home);
     hidden.push(PathRule::Folder(folders.home.join(KEYCHAINS)));
+    hidden.extend(LOGIN_FOLDERS.map(|folder| PathRule::Folder(folders.home.join(folder))));
+    hidden.extend(LOGIN_FILES.map(|file| PathRule::File(folders.home.join(file))));
     hidden.extend(folders.repo_folders.iter().cloned().map(PathRule::Folder));
     SandboxPolicy {
         profile_file: folders.own.join(PROFILE_FILE),
@@ -112,6 +131,8 @@ mod tests {
             "/Users/example/.aws",
             "/Users/example/.gnupg",
             "/Users/example/Library/Keychains",
+            "/Users/example/.kube",
+            "/Users/example/.docker",
             TAKO,
             REPO,
         ] {
