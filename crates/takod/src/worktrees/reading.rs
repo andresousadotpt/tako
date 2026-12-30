@@ -8,7 +8,7 @@ use tako_protocol::worktree::FileStatus;
 
 use super::MAX_FILES;
 use crate::copies::LeftOut;
-use crate::git::changes::{self, Change};
+use crate::git::changes::{self, Change, Modes, SUBMODULE_MODE};
 use crate::git::status::{self, Entry, Kind};
 use crate::git::{Git, GitError};
 
@@ -147,20 +147,29 @@ fn with_status(mut changes: Vec<Change>, entries: &[Entry]) -> Vec<Change> {
         }
     }
     let known: BTreeSet<String> = changes.iter().map(|change| change.path.clone()).collect();
-    let not_in_the_diff = entries
-        .iter()
-        .filter(|entry| entry.kind != Kind::Tracked && !known.contains(&entry.path));
-    changes.extend(not_in_the_diff.map(change_with_no_counts));
+    let not_in_the_diff = entries.iter().filter(|entry| !known.contains(&entry.path));
+    changes.extend(not_in_the_diff.filter_map(change_the_diff_leaves_out));
     changes
 }
 
-fn change_with_no_counts(entry: &Entry) -> Change {
-    Change {
-        status: match entry.kind {
-            Kind::Conflicted => FileStatus::Conflicted,
-            Kind::Tracked | Kind::Untracked => FileStatus::Added,
-        },
-        ..Change::added_with_no_counts(entry.path.clone())
+fn change_the_diff_leaves_out(entry: &Entry) -> Option<Change> {
+    let with_no_counts = Change::added_with_no_counts(entry.path.clone());
+    match entry.kind {
+        Kind::Untracked => Some(with_no_counts),
+        Kind::Conflicted => Some(Change {
+            status: FileStatus::Conflicted,
+            ..with_no_counts
+        }),
+        Kind::Tracked if entry.is_dirty_only_inside_a_submodule() => Some(Change {
+            status: FileStatus::Modified,
+            modes: Modes {
+                old: SUBMODULE_MODE.to_string(),
+                new: SUBMODULE_MODE.to_string(),
+            },
+            submodule_commit: entry.commit_in_the_index().map(str::to_string),
+            ..with_no_counts
+        }),
+        Kind::Tracked => None,
     }
 }
 
@@ -246,6 +255,19 @@ mod tests {
             shown(&read_since(&repo, "HEAD")),
             [("inner/", FileStatus::Added, true)]
         );
+    }
+
+    #[test]
+    fn a_submodule_with_changes_inside_is_one_modified_entry() {
+        let repo = TestRepo::with_a_submodule("mod");
+        assert!(read_since(&repo, "HEAD").files.is_empty());
+        repo.write("mod/README.md", "# changed\n");
+        let reading = read_since(&repo, "HEAD");
+        assert_eq!(shown(&reading), [("mod", FileStatus::Modified, true)]);
+        let change = &reading.files["mod"].change;
+        assert!(change.is_submodule());
+        let commit = test_repo::git_in(&repo.path().join("mod"), &["rev-parse", "HEAD"]);
+        assert_eq!(change.submodule_commit, Some(commit));
     }
 
     #[test]

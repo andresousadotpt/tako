@@ -14,7 +14,7 @@ pub(super) const PATCH: [&str; 11] = [
     "--no-ext-diff",
     "--no-textconv",
     "--submodule=short",
-    "--ignore-submodules=none",
+    "--ignore-submodules=dirty",
     "--src-prefix=a/",
     "--dst-prefix=b/",
 ];
