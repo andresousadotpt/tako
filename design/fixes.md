@@ -9,13 +9,12 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 Nobody builds these drawings until @andresousadotpt approves them.
 
-| #   | Screen                                                                                                                                   | Plan                                                       |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| 247 | [Move an arm to another stage](previews/build-your-own/247-move-an-arm.png), [in dark](previews/build-your-own/247-move-an-arm-dark.png) | [#234](https://github.com/andresousadotpt/tako/issues/234) |
-| 248 | [No notes yet](previews/notes/248-no-notes.png), [in dark](previews/notes/248-no-notes-dark.png)                                         | [#59](https://github.com/andresousadotpt/tako/issues/59)   |
-| 249 | [Notes with no results](previews/notes/249-no-results.png), [in dark](previews/notes/249-no-results-dark.png)                            | [#59](https://github.com/andresousadotpt/tako/issues/59)   |
-| 250 | [Notes in a narrow window: the list](previews/notes/250-narrow-list.png), [in dark](previews/notes/250-narrow-list-dark.png)             | [#59](https://github.com/andresousadotpt/tako/issues/59)   |
-| 251 | [Notes in a narrow window: a note](previews/notes/251-narrow-note.png), [in dark](previews/notes/251-narrow-note-dark.png)               | [#59](https://github.com/andresousadotpt/tako/issues/59)   |
+| #   | Screen                                                                                                                       | Plan                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 248 | [No notes yet](previews/notes/248-no-notes.png), [in dark](previews/notes/248-no-notes-dark.png)                             | [#59](https://github.com/andresousadotpt/tako/issues/59) |
+| 249 | [Notes with no results](previews/notes/249-no-results.png), [in dark](previews/notes/249-no-results-dark.png)                | [#59](https://github.com/andresousadotpt/tako/issues/59) |
+| 250 | [Notes in a narrow window: the list](previews/notes/250-narrow-list.png), [in dark](previews/notes/250-narrow-list-dark.png) | [#59](https://github.com/andresousadotpt/tako/issues/59) |
+| 251 | [Notes in a narrow window: a note](previews/notes/251-narrow-note.png), [in dark](previews/notes/251-narrow-note-dark.png)   | [#59](https://github.com/andresousadotpt/tako/issues/59) |
 
 ## Every screen
 
