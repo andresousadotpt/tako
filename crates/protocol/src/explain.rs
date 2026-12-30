@@ -11,6 +11,8 @@ pub struct ExplainBack {
     pub question: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<RiskyFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
     pub state: ExplainState,
     #[serde(default)]
     pub seconds: u32,
@@ -58,6 +60,7 @@ pub struct LineOfCode {
 pub enum ExplainReply {
     Ask,
     Check { text: String },
+    Pick { choice: usize },
     Skip,
 }
 

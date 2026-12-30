@@ -76,7 +76,7 @@ What it does with them:
 
 - **Shows the cost.** At the end of a task: "Learning took 40 seconds of this 12-minute task."
 - **Makes it easier first.** If you skip a type more than half the time, tako tries a faster one, like a pick from a list in place of a typed answer.
-- **Then cuts what doesn't help.** If you skip that too, and your predictions in those areas don't get better, tako asks less.
+- **Then cuts what doesn't help.** If you skip that too, and your predictions in those areas don't get better, tako asks less. The explain back never gets rarer, only easier.
 
 The easier question comes first because a skip can mean two things: the question doesn't help, or you're starting to hand everything over. @andresousadotpt decided this on 2026-12-27.
 

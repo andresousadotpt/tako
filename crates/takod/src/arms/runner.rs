@@ -60,6 +60,7 @@ use crate::agents::start::StartPlan;
 use crate::business_knowledge;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
+use crate::learning;
 use crate::loops;
 use crate::loops::prompt::without_the_rules;
 use crate::loops::record::RunArmState;
@@ -782,6 +783,9 @@ impl Runner {
         let known_values = self.daemon.secret_values();
         let replay: Vec<Value> = replay
             .into_iter()
+            .filter_map(|update| {
+                learning::without_the_reasons(&self.daemon, &self.spec.arm, update)
+            })
             .map(|update| redact_shown(old_thread::left_out(update), &known_values))
             .collect();
         self.daemon
@@ -1192,6 +1196,10 @@ impl Runner {
     }
 
     fn emit(&self, update: Value) {
+        let Some(update) = learning::without_the_reasons(&self.daemon, &self.spec.arm, update)
+        else {
+            return;
+        };
         let update = redact_shown(update, &self.daemon.secret_values());
         self.daemon.arms().record(&self.spec.arm, &update);
         activity::arm_did(&self.daemon, &self.spec.session, &self.spec.arm, &update);

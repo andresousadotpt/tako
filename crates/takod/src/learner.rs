@@ -10,7 +10,7 @@ mod results;
 pub mod shipped;
 pub mod tags;
 #[cfg(test)]
-mod test_events;
+pub mod test_events;
 
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -160,6 +160,13 @@ impl Learner {
         let named = concepts.named_in(prompt).into_iter();
         let standings = named.map(|own| Standing::of(&about(&logs, &own.keys())));
         Together(standings.collect()).is_known(now)
+    }
+
+    pub fn every_line<T>(&self, read: impl FnOnce(&[&Happened]) -> T) -> T {
+        let logs = self.logs();
+        let mut lines: Vec<&Happened> = logs.all().flat_map(log::Log::everything).collect();
+        lines.sort_by_key(|happened| happened.at);
+        read(&lines)
     }
 
     pub fn knows_you(&self) -> bool {

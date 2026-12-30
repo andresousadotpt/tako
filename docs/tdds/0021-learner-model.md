@@ -99,18 +99,19 @@ All in `crates/takod/src/learner/`:
 }
 ```
 
-| `kind`     | When                                                           | Extra fields                                              |
-| ---------- | -------------------------------------------------------------- | --------------------------------------------------------- |
-| `answered` | You answered a question                                        | `question`, `ability`, `outcome`, `confidence`, `seconds` |
-| `gap`      | You pressed **Don't know**, or the time ran out                | `question`, `ability`, `seconds`                          |
-| `skipped`  | You skipped a question, a review, or a blank                   | `question`, `debt`: an ID                                 |
-| `cleared`  | You did it later                                               | `debt`                                                    |
-| `read`     | You read a file's diff, or the file                            |                                                           |
-| `wrote`    | You saved lines of your own in tako's editor                   | `lines`                                                   |
-| `shipped`  | An arm's change to the file reached your branch or your folder | `lines`, `by`: `pull_request` or `your_folder`            |
-| `you_know` | You pressed **I already know this**                            | `undo`, when you take it back                             |
-| `changed`  | Someone rewrote more than half of the file                     |                                                           |
-| `moved`    | The file got a new name                                        | `to`                                                      |
+| `kind`      | When                                                                            | Extra fields                                              |
+| ----------- | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `answered`  | You answered a question                                                         | `question`, `ability`, `outcome`, `confidence`, `seconds` |
+| `gap`       | You pressed **Don't know**, or the time ran out                                 | `question`, `ability`, `seconds`                          |
+| `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`: an ID                                 |
+| `cleared`   | You did it later                                                                | `debt`                                                    |
+| `not_asked` | tako didn't ask you a question. See [Friction](0022-learning-gates.md#friction) | `question`                                                |
+| `read`      | You read a file's diff, or the file                                             |                                                           |
+| `wrote`     | You saved lines of your own in tako's editor                                    | `lines`                                                   |
+| `shipped`   | An arm's change to the file reached your branch or your folder                  | `lines`, `by`: `pull_request` or `your_folder`            |
+| `you_know`  | You pressed **I already know this**                                             | `undo`, when you take it back                             |
+| `changed`   | Someone rewrote more than half of the file                                      |                                                           |
+| `moved`     | The file got a new name                                                         | `to`                                                      |
 
 - **An event names files, never a folder.** A guess about a change counts for the files that change touched, 10 at most: the ones with the most changed lines. A question about no file names only concepts.
 - **`outcome`** is `right`, `close`, or `wrong`.

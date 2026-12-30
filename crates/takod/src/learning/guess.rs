@@ -3,13 +3,17 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::guess::{
-    AnswerWith, Guess, GuessAnswer, GuessReply, GuessState, TaskAnswerParams,
+    AnswerWith, Guess, GuessAnswer, GuessReply, GuessState, TaskAnswerParams, YES_OR_NO,
 };
+use tako_protocol::learner::Question;
 use tako_protocol::types::{Empty, SessionId};
 
 use super::follow;
+use super::friction::{self, Form};
 use super::of_run::AsksYou;
 use crate::daemon::Daemon;
+use crate::learner;
+use crate::learner::events::{Event, What};
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
 use crate::loops::start::capitalized;
@@ -19,6 +23,7 @@ use crate::tasks;
 pub const PREDICT: &str = "predict";
 pub const COMPARE: &str = "compare";
 const WHICH_FILES: &str = "Which files will this touch?";
+const CHANGES_THE_API: &str = "Will this change the API?";
 const TOO_LATE: &str = "The user has a question already, so tako didn't ask yours. End your turn.";
 const NOT_OPEN: &str = "This question is closed.";
 const NO_ANSWER: &str = "Say what you think, or press I don't know.";
@@ -27,26 +32,44 @@ const NO_ANSWER: &str = "Say what you think, or press I don't know.";
 pub enum WhoAsks {
     TheLoop,
     TheCoach,
+    TakoWithACoach,
 }
 
-pub fn ask_when_it_is_time(daemon: &Daemon, session: &SessionId) -> Option<WhoAsks> {
+pub fn ask_when_it_is_time(daemon: &Arc<Daemon>, session: &SessionId) -> Option<WhoAsks> {
     let run = daemon.runs().get(session)?;
     if !is_time(&run) || run.learning.asks_for_a_guess(&run.for_task.found) != AsksYou::Now {
         return None;
     }
-    let (who, question, answer_with, state) = match &run.learning.question {
-        Some(own) => (
-            WhoAsks::TheLoop,
-            own.clone(),
-            AnswerWith::Words,
-            GuessState::Open,
-        ),
-        None => (
+    let task = daemon.task(session).filter(|task| task.task == run.task)?;
+    if task.guess.is_some() || run.learning.is_left_out {
+        return None;
+    }
+    let question = run.learning.guess_type();
+    let form = friction::of_the_next(daemon, &run, question);
+    if form == Form::NotThisTime {
+        leave_out(daemon, &run, question);
+        return None;
+    }
+    let is_easier = form == Form::Easier;
+    let own = run.learning.question.clone();
+    let (who, question, answer_with) = match (own, is_easier) {
+        (Some(own), false) => (WhoAsks::TheLoop, own, AnswerWith::Words),
+        (Some(own), true) => (WhoAsks::TheCoach, own, AnswerWith::Words),
+        (None, false) => (
             WhoAsks::TheCoach,
-            String::new(),
+            WHICH_FILES.to_string(),
             AnswerWith::Files,
-            GuessState::Coming,
         ),
+        (None, true) => (
+            WhoAsks::TakoWithACoach,
+            CHANGES_THE_API.to_string(),
+            AnswerWith::YesOrNo,
+        ),
+    };
+    let state = if who == WhoAsks::TheLoop {
+        GuessState::Open
+    } else {
+        GuessState::Coming
     };
     let guess = Guess {
         question,
@@ -54,11 +77,28 @@ pub fn ask_when_it_is_time(daemon: &Daemon, session: &SessionId) -> Option<WhoAs
         state,
         seconds: 0,
         arms_before: run.arms_before(PREDICT),
-        found_by: (who == WhoAsks::TheLoop)
-            .then(|| found_by(daemon, &run))
-            .flatten(),
+        found_by: run
+            .learning
+            .question
+            .as_ref()
+            .and_then(|_| found_by(daemon, &run)),
     };
     tasks::ask_for_a_guess(daemon, session, &run.task, guess).then_some(who)
+}
+
+fn leave_out(daemon: &Arc<Daemon>, run: &TaskRun, question: Question) {
+    let is_first = daemon.change_run(&run.session, |run| {
+        !std::mem::replace(&mut run.learning.is_left_out, true)
+    });
+    if is_first != Some(true) {
+        return;
+    }
+    let event =
+        Event::now(What::NotAsked { question }).in_task(&run.session, Some(run.task.clone()));
+    let repo = run.places.first().map(|(repo, _)| repo);
+    if let Err(error) = learner::record(daemon, repo, event) {
+        tracing::warn!(%error, "can't save that tako left a question out");
+    }
 }
 
 fn found_by(daemon: &Daemon, run: &TaskRun) -> Option<String> {
@@ -73,6 +113,17 @@ fn found_by(daemon: &Daemon, run: &TaskRun) -> Option<String> {
 pub fn cant_wait_for_the_coach(daemon: &Daemon, session: &SessionId) -> bool {
     let run = daemon.runs().get(session);
     run.is_some_and(|run| run.run.state != RunState::Running || run.is_past(COMPARE))
+}
+
+pub fn ask_without_the_coach(daemon: &Arc<Daemon>, session: &SessionId) {
+    let guess = daemon.task(session).and_then(|task| task.guess);
+    let Some(guess) = guess.filter(Guess::is_coming) else {
+        return;
+    };
+    let asked = open(daemon, session, guess.question, guess.answer_with);
+    if asked.is_ok() {
+        tracing::info!(%session, "tako asks its own question, with nothing from the Coach");
+    }
 }
 
 pub fn ask_about_files(daemon: &Arc<Daemon>, session: &SessionId) {
@@ -145,6 +196,7 @@ fn answers(answer: &GuessAnswer, answer_with: &AnswerWith) -> bool {
         }
         (GuessAnswer::Choice { choice }, AnswerWith::Choice { choices }) => *choice < choices.len(),
         (GuessAnswer::Files { files }, AnswerWith::Files) => !files.is_empty(),
+        (GuessAnswer::Choice { choice }, AnswerWith::YesOrNo) => *choice < YES_OR_NO.len(),
         _ => false,
     }
 }
@@ -180,5 +232,9 @@ mod tests {
         let no_files = GuessAnswer::Files { files: Vec::new() };
         assert!(!takes(guess(no_files), &AnswerWith::Files));
         assert!(takes(GuessReply::DontKnow, &AnswerWith::Files));
+        let yes_or_no = AnswerWith::YesOrNo;
+        assert!(takes(guess(GuessAnswer::Choice { choice: 1 }), &yes_or_no));
+        assert!(!takes(guess(GuessAnswer::Choice { choice: 2 }), &yes_or_no));
+        assert!(!takes(words("Maybe"), &yes_or_no));
     }
 }
