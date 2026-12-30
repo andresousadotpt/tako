@@ -2,8 +2,9 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use super::place::{GIT_POINTER, is_missing};
+use super::place::{GIT_POINTER, is_missing, refused};
 use super::remove::Removal;
+use crate::daemon::Daemon;
 use crate::git::{Git, GitError};
 
 const COMMON_DIR: [&str; 3] = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
@@ -22,16 +23,54 @@ impl Record {
 }
 
 pub fn of(git: &Git, removal: &Removal) -> Result<Option<Record>, GitError> {
-    if is_missing(&removal.folder) {
+    of_worktree(git, &removal.folder, &removal.worktree)
+}
+
+pub fn keep(git: &Git, folder: &Path, worktree: &Path) -> Result<(), GitError> {
+    let Some(git_folders) = git.git_folders() else {
+        return Ok(());
+    };
+    let record = of_worktree(git, folder, worktree)?
+        .ok_or_else(|| refused(worktree, "isn't a worktree of its repo"))?;
+    git_folders
+        .keep(worktree, &record.folder)
+        .map_err(GitError::Files)
+}
+
+pub async fn keep_missing(daemon: &Daemon) {
+    let git = daemon.git_without_your_path().clone();
+    let worktrees = daemon.worktrees_and_their_repos();
+    let kept = tokio::task::spawn_blocking(move || {
+        for (worktree, folder) in worktrees {
+            keep_if_missing(&git, &folder, &worktree);
+        }
+    });
+    if let Err(error) = kept.await {
+        tracing::warn!(%error, "can't look for worktrees with no kept git folder");
+    }
+}
+
+fn keep_if_missing(git: &Git, folder: &Path, worktree: &Path) {
+    let is_kept = git.git_folders().is_none_or(|kept| kept.has(worktree));
+    if is_kept || !worktree.join(GIT_POINTER).exists() {
+        return;
+    }
+    if let Err(error) = keep(git, folder, worktree) {
+        tracing::warn!(worktree = %worktree.display(), %error, "can't keep the git folder of a worktree");
+    }
+}
+
+fn of_worktree(git: &Git, folder: &Path, worktree: &Path) -> Result<Option<Record>, GitError> {
+    if is_missing(folder) {
         return Ok(None);
     }
     let Some(repo) = git
-        .read_lines(&removal.folder, &COMMON_DIR)?
+        .read_lines(folder, &COMMON_DIR)?
         .and_then(|lines| lines.into_iter().next())
     else {
         return Ok(None);
     };
-    find(&Path::new(&repo).join(super::WORKTREES), &removal.worktree).map_err(GitError::Files)
+    find(&Path::new(&repo).join(super::WORKTREES), worktree).map_err(GitError::Files)
 }
 
 fn find(records: &Path, worktree: &Path) -> io::Result<Option<Record>> {

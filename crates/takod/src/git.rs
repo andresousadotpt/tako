@@ -4,9 +4,11 @@ pub mod changes;
 pub mod commit;
 pub mod fields;
 pub mod first_commit;
+pub mod git_folders;
 pub mod history;
 pub mod hooks;
 pub mod ignored;
+pub mod inside_submodule;
 pub mod lfs;
 pub mod lfs_server;
 pub mod objects;
@@ -16,6 +18,7 @@ pub mod process;
 pub mod pull_request;
 pub mod push;
 pub mod remote_head;
+pub mod staging;
 pub mod status;
 pub mod submodules;
 pub mod unpushed;
@@ -30,6 +33,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use self::git_folders::{GitFolder, GitFolders};
 use self::hooks::Hooks;
 use self::process::{Finished, RunError, run_within};
 use self::writes::RepoWrites;
@@ -55,6 +59,7 @@ const REPO_VARIABLES: [&str; 16] = [
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
 ];
+const NO_PROTOCOLS: [&str; 2] = ["GIT_ALLOW_PROTOCOL", "none"];
 const INDEX_LOCK: &str = "index.lock";
 const INDEX_LOCK_WAIT: Duration = Duration::from_secs(2);
 const INDEX_LOCK_POLL: Duration = Duration::from_millis(100);
@@ -66,6 +71,7 @@ pub struct Git {
     writes: Arc<RepoWrites>,
     own_env: Vec<(OsString, OsString)>,
     deadline: Option<Instant>,
+    git_folders: Option<GitFolders>,
 }
 
 #[derive(Debug)]
@@ -98,7 +104,31 @@ impl Git {
             writes: Arc::default(),
             own_env: Vec::new(),
             deadline: None,
+            git_folders: None,
         }
+    }
+
+    pub fn with_worktrees_in(mut self, home: &Path) -> Git {
+        self.git_folders = Some(GitFolders::in_home(home));
+        self
+    }
+
+    pub fn git_folders(&self) -> Option<&GitFolders> {
+        self.git_folders.as_ref()
+    }
+
+    pub fn for_a_submodule(&self) -> Git {
+        let mut git = self.with_no_network();
+        git.git_folders = None;
+        git.own_env
+            .retain(|(name, _)| !name.to_str().is_some_and(is_about_a_repo));
+        git
+    }
+
+    pub fn with_no_network(&self) -> Git {
+        let mut git = self.clone();
+        git.own_env.push(NO_PROTOCOLS.map(OsString::from).into());
+        git
     }
 
     pub fn with_search_path(mut self, path: OsString) -> Git {
@@ -121,6 +151,7 @@ impl Git {
     }
 
     pub fn with_store(mut self, store: &Path, folder: &Path) -> Git {
+        self.git_folders = None;
         self.own_env.extend([
             ("GIT_DIR".into(), store.into()),
             ("GIT_WORK_TREE".into(), folder.into()),
@@ -182,7 +213,7 @@ impl Git {
     }
 
     fn read_with(&self, folder: &Path, args: &[&str], extra: Extra) -> Result<Vec<u8>, GitError> {
-        let mut command = self.command(folder, args);
+        let mut command = self.command(folder, args)?;
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .envs(extra.env.iter().copied());
@@ -211,7 +242,7 @@ impl Git {
         self.writes.one_at_a_time(&repo, || {
             retry_while_locked(|| {
                 let limit = self.time_left(limit);
-                run(&mut self.command(folder, args), args, None, limit)
+                run(&mut self.command(folder, args)?, args, None, limit)
             })
             .map(drop)
         })
@@ -229,7 +260,7 @@ impl Git {
             retry_while_locked(|| {
                 let input = Some(input.to_vec());
                 let limit = self.time_left(limit);
-                run(&mut self.command(folder, args), args, input, limit)
+                run(&mut self.command(folder, args)?, args, input, limit)
             })
             .map(drop)
         })
@@ -244,7 +275,7 @@ impl Git {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
             let limit = self.time_left(limit);
-            finish(&mut self.command(folder, args), args, None, limit)
+            finish(&mut self.command(folder, args)?, args, None, limit)
         })
     }
 
@@ -253,7 +284,7 @@ impl Git {
         self.read_line(folder, &args).map(PathBuf::from)
     }
 
-    fn command(&self, folder: &Path, args: &[&str]) -> Command {
+    fn command(&self, folder: &Path, args: &[&str]) -> Result<Command, GitError> {
         let mut command = Command::new(&self.program);
         ignore_inherited_repo(&mut command);
         command
@@ -267,7 +298,17 @@ impl Git {
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }
-        command
+        if let Some(own) = self.git_folder_of(folder)? {
+            command.envs(own.env(folder));
+        }
+        Ok(command)
+    }
+
+    pub fn git_folder_of(&self, folder: &Path) -> Result<Option<GitFolder>, GitError> {
+        match &self.git_folders {
+            Some(git_folders) => git_folders.of(folder),
+            None => Ok(None),
+        }
     }
 }
 
@@ -374,6 +415,8 @@ impl fmt::Display for GitError {
 impl std::error::Error for GitError {}
 
 #[cfg(test)]
+mod program_tests;
+#[cfg(test)]
 pub mod test_repo;
 
 #[cfg(test)]
@@ -452,7 +495,7 @@ mod tests {
         let listed = git
             .read_line(Path::new("/"), &["rev-parse", "--local-env-vars"])
             .unwrap();
-        let production = git.command(Path::new("/"), &["status"]);
+        let production = git.command(Path::new("/"), &["status"]).unwrap();
         let in_tests = test_repo::git_command(Path::new("/"), &["status"]);
         for command in [&production, &in_tests] {
             for name in listed.lines() {

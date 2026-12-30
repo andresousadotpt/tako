@@ -6,7 +6,7 @@ use super::remove::Removal;
 use crate::git::GitError;
 
 pub const GIT_POINTER: &str = ".git";
-const POINTS_TO: &str = "gitdir:";
+pub const POINTS_TO: &str = "gitdir:";
 const NAMES_FROM_SESSION_TO_ARM: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

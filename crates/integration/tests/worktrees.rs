@@ -226,19 +226,20 @@ fn a_worktree_takod_cant_watch_is_polled() {
 fn a_repo_git_cant_read_gives_its_name_and_gits_message_with_no_secret() {
     let setup = setup_with(LONG_TURN);
     let token = sample::github_token();
-    let git_file = setup.worktree.join(".git");
-    let before = fs::read_to_string(&git_file).unwrap();
-    fs::write(&git_file, format!("gitdir: /no/such/{token}\n")).unwrap();
+    let repair = break_git(&setup.worktree, &token);
     let error = rpc_error(setup.viewer.watch_worktrees(Some(&setup.arms.session)));
     assert_eq!(error.code, code::GIT_FAILED);
-    assert!(error.message.contains("not a git repository"), "{error}");
+    assert!(
+        error.message.contains("bad boolean config value"),
+        "{error}"
+    );
     let failed: GitFailedData = error.data_as().unwrap();
     let session = setup.viewer.get_session(&setup.arms.session).unwrap();
     assert_eq!(failed.repo.as_ref(), Some(&session.arms[0].repo));
     assert!(failed.output.contains(REDACTED), "{}", failed.output);
     assert!(!format!("{error:?}").contains(&token));
 
-    fs::write(&git_file, before).unwrap();
+    repair();
     assert_eq!(setup.view().repo, session.arms[0].repo);
 }
 
@@ -498,10 +499,92 @@ fn an_unknown_session_is_not_found() {
 }
 
 fn break_git(worktree: &Path, output: &str) -> impl FnOnce() + use<> {
-    let git_file = worktree.join(".git");
-    let before = fs::read_to_string(&git_file).unwrap();
-    fs::write(&git_file, format!("gitdir: /no/such/{output}\n")).unwrap();
-    move || fs::write(git_file, before).unwrap()
+    let find = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "config",
+    ];
+    let config = PathBuf::from(git(worktree, &find));
+    let before = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{before}[core]\n\tbare = {output}\n")).unwrap();
+    move || fs::write(config, before).unwrap()
+}
+
+struct PlantedProgram {
+    git_folder: tempfile::TempDir,
+}
+
+impl PlantedProgram {
+    fn behind_the_git_file_of(worktree: &Path) -> PlantedProgram {
+        let git_folder = tempfile::tempdir().unwrap();
+        git(git_folder.path(), &["init", "--quiet"]);
+        git(
+            git_folder.path(),
+            &["commit", "--quiet", "--allow-empty", "-m", "Other"],
+        );
+        let planted = PlantedProgram { git_folder };
+        let command = format!("touch '{}'; cat", planted.mark().display());
+        let set = ["config", "filter.planted.clean", &command];
+        git(planted.git_folder.path(), &set);
+        fs::write(worktree.join("planted.txt"), "one\n").unwrap();
+        fs::write(worktree.join(".gitattributes"), "* filter=planted\n").unwrap();
+        let pointer = format!("gitdir: {}/.git\n", planted.git_folder.path().display());
+        fs::write(worktree.join(".git"), pointer).unwrap();
+        git(worktree, &["add", "planted.txt"]);
+        fs::write(worktree.join("planted.txt"), "two\n").unwrap();
+        fs::remove_file(planted.mark()).unwrap();
+        planted
+    }
+
+    fn mark(&self) -> PathBuf {
+        self.git_folder.path().join("ran")
+    }
+
+    fn ran(&self) -> bool {
+        self.mark().exists()
+    }
+}
+
+#[test]
+fn a_git_file_an_arm_replaced_runs_no_program_and_keeps_the_repo() {
+    let setup = setup();
+    let before = setup.view_and_settle();
+    let planted = PlantedProgram::behind_the_git_file_of(&setup.worktree);
+    let changed = setup.change_where(|worktree| worktree.files.len() == 3);
+    assert_eq!(changed.head, before.head);
+    assert_eq!(changed.failed, None);
+    let asked = asked_about(&setup, &[]);
+    assert!(!planted.ran());
+    delete(&setup, &confirmed(&asked), &[]).unwrap();
+    assert!(!setup.worktree.exists());
+    assert_eq!(branches(&setup), "");
+    assert!(!planted.ran());
+}
+
+#[test]
+fn a_worktree_from_before_takod_kept_git_folders_still_works() {
+    let setup = setup();
+    let before = setup.view_and_settle();
+    let Setup {
+        arms,
+        viewer,
+        worktree,
+        repo: _repo,
+        ..
+    } = setup;
+    let session = arms.session.clone();
+    let home = arms.takod.shared_home();
+    drop((viewer, arms));
+    let kept = home.path().join("sessions").join(&session.0);
+    fs::remove_dir_all(kept.join("git-folders")).unwrap();
+    let planted = PlantedProgram::behind_the_git_file_of(&worktree);
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let viewer = takod.connect_as(ClientKind::Test);
+    let watched = viewer.watch_worktrees(Some(&session)).unwrap();
+    assert_eq!(watched.worktrees[0].head, before.head);
+    assert_eq!(watched.worktrees[0].files.len(), 3);
+    assert!(!planted.ran());
 }
 
 #[test]

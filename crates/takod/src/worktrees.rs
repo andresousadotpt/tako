@@ -9,7 +9,7 @@ mod pending;
 pub mod place;
 mod plain_folder;
 pub mod reading;
-mod record;
+pub mod record;
 pub mod remove;
 pub mod snapshot;
 pub mod stories;
@@ -93,6 +93,7 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
     git.write(&new.folder, &add, CHECKOUT_LIMIT)
+        .and_then(|()| record::keep(git, &new.folder, &new.worktree))
         .inspect_err(|_| leftovers.remove(git))?;
     keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {
@@ -189,13 +190,18 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::git::hooks::Hooks;
     use crate::git::test_repo::{self, TestRepo, git_in};
 
     fn new_worktree(home: &Path, folder: &Path) -> NewWorktree {
+        new_worktree_of("local/abc", home, folder)
+    }
+
+    fn new_worktree_of(repo: &str, home: &Path, folder: &Path) -> NewWorktree {
         NewWorktree::for_arm(
             home,
             folder,
-            &RepoId("local/abc".to_string()),
+            &RepoId(repo.to_string()),
             &SessionId("api".to_string()),
             &ArmId("fake-1".to_string()),
         )
@@ -226,6 +232,25 @@ mod tests {
         );
         let listed = repo.git(&["worktree", "list", "--porcelain"]);
         assert!(listed.contains("locked"), "{listed}");
+    }
+
+    #[test]
+    fn a_commit_lands_in_its_own_repo_when_two_repos_have_a_worktree_with_one_name() {
+        let home = tempfile::tempdir().unwrap();
+        let git = test_repo::git().with_worktrees_in(home.path());
+        let make = |id: &str| {
+            let repo = TestRepo::with_your_name();
+            let new = new_worktree_of(id, home.path(), repo.path());
+            (create(&git, &new).unwrap(), repo)
+        };
+        let made = ["github.com/acme/api", "github.com/acme/web"].map(make);
+        for (worktree, repo) in &made {
+            fs::write(worktree.worktree.join("client.rs"), "one\n").unwrap();
+            let head = commit::commit_all(&git, &worktree.worktree, "Retry", Hooks::Off).unwrap();
+            assert_eq!(repo.git(&["rev-parse", &worktree.branch]), head);
+            let count = ["rev-list", "--count", &worktree.branch];
+            assert_eq!(repo.git(&count), "2");
+        }
     }
 
     #[test]

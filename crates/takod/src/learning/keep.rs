@@ -11,14 +11,14 @@ use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 
 use super::keep_prompt;
-use super::side_arm::{Told, calls_of};
+use super::side_arm::Told;
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::learner::KNOWN_FROM;
 use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
-use crate::practice::{self, FixedError, MadeFrom};
+use crate::practice::{FixedError, MadeFrom};
 use crate::tasks;
 
 pub const SCRIBE: &str = "scribe";
