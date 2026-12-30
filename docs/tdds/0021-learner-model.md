@@ -281,6 +281,7 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 
 | Method                         | From | What                                                                                    |
 | ------------------------------ | ---- | --------------------------------------------------------------------------------------- |
+| `business_knowledge.list`      | App  | A repo's rules, without their dates, and the path of its `knowledge.md`                 |
 | `business_knowledge.find`      | App  | The rule in a prompt you sent that's worth keeping, and its repo. At most once per task |
 | `business_knowledge.keep`      | App  | Adds a line to `knowledge.md`. Error `-32040` when the line has a secret                |
 | `business_knowledge.take_back` | App  | Takes out the line it just added                                                        |

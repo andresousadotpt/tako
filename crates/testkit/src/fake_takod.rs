@@ -14,7 +14,7 @@ use tako_protocol::arm_file::{ArmFileList, ArmFileListParams, ArmSetOffParams};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::blank::TaskBlankParams;
 use tako_protocol::business_knowledge::{
-    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
+    KeepRuleParams, KeepRuleResult, KeptRules, RuleInAPromptParams, RuleInAPromptResult,
 };
 use tako_protocol::client::CALL_TIMEOUT;
 use tako_protocol::definition::{DefinitionCreateParams, DefinitionCreated};
@@ -62,6 +62,7 @@ use tako_protocol::pull_request::{
     DeleteWorktreeParams, KeepWorktreeParams, PullRequestEditParams, PullRequestEnd,
     PullRequestOpenParams, PullRequests,
 };
+use tako_protocol::repo_settings::{RepoSettingsList, RepoSettingsSetParams};
 use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
 use tako_protocol::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
@@ -69,7 +70,7 @@ use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
 use tako_protocol::storage::{
-    FileError, FileVaultCheckResult, FileVaultState, RepoBranchResult, RepoListResult,
+    FileError, FileVaultCheckResult, FileVaultState, RepoBranchResult, RepoId, RepoListResult,
     SettingsGetResult, SettingsSetParams,
 };
 use tako_protocol::story::DiffStory;
@@ -474,6 +475,12 @@ impl FakeTakod {
     }
 }
 
+fn knowledge_file(repo: &RepoId) -> PathBuf {
+    PathBuf::from("/Users/example/.tako/repos")
+        .join(&repo.0)
+        .join("knowledge.md")
+}
+
 fn no_language_server(path: &Path) -> CallError {
     CallError::Rpc(RpcError::not_found(
         "language server",
@@ -636,6 +643,30 @@ impl Takod for FakeTakod {
         })
     }
 
+    fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError> {
+        self.answer(method::REPO_SETTINGS_LIST, Value::Null, || {
+            Ok(RepoSettingsList::default())
+        })
+    }
+
+    fn set_repo_setting(&self, params: &RepoSettingsSetParams) -> Result<Empty, CallError> {
+        self.answer(method::REPO_SETTINGS_SET, json!(params), || Ok(Empty {}))
+    }
+
+    fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError> {
+        self.answer(
+            method::BUSINESS_KNOWLEDGE_LIST,
+            json!({"repo": repo}),
+            || {
+                Ok(KeptRules {
+                    file: knowledge_file(repo),
+                    rules: Vec::new(),
+                    error: None,
+                })
+            },
+        )
+    }
+
     fn rule_in_a_prompt(
         &self,
         params: &RuleInAPromptParams,
@@ -649,9 +680,7 @@ impl Takod for FakeTakod {
         self.answer(method::BUSINESS_KNOWLEDGE_KEEP, json!(params), || {
             Ok(KeepRuleResult {
                 rule: params.rule.clone(),
-                file: PathBuf::from("/Users/example/.tako/repos")
-                    .join(&params.repo.0)
-                    .join("knowledge.md"),
+                file: knowledge_file(&params.repo),
             })
         })
     }

@@ -30,7 +30,7 @@ use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 mod arm_rows;
 mod canvas;
-mod default_loop;
+pub mod default_loop;
 mod form;
 pub mod labels;
 mod loop_rows;

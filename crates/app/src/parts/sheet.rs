@@ -262,6 +262,8 @@ fn badges_and_ring(cx: &App) -> Div {
         row()
             .children(REPOS.map(|repo| repo_badge(repo, BadgeSize::Small, cx)))
             .children(REPOS.map(|repo| repo_badge(repo, BadgeSize::Large, cx)))
+            .child(repo_badge("sync-service", BadgeSize::ExtraLarge, cx))
+            .child(repo_badge("sync-service", BadgeSize::Largest, cx))
             .child(folder_chip(
                 "sync-service",
                 Some(SharedString::from("feat/retry-sync")),

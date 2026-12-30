@@ -142,7 +142,7 @@ fn a_new_search_cancels_the_old_one() {
     let folder = tempfile::tempdir().unwrap();
     fs::write(folder.path().join("net.ts"), "retry\n").unwrap();
     let session = open(&client, &[folder.path()]);
-    let ignored = folder.path().join(".gitignore");
+    let ignored = folder.path().join(".ignore");
     pipe_at(&ignored);
     let first = client.search_text(&text(&session, "retry")).unwrap().search;
     let held = hold_what_reads(&ignored);

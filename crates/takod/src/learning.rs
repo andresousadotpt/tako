@@ -25,7 +25,7 @@ pub use coach::{
 };
 pub use coach_prompt::{ASK_REASONS, ASK_WHY};
 pub use compare::{PinAt, Verdict};
-pub use dial::{LearningDial, dial_of};
+pub use dial::{LEARNING_DIAL, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back, line_of_code};
 pub use guess::answer;

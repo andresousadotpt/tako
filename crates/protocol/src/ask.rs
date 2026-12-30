@@ -47,6 +47,7 @@ pub enum ErrorSource {
         repo: RepoId,
     },
     Learner,
+    RepoSettings,
 }
 
 impl ErrorSource {
@@ -63,6 +64,7 @@ impl ErrorSource {
             ErrorSource::Index => "index",
             ErrorSource::BusinessKnowledge { .. } => "business_knowledge",
             ErrorSource::Learner => "learner",
+            ErrorSource::RepoSettings => "repo_settings",
         }
     }
 }

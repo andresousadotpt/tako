@@ -66,7 +66,7 @@ impl Known {
                 .map(|record| record.files)
                 .unwrap_or_default(),
             before: history::read(home, &place.repo),
-            here: read(home, &place.session, &place.worktree),
+            here: read(home, &place.session, &place.repo, &place.worktree),
         }
     }
 
@@ -162,7 +162,7 @@ fn keep(
     look: &Look,
     passed: impl Fn(&str) -> bool,
 ) -> io::Result<()> {
-    let before = read(home, &place.session, &place.worktree);
+    let before = read(home, &place.session, &place.repo, &place.worktree);
     let mut record = before.clone().unwrap_or_default();
     for (path, hash) in &look.snapshot.hashes {
         if passed(path) {
@@ -179,12 +179,13 @@ fn keep(
     if before.as_ref() == Some(&record) {
         return Ok(());
     }
-    write(home, &place.session, &place.worktree, &record)
+    write(home, &place.session, &place.repo, &place.worktree, &record)
 }
 
 pub fn remember_new(
     home: &Path,
     session: &SessionId,
+    repo: &RepoId,
     worktree: &Path,
     agents: &[AgentConfig],
 ) -> io::Result<()> {
@@ -198,7 +199,7 @@ pub fn remember_new(
             .map(|file| (file.path.clone(), snapshot.hashes[&file.path].clone()))
             .collect(),
     };
-    write(home, session, worktree, &record)
+    write(home, session, repo, worktree, &record)
 }
 
 pub fn report(home: &Path, arm: &ArmId, place: &ArmPlace, look: &Look) -> RepoTrust {
@@ -251,8 +252,13 @@ fn before(home: &Path, repo: &RepoId, known: &Known, path: &str) -> Option<Vec<u
     history::copy(home, repo, hash).or_else(|| record::trusted_copy(home, repo, path))
 }
 
-fn read(home: &Path, session: &SessionId, worktree: &Path) -> Option<WorktreeRecord> {
-    let path = record_path(home, session, worktree)?;
+fn read(
+    home: &Path,
+    session: &SessionId,
+    repo: &RepoId,
+    worktree: &Path,
+) -> Option<WorktreeRecord> {
+    let path = record_path(home, session, repo, worktree)?;
     let text = fs::read_to_string(&path).ok()?;
     yaml::parse(&path, &text)
         .inspect_err(|error| tracing::warn!(?error, "can't read a worktree's trust record"))
@@ -262,10 +268,11 @@ fn read(home: &Path, session: &SessionId, worktree: &Path) -> Option<WorktreeRec
 fn write(
     home: &Path,
     session: &SessionId,
+    repo: &RepoId,
     worktree: &Path,
     record: &WorktreeRecord,
 ) -> io::Result<()> {
-    let Some(path) = record_path(home, session, worktree) else {
+    let Some(path) = record_path(home, session, repo, worktree) else {
         return Err(io::Error::other("the worktree has no name"));
     };
     if let Some(folder) = path.parent() {
@@ -275,12 +282,18 @@ fn write(
     atomic::replace_file(&path, text.as_bytes())
 }
 
-fn record_path(home: &Path, session: &SessionId, worktree: &Path) -> Option<PathBuf> {
+fn record_path(
+    home: &Path,
+    session: &SessionId,
+    repo: &RepoId,
+    worktree: &Path,
+) -> Option<PathBuf> {
     let name = worktree.file_name()?.to_str()?;
     Some(
         home.join(SESSIONS)
             .join(&session.0)
             .join(TRUST_FOLDER)
+            .join(&repo.0)
             .join(format!("{name}.yaml")),
     )
 }

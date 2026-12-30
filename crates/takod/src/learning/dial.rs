@@ -1,23 +1,14 @@
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::repo_settings::LearningDial;
 use tako_protocol::storage::RepoId;
 
 use crate::daemon::Daemon;
 use crate::repo_settings;
 
-const LEARNING_DIAL: &str = "learning_dial";
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LearningDial {
-    Ship,
-    #[default]
-    Balanced,
-    Learn,
-}
+pub const LEARNING_DIAL: &str = "learning_dial";
 
 pub async fn dial_of(daemon: &Arc<Daemon>, repos: &[RepoId]) -> Result<LearningDial, RpcError> {
     let yours = dial_in(&daemon.settings().values).unwrap_or_default();

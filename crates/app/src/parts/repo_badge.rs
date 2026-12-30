@@ -17,6 +17,8 @@ pub enum BadgeSize {
     Small,
     Medium,
     Large,
+    ExtraLarge,
+    Largest,
 }
 
 impl BadgeSize {
@@ -25,6 +27,8 @@ impl BadgeSize {
             BadgeSize::Small => 14.0,
             BadgeSize::Medium => 16.0,
             BadgeSize::Large => 18.0,
+            BadgeSize::ExtraLarge => 28.0,
+            BadgeSize::Largest => 36.0,
         }
     }
 
@@ -32,6 +36,8 @@ impl BadgeSize {
         match self {
             BadgeSize::Small => 3.0,
             BadgeSize::Medium | BadgeSize::Large => 4.0,
+            BadgeSize::ExtraLarge => 6.0,
+            BadgeSize::Largest => 8.0,
         }
     }
 
@@ -39,6 +45,8 @@ impl BadgeSize {
         match self {
             BadgeSize::Small => 7.0,
             BadgeSize::Medium | BadgeSize::Large => 8.0,
+            BadgeSize::ExtraLarge => 11.0,
+            BadgeSize::Largest => 13.0,
         }
     }
 }
@@ -202,6 +210,7 @@ pub fn repo_badge(repo_or_folder: &str, size: BadgeSize, cx: &App) -> Div {
         .text_color(hsla(colors.text))
         .text_role(TextRole::BadgeCode, cx)
         .text_size(px(size.code_size()))
+        .line_height(px(size.code_size().max(8.)))
         .child(badge_code(repo_or_folder, cx))
 }
 

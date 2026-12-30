@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 use tako_protocol::learner::{Ability, Question};
 use tako_protocol::loop_file::{LoopFields, LoopLearning};
+use tako_protocol::repo_settings::LearningDial;
 use tako_protocol::task::{Found, Intent, Stakes, StepId};
 use time::OffsetDateTime;
 
 use super::coach::Coach;
-use super::dial::LearningDial;
 use super::dose::Dose;
 use super::keep::{MayBecomeAnItem, Scribe};
 use super::reasons::Reasons;

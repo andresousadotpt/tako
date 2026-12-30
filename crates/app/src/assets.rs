@@ -16,6 +16,7 @@ icon_assets!(
         Maximize2,
         Minimize2,
         Parentheses,
+        Pin,
         TextCursorInput,
         Trash,
         TriangleAlert,

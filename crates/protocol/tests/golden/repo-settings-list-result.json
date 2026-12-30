@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"repos":[{"default_loop":"feature","error":null,"learning_dial":"learn","repo":"github.com/acme/api"},{"default_loop":null,"error":{"column":12,"line":3,"message":"did not find expected ',' or ']'","path":"/Users/example/.tako/settings.yaml"},"learning_dial":null,"repo":"github.com/acme/web"}]}}

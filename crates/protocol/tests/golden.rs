@@ -25,7 +25,8 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessa
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
 use tako_protocol::business_knowledge::{
-    KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult, RuleToKeep,
+    KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
+    RuleInAPromptResult, RuleToKeep,
 };
 use tako_protocol::definition::{
     CopyOf, DefinitionCreateParams, DefinitionCreated, DefinitionKind, DefinitionPlace,
@@ -128,6 +129,9 @@ use tako_protocol::pull_request::{
     RepoProgress, SendStep, SummaryCheck, SummaryCheckParams,
 };
 use tako_protocol::repo_or_folder::RepoOrFolder;
+use tako_protocol::repo_settings::{
+    LearningDial, RepoSetting, RepoSettings, RepoSettingsList, RepoSettingsSetParams,
+};
 use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
 use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
@@ -540,6 +544,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(their_pull_request_messages());
     all.extend(app_check_messages());
     all.extend(terminal_messages());
+    all.extend(repo_settings_messages());
     all.extend(business_knowledge_messages());
     all.extend(guess_messages());
     all.extend(explain_messages());
@@ -4675,13 +4680,81 @@ fn guess_messages() -> Vec<(&'static str, String)> {
     ]
 }
 
+fn repo_settings_messages() -> Vec<(&'static str, String)> {
+    let settings = |name: &str, dial, default_loop, error| RepoSettings {
+        repo: RepoId(format!("github.com/acme/{name}")),
+        learning_dial: dial,
+        default_loop,
+        error,
+    };
+    let set = |setting, shown| {
+        let params = RepoSettingsSetParams {
+            repo: RepoId("github.com/acme/api".to_string()),
+            setting,
+            shown,
+        };
+        request(method::REPO_SETTINGS_SET, Some(value(params)))
+    };
+    vec![
+        (
+            "repo-settings-list-request",
+            request(method::REPO_SETTINGS_LIST, None),
+        ),
+        (
+            "repo-settings-list-result",
+            result(RepoSettingsList {
+                repos: vec![
+                    settings("api", json!("learn"), json!("feature"), None),
+                    settings("web", Value::Null, Value::Null, Some(file_error())),
+                ],
+            }),
+        ),
+        (
+            "repo-settings-set-dial-request",
+            set(
+                RepoSetting::LearningDial(Some(LearningDial::Learn)),
+                json!("ship"),
+            ),
+        ),
+        (
+            "repo-settings-set-loop-request",
+            set(
+                RepoSetting::DefaultLoop(Some("feature".to_string())),
+                Value::Null,
+            ),
+        ),
+        (
+            "repo-settings-use-yours-request",
+            set(RepoSetting::DefaultLoop(None), json!("feature")),
+        ),
+        ("repo-settings-set-result", result(Empty {})),
+    ]
+}
+
 fn business_knowledge_messages() -> Vec<(&'static str, String)> {
     let KeepRuleParams {
         session,
         repo,
         rule,
     } = rule_to_keep();
+    let knowledge_file =
+        PathBuf::from("/Users/example/.tako/repos/github.com%2Facme%2Fsync-service/knowledge.md");
     vec![
+        (
+            "business-knowledge-list-request",
+            request(
+                method::BUSINESS_KNOWLEDGE_LIST,
+                Some(value(KeptRulesParams { repo: repo.clone() })),
+            ),
+        ),
+        (
+            "business-knowledge-list-result",
+            result(KeptRules {
+                file: knowledge_file.clone(),
+                rules: vec![rule.clone()],
+                error: None,
+            }),
+        ),
         (
             "business-knowledge-find-request",
             request(
@@ -4709,9 +4782,7 @@ fn business_knowledge_messages() -> Vec<(&'static str, String)> {
             "business-knowledge-keep-result",
             result(KeepRuleResult {
                 rule,
-                file: PathBuf::from(
-                    "/Users/example/.tako/repos/github.com%2Facme%2Fsync-service/knowledge.md",
-                ),
+                file: knowledge_file,
             }),
         ),
         (

@@ -1,16 +1,22 @@
+use std::rc::Rc;
+
 use tako_protocol::trust::LineChange;
 
 use super::*;
 use crate::trust::files::MAX_ENTRIES;
+use crate::worktrees::NewWorktree;
 
+const API: &str = "github.com/acme/api";
+const WEB: &str = "github.com/acme/web";
 const HOOK: &str = ".claude/hooks/format.sh";
 const SETTINGS: &str = ".claude/settings.json";
 const LOCAL_SETTINGS: &str = ".claude/settings.local.json";
 
 struct Repo {
-    home: tempfile::TempDir,
+    id: RepoId,
+    home: Rc<tempfile::TempDir>,
     folder: tempfile::TempDir,
-    worktree: tempfile::TempDir,
+    arm: ArmId,
 }
 
 fn agent(paths: &[&str]) -> AgentConfig {
@@ -24,6 +30,10 @@ fn claude() -> AgentConfig {
     agent(&[SETTINGS, LOCAL_SETTINGS, ".claude/hooks", ".mcp.json"])
 }
 
+fn session() -> SessionId {
+    SessionId("retry".to_string())
+}
+
 fn write_file(folder: &Path, path: &str, text: &str) {
     let path = folder.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -32,11 +42,26 @@ fn write_file(folder: &Path, path: &str, text: &str) {
 
 impl Repo {
     fn new() -> Repo {
+        Repo::in_home(API, Rc::new(tempfile::tempdir().unwrap()))
+    }
+
+    fn in_home(id: &str, home: Rc<tempfile::TempDir>) -> Repo {
         Repo {
-            home: tempfile::tempdir().unwrap(),
+            id: RepoId(id.to_string()),
+            home,
             folder: tempfile::tempdir().unwrap(),
-            worktree: tempfile::tempdir().unwrap(),
+            arm: ArmId("writer-1".to_string()),
         }
+    }
+
+    fn two_with_one_worktree_name(text: &str) -> [Repo; 2] {
+        let home = Rc::new(tempfile::tempdir().unwrap());
+        [API, WEB].map(|id| {
+            let repo = Repo::in_home(id, Rc::clone(&home));
+            repo.write_in_folder(HOOK, text);
+            repo.trust_folder();
+            repo
+        })
     }
 
     fn with_a_trusted_hook(text: &str) -> Repo {
@@ -58,11 +83,11 @@ impl Repo {
     }
 
     fn write_in_worktree(&self, path: &str, text: &str) {
-        write_file(self.worktree.path(), path, text);
+        write_file(&self.worktree(), path, text);
     }
 
     fn remove_from_worktree(&self, path: &str) {
-        fs::remove_file(self.worktree.path().join(path)).unwrap();
+        fs::remove_file(self.worktree().join(path)).unwrap();
     }
 
     fn trust_folder(&self) {
@@ -78,18 +103,24 @@ impl Repo {
         remember_new(
             self.home.path(),
             &place.session,
+            &place.repo,
             &place.worktree,
             &[claude()],
         )
         .unwrap();
     }
 
+    fn worktree(&self) -> PathBuf {
+        let (home, folder) = (self.home.path(), self.folder.path());
+        NewWorktree::for_arm(home, folder, &self.id, &session(), &self.arm).worktree
+    }
+
     fn place(&self) -> ArmPlace {
         ArmPlace {
-            session: SessionId("retry".to_string()),
+            session: session(),
             folder: self.folder.path().to_path_buf(),
-            worktree: self.worktree.path().to_path_buf(),
-            repo: RepoId("github.com/acme/api".to_string()),
+            worktree: self.worktree(),
+            repo: self.id.clone(),
             agent: claude(),
         }
     }
@@ -110,12 +141,16 @@ impl Repo {
 
     fn record(&self) -> Option<WorktreeRecord> {
         let place = self.place();
-        read(self.home.path(), &place.session, &place.worktree)
+        read(
+            self.home.path(),
+            &place.session,
+            &place.repo,
+            &place.worktree,
+        )
     }
 
     fn report(&self) -> RepoTrust {
-        let arm = ArmId("writer-1".to_string());
-        report(self.home.path(), &arm, &self.place(), &self.look())
+        report(self.home.path(), &self.arm, &self.place(), &self.look())
     }
 }
 
@@ -154,7 +189,7 @@ fn a_version_from_git_that_you_never_trusted_asks_once_for_that_content() {
     assert!(repo.start().passes());
 
     let other = Repo {
-        worktree: tempfile::tempdir().unwrap(),
+        arm: ArmId("writer-2".to_string()),
         ..repo
     };
     other.git_makes_the_worktree(&[(HOOK, "make fmt\n")]);
@@ -286,7 +321,7 @@ fn only_the_starting_agents_files_count() {
 #[test]
 fn a_file_tako_cant_read_never_passes() {
     let repo = Repo::with_a_worktree("make fmt\n");
-    let hooks = repo.worktree.path().join(".claude/hooks");
+    let hooks = repo.worktree().join(".claude/hooks");
     for index in 0..=MAX_ENTRIES {
         fs::write(hooks.join(format!("{index:05}.sh")), "").unwrap();
     }
@@ -359,4 +394,44 @@ fn the_report_names_a_new_a_changed_and_a_removed_file() {
             .iter()
             .all(|change| change.agents == ["Claude Code"])
     );
+}
+
+#[test]
+fn trust_in_one_repos_worktree_doesnt_count_in_another_repos() {
+    let [api, web] = Repo::two_with_one_worktree_name("make fmt\n");
+    for repo in [&api, &web] {
+        repo.git_makes_the_worktree(&[(HOOK, "make fmt\n")]);
+        assert!(repo.start().passes());
+        repo.write_in_worktree(HOOK, "make deploy\n");
+    }
+    api.trust_worktree();
+    assert!(api.start().passes());
+    assert_eq!(web.start().failing, [HOOK]);
+}
+
+#[test]
+fn a_worktree_in_another_repo_leaves_what_you_trusted_in_this_one() {
+    let [api, web] = Repo::two_with_one_worktree_name("make fmt\n");
+    api.git_makes_the_worktree(&[(HOOK, "make fmt\n")]);
+    api.write_in_worktree(HOOK, "make deploy\n");
+    api.trust_worktree();
+    let before = api.record();
+    web.git_makes_the_worktree(&[(HOOK, "make fmt\n")]);
+    assert!(web.start().passes());
+    assert_eq!(api.record(), before);
+    assert!(api.start().passes());
+}
+
+#[test]
+fn a_record_that_names_no_repo_never_counts() {
+    let repo = Repo::with_a_trusted_hook("make fmt\n");
+    repo.write_in_worktree(HOOK, "make deploy\n");
+    let record = WorktreeRecord {
+        files: repo.look().snapshot.hashes,
+        new: Hashes::new(),
+    };
+    let session_folder = repo.home.path().join(SESSIONS).join(session().0);
+    let text = serde_saphyr::to_string(&record).unwrap();
+    write_file(&session_folder, "trust/writer-1.yaml", &text);
+    assert_eq!(repo.start().failing, [HOOK]);
 }

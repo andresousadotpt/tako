@@ -26,8 +26,9 @@ const YOUR_MODEL: &str = "model";
 pub const KNOWLEDGE_LIBRARY: &str = "knowledge_library";
 pub const SEARCH_BY_MEANING: &str = "search_by_meaning";
 
-const SETTINGS_THE_APP_USES: [&str; 14] = [
+const SETTINGS_THE_APP_USES: [&str; 15] = [
     "default_loop",
+    "learning_dial",
     appearance::SETTING,
     UI_FONT_SETTING,
     MONO_FONT_SETTING,

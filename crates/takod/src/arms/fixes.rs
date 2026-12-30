@@ -195,8 +195,8 @@ mod tests {
 
     use super::*;
     use crate::config::Config;
-    use crate::learning::LearningDial;
     use crate::loops::record::TaskRun;
+    use tako_protocol::repo_settings::LearningDial;
 
     const WRITE: &str = "write";
     const KEEP: &str = "keep";

@@ -44,7 +44,13 @@ pub async fn after_a_merge(
         stop_runner(daemon, arm).await?;
     }
     let (worktree, base) = create(daemon, arm, &target, merged).await?;
-    trust_methods::arm::remember_new_worktree(daemon, &target.session, &worktree.worktree).await;
+    trust_methods::arm::remember_new_worktree(
+        daemon,
+        &target.session,
+        &target.repo,
+        &worktree.worktree,
+    )
+    .await;
     daemon.worktrees().forget(&target.shown());
     daemon.change_session(&target.session, |file| {
         for arm in &target.arms {

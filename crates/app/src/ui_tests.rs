@@ -67,6 +67,7 @@ mod pull_requests;
 #[cfg(debug_assertions)]
 mod real_window;
 mod rename_session;
+mod repos_page;
 mod reset;
 mod restart;
 mod retro;

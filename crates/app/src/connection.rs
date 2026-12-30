@@ -4,6 +4,7 @@ mod indexes;
 mod language_servers;
 mod learner;
 mod pull_requests;
+pub mod repo_settings;
 pub mod settings;
 mod terminals;
 

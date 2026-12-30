@@ -457,15 +457,17 @@ A file that's gone passes when this worktree never had it, or when `trust.yaml` 
 
 **Data.** Two new files, which only `takod` writes. Both are outside every worktree.
 
-| File                                          | What it holds                                                                                                                                                                                 |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `~/.tako/sessions/<session>/trust/<arm>.yaml` | One per worktree, named after the arm that made it. `files`: the hash of each file that passed. `new`: the hash of each file git put there that hasn't passed yet. Goes with the session      |
-| `~/.tako/repos/<repo ID>/trusted-before.yaml` | Per path, the last 20 hashes you trusted, in your folder or in a worktree. A copy of each goes in `trusted-before/<hash>`, for the diff. It starts with what `trust.yaml` and `trusted/` hold |
+| File                                                    | What it holds                                                                                                                                                                                 |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.tako/sessions/<session>/trust/<repo ID>/<arm>.yaml` | One per worktree, named after the arm that made it. `files`: the hash of each file that passed. `new`: the hash of each file git put there that hasn't passed yet. Goes with the session      |
+| `~/.tako/repos/<repo ID>/trusted-before.yaml`           | Per path, the last 20 hashes you trusted, in your folder or in a worktree. A copy of each goes in `trusted-before/<hash>`, for the diff. It starts with what `trust.yaml` and `trusted/` hold |
 
 - **`new` is written when git makes the worktree,** before any agent starts in it. It covers the `repo_config` of every profile, so an agent that joins the worktree later has it too.
 - **When a file passes,** its hash goes in `files` and leaves `new`. When a file that's gone passes, it leaves both. So going back to older content asks.
 - **Arms that share a worktree** share its record.
+- **Worktrees in two repos** each have their own record. A loop gives its worktrees the same name in every repo, so the repo ID is in the path. Trust in one repo never counts in another.
 - **A worktree made before this is built** has no record. tako compares it with `trust.yaml` alone, so it may ask once.
+- **An old record with no repo in its path,** `trust/<arm>.yaml`, never counts: tako can't tell which repo it belongs to ([#292](https://github.com/andresousadotpt/tako/issues/292)). It treats that worktree as one with no record. The old file goes with the session.
 
 **When tako checks.** At one point: after the worktree is ready, and before the agent's process starts. Every way an arm starts goes through it:
 
@@ -533,7 +535,7 @@ It runs on a blocking thread. Attach reads twice.
 
 **Tests.**
 
-- **Unit:** every row of the table above. The record moves `new` to `files`. The history keeps 20. A worktree with no record.
+- **Unit:** every row of the table above. The record moves `new` to `files`. The history keeps 20. A worktree with no record. Two repos with the same worktree name.
 - **Socket,** with the fake agent: a changed setting in the worktree gives `untrusted` on `session/new`, `session/load`, and `session/resume`, and not after **Trust** and a new start. The same after a `takod` restart and with `worktree_of`. `arm.attach` and `terminal.open` refuse, then open after **Trust**. The same when the worktree changes while the agent session closes. **Trust** for an arm leaves `trust.yaml` as it was. An old `digest` gets `-32014`.
 - **UI:** each new screen, next to its mockup.
 
