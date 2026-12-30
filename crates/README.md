@@ -536,17 +536,17 @@ tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/
 
 When your line differs from the source, `takod` runs the repo's own test with it ([TDD 0023](../docs/tdds/0023-practice.md#the-coding-exercise)). `practice/try_it.rs` puts these parts of `takod/src/practice/try_it/` together:
 
-| File         | Job                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------- |
-| `policy.rs`  | The closed sandbox, the plain shell, and its environment                                            |
-| `commit.rs`  | Copy a commit's files out of git's objects, with your line in one of them                           |
-| `room.rs`    | The folder in `~/.tako/tries/` that holds one copy: make it, delete it, and clear what a crash left |
-| `program.rs` | Run the test until it ends, you stop it, or its time is up. Then end its process group              |
-| `family.rs`  | Look for the test's children that left the group, and end the ones it saw                           |
-| `output.rs`  | Keep the end of the output, and make plain text of its last lines                                   |
-| `stop.rs`    | One test at a time, and what Stop and the end of `takod` do to it                                   |
+| File           | Job                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `policy.rs`    | The closed sandbox, the plain shell, and its environment                                            |
+| `commit.rs`    | Copy a commit's files out of git's objects, with your line in one of them                           |
+| `room.rs`      | The folder in `~/.tako/tries/` that holds one copy: make it, delete it, and clear what a crash left |
+| `program.rs`   | Run the test until it ends, you stop it, or its time is up. Then end its process group              |
+| `leftovers.rs` | Find the test's processes that left the group by their sandbox, and end them, also after a crash    |
+| `output.rs`    | Keep the end of the output, and make plain text of its last lines                                   |
+| `stop.rs`      | One test at a time, and what Stop and the end of `takod` do to it                                   |
 
-- **Tests.** [integration/tests/practice_try_it.rs](integration/tests/practice_try_it.rs) answers through `takod` with no real sandbox, and checks each case where nothing may run. [integration/tests/mac_practice_try_it.rs](integration/tests/mac_practice_try_it.rs) checks the sandbox on a real Mac: see `make test-coding-exercise`.
+- **Tests.** [integration/tests/practice_try_it.rs](integration/tests/practice_try_it.rs) answers through `takod` with no real sandbox, and checks each case where nothing may run. [integration/tests/mac_practice_try_it.rs](integration/tests/mac_practice_try_it.rs) checks the sandbox on a real Mac: see `make test-coding-exercise`. `try_it/real_sandbox.rs` checks there that every process ends, and that `takod` finds no process of another test.
 
 ## Secrets
 
