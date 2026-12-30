@@ -57,6 +57,8 @@ pub struct LoopRun {
     pub shows_evidence: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub took_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_practice_item: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

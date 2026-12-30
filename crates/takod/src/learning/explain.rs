@@ -12,6 +12,8 @@ use tako_protocol::task::Task;
 use tako_protocol::types::{Empty, SessionId};
 
 use super::coach::{self, CoachPart, ThenAsks};
+use super::friction::{self, Form};
+use super::reasons::{self, Reason, Reasons};
 use super::{coach_prompt, keep};
 use crate::daemon::Daemon;
 use crate::learner::events::{Answer, Event, Outcome, What};
@@ -48,9 +50,11 @@ pub async fn prepare(daemon: &Arc<Daemon>, session: &SessionId) {
     let ready = ExplainBack {
         question: WHY_ITS_SAFE.to_string(),
         about: risky.map(|(repo, path)| RiskyFile { repo, path }),
+        reasons: Vec::new(),
         state: ExplainState::Ready,
         seconds: 0,
     };
+    daemon.change_run(session, |run| run.learning.reasons = None);
     let saved = tasks::change_explain(daemon, session, &run.task, |explain| {
         *explain = Some(ready);
         Ok(())
@@ -68,15 +72,20 @@ fn gets_a_verdict(task: &Task) -> bool {
     is_for_the_coach && task.compares.is_empty()
 }
 
+fn asks_for_reasons(daemon: &Daemon, run: &TaskRun) -> bool {
+    let is_a_pick = friction::of_the_next(daemon, run, Question::ExplainBack) == Form::Easier;
+    daemon.change_run(&run.session, |run| run.learning.why_is_a_pick = is_a_pick);
+    is_a_pick
+}
+
 async fn asks(daemon: &Arc<Daemon>, run: &TaskRun) {
     let part = CoachPart::AsksWhy;
-    let told = coach::tell(
-        daemon,
-        run,
-        part,
-        Ability::Understanding,
-        coach_prompt::ask_why,
-    );
+    let prompt = if asks_for_reasons(daemon, run) {
+        coach_prompt::ask_reasons
+    } else {
+        coach_prompt::ask_why
+    };
+    let told = coach::tell(daemon, run, part, Ability::Understanding, prompt);
     if let Err(error) = told.await {
         tracing::warn!(
             error = error.message,
@@ -91,11 +100,37 @@ async fn asks(daemon: &Arc<Daemon>, run: &TaskRun) {
 pub fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
     if coach::is_the_newest(daemon, run) {
         coach::goes_from(daemon, &run.session, CoachPart::AsksWhy);
-        is_asked(daemon, run, None);
+        saves_the_question(daemon, run, None);
     }
 }
 
-pub fn is_asked(daemon: &Daemon, run: &TaskRun, question: Option<String>) {
+struct NewQuestion {
+    text: String,
+    reasons: Vec<String>,
+}
+
+pub fn is_asked(daemon: &Daemon, run: &TaskRun, text: String) {
+    let reasons = Vec::new();
+    saves_the_question(daemon, run, Some(NewQuestion { text, reasons }));
+}
+
+pub fn is_asked_with_reasons(
+    daemon: &Daemon,
+    run: &TaskRun,
+    by: &ArmId,
+    text: String,
+    each: Vec<Reason>,
+) {
+    let each = reasons::in_no_telling_order(each);
+    let reasons = each.iter().map(|reason| reason.text.clone()).collect();
+    let by = by.clone();
+    daemon.change_run(&run.session, |run| {
+        run.learning.reasons = Some(Reasons { by, each });
+    });
+    saves_the_question(daemon, run, Some(NewQuestion { text, reasons }));
+}
+
+fn saves_the_question(daemon: &Daemon, run: &TaskRun, new: Option<NewQuestion>) {
     let has_no_pr = run
         .places
         .iter()
@@ -105,8 +140,9 @@ pub fn is_asked(daemon: &Daemon, run: &TaskRun, question: Option<String>) {
             .as_mut()
             .filter(|explain| explain.state == ExplainState::Ready)
             .ok_or_else(|| RpcError::invalid_request(NOT_OPEN))?;
-        if let Some(question) = question {
-            ready.question = question;
+        if let Some(new) = new {
+            ready.question = new.text;
+            ready.reasons = new.reasons;
         }
         if has_no_pr {
             ready.state = ExplainState::Open;
@@ -124,12 +160,17 @@ pub fn asks_next(daemon: &Daemon, run: &TaskRun) -> ThenAsks {
     if explain.is_none_or(|explain| explain.state != ExplainState::Ready) {
         return ThenAsks::Nothing;
     }
+    let is_a_pick = asks_for_reasons(daemon, run);
     daemon.change_run(&run.session, |run| {
         if let Some(coach) = &mut run.learning.coach {
             coach.part = CoachPart::AsksWhy;
         }
     });
-    ThenAsks::WhyItsSafe
+    if is_a_pick {
+        ThenAsks::ReasonsWhyItsSafe
+    } else {
+        ThenAsks::WhyItsSafe
+    }
 }
 
 pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcError> {
@@ -139,12 +180,20 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         reply: field(params, "reply")?,
         seconds: field(params, "seconds")?,
     };
+    let run = daemon.runs().get(&params.session);
+    let reasons = run.and_then(|run| run.learning.reasons);
     let (before, now) = tasks::change_explain(daemon, &params.session, &params.task, |explain| {
         let explain = explain
             .as_mut()
             .ok_or_else(|| RpcError::not_found("question", &params.task.0))?;
         let before = explain.state.clone();
-        explain.state = state_after(params.reply, &before)?;
+        explain.state = match params.reply {
+            ExplainReply::Pick { choice } => {
+                picked(explain, reasons.as_ref(), choice).ok_or_else(closed)?
+            }
+            ExplainReply::Check { .. } if !explain.reasons.is_empty() => return Err(closed()),
+            reply => state_after(reply, &before)?,
+        };
         explain.seconds = params.seconds;
         Ok((before, explain.clone()))
     })?;
@@ -162,13 +211,38 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
             is_owed(daemon, &run, &now);
             keep::didnt_explain(daemon, &run, &now.question, &before);
         }
+        ExplainState::Right { .. } if !now.reasons.is_empty() => {
+            save(daemon, &run, &now, answered(Outcome::Right, now.seconds));
+        }
         _ => {}
     }
     Ok(Empty {})
 }
 
+fn picked(explain: &ExplainBack, reasons: Option<&Reasons>, choice: usize) -> Option<ExplainState> {
+    let text = explain.reasons.get(choice)?;
+    let reason = reasons?.each.iter().find(|reason| reason.text == *text)?;
+    if explain.state != ExplainState::Open {
+        return None;
+    }
+    let at = Some(reason.at.clone());
+    Some(if reason.is_right {
+        right(reason.why.clone(), at)
+    } else {
+        ExplainState::OneGap {
+            text: text.clone(),
+            gap: reason.why.clone(),
+            at,
+            can_try_again: false,
+        }
+    })
+}
+
+fn closed() -> RpcError {
+    RpcError::invalid_request(NOT_OPEN)
+}
+
 fn state_after(reply: ExplainReply, now: &ExplainState) -> Result<ExplainState, RpcError> {
-    let closed = || RpcError::invalid_request(NOT_OPEN);
     match (reply, now) {
         (ExplainReply::Ask, ExplainState::Ready) => Ok(ExplainState::Open),
         (ExplainReply::Ask, _) => Ok(now.clone()),

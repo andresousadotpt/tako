@@ -3386,6 +3386,7 @@ fn loop_run() -> LoopRun {
         state: LoopRunState::Running,
         shows_evidence: false,
         took_seconds: None,
+        no_practice_item: false,
         stages: vec![
             stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
             stage(
@@ -4515,13 +4516,31 @@ fn explain_messages() -> Vec<(&'static str, String)> {
                 repo: repo.clone(),
                 path: "src/auth/login.ts".to_string(),
             }),
+            reasons: Vec::new(),
             state,
             seconds: 14,
         });
         if let Some(run) = &mut task.run {
             run.state = LoopRunState::Done;
             run.took_seconds = Some(720);
+            run.no_practice_item = true;
         }
+        let session = task.session.clone();
+        notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+    };
+    let to_pick_from = || {
+        let mut task = task();
+        task.explain = Some(ExplainBack {
+            question: "Why can't a login be sent twice now?".to_string(),
+            about: None,
+            reasons: vec![
+                "The client waits before it tries again".to_string(),
+                "The server saves the key of each login".to_string(),
+                "A login has a time limit now".to_string(),
+            ],
+            state: ExplainState::Open,
+            seconds: 0,
+        });
         let session = task.session.clone();
         notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
     };
@@ -4533,6 +4552,11 @@ fn explain_messages() -> Vec<(&'static str, String)> {
             reply(ExplainReply::Check { text: text.clone() }),
         ),
         ("task-explain-skip-request", reply(ExplainReply::Skip)),
+        (
+            "task-explain-pick-request",
+            reply(ExplainReply::Pick { choice: 1 }),
+        ),
+        ("task-changed-explain-reasons", to_pick_from()),
         ("task-explain-result", result(Empty {})),
         ("task-changed-explain-ready", shown(ExplainState::Ready)),
         ("task-changed-explain-open", shown(ExplainState::Open)),
@@ -4628,6 +4652,14 @@ fn guess_messages() -> Vec<(&'static str, String)> {
             asked(
                 "Where will the retry go?",
                 AnswerWith::Choice { choices },
+                GuessState::Open,
+            ),
+        ),
+        (
+            "task-changed-guess-yes-or-no",
+            asked(
+                "Will this change the API?",
+                AnswerWith::YesOrNo,
                 GuessState::Open,
             ),
         ),

@@ -3,6 +3,7 @@ use tako_protocol::task::{LoopCantStartData, WhyNoLoop};
 use tako_testkit::sample_loop_with_every_arm_off;
 
 use super::*;
+use crate::ui_tests::buttons::{closes_with_the_keyboard, opens_and_closes};
 
 fn loop_file(name: &str) -> Value {
     json!({
@@ -57,6 +58,17 @@ fn change_picks_another_loop_for_the_task(cx: &mut TestAppContext) {
     }
     let debug = json!({"kind": "loop", "name": "debug"});
     assert_eq!(changes(&harness), [debug.clone(), debug]);
+}
+
+#[gpui::test]
+fn a_second_click_closes_the_menu(cx: &mut TestAppContext) {
+    let harness = open_with_loops(Some(&sample_task("plan-waiting")), cx);
+    for control in ["change-loop", "pick-another-loop"] {
+        opens_and_closes(&harness, control, "choice-menu", cx);
+    }
+    harness.click("change-loop", cx);
+    harness.click("pick-another-loop", cx);
+    assert!(harness.is_on_screen("choice-menu", cx));
 }
 
 #[gpui::test]
@@ -153,4 +165,10 @@ fn loops_that_cant_load_say_why(cx: &mut TestAppContext) {
     harness.click("change-loop", cx);
     assert!(!harness.is_on_screen("choice-menu", cx));
     assert!(harness.is_on_screen("composer-error", cx));
+}
+
+#[gpui::test]
+fn enter_or_space_on_the_button_closes_the_menu(cx: &mut TestAppContext) {
+    let harness = open_with_loops(Some(&sample_task("plan-waiting")), cx);
+    closes_with_the_keyboard(&harness, "change-loop", "choice-menu", 5, cx);
 }

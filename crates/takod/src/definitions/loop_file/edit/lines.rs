@@ -3,12 +3,15 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::brackets::{self, Owner};
 use crate::yaml;
 
 const ITEM: &str = "- ";
 const STAGES: &str = "stages";
 const COMMENT: &str = " #";
 const NESTED: usize = 4;
+const LINE_FEED: &str = "\n";
+const RETURN_AND_LINE_FEED: &str = "\r\n";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue {
@@ -22,6 +25,8 @@ pub enum FieldValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lines {
     lines: Vec<String>,
+    after_the_list: Vec<String>,
+    ending: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,12 +38,54 @@ struct Place {
 
 impl Lines {
     pub fn of(text: &str) -> Lines {
-        let lines = text.lines().map(str::to_string).collect();
-        Lines { lines }
+        let first = text.split_inclusive(LINE_FEED).next();
+        let ends_in_both = first.is_some_and(|line| line.ends_with(RETURN_AND_LINE_FEED));
+        Lines {
+            lines: text.lines().map(str::to_string).collect(),
+            after_the_list: Vec::new(),
+            ending: match ends_in_both {
+                true => RETURN_AND_LINE_FEED,
+                false => LINE_FEED,
+            },
+        }
     }
 
     pub fn text(&self) -> String {
-        self.lines.iter().map(|line| format!("{line}\n")).collect()
+        let all = self.lines.iter().chain(&self.after_the_list);
+        all.map(|line| format!("{line}{}", self.ending)).collect()
+    }
+
+    pub fn with_the_list_in_a_block(&self, entries: &[Vec<(&str, FieldValue)>]) -> Option<Lines> {
+        let first = self.lines.iter().position(|line| starts(line, STAGES))?;
+        let colon = self.lines[first].find(':')?;
+        let list = brackets::read(&self.lines, first, colon + 1)?;
+        if list.items != entries.len() {
+            return None;
+        }
+        let comments_of = |wanted: Owner| {
+            let own = list.comments.iter().filter(move |(of, _)| *of == wanted);
+            own.map(|(_, comment)| comment)
+        };
+        let after_the_bracket = comments_of(Owner::TheClosingBracket);
+        let mut on_the_first_line = comments_of(Owner::TheFirstLine).chain(after_the_bracket);
+        let mut lines = self.lines[..first].to_vec();
+        let mut key = self.lines[first][..=colon].to_string();
+        if let Some(comment) = on_the_first_line.next() {
+            key = format!("{key} {comment}");
+        }
+        lines.push(key);
+        let indented = |comment: &String| format!("{}{comment}", spaces(NESTED));
+        for (at, fields) in entries.iter().enumerate() {
+            lines.extend(comments_of(Owner::Item(at)).map(indented));
+            lines.extend(entry_lines(fields, NESTED));
+        }
+        lines.extend(comments_of(Owner::Item(entries.len())).map(indented));
+        lines.extend(on_the_first_line.map(indented));
+        Some(Lines {
+            lines,
+            after_the_list: self.lines[list.closes_on + 1..].to_vec(),
+            ending: self.ending,
+        })
     }
 
     pub fn entries(&self) -> Vec<Range<usize>> {
@@ -258,7 +305,10 @@ fn field_lines(name: &str, value: &FieldValue, indent: usize) -> Vec<String> {
     match value {
         FieldValue::Line(line) => vec![format!("{start}{name}: {}", quoted_if_needed(line))],
         FieldValue::Number(number) => vec![format!("{start}{name}: {number}")],
-        FieldValue::Names(names) => vec![format!("{start}{name}: [{}]", names.join(", "))],
+        FieldValue::Names(names) => {
+            let names: Vec<String> = names.iter().map(|name| quoted_if_needed(name)).collect();
+            vec![format!("{start}{name}: [{}]", names.join(", "))]
+        }
         FieldValue::Text(text) => std::iter::once(format!("{start}{name}: |"))
             .chain(text.lines().map(|line| indented(line, inside)))
             .collect(),

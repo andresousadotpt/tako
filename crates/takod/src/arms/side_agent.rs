@@ -17,6 +17,7 @@ use super::model as arm_model;
 use super::modes::{ArmModes, Reaction};
 use super::runner::{self, ArmSpec, Launched};
 use super::temp;
+use super::workplace;
 use crate::acp::client::{self, AcpClient, AgentEvent, Driver, PermissionRequest};
 use crate::acp::permission::Decision;
 use crate::acp::process::AgentProcess;
@@ -118,6 +119,7 @@ async fn launch(
             spec.plan.clone()
         }
         SideJob::GhostPrediction | SideJob::SummaryCheck => {
+            workplace::list_the_plain_ones(daemon, &spec).await?;
             trust_methods::arm::fit_plan_quietly(daemon, &spec, &folder)
                 .await
                 .map_err(|failure| failure.message)?

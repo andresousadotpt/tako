@@ -831,6 +831,7 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
 - **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in a file and in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, inlay hints, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **From a key to a real server,** in `make test-language-servers`: ⇧F12, ⌘+click, ⇧⌘M, F8, ⇧F8, ⇧⌘O, folding, and completion with the keys, the mouse, and scrolling ([TDD 0004](0004-tests.md#ci)).
 
 ## Plan
 

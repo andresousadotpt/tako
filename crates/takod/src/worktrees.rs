@@ -9,7 +9,7 @@ mod pending;
 pub mod place;
 mod plain_folder;
 pub mod reading;
-mod record;
+pub mod record;
 pub mod remove;
 pub mod snapshot;
 pub mod stories;
@@ -32,8 +32,10 @@ use tako_protocol::types::SessionId;
 
 pub use self::copies_of::copies_of;
 use self::place::is_missing;
+use crate::git::hooks::Hooks;
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT, commit};
 use crate::layout::FOLDER_MODE;
+use crate::repo_settings;
 
 pub const WORKTREES: &str = "worktrees";
 pub const MAX_FILES: usize = 5_000;
@@ -55,6 +57,7 @@ pub struct NewWorktree {
     pub branch: String,
     pub base: Option<String>,
     pub base_branch: Option<String>,
+    pub hooks: Hooks,
 }
 
 impl NewWorktree {
@@ -75,8 +78,13 @@ impl NewWorktree {
             branch: format!("{BRANCH_PREFIX}/{session}/{arm}"),
             base: None,
             base_branch: None,
+            hooks: hooks_of(home, repo),
         }
     }
+}
+
+fn hooks_of(home: &Path, repo: &RepoId) -> Hooks {
+    repo_settings::read_git(home, repo).map_or(Hooks::Off, |settings| settings.git_hooks())
 }
 
 pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
@@ -92,8 +100,10 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let leftovers = Leftovers::of(git, new, &base)?;
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
-    git.write(&new.folder, &add, CHECKOUT_LIMIT)
-        .inspect_err(|_| leftovers.remove(git))?;
+    git.with_hooks(new.hooks, &new.folder)
+        .and_then(|git| git.write(&new.folder, &add, CHECKOUT_LIMIT))
+        .and_then(|()| record::keep(git, &new.folder, &new.worktree))
+        .inspect_err(|_| warn_if_kept(leftovers.remove(git)))?;
     keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {
         worktree: new.worktree.clone(),
@@ -145,8 +155,9 @@ impl Leftovers<'_> {
         })
     }
 
-    fn remove(&self, git: &Git) {
+    fn remove(&self, git: &Git) -> Result<(), GitError> {
         let folder = &self.new.folder;
+        let git = git.with_hooks(Hooks::Off, folder)?;
         if self.may_remove_the_folder && !is_missing(&self.new.worktree) {
             let path = self.new.worktree.to_string_lossy();
             let remove = ["worktree", "remove", "--force", "--force", &path];
@@ -157,6 +168,7 @@ impl Leftovers<'_> {
             let delete = ["update-ref", "-d", &self.branch, self.base];
             warn_if_kept(git.write(folder, &delete, LOCAL_LIMIT));
         }
+        Ok(())
     }
 }
 
@@ -189,13 +201,18 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::git::hooks::Hooks;
     use crate::git::test_repo::{self, TestRepo, git_in};
 
     fn new_worktree(home: &Path, folder: &Path) -> NewWorktree {
+        new_worktree_of("local/abc", home, folder)
+    }
+
+    fn new_worktree_of(repo: &str, home: &Path, folder: &Path) -> NewWorktree {
         NewWorktree::for_arm(
             home,
             folder,
-            &RepoId("local/abc".to_string()),
+            &RepoId(repo.to_string()),
             &SessionId("api".to_string()),
             &ArmId("fake-1".to_string()),
         )
@@ -229,6 +246,25 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_lands_in_its_own_repo_when_two_repos_have_a_worktree_with_one_name() {
+        let home = tempfile::tempdir().unwrap();
+        let git = test_repo::git().with_worktrees_in(home.path());
+        let make = |id: &str| {
+            let repo = TestRepo::with_your_name();
+            let new = new_worktree_of(id, home.path(), repo.path());
+            (create(&git, &new).unwrap(), repo)
+        };
+        let made = ["github.com/acme/api", "github.com/acme/web"].map(make);
+        for (worktree, repo) in &made {
+            fs::write(worktree.worktree.join("client.rs"), "one\n").unwrap();
+            let head = commit::commit_all(&git, &worktree.worktree, "Retry", Hooks::Off).unwrap();
+            assert_eq!(repo.git(&["rev-parse", &worktree.branch]), head);
+            let count = ["rev-list", "--count", &worktree.branch];
+            assert_eq!(repo.git(&count), "2");
+        }
+    }
+
+    #[test]
     fn the_next_branch_is_the_first_name_nothing_has() {
         const FIRST: &str = "tako/api/fake-1";
         let repo = TestRepo::with_a_commit();
@@ -257,7 +293,10 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let repo = TestRepo::with_a_commit();
         fail_the_checkout(&repo);
-        let new = new_worktree(home.path(), repo.path());
+        let new = NewWorktree {
+            hooks: Hooks::On,
+            ..new_worktree(home.path(), repo.path())
+        };
         create(&test_repo::git(), &new).unwrap_err();
         assert!(!new.worktree.exists());
         assert_eq!(repo.git(&["branch", "--list", &new.branch]), "");

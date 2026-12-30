@@ -238,7 +238,8 @@ fn ignoring_repo() -> TestRepo {
 fn arm_in(home: &tempfile::TempDir, repo: &TestRepo, name: &str, arm: &str) -> ArmRecord {
     let arm = ArmId(arm.to_string());
     let new = NewWorktree::for_arm(home.path(), repo.path(), &repo_id(name), &api(), &arm);
-    let created = create(&test_repo::git(), &new).unwrap();
+    let git = test_repo::git().with_worktrees_in(home.path());
+    let created = create(&git, &new).unwrap();
     ArmRecord {
         arm,
         agent: "fake".to_string(),

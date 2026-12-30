@@ -554,11 +554,21 @@ fn needs_reading(compare: &Compare) -> bool {
 }
 
 fn still_to_explain(last: &Task) -> Option<ExplainBack> {
-    let explain = last.explain_to_wait_for()?.clone();
-    Some(ExplainBack {
-        state: ExplainState::Ready,
-        ..explain
-    })
+    let mut explain = last.explain_to_wait_for()?.clone();
+    if !has_no_try_left(&explain.state) {
+        explain.state = ExplainState::Ready;
+    }
+    Some(explain)
+}
+
+fn has_no_try_left(state: &ExplainState) -> bool {
+    matches!(
+        state,
+        ExplainState::OneGap {
+            can_try_again: false,
+            ..
+        }
+    )
 }
 
 fn close_every_compare(task: &mut Task) -> bool {

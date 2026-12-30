@@ -49,7 +49,8 @@ pub fn commit_of(
     branch: &str,
 ) -> Result<Option<String>, GitError> {
     let commit = format!("{}^{{commit}}", tracked(remote, branch));
-    let lines = git.read_lines(folder, &["rev-parse", "--verify", "--quiet", &commit])?;
+    let args = ["rev-parse", "--verify", "--quiet", &commit];
+    let lines = git.with_no_network().read_lines(folder, &args)?;
     Ok(lines.and_then(|lines| lines.into_iter().next()))
 }
 

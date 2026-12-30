@@ -42,12 +42,14 @@ impl BaseBranch {
 
 fn commit_at(git: &Git, folder: &Path, reference: &str) -> Result<Option<String>, GitError> {
     let commit = format!("{reference}^{{commit}}");
-    let lines = git.read_lines(folder, &["rev-parse", "--verify", "--quiet", &commit])?;
+    let args = ["rev-parse", "--verify", "--quiet", &commit];
+    let lines = git.with_no_network().read_lines(folder, &args)?;
     Ok(lines.and_then(|lines| lines.into_iter().next()))
 }
 
 pub fn is_ancestor(git: &Git, folder: &Path, commit: &str, of: &str) -> Result<bool, GitError> {
-    match git.read(folder, &["merge-base", "--is-ancestor", commit, of]) {
+    let args = ["merge-base", "--is-ancestor", commit, of];
+    match git.with_no_network().read(folder, &args) {
         Ok(_) => Ok(true),
         Err(GitError::Failed {
             exit: Some(NOT_AN_ANCESTOR),

@@ -5,6 +5,11 @@ use tako_protocol::task::Task;
 use crate::sample_loop::sample_loop_with_every_step_done;
 
 pub const SENTENCE: &str = "The client waits before it tries again";
+pub const REASONS: [&str; 3] = [
+    SENTENCE,
+    "The server saves the key of each login",
+    "A login has a time limit now",
+];
 const LOGIN: &str = "src/auth/login.ts";
 
 pub fn sample_explain(state: ExplainState) -> Task {
@@ -14,11 +19,20 @@ pub fn sample_explain(state: ExplainState) -> Task {
     task.explain = Some(ExplainBack {
         question: "Why can't a login be sent twice now?".to_string(),
         about: Some(RiskyFile { repo, path }),
+        reasons: Vec::new(),
         state,
         seconds: 40,
     });
     if let Some(run) = &mut task.run {
         run.took_seconds = Some(725);
+    }
+    task
+}
+
+pub fn sample_reasons(state: ExplainState) -> Task {
+    let mut task = sample_explain(state);
+    if let Some(explain) = &mut task.explain {
+        explain.reasons = REASONS.map(str::to_string).to_vec();
     }
     task
 }

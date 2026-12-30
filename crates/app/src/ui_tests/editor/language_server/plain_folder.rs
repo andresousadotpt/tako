@@ -93,6 +93,14 @@ fn a_plain_folder_has_two_answers_and_starts_here_with_never(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn the_card_names_a_plain_folder(cx: &mut TestAppContext) {
+    let repo = Repo::in_a_plain_folder("ask", cx);
+    repo.click(BUTTON, cx);
+    let title = "When may rust-analyzer run in api?";
+    assert_eq!(repo.card_title(cx).as_deref(), Some(title));
+}
+
+#[gpui::test]
 fn off_in_a_plain_folder_takes_the_folders_code_with_it(cx: &mut TestAppContext) {
     let repo = Repo::in_a_plain_folder("ask", cx);
     repo.click(BUTTON, cx);

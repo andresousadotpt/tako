@@ -2,34 +2,39 @@
 
 GitHub settings for this repo.
 
-| Path                                             | What's in it                                                                                                                                                                                                                                   |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label                                                                                |
-| [workflows/check.yml](workflows/check.yml)       | Checks for PRs and `main`: `make check`, `make test-e2e`, `cargo build --locked`, and `make check-speed` on macOS, `cargo check` on Linux, and zizmor on every workflow. The docs site too: its tests, and a build that fails on a broken link |
-| [workflows/pages.yml](workflows/pages.yml)       | Build the docs site and publish it on GitHub Pages, on each push to `main` that changes a doc or the site                                                                                                                                      |
-| [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                                                                                                      |
-| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, Prettier, and the docs site's packages, 7 days after each release. Not for the tree-sitter grammars: they keep the versions gpui-component has                                                             |
-| [CODEOWNERS](CODEOWNERS)                         | The owner reviews every change to `workflows/` and to `CODEOWNERS`                                                                                                                                                                             |
+| Path                                             | What's in it                                                                                                                                                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label                                                              |
+| [workflows/check.yml](workflows/check.yml)       | Checks for `main` and for PRs with `run-ci`: `make check`, `make test-e2e`, and `cargo build --locked` on a Mac. The docs site, the Linux build, and zizmor on Linux                                                         |
+| [workflows/nightly.yml](workflows/nightly.yml)   | The slow checks, once a night on `main`: `make check-speed`, the language server tests, and the previews                                                                                                                     |
+| [workflows/pages.yml](workflows/pages.yml)       | Build the docs site and publish it on GitHub Pages, on each push to `main` that changes a doc or the site                                                                                                                    |
+| [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                                                                                    |
+| [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, Prettier, TypeScript for the language server tests, and the docs site's packages, 7 days after each release. Not for the tree-sitter grammars: they keep the versions gpui-component has |
+| [CODEOWNERS](CODEOWNERS)                         | Names the owner for files that need their review, like CI, dependencies, ADRs, mockups, agent instructions, and code for permissions, secrets, and deleting data                                                             |
 
 Agents file and sort issues with the [`issue` skill](../.agents/skills/issue/SKILL.md). CI rules are in [ADR 0011](../docs/adrs/0011-ci-security.md).
 
 ## PR checks
 
-The checks run when a PR has the `run-ci` label. Without it, they show as skipped. They also run on each push to `main`.
+The checks run when a PR has the `run-ci` label. Without it, they show as skipped, and `gate` fails. [CONTRIBUTING.md](../CONTRIBUTING.md#pull-requests) says who adds it. They also run on `main` after a push. The team doesn't wait for them: it tests on a Mac before it merges ([AGENTS.md](../AGENTS.md#before-and-after-a-merge)).
 
 | Job         | Runner         | What it runs                                                                                                                  |
 | ----------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `changes`   | `ubuntu-24.04` | [has-code-changes.sh](../scripts/has-code-changes.sh): does the push or PR change more than docs, designs, and the docs site? |
 | `docs`      | `ubuntu-24.04` | `make check-md check-comments`, when only docs, designs, or the docs site change                                              |
 | `rust`      | `macos-15`     | `make check`, then `make test-e2e`, then `cargo build --workspace --locked`                                                   |
-| `speed`     | `macos-15`     | `make check-speed` with a real window                                                                                         |
 | `site`      | `ubuntu-24.04` | `make check-site`: the docs site's tests and build, for every change                                                          |
 | `linux`     | `ubuntu-24.04` | `make check-linux`: `cargo check` on `takod`, the CLI, and `tako-protocol` for Linux                                          |
 | `workflows` | `ubuntu-24.04` | `make check-workflows`: zizmor with online audits                                                                             |
+| `gate`      | `ubuntu-24.04` | Fails without the `run-ci` label, or when a job above didn't pass. A job the change doesn't need may be skipped               |
 
-**A change to only docs, designs, or the docs site skips `rust` and `speed`,** the two slow jobs. That's a change to only `docs/`, `design/`, `site/`, and the Markdown files at the top of the repo.
+**A change to only docs, designs, or the docs site skips the Mac job,** the slow one. On `main`, that counts from the last commit whose checks passed, so no change to the code is missed. That's a change to only `docs/`, `design/`, `site/`, and the Markdown files at the top of the repo.
 
 **`site` runs for every change,** because a file anywhere in the repo can break a link. It also fails when a Markdown file is neither on the site nor on its list of files left out.
+
+**A newer run cancels the PR's older one,** so old commits don't hold Mac runners. A push or adding `run-ci` starts a newer run. Adding any other label cancels nothing.
+
+**On `main`, one run works and one waits.** A newer push takes the place of the one that waits, and its run covers both. A run that has started always ends.
 
 Run the same checks on your Mac:
 
@@ -38,8 +43,32 @@ make check
 make check-site
 make test-e2e
 make check-linux
-make check-speed
 GH_TOKEN=$(gh auth token) make check-workflows
+```
+
+## Nightly checks
+
+[nightly.yml](workflows/nightly.yml) runs these on `main` every night at 03:17 UTC:
+
+| Job                | Runner     | What it runs                                                                                                                                                                                                       |
+| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `speed`            | `macos-15` | `make check-speed` with a real window                                                                                                                                                                              |
+| `language-servers` | `macos-15` | `make install-language-servers check-language-servers test-language-servers`: `takod` and the editor's keys with the real rust-analyzer and TypeScript 7. Then `make test-git-lfs`: a push with the real `git-lfs` |
+| `previews`         | `macos-15` | `make previews`. The pictures stay with the run for 14 days                                                                                                                                                        |
+
+Run them on another branch when a change touches what they check, like the speed, the editor, or a screen:
+
+```sh
+gh workflow run nightly.yml --ref <branch>
+```
+
+Or run them on your Mac:
+
+```sh
+make check-speed
+make test-language-servers
+make test-git-lfs
+make previews
 ```
 
 ## Docs site

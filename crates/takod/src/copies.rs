@@ -12,8 +12,9 @@ pub mod yours;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use tako_protocol::types::SessionId;
 
@@ -28,6 +29,7 @@ use crate::git::{Git, GitError};
 use crate::sessions::SESSIONS;
 
 const COPIES: &str = "copies";
+const TURN_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Debug)]
 pub struct Copies {
@@ -79,6 +81,30 @@ impl Copies {
 
     pub fn git(&self) -> &Git {
         self.store.git()
+    }
+
+    pub fn with_own_objects(&self, own: &Path) -> Git {
+        let objects = self.store.objects();
+        self.git().clone().with_objects(own, &objects)
+    }
+
+    pub fn tree_now(&self, git: &Git) -> Result<String, CantSave> {
+        let is_over = self.one_at_a_time_until(git.deadline())?;
+        if *is_over {
+            return Err(CantSave::from(io::Error::from(io::ErrorKind::NotFound)));
+        }
+        let limits = Limits {
+            deadline: git.deadline(),
+            ..self.limits
+        };
+        let mut listing = Listing::of(&self.folder, limits, &Scope::Everything)?;
+        self.store.make_if_missing()?;
+        let place = tempfile::tempdir()?;
+        let own_index = place.path().join("index");
+        self.store.copy_index_to(&own_index)?;
+        let git = git.clone().with_index(&own_index);
+        index::update(&git, &self.folder, &mut listing)?;
+        Ok(git.read_line(&self.folder, &["write-tree"])?)
     }
 
     pub fn save(&self) -> Result<Save, CantSave> {
@@ -141,6 +167,27 @@ impl Copies {
 
     fn one_at_a_time(&self) -> MutexGuard<'_, bool> {
         self.is_over.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn one_at_a_time_until(
+        &self,
+        deadline: Option<Instant>,
+    ) -> Result<MutexGuard<'_, bool>, CantSave> {
+        let Some(deadline) = deadline else {
+            return Ok(self.one_at_a_time());
+        };
+        loop {
+            match self.is_over.try_lock() {
+                Ok(is_over) => return Ok(is_over),
+                Err(TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(TURN_POLL);
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(CantSave::from(io::Error::from(io::ErrorKind::TimedOut)));
+                }
+            }
+        }
     }
 
     fn try_to_save(&self) -> Result<Save, CantSave> {

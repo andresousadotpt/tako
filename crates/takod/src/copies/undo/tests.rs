@@ -8,8 +8,7 @@ use tako_protocol::types::SessionId;
 use super::*;
 use crate::copies::yours::Turn;
 use crate::copies::{Limits, WhyLeftOut};
-use crate::git::Git;
-use crate::git::test_repo::git_in;
+use crate::git::test_repo::{self, git_in};
 use crate::sessions::file::LastWrite;
 
 const LONG: Duration = Duration::from_secs(60);
@@ -39,6 +38,7 @@ fn small_limits() -> Limits {
         files: 40,
         bytes: 10_000,
         bytes_of_a_file: 100,
+        deadline: None,
     }
 }
 
@@ -48,7 +48,7 @@ impl Course {
         let folder = parent.path().canonicalize().unwrap().join("course");
         fs::create_dir(&folder).unwrap();
         let session = SessionId("course".to_string());
-        let git = Git::new(&tako_testkit::git_with_no_settings());
+        let git = test_repo::git_of(&tako_testkit::git_with_no_settings());
         let copies = Copies::new(&git, home.path(), &session, &folder, "0a1b2c");
         let mut course = Course {
             _home: home,

@@ -24,6 +24,7 @@ pub enum TaskRow {
     SavedAsANote,
     Explained,
     LearningTook(String),
+    NoPracticeItem,
     Summary,
     AfterMerge,
 }
@@ -72,7 +73,9 @@ impl TaskRows {
         let explained = task.explain.as_ref().is_some_and(ExplainBack::is_over);
         let explained = explained.then_some(TaskRow::Explained);
         let took = how_long_learning_took(task).map(TaskRow::LearningTook);
-        let last = [your_part, compares, retro, explained, took]
+        let has_no_item = task.run.as_ref().is_some_and(|run| run.no_practice_item);
+        let no_item = has_no_item.then_some(TaskRow::NoPracticeItem);
+        let last = [your_part, compares, retro, explained, took, no_item]
             .into_iter()
             .flatten()
             .collect();

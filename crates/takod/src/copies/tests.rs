@@ -5,7 +5,7 @@ use std::process::Command;
 use super::*;
 use crate::config::GIT;
 use crate::git::LOCAL_LIMIT;
-use crate::git::test_repo::git_in;
+use crate::git::test_repo::{self, git_in};
 
 const HASH: &str = "0a1b2c";
 const PRIVATE: u32 = 0o700;
@@ -18,7 +18,7 @@ struct Course {
 
 impl Course {
     fn new() -> Course {
-        Course::with_git(&Git::new(Path::new(GIT)))
+        Course::with_git(&test_repo::git_of(Path::new(GIT)))
     }
 
     fn with_git(git: &Git) -> Course {
@@ -94,6 +94,7 @@ fn small_limits() -> Limits {
         files: 3,
         bytes: 100,
         bytes_of_a_file: 60,
+        deadline: None,
     }
 }
 
@@ -415,7 +416,7 @@ fn git_with_your_settings(your_home: &Path) -> Git {
             your_home.display()
         ),
     );
-    Git::new(&git)
+    test_repo::git_of(&git)
 }
 
 #[test]
@@ -528,4 +529,16 @@ fn a_folder_thats_gone_keeps_its_copies() {
     fs::create_dir(course.folder.path()).unwrap();
     course.put_back(&save.commit);
     assert_eq!(fs::read(course.path("notes.md")).unwrap(), b"one\n");
+}
+
+#[test]
+fn a_read_of_the_folder_gives_up_at_its_deadline() {
+    let course = Course::new();
+    let git = course.copies.git().clone();
+    assert!(course.copies.tree_now(&git).is_ok());
+    let late = git.clone().until(Instant::now());
+    assert!(course.copies.tree_now(&late).is_err());
+    let _saving = course.copies.one_at_a_time();
+    let soon = git.until(Instant::now() + TURN_POLL);
+    assert!(course.copies.tree_now(&soon).is_err());
 }

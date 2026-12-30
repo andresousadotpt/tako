@@ -95,10 +95,9 @@ impl ArmsPage {
             (Some(original), DefinitionKind::Arm) => line(labels::starts_as(&original.shown_name)),
             (Some(original), DefinitionKind::Loop) => {
                 let picked = dropdown("loop-to-copy", visible(&original.shown_name), cx)
-                    .debug_selector(|| "loop-to-copy".to_string())
-                    .on_click(cx.listener(|page, _, window, cx| {
-                        page.open_loops_menu(window, cx);
-                    }));
+                    .debug_selector(|| "loop-to-copy".to_string());
+                let open = cx.listener(|page, _, window, cx| page.open_loops_menu(window, cx));
+                let picked = self.opens(&MenuOf::Loops, picked, open, cx);
                 div()
                     .flex()
                     .items_center()

@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use tako_protocol::worktree::FileStatus;
 
 use super::fields::{self, Fields};
+use super::hooks::Hooks;
 use super::{Extra, Git, GitError};
 
-const SUBMODULE_MODE: &str = "160000";
+pub const SUBMODULE_MODE: &str = "160000";
 const DIFF: [&str; 10] = [
     "diff",
     "--raw",
@@ -17,7 +18,7 @@ const DIFF: [&str; 10] = [
     "--no-relative",
     "--no-ext-diff",
     "--no-textconv",
-    "--ignore-submodules=none",
+    "--ignore-submodules=dirty",
 ];
 const ADD_NEW: [&str; 5] = [
     "add",
@@ -111,7 +112,8 @@ impl IndexOfACommit {
             env: &index_env(&index),
             ..Extra::default()
         };
-        git.read_with(folder, &["read-tree", commit], extra)?;
+        git.with_hooks(Hooks::Off, folder)?
+            .read_with(folder, &["read-tree", commit], extra)?;
         Ok(IndexOfACommit {
             _temporary: temporary,
             index,
@@ -169,7 +171,8 @@ pub fn index_with(
         input: Some(fields::joined(untracked.iter().copied())),
         ..Extra::default()
     };
-    git.read_with(worktree, &ADD_NEW, extra)?;
+    git.with_hooks(Hooks::Off, worktree)?
+        .read_with(worktree, &ADD_NEW, extra)?;
     Ok(copy)
 }
 
@@ -335,7 +338,8 @@ mod tests {
     #[test]
     fn a_submodule_keeps_its_commit() {
         let repo = TestRepo::with_a_submodule("mod");
-        repo.write("mod/README.md", "# changed\n");
+        let commit = ["commit", "-q", "--allow-empty", "-m", "Second"];
+        test_repo::git_in(&repo.path().join("mod"), &commit);
         let changes = since_head(&repo, &[]);
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].path, "mod");

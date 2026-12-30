@@ -1,6 +1,6 @@
 use tako_protocol::blank::Blank;
 use tako_protocol::evidence::{Evidence, EvidenceVerdict};
-use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
+use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, YES_OR_NO};
 use tako_protocol::task::Confidence;
 
 use crate::loops::prompt::HAND_OVER_AGAIN;
@@ -10,10 +10,18 @@ The user makes one guess about this task while the arms work. Write the question
 
 - Ask what the change will do or where it goes, like: Where will the retry go?
 - Give 3 answers that a good developer could believe. Only one can turn out right.
-- Never say which one you expect, not in the question and not in your handoff.
+- Never say which one you expect, not in the question and not in your message.
 - Use only what you were given. Read a file only when you can't ask without it. The user waits.
 
 Call tako's `question_ask` tool once. Then end your turn.";
+const GIVE_CHOICES: &str = "\
+The loop asks the user one question while the arms work. The user picks one of 3 answers. Write the answers.
+
+- Give 3 answers to the question below that a good developer could believe. Only one can turn out right.
+- Never say which one you expect, not in your handoff either.
+- Use only what you were given. Read a file only when you can't ask without it. The user waits.
+
+Call tako's `question_ask` tool once, with the question as `text`. Then end your turn.";
 const JUDGE: &str = "\
 The arms are done. Put the user's guess next to what they did or found.
 
@@ -28,9 +36,18 @@ The change is done, and it's high stakes. Before it leaves, the user says in one
 
 - Ask about this diff, like: Why can't a login be sent twice now?
 - The answer must be in the code, and fit in one sentence.
-- Never give the answer away, not in the question and not in your handoff.
+- Never give the answer away, not in the question and not in your message.
 
 Call tako's `question_ask` tool once, without `choices`. Then end your turn.";
+pub const ASK_REASONS: &str = "\
+The change is done, and it's high stakes. Before it leaves, the user picks why it's safe out of 3 reasons. Write the question and the reasons.
+
+- Ask about this diff, like: Why can't a login be sent twice now?
+- Put 3 reasons that a good developer could believe in `reasons`, without `choices`. Exactly one is right.
+- For each reason, `why` is one short sentence: what makes it safe, or what it misses. `path` and `line` are the code that proves it.
+- Never give the answer away, not in the question and not in your handoff.
+
+Call tako's `question_ask` tool once. Then end your turn.";
 const CHECK: &str = "\
 The user says in one sentence why this change is safe. Check it against the diff.
 
@@ -54,6 +71,10 @@ The user wrote this part. Read it in the file, and check their decision.
 - Don't change a file.";
 const NO_ANSWER: &str = "The user said: I don't know. Leave `guess` empty.";
 
+pub fn give_choices(question: &str) -> String {
+    format!("{GIVE_CHOICES}\n\n# The question\n\n{question}")
+}
+
 pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String {
     let mut parts = vec![
         JUDGE.to_string(),
@@ -66,7 +87,15 @@ pub fn judge(guess: &Guess, diffs: &[String], evidence: &[&Evidence]) -> String 
 }
 
 pub fn ask_why(diffs: &[String]) -> String {
-    let mut parts = vec![ASK_WHY.to_string()];
+    with_what_changed(ASK_WHY, diffs)
+}
+
+pub fn ask_reasons(diffs: &[String]) -> String {
+    with_what_changed(ASK_REASONS, diffs)
+}
+
+fn with_what_changed(what_to_do: &str, diffs: &[String]) -> String {
+    let mut parts = vec![what_to_do.to_string()];
     parts.extend(what_changed(diffs));
     parts.join("\n\n")
 }
@@ -163,6 +192,10 @@ pub fn in_words(guess: &Guess, answer: &GuessAnswer) -> String {
         (GuessAnswer::Choice { choice }, AnswerWith::Choice { choices }) => {
             choices.get(*choice).cloned().unwrap_or_default()
         }
+        (GuessAnswer::Choice { choice }, AnswerWith::YesOrNo) => YES_OR_NO
+            .get(*choice)
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         (GuessAnswer::Choice { .. }, _) => String::new(),
         (GuessAnswer::Files { files }, _) => {
             let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();

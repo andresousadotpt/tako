@@ -69,7 +69,7 @@ Every migration needs a down step. List any that don't.
 
 - **`tools` takes away.** The five words are the [rule types](0013-permission-modes.md#rules). What the list leaves out is denied for this arm. A tool in the list still follows your mode and your rules, so it never gives an arm more than you allow.
 - **tako's own tools always work,** like search, with any `tools`.
-- **Every arm gets the [writing rule](../product/arms.md#the-writing-rule)** and hands off in the same way ([0017](0017-handoffs.md)). No field turns that off.
+- **Every arm gets the [writing rule](../product/arms.md#the-writing-rule)** and hands off in the same way ([0017](0017-handoffs.md)). No field turns that off. Only the Coach and the Scribe hand nothing off, because they [work beside the loop](../tdds/0022-learning-gates.md#the-guess).
 
 ### Loop file
 
@@ -129,7 +129,9 @@ An entry has either `stage` or `gate`:
 | `gate`     |           | `plan`: waits until you press **Go**. `check`: waits until you press **Continue**                                                                    |
 | `text`     | `gate`    | Only with `check`. One line of up to 120 characters that says what to do, like "Write the change, then press Continue."                              |
 
-- **`predict`, `compare`, and `keep`** are stages that tako runs itself. They take no other field, except `question` on `predict`. Every other stage needs `arms`.
+- **`predict`, `compare`, and `keep`** are stages that tako runs itself. They take no other field, except `question` on `predict`.
+- **`pretest`, `explain`, `due`, and `close`** are also stages that tako runs itself, but only in a learning session. In any other task, tako goes past them. They take no other field. A stage with one of these names that has `arms` is a stage like any other. @andresousadotpt added these four on 2026-12-29, for [TDD 0028](../tdds/0028-learning-session.md#the-loop-file).
+- **Every other stage** needs `arms`.
 - **`prompt` gives one arm different work in each loop.** The Splitter plans code changes in the feature loop, and ideas to test in the debug loop. Trials with a real agent showed that it planned a code change in every loop without it. @andresousadotpt added this field on 2026-12-27.
 - **A gate holds everything after it.** So the arms that only read go before `gate: plan`, and the arms that write go after it.
 - **No `gate: plan`:** nothing waits for **Go**. That fits a loop with no arm that writes, like research, and the urgent loop.

@@ -4,7 +4,7 @@ use tako_protocol::trust::TrustState;
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
-use super::buttons::press;
+use super::buttons::{closes_with_the_keyboard, opens_and_closes, press};
 use super::trust::trust_report;
 use super::{Harness, session};
 
@@ -433,4 +433,22 @@ fn a_default_loop_that_isnt_saved_says_why(cx: &mut TestAppContext) {
     harness.click("default-loop", cx);
     harness.click("choice-Feature", cx);
     assert!(harness.is_on_screen("default-loop-not-saved", cx));
+}
+
+#[gpui::test]
+fn a_second_click_closes_each_menu(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    for button in ["show-this-repo", "default-loop", "turn-writer-off"] {
+        opens_and_closes(&harness, button, "choice-menu", cx);
+    }
+    harness.click("loops-tab", cx);
+    harness.click("new-definition", cx);
+    opens_and_closes(&harness, "loop-to-copy", "choice-menu", cx);
+    assert!(harness.is_on_screen("new-file", cx));
+}
+
+#[gpui::test]
+fn enter_or_space_on_the_switch_closes_its_menu(cx: &mut TestAppContext) {
+    let harness = open_from_the_session(cx);
+    closes_with_the_keyboard(&harness, "turn-writer-off", "choice-menu", 11, cx);
 }

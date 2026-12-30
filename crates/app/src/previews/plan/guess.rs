@@ -6,6 +6,7 @@ use tako_testkit::{LoopMoment, sample_loop};
 use super::*;
 
 const MOCKUP: &str = "238-guess";
+const EASIER: &str = "244-easier-question";
 const ANSWERS: [&str; 3] = [
     "Around every fetch, in one wrapper",
     "Only in push(), not in pull()",
@@ -66,6 +67,16 @@ fn guess_screens() {
         GuessState::Open,
     );
     preview_scene("238-files", MOCKUP, files);
+    let yes_or_no = || {
+        let question = "Will this change the API?";
+        asked(question, AnswerWith::YesOrNo, GuessState::Open)
+    };
+    preview_scene("244-yes-or-no", EASIER, yes_or_no());
+    let no = Scene {
+        acts: vec![Act::Press("2")],
+        ..yes_or_no()
+    };
+    preview_scene("244-how-sure", EASIER, no);
     let guessed = GuessState::Guessed {
         answer: GuessAnswer::Choice { choice: 1 },
         confidence: Confidence::FairlySure,

@@ -8,6 +8,7 @@ pub const GO_ON: &str = "Go on";
 pub const ONE_GAP: &str = "Almost. One gap:";
 pub const IT_WAITS: &str = "It waits in your learning debt.";
 pub const SEND_YOUR_SENTENCE: &str = "send your sentence";
+pub const SEND_YOUR_ANSWER: &str = "send your answer";
 
 const MINUTE: u32 = 60;
 

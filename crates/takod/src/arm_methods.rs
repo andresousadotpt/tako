@@ -249,9 +249,11 @@ fn chosen_repo(
             .find_map(|(_, repo)| repo.as_ref().filter(|repo| *repo == asked)),
         None => first_of_yours(identified, scratch).and_then(|(_, repo)| repo.as_ref()),
     };
-    found
-        .cloned()
-        .ok_or_else(|| RpcError::invalid_params("repo"))
+    found.cloned().ok_or_else(|| {
+        identified
+            .why_git_doesnt_run()
+            .unwrap_or_else(|| RpcError::invalid_params("repo"))
+    })
 }
 
 fn first_of_yours<'a>(
