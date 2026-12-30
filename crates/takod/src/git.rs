@@ -499,7 +499,7 @@ mod tests {
         fs::write(&program, "#!/bin/sh\nsleep 30\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
-        let git = Git::new(&program).until(started + Duration::from_millis(200));
+        let git = Git::new(&program, repo.path()).until(started + Duration::from_millis(200));
         let read = git.read(repo.path(), &["status"]);
         let write = git.write(repo.path(), &["add", "."], CHECKOUT_LIMIT);
         assert!(matches!(read, Err(GitError::TooSlow { .. })));
