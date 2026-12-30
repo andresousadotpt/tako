@@ -206,7 +206,7 @@ modes:
 
 ### Agent env
 
-`takod` starts from launchd, with a short `PATH` that holds no Homebrew or npm folder `[AI INFERRED]`. So at start, `takod` runs your login shell once, `$SHELL -l -c 'printf %s "$PATH"'`, with a 10-second limit, and uses that `PATH` for every agent. If it fails, `takod` uses launchd's `PATH` plus `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. **Refresh** on Settings › Agents runs it again.
+`takod` starts from launchd, with a short `PATH` that holds no Homebrew or npm folder `[AI INFERRED]`. So at start, `takod` asks your login shell for its `PATH`, and uses that for every agent. It runs `$SHELL -l -i -c` with a 10-second limit, so the shell reads the same files as in your terminal. `-i` matters: zsh reads `~/.zshrc` only with it, and asdf and nvm set their folders there. [VS Code](https://github.com/microsoft/vscode/blob/main/src/vs/platform/shell/node/shellEnv.ts) does the same. If that gives no `PATH`, `takod` asks once more without `-i`. If both fail, `takod` uses launchd's `PATH` plus `/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin`. **Refresh** on Settings › Agents runs it again.
 
 - **A slow shell doesn't hold up the rest.** Other work waits at most 3 seconds for it. After that, it uses the `PATH` for a failed read until your shell answers.
 - **When a program is missing, `takod` reads the `PATH` again,** and looks once more. That counts for an agent, its `attach` command, and a [language server](0012-editor.md#language-servers). After a read that worked, it waits 10 seconds before the next one, since opening a file can ask for it too. A read that started before the question counts only if it worked. The start of an arm waits at most 5 seconds for the new `PATH`.

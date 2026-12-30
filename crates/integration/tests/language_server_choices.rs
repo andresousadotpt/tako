@@ -12,6 +12,7 @@ use tako_protocol::language_server::{
 };
 use tako_protocol::trust::LineChange;
 use tako_protocol::{RpcError, code};
+use takod::agents::env::PATH_MARK;
 
 const CODE: &str = "// 🐙 é\nfn delay() {}\nfn main() {\n    /* é */ delay();\n}\n";
 const TOOLCHAIN: &str = "rust-toolchain.toml";
@@ -495,7 +496,10 @@ fn a_program_is_found_once_your_shell_gives_its_path() {
     let missing = editor.choose(&code, RunIn::YourFolder, RunIn::Off);
     assert!(missing.lacks_your_shells_path());
     assert_eq!(missing.install, None);
-    let with_the_servers = format!("printf %s '{}:/usr/bin:/bin'", editor.bin.path().display());
+    let with_the_servers = format!(
+        "echo '{PATH_MARK}{}:/usr/bin:/bin'",
+        editor.bin.path().display()
+    );
     login_shell(your_folder.path(), &with_the_servers);
     let again = LanguageServerStartParams {
         worktree: missing.worktree,

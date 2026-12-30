@@ -61,6 +61,11 @@ pub fn run_until_stopped(
     })
 }
 
+pub fn wait_within(child: &mut Child, limit: Duration) -> Result<ExitStatus, RunError> {
+    let deadline = Instant::now() + limit;
+    wait_until(child, deadline, limit, &StopSwitch::default())
+}
+
 fn printed_by(output: &mpsc::Receiver<String>, deadline: Instant) -> String {
     let left = deadline.saturating_duration_since(Instant::now());
     output
@@ -95,8 +100,13 @@ fn wait_until(
 }
 
 fn stop(child: &mut Child) {
+    stop_the_group_it_leads(child);
     let _ = child.kill();
     let _ = child.wait();
+}
+
+fn stop_the_group_it_leads(child: &Child) {
+    unsafe { libc::killpg(child.id().cast_signed(), libc::SIGKILL) };
 }
 
 fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<String> {
@@ -113,9 +123,44 @@ fn read_in_background(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receive
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::process::CommandExt;
+
     use super::*;
 
     const TEST_LIMIT: Duration = Duration::from_secs(60);
+
+    fn is_running(process: libc::pid_t) -> bool {
+        unsafe { libc::kill(process, 0) == 0 }
+    }
+
+    #[test]
+    fn a_stopped_program_takes_its_group_along() {
+        let folder = tempfile::tempdir().unwrap();
+        let started = folder.path().join("started");
+        let mut shell = Command::new("/bin/sh");
+        shell
+            .current_dir(folder.path())
+            .args(["-c", "/bin/sleep 60 & echo $! > new; mv new started; wait"])
+            .process_group(0);
+        let switch = StopSwitch::default();
+        let presser = switch.clone();
+        let seen = started.clone();
+        thread::spawn(move || {
+            while !seen.exists() {
+                thread::sleep(POLL);
+            }
+            presser.stop();
+        });
+        let stopped = run_until_stopped(&mut shell, TEST_LIMIT, &switch);
+        assert!(matches!(stopped, Err(RunError::Stopped)));
+        let sleeper = fs::read_to_string(started).unwrap().trim().parse().unwrap();
+        let deadline = Instant::now() + TEST_LIMIT;
+        while is_running(sleeper) && Instant::now() < deadline {
+            thread::sleep(POLL);
+        }
+        assert!(!is_running(sleeper));
+    }
 
     #[test]
     fn returns_what_the_program_printed() {

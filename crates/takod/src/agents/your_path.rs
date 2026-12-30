@@ -137,7 +137,11 @@ mod tests {
             let path = self.folder.path().join("shell");
             let counts = self.folder.path().join("reads").display().to_string();
             let next = self.folder.path().join("next-shell");
-            fs::write(&next, format!("#!/bin/sh\necho read >> {counts}\n{body}\n")).unwrap();
+            fs::write(
+                &next,
+                format!("#!/bin/sh\n[ \"$2\" = -i ] || exit 1\necho read >> {counts}\n{body}\n"),
+            )
+            .unwrap();
             fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).unwrap();
             fs::rename(next, path).unwrap();
         }
@@ -163,7 +167,7 @@ mod tests {
         let first = your_path.read(shell.setup()).await;
         assert!(first.env.lacks_your_shells_path);
         assert!(!first.has_changed);
-        shell.now("printf /login/bin");
+        shell.now("echo tako-path:/login/bin");
         let second = your_path.read(shell.setup()).await;
         assert_eq!(second.env.path, "/login/bin");
         assert!(second.has_changed);
@@ -172,7 +176,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fresh_path_isnt_read_again() {
-        let shell = Shell::new("printf /login/bin");
+        let shell = Shell::new("echo tako-path:/login/bin");
         let your_path = YourPath::default();
         your_path.read(shell.setup()).await;
         let again = your_path.read(shell.setup()).await;
@@ -199,7 +203,7 @@ mod tests {
             while shell.reads() == 0 {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            shell.now("printf /login/bin");
+            shell.now("echo tako-path:/login/bin");
             your_path.read(shell.setup()).await
         };
         let (before, after) = tokio::join!(your_path.read(shell.setup()), ask_later);
@@ -210,7 +214,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_first_read_replaces_the_path_used_until_then() {
-        let shell = Shell::new("printf /login/bin");
+        let shell = Shell::new("echo tako-path:/login/bin");
         let your_path = YourPath::default();
         let until_then = AgentEnv::without_your_shell(&shell.setup());
         your_path.use_until_the_first_read(until_then.clone());

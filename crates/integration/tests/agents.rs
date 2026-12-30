@@ -12,6 +12,7 @@ use tako_protocol::{CallError, Client, code, method};
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::{FakeAgentProfile, script_path};
 use takod::agents::adapter::Contents;
+use takod::agents::env::PATH_MARK;
 use takod::agents::installer::{InstallError, Installer, Job, LockState};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -270,7 +271,7 @@ fn an_agent_is_ready_once_your_shell_gives_its_path() {
     );
     program(
         &shell,
-        &format!("printf %s '{}'", your_folder.path().display()),
+        &format!("echo '{PATH_MARK}{}'", your_folder.path().display()),
     );
     agents(&client);
     assert_eq!(changed_until(&client, AgentState::Ready).name, "acme");
