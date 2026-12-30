@@ -1,6 +1,6 @@
 # 0025 Getting an agent: use yours, or install one from a list
 
-**Status:** Proposed · 2026-12-30
+**Status:** Accepted · 2026-12-30
 
 ## Context
 
@@ -22,7 +22,7 @@ What we found on 2026-12-30:
 
 ## Decision
 
-On 2026-12-30, @andresousadotpt decided that tako uses the agents you have, with their own logins, and shows a list of agents that it can install, with the ACP registry as its source. The details below are proposed.
+On 2026-12-30, @andresousadotpt decided that tako uses the agents you have, with their own logins, and shows a list of agents that it can install, with the ACP registry as its source. They accepted the details below on the same day.
 
 **1. Your own agent comes first.** tako looks for each agent on your `PATH`, and runs that program with your login.
 
