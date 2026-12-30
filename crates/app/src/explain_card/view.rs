@@ -1,16 +1,18 @@
 use std::path::PathBuf;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, Window, div, px,
+    Render, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_terminal::visible;
 
-use super::{Asked, ExplainCard};
+use super::{Asked, ExplainCard, KEY_CONTEXT, PickFirst, PickSecond, PickThird, has_reasons};
 use crate::editor::view::OpenInEditor;
 use crate::labels::explain as labels;
 use crate::parts::button::{ButtonKind, button};
+use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
     Ended, ended, question_card, question_field, question_title, question_trouble,
 };
@@ -52,8 +54,20 @@ impl ExplainCard {
         let trouble = asked.trouble.clone().map(|text| {
             question_trouble(text, cx).debug_selector(|| "explain-not-sent".to_string())
         });
+        let answers = if has_reasons(explain) {
+            self.reasons(explain, cx)
+        } else {
+            self.sentence(explain, asked, is_focused, cx)
+        };
         question_card(cx)
             .debug_selector(|| "explain-card".to_string())
+            .when(has_reasons(explain), |card| {
+                card.key_context(KEY_CONTEXT)
+                    .track_focus(&self.focus)
+                    .on_action(cx.listener(|card, _: &PickFirst, _, cx| card.pick(0, cx)))
+                    .on_action(cx.listener(|card, _: &PickSecond, _, cx| card.pick(1, cx)))
+                    .on_action(cx.listener(|card, _: &PickThird, _, cx| card.pick(2, cx)))
+            })
             .child(
                 div()
                     .flex()
@@ -69,10 +83,40 @@ impl ExplainCard {
                     .text_color(hsla(palette.text))
                     .child(visible(&explain.question)),
             )
-            .child(self.sentence(explain, asked, is_focused, cx))
+            .child(answers)
             .children(gap)
             .children(trouble)
             .child(self.buttons(explain, asked, cx))
+    }
+
+    fn reasons(&self, explain: &ExplainBack, cx: &Context<ExplainCard>) -> Div {
+        let picked = match &explain.state {
+            ExplainState::OneGap { text, .. } => Some(text),
+            _ => None,
+        };
+        let rows = explain.reasons.iter().enumerate().map(|(place, text)| {
+            let is_picked = picked == Some(text);
+            let look = Look {
+                is_picked,
+                is_muted: picked.is_some() && !is_picked,
+            };
+            self.reason(place, visible(text), look, cx)
+        });
+        div().mt(px(6.)).flex().flex_col().children(rows)
+    }
+
+    fn reason(
+        &self,
+        place: usize,
+        text: String,
+        look: Look,
+        cx: &Context<ExplainCard>,
+    ) -> Stateful<Div> {
+        numbered_choice(place, text, look, cx)
+            .id(("explain-reason", place))
+            .debug_selector(move || format!("explain-reason-{}", place + 1))
+            .cursor_pointer()
+            .on_click(cx.listener(move |card, _, _, cx| card.pick(place, cx)))
     }
 
     fn sentence(
@@ -167,11 +211,12 @@ impl ExplainCard {
 
     fn buttons(&self, explain: &ExplainBack, asked: &Asked, cx: &Context<ExplainCard>) -> Div {
         let row = div().mt(px(10.)).flex().gap(px(8.));
-        let skip = |label: &'static str| {
-            button("explain-skip", label, ButtonKind::Secondary, cx)
+        let skip_as = |kind, label: &'static str| {
+            button("explain-skip", label, kind, cx)
                 .debug_selector(|| "explain-skip".to_string())
                 .on_click(cx.listener(|card, _, _, cx| card.skip(cx)))
         };
+        let skip = |label| skip_as(ButtonKind::Secondary, label);
         let check = || {
             button("explain-check", labels::CHECK, ButtonKind::Primary, cx)
                 .debug_selector(|| "explain-check".to_string())
@@ -186,6 +231,9 @@ impl ExplainCard {
                     cx,
                 ))
                 .child(skip(labels::SKIP)),
+            ExplainState::OneGap { .. } if has_reasons(explain) => {
+                row.child(skip_as(ButtonKind::Primary, labels::GO_ON))
+            }
             ExplainState::OneGap { .. } if asked.tries_again => {
                 row.child(check()).child(skip(labels::GO_ON))
             }
@@ -200,6 +248,7 @@ impl ExplainCard {
                 )
                 .child(skip(labels::GO_ON)),
             ExplainState::OneGap { .. } => row.child(skip(labels::GO_ON)),
+            _ if has_reasons(explain) => row.child(skip(labels::SKIP)),
             _ => row.child(check()).child(skip(labels::SKIP)),
         }
     }

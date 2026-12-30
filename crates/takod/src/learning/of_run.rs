@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tako_protocol::learner::Ability;
+use tako_protocol::learner::{Ability, Question};
 use tako_protocol::loop_file::{LoopFields, LoopLearning};
 use tako_protocol::task::{Found, Intent, Stakes, StepId};
 use time::OffsetDateTime;
@@ -8,6 +8,7 @@ use super::coach::Coach;
 use super::dial::LearningDial;
 use super::dose::Dose;
 use super::keep::{MayBecomeAnItem, Scribe};
+use super::reasons::Reasons;
 use crate::practice::FixedError;
 use crate::timestamp;
 
@@ -25,6 +26,12 @@ pub struct LearningOfRun {
     pub coach: Option<Coach>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_an_explain_back: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_left_out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub why_is_a_pick: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasons: Option<Reasons>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +72,9 @@ impl LearningOfRun {
             your_idea: None,
             coach: None,
             has_an_explain_back: false,
+            is_left_out: false,
+            why_is_a_pick: false,
+            reasons: None,
             started_at: Some(timestamp::now()),
             took_seconds: None,
             stub: None,
@@ -119,6 +129,14 @@ impl LearningOfRun {
 
     pub fn shows_evidence(&self) -> bool {
         self.looks_for_a_cause() && self.question.is_some()
+    }
+
+    pub fn guess_type(&self) -> Question {
+        if self.question.is_some() {
+            Question::Hypothesis
+        } else {
+            Question::Guess
+        }
     }
 
     pub fn ability(&self) -> Ability {

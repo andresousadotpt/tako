@@ -291,6 +291,48 @@ fn you_can_peek_before_the_question_is_there(cx: &mut TestAppContext) {
     assert_eq!(replies(&harness), [json!({"kind": "peek"})]);
 }
 
+fn yes_or_no() -> Task {
+    let question = "Will this change the API?";
+    asking(working(), question, AnswerWith::YesOrNo)
+}
+
+#[gpui::test]
+fn yes_or_no_takes_one_key_and_how_sure(cx: &mut TestAppContext) {
+    let harness = open_task(&yes_or_no(), arms(), cx);
+    assert!(harness.is_on_screen("guess-choice-2", cx));
+    assert!(!harness.is_on_screen("guess-choice-3", cx));
+    press(&harness, "3", cx);
+    assert!(!harness.is_on_screen("sure-fairly", cx));
+    press(&harness, "2", cx);
+    assert!(!harness.is_on_screen("guess-field", cx));
+    harness.click("sure-fairly", cx);
+    assert_eq!(
+        replies(&harness),
+        [json!({
+            "kind": "guess",
+            "answer": {"kind": "choice", "choice": 1},
+            "confidence": "fairly_sure",
+        })]
+    );
+}
+
+#[gpui::test]
+fn a_peek_that_cant_be_sent_says_why(cx: &mut TestAppContext) {
+    let takod = takod_with(&coming(), arms());
+    takod.set_reply(method::WORKTREE_WATCH, changed(CLIENT));
+    let harness = open(takod, cx);
+    assert!(!harness.is_on_screen("guess-not-sent", cx));
+    let error = RpcError::internal("No space left on device.");
+    harness.takod.fail_with(method::TASK_ANSWER, error);
+    harness.click("peek-anyway", cx);
+    assert!(harness.is_on_screen("guess-not-sent", cx));
+    harness.click("peek-anyway", cx);
+    assert_eq!(replies(&harness).len(), 2);
+    send_task(&harness, &pick_one(), cx);
+    assert!(harness.is_on_screen("guess-card", cx));
+    assert!(!harness.is_on_screen("guess-not-sent", cx));
+}
+
 #[gpui::test]
 fn p_peeks_too(cx: &mut TestAppContext) {
     let harness = open_with_changes(cx);

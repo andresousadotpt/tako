@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Task,
-    Window,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding,
+    Subscription, Task, Window, actions,
 };
 use gpui_component::input::{InputEvent, InputState};
 use tako_protocol::explain::{ExplainBack, ExplainReply, ExplainState, TaskExplainParams};
@@ -21,6 +21,18 @@ use crate::labels::explain as texts;
 use crate::pull_requests::Offer;
 
 const TICK: Duration = Duration::from_secs(1);
+const KEY_CONTEXT: &str = "ExplainCard";
+
+actions!(explain, [PickFirst, PickSecond, PickThird]);
+
+pub fn bind_keys(cx: &mut App) {
+    let on_the_card = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("1", PickFirst, on_the_card),
+        KeyBinding::new("2", PickSecond, on_the_card),
+        KeyBinding::new("3", PickThird, on_the_card),
+    ]);
+}
 
 pub struct GoesOn(pub Offer);
 
@@ -41,13 +53,14 @@ pub struct ExplainCard {
     waiting: HashMap<SessionId, Offer>,
     was_drawn: bool,
     clock: Option<Task<()>>,
+    focus: FocusHandle,
 }
 
 impl EventEmitter<GoesOn> for ExplainCard {}
 impl EventEmitter<OpenInEditor> for ExplainCard {}
 
 impl ExplainCard {
-    pub fn new(connection: Entity<Connection>) -> ExplainCard {
+    pub fn new(connection: Entity<Connection>, cx: &mut Context<ExplainCard>) -> ExplainCard {
         ExplainCard {
             connection,
             session: None,
@@ -55,6 +68,7 @@ impl ExplainCard {
             waiting: HashMap::new(),
             was_drawn: false,
             clock: None,
+            focus: cx.focus_handle().tab_index(0).tab_stop(true),
         }
     }
 
@@ -132,6 +146,9 @@ impl ExplainCard {
 
     pub fn where_you_answer(&self, cx: &App) -> Option<FocusHandle> {
         let asked = self.asked()?;
+        if self.explain(cx).is_some_and(has_reasons) {
+            return Some(self.focus.clone());
+        }
         Some(asked.field.focus_handle(cx))
     }
 
@@ -194,6 +211,15 @@ impl ExplainCard {
         cx.notify();
     }
 
+    fn pick(&mut self, choice: usize, cx: &mut Context<ExplainCard>) {
+        let is_there = self.explain(cx).is_some_and(|explain| {
+            explain.state == ExplainState::Open && choice < explain.reasons.len()
+        });
+        if is_there {
+            self.send(ExplainReply::Pick { choice }, cx);
+        }
+    }
+
     fn skip(&mut self, cx: &mut Context<ExplainCard>) {
         self.send(ExplainReply::Skip, cx);
     }
@@ -213,6 +239,11 @@ impl ExplainCard {
             asked.tries_again = false;
         }
         let only_asks = reply == ExplainReply::Ask;
+        let what = if self.explain(cx).is_some_and(has_reasons) {
+            texts::SEND_YOUR_ANSWER
+        } else {
+            texts::SEND_YOUR_SENTENCE
+        };
         let params = TaskExplainParams {
             session: session.clone(),
             task,
@@ -230,7 +261,8 @@ impl ExplainCard {
                     asked.is_sending = false;
                 }
                 if let Err(error) = sent {
-                    card.not_sent(&session, only_asks, &error.to_string(), cx);
+                    let trouble = labels::task::tako_couldnt(what, &error.to_string());
+                    card.not_sent(&session, only_asks, trouble, cx);
                 }
                 cx.notify();
             })
@@ -243,7 +275,7 @@ impl ExplainCard {
         &mut self,
         session: &SessionId,
         only_asks: bool,
-        why: &str,
+        trouble: String,
         cx: &mut Context<ExplainCard>,
     ) {
         if only_asks {
@@ -253,9 +285,13 @@ impl ExplainCard {
             }
         } else if let Some(asked) = self.asked.get_mut(session) {
             asked.tries_again = true;
-            asked.trouble = Some(labels::task::tako_couldnt(texts::SEND_YOUR_SENTENCE, why));
+            asked.trouble = Some(trouble);
         }
     }
+}
+
+fn has_reasons(explain: &ExplainBack) -> bool {
+    !explain.reasons.is_empty()
 }
 
 impl Asked {

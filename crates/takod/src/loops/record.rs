@@ -114,6 +114,16 @@ impl TaskRun {
         if let Some(scribe) = &mut run.learning.scribe {
             hide(&mut scribe.prompt);
         }
+        for reason in run
+            .learning
+            .reasons
+            .iter_mut()
+            .flat_map(|own| &mut own.each)
+        {
+            hide(&mut reason.text);
+            hide(&mut reason.why);
+            hide(&mut reason.at.path);
+        }
         for own in &mut run.learning.may_become {
             hide(&mut own.what_happened);
             if let Some(fixed) = &mut own.fixed {

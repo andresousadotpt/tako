@@ -40,6 +40,9 @@ pub enum What {
         question: Question,
         debt: String,
     },
+    NotAsked {
+        question: Question,
+    },
     Cleared {
         debt: String,
     },

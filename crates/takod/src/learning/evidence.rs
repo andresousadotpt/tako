@@ -7,6 +7,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Author, Plan, Step, StepId, StepState};
 use tako_protocol::types::SessionId;
 
+use super::coach_prompt::in_words;
 use super::guess::COMPARE;
 use crate::daemon::Daemon;
 use crate::loops::record::{RunArm, TaskRun};
@@ -64,14 +65,16 @@ pub fn your_idea_is_a_step(daemon: &Daemon, session: &SessionId) {
     if !run.learning.shows_evidence() || run.learning.your_idea.is_some() {
         return;
     }
-    let guess = daemon.task(session).and_then(|task| task.guess);
-    let Some(GuessState::Guessed {
-        answer: GuessAnswer::Words { text },
-        ..
-    }) = guess.map(|guess| guess.state)
-    else {
+    let Some(guess) = daemon.task(session).and_then(|task| task.guess) else {
         return;
     };
+    let GuessState::Guessed { answer, .. } = &guess.state else {
+        return;
+    };
+    if matches!(answer, GuessAnswer::Files { .. }) {
+        return;
+    }
+    let text = in_words(&guess, answer);
     let step = Step {
         step: StepId(String::new()),
         text: text.split_whitespace().collect::<Vec<_>>().join(" "),
