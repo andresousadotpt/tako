@@ -83,6 +83,7 @@ This changes [0003](0003-agents.md): the agent itself is no longer pinned. When 
 - [Screen 257](../../design/previews/repos-and-settings/257-add-agent.png): the list.
 - [Screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png): the first message, no agent, the install and sign-in, and what goes wrong. Its buttons **Use yours** and **Use tako's copy** aren't built: @andresousadotpt decided on 2026-12-30 that your own agent always wins, with no choice to make.
 - A failed install in the list on the New session page, removing an agent that no arm uses, and no **Sign in** in Settings with no session. @andresousadotpt approved these too on 2026-12-30.
+- **Show details**, opened, when a fetch fails: the program's error text shows under the reason, in the same box, and the button says **Hide details**. A long text wraps, and the box grows. @andresousadotpt approved this on 2026-12-30.
 
 ## Open
 
