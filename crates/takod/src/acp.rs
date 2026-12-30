@@ -1,6 +1,6 @@
 pub mod client;
 pub mod group;
-mod inherited;
+pub mod inherited;
 pub mod known_calls;
 pub mod leader;
 pub mod mode;

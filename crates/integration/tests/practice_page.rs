@@ -12,7 +12,7 @@ use tako_protocol::learner::Area;
 use tako_protocol::practice::{
     Asks, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
     PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams, Recall,
-    RightAnswer, SetAside, Verdict,
+    RightAnswer, SetAside, ShownGap, Verdict,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::{code, method};
@@ -184,12 +184,18 @@ fn the_list_never_holds_the_right_answer() {
 }
 
 #[test]
-fn a_gap_is_checked_against_the_source() {
+fn a_gap_with_no_test_that_tako_knows_is_checked_against_the_source() {
     let setup = Setup::new();
     let fields = "format: coding\ncode: \"function backoff(i) {\\n  return 200 * ____\\n}\"\ncommand: npm test";
     let item = setup.put_with_code("gap", fields);
+    let asks = &setup.list().ready[0].asks;
+    assert_eq!(*asks, Asks::Gap { command: None });
     let gap = |text: &str| PracticeReply::Gap {
         text: text.to_string(),
+        shown: ShownGap {
+            code: "function backoff(i) {\n  return 200 * ____\n}".to_string(),
+            command: None,
+        },
     };
     let other = setup.answer(&item, gap("(1 << i)"));
     assert!(matches!(

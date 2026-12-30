@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
-use tako_platform::sandbox::{self, Command, Sandbox, SandboxError, SandboxPolicy, SandboxState};
+use tako_platform::sandbox;
 use tako_protocol::arm::ArmStarted;
 use tako_protocol::language_server::{
     CallDirection, CallsOf, ColoredName, CompletionAsked, CompletionRow, CompletionRowDocs,
@@ -28,6 +28,7 @@ use tako_testkit::fake_language_server::FakeLanguageServer;
 use takod::Config;
 
 use crate::arms::{Arms, FakeAgent, params, write_agents};
+use crate::runs_directly::RunsDirectly;
 use crate::{TestTakod, WAIT};
 
 const ONE_TURN: &str = "steps:\n    - expect: initialize\n    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n";
@@ -37,23 +38,6 @@ const SERVER_TEMP_PREFIX: &str = "tako-language-server-";
 pub struct Fakes<'a> {
     pub server: &'a Path,
     pub agent: &'a Path,
-}
-
-#[derive(Debug)]
-struct RunsDirectly;
-
-impl Sandbox for RunsDirectly {
-    fn check(&self) -> SandboxState {
-        SandboxState::Ready
-    }
-
-    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
-        Ok(command)
-    }
-
-    fn failed_to_start(&self, _: &str) -> bool {
-        false
-    }
 }
 
 pub struct Editor {

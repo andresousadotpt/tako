@@ -13,6 +13,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
+use crate::practice::try_it;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
     agent_methods, arm_methods, attach_methods, layout, learning, mcp, pull_request_story,
@@ -53,6 +54,7 @@ pub async fn serve(
     let _lock = start::take_lock(&home)?;
     layout::create(&home)?;
     finish_stopped_deletes(&home);
+    tokio::spawn(try_it::clear(try_it::left_by_a_stopped_takod(&home)));
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
@@ -76,6 +78,7 @@ pub async fn serve(
         daemon.language_servers().stop_all(),
         daemon.ghost_predictions().stop_all(),
         daemon.practice_words().stop(),
+        daemon.practice_tries().stop_all(),
     );
     terminal_methods::end_all(&daemon).await;
     attach_methods::until_all_are_saved(&daemon).await;

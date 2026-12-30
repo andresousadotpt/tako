@@ -17,6 +17,7 @@ pub mod learner_get;
 pub mod list;
 pub mod loop_tools;
 pub mod output;
+mod passed_tests;
 pub mod problems;
 mod proof;
 pub mod reconnect;

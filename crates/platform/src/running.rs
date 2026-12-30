@@ -16,3 +16,12 @@ pub struct Running {
 pub fn look_up(process: u32) -> io::Result<Option<Running>> {
     system::look_up(process)
 }
+
+pub fn every_id() -> Vec<libc::pid_t> {
+    system::every_id()
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_yours(process: libc::pid_t) -> bool {
+    system::is_yours(process)
+}

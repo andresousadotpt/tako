@@ -115,6 +115,7 @@ pub use layout::{FOLDERS, MCP_FILE, NEW_MCP, NEW_SETTINGS, SETTINGS_FILE};
 pub use loops::handoff::Handoff;
 pub use meaning::{ModelFile, ModelSource, SEARCH_BY_MEANING_KEY};
 pub use peer::{is_same_user, own_user_id};
+pub use practice::try_it::{TestFolders, test_command, test_policy};
 pub use serve::{run, run_until, serve};
 pub use watcher::DEBOUNCE;
 pub use yaml::{Frontmatter, UnclosedFrontmatter, split_frontmatter};

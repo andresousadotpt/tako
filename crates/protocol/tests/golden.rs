@@ -112,7 +112,8 @@ use tako_protocol::permission::{
 use tako_protocol::practice::{
     Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
     PracticeItem, PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
-    PracticeSourceResult, RatingDays, ReadThis, RightAnswer, SetAside, Verdict,
+    PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside,
+    ShownGap, Tried, Verdict,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
@@ -4894,7 +4895,7 @@ fn what_is_ready() -> PracticeListResult {
                     "backoff",
                     Format::Coding,
                     Asks::Gap {
-                        command: "npm test".to_string(),
+                        command: Some("npm test".to_string()),
                     },
                 )
             },
@@ -5087,6 +5088,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 verdict: Verdict::Wrong { gap: None },
                 answer: "It sleeps after the last try too.".to_string(),
                 right: Some(RightAnswer::Choice { choice: 2 }),
+                tried: None,
                 diff: None,
                 comes_back: Some("2026-12-29".to_string()),
             }),
@@ -5099,6 +5101,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 },
                 answer: "The client sends it again with the same key.".to_string(),
                 right: None,
+                tried: None,
                 diff: None,
                 comes_back: Some("2026-12-30".to_string()),
             }),
@@ -5111,9 +5114,52 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 },
                 answer: "The client sends it again with the same key.".to_string(),
                 right: None,
+                tried: None,
                 diff: None,
                 comes_back: None,
             }),
+        ),
+        (
+            "practice-gap-request",
+            request(
+                method::PRACTICE_ANSWER,
+                Some(value(PracticeAnswerParams {
+                    item: practice_item("backoff"),
+                    reply: PracticeReply::Gap {
+                        text: "i * 2".to_string(),
+                        shown: ShownGap {
+                            code: "return 200 * ____".to_string(),
+                            command: Some("npm test net.test.ts".to_string()),
+                        },
+                    },
+                    seconds: 30,
+                })),
+            ),
+        ),
+        (
+            "practice-failed-test-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::Wrong { gap: None },
+                answer: "It doubles.".to_string(),
+                right: Some(RightAnswer::Gap {
+                    text: "return 200 * 2 ** i".to_string(),
+                }),
+                tried: Some(Tried::Failed {
+                    says: "2 ** i".to_string(),
+                    output: "expected 1600, got 1200".to_string(),
+                }),
+                diff: None,
+                comes_back: Some("2026-12-29".to_string()),
+            }),
+        ),
+        (
+            "practice-stop-test-request",
+            request(
+                method::PRACTICE_STOP_TEST,
+                Some(value(PracticeStopTestParams {
+                    item: practice_item("backoff"),
+                })),
+            ),
         ),
         (
             "practice-set-aside-request",

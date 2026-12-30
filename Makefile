@@ -18,7 +18,7 @@ LANGUAGE_SERVER_TESTS := mac_language_servers mac_language_server_edits mac_lang
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-language-servers test-git-lfs install-language-servers check-language-servers test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs install-language-servers check-language-servers test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -74,7 +74,12 @@ check-speed:
 
 test-mac:
 	cargo test --locked -p tako-integration --test mac -- --ignored
+	$(MAKE) test-coding-exercise
 	$(MAKE) test-language-servers
+
+test-coding-exercise:
+	cargo test --locked -p takod --lib practice::try_it::real_sandbox -- --ignored
+	cargo test --locked --no-fail-fast -p tako-integration --test practice_try_it --test mac_practice_try_it -- --ignored
 
 test-language-servers:
 	cargo test --locked --no-fail-fast -p tako-integration $(foreach test,$(LANGUAGE_SERVER_TESTS),--test $(test)) -- --ignored

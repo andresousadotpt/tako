@@ -1,13 +1,20 @@
+use std::path::PathBuf;
+
 use serde_json::{Map, Value};
 
 use crate::acp::request::{self, READ_KINDS};
 use crate::agents::requests::Requests;
+use crate::rules::shell;
 
 pub const UPDATES: [&str; 2] = ["tool_call", "tool_call_update"];
 const IN_PROGRESS: &str = "in_progress";
 const COMPLETED: &str = "completed";
 const FAILED: &str = "failed";
 const ABORTED: &str = "[Command was aborted before completion]";
+const SHELLS: [&str; 6] = ["bash", "zsh", "sh", "/bin/bash", "/bin/zsh", "/bin/sh"];
+const RUNS_THE_NEXT_WORD: [&str; 2] = ["-c", "-lc"];
+const FOLDERS: [&str; 2] = ["/rawInput/cwd", "/rawInput/workdir"];
+const IN_THE_BACKGROUND: &str = "/rawInput/run_in_background";
 const SHELL_FLAGS: [&str; 2] = [" -c", " -lc"];
 const CHUNKS: [&str; 2] = [
     "/_meta/terminal_output_delta/data",
@@ -18,6 +25,12 @@ const NEVER_RAN: &str = "/_meta/claudeCode/nonExecutionKind";
 
 #[derive(Debug, Default)]
 pub struct Calls(Vec<Call>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastRun {
+    pub call: String,
+    pub passed_in: Option<PathBuf>,
+}
 
 #[derive(Debug, Default)]
 pub struct Call {
@@ -63,6 +76,10 @@ impl Call {
         Value::Object(self.fields.clone())
     }
 
+    fn id(&self) -> Option<&str> {
+        self.fields.get("toolCallId").and_then(Value::as_str)
+    }
+
     fn status(&self) -> Option<&str> {
         self.fields.get("status").and_then(Value::as_str)
     }
@@ -102,6 +119,16 @@ impl Call {
         self.has_failed() && !self.was_stopped() && !self.output().trim().is_empty()
     }
 
+    fn runs_in_the_background(&self) -> bool {
+        self.whole().pointer(IN_THE_BACKGROUND) == Some(&Value::Bool(true))
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        let whole = self.whole();
+        let mut folders = FOLDERS.iter().filter_map(|folder| whole.pointer(folder));
+        folders.find_map(Value::as_str).map(PathBuf::from)
+    }
+
     pub fn command(&self, requests: Option<&Requests>) -> Option<String> {
         request::command_line(&self.whole(), requests)
     }
@@ -138,6 +165,19 @@ impl Calls {
         ran.map(Call::output)
     }
 
+    pub fn last_run(&self, command: &str, requests: Option<&Requests>) -> Option<LastRun> {
+        let is_the_whole_line = |call: &&Call| {
+            let line = call.command(requests);
+            line.is_some_and(|line| line == command || is_run_by_a_shell(&line, command))
+        };
+        let newest = self.0.iter().rev().find(is_the_whole_line)?;
+        let is_proof = newest.has_passed() && !newest.runs_in_the_background();
+        Some(LastRun {
+            call: newest.id()?.to_string(),
+            passed_in: is_proof.then(|| newest.folder().unwrap_or_default()),
+        })
+    }
+
     pub fn opened(&self, url: &str, requests: Option<&Requests>) -> bool {
         let mut worked = self.0.iter().filter(|call| !call.has_failed());
         worked.any(|call| {
@@ -145,6 +185,13 @@ impl Calls {
             opened.is_some_and(|opened| without_the_place(&opened) == without_the_place(url))
         })
     }
+}
+
+fn is_run_by_a_shell(line: &str, command: &str) -> bool {
+    let with = |shell: &str, flag: &str| shell::join(&[shell, flag, command]) == line;
+    SHELLS
+        .iter()
+        .any(|shell| RUNS_THE_NEXT_WORD.iter().any(|flag| with(shell, flag)))
 }
 
 fn ends_with(line: &str, command: &str) -> bool {
@@ -235,6 +282,45 @@ mod tests {
         ));
         history.extend(ran("3", json!("npm test"), "failed", "1 failed"));
         assert_eq!(output(&history, "npm test").as_deref(), Some("5 passed"));
+    }
+
+    fn passed_in(history: &[Value], command: &str) -> Option<PathBuf> {
+        let last = calls_in(history).last_run(command, Some(&requests()));
+        last?.passed_in
+    }
+
+    #[test]
+    fn only_a_whole_line_that_finished_and_passed_is_proof() {
+        let npm = "npm test";
+        let root = Some(PathBuf::new());
+        for whole in [
+            json!(npm),
+            json!(["bash", "-lc", npm]),
+            json!(["/bin/zsh", "-lc", npm]),
+        ] {
+            assert_eq!(passed_in(&ran("1", whole, "completed", ""), npm), root);
+        }
+        for longer in ["cd api && npm test", "FOO=1 npm test", "echo ' && npm test"] {
+            let history = ran("1", json!(longer), "completed", "");
+            assert_eq!(passed_in(&history, npm), None, "{longer}");
+        }
+        for status in ["in_progress", "pending", "failed"] {
+            let history = ran("1", json!(npm), status, "");
+            assert_eq!(passed_in(&history, npm), None, "{status}");
+        }
+        let mut last_failed = ran("1", json!(npm), "completed", "").to_vec();
+        last_failed.extend(ran("2", json!(npm), "failed", ""));
+        assert_eq!(passed_in(&last_failed, npm), None);
+    }
+
+    #[test]
+    fn a_command_in_the_background_is_no_proof_and_its_folder_counts() {
+        let call = |input: Value| json!({"sessionUpdate": "tool_call", "toolCallId": "1", "status": "completed", "rawInput": input});
+        let background = json!({"command": "npm test", "run_in_background": true});
+        assert_eq!(passed_in(&[call(background)], "npm test"), None);
+        let in_a_folder = json!({"command": "npm test", "cwd": "/work/api"});
+        let folder = Some(PathBuf::from("/work/api"));
+        assert_eq!(passed_in(&[call(in_a_folder)], "npm test"), folder);
     }
 
     #[test]

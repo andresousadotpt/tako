@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::task::{StepState, Task};
 use tako_testkit::TempHome;
-use takod::CoachTimes;
+use takod::{CoachTimes, Config};
 
 use crate::arms::{Arms, FakeAgent, script_path, write_agents};
 use crate::git::repo_with_readme;
@@ -33,6 +33,7 @@ pub struct LoopTest {
     pub home: Arc<TempHome>,
     pub repo: tempfile::TempDir,
     coach: CoachTimes,
+    change: fn(&mut Config),
 }
 
 pub fn turn(inside: &str, summary: &str) -> String {
@@ -64,10 +65,11 @@ fn script(home: &Path, agent: &str, opens: &str, turns: &str) -> String {
     format!("log: {log}\nsteps:\n{OPENS}{opens}\n{turns}")
 }
 
-fn open(home: &Arc<TempHome>, repo: &Path, coach: CoachTimes) -> Arms {
+fn open(home: &Arc<TempHome>, repo: &Path, coach: CoachTimes, change: fn(&mut Config)) -> Arms {
     let takod = TestTakod::start_shared(Arc::clone(home), |config| {
         config.coach = coach;
         config.shipped_agents = Vec::new();
+        change(config);
     });
     Arms::open(takod, &[repo])
 }
@@ -100,6 +102,17 @@ impl LoopTest {
         loop_file: &str,
         actors: &[Actor],
     ) -> LoopTest {
+        LoopTest::prepare_changed(repo, coach, |_| {}, fake_agent, loop_file, actors)
+    }
+
+    pub fn prepare_changed(
+        repo: tempfile::TempDir,
+        coach: CoachTimes,
+        change: fn(&mut Config),
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
         let home = Arc::new(TempHome::new());
         let scripts: Vec<String> = actors
             .iter()
@@ -126,10 +139,11 @@ impl LoopTest {
         }
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
         LoopTest {
-            arms: open(&home, repo.path(), coach),
+            arms: open(&home, repo.path(), coach, change),
             home,
             repo,
             coach,
+            change,
         }
     }
 
@@ -140,13 +154,15 @@ impl LoopTest {
             home,
             repo,
             coach,
+            change,
         } = self;
         drop(arms);
         LoopTest {
-            arms: open(&home, repo.path(), coach),
+            arms: open(&home, repo.path(), coach, change),
             home,
             repo,
             coach,
+            change,
         }
     }
 

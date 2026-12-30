@@ -45,7 +45,7 @@ use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
 };
 use crate::pull_request::link::PullRequestLink;
 use crate::pull_request::story::PullRequestReadResult;
@@ -113,6 +113,7 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError>;
+    fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError>;
     fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError>;
     fn practice_source(
         &self,
@@ -426,6 +427,10 @@ impl Takod for Client {
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError> {
         Client::practice_answer(self, params)
+    }
+
+    fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {
+        Client::practice_stop_test(self, params)
     }
 
     fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError> {

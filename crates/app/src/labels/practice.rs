@@ -16,6 +16,8 @@ pub const ONE_GAP: &str = "Almost. One gap:";
 pub const WRONG: &str = "Not yet.";
 pub const COMPARE_IT_YOURSELF: &str = "No agent is ready. Compare it yourself:";
 pub const THE_CODE_SAYS: &str = "The test can't run here. The code says:";
+pub const YOUR_WAY_WORKS: &str = "Right. Your way works too.";
+pub const STOP: &str = "Stop";
 pub const THE_FIX: &str = "The fix:";
 pub const IS_OVER: &str = "Done. It doesn't come back.";
 pub const READ_THIS: &str = "Read this";
@@ -59,6 +61,18 @@ pub fn what_changed_in(path: &str) -> String {
 
 pub fn the_fix_in(file: &str) -> String {
     format!("The fix, in {file}:")
+}
+
+pub fn enter_runs(command: &str) -> String {
+    format!("↵ runs {command} in a copy of the repo.")
+}
+
+pub fn running(command: &str) -> String {
+    format!("Running {command}")
+}
+
+pub fn the_code_says(says: &str) -> String {
+    format!("The code says {says}.")
 }
 
 pub fn ready(count: usize) -> String {

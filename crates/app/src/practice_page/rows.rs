@@ -6,7 +6,7 @@ use gpui_component::Icon;
 use gpui_kit_assets::IconName;
 use tako_terminal::{visible, visible_lines};
 
-use crate::labels::practice::ONE_GAP;
+use crate::labels::practice::{ONE_GAP, YOUR_WAY_WORKS, the_code_says};
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -117,6 +117,13 @@ pub fn wrong_box(title: &'static str, gap: Option<&str>, cx: &App) -> Div {
     box_with_a_gap(title, gap, colors, cx).debug_selector(|| "practice-wrong".to_string())
 }
 
+pub fn your_way_box(says: &str, cx: &App) -> Div {
+    let palette = cx.palette();
+    let colors = [palette.success_border, palette.success_box, palette.success];
+    box_with_a_gap(YOUR_WAY_WORKS, Some(&the_code_says(says)), colors, cx)
+        .debug_selector(|| "practice-right".to_string())
+}
+
 pub fn one_gap_box(gap: &str, cx: &App) -> Div {
     let palette = cx.palette();
     let colors = [palette.soon_badge, palette.soon_box, palette.soon];
@@ -204,6 +211,10 @@ pub fn error_box(text: &str, cx: &App) -> Div {
     code_box(&visible_lines(text), cx)
         .debug_selector(|| "practice-error".to_string())
         .text_color(hsla(cx.palette().error))
+}
+
+pub fn failed_test_box(output: &str, cx: &App) -> Div {
+    error_box(output, cx).bg(hsla(cx.palette().error_box))
 }
 
 pub fn diff_box(diff: &str, cx: &App) -> Div {

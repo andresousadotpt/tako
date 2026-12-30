@@ -17,6 +17,7 @@ use crate::definitions::loop_file::LOOPS;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
 use crate::learner::LEARNER_FOLDER;
+use crate::practice::try_it::TRIES;
 use crate::practice::{PRACTICE, REVIEWS_FILE};
 use crate::scratch::SCRATCH;
 use crate::sessions::SESSIONS;
@@ -24,7 +25,14 @@ use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-pub const SKIPPED: [&str; 5] = [SESSIONS, ADAPTERS_FOLDER, WORKTREES, SCRATCH, CARGO_FOLDERS];
+pub const SKIPPED: [&str; 6] = [
+    SESSIONS,
+    ADAPTERS_FOLDER,
+    WORKTREES,
+    SCRATCH,
+    CARGO_FOLDERS,
+    TRIES,
+];
 
 pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 pub type CodeWatcher = Debouncer<RecommendedWatcher, NoCache>;
@@ -172,6 +180,7 @@ mod tests {
             home.join("cargo/local/abc/registry/src/lib.rs"),
             home.join("sessions/api.yaml"),
             home.join("scratch/session/notes.txt"),
+            home.join("tries/x1/copy/practice/net.ts"),
             note.clone(),
         ]);
         assert_eq!(without_skipped(change, &skipped), Change::Paths(vec![note]));

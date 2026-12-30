@@ -198,6 +198,15 @@ impl Git {
         self
     }
 
+    pub fn with_only_local_objects(mut self) -> Git {
+        self.own_env.extend([
+            ("GIT_NO_REPLACE_OBJECTS".into(), "1".into()),
+            ("GIT_NO_LAZY_FETCH".into(), "1".into()),
+            ("GIT_ALLOW_PROTOCOL".into(), "none".into()),
+        ]);
+        self
+    }
+
     pub fn with_index(mut self, index: &Path) -> Git {
         self.own_env.push(("GIT_INDEX_FILE".into(), index.into()));
         self

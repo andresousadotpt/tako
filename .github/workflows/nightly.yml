@@ -108,6 +108,10 @@ jobs:
               if: ${{ !cancelled() }}
               run: make test-git-lfs
 
+            - name: Run the tests of the coding exercise's sandbox
+              if: ${{ !cancelled() }}
+              run: make test-coding-exercise
+
     previews:
         runs-on: macos-15
         timeout-minutes: 60

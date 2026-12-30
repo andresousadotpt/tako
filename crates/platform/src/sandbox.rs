@@ -1,4 +1,5 @@
-#[cfg(target_os = "macos")]
+mod confined;
+#[cfg(any(target_os = "macos", test))]
 mod render;
 #[cfg(target_os = "macos")]
 mod seatbelt;
@@ -9,6 +10,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+pub use self::confined::Confined;
 #[cfg(target_os = "macos")]
 pub use self::render::{Rendered, escape_regex, render};
 #[cfg(target_os = "macos")]
@@ -45,7 +47,15 @@ pub struct SandboxPolicy {
     pub readable: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
     pub blocked_sockets: Vec<PathBuf>,
+    pub outside: Outside,
     pub env: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Outside {
+    #[default]
+    Open,
+    Closed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

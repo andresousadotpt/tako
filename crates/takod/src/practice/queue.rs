@@ -25,6 +25,7 @@ pub struct Waiting {
     pub path: PathBuf,
     pub item: Item,
     pub turn: Turn,
+    pub command: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -69,6 +70,11 @@ impl Practice {
         ready.sort_by(|one, other| one.turn.comes_before(&other.turn));
         let has_more = ready.len() > left;
         ready.truncate(left);
+        for own in &mut ready {
+            let shelf = Shelf::of(&self.home, own.repo.as_ref());
+            let test = shelf.proven_tests().that_can_run(&own.name, &own.item);
+            own.command = test.map(|test| test.command);
+        }
         let first_later = later.iter().map(|own| own.turn.due).min();
         queue.next = if has_more {
             now.today().tomorrow().ok()
@@ -115,6 +121,7 @@ fn waiting_one(
         path,
         item,
         turn,
+        command: None,
     }))
 }
 

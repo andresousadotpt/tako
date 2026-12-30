@@ -244,6 +244,104 @@ fn an_item_follows_its_code_when_you_start_the_next_task() {
     });
 }
 
+const GAP: &str = "send(____)\nsave(key)";
+
+fn adds_a_gap() -> String {
+    let changes = json!({ "format": "coding", "code": GAP, "command": "npm test" });
+    turn(&adds(changes), "Kept one.")
+}
+
+fn proven_tests(test: &LoopTest) -> Vec<Value> {
+    let file = practice_folder(test).with_file_name("proven-tests.jsonl");
+    let text = fs::read_to_string(file).unwrap_or_default();
+    let lines = text.lines().map(serde_json::from_str);
+    lines.map(Result::unwrap).collect()
+}
+
+#[test]
+fn a_test_that_passed_is_kept_outside_the_item_and_follows_the_code() {
+    let test = start(LIGHT, &adds_a_gap());
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    assert_eq!(items(&test).len(), 1, "{}", ends_with(&test));
+    let kept = proven_tests(&test);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        (&kept[0]["command"], &kept[0]["code"]),
+        (&json!("npm test"), &json!(GAP))
+    );
+    assert_eq!(kept[0]["folder"], "");
+    assert_eq!(kept[0]["source"]["commit"], Value::Null);
+
+    commit(&test, "log()\nsend(key)\nsave(key)\n");
+    let head = git(test.repo.path(), &["rev-parse", "HEAD"]);
+    test.arms.start("writer", "/ship Log each request.");
+    until("the record has the commit", || {
+        let newest = proven_tests(&test).pop().unwrap();
+        newest["source"]["commit"] == json!(head) && newest["source"]["lines"] == "2-3"
+    });
+}
+
+#[test]
+fn a_test_that_did_not_pass_on_its_own_is_never_kept() {
+    let ran = |command: &str, status: &str| {
+        let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "run-1", "title": "Test", "kind": "execute", "rawInput": { "command": command } });
+        let result = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "run-1", "status": status, "rawOutput": { "stdout": "1 test" } });
+        let write =
+            format!("    - write: {{ path: {CLIENT}, text: \"send(key)\\nsave(key)\\n\" }}\n");
+        let steps = format!("{write}    - send: {call}\n    - send: {result}\n");
+        turn(&steps, "A retry sends a key.")
+    };
+    for (command, status) in [
+        ("npm test", "failed"),
+        ("npm test", "in_progress"),
+        ("cd web && npm test", "completed"),
+    ] {
+        let test = start_with(&ran(command, status), LIGHT, &adds_a_gap());
+        is_surprised(&test);
+        until_the_scribe_ends(&test, 1);
+        assert_eq!(proven_tests(&test), [] as [Value; 0], "{command} {status}");
+    }
+}
+
+#[test]
+fn only_the_newest_run_of_all_arms_proves_a_test() {
+    let write = format!("    - write: {{ path: {CLIENT}, text: \"send(key)\\nsave(key)\\n\" }}\n");
+    let coach = turn("", "Nothing to ask.");
+    let scribe = adds_a_gap();
+    for (first, last, kept) in [("completed", "failed", 0), ("failed", "completed", 1)] {
+        let writer = turn(
+            &(write.clone() + &runs("run-1", first, "1 test")),
+            "It sends a key.",
+        );
+        let checker = turn(&runs("run-1", last, "1 test"), "I ran the test.");
+        let actor = |name, fields, turns| Actor {
+            name,
+            fields,
+            turns,
+        };
+        let actors = [
+            actor("writer", "tools: [read, edit, run]", writer.as_str()),
+            actor("checker", "tools: [read, run]", checker.as_str()),
+            actor("coach", "tools: [read]\nshown_name: Coach", coach.as_str()),
+            actor(
+                "scribe",
+                "tools: [read]\nshown_name: Scribe",
+                scribe.as_str(),
+            ),
+        ];
+        let checks = "      arms: [writer]\n    - stage: check\n      arms: [checker]\n";
+        let ship = ship(LIGHT).replace("      arms: [writer]\n", checks);
+        let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship, &actors);
+        test.arms.start("writer", "/ship Give each request a key.");
+        test.until_task(|task| is_done(task) && task.open_guess().is_some());
+        is_surprised(&test);
+        until_the_scribe_ends(&test, 1);
+        assert_eq!(items(&test).len(), 1, "{}", ends_with(&test));
+        assert_eq!(proven_tests(&test).len(), kept, "{first}, then {last}");
+    }
+}
+
 #[test]
 fn a_right_guess_you_were_sure_of_makes_no_item() {
     let test = start(LIGHT, &turn("", "Only tags."));

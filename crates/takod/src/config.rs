@@ -30,6 +30,7 @@ pub const GIT: &str = "/usr/bin/git";
 pub const GH: &str = "gh";
 pub const GLAB: &str = "glab";
 pub const CACHE_IN_HOME: &str = "cache";
+const LONGEST_TEST: Duration = Duration::from_secs(60);
 const KEEPS_THE_HELPER: Duration = Duration::from_secs(2 * 60);
 pub const ARM_TEMP: [&str; 2] = ["tako", "arms"];
 
@@ -87,6 +88,7 @@ pub struct Config {
     pub reads_the_worktree: ReadsTheWorktree,
     pub coach: CoachTimes,
     pub practice_words: Waits,
+    pub practice_test: Duration,
 }
 
 impl Config {
@@ -126,6 +128,7 @@ impl Config {
                 answer: WORDS_TIMEOUT,
                 unused: KEEPS_THE_HELPER,
             },
+            practice_test: LONGEST_TEST,
         }
     }
 

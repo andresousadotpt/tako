@@ -27,6 +27,12 @@ impl PracticePage {
                 self.write(&item, rest, window, cx);
                 self.check(&item, window, cx);
             }
+            "run" => {
+                self.write(&item, rest, window, cx);
+                let open = self.card(&item).and_then(Card::open);
+                open.expect("the card is open").is_sending = true;
+                cx.notify();
+            }
             "too-hard" => self.set_aside(&item, SetAside::TooHard, cx),
             "flag" => self.set_aside(&item, SetAside::Flagged, cx),
             "read-this" => self.show_popover(&item, Popover::ReadThis, cx),

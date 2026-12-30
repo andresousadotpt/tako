@@ -117,7 +117,7 @@ fn aside_of(home: &Path, session: &str) -> PathBuf {
     home.join(SCRATCH).join(format!("{DELETING}{session}"))
 }
 
-fn delete_all(aside: &Path) -> io::Result<()> {
+pub fn delete_all(aside: &Path) -> io::Result<()> {
     if !is_a_real_folder(aside) {
         return fs::remove_file(aside);
     }
