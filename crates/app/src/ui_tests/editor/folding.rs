@@ -1,6 +1,19 @@
+use gpui::Keystroke;
+
 use super::*;
+use crate::actions;
 
 const LOOP: &str = "export function run() {\n  for (const a of all) {\n    call(a)\n    call(a)\n  }\n}\n\nrun()\n";
+
+fn on_a_german_keyboard(mut keys: Keystroke) -> Keystroke {
+    let moved = match keys.key.as_str() {
+        "[" => "ö",
+        "]" => "ä",
+        other => other,
+    };
+    keys.key = moved.to_string();
+    keys
+}
 
 impl Repo {
     fn open_the_loop(line: u32, cx: &mut TestAppContext) -> Repo {
@@ -32,6 +45,16 @@ fn the_keys_fold_and_unfold_the_block_around_your_caret(cx: &mut TestAppContext)
     repo.press("alt-cmd-]", cx);
     assert_eq!(repo.folded(cx), [1]);
     assert_eq!(repo.text(cx).as_deref(), Some(LOOP));
+}
+
+#[gpui::test]
+fn on_a_german_keyboard_other_keys_fold_and_unfold(cx: &mut TestAppContext) {
+    let repo = Repo::open_the_loop(3, cx);
+    cx.update(|cx| actions::bind_the_fold_keys(on_a_german_keyboard, cx));
+    repo.press("alt-cmd-ö", cx);
+    assert_eq!(repo.folded(cx), [1]);
+    repo.press("alt-cmd-ä", cx);
+    assert_eq!(repo.folded(cx), Vec::<usize>::new());
 }
 
 #[gpui::test]

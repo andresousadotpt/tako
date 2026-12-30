@@ -1,4 +1,6 @@
-use gpui::{Action, App, KeyBinding, Unbind, actions};
+use std::rc::Rc;
+
+use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate, Keystroke, Unbind, actions};
 use gpui_component::input::{Copy, Replace, ToggleCodeActions};
 use tako_protocol::agent::PermissionMode;
 
@@ -97,8 +99,6 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-.", ShowQuickFixes, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("f2", Rename, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("shift-alt-f", Format, Some(editor::view::KEY_CONTEXT)),
-        KeyBinding::new("alt-cmd-[", Fold, Some(editor::view::KEY_CONTEXT)),
-        KeyBinding::new("alt-cmd-]", Unfold, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-c", CopyFromTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new("cmd-v", PasteIntoTerminal, Some(terminal_tab::KEY_CONTEXT)),
         KeyBinding::new(
@@ -107,6 +107,9 @@ pub fn register(cx: &mut App) {
             Some(terminal_tab::KEY_CONTEXT),
         ),
     ]);
+    bind_the_fold_keys_of_your_keyboard(cx);
+    cx.on_keyboard_layout_change(bind_the_fold_keys_of_your_keyboard)
+        .detach();
     free_the_keys_a_text_takes(cx);
     palette_view::bind_keys(cx);
     new_session::bind_keys(cx);
@@ -150,6 +153,29 @@ pub fn run_with_no_window(action: &dyn Action, cx: &mut App) -> bool {
         return false;
     }
     true
+}
+
+fn bind_the_fold_keys_of_your_keyboard(cx: &mut App) {
+    let keyboard = cx.keyboard_mapper().clone();
+    bind_the_fold_keys(
+        |keys| keyboard.map_key_equivalent(keys, true).inner().clone(),
+        cx,
+    );
+}
+
+pub fn bind_the_fold_keys(on_your_keyboard: impl Fn(Keystroke) -> Keystroke, cx: &mut App) {
+    let in_the_editor = KeyBindingContextPredicate::parse(editor::view::KEY_CONTEXT).unwrap();
+    let in_the_editor = Rc::new(in_the_editor);
+    let bind = |keys, action: Box<dyn Action>| {
+        let keys = on_your_keyboard(Keystroke::parse(keys).unwrap());
+        let keys = keys.unparse(cx.platform_info().os);
+        KeyBinding::load(&keys, action, Some(in_the_editor.clone()), false, None, cx).unwrap()
+    };
+    let keys = [
+        bind("alt-cmd-[", Box::new(Fold)),
+        bind("alt-cmd-]", Box::new(Unfold)),
+    ];
+    cx.bind_keys(keys);
 }
 
 fn free_the_keys_a_text_takes(cx: &mut App) {

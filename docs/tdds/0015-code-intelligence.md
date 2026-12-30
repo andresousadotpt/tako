@@ -252,6 +252,8 @@ These are VS Code's keys on a Mac ([shortcuts][vscode-keys]), as on screen 12. E
 
 **The editor's menu** has every action except fold and unfold, in one list ([screen 142](../../design/previews/code-intelligence/142-menu-with-every-action.png)). A row comes with the step that builds its action. **Go to declaration** shows only in a Rust file, under **Go to definition**. A row that needs a language server is gray when none runs. In a TypeScript file, a repo with Prettier or Biome has no **Format** row ([screen 160](../../design/previews/code-intelligence/160-menu-without-format.png)). Calls, **Go to type definition**, **Go to implementations**, and **Go to declaration** have no key: they're in the menu and the palette.
 
+**Fold and unfold move on some keyboards,** because `[` and `]` can't be typed there with ⌥⌘. tako follows macOS, as Zed does: ⌥⌘Ç and ⌥⌘~ on a Portuguese keyboard, ⌥⌘Ö and ⌥⌘Ä on a German one, and ⌥⌘^ and ⌥⌘$ on a French one. The palette shows the keys of your keyboard. When you switch to another one, the keys follow. @andresousadotpt decided this on 2026-12-30.
+
 ⌘T finds symbols while the editor or an open palette has the focus. Elsewhere in a session, it's [Open in terminal](0016-terminal.md#where-terminals-live).
 
 macOS uses ⌃Space to switch the keyboard language when you have several ([Zed's docs][zed-completions]). The menu and the palette still work then.
