@@ -13,6 +13,7 @@ pub mod runs_directly;
 pub mod signed_apps;
 #[cfg(debug_assertions)]
 pub mod terminals;
+pub mod your_programs;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;

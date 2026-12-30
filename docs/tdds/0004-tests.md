@@ -287,14 +287,20 @@ Some things only a signed build, a real agent, or a real login shows. They never
 | The texts tako gives agents                                  | `TEXTS_TURNS=5 make test-texts`                    | That agent, signed in. Spends tokens                                                 |
 | Real `gh`, reading                                           | `make test-hosts`                                  | `gh` signed in                                                                       |
 | Real `gh`, writing                                           | `make test-hosts-write`                            | `gh` signed in, with write access to tako's repo                                     |
+| Real `gh`, `glab`, and `git-lfs`, through `takod`            | `make test-hosts-push`                             | `gh` and `glab` signed in, and `git-lfs`                                             |
 
-- **`make test-mac`, `make test-agents`, `make test-loops`, `make test-texts`, `make test-hosts`, and `make test-hosts-write`** run tests marked `#[ignore = "reason"]` in `crates/integration/tests/`. `cargo test` skips them unless asked.
-- **`make test-agents` and both `make test-hosts` targets are also release checks** 7 and 8, so the owner runs them before each release.
+- **`make test-mac`, `make test-agents`, `make test-loops`, `make test-texts`, `make test-hosts`, `make test-hosts-write`, and `make test-hosts-push`** run tests marked `#[ignore = "reason"]` in `crates/integration/tests/`. `cargo test` skips them unless asked.
+- **`make test-agents`, `make test-hosts`, and `make test-hosts-write` are also release checks** 7 and 8, so the owner runs them before each release.
 - **Real agents** run the same scripts as the fake agent where they can: one arm, a permission prompt, stop, `tako attach` and its session ID ([ADR 0003](../adrs/0003-agents.md#consequences)), and the cache check from [TDD 0001](0001-token-use.md#checks). Every step runs on two agents from different vendors ([ADR 0003 › Build first](../adrs/0003-agents.md#build-first)).
 - **The default loops** run one after the other on a small sample repo, with a real agent. The test presses Go and Continue for you, and prints each stage, the diff, and every handoff. `LOOP_AGENT`, `LOOP_MODEL`, and `LOOP_EFFORT` pick the agent. It answers the Coach, and writes a summary with mistakes at the research gate. It allows only commands that read files or run the sample's tests, and the pages of Node's docs. It refuses every other prompt, so an arm that edits with a command can't. Read what it prints: the test checks only that each loop ends.
 - **The texts tako gives agents** have two tests. One asks questions that only the knowledge library can answer, with four versions of the [context text](0007-mcp.md)'s first line. It counts how often the agent searches, and how often it's right. The other gives one arm one task, and counts how often the arm hands over no decisions. `TEXTS_TURNS` is the most turns each test may take, 1 unless you set it. The results go to `target/real-texts/`, and a case that's there doesn't run again. `LOOP_AGENT`, `LOOP_MODEL`, and `LOOP_EFFORT` pick the agent.
 - **Real `gh`** runs the GitHub driver on tako's own repo. `make test-hosts` only reads: the sign-in, pull requests, checks, comments, and issues. `make test-hosts-write` makes a branch, opens a pull request, changes its text, and adds comments. Then it closes the pull request and deletes the branch, also when the test fails. GitHub keeps the closed pull request. Its commit has `[skip ci]`, so CI doesn't run.
-- **Not tested with a real CLI:** a pull request from a fork, and all of GitLab. @andresousadotpt decided on 2026-12-21 to build the `glab` driver without a real test for now.
+- **`make test-hosts-push`** runs `takod` with a fake agent and the real `gh`, `glab`, and `git-lfs`. On GitHub and on GitLab, it merges a pull request, sends a large file with Git LFS, and opens a pull request from a fork. `TESTS=gitlab` runs only the tests with that word in their name.
+    - **Its own private repos.** Each test makes a new one, called `tako-test-<time>`, and prints its address. It never touches another repo.
+    - **Cleaning up.** At the end, also when the test fails, it closes what it opened and deletes its repos. GitLab keeps a deleted repo for 30 days. When your `gh` sign-in lacks the `delete_repo` scope, the test archives the repo, and you delete it by hand. If you stop the test with Ctrl-C, nothing cleans up.
+    - **The fork on GitHub** needs two owners. Set `TAKO_TEST_ORGANIZATION` to an organization of yours that allows forks of private repos. The test makes the repo there, and the fork in your account. On GitLab, both are in your account.
+    - **Your git settings stay as they are.** The test pushes over HTTPS with its own settings file, and git asks `gh` or `glab` for the sign-in. The test never reads a token.
+- **With the real hosts, on 2026-12-30:** the merge on GitHub and on GitLab passed, and so did the merge request from a fork on GitLab. Not run yet: Git LFS with a real server, and a pull request from a fork on GitHub. That one needs an organization that allows forks of private repos.
 
 ### CI
 
@@ -388,7 +394,7 @@ Each step ships on its own and leaves tako working.
 5. **UI tests.** The app's client trait, `FakeTakod`, and the #5 tests.
 6. **Speed step.** The #11 checks as the last step of the macOS job. The macOS runner can open a window, so CI times a real one with `--measure-start-window`.
 7. **Fake agent.** `fake-agent`, its scripts, and `make test-agents` (M2).
-8. **Recorded git hosts.** `fake-cli`, the fixtures, `make test-hosts`, and `make test-hosts-write` (M3). Fixtures hold no personal data. All built for GitHub (#38), on tako's own repo. GitLab has only the fixtures.
+8. **Recorded git hosts.** `fake-cli`, the fixtures, `make test-hosts`, and `make test-hosts-write` (M3). Fixtures hold no personal data. All built for GitHub (#38), on tako's own repo. `make test-hosts-push` (#39) covers both hosts, with new private repos.
 9. **End-to-end test.** `TakodProgram`, one whole session on the fake agent, and `make test-e2e` as its own step in the macOS job (#91).
 10. **Language servers and previews in CI.** A job for each (#245).
 

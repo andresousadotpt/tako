@@ -329,7 +329,7 @@ The `first_commit` module turns a plain folder into a repo ([TDD 0017](../docs/t
 | `text.rs`      | `HostText`: a text to show, redacted, and the exact one to send back. A debug print shows only the first                             |
 
 - **No token.** The CLIs keep the logins. `takod` never asks for a token, and never stores one.
-- **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab). [integration/tests/git_host_check.rs](integration/tests/git_host_check.rs) calls both methods over the socket.
+- **Tests.** [integration/tests/git_hosts.rs](integration/tests/git_hosts.rs) runs the same tests on both drivers, with [recorded output](../docs/tdds/0004-tests.md#recorded-gh-and-glab). [integration/tests/git_host_check.rs](integration/tests/git_host_check.rs) calls both methods over the socket. [integration/tests/hosts_push/](integration/tests/hosts_push/main.rs) pushes, opens, and merges through `takod` with the real CLIs, in new private repos. It runs only with [`make test-hosts-push`](../docs/tdds/0004-tests.md#the-real-mac).
 
 ## Pull requests
 

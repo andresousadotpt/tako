@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tako_integration::your_programs::on_your_path;
 use tako_protocol::git_host::HostType;
 use takod::git_hosts::{
     CheckState, CliSetup, GitHost, HeadBranch, HostRepo, IssueQuery, IssueState, NewPullRequest,
@@ -24,10 +25,7 @@ const REMARK: &str = "A comment on the pull request.";
 const LINE_REMARK: &str = "A comment on a line.";
 
 fn gh() -> PathBuf {
-    env::split_paths(&env::var_os("PATH").unwrap())
-        .map(|folder| folder.join("gh"))
-        .find(|program| program.is_file())
-        .expect("gh isn't installed")
+    on_your_path("gh")
 }
 
 fn github() -> Box<dyn GitHost + Send> {
