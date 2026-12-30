@@ -7559,6 +7559,7 @@ dependencies = [
  "apple-native-keyring-store",
  "core-foundation",
  "core-foundation-sys",
+ "core-graphics",
  "keyring-core",
  "libc",
  "objc2 0.6.5",

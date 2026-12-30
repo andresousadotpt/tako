@@ -114,6 +114,8 @@ It takes a GPUI key name with ⌘, ⌃, or ⌥, or `off`. YAML reads a bare `off
 | tako's palette is open           | It closes                                                                                                            |
 | tako isn't running, after Cmd+Q  | Nothing in tako. macOS drops the shortcut when the app quits, so the key goes to the app in front. See [Open](#open) |
 
+**Which screen you're typing in.** tako asks macOS for the app in front, then for that app's frontmost window. The panel opens on the screen that holds the center of that window. macOS gives a window's app, layer, and place without a permission `[AI INFERRED]`. When the app in front has no window, tako takes `NSScreen.mainScreen`. It can't be the first choice: with an app in full screen on a second screen, it named the main screen, in 3 of 3 presses on 2026-12-30 ([#264](https://github.com/andresousadotpt/tako/issues/264)).
+
 **When another app holds ⌥ Space.** This is common: it's the default in Raycast, and in ChatGPT's Mac app.
 
 - `global-hotkey` asks for the shortcut as **exclusive**: no other app gets the key while tako holds it.
@@ -425,6 +427,7 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 - **Tests:**
     - **Unit, search:** the order for exact, start, and fuzzy matches. Ties. Several words. No match. Text that isn't ASCII.
     - **Unit, rows:** each rule in [Search and rank](#search-and-rank), and the empty search. New session is last for "bots" and first for screen 6's text.
+    - **Unit, screen:** an app in full screen on the second screen, two windows of one app, a window over two screens, an app with only a menu, and an app with no window.
     - **Unit, shortcut:** `alt-space`, `off`, YAML's `false`, a key alone, a media key, and a bad value.
     - **Socket:** `repo.list` with two folders of one repo, with the cache deleted, and with `last_used` for a folder outside a repo. `session.open` with `new`, for a folder that has a session. `file.find` with `.gitignore`, a hidden file, a missing folder, and an unknown session.
     - **Unit, file lists:** the limit, with a small one that the test sets. A folder with exactly that many files isn't cut short.
@@ -438,7 +441,13 @@ An error in the palette is a line in `error` text. **Ask an agent** isn't on it,
 - A row that needs the main window brought tako to the front.
 - macOS's own shadow drew a box around the card. It's gone since tako turns it off.
 
-**Not run yet:** a real press of ⌥ Space, a full-screen app, a second screen, typing in the other app after Esc, Cmd+Q, and Raycast or ChatGPT next to tako.
+**What ran on a real Mac on 2026-12-30,** with two screens, a real press of ⌃⌥⌘K as the shortcut, and TextEdit in front:
+
+- With TextEdit in full screen on the second screen, the panel opened there, in 3 of 3 presses.
+- With a normal TextEdit window on the second screen, the panel opened there too.
+- After Esc, typing went back to TextEdit without a click. A click outside the panel closed it.
+
+**Not run yet:** a real press of ⌥ Space itself, Cmd+Q, and Raycast or ChatGPT next to tako.
 
 ## Plan
 
@@ -509,6 +518,7 @@ Read on 2026-12-21.
 - Apple Developer Forums, ⌥-only shortcuts in macOS 15, with Apple's answers: https://developer.apple.com/forums/thread/763878
 - FB15168205, ⌥-only shortcuts fail in sandboxed apps, fixed in 15.2: https://github.com/feedback-assistant/reports/issues/552
 - Apple's `NSWindow.h` and `NSScreen.h` in the same SDK: `NSWindowStyleMaskNonactivatingPanel` and `mainScreen`
+- Apple's `CGWindow.h` in the same SDK: `CGWindowListCopyWindowInfo`, and the keys for a window's app, layer, and bounds
 - Raycast's manual, ⌥ Space as the default on macOS: https://manual.raycast.com/settings
 - OpenAI on ⌥ Space in ChatGPT's Mac app: https://x.com/OpenAI/status/1820914089612439622
 - GPUI 0.3.0, `src/window.rs` and `src/app.rs`: https://crates.io/crates/gpui/0.3.0
