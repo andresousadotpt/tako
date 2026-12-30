@@ -3386,6 +3386,7 @@ fn loop_run() -> LoopRun {
         state: LoopRunState::Running,
         shows_evidence: false,
         took_seconds: None,
+        no_practice_item: false,
         stages: vec![
             stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
             stage(
@@ -4522,6 +4523,7 @@ fn explain_messages() -> Vec<(&'static str, String)> {
         if let Some(run) = &mut task.run {
             run.state = LoopRunState::Done;
             run.took_seconds = Some(720);
+            run.no_practice_item = true;
         }
         let session = task.session.clone();
         notification(method::TASK_CHANGED, value(TaskChanged { session, task }))

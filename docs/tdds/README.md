@@ -33,3 +33,5 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0023](0023-practice.md)          | The Practice page: which items are ready, how each format is checked, when an item comes back with FSRS, and the review log                        | Accepted |
 | [0025](0025-notes.md)             | Notes: the file and its fields, the Notes page with search and filters, saving while you type, undo, "Save this", and what an arm may read         | Accepted |
 | [0026](0026-flash-rounds.md)      | Flash rounds: when tako offers 3 quick items while arms work, which items fit, how it aims for 85% right, and how a round ends                     | Accepted |
+| [0027](0027-progress.md)          | The Progress page: the month's numbers, the ledger with Start, the pet, and one learning-debt reminder per session                                 | Accepted |
+| [0028](0028-learning-session.md)  | The learning session: the Learning loop, the pick, the time limit, the pretest, a form for your level, and how learning debt gets cleared          | Accepted |

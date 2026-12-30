@@ -171,7 +171,7 @@ fn an_arm_comes_after_the_gate(run: &TaskRun, cast: &Cast) -> bool {
 }
 
 pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
-    if learning::coach_ended(daemon, arm, how) {
+    if learning::coach_ended(daemon, arm, how) || learning::scribe_ended(daemon, arm, how) {
         return;
     }
     let Some(session) = daemon.runs().session_of(arm) else {
@@ -473,6 +473,7 @@ pub async fn start_beside_the_loop(
         role: &arm.prompt,
         this_stage: Some(this_stage),
         handoffs: given(&handoffs),
+        works_beside_the_loop: true,
         ..ArmPrompt::default()
     };
     let works_in = Some(repo.clone());
@@ -484,7 +485,7 @@ pub async fn start_beside_the_loop(
         joins: joined(run, &repo),
         models: levels(&arm, stage, run.model.clone(), &run.for_task),
         definition: Some(arm.clone()),
-        rules: Some(prompt::RULES.to_string()),
+        rules: Some(prompt.rules().to_string()),
     };
     arm_methods::start_arm(daemon, new, |id| {
         let text = ArmPrompt {
@@ -492,11 +493,19 @@ pub async fn start_beside_the_loop(
             ..prompt
         }
         .text();
+        daemon.change_run(&run.session, |run| {
+            run.beside.insert(id.clone(), arm.shown());
+        });
         started(id, &text);
         text
     })
     .await?;
     Ok(())
+}
+
+pub async fn is_turned_off(daemon: &Arc<Daemon>, run: &TaskRun, name: &str) -> bool {
+    let cast = cast_with_every_file(daemon, run).await;
+    cast.is_ok_and(|cast| cast.arm_named(name).is_none())
 }
 
 async fn start_again(daemon: &Arc<Daemon>, run: &TaskRun, arm: &ArmId) -> Result<(), RpcError> {
@@ -557,6 +566,7 @@ async fn start_new(
         leaves_a_part: learning::part_for_you(daemon, run, &repo, arm.may_edit()),
         tells_the_story: arm.may_edit() && shares_a_worktree && stage.on_fail.is_none(),
         says_if_it_passed: stage.on_fail.is_some(),
+        works_beside_the_loop: false,
     };
     let new = NewArm {
         session: run.session.clone(),

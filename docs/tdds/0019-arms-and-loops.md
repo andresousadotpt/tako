@@ -346,9 +346,11 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | Add a field                | New lines at the end of the entry                              |
 | Move or remove a stage     | Its whole lines, with the comments right above it              |
 | A stage written on 1 line  | `takod` writes that entry again, with one line per field       |
+| `stages` in brackets       | `takod` writes the whole list again, with one line per field   |
 | What you type in the panel | The whole text, also with a mistake in it                      |
 
 - **`takod` works on lines.** A trial on 2026-12-27 ran `yaml-edit` 0.3.6, which tako uses for `settings.yaml`. It moved a stage with the wrong indent and left its comment behind. So loop files have their own small editor, `definitions/loop_file/edit/`.
+- **A list in brackets keeps its comments.** A comment about a stage goes right above it, and one after the list goes on the `stages:` line, or under the list when that line has one. The list can't change on the canvas when it has `&`, `*`, or `!` before a value.
 - **`takod` reads the result before it saves.** When it isn't the loop you meant, nothing changes and you see why. An example is removing the stage that the Reviewer sends work back to.
 - **A change needs the hash of the text you saw.** When the file has another one, `takod` answers with `-32039` and changes nothing.
 - **In a repo you trust,** a change from the canvas asks for no trust again. `takod` writes it in the trust record first.

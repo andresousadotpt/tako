@@ -50,7 +50,7 @@ Every commit follows [Conventional Commits](https://www.conventionalcommits.org/
 
 ## Pull requests
 
-CI runs on each push to `main`. A PR's checks run only when it has the `run-ci` label. The team adds it to its own PRs when they're ready. On every other PR, a maintainer adds it. If you're an outside contributor, a maintainer also approves each run.
+The team tests its own PRs on a Mac and merges them. CI then checks `main` again. A PR's checks run only when it has the `run-ci` label. On a PR from outside the team, a maintainer adds it, and the PR waits for the checks. If you're an outside contributor, a maintainer also approves each run.
 
 A change to how tako works comes with tests. [AGENTS.md](AGENTS.md#tests) says which.
 

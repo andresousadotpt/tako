@@ -30,7 +30,9 @@ pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_ste
 pub use explain::{Checked, answer as explain_back, line_of_code};
 pub use guess::answer;
 pub use items_follow::items_follow_the_code;
-pub use keep::{SCRIBE, fixed_error, gives_the_place_back, scribe_of, takes_a_place};
+pub use keep::{
+    SCRIBE, ended as scribe_ended, fixed_error, gives_the_place_back, scribe_of, takes_a_place,
+};
 pub use of_run::LearningOfRun;
 pub use reasons::{Reason, without_them as without_the_reasons};
 pub use retro::{answer as answer_retro, close_compare};
@@ -50,6 +52,7 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
     for session in daemon.runs().sessions() {
         guess::ask_without_the_coach(daemon, &session);
         coach::gave_no_verdict(daemon, &session);
+        keep::stopped_by_a_restart(daemon, &session);
         if let Some(run) = daemon.runs().get(&session) {
             explain::gave_no_answer(daemon, &run);
             blank::opens(daemon, &run);

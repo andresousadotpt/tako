@@ -43,6 +43,8 @@ pub struct LearningOfRun {
     pub has_kept: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scribe: Option<Scribe>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scribe_failed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub may_become: Vec<MayBecomeAnItem>,
     #[serde(default)]
@@ -76,6 +78,7 @@ impl LearningOfRun {
             a_part_is_yours: false,
             has_kept: false,
             scribe: None,
+            scribe_failed: false,
             may_become: Vec::new(),
             items_made: 0,
         }

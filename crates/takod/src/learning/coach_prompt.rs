@@ -10,7 +10,7 @@ The user makes one guess about this task while the arms work. Write the question
 
 - Ask what the change will do or where it goes, like: Where will the retry go?
 - Give 3 answers that a good developer could believe. Only one can turn out right.
-- Never say which one you expect, not in the question and not in your handoff.
+- Never say which one you expect, not in the question and not in your message.
 - Use only what you were given. Read a file only when you can't ask without it. The user waits.
 
 Call tako's `question_ask` tool once. Then end your turn.";
@@ -36,7 +36,7 @@ The change is done, and it's high stakes. Before it leaves, the user says in one
 
 - Ask about this diff, like: Why can't a login be sent twice now?
 - The answer must be in the code, and fit in one sentence.
-- Never give the answer away, not in the question and not in your handoff.
+- Never give the answer away, not in the question and not in your message.
 
 Call tako's `question_ask` tool once, without `choices`. Then end your turn.";
 pub const ASK_REASONS: &str = "\
