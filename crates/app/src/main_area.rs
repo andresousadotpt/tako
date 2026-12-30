@@ -56,9 +56,7 @@ fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpu
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
-        Selection::Page(Page::Repos) if views.repos.read(cx).has_repos(cx) => {
-            views.repos.clone().into_any_element()
-        }
+        Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
         Selection::Page(page) => match page.empty_state() {
             Some(EmptyState { title, body }) => {
                 empty_state(title, body.to_string(), cx).into_any_element()

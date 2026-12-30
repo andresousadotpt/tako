@@ -2,22 +2,23 @@ use std::env;
 use std::path::Path;
 
 use gpui::{
-    App, Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div,
-    px,
+    App, Context, Div, ElementId, Hsla, InteractiveElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::Icon;
 use gpui_kit_assets::IconName;
 use tako_protocol::business_knowledge::KeptRules;
-use tako_protocol::storage::{FileError, RepoId};
+use tako_protocol::storage::RepoId;
 use tako_terminal::visible;
 
 use super::list::RepoRow;
 use super::menus::MenuOf;
 use super::own::Kind;
+use super::trouble::Trouble;
 use super::view::error_text;
-use super::{ReposPage, labels};
+use super::{ReposPage, Whose, labels};
 use crate::arms_page::default_loop::{label_of, loops_to_pick};
-use crate::labels::{home_path, practice as file_labels};
+use crate::labels::home_path;
 use crate::parts::button::text_button;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::settings_page::labels as settings_labels;
@@ -26,6 +27,7 @@ use crate::theme::{TakoTheme, hsla};
 
 const SIDE: f32 = 22.;
 const PIN: f32 = 12.;
+const TITLE_LINE: f32 = 15.;
 
 pub(super) fn shown_path(path: &Path) -> String {
     visible(&home_path(path, env::home_dir().as_deref()))
@@ -44,7 +46,12 @@ impl ReposPage {
             .border_1()
             .border_color(hsla(palette.border))
             .child(header(row, cx))
-            .children(broken.map(|error| broken_file(error, cx).mt(px(16.))))
+            .children(broken.map(|error| {
+                let trouble = Trouble::cant_read(error).rows_cant_change();
+                self.trouble_box(trouble, cx)
+                    .debug_selector(|| "repo-settings-broken".to_string())
+                    .mt(px(16.))
+            }))
             .child(self.learning(&row.repo, cx).mt(px(18.)))
             .child(self.default_loop(&row.repo, cx).mt(px(20.)))
             .child(
@@ -59,18 +66,24 @@ impl ReposPage {
     }
 
     fn learning(&self, repo: &RepoId, cx: &Context<ReposPage>) -> Div {
-        let text = self.dial_of(repo, cx).and_then(labels::what_the_dial_does);
-        let text = text.map(|text| {
+        let dial = self.readable_dial_of(repo, cx);
+        let text = dial.map(labels::what_the_dial_does).map(|text| {
             div()
                 .debug_selector(|| "what-the-dial-does".to_string())
                 .text_role(TextRole::Detail, cx)
-                .text_color(hsla(cx.palette().muted))
+                .text_color(self.quiet_color(repo, cx))
                 .child(text)
         });
-        section(labels::LEARNING, cx)
-            .child(self.dial_control(repo, cx))
-            .children(text)
-            .children(self.trouble(repo, Kind::Dial, cx))
+        let yours = labels::yours_is(labels::dial(self.your_dial(cx)));
+        section_with(
+            labels::LEARNING,
+            self.quiet_color(repo, cx),
+            self.whose_it_is(repo, Kind::Dial, Some(yours), cx),
+            cx,
+        )
+        .child(self.dial_control(repo, cx))
+        .children(text)
+        .children(self.trouble(repo, Kind::Dial, cx))
     }
 
     fn default_loop(&self, repo: &RepoId, cx: &Context<ReposPage>) -> Div {
@@ -81,23 +94,81 @@ impl ReposPage {
         let now = label_of(&self.loop_of(repo, cx), &choices);
         let yours = label_of(&self.your_loop(cx), &choices);
         let can_open = self.can_save(repo) && loops.is_some();
-        section(labels::DEFAULT_LOOP, cx)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(self.opens_a_menu(MenuOf::Loop, now, can_open, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_role(TextRole::Detail, cx)
-                            .text_color(hsla(cx.palette().muted))
-                            .child(labels::when_the_loop_runs(&yours)),
-                    ),
-            )
-            .children(self.trouble(repo, Kind::Loop, cx))
+        section_with(
+            labels::DEFAULT_LOOP,
+            self.quiet_color(repo, cx),
+            self.whose_it_is(repo, Kind::Loop, None, cx),
+            cx,
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(self.opens_a_menu(MenuOf::Loop, now, can_open, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_role(TextRole::Detail, cx)
+                        .text_color(self.quiet_color(repo, cx))
+                        .child(labels::when_the_loop_runs(&yours)),
+                ),
+        )
+        .children(self.trouble(repo, Kind::Loop, cx))
+    }
+
+    fn quiet_color(&self, repo: &RepoId, cx: &App) -> Hsla {
+        let palette = cx.palette();
+        hsla(if self.can_save(repo) {
+            palette.muted
+        } else {
+            palette.faint
+        })
+    }
+
+    fn whose_it_is(
+        &self,
+        repo: &RepoId,
+        kind: Kind,
+        yours: Option<String>,
+        cx: &Context<ReposPage>,
+    ) -> Option<Div> {
+        let quiet = |text: String| {
+            div()
+                .text_role(TextRole::Detail, cx)
+                .text_color(hsla(cx.palette().muted))
+                .child(text)
+        };
+        let id = match kind {
+            Kind::Dial => "use-my-dial",
+            Kind::Loop => "use-my-loop",
+        };
+        match self.whose(repo, kind)? {
+            Whose::Yours => Some(
+                quiet(labels::YOUR_DEFAULT.to_string())
+                    .debug_selector(move || format!("{id}-already")),
+            ),
+            Whose::TheRepos => {
+                let repo = repo.clone();
+                let link = text_button(div().id(ElementId::Name(id.into())), cx)
+                    .debug_selector(move || id.to_string())
+                    .text_role(TextRole::Button, cx)
+                    .text_color(hsla(cx.palette().tako_blue_text))
+                    .on_click(
+                        cx.listener(move |page, _, _, cx| page.use_mine(repo.clone(), kind, cx)),
+                    )
+                    .child(labels::USE_MY_DEFAULT);
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .children(yours.map(quiet))
+                        .child(link),
+                )
+            }
+        }
     }
 
     fn trouble(&self, repo: &RepoId, kind: Kind, cx: &App) -> Option<Div> {
@@ -118,8 +189,13 @@ impl ReposPage {
         )
     }
 
-    fn business_knowledge(&self, repo: &RepoId, cx: &App) -> Option<Div> {
+    fn business_knowledge(&self, repo: &RepoId, cx: &Context<ReposPage>) -> Option<Div> {
         let shown = match &self.details_of(repo)?.rules {
+            Ok(KeptRules {
+                error: Some(error), ..
+            }) => self
+                .trouble_box(Trouble::cant_read(error).with_its_folder(), cx)
+                .debug_selector(|| "cant-read-the-rules".to_string()),
             Ok(kept) => rules(kept, cx),
             Err(why) => error_text(why.clone(), cx)
                 .debug_selector(|| "cant-read-business-knowledge".to_string()),
@@ -165,41 +241,24 @@ fn header(row: &RepoRow, cx: &App) -> Div {
 }
 
 fn section(title: &'static str, cx: &App) -> Div {
-    div().flex().flex_col().gap(px(8.)).child(
-        div()
-            .text_role(TextRole::Section, cx)
-            .text_color(hsla(cx.palette().muted))
-            .child(title),
-    )
+    section_with(title, hsla(cx.palette().muted), None, cx)
 }
 
-fn broken_file(error: &FileError, cx: &App) -> Div {
-    let palette = cx.palette();
-    let name = error.path.file_name().unwrap_or_default();
-    let name = visible(&name.to_string_lossy());
-    let path = error.path.clone();
-    let open = text_button(div().id("open-repo-settings"), cx)
-        .debug_selector(|| "open-repo-settings".to_string())
-        .flex_none()
-        .text_role(TextRole::Button, cx)
-        .text_color(hsla(palette.tako_blue_text))
-        .on_click(move |_, _, cx| cx.open_with_system(&path))
-        .child(file_labels::OPEN_THE_FILE);
-    let why = file_labels::cant_read(&name, error.line, &visible(&error.message));
-    div()
-        .debug_selector(|| "repo-settings-broken".to_string())
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(palette.soon))
-                .child(why),
-        )
-        .child(open)
+fn section_with(title: &'static str, color: Hsla, at_the_right: Option<Div>, cx: &App) -> Div {
+    let title = div()
+        .text_role(TextRole::Section, cx)
+        .text_color(color)
+        .child(title);
+    div().flex().flex_col().gap(px(8.)).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .min_h(px(TITLE_LINE))
+            .gap(px(12.))
+            .child(title)
+            .children(at_the_right),
+    )
 }
 
 fn folders(row: &RepoRow, cx: &App) -> Div {
@@ -280,6 +339,14 @@ fn rules(kept: &KeptRules, cx: &App) -> Div {
                     .child(visible(rule)),
             )
     });
+    let none = kept.rules.is_empty().then(|| {
+        div()
+            .debug_selector(|| "no-rules-yet".to_string())
+            .p(px(12.))
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(palette.muted))
+            .child(labels::NO_RULES_YET)
+    });
     div()
         .debug_selector(|| "business-knowledge".to_string())
         .flex()
@@ -289,4 +356,5 @@ fn rules(kept: &KeptRules, cx: &App) -> Div {
         .border_color(hsla(palette.border))
         .child(head)
         .children(rules)
+        .children(none)
 }

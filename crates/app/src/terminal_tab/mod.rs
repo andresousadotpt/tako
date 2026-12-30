@@ -496,6 +496,7 @@ impl TerminalTab {
             | ErrorSource::Index
             | ErrorSource::BusinessKnowledge { .. }
             | ErrorSource::Learner
+            | ErrorSource::RepoSettings
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

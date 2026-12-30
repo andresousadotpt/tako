@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::method;
-use crate::storage::RepoId;
+use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, SessionId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +16,7 @@ pub struct KeptRulesParams {
 pub struct KeptRules {
     pub file: PathBuf,
     pub rules: Vec<String>,
+    pub error: Option<FileError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -4711,13 +4711,20 @@ fn repo_settings_messages() -> Vec<(&'static str, String)> {
         (
             "repo-settings-set-dial-request",
             set(
-                RepoSetting::LearningDial(LearningDial::Learn),
+                RepoSetting::LearningDial(Some(LearningDial::Learn)),
                 json!("ship"),
             ),
         ),
         (
             "repo-settings-set-loop-request",
-            set(RepoSetting::DefaultLoop("feature".to_string()), Value::Null),
+            set(
+                RepoSetting::DefaultLoop(Some("feature".to_string())),
+                Value::Null,
+            ),
+        ),
+        (
+            "repo-settings-use-yours-request",
+            set(RepoSetting::DefaultLoop(None), json!("feature")),
         ),
         ("repo-settings-set-result", result(Empty {})),
     ]
@@ -4744,6 +4751,7 @@ fn business_knowledge_messages() -> Vec<(&'static str, String)> {
             result(KeptRules {
                 file: knowledge_file.clone(),
                 rules: vec![rule.clone()],
+                error: None,
             }),
         ),
         (

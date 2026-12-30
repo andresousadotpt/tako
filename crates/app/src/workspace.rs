@@ -46,7 +46,7 @@ use crate::palette::rows::PickedFile;
 use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
 use crate::practice_page::PracticePage;
 use crate::rename_session::RenameSession;
-use crate::repos_page::ReposPage;
+use crate::repos_page::{ReposPage, StartASession};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
@@ -162,6 +162,16 @@ impl Workspace {
                     workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
+            cx.subscribe_in(
+                &repos_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe(&repos_page, |workspace, _, _: &StartASession, cx| {
+                workspace.select(Selection::Home, cx)
+            }),
             cx.subscribe(&arms_page, |workspace, _, review: &ReviewTheRepo, cx| {
                 workspace.review_the_repo(review, cx)
             }),
@@ -811,6 +821,8 @@ impl Workspace {
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.arms_page
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
+        self.repos_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }

@@ -657,6 +657,7 @@ impl Takod for FakeTakod {
                 Ok(KeptRules {
                     file: knowledge_file(repo),
                     rules: Vec::new(),
+                    error: None,
                 })
             },
         )

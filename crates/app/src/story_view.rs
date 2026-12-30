@@ -461,6 +461,7 @@ impl StoryView {
             | ErrorSource::Index
             | ErrorSource::BusinessKnowledge { .. }
             | ErrorSource::Learner
+            | ErrorSource::RepoSettings
             | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {

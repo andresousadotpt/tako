@@ -49,7 +49,7 @@ pub async fn set(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, Rp
     let setting: RepoSetting = serde_json::from_value(params.unwrap_or_default())
         .map_err(|_| RpcError::invalid_params("value"))?;
     let listed = repo_methods::one_of_yours(&daemon, &repo)?;
-    if let RepoSetting::DefaultLoop(name) = &setting {
+    if let RepoSetting::DefaultLoop(Some(name)) = &setting {
         check_the_loop(&daemon, listed.folders, name).await?;
     }
     let change = SettingsSetParams {

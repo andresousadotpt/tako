@@ -11,9 +11,11 @@ use tako_protocol::storage::RepoId;
 use super::dial::dial_pill;
 use super::list::{RepoRow, Sort};
 use super::menus::MenuOf;
+use super::trouble::Trouble;
 use super::{ReposPage, labels};
-use crate::parts::button::is_a_stop_for_tab;
+use crate::parts::button::{is_a_stop_for_tab, text_button};
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
+use crate::session_view::is_narrow;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -23,25 +25,16 @@ const LIST_WIDTH: f32 = 560.;
 const PANEL_WIDTH: f32 = 528.;
 const ROW_HEIGHT: f32 = 63.;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Look {
+    BesideThePanel,
+    Alone,
+}
+
 impl Render for ReposPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<ReposPage>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<ReposPage>) -> impl IntoElement {
         let rows = self.rows(cx);
-        let shown = self.shown_in_the_panel(&rows);
-        let list = column("repos-list", LIST_WIDTH)
-            .child(self.controls(cx))
-            .children(self.cant_list.clone().map(|text| {
-                error_text(text, cx)
-                    .debug_selector(|| "cant-list-repos".to_string())
-                    .mt(px(12.))
-            }))
-            .child(self.list(&rows, shown, cx).mt(px(12.)))
-            .child(self.under_the_list(rows.len(), cx));
-        let panel = shown.map(|row| {
-            column("repo-panel", PANEL_WIDTH)
-                .debug_selector(|| format!("panel-of-{}", row.repo))
-                .child(self.panel(row, cx))
-        });
-        div()
+        let page = div()
             .debug_selector(|| "repos-page".to_string())
             .flex()
             .flex_col()
@@ -49,19 +42,50 @@ impl Render for ReposPage {
             .min_h_0()
             .w_full()
             .pt(px(28.))
-            .px(px(PADDING))
-            .child(head(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .mt(px(23.))
-                    .gap(px(28.))
-                    .child(list)
-                    .children(panel),
-            )
+            .px(px(PADDING));
+        if let Some(why) = &self.cant_list {
+            let trouble = self
+                .trouble_box(Trouble::cant_list(why), cx)
+                .debug_selector(|| "cant-list-repos".to_string());
+            return page.child(head(cx)).child(in_the_list_column(trouble));
+        }
+        if self.repos(cx).is_empty() {
+            return page
+                .child(head(cx))
+                .child(in_the_list_column(self.no_repos_yet(cx)));
+        }
+        if !is_narrow(window) {
+            let shown = self.shown_in_the_panel(&rows);
+            let list = self.list_column(&rows, shown, Look::BesideThePanel, cx);
+            let panel = shown.map(|row| self.panel_column(row, cx));
+            return page
+                .child(head(cx))
+                .child(columns().child(list).children(panel));
+        }
+        match self.opened_in(&rows) {
+            Some(row) => page
+                .child(self.back_link(cx))
+                .child(columns().mt(px(16.)).child(self.panel_column(row, cx))),
+            None => page.child(head(cx)).child(columns().child(self.list_column(
+                &rows,
+                None,
+                Look::Alone,
+                cx,
+            ))),
+        }
     }
+}
+
+fn columns() -> Div {
+    div().flex().flex_1().min_h_0().mt(px(23.)).gap(px(28.))
+}
+
+fn in_the_list_column(content: Div) -> Div {
+    div()
+        .mt(px(23.))
+        .w_full()
+        .max_w(px(LIST_WIDTH))
+        .child(content)
 }
 
 fn head(cx: &App) -> Div {
@@ -120,6 +144,43 @@ fn address(row: &RepoRow) -> String {
 }
 
 impl ReposPage {
+    fn list_column(
+        &self,
+        rows: &[RepoRow],
+        shown: Option<&RepoRow>,
+        look: Look,
+        cx: &Context<ReposPage>,
+    ) -> Stateful<Div> {
+        column("repos-list", LIST_WIDTH)
+            .when(rows.is_empty() && look == Look::BesideThePanel, |column| {
+                column.max_w(px(LIST_WIDTH))
+            })
+            .child(self.controls(cx))
+            .child(self.list(rows, shown, look, cx).mt(px(12.)))
+            .children((!rows.is_empty()).then(|| self.under_the_list(rows.len(), cx)))
+    }
+
+    fn panel_column(&self, row: &RepoRow, cx: &Context<ReposPage>) -> Stateful<Div> {
+        let selector = format!("panel-of-{}", row.repo);
+        column("repo-panel", PANEL_WIDTH)
+            .debug_selector(move || selector)
+            .child(self.panel(row, cx))
+    }
+
+    fn back_link(&self, cx: &Context<ReposPage>) -> Div {
+        let link = text_button(div().id("all-repos"), cx)
+            .debug_selector(|| "all-repos".to_string())
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_role(TextRole::Body, cx)
+            .text_color(hsla(cx.palette().tako_blue_text))
+            .on_click(cx.listener(|page, _, _, cx| page.back_to_all_repos(cx)))
+            .child(Icon::new(IconName::ChevronLeft).size(px(12.)))
+            .child(labels::ALL_REPOS);
+        div().flex().flex_none().child(link)
+    }
+
     fn controls(&self, cx: &Context<ReposPage>) -> Div {
         let icon = Icon::new(IconName::Search)
             .size(px(12.))
@@ -146,21 +207,21 @@ impl ReposPage {
             .child(self.opens_a_menu(MenuOf::Dial, only, true, cx))
     }
 
-    fn list(&self, rows: &[RepoRow], shown: Option<&RepoRow>, cx: &Context<ReposPage>) -> Div {
-        let query = self.query(cx);
+    fn list(
+        &self,
+        rows: &[RepoRow],
+        shown: Option<&RepoRow>,
+        look: Look,
+        cx: &Context<ReposPage>,
+    ) -> Div {
         if rows.is_empty() {
-            let text = labels::no_repo_matches(if query.is_empty() {
-                self.only.map_or(labels::ANY, labels::dial)
-            } else {
-                &query
-            });
-            return quiet_text(text, cx).debug_selector(|| "no-repo-matches".to_string());
+            return self.no_results(cx);
         }
         let palette = cx.palette();
         let last = rows.len() - 1;
         let rows = rows.iter().enumerate().map(|(place, row)| {
             let is_shown = shown.is_some_and(|shown| shown.repo == row.repo);
-            repo_row(row, is_shown, cx)
+            repo_row(row, is_shown, look, cx)
                 .when(place == 0, |row| row.rounded_t(px(9.)))
                 .when(place == last, |row| row.rounded_b(px(9.)))
                 .when(place != last, |row| {
@@ -185,7 +246,7 @@ impl ReposPage {
     }
 }
 
-fn repo_row(row: &RepoRow, is_shown: bool, cx: &Context<ReposPage>) -> Stateful<Div> {
+fn repo_row(row: &RepoRow, is_shown: bool, look: Look, cx: &Context<ReposPage>) -> Stateful<Div> {
     let palette = cx.palette();
     let fill = hsla(palette.fill);
     let RepoId(id) = row.repo.clone();
@@ -230,4 +291,10 @@ fn repo_row(row: &RepoRow, is_shown: bool, cx: &Context<ReposPage>) -> Stateful<
                 ),
         )
         .children(row.dial.map(|dial| dial_pill(dial, cx)))
+        .children((look == Look::Alone).then(|| {
+            Icon::new(IconName::ChevronRight)
+                .size(px(12.))
+                .flex_none()
+                .text_color(hsla(palette.faint))
+        }))
 }

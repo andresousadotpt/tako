@@ -88,11 +88,11 @@ fn set_in(
 }
 
 fn dial(dial: LearningDial) -> RepoSetting {
-    RepoSetting::LearningDial(dial)
+    RepoSetting::LearningDial(Some(dial))
 }
 
 fn default_loop(name: &str) -> RepoSetting {
-    RepoSetting::DefaultLoop(name.to_string())
+    RepoSetting::DefaultLoop(Some(name.to_string()))
 }
 
 #[test]
@@ -124,6 +124,45 @@ fn a_change_keeps_comments_and_every_other_line() {
     setup.set(dial(LearningDial::Learn), json!("ship")).unwrap();
     let expected = COMMENTED.replace("learning_dial: ship", "learning_dial: learn");
     assert_eq!(setup.text(), expected);
+}
+
+#[test]
+fn use_my_default_takes_only_that_line_out() {
+    let setup = setup();
+    setup.write("settings.yaml", COMMENTED);
+    setup.set(default_loop("feature"), Value::Null).unwrap();
+    let no_loop = RepoSetting::DefaultLoop(None);
+    setup.set(no_loop, json!("feature")).unwrap();
+    assert_eq!(setup.text(), COMMENTED);
+    let no_dial = RepoSetting::LearningDial(None);
+    setup.set(no_dial.clone(), json!("ship")).unwrap();
+    assert_eq!(setup.text(), "# Work\ngit:\n    host: github\n");
+    assert_eq!(setup.settings().learning_dial, Value::Null);
+    setup.set(no_dial, Value::Null).unwrap();
+}
+
+#[test]
+fn use_my_default_works_on_the_only_line_of_a_file() {
+    let setup = setup();
+    setup.write("settings.yaml", "learning_dial: ship\n");
+    let no_dial = RepoSetting::LearningDial(None);
+    setup.set(no_dial, json!("ship")).unwrap();
+    let settings = setup.settings();
+    assert_eq!(
+        (settings.learning_dial, settings.error),
+        (Value::Null, None)
+    );
+    setup.set(dial(LearningDial::Learn), Value::Null).unwrap();
+    assert_eq!(setup.settings().learning_dial, json!("learn"));
+}
+
+#[test]
+fn use_my_default_never_removes_a_change_you_made_in_the_file() {
+    let setup = setup();
+    setup.write("settings.yaml", COMMENTED);
+    let refused = rpc_error(setup.set(RepoSetting::LearningDial(None), json!("learn")));
+    assert_eq!(refused.code, code::SETTINGS_CONFLICT);
+    assert_eq!(setup.text(), COMMENTED);
 }
 
 #[test]
@@ -247,4 +286,14 @@ fn business_knowledge_lists_its_rules_without_their_dates() {
             "Pay in EUR (not USD)"
         ]
     );
+}
+
+#[test]
+fn business_knowledge_you_cant_read_names_the_file() {
+    let setup = setup();
+    let file = setup.file("knowledge.md");
+    fs::create_dir_all(&file).unwrap();
+    let kept = setup.app.kept_rules(&RepoId(REPO.to_string())).unwrap();
+    assert!(kept.rules.is_empty());
+    assert_eq!(kept.error.unwrap().path, file);
 }

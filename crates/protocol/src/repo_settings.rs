@@ -39,8 +39,8 @@ pub struct RepoSettingsSetParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "setting", content = "value", rename_all = "snake_case")]
 pub enum RepoSetting {
-    LearningDial(LearningDial),
-    DefaultLoop(String),
+    LearningDial(Option<LearningDial>),
+    DefaultLoop(Option<String>),
 }
 
 impl RepoSetting {

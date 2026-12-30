@@ -45,7 +45,7 @@ pub fn dial_pill(dial: LearningDial, cx: &App) -> Div {
 impl ReposPage {
     pub(super) fn dial_control(&self, repo: &RepoId, cx: &Context<ReposPage>) -> Div {
         let palette = cx.palette();
-        let now = self.dial_of(repo, cx);
+        let now = self.readable_dial_of(repo, cx);
         let can_save = self.can_save(repo);
         let choices = EVERY_DIAL.map(|dial| {
             let is_picked = now == Some(dial);

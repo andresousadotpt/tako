@@ -93,6 +93,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_setting_with_no_value_takes_the_repos_own_away() {
+        let repo = RepoId("github.com/acme/api".to_string());
+        let mut every = EveryRepo::from(RepoSettingsList {
+            repos: vec![RepoSettings {
+                repo: repo.clone(),
+                learning_dial: json!("learn"),
+                default_loop: json!("feature"),
+                error: None,
+            }],
+        });
+        every.put(&repo, &RepoSetting::LearningDial(None));
+        assert_eq!(every.value(&repo, Kind::Dial), Value::Null);
+        assert_eq!(every.value(&repo, Kind::Loop), json!("feature"));
+    }
+
+    #[test]
     fn a_repos_own_value_comes_before_yours() {
         let read = |value| Own::<LearningDial>::read(&value);
         let yours = LearningDial::Ship;

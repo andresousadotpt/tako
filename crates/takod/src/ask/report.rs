@@ -75,6 +75,12 @@ pub fn fill(
             versions: versions(None),
             ..empty
         }),
+        ErrorSource::RepoSettings => Ok(ErrorReport {
+            headline: "tako can't list your repos.".to_string(),
+            what: "the list of repos on the Repos page".to_string(),
+            versions: versions(None),
+            ..empty
+        }),
         ErrorSource::Index => Ok(ErrorReport {
             headline: "The knowledge library has a problem.".to_string(),
             what: "the index of the knowledge library".to_string(),
@@ -707,6 +713,13 @@ mod tests {
     fn a_learner_model_that_cant_reset_gives_what_the_app_showed() {
         let report = Setup::new().fill(&ErrorSource::Learner).unwrap();
         assert_eq!(report.headline, "tako can't reset the learner model.");
+        assert_eq!(report.message, "fake stopped.");
+    }
+
+    #[test]
+    fn a_repo_list_that_fails_gives_what_the_app_showed() {
+        let report = Setup::new().fill(&ErrorSource::RepoSettings).unwrap();
+        assert_eq!(report.headline, "tako can't list your repos.");
         assert_eq!(report.message, "fake stopped.");
     }
 

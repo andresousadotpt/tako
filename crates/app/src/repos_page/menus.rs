@@ -9,7 +9,7 @@ use tako_protocol::storage::RepoId;
 use super::list::Sort;
 use super::{ReposPage, labels};
 use crate::arms_page::default_loop::loops_to_pick;
-use crate::parts::dropdown::{dropdown, dropdown_you_cant_open};
+use crate::parts::dropdown::{dropdown, dropdown_that_filters, dropdown_you_cant_open};
 use crate::parts::menu::under_the_control;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
@@ -70,16 +70,21 @@ impl ReposPage {
     ) -> Div {
         let id = of.id();
         let menu = self.menu.as_ref().filter(|menu| menu.of == of);
-        let control = match (can_open, menu) {
+        let filters = of == MenuOf::Dial && self.only.is_some();
+        let control = match (can_open, filters) {
             (false, _) => dropdown_you_cant_open(id, now, cx),
-            (true, Some(_)) => dropdown(id, now, cx),
-            (true, None) => {
-                dropdown(id, now, cx).on_click(cx.listener(move |page, _, window, cx| match of {
+            (true, true) => dropdown_that_filters(id, now, cx),
+            (true, false) => dropdown(id, now, cx),
+        };
+        let control = match menu {
+            None if can_open => {
+                control.on_click(cx.listener(move |page, _, window, cx| match of {
                     MenuOf::Sort => page.open_the_sort_menu(window, cx),
                     MenuOf::Dial => page.open_the_dial_menu(window, cx),
                     MenuOf::Loop => page.open_the_loop_menu(window, cx),
                 }))
             }
+            _ => control,
         };
         let menu = menu.map(|menu| under_the_control(menu.view.clone(), of.anchor()));
         div()

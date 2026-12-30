@@ -2,17 +2,20 @@ mod dial;
 pub mod labels;
 mod list;
 mod menus;
+mod nothing;
 mod own;
 mod panel;
+mod trouble;
 mod view;
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use gpui::{App, AppContext, Context, Entity, Subscription, Task, Window};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Subscription, Task, Window};
 use gpui_component::input::{InputEvent, InputState};
 use serde_json::Value;
+use tako_protocol::ask::ErrorSource;
 use tako_protocol::business_knowledge::KeptRules;
 use tako_protocol::loop_file::LoopFile;
 use tako_protocol::repo_settings::{
@@ -29,6 +32,9 @@ use crate::connection::repo_settings::RepoDetails;
 use crate::connection::{Connection, ConnectionEvent};
 use crate::link_state::LinkState;
 use crate::parts::repo_badge::name_of_repo;
+use crate::session_view::AskAnAgent;
+
+pub struct StartASession;
 
 struct Details {
     repo: RepoId,
@@ -44,6 +50,12 @@ struct AskedDetails {
     folder: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    Yours,
+    TheRepos,
+}
+
 pub struct ReposPage {
     connection: Entity<Connection>,
     search: Entity<InputState>,
@@ -51,10 +63,12 @@ pub struct ReposPage {
     sort: Sort,
     only: Option<LearningDial>,
     picked: Option<RepoId>,
+    opened: bool,
     own: Option<EveryRepo>,
     changes: u64,
     not_saved: BTreeMap<(RepoId, Kind), String>,
     cant_list: Option<String>,
+    ask_error: Option<(ErrorSource, String)>,
     details: Option<Details>,
     asked_list: Option<(u64, Vec<RepoId>)>,
     asked_details: Option<AskedDetails>,
@@ -64,6 +78,9 @@ pub struct ReposPage {
     reading_details: Task<()>,
     _subscriptions: [Subscription; 3],
 }
+
+impl EventEmitter<AskAnAgent> for ReposPage {}
+impl EventEmitter<StartASession> for ReposPage {}
 
 impl ReposPage {
     pub fn new(
@@ -96,10 +113,12 @@ impl ReposPage {
             sort: Sort::Recent,
             only: None,
             picked: None,
+            opened: false,
             own: None,
             changes: 0,
             not_saved: BTreeMap::new(),
             cant_list: None,
+            ask_error: None,
             details: None,
             asked_list: None,
             asked_details: None,
@@ -109,10 +128,6 @@ impl ReposPage {
             reading_details: Task::ready(()),
             _subscriptions: subscriptions,
         }
-    }
-
-    pub fn has_repos(&self, cx: &App) -> bool {
-        !self.repos(cx).is_empty()
     }
 
     pub fn open(&mut self, cx: &mut Context<ReposPage>) {
@@ -132,6 +147,8 @@ impl ReposPage {
         self.is_open = false;
         self.menu = None;
         self.not_saved.clear();
+        self.opened = false;
+        self.ask_error = None;
     }
 
     fn repos<'a>(&self, cx: &'a App) -> &'a [ListedRepo] {
@@ -148,7 +165,20 @@ impl ReposPage {
         }
     }
 
+    pub fn set_ask_error(
+        &mut self,
+        error: Option<(ErrorSource, String)>,
+        cx: &mut Context<ReposPage>,
+    ) {
+        self.ask_error = error;
+        cx.notify();
+    }
+
     fn rows(&self, cx: &App) -> Vec<RepoRow> {
+        self.rows_with(self.only, cx)
+    }
+
+    fn rows_with(&self, dial: Option<LearningDial>, cx: &App) -> Vec<RepoRow> {
         let last_used = &self.connection.read(cx).known_folders().last_used;
         let rows = self.repos(cx).iter().map(|listed| RepoRow {
             repo: listed.repo.clone(),
@@ -164,7 +194,7 @@ impl ReposPage {
         });
         let wanted = Wanted {
             query: self.query(cx),
-            dial: self.only,
+            dial,
             sort: self.sort,
         };
         wanted.rows(rows.collect())
@@ -175,14 +205,39 @@ impl ReposPage {
     }
 
     fn shown_in_the_panel<'a>(&self, rows: &'a [RepoRow]) -> Option<&'a RepoRow> {
-        let picked = rows
-            .iter()
-            .find(|row| Some(&row.repo) == self.picked.as_ref());
-        picked.or(rows.first())
+        self.picked_in(rows).or(rows.first())
+    }
+
+    fn opened_in<'a>(&self, rows: &'a [RepoRow]) -> Option<&'a RepoRow> {
+        self.picked_in(rows).filter(|_| self.opened)
+    }
+
+    fn picked_in<'a>(&self, rows: &'a [RepoRow]) -> Option<&'a RepoRow> {
+        let picked = self.picked.as_ref()?;
+        rows.iter().find(|row| row.repo == *picked)
     }
 
     fn pick(&mut self, repo: RepoId, cx: &mut Context<ReposPage>) {
         self.picked = Some(repo);
+        self.opened = true;
+        self.look_again(cx);
+    }
+
+    fn back_to_all_repos(&mut self, cx: &mut Context<ReposPage>) {
+        self.opened = false;
+        cx.notify();
+    }
+
+    fn clear_the_search(&mut self, window: &mut Window, cx: &mut Context<ReposPage>) {
+        self.search.update(cx, |search, cx| {
+            search.set_value("", window, cx);
+            search.focus(window, cx);
+        });
+        self.look_again(cx);
+    }
+
+    fn clear_the_filter(&mut self, cx: &mut Context<ReposPage>) {
+        self.only = None;
         self.look_again(cx);
     }
 
@@ -204,8 +259,7 @@ impl ReposPage {
 
     fn dial_of(&self, repo: &RepoId, cx: &App) -> Option<LearningDial> {
         self.own.as_ref()?.of(repo)?;
-        let yours = Own::read(&self.your_value(Kind::Dial, cx)).or(LearningDial::default());
-        Some(Own::read(&self.own_value(repo, Kind::Dial)).or(yours))
+        Some(Own::read(&self.own_value(repo, Kind::Dial)).or(self.your_dial(cx)))
     }
 
     fn your_loop(&self, cx: &App) -> String {
@@ -221,15 +275,42 @@ impl ReposPage {
         own.is_some_and(|own| own.error.is_none())
     }
 
+    fn readable_dial_of(&self, repo: &RepoId, cx: &App) -> Option<LearningDial> {
+        let is_readable = !self.is_unreadable(repo, Kind::Dial);
+        self.dial_of(repo, cx).filter(|_| is_readable)
+    }
+
+    fn whose(&self, repo: &RepoId, kind: Kind) -> Option<Whose> {
+        if !self.can_save(repo) || self.is_unreadable(repo, kind) {
+            return None;
+        }
+        Some(match self.own_value(repo, kind) {
+            Value::Null => Whose::Yours,
+            _ => Whose::TheRepos,
+        })
+    }
+
+    fn your_dial(&self, cx: &App) -> LearningDial {
+        Own::read(&self.your_value(Kind::Dial, cx)).or(LearningDial::default())
+    }
+
+    fn use_mine(&mut self, repo: RepoId, kind: Kind, cx: &mut Context<ReposPage>) {
+        let nothing = match kind {
+            Kind::Dial => RepoSetting::LearningDial(None),
+            Kind::Loop => RepoSetting::DefaultLoop(None),
+        };
+        self.save(repo, nothing, cx);
+    }
+
     fn set_the_dial(&mut self, repo: RepoId, dial: LearningDial, cx: &mut Context<ReposPage>) {
-        if self.is_unreadable(&repo, Kind::Dial) || self.dial_of(&repo, cx) != Some(dial) {
-            self.save(repo, RepoSetting::LearningDial(dial), cx);
+        if self.readable_dial_of(&repo, cx) != Some(dial) {
+            self.save(repo, RepoSetting::LearningDial(Some(dial)), cx);
         }
     }
 
     fn set_the_loop(&mut self, repo: RepoId, name: String, cx: &mut Context<ReposPage>) {
         if self.is_unreadable(&repo, Kind::Loop) || self.loop_of(&repo, cx) != name {
-            self.save(repo, RepoSetting::DefaultLoop(name), cx);
+            self.save(repo, RepoSetting::DefaultLoop(Some(name)), cx);
         }
     }
 
@@ -333,7 +414,7 @@ impl ReposPage {
                 self.cant_list = None;
             }
             Err(CallError::Closed) => {}
-            Err(error) => self.cant_list = Some(labels::cant_list(&error.to_string())),
+            Err(error) => self.cant_list = Some(error.to_string()),
         }
         self.look_again(cx);
     }
@@ -376,6 +457,13 @@ impl ReposPage {
     }
 
     #[cfg(test)]
+    fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<ReposPage>) {
+        self.search
+            .update(cx, |search, cx| search.set_value(text, window, cx));
+        self.look_again(cx);
+    }
+
+    #[cfg(test)]
     pub fn do_in_a_preview(
         &mut self,
         does: &str,
@@ -384,6 +472,15 @@ impl ReposPage {
     ) {
         match does {
             "dial menu" => self.open_the_dial_menu(window, cx),
+            "open a repo" => {
+                let repo = self.rows(cx).swap_remove(0).repo;
+                self.pick(repo, cx);
+            }
+            "only learn" => {
+                self.only = Some(LearningDial::Learn);
+                self.search_for("sync", window, cx);
+            }
+            "search with no match" => self.search_for("sinc", window, cx),
             "pick learn" => {
                 let repo = self.rows(cx).swap_remove(0).repo;
                 self.set_the_dial(repo, LearningDial::Learn, cx);

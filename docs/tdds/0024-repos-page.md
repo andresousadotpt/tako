@@ -64,7 +64,7 @@ The screens:
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                        |
 | `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out |
-| `business_knowledge.list`           | A repo's rules, without their dates, and the path of the file                                                       |
+| `business_knowledge.list`           | A repo's rules, without their dates, the path of the file, and why it can't be read                                 |
 | `language_server.choices_in_a_repo` | Step 2. What `language_server.choices` gives, for a repo and a language                                             |
 | `language_server.choose_in_a_repo`  | Step 2. What `language_server.choose` does, for a repo and a language                                               |
 
@@ -94,6 +94,7 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 | `repo_settings`              | `crates/protocol/`      | The dial, the loop, and their messages             |
 | `repo_settings_methods`      | `crates/takod/src/`     | Read them for every repo, and check and save one   |
 | `business_knowledge_methods` | `crates/takod/src/`     | Gets the list                                      |
+| `ask`                        | `crates/protocol/`      | Gets the error of a repo list that can't load      |
 | `language_server_methods`    | `crates/takod/src/`     | Step 2: gets the two ways to choose                |
 | `repos_page`                 | `crates/app/src/`       | The list, the search, the filters, and the panel   |
 | `repo_badge`                 | `crates/app/src/parts/` | Gets two larger sizes, for a row and for the panel |
@@ -108,7 +109,7 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 | A repo's `settings.yaml` is broken   | A box over the rows: "tako can't read settings.yaml", the line, the reason, and **Open file**. You can't change its rows |
 | A value in it that tako doesn't know | "tako can't read "deep" in settings.yaml. Pick one here to fix it."                                                      |
 | A save fails                         | "tako couldn't save this:" with the reason, under the row. The row shows the file's value                                |
-| `knowledge.md` can't be read         | A box in place of the rules: "tako can't read knowledge.md", the reason, and **Open file**                               |
+| `knowledge.md` can't be read         | A box in place of the rules: "tako can't read knowledge.md", the reason, its folder, and **Open file**                   |
 
 ## Options
 
