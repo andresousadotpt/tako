@@ -112,6 +112,10 @@ jobs:
               if: ${{ !cancelled() }}
               run: make test-coding-exercise
 
+            - name: Send real key events to a hidden window
+              if: ${{ !cancelled() }}
+              run: make test-mac-keys
+
     previews:
         runs-on: macos-15
         timeout-minutes: 60

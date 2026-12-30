@@ -14,6 +14,12 @@ path = "src/lib.rs"
 name = "tako-app"
 path = "src/main.rs"
 
+[[test]]
+name = "mac_keys"
+path = "tests/mac_keys/main.rs"
+harness = false
+test = false
+
 [features]
 measure = ["gpui/profiler"]
 tracy = ["tako-trace/tracy"]
@@ -69,3 +75,9 @@ tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui_platform_apple.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+raw-window-handle.workspace = true

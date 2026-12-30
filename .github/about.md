@@ -6,7 +6,7 @@ GitHub settings for this repo.
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/)               | One issue form per type: Bug, Feature, Task, Spike, Docs, Test. Plus Crash, a Bug form that **Send** fills in from a crash report. Each adds the `triage` label                                                              |
 | [workflows/check.yml](workflows/check.yml)       | Checks for `main` and for PRs with `run-ci`: `make check`, `make test-e2e`, and `cargo build --locked` on a Mac. The docs site, the Linux build, and zizmor on Linux                                                         |
-| [workflows/nightly.yml](workflows/nightly.yml)   | The slow checks, once a night on `main`: `make check-speed`, the language server tests, the sandbox of the coding exercise, and the previews                                                                                 |
+| [workflows/nightly.yml](workflows/nightly.yml)   | The slow checks, once a night on `main`: `make check-speed`, the language server tests, the sandbox of the coding exercise, real key events, and the previews                                                                |
 | [workflows/pages.yml](workflows/pages.yml)       | Build the docs site and publish it on GitHub Pages, on each push to `main` that changes a doc or the site                                                                                                                    |
 | [workflows/actions.lock](workflows/actions.lock) | The commit of every action the workflows use. Made with `gh actions-lock`                                                                                                                                                    |
 | [dependabot.yml](dependabot.yml)                 | Weekly updates for actions, crates, Prettier, TypeScript for the language server tests, and the docs site's packages, 7 days after each release. Not for the tree-sitter grammars: they keep the versions gpui-component has |
@@ -50,11 +50,11 @@ GH_TOKEN=$(gh auth token) make check-workflows
 
 [nightly.yml](workflows/nightly.yml) runs these on `main` every night at 03:17 UTC:
 
-| Job                | Runner     | What it runs                                                                                                                                                                                                                                                                                                                                |
-| ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `speed`            | `macos-15` | `make check-speed` with a real window                                                                                                                                                                                                                                                                                                       |
-| `language-servers` | `macos-15` | `make install-language-servers check-language-servers test-language-servers`: `takod` and the editor's keys with the real rust-analyzer and TypeScript 7. Then `make test-git-lfs`: a push with the real `git-lfs`. Then `make test-coding-exercise`: the sandbox of a [coding exercise](../docs/tdds/0023-practice.md#the-coding-exercise) |
-| `previews`         | `macos-15` | `make previews`. The pictures stay with the run for 14 days                                                                                                                                                                                                                                                                                 |
+| Job                | Runner     | What it runs                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `speed`            | `macos-15` | `make check-speed` with a real window                                                                                                                                                                                                                                                                                                                                                                      |
+| `language-servers` | `macos-15` | `make install-language-servers check-language-servers test-language-servers`: `takod` and the editor's keys with the real rust-analyzer and TypeScript 7. Then `make test-git-lfs`: a push with the real `git-lfs`. Then `make test-coding-exercise`: the sandbox of a [coding exercise](../docs/tdds/0023-practice.md#the-coding-exercise). Then `make test-mac-keys`: real key events to a hidden window |
+| `previews`         | `macos-15` | `make previews`. The pictures stay with the run for 14 days                                                                                                                                                                                                                                                                                                                                                |
 
 Run them on another branch when a change touches what they check, like the speed, the editor, the sandbox, or a screen:
 
@@ -69,6 +69,7 @@ make check-speed
 make test-language-servers
 make test-git-lfs
 make test-coding-exercise
+make test-mac-keys
 make previews
 ```
 

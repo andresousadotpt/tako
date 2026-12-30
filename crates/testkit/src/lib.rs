@@ -8,6 +8,7 @@ pub mod file_server;
 mod fixed_power_mode;
 mod fixed_system_protection;
 pub mod http;
+pub mod mac_keys;
 mod memory_secret_store;
 pub mod process;
 pub mod sample;
