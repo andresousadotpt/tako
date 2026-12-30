@@ -4,6 +4,7 @@ use std::path::Path;
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
+use tako_protocol::activity::{ActivityChanged, TurnState};
 use tako_protocol::arm::{
     ArmFailed, ArmId, ArmParams, ArmPaused, ArmStartParams, ArmTurnEnded, ArmUpdate,
 };
@@ -44,6 +45,16 @@ impl Running {
     fn turn_ends_with(&self, arm: &ArmId, stop_reason: &str) {
         let ended: ArmTurnEnded = self.next_of(method::ARM_TURN_ENDED, arm);
         assert_eq!(ended.stop_reason, stop_reason);
+    }
+
+    fn gets_its_prompt(&self, arm: &ArmId) {
+        let _: ArmParams = self.next_of(method::ARM_TURN_STARTED, arm);
+        self.next_where(|notification| {
+            notification.method == method::ACTIVITY_CHANGED && {
+                let changed: ActivityChanged = tako_integration::arms::params(notification);
+                changed.row.arm == *arm && matches!(changed.row.state, TurnState::Works { .. })
+            }
+        });
     }
 
     fn goes_on(&self, arm: &ArmId) {
@@ -135,7 +146,7 @@ fn canceling_the_first_turn_after_a_limit_lets_every_arm_go_on() {
     let calm = calm_arm(&arms);
     let waits = format!("    - expect: session/prompt\n    - wait_for_cancel\n{TURN}");
     let limited = limited_arm(&arms, PAST, &waits);
-    let _: ArmParams = arms.next_of(method::ARM_TURN_STARTED, &limited);
+    arms.gets_its_prompt(&limited);
     arms.app.cancel_arm(&limited).unwrap();
     arms.turn_ends_with(&limited, "cancelled");
     arms.goes_on(&calm);
