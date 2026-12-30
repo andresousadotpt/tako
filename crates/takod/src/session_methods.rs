@@ -12,11 +12,13 @@ use tako_protocol::session::{
 use tako_protocol::storage::RepoId;
 use tako_protocol::trust::ArmConfig;
 use tako_protocol::types::{Empty, SessionId, SessionOpenParams, SessionOpenResult};
+use tako_protocol::worktree::GitFailedData;
 
 use crate::arms;
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::folder_id;
+use crate::git::arm_repo::Refusal;
 use crate::index::Job;
 use crate::mode_methods;
 use crate::params::field;
@@ -34,6 +36,7 @@ pub type FolderRepos = Vec<(PathBuf, Option<RepoId>)>;
 pub struct Identified {
     pub repos: FolderRepos,
     plain: BTreeSet<PathBuf>,
+    refusal: Option<Refusal>,
 }
 
 impl Identified {
@@ -46,12 +49,26 @@ impl Identified {
         self.plain.contains(folder)
     }
 
+    pub fn why_git_doesnt_run(&self) -> Option<RpcError> {
+        self.refusal.as_ref().map(|refusal| {
+            RpcError::git_failed(GitFailedData {
+                command: None,
+                exit: None,
+                output: refusal.to_string(),
+                repo: None,
+            })
+        })
+    }
+
     pub fn of(git: &Path, home: &Path, folders: Vec<PathBuf>) -> Identified {
         let mut identified = Identified::default();
         for folder in folders {
             let identity = folder_id::identify(git, home, &folder);
             if identity.as_ref().is_some_and(|identity| identity.is_plain) {
                 identified.plain.insert(folder.clone());
+            }
+            if identity.is_none() && identified.refusal.is_none() {
+                identified.refusal = folder_id::why_git_doesnt_run(git, home, &folder);
             }
             let repo = identity.map(|identity| identity.repo);
             identified.repos.push((folder, repo));

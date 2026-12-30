@@ -8,6 +8,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
+use crate::arms::workplace;
 use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
@@ -55,6 +56,7 @@ pub async fn serve(
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
+    workplace::list_folders_of_every_session(&daemon).await;
     worktrees::record::keep_missing(&daemon).await;
     save_as_methods::settle_stopped_saves(&daemon);
     attach_methods::start(&daemon);

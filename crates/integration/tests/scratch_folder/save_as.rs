@@ -145,6 +145,31 @@ fn the_files_and_the_session_go_to_the_new_folder() {
 }
 
 #[test]
+fn takod_runs_no_filter_an_arm_set_before_the_save() {
+    let saving = Saving::new(&format!("{WRITES}{TURN}"));
+    start_and_end_the_turn(&saving.arms);
+    let mark = saving.agent.home.path().join("ran");
+    let command = format!("touch '{}'; cat", mark.display());
+    git(&saving.scratch, &["init", "--quiet"]);
+    fs::write(saving.scratch.join(".gitattributes"), "* filter=planted\n").unwrap();
+    git(&saving.scratch, &["add", "."]);
+    git(&saving.scratch, &["commit", "--quiet", "-m", "First"]);
+    for way in ["clean", "smudge"] {
+        let name = format!("filter.planted.{way}");
+        git(&saving.scratch, &["config", &name, &command]);
+    }
+    saving.save().unwrap();
+    let params = saving.arms.params(None, "fake", "Go on");
+    let error = rpc_error(saving.arms.app.start_arm(&params));
+    assert!(
+        error.message.contains("filter.planted"),
+        "{}",
+        error.message
+    );
+    assert!(!mark.exists());
+}
+
+#[test]
 fn an_arm_goes_on_there_and_knows_its_old_thread() {
     let saving = Saving::new(&format!("{WRITES}{TURN}{TURN}"));
     let arm = start_and_end_the_turn(&saving.arms);

@@ -343,6 +343,9 @@ async fn spawn(daemon: &Arc<Daemon>, spec: &mut ArmSpec) -> Result<Spawned, Fail
         .await
         .map_err(internal_failure)?;
     let plan = trust_methods::arm::fit_plan(daemon, spec, place.folder()).await?;
+    workplace::list_its_folders(daemon, spec, &place)
+        .await
+        .map_err(internal_failure)?;
     let launched = launch(daemon, spec, &plan, place.folder())?;
     Ok(Spawned { place, launched })
 }
