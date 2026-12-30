@@ -26,3 +26,5 @@ Exports of the page "6 Build your own" in [mockups.figcraft](../../mockups.figcr
 22. [235-token-use-dark.png](235-token-use-dark.png): the same in dark
 23. [236-turn-on.png](236-turn-on.png): **Turn on** for an arm that a repo or you turned off
 24. [236-turn-on-dark.png](236-turn-on-dark.png): the same in dark
+25. [247-move-an-arm.png](247-move-an-arm.png): move an arm to another stage, by dragging it or in its panel
+26. [247-move-an-arm-dark.png](247-move-an-arm-dark.png): the same in dark

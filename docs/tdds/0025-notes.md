@@ -16,15 +16,15 @@ What's decided already:
 
 The screens:
 
-| Screen                                                                                                                                 | What it shows                           | Approved |
-| -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | -------- |
-| [19](../../design/previews/notes/19-notes.png)                                                                                         | The page: the list, and the open note   | Yes      |
-| [248](https://github.com/andresousadotpt/tako/blob/3c866e8bc298798c85357dc1be4720caa015ff0d/design/previews/notes/248-no-notes.png)    | No notes yet                            | Not yet  |
-| [249](https://github.com/andresousadotpt/tako/blob/3c866e8bc298798c85357dc1be4720caa015ff0d/design/previews/notes/249-no-results.png)  | A search or a filter that finds nothing | Not yet  |
-| [250](https://github.com/andresousadotpt/tako/blob/3c866e8bc298798c85357dc1be4720caa015ff0d/design/previews/notes/250-narrow-list.png) | The list in a narrow window             | Not yet  |
-| [251](https://github.com/andresousadotpt/tako/blob/3c866e8bc298798c85357dc1be4720caa015ff0d/design/previews/notes/251-narrow-note.png) | An open note in a narrow window         | Not yet  |
+| Screen                                                 | What it shows                           | Approved |
+| ------------------------------------------------------ | --------------------------------------- | -------- |
+| [19](../../design/previews/notes/19-notes.png)         | The page: the list, and the open note   | Yes      |
+| [248](../../design/previews/notes/248-no-notes.png)    | No notes yet                            | Yes      |
+| [249](../../design/previews/notes/249-no-results.png)  | A search or a filter that finds nothing | Yes      |
+| [250](../../design/previews/notes/250-narrow-list.png) | The list in a narrow window             | Yes      |
+| [251](../../design/previews/notes/251-narrow-note.png) | An open note in a narrow window         | Yes      |
 
-Screens 248 to 251 are in pull request #268. [Still to draw](#still-to-draw) lists what no screen shows.
+@andresousadotpt approved screens 248 to 251 on 2026-12-30. [Still to draw](#still-to-draw) lists what no screen shows.
 
 ### What exists today
 
