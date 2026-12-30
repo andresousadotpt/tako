@@ -7,7 +7,7 @@ use tako_terminal::visible;
 
 use super::PracticePage;
 use super::card::id_of;
-use super::rows::{error_box, small_gray, text_under, your_way_box};
+use super::rows::{failed_test_box, small_gray, text_under, your_way_box};
 use crate::labels::practice as labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::working::working;
@@ -61,7 +61,7 @@ pub(super) fn what_the_test_said(tried: &Tried, cx: &App) -> Vec<AnyElement> {
         Tried::Passed { says } => vec![your_way_box(says, cx).into_any_element()],
         Tried::Failed { says, output } => {
             let output = Some(output).filter(|output| !output.is_empty());
-            let output = output.map(|output| error_box(output, cx).into_any_element());
+            let output = output.map(|output| failed_test_box(output, cx).into_any_element());
             let says = text_under(&labels::the_code_says(says), cx);
             output
                 .into_iter()

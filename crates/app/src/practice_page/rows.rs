@@ -213,6 +213,10 @@ pub fn error_box(text: &str, cx: &App) -> Div {
         .text_color(hsla(cx.palette().error))
 }
 
+pub fn failed_test_box(output: &str, cx: &App) -> Div {
+    error_box(output, cx).bg(hsla(cx.palette().error_box))
+}
+
 pub fn diff_box(diff: &str, cx: &App) -> Div {
     let palette = cx.palette();
     let lines = diff.lines().map(|line| {
