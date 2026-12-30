@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
 use tako_protocol::loop_file::LoopEntry;
@@ -30,6 +32,8 @@ pub struct TaskRun {
     pub learning: LearningOfRun,
     pub run: Run,
     pub arms: Vec<RunArm>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub beside: BTreeMap<ArmId, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<WordsAtAGate>,
 }
@@ -141,6 +145,13 @@ impl TaskRun {
 
     pub fn arm(&self, arm: &ArmId) -> Option<&RunArm> {
         self.arms.iter().find(|listed| listed.arm == *arm)
+    }
+
+    pub fn shown_name_of(&self, arm: &ArmId) -> Option<&str> {
+        let in_a_stage = self.arm(arm).map(|listed| &listed.shown_name);
+        in_a_stage
+            .or_else(|| self.beside.get(arm))
+            .map(String::as_str)
     }
 
     pub fn says_if_it_passed(&self, arm: &RunArm) -> bool {

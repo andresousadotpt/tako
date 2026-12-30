@@ -40,7 +40,7 @@ use crate::link_state::LinkState;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
 use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
-use crate::parts::row_under::card_under;
+use crate::parts::row_under::{LaterRows, card_under};
 use crate::parts::story_row::{ARROW_WIDTH, heading_row, side_effect_file_row, side_effect_row};
 use crate::parts::story_why::why_row;
 use crate::pins::{self, PinPlace, PlacedPin, WantedPin};
@@ -1375,6 +1375,8 @@ impl Render for StoryView {
         let near = self.rows.near(tops.iter().flatten());
         let view = cx.entity();
         let with_rows = view.clone();
+        let rows_under_lines = self.rows_under_lines();
+        let later_rows = LaterRows::of(&rows_under_lines);
         div().size_full().child(self.measure_width()).child(
             Diff::new(&self.diff)
                 .border_0()
@@ -1383,10 +1385,11 @@ impl Render for StoryView {
                 .change_background(false)
                 .decorations(near.iter().map(|row| line_color(row, cx)))
                 .span_highlights(near.iter().flat_map(|row| word_colors(row, cx)))
-                .annotations(self.rows_under_lines())
+                .annotations(rows_under_lines)
                 .render_annotation(move |annotation, window, cx| {
                     let view = with_rows.read(cx);
-                    view.render_row_under(annotation, window, cx)
+                    let drawn = view.render_row_under(annotation, window, cx);
+                    later_rows.add_the_missing_border(annotation, drawn)
                 })
                 .notice(move |file, window, cx| {
                     let row = view.update(cx, |view, cx| {

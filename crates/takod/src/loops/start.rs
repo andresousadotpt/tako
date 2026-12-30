@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -281,6 +282,7 @@ impl Beginning<'_> {
             learning: LearningOfRun::new(self.dial, &self.picked.fields),
             run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
             arms: Vec::new(),
+            beside: BTreeMap::new(),
             words: Vec::new(),
         }
     }

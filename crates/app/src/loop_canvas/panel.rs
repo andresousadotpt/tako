@@ -20,6 +20,7 @@ use crate::parts::menu::{opens_a_menu, under_the_control};
 use crate::parts::model_cell::model_cell;
 use crate::parts::raised::raised;
 use crate::pull_requests::draw::blue_text;
+use crate::theme::off_field::off_field;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -292,10 +293,12 @@ impl LoopCanvas {
     fn words_field(&self, name: &'static str, cx: &Context<LoopCanvas>) -> Option<Div> {
         let palette = cx.palette();
         let words = self.words.as_ref()?;
+        let is_off = !self.can_change(cx);
         let field = Textarea::new(&words.field)
             .small()
-            .disabled(!self.can_change(cx))
+            .disabled(is_off)
             .text_role(TextRole::Detail, cx);
+        let field = off_field(field, is_off, cx);
         Some(
             div()
                 .debug_selector(|| "words-of-the-loop".to_string())

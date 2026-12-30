@@ -2,11 +2,13 @@ pub mod components;
 #[cfg(test)]
 mod contrast;
 pub mod fonts;
+pub mod off_field;
 pub mod palette;
 pub mod syntax;
 pub mod type_scale;
 
 use gpui::{App, Hsla, rgb};
+use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{ActiveTheme, Theme, ThemeMode};
 use tako_protocol::terminal::{Rgb, TerminalColors};
 
@@ -29,7 +31,12 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
     });
     Theme::change(mode, None, cx);
     let letters_you_typed = hsla(cx.palette().tako_blue_text);
-    Theme::update(cx, |theme| theme.blue = letters_you_typed);
+    Theme::update(cx, |theme| {
+        theme.blue = letters_you_typed;
+        if theme.scrollbar_mode == ScrollbarMode::Always {
+            theme.scrollbar_mode = ScrollbarMode::Hover;
+        }
+    });
 }
 
 pub fn choose_fonts(fonts: Fonts, cx: &mut App) {
@@ -93,4 +100,29 @@ fn to_rgb(color: Color) -> Rgb {
 
 pub fn hsla(color: Color) -> Hsla {
     rgb(color.0).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[gpui::test]
+    fn scroll_bars_never_stay_visible(cx: &mut TestAppContext) {
+        let after_apply = |mode, cx: &mut App| {
+            Theme::set_scrollbar_mode(mode, cx);
+            apply(ThemeMode::Light, cx);
+            cx.theme().scrollbar_mode
+        };
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            for (system, shown) in [
+                (ScrollbarMode::Always, ScrollbarMode::Hover),
+                (ScrollbarMode::Scrolling, ScrollbarMode::Scrolling),
+            ] {
+                assert_eq!(after_apply(system, cx), shown);
+            }
+        });
+    }
 }
