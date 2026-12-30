@@ -77,6 +77,7 @@ pub struct Git {
     search_path: Option<OsString>,
     writes: Arc<RepoWrites>,
     own_env: Vec<(OsString, OsString)>,
+    deadline: Option<Instant>,
     git_folders: Option<GitFolders>,
     arm_folders: ArmFolders,
     passed: Passed,
@@ -112,6 +113,7 @@ impl Git {
             search_path: None,
             writes: Arc::default(),
             own_env: Vec::new(),
+            deadline: None,
             git_folders: None,
             arm_folders: ArmFolders::in_home(home),
             passed: Passed::default(),
@@ -201,6 +203,21 @@ impl Git {
         self
     }
 
+    pub fn until(mut self, deadline: Instant) -> Git {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
+    fn time_left(&self, limit: Duration) -> Duration {
+        self.deadline.map_or(limit, |deadline| {
+            limit.min(deadline.saturating_duration_since(Instant::now()))
+        })
+    }
+
     pub fn with_hooks(&self, hooks: Hooks, folder: &Path) -> Result<Git, GitError> {
         let mut git = self.clone();
         if hooks == Hooks::Off || self.an_arm_can_write_its_hooks(folder)? {
@@ -232,7 +249,7 @@ impl Git {
             .env("GIT_OPTIONAL_LOCKS", "0")
             .envs(extra.env.iter().copied());
         let limit = extra.limit.unwrap_or(LOCAL_LIMIT);
-        run(&mut command, args, extra.input, limit)
+        run(&mut command, args, extra.input, self.time_left(limit))
     }
 
     pub fn read_line(&self, folder: &Path, args: &[&str]) -> Result<String, GitError> {
@@ -254,8 +271,11 @@ impl Git {
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            retry_while_locked(|| run(&mut self.command(folder, args)?, args, None, limit))
-                .map(drop)
+            retry_while_locked(|| {
+                let limit = self.time_left(limit);
+                run(&mut self.command(folder, args)?, args, None, limit)
+            })
+            .map(drop)
         })
     }
 
@@ -270,6 +290,7 @@ impl Git {
         self.writes.one_at_a_time(&repo, || {
             retry_while_locked(|| {
                 let input = Some(input.to_vec());
+                let limit = self.time_left(limit);
                 run(&mut self.command(folder, args)?, args, input, limit)
             })
             .map(drop)
@@ -284,6 +305,7 @@ impl Git {
     ) -> Result<Finished, GitError> {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
+            let limit = self.time_left(limit);
             finish(&mut self.command(folder, args)?, args, None, limit)
         })
     }
@@ -468,6 +490,21 @@ mod tests {
             printed,
             "0 never 0 /usr/bin:/bin -C /repo -c core.fsmonitor=false status"
         );
+    }
+
+    #[test]
+    fn a_deadline_ends_reads_and_writes_before_their_own_limit() {
+        let repo = TestRepo::with_a_commit();
+        let program = repo.path().join("slow-git");
+        fs::write(&program, "#!/bin/sh\nsleep 30\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let git = Git::new(&program, repo.path()).until(started + Duration::from_millis(200));
+        let read = git.read(repo.path(), &["status"]);
+        let write = git.write(repo.path(), &["add", "."], CHECKOUT_LIMIT);
+        assert!(matches!(read, Err(GitError::TooSlow { .. })));
+        assert!(matches!(write, Err(GitError::TooSlow { .. })));
+        assert!(started.elapsed() < LOCAL_LIMIT);
     }
 
     #[test]

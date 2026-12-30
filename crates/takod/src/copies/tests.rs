@@ -94,6 +94,7 @@ fn small_limits() -> Limits {
         files: 3,
         bytes: 100,
         bytes_of_a_file: 60,
+        deadline: None,
     }
 }
 
@@ -528,4 +529,16 @@ fn a_folder_thats_gone_keeps_its_copies() {
     fs::create_dir(course.folder.path()).unwrap();
     course.put_back(&save.commit);
     assert_eq!(fs::read(course.path("notes.md")).unwrap(), b"one\n");
+}
+
+#[test]
+fn a_read_of_the_folder_gives_up_at_its_deadline() {
+    let course = Course::new();
+    let git = course.copies.git().clone();
+    assert!(course.copies.tree_now(&git).is_ok());
+    let late = git.clone().until(Instant::now());
+    assert!(course.copies.tree_now(&late).is_err());
+    let _saving = course.copies.one_at_a_time();
+    let soon = git.until(Instant::now() + TURN_POLL);
+    assert!(course.copies.tree_now(&soon).is_err());
 }

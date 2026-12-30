@@ -11,7 +11,7 @@ const KIND: &str = "/kind";
 const LOCATIONS: &str = "/locations";
 const SWITCH_MODE: &str = "switch_mode";
 const EDIT_KINDS: [&str; 3] = ["edit", "delete", "move"];
-const READ_KINDS: [&str; 2] = ["read", "search"];
+pub const READ_KINDS: [&str; 2] = ["read", "search"];
 const SCHEME_GAP: &str = "://";
 const DEFAULT_SCHEME: &str = "https://";
 
