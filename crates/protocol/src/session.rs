@@ -186,6 +186,10 @@ impl SessionArm {
         self.worktree.as_deref() == Some(folder)
     }
 
+    pub fn comes_back_with_a_prompt(&self) -> bool {
+        self.state == ArmState::Stopped && self.has_agent_session
+    }
+
     pub fn work_folder(&self) -> Option<&Path> {
         self.worktree.as_deref().or(self.your_folder.as_deref())
     }

@@ -109,6 +109,30 @@ fn an_attached_arm_turns_the_composer_off_until_it_detaches(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn after_you_exit_its_cli_the_arm_takes_your_next_message(cx: &mut TestAppContext) {
+    let harness = open_api_session(vec![attached_arm("claude-code-1", "claude-code")], cx);
+    let mut back = listed_arm("claude-code-1", "claude-code", false);
+    back["state"] = json!("stopped");
+    back["has_agent_session"] = json!(true);
+    change_arms(&harness, vec![back], cx);
+    assert_eq!(
+        chip_state(&harness, "claude-code-1", cx).as_deref(),
+        Some("Ready")
+    );
+    assert_eq!(
+        composer_of(&harness, "claude-code-1", cx),
+        Some(Composer::Free)
+    );
+    harness.click("composer-input", cx);
+    let window = harness.window(cx);
+    cx.simulate_input(window.into(), "Go on.");
+    cx.simulate_keystrokes(window.into(), "enter");
+    cx.run_until_parked();
+    let sent = harness.takod.sent(method::ARM_PROMPT);
+    assert_eq!(sent[0]["arm"], "claude-code-1");
+}
+
+#[gpui::test]
 fn a_session_opened_with_an_attached_arm_shows_it_attached(cx: &mut TestAppContext) {
     let harness = open_api_session(vec![attached_arm("claude-code-1", "claude-code")], cx);
     harness.hover("arm-chip-claude-code-1", cx);

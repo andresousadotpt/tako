@@ -443,6 +443,7 @@ pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone
     }
     match arm.state {
         ArmState::Failed => "Failed".to_string(),
+        ArmState::Stopped if arm.comes_back_with_a_prompt() => "Ready".to_string(),
         ArmState::Stopped => "Stopped".to_string(),
         ArmState::Attached => format!("Open in {agent}'s CLI"),
         ArmState::Running => {
@@ -715,6 +716,7 @@ pub enum Composer {
 impl Composer {
     pub fn of(arm: &SessionArm) -> Composer {
         match arm.state {
+            ArmState::Stopped if arm.comes_back_with_a_prompt() => Composer::Free,
             ArmState::Stopped => Composer::Off("This arm stopped. Pick + Arm to start a new one."),
             ArmState::Attached => Composer::InItsCli,
             ArmState::Running if arm.in_turn => Composer::InTurn,
@@ -1182,7 +1184,7 @@ mod tests {
             waits_for: None,
             failure: None,
             goes_on: false,
-            has_agent_session: true,
+            has_agent_session: state != ArmState::Stopped,
             prompt_waits: false,
             config: ArmConfig::On,
             usage: None,
@@ -1250,6 +1252,14 @@ mod tests {
             state(&arm(ArmState::Attached, false)),
             "Open in Claude Code's CLI"
         );
+    }
+
+    #[test]
+    fn a_stopped_arm_that_still_has_its_agent_session_takes_a_prompt() {
+        let mut back_from_its_cli = arm(ArmState::Stopped, false);
+        back_from_its_cli.has_agent_session = true;
+        assert_eq!(state(&back_from_its_cli), "Ready");
+        assert_eq!(Composer::of(&back_from_its_cli), Composer::Free);
     }
 
     #[test]

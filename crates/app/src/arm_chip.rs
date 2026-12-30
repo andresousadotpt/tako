@@ -211,6 +211,7 @@ fn dot_color(arm: &SessionArm, state: &ChipState, cx: &App) -> Hsla {
         ArmState::Running if arm.waits_for.is_some() => palette.faint,
         ArmState::Running if arm.in_turn => palette.active,
         ArmState::Running => palette.success,
+        ArmState::Stopped if arm.comes_back_with_a_prompt() => palette.success,
         ArmState::Failed => palette.error,
         ArmState::Attached | ArmState::Stopped => palette.faint,
     };

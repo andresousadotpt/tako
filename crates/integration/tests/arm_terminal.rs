@@ -220,7 +220,7 @@ fn the_arm_is_locked_until_the_cli_exits_and_then_works_in_tako() {
     let exited: TerminalExited = serde_json::from_value(exited.params.unwrap()).unwrap();
     assert_eq!(exited.terminal, terminal.terminal);
     assert_eq!(exited.exit, TerminalExit::Code(3));
-    assert_eq!(setup.state(), ArmState::Stopped);
+    assert!(listed_arm(&setup.arms, &setup.arm).comes_back_with_a_prompt());
     assert!(!setup.saved().contains("attached:"));
     let same_agent_session = format!("{LOADS}    - expect: session/load\n{TURN}");
     setup.agent.write_script(&same_agent_session);
