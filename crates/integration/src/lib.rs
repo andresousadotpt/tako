@@ -87,6 +87,10 @@ impl TestTakod {
         self.home.path()
     }
 
+    pub fn shared_home(&self) -> Arc<TempHome> {
+        Arc::clone(&self.home)
+    }
+
     pub fn socket_path(&self) -> std::path::PathBuf {
         self.home.socket_path()
     }

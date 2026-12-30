@@ -10,6 +10,8 @@ The screens:
 
 - [Screen 9](../../design/previews/repos-and-settings/9-repos.png): the list, and the panel of the repo you picked.
 - [Screen 92](../../design/previews/repos-and-settings/92-repos-language-servers.png): language servers in that panel. The [fixes](../../design/fixes.md#editor) give two choices a new text.
+- [Screen 254](../../design/previews/repos-and-settings/254-repos-states.png): your default or the repo's own, no results, and what goes wrong.
+- Screens [255](../../design/previews/repos-and-settings/255-repos-narrow-list.png) and [256](../../design/previews/repos-and-settings/256-repos-narrow-repo.png): under 1,180 px, you see the list or one repo. **All repos** goes back to the list.
 
 ### What exists today
 
@@ -98,15 +100,15 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 
 ### Errors
 
-Each one uses the look and the words another page has.
+[Screen 254](../../design/previews/repos-and-settings/254-repos-states.png) shows each one. An error in a box has **Ask an agent**.
 
-| What fails                           | What you see                                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| The settings can't be listed         | "tako can't list your repos:" with the reason, above the list                             |
-| A repo's `settings.yaml` is broken   | "tako can't read settings.yaml:" with the line and the reason. You can't change its rows  |
-| A value in it that tako doesn't know | "tako can't read "deep" in settings.yaml. Pick one here to fix it."                       |
-| A save fails                         | "tako couldn't save this:" with the reason, under the row. The row shows the file's value |
-| `knowledge.md` can't be read         | "tako can't read knowledge.md:" with the reason                                           |
+| What fails                           | What you see                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| The settings can't be listed         | A box in place of the list: "tako can't list your repos", the reason, and **Try again**                                  |
+| A repo's `settings.yaml` is broken   | A box over the rows: "tako can't read settings.yaml", the line, the reason, and **Open file**. You can't change its rows |
+| A value in it that tako doesn't know | "tako can't read "deep" in settings.yaml. Pick one here to fix it."                                                      |
+| A save fails                         | "tako couldn't save this:" with the reason, under the row. The row shows the file's value                                |
+| `knowledge.md` can't be read         | A box in place of the rules: "tako can't read knowledge.md", the reason, and **Open file**                               |
 
 ## Options
 
@@ -128,26 +130,24 @@ Each one uses the look and the words another page has.
 
 ## Plan
 
-1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Built, except **Use my default** and the states that wait for a drawing.
+1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Also **Use my default**, and the states of screens 254 to 256.
 2. **Language servers:** the two messages, and the editor's card over the page. This step gets a security review of its own.
-3. **Side-by-side check** of screens 9 and 92, in light and dark, with `make previews`.
+3. **Side-by-side check** of screens 9, 92, and 254 to 256, in light and dark, with `make previews`.
 
 ## Open
 
-- **What no screen shows yet:** a broken file, a save that fails, no results, a narrow window, and dark mode. The page uses what other pages have. None of these has **Ask an agent** yet, which the [design rules](../../design/README.md) ask for on every error.
 - **What the fixes ask for,** with no screen: the git host, the base remote, MCP servers, and trust.
-- **The text under Learn and Ship.** Screen 9 only has the one for Balanced, so the other two show none.
 - **Sort.** Screen 9 only shows Recent. The page also has Name.
 - **The count.** Screen 9 says 4 in the sidebar and 128 on the page. tako shows every repo in both.
 - **A repo with no choice yet** for a language: screen 92 only shows saved choices.
 - **"Too many folders to watch"** on the page, from [TDD 0011](0011-git.md).
 - **Your own badge color** (#136).
 - **A folder you deleted.** The default loop's menu reads the loops of the folder you used last. When that folder is gone, the menu shows only your loops and tako's.
-- **A repo with no remote** shows its folder in place of its ID, and **a repo with no rules** shows only the name of the file. No screen shows either one.
 
 What @andresousadotpt decided on 2026-12-30:
 
 - **The plan is accepted,** with **Use my default** added.
+- **Screens 254 to 256** show what screen 9 leaves out.
 
 ## Sources
 

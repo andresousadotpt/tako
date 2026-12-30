@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use gpui::{
-    Anchor, AppContext, Context, Div, InteractiveElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    Anchor, AppContext, Context, Div, InteractiveElement, ParentElement, SharedString, Styled,
+    Window, div, px,
 };
 use serde_json::{Value, json};
 use tako_protocol::loop_file::{LoopFile, LoopFileContent};
@@ -58,8 +58,9 @@ impl ArmsPage {
         let connection = self.connection.read(cx);
         let can_save = connection.settings_arrived() && connection.settings_file_error().is_none();
         let control = if can_save {
-            dropdown("default-loop", label, cx)
-                .on_click(cx.listener(|page, _, window, cx| page.open_default_menu(window, cx)))
+            let open = cx.listener(|page, _, window, cx| page.open_default_menu(window, cx));
+            let control = dropdown("default-loop", label, cx);
+            self.opens(&MenuOf::DefaultLoop, control, open, cx)
         } else {
             dropdown_you_cant_open("default-loop", label, cx)
         };

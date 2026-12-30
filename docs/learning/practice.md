@@ -26,7 +26,7 @@ Arms hit errors and fix them, and you never see it. But solving errors is one wa
 
 - **Only errors that teach a concept,** like a call that was never awaited. Not a typo or a missing import.
 - **Only in an area that's new to you,** or that you're still learning.
-- **Only when the fix worked:** the command that failed passes after it.
+- **Only when the fix worked:** the command that failed passes after the arm changed a file. It doesn't matter how the arm changed it. A command that was interrupted proves nothing.
 - **At most one per task.**
 - The item shows the error and hides the fix. tako removes secrets from the error first.
 

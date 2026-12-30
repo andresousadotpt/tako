@@ -4,9 +4,10 @@ use tako_protocol::activity::LinesChanged;
 use tako_protocol::storage::RepoId;
 
 use crate::git::changes::{self, Change};
-use crate::git::{Git, GitError};
+use crate::git::hooks::Hooks;
+use crate::git::{Git, GitError, staging};
 
-const ADD_EVERYTHING: [&str; 3] = ["add", "--all", "--ignore-errors"];
+const GO_ON_AFTER_AN_ERROR: [&str; 1] = ["--ignore-errors"];
 const OBJECTS: [&str; 4] = [
     "rev-parse",
     "--path-format=absolute",
@@ -24,8 +25,7 @@ pub struct WorktreeAtStart {
 impl WorktreeAtStart {
     pub fn read(git: &Git, worktree: &Path) -> Result<WorktreeAtStart, GitError> {
         let own = tempfile::tempdir().map_err(GitError::Files)?;
-        let theirs = git.read_line(worktree, &OBJECTS)?;
-        let git = git.clone().with_objects(own.path(), Path::new(&theirs));
+        let git = with_own_objects(git, worktree, own.path())?;
         let tree = tree_of(&git, worktree)?;
         Ok(WorktreeAtStart {
             git,
@@ -48,10 +48,18 @@ impl WorktreeAtStart {
     }
 }
 
-fn tree_of(git: &Git, worktree: &Path) -> Result<String, GitError> {
+pub fn with_own_objects(git: &Git, worktree: &Path, own: &Path) -> Result<Git, GitError> {
+    let theirs = git.read_line(worktree, &OBJECTS)?;
+    let git = git.with_hooks(Hooks::Off, worktree)?;
+    Ok(git.with_objects(own, Path::new(&theirs)))
+}
+
+pub fn tree_of(git: &Git, worktree: &Path) -> Result<String, GitError> {
     let index = changes::index_with(git, worktree, &[])?;
     let git = git.clone().with_index(index.path());
-    git.read(worktree, &ADD_EVERYTHING)?;
+    for step in staging::of_everything(&git, worktree, &GO_ON_AFTER_AN_ERROR)? {
+        git.read_input(worktree, &step.args, step.input)?;
+    }
     git.read_line(worktree, &["write-tree"])
 }
 
@@ -98,11 +106,10 @@ impl TurnLines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::test_repo;
     use crate::worktrees::test_worktree::TestWorktree;
 
     fn start_of(test: &TestWorktree) -> WorktreeAtStart {
-        WorktreeAtStart::read(&test_repo::git(), test.path()).unwrap()
+        WorktreeAtStart::read(&test.takods_git(), test.path()).unwrap()
     }
 
     fn lines_since(start: &WorktreeAtStart) -> Option<LinesChanged> {
@@ -149,6 +156,6 @@ mod tests {
         let _start = start_of(&test);
         let object = test.git(&["hash-object", "scratch.txt"]);
         let is_there = ["cat-file", "-e", object.trim()];
-        assert!(test_repo::git().read(test.path(), &is_there).is_err());
+        assert!(test.takods_git().read(test.path(), &is_there).is_err());
     }
 }

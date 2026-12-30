@@ -6,6 +6,7 @@ use serde_json::Value;
 use tako_protocol::git_host::HostType;
 use tako_protocol::storage::{FileError, KeyPath, RepoId, SettingsSetParams};
 
+use crate::git::hooks::Hooks;
 use crate::layout::SETTINGS_FILE;
 use crate::settings::{Reload, SetError, SettingsStore};
 use crate::trust::record::{create_folder, repo_folder};
@@ -59,6 +60,16 @@ fn change(
     let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
     let changes = changes(&store.snapshot().values);
     store.write_together(&changes).map(drop)
+}
+
+impl GitSettings {
+    pub fn git_hooks(&self) -> Hooks {
+        if self.hooks == Some(true) {
+            Hooks::On
+        } else {
+            Hooks::Off
+        }
+    }
 }
 
 pub fn read_git(home: &Path, repo: &RepoId) -> Result<GitSettings, FileError> {

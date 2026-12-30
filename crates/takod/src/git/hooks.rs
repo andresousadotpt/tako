@@ -23,12 +23,23 @@ pub enum Hooks {
 }
 
 pub fn has_any(git: &Git, worktree: &Path) -> Result<bool, GitError> {
-    let args = ["rev-parse", "--path-format=absolute", "--git-path", "hooks"];
-    let folder = PathBuf::from(git.read_line(worktree, &args)?);
+    let folder = folder_of(git, worktree)?;
     let has_a_file = RUN_ON_A_COMMIT_OR_A_PUSH
         .iter()
         .any(|name| runs(&folder.join(name)));
     Ok(has_a_file || HooksInTheConfig::read(git, worktree)?.any_runs_on_a_commit_or_a_push())
+}
+
+fn folder_of(git: &Git, worktree: &Path) -> Result<PathBuf, GitError> {
+    let ask = |what: &[&str]| {
+        let args = [&["rev-parse", "--path-format=absolute"], what].concat();
+        git.read_line(worktree, &args).map(PathBuf::from)
+    };
+    if git.an_arm_can_write_its_hooks(worktree)? {
+        Ok(ask(&["--git-common-dir"])?.join("hooks"))
+    } else {
+        ask(&["--git-path", "hooks"])
+    }
 }
 
 pub fn all_off(git: &Git, folder: &Path) -> Result<Vec<(OsString, OsString)>, GitError> {

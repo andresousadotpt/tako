@@ -13,6 +13,7 @@ use gpui_component::input::{InputEvent, InputState};
 use tako_app::live_sessions::LiveSession;
 use tako_protocol::guess::{
     AnswerWith, Guess, GuessAnswer, GuessReply, GuessState, GuessedFile, TaskAnswerParams,
+    YES_OR_NO,
 };
 use tako_protocol::task::{Confidence, LoopRunState, Task as TakoTask, TaskId};
 use tako_protocol::types::SessionId;
@@ -57,11 +58,18 @@ struct Asked {
     _events: Subscription,
 }
 
+struct PeekNotSent {
+    session: SessionId,
+    task: TaskId,
+    trouble: String,
+}
+
 pub struct GuessCard {
     connection: Entity<Connection>,
     session: Option<SessionId>,
     asked: Option<Asked>,
     in_other_sessions: HashMap<SessionId, Asked>,
+    peek_not_sent: Option<PeekNotSent>,
     clock: Option<Task<()>>,
     focus: FocusHandle,
     was_drawn: bool,
@@ -74,6 +82,7 @@ impl GuessCard {
             session: None,
             asked: None,
             in_other_sessions: HashMap::new(),
+            peek_not_sent: None,
             clock: None,
             focus: cx.focus_handle().tab_index(0).tab_stop(true),
             was_drawn: false,
@@ -171,7 +180,16 @@ impl GuessCard {
     }
 
     pub fn is_shown(&self, cx: &App) -> bool {
-        self.guess(cx).is_some()
+        self.guess(cx).is_some() || self.why_no_peek(cx).is_some()
+    }
+
+    fn why_no_peek(&self, cx: &App) -> Option<&str> {
+        let not_sent = self.peek_not_sent.as_ref()?;
+        let task = self.task(cx)?;
+        let is_here = self.session.as_ref() == Some(&not_sent.session)
+            && task.task == not_sent.task
+            && task.guess.as_ref().is_some_and(Guess::is_coming);
+        is_here.then_some(not_sent.trouble.as_str())
     }
 
     fn tick(&mut self, window: &Window, cx: &mut Context<GuessCard>) {
@@ -212,17 +230,18 @@ impl GuessCard {
         let Some(guess) = self.guess(cx) else {
             return;
         };
-        let AnswerWith::Choice { choices } = &guess.answer_with else {
-            return;
+        let (last, something_else) = match &guess.answer_with {
+            AnswerWith::Choice { choices } => (choices.len(), Some(choices.len())),
+            AnswerWith::YesOrNo => (YES_OR_NO.len() - 1, None),
+            AnswerWith::Words | AnswerWith::Files => return,
         };
-        let something_else = choices.len();
-        if place > something_else {
+        if place > last {
             return;
         }
         self.you_did_something(cx);
         if let Some(asked) = &mut self.asked {
             asked.choice = Some(place);
-            if place == something_else {
+            if Some(place) == something_else {
                 asked.field.update(cx, |field, cx| field.focus(window, cx));
             } else {
                 self.focus.focus(window, cx);
@@ -242,6 +261,7 @@ impl GuessCard {
                 choice if choice < choices.len() => Some(GuessAnswer::Choice { choice }),
                 _ => words(),
             },
+            AnswerWith::YesOrNo => asked.choice.map(|choice| GuessAnswer::Choice { choice }),
             AnswerWith::Files => {
                 let files: Vec<GuessedFile> = asked.files.iter().cloned().collect();
                 (!files.is_empty()).then_some(GuessAnswer::Files { files })
@@ -267,19 +287,31 @@ impl GuessCard {
         let (Some(session), Some(task)) = (self.session.clone(), self.task(cx)) else {
             return;
         };
+        let task = task.task.clone();
         let params = TaskAnswerParams {
-            session,
-            task: task.task.clone(),
+            session: session.clone(),
+            task: task.clone(),
             reply: GuessReply::Peek,
             seconds: 0,
         };
         let sending = self
             .connection
             .update(cx, |connection, cx| connection.answer_guess(params, cx));
-        cx.background_spawn(async move {
-            if let Err(error) = sending.await {
-                tracing::warn!(%error, "tako can't show the changes yet");
-            }
+        self.peek_not_sent = None;
+        cx.notify();
+        cx.spawn(async move |card, cx| {
+            let Err(error) = sending.await else {
+                return;
+            };
+            card.update(cx, |card, cx| {
+                card.peek_not_sent = Some(PeekNotSent {
+                    session,
+                    task,
+                    trouble: not_sent(&error.to_string()),
+                });
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -312,8 +344,7 @@ impl GuessCard {
                 if let Some(asked) = card.asked.as_mut().filter(|asked| asked.task == task) {
                     asked.is_sending = false;
                     asked.seconds_left = SECONDS;
-                    let why = error.to_string();
-                    asked.trouble = Some(labels::task::tako_couldnt(texts::SEND_YOUR_GUESS, &why));
+                    asked.trouble = Some(not_sent(&error.to_string()));
                 }
                 cx.notify();
             })
@@ -321,6 +352,10 @@ impl GuessCard {
         })
         .detach();
     }
+}
+
+fn not_sent(why: &str) -> String {
+    labels::task::tako_couldnt(texts::SEND_YOUR_GUESS, why)
 }
 
 impl Asked {
@@ -332,7 +367,9 @@ impl Asked {
     ) -> Asked {
         let placeholder = match answer_with {
             AnswerWith::Files => texts::SEARCH_FILES,
-            AnswerWith::Words | AnswerWith::Choice { .. } => texts::IN_YOUR_OWN_WORDS,
+            AnswerWith::Words | AnswerWith::Choice { .. } | AnswerWith::YesOrNo => {
+                texts::IN_YOUR_OWN_WORDS
+            }
         };
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let events = cx.subscribe(&field, |card, _, event, cx| match event {

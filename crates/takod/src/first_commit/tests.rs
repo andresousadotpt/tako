@@ -10,6 +10,7 @@ use super::files::FolderFiles;
 use super::*;
 use crate::config::GIT;
 use crate::git::Git;
+use crate::git::test_repo;
 
 const YOUR_SETTINGS: &str = "[user]\n\tname = You\n\temail = you@example.com\n";
 
@@ -31,7 +32,7 @@ impl Course {
         fs::write(root.path().join("settings"), settings).unwrap();
         let git = root.path().join("git");
         let course = Course {
-            git: Git::new(&git),
+            git: test_repo::git_of(&git),
             root,
         };
         course.use_git("");

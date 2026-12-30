@@ -1,11 +1,21 @@
 use super::handoff::Handoff;
 
-pub const RULES: &str = "\
-You are one arm of a loop in tako. Each arm does one part of the task, and the next arm gets your handoff, not your transcript.
-
+macro_rules! how_you_write {
+    () => {
+        "\
 # How you write
 
-Keep it short and plain. Use short sentences, common words, and the active voice. Explain a term the first time you use it. Show code or a diff instead of describing it. Ask one question at a time.
+Keep it short and plain. Use short sentences, common words, and the active voice. Explain a term the first time you use it. Show code or a diff instead of describing it. Ask one question at a time."
+    };
+}
+
+pub const RULES: &str = concat!(
+    "\
+You are one arm of a loop in tako. Each arm does one part of the task, and the next arm gets your handoff, not your transcript.
+
+",
+    how_you_write!(),
+    "
 
 # Your handoff
 
@@ -21,8 +31,18 @@ Every choice that the next arm must keep, one per line. Leave it empty if you ma
 
 ## Files
 
-The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`. If that folder isn't there, don't create it: write the output above your handoff.";
+The path of each large output, like a plan or a test log, one per line. Save it in `.tako/handoffs/`. If that folder isn't there, don't create it: write the output above your handoff."
+);
+pub const RULES_BESIDE_THE_LOOP: &str = concat!(
+    "\
+You are one arm of a loop in tako. You work next to the loop, not in one of its stages, and you hand nothing over.
+
+",
+    how_you_write!()
+);
 const RULES_ABOVE: &str = "You are one arm of a loop in tako. Your system prompt says how you write and how you hand over.";
+const RULES_ABOVE_BESIDE_THE_LOOP: &str =
+    "You are one arm of a loop in tako. Your system prompt says how you write.";
 const TASK: &str = "\n\n# The task\n\n";
 const ROLE: &str = "\n\n# Your role\n\n";
 const STEP: &str = "# Your step\n\nDo only this step of the plan:\n\n";
@@ -75,6 +95,7 @@ pub struct ArmPrompt<'a> {
     pub leaves_a_part: Option<&'a str>,
     pub tells_the_story: bool,
     pub says_if_it_passed: bool,
+    pub works_beside_the_loop: bool,
 }
 
 impl ArmPrompt<'_> {
@@ -89,7 +110,16 @@ impl ArmPrompt<'_> {
         parts.extend(self.leaves_a_part.map(leave_a_part));
         parts.extend(self.tells_the_story.then(|| TELL_THE_STORY.to_string()));
         parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
-        format!("{RULES}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
+        let rules = self.rules();
+        format!("{rules}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
+    }
+
+    pub fn rules(&self) -> &'static str {
+        if self.works_beside_the_loop {
+            RULES_BESIDE_THE_LOOP
+        } else {
+            RULES
+        }
     }
 
     fn changes(&self) -> Option<String> {
@@ -156,14 +186,25 @@ pub fn sent_back(why: &str) -> String {
 }
 
 pub fn without_the_rules(prompt: &str, rules: &str) -> String {
+    let above = if rules == RULES_BESIDE_THE_LOOP {
+        RULES_ABOVE_BESIDE_THE_LOOP
+    } else {
+        RULES_ABOVE
+    };
     match prompt.strip_prefix(rules) {
-        Some(rest) => format!("{RULES_ABOVE}{rest}"),
+        Some(rest) => format!("{above}{rest}"),
         None => prompt.to_string(),
     }
 }
 
 pub fn your_words(prompt: &str) -> &str {
-    let task = [RULES, RULES_ABOVE]
+    let starts = [
+        RULES,
+        RULES_ABOVE,
+        RULES_BESIDE_THE_LOOP,
+        RULES_ABOVE_BESIDE_THE_LOOP,
+    ];
+    let task = starts
         .iter()
         .find_map(|start| prompt.strip_prefix(start))
         .and_then(|rest| rest.strip_prefix(TASK));
@@ -243,6 +284,29 @@ mod tests {
         assert_eq!(your_words(&sent), TASK_TEXT);
         assert_eq!(without_the_rules(TASK_TEXT, RULES), TASK_TEXT);
         assert_eq!(without_the_rules(&first, "Other rules."), first);
+    }
+
+    #[test]
+    fn only_an_arm_beside_the_loop_gets_no_handoff_headings() {
+        let headings = ["# Your handoff", "## Summary", "## Decisions", "## Files"];
+        let in_a_stage = for_the_writer(Vec::new()).text();
+        let beside = ArmPrompt {
+            works_beside_the_loop: true,
+            ..for_the_writer(Vec::new())
+        };
+
+        for heading in headings {
+            assert!(in_a_stage.contains(heading), "{heading}");
+            assert!(!beside.text().contains(heading), "{heading}");
+        }
+        assert!(beside.text().contains("# How you write"));
+        assert_eq!(your_words(&beside.text()), TASK_TEXT);
+
+        let sent = without_the_rules(&beside.text(), beside.rules());
+
+        assert!(!sent.contains("# How you write"));
+        assert!(!sent.contains("hand over"));
+        assert_eq!(your_words(&sent), TASK_TEXT);
     }
 
     #[test]

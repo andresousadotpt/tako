@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use tako_protocol::storage::{FOLDER_HOST, RepoId};
 
+use crate::git::arm_repo::Refusal;
 use crate::git::{Git, GitError};
 use crate::index::{Move, move_repo_data};
 use crate::repo_id;
@@ -62,7 +63,7 @@ pub fn identify(git: &Path, home: &Path, folder: &Path) -> Option<Identity> {
     let has_commit = if repo.has_no_name() {
         repo.has_no_remote()
     } else {
-        has_a_commit(&Git::new(git), folder)
+        has_a_commit(&Git::new(git, home), folder)
             .inspect_err(|error| tracing::warn!(%error, "can't ask git if a repo has a commit"))
             .ok()?
     };
@@ -72,8 +73,16 @@ pub fn identify(git: &Path, home: &Path, folder: &Path) -> Option<Identity> {
     })
 }
 
+pub fn why_git_doesnt_run(git: &Path, home: &Path, folder: &Path) -> Option<Refusal> {
+    match Git::new(git, home).an_arm_can_write_its_hooks(folder) {
+        Err(GitError::Refused(refusal)) => Some(refusal),
+        _ => None,
+    }
+}
+
 pub fn has_a_commit(git: &Git, folder: &Path) -> Result<bool, GitError> {
-    Ok(git.read_lines(folder, &HEAD_COMMIT)?.is_some())
+    let found = git.with_no_network().read_lines(folder, &HEAD_COMMIT)?;
+    Ok(found.is_some())
 }
 
 pub fn repo_or_folder(git: &Path, home: &Path, folder: &Path) -> Option<RepoId> {
@@ -86,6 +95,10 @@ pub fn repo_or_folder(git: &Path, home: &Path, folder: &Path) -> Option<RepoId> 
         Ok(None) => of(folder)
             .inspect_err(|error| tracing::warn!(%error, "a folder has no folder ID"))
             .ok(),
+        Err(GitError::Refused(refusal)) if refusal.is_before_the_first_commit() => {
+            tracing::warn!(%refusal, "a folder stays a plain one");
+            of(folder).ok()
+        }
         Err(error) => {
             tracing::warn!(?error, "can't ask git which repo a folder belongs to");
             None

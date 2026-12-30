@@ -1,7 +1,7 @@
 use super::super::remove;
 use super::super::test_worktree::{BRANCH, TestWorktree};
 use super::*;
-use crate::git::test_repo::{self, TestRepo, git_in};
+use crate::git::test_repo::{TestRepo, git_in};
 
 const NET: &str = "libs/net";
 const INNER: &str = "libs/net/deep/inner";
@@ -40,7 +40,7 @@ impl Setup {
     }
 
     fn loss(&self) -> Loss {
-        of(&test_repo::git(), &self.worktree.removal).unwrap()
+        of(&self.worktree.takods_git(), &self.worktree.removal).unwrap()
     }
 
     fn work(&self) -> UncommittedWorktree {
@@ -196,7 +196,7 @@ fn a_worktree_folder_that_is_gone_still_has_its_submodule_commits() {
     assert_eq!(setup.commits(), one(NET, 1));
     fs::create_dir(&worktree).unwrap();
     assert_eq!(setup.work(), work);
-    let kept = remove::remove(&test_repo::git(), &setup.worktree.removal).unwrap();
+    let kept = remove::remove(&setup.worktree.takods_git(), &setup.worktree.removal).unwrap();
     assert_eq!(kept[0].branch, BRANCH);
     assert_eq!(setup.loss(), Loss::Nothing);
 }
@@ -222,7 +222,7 @@ fn a_git_folder_that_cant_be_read_is_an_error() {
     let setup = Setup::new();
     let git_dir = setup.git(NET, &["rev-parse", "--absolute-git-dir"]);
     fs::write(Path::new(&git_dir).join("HEAD"), "broken\n").unwrap();
-    assert!(of(&test_repo::git(), &setup.worktree.removal).is_err());
+    assert!(of(&setup.worktree.takods_git(), &setup.worktree.removal).is_err());
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn a_commit_whose_parent_is_missing_is_an_error() {
     let git_dir = setup.git(NET, &["rev-parse", "--absolute-git-dir"]);
     let object = format!("objects/{}/{}", &lost[..2], &lost[2..]);
     fs::remove_file(Path::new(&git_dir).join(object)).unwrap();
-    assert!(of(&test_repo::git(), &setup.worktree.removal).is_err());
+    assert!(of(&setup.worktree.takods_git(), &setup.worktree.removal).is_err());
 }
 
 #[test]

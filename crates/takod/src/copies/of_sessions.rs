@@ -57,13 +57,14 @@ mod tests {
 
     use super::*;
     use crate::config::GIT;
+    use crate::git::test_repo;
 
     #[test]
     fn a_link_in_place_of_a_scratch_folder_gets_no_copies() {
         let (home, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let session = SessionId("session".to_string());
         let folder = scratch::make(home.path(), &session).unwrap();
-        let git = Git::new(Path::new(GIT));
+        let git = test_repo::git_of(Path::new(GIT));
         let of = || SessionCopies::default().of(&git, home.path(), &session, &folder);
         assert!(of().is_ok());
         fs::remove_dir(&folder).unwrap();
@@ -76,7 +77,7 @@ mod tests {
     fn a_folder_has_one_store_in_a_session_and_none_after_it_ends() {
         let (home, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         fs::write(folder.path().join("a.txt"), "one").unwrap();
-        let git = Git::new(Path::new(GIT));
+        let git = test_repo::git_of(Path::new(GIT));
         let session = SessionId("course".to_string());
         let all = SessionCopies::default();
         let of = |folder: &Path| all.of(&git, home.path(), &session, folder).unwrap();

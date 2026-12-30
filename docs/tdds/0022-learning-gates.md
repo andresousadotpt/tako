@@ -67,9 +67,9 @@ The [dose grid](../loops/README.md#how-much-learning-the-dose-grid) picks a dose
 
 **When the Coach is late.** No question 20 seconds after Predict started, or the loop stops first, like when the plan is ready: tako asks "Which files will this touch?" You pick them from a list you can search. It asks the same when the Coach is off, fails, or ends with no question, and after `takod` restarts. This question needs no model, and tako checks it with `git`.
 
-**The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`.
+**The Coach works beside the loop.** It's in no stage, so it isn't on the loop strip, hands nothing over, and can't stop the loop. It joins the first repo's worktree, and reads only. The run file keeps it in `learning.coach`. tako asks neither the Coach nor the Scribe for a handoff.
 
-**The loop's own question.** The last three rows come from `question` on the loop's `predict` stage, so a loop you wrote can ask its own too. No Coach is needed to ask it, so it's there at once, and you answer in your own words. The Coach starts only to check your answer. It gets the handoffs, the evidence, and the diff if there is one.
+**The loop's own question.** The last three rows come from `question` on the loop's `predict` stage, so a loop you wrote can ask its own too. No Coach is needed to ask it, so it's there at once, and you answer in your own words. The Coach starts only to check your answer. It gets the handoffs, the evidence, and the diff if there is one. After many skips it also writes causes to pick from: [Friction](#friction).
 
 #### The timer
 
@@ -112,7 +112,7 @@ The debug loop has an **Evidence** tab next to the diff. It opens by itself when
 2. Each arm that works before Compare can call `evidence_add`, up to 6 times. The card shows the arm, the idea it tests, what it found, the line of code, and the source. A click on `file:line` opens the file.
 3. The evidence is hidden until you guess, like the diff.
 4. **The cause comes first.** It's the result that your guess is compared with, and its files are what you learned about.
-5. **No cause:** no Coach starts. The card shows your guess with `not_checked`, and it counts for nothing. The tab says that no idea is proven yet.
+5. **No cause:** the Coach doesn't check your guess. The card shows your guess with `not_checked`, and it counts for nothing. The tab says that no idea is proven yet.
 
 ### Explain back
 
@@ -123,10 +123,11 @@ Only for high stakes, and only before the change leaves: when you press **Open P
 3. **The Coach checks it** with `answer_check`. It says that it's right, or shows one gap with the line that proves it. You can try once more.
 4. **The button goes on by itself** when the question is over. The result stays in the thread.
 
+- **After many skips** you pick the right reason out of 3, in place of writing. See [Friction](#friction).
 - **It never blocks you.** **Skip** sends it to learning debt. So does **Go on** after a gap, and a check that takes over 20 seconds, with your sentence kept. When `takod` can't open the question, the PR's card opens at once.
 - **What counts:** right the first time is right, and right the second time is close. **Go on** after a gap is wrong. It's about the high-stakes file only.
 - **With no PR,** like in [a folder with no repo](0017-no-repo.md), there's no button to press. The question opens by itself when the arms are done.
-- **A new task** keeps a question that you didn't answer, because the PR holds both changes.
+- **A new task** keeps a question that you didn't answer, because the PR holds both changes. A gap with no try left stays a gap.
 - Your sentence stays in the task's file. It never goes into the pull request.
 
 ### Blanks
@@ -167,6 +168,7 @@ Once the loop is done and your guess is checked, the Scribe starts next to the l
 - **Your weakest ability** in the area is in its prompt. When two formats fit, it picks the one that trains it.
 - **No list and no changed file:** the Scribe doesn't start.
 - **A loop with no `keep` stage** has no Scribe.
+- **A Scribe that fails** and made no item leaves one line in the thread ([Errors](#errors)). @andresousadotpt approved its look, with no mockup, on 2026-12-29. One that you turned off, or that found nothing to keep, leaves none.
 
 ### Practice items
 
@@ -252,7 +254,7 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 ### Errors that arms fix
 
-`takod` sees each command an arm runs and how it ended. It looks for this order in one task:
+`takod` sees each command an arm runs and how it ended. It looks for this order in one task, in a loop that can still make an item. That loop has a `keep` stage, a dose with room for an item, and a Scribe that hasn't started yet:
 
 1. A command fails.
 2. The same arm changes a file.
@@ -260,13 +262,31 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 Then the rules leave out what teaches nothing: a missing import, a name that doesn't exist, a syntax error, formatting, a missing program, or the network. The words are in one list in `takod`.
 
-The rest goes on the Scribe's list: the error's last 40 lines, and the change between the two runs, with secrets removed. The Scribe can say no. It gets the newest one only, only in an area below level 4, and only when nothing else took the dose's last place.
+The rest goes on the Scribe's list: the error's last 40 lines, and the change between the two runs, with secrets removed. `takod` keeps the newest one in the task's file. The Scribe can say no. It gets the newest one only, only in an area below level 4, and only when nothing else took the dose's last place.
 
 The item's `source` holds the `error`, the `fix`, and the command it `passed_with`. The Scribe can't change them.
 
-**How a command ended.** Both agents mark the tool call as `failed`: claude-agent-acp 0.118.1 and codex-acp 2.16.1. Codex also sends an `exit_code`, and any code but 0 counts as failed. A command you refused has no error.
+**How a command ended.** A command passed only when the agent says it completed, with no exit code or 0. A command that was stopped proves nothing: it's no pass and no failure. `takod` knows that in three ways:
 
-**What counts as a change.** An edit that the agent sends with its diff. A file changed by a shell command doesn't count.
+| Sign                                                              | When                                                     |
+| ----------------------------------------------------------------- | -------------------------------------------------------- |
+| `_meta.claudeCode.nonExecutionKind`                               | Claude Code didn't run the command, or cut it off        |
+| The output has the line `[Command was aborted before completion]` | Claude Code cut the command off and calls it `completed` |
+| You stopped the turn                                              | Any agent                                                |
+
+claude-agent-acp 0.118.1 adds that line in `dist/tool-calls/reporters/bash.js`, and picks the status in `dist/tool-calls/renderer.js`. codex-acp 2.16.1 calls an interrupted command `failed`. Codex also sends an `exit_code`, and any code but 0 counts as failed.
+
+**What counts as a change.** What the arm's folder holds, never what a command or a tool says. `takod` reads the folder as a git tree when a command fails, and again when the same command starts. It writes nothing to your repo. So a fix made with `sed` counts like one made with the edit tool.
+
+- **The test run's own files** don't count. They're the same when it fails and when it starts again.
+- **When another call ends before the test run does,** `takod` reads the folder again only if the run still waits for that call. A call that only reads or searches changes nothing. Once the run is `in_progress`, `takod` keeps what it read before. When `takod` can't tell if the run has started, it keeps no fix.
+- **A very fast fix** can be missed. The agent doesn't wait while `takod` reads the folder, so the fix can land before the read ends. In the same way, a file that the test run writes in its first moments can count as the fix.
+- **A big folder:** `takod` stops reading after 3 seconds and keeps no fix. Stop waits for a read that runs, so it can wait that long too.
+- **An ignored file, or a file outside the folder,** doesn't count. A file that can hold secrets, or that a rule hides, never shows in the fix.
+- **A change to many files:** `takod` reads the first 100 only.
+- **The change must be the arm's.** A fix in a later turn counts only when the folder is still as the arm left it. A turn that can't write counts for nothing. A change that you make by hand while the arm's turn runs counts too.
+- **The same command** has the same line, and the same folder when the agent sends one. Codex does, Claude Code doesn't.
+- **After `takod` starts again,** it has forgotten the failures from before. A fix it already found is in the task's file.
 
 ### The retro
 
@@ -294,11 +314,17 @@ The line also goes to the [Scribe](#keep). When no item asks about it yet, it ma
 
 ### Friction
 
-Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. It looks at the last 10 answers since the form last changed:
+Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. The guess is the question about a feature or a refactor. The hypothesis is a loop's own question, like in the debug loop. It looks at the last 10 tasks since the form last changed:
 
 1. **You skipped 6 or more:** tako asks the easier form, like [screen 244](../../design/previews/ship-a-feature/244-easier-question.png). A gap counts as a skip here.
 2. **You skipped 6 or more of those too, and your share right didn't go up:** tako asks every third time.
 3. **You answered three in a row:** back to the form before.
+
+How it counts:
+
+- **One task counts once.** A wrong answer followed by a skipped explain back is an answer, not a skip.
+- **Your share right** is the share of what you answered. Close counts as half.
+- **Every third time:** tako leaves the question out twice, then asks it once, in the easier form.
 
 | Question       | The easier form                        |
 | -------------- | -------------------------------------- |
@@ -307,16 +333,23 @@ Each question's time and skips are in the learner model's log. tako counts per q
 | Explain back   | Pick the right reason out of 3         |
 | A blank        | A smaller one                          |
 
-The explain back for high stakes never gets rarer, only easier.
+The explain back for high stakes never gets rarer, only easier. A blank has no smaller form yet.
 
-How to build it:
+**The hypothesis.** The Coach writes 3 causes for the loop's own question. **Something else** still takes your words. When the Coach is late, off, or fails, or `takod` restarts, tako asks the question in your own words. In the debug loop, the cause you pick is tested like one you wrote.
+
+**The guess.** The question is always "Will this change the API?", so no Coach has to write it. The Coach checks your answer against the diff. With the Coach off, nobody can check it, so tako asks about files.
+
+**The explain back.** The Coach calls `question_ask` with 3 reasons. Each one says if it's right, why, and where in the code. Exactly one is right.
+
+- You pick once, and a new task gives you no second pick. The right one shows why, and the line that proves it. A wrong one shows what it misses, with **Go on**.
+- With no 3 reasons from the Coach, you write one sentence.
+- `takod` keeps the reasons in the run's file, and sends the app only their texts, in an order that tells nothing.
+- Until you answer, the Coach's thread shows no messages or thoughts, and its tool calls show no input or output.
+
+How it's built:
 
 - **One pure function,** in `learning/friction.rs`. It reads the lines of the log and returns the form. It stores nothing of its own, so the log stays the one source.
-- **A question that tako left out** needs its own line in the log, like `NotAsked`. Without it, tako can't count to three.
-- **One task counts once.** A wrong answer followed by a skipped explain back is an answer, not a skip.
-- **The hypothesis:** the Coach gives 3 causes to pick from. When it can't, tako asks the loop's own question, in your words.
-- **The guess:** yes or no.
-- **The explain back:** the Coach calls `question_ask` with 3 reasons. Each one says if it's right, why, and where in the code. `takod` keeps those three in the run's file and never sends them to the app before you answer.
+- **A question that tako left out** gets its own line in the log, `not_asked`. Without it, tako can't count to three. A question owed because the dial is on Ship gets one too, so it isn't counted as your skip.
 
 At the end of a task, once no question is open, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
 
@@ -330,7 +363,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 | Tool           | Who                                                    | Fields                                                                                     |
 | -------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `question_ask` | Coach                                                  | `text`, `choices` (3, none for the explain back), `ability`                                |
+| `question_ask` | Coach                                                  | `text`, `choices` (3) or `reasons` (3), both left out for one sentence, `ability`          |
 | `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                     |
 | `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
@@ -340,34 +373,39 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 
 ### Parts
 
-| Part                                                                           | Where                        | Job                                                              |
-| ------------------------------------------------------------------------------ | ---------------------------- | ---------------------------------------------------------------- |
-| `dose`                                                                         | `crates/takod/src/learning/` | The dial, the grid, and the loop's field                         |
-| `dial`                                                                         | `crates/takod/src/learning/` | Your learning dial, and the one of each repo                     |
-| `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule                |
-| `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict             |
-| `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause              |
-| `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item             |
-| `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                                    |
-| `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                                       |
-| `item`, `check`, `shelf`, `follow`                                             | `crates/takod/src/practice/` | Read, check, and write items, and follow their code              |
-| `calls`, `fixed_error`                                                         | `crates/takod/src/practice/` | What an arm ran, opened, and changed, and an error that it fixed |
-| `fixed_errors`                                                                 | `crates/takod/src/practice/` | Find an error that an arm fixed                                  |
-| `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff                    |
+| Part                                                                           | Where                        | Job                                                         |
+| ------------------------------------------------------------------------------ | ---------------------------- | ----------------------------------------------------------- |
+| `dose`                                                                         | `crates/takod/src/learning/` | The dial, the grid, and the loop's field                    |
+| `dial`                                                                         | `crates/takod/src/learning/` | Your learning dial, and the one of each repo                |
+| `guess`, `compare`                                                             | `crates/takod/src/learning/` | The question about files, and its compare by rule           |
+| `coach`                                                                        | `crates/takod/src/learning/` | Starts the Coach, and takes its question and verdict        |
+| `evidence`                                                                     | `crates/takod/src/learning/` | What arms found, your idea as a step, and the cause         |
+| `keep`                                                                         | `crates/takod/src/learning/` | Starts the Scribe, and lists what may become an item        |
+| `explain`, `blank`, `retro`                                                    | `crates/takod/src/learning/` | One gate each                                               |
+| `friction`                                                                     | `crates/takod/src/learning/` | Which form a question gets                                  |
+| `reasons`                                                                      | `crates/takod/src/learning/` | The easier explain back, kept from the app until you answer |
+| `item`, `check`, `shelf`, `follow`                                             | `crates/takod/src/practice/` | Read, check, and write items, and follow their code         |
+| `calls`, `fixed_error`                                                         | `crates/takod/src/practice/` | What an arm ran, and an error that it fixed                 |
+| `fix_watch`, `folder_trees`                                                    | `crates/takod/src/practice/` | Compare a folder between a failed and a passed run          |
+| `guess_card`, `explain_card`, `blank_card`, `retro_card`, `side_pane/evidence` | `crates/app/src/`            | The views. `guess_card::cover` hides the diff               |
 
 **Data.** The open question, your answer, and the evidence go in the task's file, next to its compares. So they're still there after a restart, and go with the session. The learner model and the items stay.
 
-**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain`, `blank`, and `retro` on the task, the loop's state `waits_for_your_part`, and `took_seconds` on its loop, once the loop is done.
+**New messages:** `task.answer` (a guess, a gap, or a peek), `task.explain`, `task.retro`, and `task.blank` (done or handed back). `task.changed` carries the rest: `explain`, `blank`, and `retro` on the task, the loop's state `waits_for_your_part`, `took_seconds` on its loop, once the loop is done, and `no_practice_item`, when the Scribe failed.
 
 ### Errors
 
-| What fails                          | What you see                                                         |
-| ----------------------------------- | -------------------------------------------------------------------- |
-| The Coach can't start, like a limit | The question about files. At the end, the compare has no verdict     |
-| The Scribe fails                    | Nothing stops. The thread says "No practice item this time"          |
-| Your answer can't be saved          | The reason, in red on the card. Your answer stays, and 30 seconds    |
-| `takod` restarts while you guess    | The question stays, with what you picked                             |
-| An item's file is broken            | The Practice page shows its name, with **Open** and **Ask an agent** |
+| What fails                                      | What you see                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| The Coach can't start, like a limit             | The question about files. At the end, the compare has no verdict               |
+| The Scribe can't start, stops, or ends in error | Nothing stops. With no item made, the thread says "No practice item this time" |
+| Your answer can't be saved                      | The reason, in red on the card. Your answer stays, and 30 seconds              |
+| A peek fails before the question                | The reason, in red, where the card comes                                       |
+| `takod` restarts while you guess                | The question stays, with what you picked                                       |
+| `takod` stops while the Coach checks            | After the next start, both sides show, with no verdict                         |
+| An item's file is broken                        | The Practice page shows its name, with **Open** and **Ask an agent**           |
+
+@andresousadotpt approved two of these looks with no mockup on 2026-12-29: the card with only the red line when a peek fails, and the red line "tako couldn't send your answer" on the explain back.
 
 ## Options
 
@@ -403,13 +441,14 @@ When blanks show:
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
-5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. Then **friction** (#53).
+5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. **Friction,** except the smaller blank (#53). Done.
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54). Done. **Flag** comes with the Practice page (#55), and the pill on the compare with the days (#56).
 7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`.
 
 ## Open
 
 - **The times** (20 seconds for the Coach, 60 for its verdict) and the friction limits are starting points `[AI INFERRED]`. Real runs with both agents set them.
+- **A smaller blank** after many skips. tako doesn't count blanks yet, and no mockup shows a smaller one.
 
 What @andresousadotpt decided on 2026-12-28:
 

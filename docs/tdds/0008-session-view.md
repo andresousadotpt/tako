@@ -26,7 +26,7 @@ It follows these docs:
 
 | Doc                                          | What it decides for this build                                                                                        |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| [ADR 0001](../adrs/0001-app-shell.md)        | GPUI 0.3.0 and gpui-component 1.0.0, pinned. Long lists draw only the visible rows                                    |
+| [ADR 0001](../adrs/0001-app-shell.md)        | GPUI 0.3.0 and gpui-component 1.2.0, pinned. Long lists draw only the visible rows                                    |
 | [ADR 0013](../adrs/0013-permission-modes.md) | Five modes. A mode the agent doesn't offer is grayed out, with the reason. Change one session's mode from its header  |
 | [ADR 0016](../adrs/0016-model-settings.md)   | Each arm shows its model, effort, and level. You pick a model for the session                                         |
 | [TDD 0002](0002-takod.md)                    | Method names, error codes, the `snake_case` rule                                                                      |
@@ -381,6 +381,9 @@ A prompt shows in its arm's transcript, at the end, on top of the composer, like
 You can answer and press every button without the mouse ([screen 212](../../design/previews/ship-a-feature/212-buttons-and-tab.png), approved by @andresousadotpt on 2026-12-25).
 
 - **Tab** goes to the next button, and **⇧Tab** goes back. Enter or Space presses it. Tab skips a gray button.
+- **Tab also stops at each link in a message,** and Enter opens a web or mail link, as a click does. gpui-component 1.2.0 brings this, with a ring around the link, and tako can't turn it off. @andresousadotpt accepted the ring on 2026-12-29. When a link goes over more than one line, it's one stop, and only its part on the first line has the ring, except in the paragraphs below.
+- **In a paragraph with inline code, a link over two lines is two stops.** The ring is around its part on the first line, and after the next Tab around its part on the second line. Enter opens the same link from both. gpui-base 1.2.0 does this, and @andresousadotpt accepted this case on 2026-12-29. The library does the same in a paragraph with an image, or with raised or lowered text (`<sup>`, `<sub>`). In all these paragraphs, a link over more lines has at least one stop for each line.
+- **A button that opens a menu** also closes it: click it again, or go back to it with Tab and press Enter or Space.
 - **The ring** shows only when you use the keyboard ([TDD 0009](0009-theme.md#shared-parts)).
 - **A click keeps the focus where it was,** so you can go on typing.
 - **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.
@@ -565,7 +568,11 @@ Each step ships on its own and leaves tako working. The last column says which i
 
 ## Open
 
-- **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.0.0 has no style for a single link, so a link tako won't open is blue with a solid line, not in the text color with a dotted one. `link_tooltip` doesn't say where the link is, so the box is next to the mouse, not 6 px under the link. It also doesn't cover a link around an image, so that link has no box. #172 tracks the update of the library.
+- **Three parts of [screen 126](../../design/previews/ship-a-feature/126-link-in-a-message.png) wait for `gpui-component`.** Version 1.2.0 still lacks what they need (#172):
+    - **A link tako won't open** is blue with a solid line, not in the text color with a dotted one. The library can color a single link now, but GPUI 0.3.0 can't draw a dotted underline.
+    - **The box with the address** is next to the mouse, not 6 px under the link. `link_tooltip` and the new `on_link_hover` give the address, but not the place of the link.
+    - **A link around an image** has no box. Both work only for links in text.
+- **Tab doesn't scroll to a link.** In a long message, the link that has the focus can be out of view, so you don't see its ring. gpui-base 1.2.0 doesn't scroll to it, and it doesn't tell tako which link has the focus.
 - **Arms by hand.** **+ Arm** and the agent from the model button are how you start arms before M4. Does **+ Arm** stay once loops pick the arms?
 
 What @andresousadotpt decided on 2026-12-21:
@@ -601,6 +608,7 @@ Read on 2026-12-20.
 - `agent-client-protocol-schema` 1.25.0, `src/v1/client.rs` (`SessionUpdate`, `PermissionOptionKind`) and `src/v1/tool_call.rs` (`ToolCall`, `ToolCallStatus`, `ToolCallContent`): https://docs.rs/agent-client-protocol-schema/1.25.0
 - gpui-component 1.0.0, `src/message_scroller.rs`, `src/select.rs`, `src/popover.rs`, `src/hover_card.rs`, `src/text/mod.rs`: https://crates.io/crates/gpui-component/1.0.0
 - gpui-base 1.0.0, `text::markdown`: https://crates.io/crates/gpui-base/1.0.0
+- gpui-base 1.2.0, `src/text/`, read on 2026-12-28: https://github.com/longbridge/gpui-kit/tree/v1.2.0/crates/base/src/text
 - GPUI 0.3.0, `App::prompt_for_paths` in `src/app.rs`, and `FollowMode::Tail` in `src/elements/list.rs`: https://crates.io/crates/gpui/0.3.0
 - The app and protocol code at commit `26d512d`: [`crates/app/src`](../../crates/app/src), [`crates/protocol/src`](../../crates/protocol/src)
 - Issues #22, #23, #24, #26, #27, #30, #31, #117, and their comments

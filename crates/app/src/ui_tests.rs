@@ -64,11 +64,14 @@ mod practice_page;
 mod privacy;
 mod pull_request_story;
 mod pull_requests;
+#[cfg(debug_assertions)]
+mod real_window;
 mod rename_session;
 mod repos_page;
 mod reset;
 mod restart;
 mod retro;
+mod scribe;
 mod settings_page;
 mod shortcut;
 mod side_pane;

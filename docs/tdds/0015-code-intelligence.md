@@ -141,21 +141,21 @@ rust-analyzer on tako's own repo (329 files), on an M4 Pro with other builds run
 
 ### What the editor library gives
 
-Read in the source of gpui-base 1.0.0 (`src/input/editor/`) and gpui-component 1.0.0.
+Read in the source of gpui-base 1.0.0 (`src/input/editor/`) and gpui-component 1.0.0. tako now pins 1.2.0 of both (#172), and the table says what that adds. tako still uses its own parts.
 
-| Feature                              | The library has                                                                                                                                                       | tako builds                                                      |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Folding                              | All of it, from tree-sitter                                                                                                                                           | Shortcuts                                                        |
-| Search in the file, bracket pairs    | All of it                                                                                                                                                             | Nothing                                                          |
-| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and Tab doesn't. It ignores the extra edits of an item, like an import | The list, its keys, and, in `takod`, filter, ranking, and limits |
-| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                        | The edit itself                                                  |
-| Hover, definition, inlay hints       | A hook for each                                                                                                                                                       | The data                                                         |
-| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                      | The map from a server's names to the theme's                     |
-| Problems                             | Lines under the text                                                                                                                                                  | The list, and stepping through it                                |
-| Same symbol                          | Range decorations, to light up a span                                                                                                                                 | When to ask, and the spans                                       |
-| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                 | The views and the data                                           |
-| Signature help, rename, format       | **Nothing**                                                                                                                                                           | All of it                                                        |
-| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order                                                                           | One replace that covers them all, so it's one undo step          |
+| Feature                              | The library has                                                                                                                                                                                   | tako builds                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Folding                              | All of it, from tree-sitter                                                                                                                                                                       | Shortcuts                                                        |
+| Search in the file, bracket pairs    | All of it                                                                                                                                                                                         | Nothing                                                          |
+| Completion                           | A list with docs. It asks on each key. No filter and no ranking of its own. Enter takes a row, and so does Tab since 1.2.0. Since 1.1.0, it also makes the extra edits of an item, like an import | The list, its keys, and, in `takod`, filter, ranking, and limits |
+| Quick fixes                          | A menu, and a hook that applies the picked one                                                                                                                                                    | The edit itself                                                  |
+| Hover, definition, inlay hints       | A hook for each                                                                                                                                                                                   | The data                                                         |
+| Semantic colors                      | A hook. It asks for the whole file 100 ms after an edit. Until then, colors sit at the old place                                                                                                  | The map from a server's names to the theme's                     |
+| Problems                             | Lines under the text                                                                                                                                                                              | The list, and stepping through it                                |
+| Same symbol                          | Range decorations, to light up a span. 1.2.0 adds a hook for the uses of a name                                                                                                                   | When to ask, and the spans                                       |
+| Uses, symbols, calls, search in repo | A tree, a list, and a breadcrumb part                                                                                                                                                             | The views and the data                                           |
+| Signature help, rename, format       | Nothing in 1.0.0. 1.2.0 adds a hook for signature help and one for rename, and still nothing for format                                                                                           | All of it                                                        |
+| An edit with many parts              | `apply_lsp_edits` makes one undo step per part, and is wrong when the parts aren't in order. 1.2.0 adds `replace_ranges`, which takes them in any order and makes one undo step                   | One replace that covers them all, so it's one undo step          |
 
 ### What other editors do
 
@@ -831,6 +831,7 @@ The first one can take longer than the 10 seconds tako waits, and then you see *
 - **Symbols in the repo:** one server for each repo, the worktree of an arm, a server that starts, stops, or never answers, a newer search, an empty query, names outside the repo, and the limit. In the palette: the pause, an old answer, a server that gets ready, Enter, a fast Enter, **Try again**, ⌘K, each message, and the panel.
 - **Text search:** the same matches as `rg` in tako's own code, when `rg` is installed. A match in unsaved text, a cancel, the limit, a wrong pattern, several folders, a folder inside another one, a folder `takod` can't read, a file that's deleted during the search, and a link out of the folder. In the palette: typing, moving, Enter, a fast Enter, the switches, no matches, and the panel.
 - **On a real Mac,** in `make test-mac`, with both real servers: uses, symbols in a file and in the repo, Cmd+click and F12 on a definition and on a use, callers and callees over several levels, inlay hints, a rename over two files from a use and from the definition, a quick fix, and a format.
+- **From a key to a real server,** in `make test-language-servers`: ⇧F12, ⌘+click, ⇧⌘M, F8, ⇧F8, ⇧⌘O, folding, and completion with the keys, the mouse, and scrolling ([TDD 0004](0004-tests.md#ci)).
 
 ## Plan
 
@@ -866,6 +867,7 @@ Read or run on 2026-12-21.
 - LSP 3.18, language features, `WorkspaceEdit`, and `TextEdit[]`: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/
 - gpui-base 1.0.0, `src/input/editor/`: https://crates.io/crates/gpui-base/1.0.0
 - gpui-component 1.0.0, `src/popovers/completion_menu.rs`, `src/tree.rs`, and `src/breadcrumb.rs`: https://crates.io/crates/gpui-component/1.0.0
+- gpui-base 1.2.0, `src/input/editor/`, read on 2026-12-29: https://github.com/longbridge/gpui-kit/tree/v1.2.0/crates/base/src/input/editor
 - rust-analyzer, configuration: https://rust-analyzer.github.io/book/configuration.html
 - VS Code, code navigation: https://code.visualstudio.com/docs/editing/editingevolved
 - VS Code, refactoring: https://code.visualstudio.com/docs/editing/refactoring

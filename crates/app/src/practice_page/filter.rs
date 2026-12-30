@@ -11,7 +11,7 @@ use super::{PracticePage, Show};
 use crate::labels::practice as labels;
 use crate::parts::button::text_button;
 use crate::parts::dropdown::CHEVRON;
-use crate::parts::menu::{menu_box, under_the_control};
+use crate::parts::menu::{menu_box, opens_a_menu, under_the_control};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch, name_of_repo};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -26,6 +26,8 @@ impl PracticePage {
             Show::AllRepos => labels::ALL_REPOS.to_string(),
             Show::Only(repo) => name_of(repo.as_ref(), cx),
         };
+        let open = cx.listener(|page, _, _, cx| page.show_the_filter(cx));
+        let close = cx.listener(|page, _, _, cx| page.close_popovers(cx));
         let button = text_button(div().id("practice-filter"), cx)
             .debug_selector(|| "practice-filter".to_string())
             .flex()
@@ -40,13 +42,9 @@ impl PracticePage {
             .hover(move |style| style.bg(hover))
             .text_role(TextRole::Detail, cx)
             .text_color(hsla(palette.text))
-            .on_click(cx.listener(|page, _, _, cx| {
-                let was_open = page.filter_is_open;
-                page.close_popovers(cx);
-                page.filter_is_open = !was_open;
-            }))
             .child(name)
             .child(CHEVRON);
+        let button = opens_a_menu(button, self.filter_is_open, open, close);
         let menu = self
             .filter_is_open
             .then(|| under_the_control(self.repos_menu(cx), Anchor::TopRight));

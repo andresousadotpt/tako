@@ -56,7 +56,7 @@ fn git_failure(daemon: &Daemon, error: &GitError) -> GitFailedData {
         GitError::Failed { command, exit, .. } => (Some(command.as_str()), *exit),
         GitError::TooSlow { command, .. } => (Some(command.as_str()), None),
         GitError::Io(_) => (Some("git"), None),
-        GitError::Files(_) => (None, None),
+        GitError::Files(_) | GitError::Refused(_) => (None, None),
     };
     GitFailedData {
         command: command.map(|command| tako_redact::redact(command, &known_values)),

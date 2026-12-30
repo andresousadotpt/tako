@@ -47,6 +47,10 @@ impl Store {
         &self.git
     }
 
+    pub fn objects(&self) -> PathBuf {
+        self.path.join("objects")
+    }
+
     pub fn make_if_missing(&self) -> Result<(), GitError> {
         if self.path.is_dir() {
             return Ok(());
