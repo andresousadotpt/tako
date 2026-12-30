@@ -182,6 +182,13 @@ impl PullRequestStore {
             .collect()
     }
 
+    pub fn keeps_worktree(&self, session: &SessionId, worktree: &Path) -> bool {
+        self.with(session, |known| {
+            let repo = known.saved.repo(worktree);
+            repo.is_some_and(|repo| repo.keeps_worktree)
+        })
+    }
+
     pub fn leave_worktree(
         &self,
         session: &SessionId,

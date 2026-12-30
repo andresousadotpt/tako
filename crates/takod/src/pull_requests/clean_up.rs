@@ -50,8 +50,9 @@ impl CleanUps {
         self.last
             .retain(|worktree, _| merged.iter().any(|(_, known)| known == worktree));
         for (session, worktree) in merged {
-            if self.is_due(daemon, &session, &worktree) {
-                let outcome = try_one(daemon, &session, &worktree).await;
+            if self.is_due(daemon, &session, &worktree)
+                && let Some(outcome) = try_one(daemon, &session, &worktree).await
+            {
                 self.last.insert(worktree, outcome);
             }
         }
@@ -68,22 +69,38 @@ impl CleanUps {
     }
 }
 
-async fn try_one(daemon: &Arc<Daemon>, session: &SessionId, worktree: &Path) -> Outcome {
-    let turn = daemon.pull_requests().turn(session);
-    let outcome = {
+async fn try_one(daemon: &Arc<Daemon>, session: &SessionId, worktree: &Path) -> Option<Outcome> {
+    let store = daemon.pull_requests();
+    let turn = store.turn(session);
+    let (outcome, is_news) = {
         let Ok(_no_push) = turn.try_lock() else {
-            return Outcome::InUse;
+            return Some(Outcome::InUse);
         };
-        remove_if_safe(daemon, session, worktree, None).await
+        if store.keeps_worktree(session, worktree) {
+            return None;
+        }
+        let outcome = remove_if_safe(daemon, session, worktree, None).await;
+        let outcome = outcome.unwrap_or_else(|error| {
+            tracing::warn!(message = error.message, worktree = %worktree.display(), "can't remove a merged worktree");
+            Outcome::Unchecked
+        });
+        let is_news = remember(daemon, session, worktree, &outcome);
+        (outcome, is_news)
     };
-    let outcome = outcome.unwrap_or_else(|error| {
-        tracing::warn!(message = error.message, worktree = %worktree.display(), "can't remove a merged worktree");
-        Outcome::Unchecked
-    });
-    if remember(daemon, session, worktree, &outcome) {
+    if is_news {
         tell_apps(daemon, session).await;
     }
-    outcome
+    Some(outcome)
+}
+
+pub async fn keep(daemon: &Daemon, session: &SessionId, worktree: &Path) {
+    let store = daemon.pull_requests();
+    let turn = store.turn(session);
+    let _no_check = turn.lock().await;
+    store.change(session, |saved| {
+        saved.repo_mut(worktree).keeps_worktree = true;
+    });
+    store.leave_worktree(session, worktree, None);
 }
 
 pub async fn remove_and_lose(
@@ -95,9 +112,10 @@ pub async fn remove_and_lose(
     let turn = daemon.pull_requests().turn(session);
     let outcome = {
         let _no_push = turn.lock().await;
-        remove_if_safe(daemon, session, worktree, Some(confirmed.revision)).await?
+        let outcome = remove_if_safe(daemon, session, worktree, Some(confirmed.revision)).await?;
+        remember(daemon, session, worktree, &outcome);
+        outcome
     };
-    remember(daemon, session, worktree, &outcome);
     match outcome {
         Outcome::Removed => Ok(()),
         Outcome::WouldLose(_) => Err(RpcError::invalid_request(

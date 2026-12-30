@@ -144,6 +144,24 @@ impl TestGit {
         self.programs.path().join("git")
     }
 
+    fn hold_still(&self, arguments: &str) {
+        let real = tako_testkit::git_with_no_settings();
+        let folder = self.programs.path().display();
+        let script = format!(
+            "PATH=\"{folder}:$PATH\"\ncase \"$*\" in {arguments})\n: > '{folder}/asked'\nuntil [ -e '{folder}/go' ]; do /bin/sleep 0.05; done;;\nesac\nexec '{}' \"$@\"",
+            real.display()
+        );
+        self.add("git", &script);
+    }
+
+    fn is_held(&self) -> bool {
+        self.programs.path().join("asked").exists()
+    }
+
+    fn let_go(&self) {
+        fs::write(self.programs.path().join("go"), "").unwrap();
+    }
+
     fn add(&self, name: &str, script: &str) {
         let program = self.programs.path().join(name);
         fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();

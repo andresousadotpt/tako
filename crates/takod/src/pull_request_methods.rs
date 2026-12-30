@@ -80,11 +80,7 @@ pub async fn keep_worktree(
         worktree: field(params.as_ref(), "worktree")?,
     };
     refuse_unknown(&daemon, &params.session, &[&params.worktree])?;
-    let store = daemon.pull_requests();
-    store.change(&params.session, |saved| {
-        saved.repo_mut(&params.worktree).keeps_worktree = true;
-    });
-    store.leave_worktree(&params.session, &params.worktree, None);
+    clean_up::keep(&daemon, &params.session, &params.worktree).await;
     tell_apps(&daemon, &params.session).await
 }
 

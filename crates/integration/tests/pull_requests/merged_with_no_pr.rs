@@ -8,13 +8,15 @@ use super::watching::wait_until;
 use super::*;
 
 const OFTEN: Duration = Duration::from_millis(100);
+const CHECKS_THE_WORKTREE: &str = "*--ignored=matching*";
+const LONGEST_PRESS: Duration = Duration::from_millis(300);
 const SEVERAL_LOOKS: Duration = Duration::from_secs(1);
 const UNKNOWN_HOST: &str = "git@git.example.com:acme/api.git";
 const GITHUB: &str = "git@github.com:acme/api.git";
 const NEXT_TURN: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n    - expect: session/load\n    - expect: session/prompt\n    - write: { path: later.rs, text: \"two\\n\" }\n    - end_turn\n";
 
 struct OneRepo {
-    _git: TestGit,
+    git: TestGit,
     arms: Arms,
     viewer: Client,
     repo: Repo,
@@ -44,7 +46,7 @@ impl OneRepo {
         let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
         let branch = git(&started.folder, &["branch", "--show-current"]);
         OneRepo {
-            _git: test_git,
+            git: test_git,
             arms,
             viewer,
             repo: Repo {
@@ -106,6 +108,14 @@ impl OneRepo {
 
     fn wait_until_found(&self) {
         wait_until("tako finds the merge", || !self.merged().is_empty());
+    }
+
+    fn keep_the_worktree(&self) {
+        let kept = self.viewer.keep_worktree(&KeepWorktreeParams {
+            session: self.arms.session.clone(),
+            worktree: self.repo.worktree.clone(),
+        });
+        assert_eq!(kept.unwrap().left_worktrees, []);
     }
 
     fn stays_as_it_is(&self) {
@@ -229,11 +239,7 @@ fn a_worktree_you_keep_isnt_asked_about_until_the_next_merge() {
     setup.open_the_session();
     let is_asked = || !setup.state().left_worktrees.is_empty();
     wait_until("tako asks", is_asked);
-    let kept = setup.viewer.keep_worktree(&KeepWorktreeParams {
-        session: setup.arms.session.clone(),
-        worktree: setup.repo.worktree.clone(),
-    });
-    assert_eq!(kept.unwrap().left_worktrees, []);
+    setup.keep_the_worktree();
     std::thread::sleep(SEVERAL_LOOKS);
     assert!(!is_asked() && new_file.exists());
 
@@ -242,6 +248,28 @@ fn a_worktree_you_keep_isnt_asked_about_until_the_next_merge() {
     assert_eq!(setup.how_it_ended(), None);
     setup.merge(&["--ff-only"]);
     setup.wait_until_removed();
+}
+
+#[test]
+fn a_worktree_you_keep_while_tako_looks_at_it_isnt_asked_about_again() {
+    let setup = OneRepo::with_no_remote(OFTEN);
+    setup.commit("Retry");
+    setup.merge(&["--ff-only"]);
+    let new_file = setup.repo.worktree.join("notes.txt");
+    fs::write(&new_file, "yours\n").unwrap();
+    setup.open_the_session();
+    let is_asked = || !setup.state().left_worktrees.is_empty();
+    wait_until("tako asks", is_asked);
+    setup.git.hold_still(CHECKS_THE_WORKTREE);
+    wait_until("tako looks at the worktree", || setup.git.is_held());
+    std::thread::scope(|threads| {
+        let pressed = threads.spawn(|| setup.keep_the_worktree());
+        std::thread::sleep(LONGEST_PRESS);
+        setup.git.let_go();
+        pressed.join().unwrap();
+    });
+    std::thread::sleep(SEVERAL_LOOKS);
+    assert!(!is_asked() && new_file.exists());
 }
 
 #[test]
