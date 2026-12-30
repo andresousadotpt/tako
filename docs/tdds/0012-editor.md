@@ -65,7 +65,7 @@ The [Editor](../../design/previews/editor/README.md) screens show more states:
 | [114 Narrow window: the editor](../../design/previews/editor/114-narrow-editor.png)                                   | The editor in the thread's place, under the tabs **Thread** and **Editor**                                    |
 | [115 Narrow window: back in the thread](../../design/previews/editor/115-narrow-thread.png)                           | The thread, with the **Editor** tab still there                                                               |
 | [116 A path in the thread](../../design/previews/editor/116-path-in-the-thread.png)                                   | A path in a tool call: normal, with the mouse on it, in an open tool call, and outside the session's folders  |
-| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | The search panel with matches, with no match, with replace, and in a read-only file                           |
+| [117 Search in a file](../../design/previews/editor/117-search-in-a-file.png)                                         | Matches, no match, replace, a read-only file, and a valid and an invalid regular expression                   |
 | [118 Editor, expanded, in dark](../../design/previews/editor/118-expanded-dark.png)                                   | Screen 75 in dark                                                                                             |
 | [119 Files with limits, and a failed save, in dark](../../design/previews/editor/119-limits-and-failed-save-dark.png) | Screen 76 in dark                                                                                             |
 | [120 When a file changes on disk, in dark](../../design/previews/editor/120-changed-on-disk-dark.png)                 | Screen 77 in dark                                                                                             |
@@ -76,7 +76,7 @@ The **Syntax theme** row is on [screen 222, Settings](../../design/previews/repo
 
 ### What the editor library gives
 
-Read in the source of gpui-component 1.0.0 and gpui-base 1.0.0, the versions tako pins. gpui-component draws the editor. Its engine is in gpui-base, in `src/input/`.
+Read in the source of gpui-component 1.0.0 and gpui-base 1.0.0. tako now pins 1.2.0 of both, where this still holds (#172). The line numbers are from 1.0.0. gpui-component draws the editor. Its engine is in gpui-base, in `src/input/`.
 
 | Topic              | What the source does                                                                                                                                                                                                     | File                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -290,6 +290,8 @@ No error has **Try again**: click the path again to open the file again.
 
 #33 asks for highlighting on a background thread. The library first tries for up to 2 ms on the main thread, so most edits get their colors in the same frame. tako keeps that: it fits in the 16 ms.
 
+**Brackets get no outline.** gpui-component 1.2.0 can draw a box around the bracket at the caret and its partner. No mockup shows it, so tako turns it off.
+
 **A Markdown file** opens in the same editor as code, with line numbers and the code font. Only soft wrap is added. The text gets its own colors, like [screen 124](../../design/previews/editor/124-markdown-file.png): see [Colors for Markdown](#colors-for-markdown). Links, images, and HTML stay text: a click only moves the caret, and nothing loads.
 
 **No Markdown mode for now.** It would hide the line numbers and use the interface font. The library can't change the size of a heading or hide the marks, so the mode would hardly differ from this. @andresousadotpt decided that on 2026-12-22. It can come back with the Notes page.
@@ -340,16 +342,17 @@ The banner says "**Writer changed this file.** You have unsaved text." It names 
 - **A new file with the same name** shows the banner about a change. Neither text replaces the other until you choose.
 - **A read-only file** has only **Close**.
 
-**How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. A Markdown file wraps its lines, so one line can fill many rows: the scroll counts rows, not lines. The library has no public call for several edits in one undo step, and its own ways to replace the whole text lose undo or your place.
+**How new text goes in:** `disk_edits` finds the changed lines. The app replaces the text from the first changed line to the last in one edit, so one undo takes it back, and then puts your carets and scroll where they were. A Markdown file wraps its lines, so one line can fill many rows: the scroll counts rows, not lines. The library's own ways to replace the whole text lose undo or your place.
 
 **While an arm works in this worktree,** the head says "Writer is on it", as in TDD 0011. You can still type and save.
 
 ### Search in a file
 
-⌘F opens gpui-component's search panel over the text, with the text you selected ([screen 117](../../design/previews/editor/117-search-in-a-file.png)). tako changes nothing in it.
+⌘F opens gpui-component's search panel over the text, with the text you selected ([screen 117](../../design/previews/editor/117-search-in-a-file.png)). tako changes nothing in it. gpui-component 1.2.0 brings the button for regular expressions, and @andresousadotpt accepted it on 2026-12-29.
 
 - **Enter** goes to the next match, and **⇧Enter** to the one before. **Esc** closes the panel, and you type in the file again.
-- **Buttons** match the case, match whole words, and open **Replace** and **Replace All**.
+- **Buttons** match the case, match whole words, turn on regular expressions (⌥⌘R), and open **Replace** and **Replace All**.
+- **An invalid regular expression** gets a red border, and "Invalid" in place of the count.
 - **A replace is an edit like any other.** The text is unsaved until you save it.
 - **A read-only file** has no replace.
 - **⇧⌘F opens [text search](0015-code-intelligence.md#text-search)** in the command palette. The library uses it to open replace, so tako turns that off.
@@ -624,8 +627,6 @@ syntax_theme:
 | Function  | `#1C4D8D` | `#8DB8EE` |
 | Type, tag | `#0D6B64` | `#5EEAD4` |
 
-**A component tag, like `<Banner>`, is `text` for now.** [Screen 104](../../design/previews/ship-a-feature/104-worktree-gone-and-too-many-files.png) draws it in the type color, as `<div>` is. gpui-component marks it first as a variable, then as a type, and keeps the first mark. @andresousadotpt agreed to that on 2026-12-22. We asked gpui-component's authors for the type color in [gpui-kit #5010](https://github.com/longbridge/gpui-kit/issues/5010), and they [fixed it](https://github.com/longbridge/gpui-kit/pull/5011) the same day. 1.1.0 is older than the fix, so tako gets it with the release after that (#172).
-
 **A changed word is harder to read in the other themes.** On `added_word` and `removed_word`, tako's own colors stay at 4.63 or more. The other themes keep their published colors, and go down to 3.92 in GitHub, 3.76 in Light+, 3.97 in Dark+, and 4.37 in Catppuccin Mocha. @andresousadotpt agreed to that on 2026-12-22.
 
 **A lit use of a name is a bit harder to read in the other themes too.** On `nav_highlight`, tako's own colors stay at 5.22 or more, and Catppuccin Mocha's at 4.92. In GitHub and Dark+, only colors that no name has miss 4.5:1, like keywords and comments. In Light+, types go down to 4.33. @andresousadotpt agreed to that on 2026-12-23.
@@ -844,7 +845,7 @@ language_servers:
 
 The target is under 16 ms from a key press to the screen. Two measures cover it:
 
-1. **In CI, on every PR.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. It starts one second after the file opens, when the file has its colors. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. @andresousadotpt decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
+1. **In CI, every night.** `make check-speed` runs `tako-app --measure-typing <file>` once for each sample file. It opens a real window with only the editor in it, and types 500 keys in the middle of the file through GPUI's own key path, 30 ms apart. It starts one second after the file opens, when the file has its colors. For each key, tako takes the time until macOS has the first frame drawn after it. It reads the frames from GPUI's journal (`App::foreground_journal`). The step fails when the median is 30 ms or more. It prints the 99th percentile too. @andresousadotpt decided on the median and on 30 ms on 2026-12-22. A CI Mac is a VM, slower and less even than your Mac: it took 17.4 to 19.5 ms.
 2. **On your Mac, before each release.** The same command, for [release check](../adrs/0008-release.md#release-checks) 3. Here the median and the 99th percentile must both be under 16 ms. Also by hand: type and scroll in a real session with an arm at work.
 
 **In a real window,** on an M4 Pro on 2026-12-25. No single run measured all four files: in one, another window covered tako's, and macOS drew too few frames.
@@ -943,6 +944,7 @@ Read or run on 2026-12-21.
 - Issues #33, #34, #35, #70, and #105. The test with two worktrees comes from a comment on #34
 - gpui-component 1.0.0, `src/input/editor.rs` and `src/highlighter/`: https://crates.io/crates/gpui-component/1.0.0
 - gpui-base 1.0.0, `src/input/`: https://crates.io/crates/gpui-base/1.0.0
+- gpui-component 1.2.0 and gpui-base 1.2.0, read on 2026-12-28: https://github.com/longbridge/gpui-kit/tree/v1.2.0
 - GPUI 0.3.0, `src/window.rs` (`input_latency_snapshot`, `dispatch_keystroke`) and `src/profiler.rs`: https://crates.io/crates/gpui/0.3.0
 - async-lsp 0.2.4: https://crates.io/crates/async-lsp/0.2.4
 - rust-analyzer 0.3.3154, run on tako's repo and on sample repos: https://github.com/rust-lang/rust-analyzer

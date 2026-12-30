@@ -21,6 +21,7 @@ use crate::parts::hidden_characters::hidden_characters_note;
 use crate::parts::repo_badge::is_scratch;
 use crate::parts::scroll_bar::scroll_bar;
 use crate::session_view::SessionView;
+use crate::theme::off_field::off_field;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -583,6 +584,8 @@ fn rule_field(
         labels::hidden_characters_in(labels::RULE, &field.input.read(cx).value()),
         cx,
     );
+    let is_off = field.added || !free;
+    let input = Input::new(&field.input).small().disabled(is_off);
     div()
         .flex()
         .flex_col()
@@ -591,11 +594,7 @@ fn rule_field(
             div()
                 .debug_selector(move || selector)
                 .text_role(TextRole::Mono, cx)
-                .child(
-                    Input::new(&field.input)
-                        .small()
-                        .disabled(field.added || !free),
-                ),
+                .child(off_field(input, is_off, cx)),
         )
         .children(hidden)
         .children(field.error.clone().map(|error| {

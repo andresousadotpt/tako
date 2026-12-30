@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tako_protocol::{RpcError, method};
 use tako_testkit::FakeTakod;
 
-use super::buttons::press;
+use super::buttons::{closes_with_the_keyboard, opens_and_closes, press};
 use super::{Harness, session};
 
 const API: &str = "github.com/acme/api";
@@ -367,4 +367,32 @@ fn a_file_tako_cant_read_has_a_way_to_open_it(cx: &mut TestAppContext) {
     harness.click("page-practice", cx);
     assert!(harness.is_on_screen("open-why.md", cx));
     assert!(!harness.is_on_screen("nothing-ready", cx));
+}
+
+#[gpui::test]
+fn a_second_click_closes_each_menu(cx: &mut TestAppContext) {
+    let mut with_a_page = flashcard(API, "two");
+    with_a_page["read_this"] = json!([{
+        "url": "https://example.com/retries", "look_for": "Why a write needs a key", "minutes": 5,
+    }]);
+    let harness = open(&[flashcard(API, "one"), with_a_page], cx);
+    harness.takod.set_reply(
+        method::PRACTICE_SOURCE,
+        json!({"text": "const key = 1\nsend(key)"}),
+    );
+    opens_and_closes(&harness, "practice-filter", "practice-repos", cx);
+    for button in [
+        "practice-source-one",
+        "practice-read-this-one",
+        "practice-source-two",
+        "practice-read-this-two",
+    ] {
+        opens_and_closes(&harness, button, "practice-popover", cx);
+    }
+}
+
+#[gpui::test]
+fn enter_or_space_on_the_filter_closes_its_menu(cx: &mut TestAppContext) {
+    let harness = open(&[flashcard(API, "one")], cx);
+    closes_with_the_keyboard(&harness, "practice-filter", "practice-repos", 1, cx);
 }

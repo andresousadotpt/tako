@@ -2,14 +2,15 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use crate::acp::request;
+use crate::acp::request::{self, READ_KINDS};
 use crate::agents::requests::Requests;
 use crate::rules::shell;
 
-const UPDATES: [&str; 2] = ["tool_call", "tool_call_update"];
-const EDIT: &str = "edit";
-const FAILED: &str = "failed";
+pub const UPDATES: [&str; 2] = ["tool_call", "tool_call_update"];
+const IN_PROGRESS: &str = "in_progress";
 const COMPLETED: &str = "completed";
+const FAILED: &str = "failed";
+const ABORTED: &str = "[Command was aborted before completion]";
 const SHELLS: [&str; 6] = ["bash", "zsh", "sh", "/bin/bash", "/bin/zsh", "/bin/sh"];
 const RUNS_THE_NEXT_WORD: [&str; 2] = ["-c", "-lc"];
 const FOLDERS: [&str; 2] = ["/rawInput/cwd", "/rawInput/workdir"];
@@ -30,13 +31,6 @@ pub struct Call {
     fields: Map<String, Value>,
     chunks: String,
     never_ran: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Edit {
-    pub path: String,
-    pub old: String,
-    pub new: String,
 }
 
 pub fn calls_in(history: &[Value]) -> Calls {
@@ -60,7 +54,7 @@ pub fn calls_in(history: &[Value]) -> Calls {
 }
 
 impl Call {
-    fn add(&mut self, update: &Value) {
+    pub fn add(&mut self, update: &Value) {
         let chunks = CHUNKS.iter().filter_map(|chunk| update.pointer(chunk));
         self.chunks.extend(chunks.filter_map(Value::as_str));
         self.never_ran |= update
@@ -76,9 +70,33 @@ impl Call {
         Value::Object(self.fields.clone())
     }
 
+    fn status(&self) -> Option<&str> {
+        self.fields.get("status").and_then(Value::as_str)
+    }
+
+    pub fn has_started(&self) -> bool {
+        self.status() == Some(IN_PROGRESS)
+    }
+
+    pub fn only_reads(&self) -> bool {
+        let kind = self.fields.get("kind").and_then(Value::as_str);
+        kind.is_some_and(|kind| READ_KINDS.contains(&kind))
+    }
+
+    pub fn has_ended(&self) -> bool {
+        matches!(self.status(), Some(COMPLETED | FAILED))
+    }
+
     pub fn has_failed(&self) -> bool {
-        let status = self.fields.get("status").and_then(Value::as_str);
-        status == Some(FAILED) || self.exit_code().is_some_and(|code| code != 0)
+        self.status() == Some(FAILED) || self.exit_code().is_some_and(|code| code != 0)
+    }
+
+    pub fn has_passed(&self) -> bool {
+        self.status() == Some(COMPLETED) && !self.has_failed() && !self.was_stopped()
+    }
+
+    pub fn was_stopped(&self) -> bool {
+        self.never_ran || self.output().lines().any(|line| line == ABORTED)
     }
 
     fn exit_code(&self) -> Option<i64> {
@@ -88,16 +106,11 @@ impl Call {
     }
 
     pub fn has_an_error(&self) -> bool {
-        self.has_failed() && !self.never_ran && !self.output().trim().is_empty()
+        self.has_failed() && !self.was_stopped() && !self.output().trim().is_empty()
     }
 
-    fn has_passed(&self) -> bool {
-        let is_in_the_background =
-            self.whole().pointer(IN_THE_BACKGROUND) == Some(&Value::Bool(true));
-        self.fields.get("status").and_then(Value::as_str) == Some(COMPLETED)
-            && !self.has_failed()
-            && !self.never_ran
-            && !is_in_the_background
+    fn runs_in_the_background(&self) -> bool {
+        self.whole().pointer(IN_THE_BACKGROUND) == Some(&Value::Bool(true))
     }
 
     fn folder(&self) -> Option<PathBuf> {
@@ -125,32 +138,16 @@ impl Call {
         }
         texts.join("\n")
     }
-
-    pub fn edits(&self) -> Vec<Edit> {
-        let is_an_edit = self.fields.get("kind").and_then(Value::as_str) == Some(EDIT);
-        if !is_an_edit || self.has_failed() {
-            return Vec::new();
-        }
-        let content = self.fields.get("content").and_then(Value::as_array);
-        let text = |part: &Value, key: &str| part[key].as_str().unwrap_or_default().to_string();
-        let diffs = content.into_iter().flatten();
-        let diffs = diffs.filter(|part| part["type"] == "diff");
-        let edit = |part: &Value| Edit {
-            path: text(part, "path"),
-            old: text(part, "oldText"),
-            new: text(part, "newText"),
-        };
-        diffs.map(edit).collect()
-    }
 }
 
 impl Calls {
+    #[cfg(test)]
     pub fn all(&self) -> &[Call] {
         &self.0
     }
 
     pub fn output_of(&self, command: &str, requests: Option<&Requests>) -> Option<String> {
-        let mut newest_first = self.0.iter().rev().filter(|call| !call.has_failed());
+        let mut newest_first = self.0.iter().rev().filter(|call| call.has_passed());
         let ran = newest_first.find(|call| {
             let line = call.command(requests);
             line.is_some_and(|line| ends_with(&line, command))
@@ -164,9 +161,8 @@ impl Calls {
             line.is_some_and(|line| line == command || is_run_by_a_shell(&line, command))
         };
         let newest = self.0.iter().rev().find(is_the_whole_line)?;
-        newest
-            .has_passed()
-            .then(|| newest.folder().unwrap_or_default())
+        let is_proof = newest.has_passed() && !newest.runs_in_the_background();
+        is_proof.then(|| newest.folder().unwrap_or_default())
     }
 
     pub fn opened(&self, url: &str, requests: Option<&Requests>) -> bool {
@@ -244,11 +240,6 @@ pub mod samples {
             json!({"sessionUpdate": "tool_call", "toolCallId": id, "rawInput": input}),
             json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "rawInput": null, "status": status, "rawOutput": result}),
         ]
-    }
-
-    pub fn edited(id: &str, path: &str, old: &str, new: &str) -> Value {
-        let diff = json!([{ "type": "diff", "path": path, "oldText": old, "newText": new }]);
-        json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": "edit", "status": "completed", "content": diff})
     }
 }
 
@@ -344,6 +335,27 @@ mod tests {
         assert!(calls_in(&[call.clone(), result.clone()]).all()[0].has_an_error());
         result["_meta"] = json!({"claudeCode": {"nonExecutionKind": "user-rejected"}});
         assert!(!calls_in(&[call, result]).all()[0].has_an_error());
+    }
+
+    #[test]
+    fn a_command_that_was_stopped_or_never_ended_didnt_pass() {
+        let aborted = "```console\n3 passed\n[Command was aborted before completion]\n```";
+        let call = |status: Option<&str>, text: &str| {
+            let content =
+                json!([{ "type": "content", "content": { "type": "text", "text": text } }]);
+            let call = json!({"sessionUpdate": "tool_call", "toolCallId": "1", "status": status, "content": content});
+            calls_in(&[call])
+        };
+        for (status, text, passed) in [
+            (Some("completed"), "3 passed", true),
+            (Some("completed"), aborted, false),
+            (Some("in_progress"), "3 passed", false),
+            (None, "3 passed", false),
+        ] {
+            let calls = call(status, text);
+            assert_eq!(calls.all()[0].has_passed(), passed, "{status:?} {text}");
+        }
+        assert!(!call(Some("failed"), aborted).all()[0].has_an_error());
     }
 
     #[test]

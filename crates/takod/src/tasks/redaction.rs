@@ -84,6 +84,7 @@ fn texts_of_the_evidence(evidence: &mut Evidence) -> Vec<&mut String> {
 fn texts_of_the_explain(explain: &mut ExplainBack) -> Vec<&mut String> {
     let mut texts = vec![&mut explain.question];
     texts.extend(explain.about.as_mut().map(|file| &mut file.path));
+    texts.extend(&mut explain.reasons);
     let mut line = None;
     match &mut explain.state {
         ExplainState::Ready | ExplainState::Open => {}

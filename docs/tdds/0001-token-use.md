@@ -124,6 +124,7 @@ tako writes its part of each arm's prompt in this order:
 - Parts 1 and 2 hold no time, ID, path to a temp file, or anything else that changes between arms.
 - Part 1 goes in the ACP `systemPrompt` append, after the text from [ADR 0010](../adrs/0010-agent-context.md). Parts 2 and 3 go in the first `session/prompt`, under one line that says where the rules are. An agent without `systemPrompt` gets all three parts there, in the same order.
 - Part 1 is saved with the arm. So an arm that comes back gets the same bytes, even after a tako update.
+- The Coach and the Scribe [work beside the loop](0022-learning-gates.md#the-guess) and hand nothing over. Their part 1 has no handoff rule, so they don't share a cache with the other arms.
 - tako doesn't send `AGENTS.md`, because the agent reads it on its own. Sending it again would cost its tokens twice. Codex always reads it. Claude Code 2.1.277 and later reads it when the repo has no `CLAUDE.md` ([Claude Code memory][claude-memory]).
 - The agent puts its own system prompt and tools in front. Arms share a cache only with the same agent, model, and tool list. `[AI INFERRED]` A different effort may also change the start of the call. The builder treats it as a different group.
 

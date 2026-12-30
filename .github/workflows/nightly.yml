@@ -1,0 +1,162 @@
+name: nightly
+
+on:
+    schedule:
+        - cron: "17 3 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: nightly-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    CARGO_DENY_VERSION: 0.22.3
+
+jobs:
+    speed:
+        runs-on: macos-15
+        timeout-minutes: 45
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-speed-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-speed-${{ runner.os }}-${{ runner.arch }}-
+
+            - name: Check the speed budget
+              run: make check-speed MEASURE_START=--measure-start-window START_LIMIT_MS=600 TYPING_LIMIT_MS=30 FILE_PATHS_LIMIT_MS=30
+
+            - name: Keep only the libraries in the cache
+              run: |
+                  cargo clean --workspace --release
+                  du -sh target
+                  df -h /
+
+    language-servers:
+        runs-on: macos-15
+        timeout-minutes: 45
+        cache-mode: read
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/bin/cargo-deny
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+
+            - name: Install rust-analyzer and TypeScript 7
+              run: make install-language-servers
+
+            - name: Put both on the PATH
+              run: |
+                  dirname "$(rustup which rust-analyzer)" >> "${GITHUB_PATH}"
+                  echo "${GITHUB_WORKSPACE}/crates/integration/language-servers/node_modules/.bin" >> "${GITHUB_PATH}"
+
+            - name: Check that both have the pinned version
+              run: make check-language-servers
+
+            - name: Run the language server tests
+              run: make test-language-servers
+
+            - name: Push large files with the real git-lfs
+              if: ${{ !cancelled() }}
+              run: make test-git-lfs
+
+            - name: Run the tests of the coding exercise's sandbox
+              if: ${{ !cancelled() }}
+              run: make test-coding-exercise
+
+    previews:
+        runs-on: macos-15
+        timeout-minutes: 60
+        cache-mode: read
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_TERM_COLOR: always
+        steps:
+            - uses: actions/checkout@v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Remove the Android tools to make room
+              run: |
+                  df -h /
+                  rm -rf "${ANDROID_HOME}"
+                  df -h /
+
+            - name: Install the Rust toolchain
+              run: rustup toolchain install
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/.cargo/bin/cargo-deny
+                      ~/.cargo/registry/index/
+                      ~/.cargo/registry/cache/
+                      ~/.cargo/git/db/
+                      target/
+                  key: cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+                  restore-keys: |
+                      cargo-debug-${{ runner.os }}-${{ runner.arch }}-deny-${{ env.CARGO_DENY_VERSION }}-
+
+            - name: Remove old pictures
+              run: rm -rf target/previews
+
+            - name: Draw the previews
+              run: make previews
+
+            - uses: actions/upload-artifact@v7.0.2
+              if: ${{ !cancelled() }}
+              with:
+                  name: previews
+                  path: target/previews/*.png
+                  if-no-files-found: error
+                  retention-days: 14
+                  compression-level: 0

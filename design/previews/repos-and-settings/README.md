@@ -29,3 +29,9 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 25. [225-search-by-meaning-dark.png](225-search-by-meaning-dark.png): the same in dark
 26. [241-reset-the-learner-model.png](241-reset-the-learner-model.png): settings: reset what tako knows about you
 27. [241-reset-the-learner-model-dark.png](241-reset-the-learner-model-dark.png): the same in dark
+28. [252-loops-and-learning-pictures.png](252-loops-and-learning-pictures.png): settings: your default loop, the learning dial, and the retro, where each choice is a picture
+29. [252-loops-and-learning-pictures-dark.png](252-loops-and-learning-pictures-dark.png): the same in dark
+30. [253-loops-and-learning-states.png](253-loops-and-learning-states.png): Loops and learning: a narrow window, the menu of loops, the keyboard, and what fails
+31. [253-loops-and-learning-states-dark.png](253-loops-and-learning-states-dark.png): the same in dark
+
+Screens 252 and 253 are in [252-loops-and-learning.figcraft](../../waiting/252-loops-and-learning.figcraft) until they move to the page "9 Repos and settings". See [fixes.md](../../fixes.md#repos-and-settings).

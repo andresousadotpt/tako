@@ -1,8 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use super::calls::{Call, Calls, Edit};
-use crate::agents::requests::Requests;
-
 const LAST_LINES: usize = 40;
 const MOST_LINES_OF_A_FIX: usize = 40;
 const LONGEST_LINE: usize = 300;
@@ -53,27 +50,25 @@ pub struct FixedError {
     pub passed_with: String,
 }
 
-pub fn newest_in(calls: &Calls, requests: Option<&Requests>) -> Option<FixedError> {
-    let calls = calls.all();
-    let mut newest_first = calls.iter().enumerate().rev();
-    newest_first.find_map(|(at, passed)| {
-        let command = passed.command(requests).filter(|_| !passed.has_failed())?;
-        let earlier = &calls[..at];
-        let runs = |call: &Call| call.command(requests).as_ref() == Some(&command);
-        let failed_at = earlier.iter().rposition(runs)?;
-        let failed = Some(&earlier[failed_at]).filter(|call| call.has_an_error())?;
-        let between = earlier[failed_at + 1..].iter();
-        let edits: Vec<Edit> = between.flat_map(Call::edits).collect();
-        let error = last_lines(&failed.output());
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub path: String,
+    pub old: String,
+    pub new: String,
+}
+
+impl FixedError {
+    pub fn of(output: &str, edits: &[Edit], passed_with: String) -> Option<FixedError> {
+        let error = last_lines(output);
         if edits.is_empty() || teaches_nothing(&error) {
             return None;
         }
         Some(FixedError {
             error,
-            fix: in_words(&edits),
-            passed_with: command,
+            fix: in_words(edits),
+            passed_with,
         })
-    })
+    }
 }
 
 fn teaches_nothing(error: &str) -> bool {
@@ -127,39 +122,28 @@ fn in_words(edits: &[Edit]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
-
-    use super::super::calls::{
-        calls_in,
-        samples::{edited, ran, requests},
-    };
     use super::*;
 
-    const NEVER_AWAITED: &str = "\u{1b}[31mexpected 200, got Promise\u{1b}[0m";
-
-    fn test_run(id: &str, status: &str, output: &str) -> Vec<Value> {
-        ran(id, json!("npm test"), status, output).to_vec()
+    fn found(output: &str, edits: &[Edit]) -> Option<FixedError> {
+        FixedError::of(output, edits, "npm test".to_string())
     }
 
-    fn edit(id: &str) -> Vec<Value> {
-        vec![edited(id, "/work/src/client.ts", "send()", "await send()")]
-    }
-
-    fn found(history: &[Vec<Value>]) -> Option<FixedError> {
-        newest_in(&calls_in(&history.concat()), Some(&requests()))
+    fn awaits() -> Edit {
+        Edit {
+            path: "src/client.ts".to_string(),
+            old: "send()".to_string(),
+            new: "await send()".to_string(),
+        }
     }
 
     #[test]
-    fn an_error_counts_when_the_same_command_passes_after_an_edit() {
-        let fails = test_run("1", "failed", NEVER_AWAITED);
-        let passes = test_run("3", "completed", "ok");
-        let fixed = found(&[fails.clone(), edit("2"), passes.clone()]).unwrap();
+    fn an_error_and_the_lines_that_changed_make_it() {
+        let colored = "\u{1b}[31mexpected 200, got Promise\u{1b}[0m";
+        let fixed = found(colored, &[awaits()]).unwrap();
         assert_eq!(fixed.error, "expected 200, got Promise");
         assert_eq!(fixed.fix, "client.ts\n-send()\n+await send()");
         assert_eq!(fixed.passed_with, "npm test");
-        assert_eq!(found(&[fails.clone(), passes]), None);
-        let still_fails = test_run("3", "failed", NEVER_AWAITED);
-        assert_eq!(found(&[fails, edit("2"), still_fails]), None);
+        assert_eq!(found(colored, &[]), None);
     }
 
     #[test]
@@ -170,9 +154,7 @@ mod tests {
             "SyntaxError: Unexpected token",
             "zsh: command not found: pnpm",
         ] {
-            let fails = test_run("1", "failed", error);
-            let passes = test_run("3", "completed", "ok");
-            assert_eq!(found(&[fails, edit("2"), passes]), None, "{error}");
+            assert_eq!(found(error, &[awaits()]), None, "{error}");
         }
     }
 

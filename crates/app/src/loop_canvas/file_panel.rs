@@ -67,6 +67,7 @@ pub(super) fn text_field(window: &mut Window, cx: &mut Context<LoopCanvas>) -> E
             .soft_wrap(false)
             .folding(false)
             .indent_guides(false)
+            .match_brackets(false)
     })
 }
 

@@ -21,6 +21,7 @@ use crate::editor::folders::{RealFolders, SessionFolders};
 use crate::editor::open_files::shown_path;
 use crate::parts::edit_header::{EditHeader, edit_header};
 use crate::parts::pinned::pinned_to_the_left;
+use crate::parts::row_under::LaterRows;
 use crate::story_files::{ChangedRows, FileContent, TextDiff, without_lines};
 use crate::story_list::LineCounts;
 use crate::theme::{TakoTheme, hsla};
@@ -193,6 +194,7 @@ impl SetDiffs {
             .map(|side| self.diff.read(cx).top_visible_line(side));
         let near = self.rows.near(tops.iter().flatten());
         let (with_rows, with_headers, measured) = (self.clone(), self.clone(), self.clone());
+        let later_rows = LaterRows::of(&self.marks.rows);
         let diff = Diff::new(&self.diff)
             .border_0()
             .header_visible(false)
@@ -206,7 +208,8 @@ impl SetDiffs {
                     let width = with_rows.width.get();
                     with_rows.marks.render_row(row, line, width, window, cx)
                 });
-                shown.unwrap_or_else(|| div().into_any_element())
+                let drawn = shown.unwrap_or_else(|| div().into_any_element());
+                later_rows.add_the_missing_border(row, drawn)
             })
             .notice(move |file, _: &mut Window, cx| {
                 Some(pinned_to_the_left(with_headers.header(file.path(), cx)))

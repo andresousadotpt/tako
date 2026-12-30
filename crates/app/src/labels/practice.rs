@@ -30,6 +30,7 @@ pub const OPEN_THE_FILE: &str = "Open the file";
 pub const THE_CODE_IS_GONE: &str = "The code is gone.";
 pub const YOUR_WORDS: &str = "In one or two sentences";
 pub const NOTHING_READY: &str = "Nothing ready.";
+pub const NO_ITEM: &str = "No practice item this time";
 pub const WHERE_ITEMS_COME_FROM: &str = "New items come from your guesses and gaps.";
 
 const DAYS_WITH_A_NAME: i32 = 7;

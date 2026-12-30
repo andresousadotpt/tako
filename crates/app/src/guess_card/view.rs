@@ -5,7 +5,7 @@ use gpui::{
     px,
 };
 use gpui_component::input::Escape;
-use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile};
+use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile, YES_OR_NO};
 use tako_protocol::task::Confidence;
 
 use super::{
@@ -15,6 +15,7 @@ use super::{
 use crate::labels::guess as labels;
 use crate::parts::button::text_button;
 use crate::parts::check_box::{CheckBoxState, check_box};
+use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
     question_card, question_field, question_title, question_trouble,
 };
@@ -44,7 +45,11 @@ impl Render for GuessCard {
             (GuessState::Gap, _) => self.no_guess(cx),
             _ => div().into_any_element(),
         });
-        div().children(shown)
+        let why_no_peek = self.why_no_peek(cx).map(|why| {
+            let why = not_sent(why.to_string(), cx);
+            question_card(cx).child(why).into_any_element()
+        });
+        div().children(shown.or(why_no_peek))
     }
 }
 
@@ -66,12 +71,10 @@ impl GuessCard {
         let answers = match &guess.answer_with {
             AnswerWith::Words => self.in_words(asked, is_in_the_field, cx),
             AnswerWith::Choice { choices } => self.choices(choices, asked, is_in_the_field, cx),
+            AnswerWith::YesOrNo => self.yes_or_no(asked, cx),
             AnswerWith::Files => self.files(asked, is_in_the_field, cx),
         };
-        let trouble = asked
-            .trouble
-            .clone()
-            .map(|text| question_trouble(text, cx).debug_selector(|| "guess-not-sent".to_string()));
+        let trouble = asked.trouble.clone().map(|text| not_sent(text, cx));
         question_card(cx)
             .debug_selector(|| "guess-card".to_string())
             .key_context(context)
@@ -152,8 +155,11 @@ impl GuessCard {
             .chain([labels::SOMETHING_ELSE.to_string()])
             .enumerate()
             .map(|(place, text)| {
-                let is_picked = asked.choice == Some(place);
-                self.choice(place, text, place == something_else, is_picked, cx)
+                let look = Look {
+                    is_picked: asked.choice == Some(place),
+                    is_muted: place == something_else,
+                };
+                self.choice(place, text, look, cx)
             });
         let writes = asked.choice == Some(something_else);
         div()
@@ -164,67 +170,30 @@ impl GuessCard {
             .children(writes.then(|| field(asked, 38., is_focused, cx).mt(px(4.))))
     }
 
+    fn yes_or_no(&self, asked: &Asked, cx: &Context<GuessCard>) -> Div {
+        let rows = YES_OR_NO.into_iter().enumerate().map(|(place, text)| {
+            let look = Look {
+                is_picked: asked.choice == Some(place),
+                is_muted: false,
+            };
+            self.choice(place, text.to_string(), look, cx)
+        });
+        div().mt(px(6.)).flex().flex_col().children(rows)
+    }
+
     fn choice(
         &self,
         place: usize,
         text: String,
-        is_something_else: bool,
-        is_picked: bool,
+        look: Look,
         cx: &Context<GuessCard>,
     ) -> Stateful<Div> {
-        let palette = cx.palette();
-        let color = if is_something_else {
-            palette.muted
-        } else {
-            palette.text
-        };
-        let key = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(20.))
-            .rounded(px(5.))
-            .border_1()
-            .border_color(hsla(palette.border_strong))
-            .bg(hsla(palette.background))
-            .text_role(TextRole::Small, cx)
-            .text_color(hsla(palette.text_soft))
-            .when(is_picked, |key| {
-                key.bg(hsla(palette.tako_blue))
-                    .border_color(hsla(palette.tako_blue))
-                    .text_color(hsla(palette.on_tako_blue))
-            })
-            .child((place + 1).to_string());
-        div()
+        numbered_choice(place, text, look, cx)
             .id(("guess-choice", place))
             .debug_selector(move || format!("guess-choice-{}", place + 1))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .h(px(36.))
-            .mx(px(-8.))
-            .px(px(7.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(hsla(palette.ice))
             .cursor_pointer()
-            .when(is_picked, |row| {
-                row.border_color(hsla(palette.ice_strong))
-                    .bg(hsla(palette.background))
-            })
             .on_click(cx.listener(move |card, _, window, cx| card.pick(place, window, cx)))
-            .child(key)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_role(TextRole::Body, cx)
-                    .text_color(hsla(color))
-                    .child(text),
-            )
-            .children(is_picked.then(|| self.levels(cx)))
+            .children(look.is_picked.then(|| self.levels(cx)))
     }
 
     fn files(&self, asked: &Asked, is_focused: bool, cx: &Context<GuessCard>) -> Div {
@@ -426,6 +395,10 @@ fn in_one_line(guess: &Guess, answer: &GuessAnswer) -> SharedString {
         (GuessAnswer::Choice { choice }, AnswerWith::Choice { choices }) => {
             choices.get(*choice).cloned().unwrap_or_default()
         }
+        (GuessAnswer::Choice { choice }, AnswerWith::YesOrNo) => YES_OR_NO
+            .get(*choice)
+            .map(ToString::to_string)
+            .unwrap_or_default(),
         (GuessAnswer::Choice { .. }, _) => String::new(),
         (GuessAnswer::Files { files }, _) => {
             let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
@@ -433,6 +406,10 @@ fn in_one_line(guess: &Guess, answer: &GuessAnswer) -> SharedString {
         }
     };
     visible(&text).into()
+}
+
+fn not_sent(trouble: String, cx: &App) -> Div {
+    question_trouble(trouble, cx).debug_selector(|| "guess-not-sent".to_string())
 }
 
 fn field(asked: &Asked, height: f32, is_focused: bool, cx: &App) -> Div {

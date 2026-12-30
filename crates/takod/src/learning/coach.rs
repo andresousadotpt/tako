@@ -15,6 +15,7 @@ use super::compare::{self, Verdict};
 use super::evidence;
 use super::explain::{self, Checked};
 use super::guess::{self, COMPARE, PREDICT};
+use super::reasons::Reason;
 use super::side_arm::Told;
 use crate::daemon::Daemon;
 use crate::loops::changes::{self, Diff};
@@ -49,6 +50,7 @@ pub enum CoachPart {
 pub enum ThenAsks {
     Nothing,
     WhyItsSafe,
+    ReasonsWhyItsSafe,
 }
 
 pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
@@ -64,8 +66,13 @@ pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
         };
         daemon.change_run(&session, |run| run.learning.coach = Some(coach));
     };
+    let ask = match &run.learning.question {
+        Some(own) => coach_prompt::give_choices(own),
+        None => ASK.to_string(),
+    };
     let starts = async {
-        let start = runner::start_beside_the_loop(&daemon, &run, COACH, PREDICT, ASK, &[], started);
+        let start =
+            runner::start_beside_the_loop(&daemon, &run, COACH, PREDICT, &ask, &[], started);
         if let Err(error) = start.await {
             tracing::warn!(error = error.message, %session, "the Coach can't start");
             asks_no_more(&daemon, &run);
@@ -78,10 +85,25 @@ pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
     tokio::join!(starts, is_late);
 }
 
+pub async fn is_there_for_yes_or_no(daemon: Arc<Daemon>, session: SessionId) {
+    let Some(run) = daemon.runs().get(&session) else {
+        return;
+    };
+    let is_there = runner::has_an_arm(&daemon, &run, COACH).await;
+    if !is_the_newest(&daemon, &run) {
+        return;
+    }
+    if is_there {
+        guess::ask_without_the_coach(&daemon, &session);
+    } else {
+        guess::ask_about_files(&daemon, &session);
+    }
+}
+
 fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
     if is_the_newest(daemon, run) {
         goes_from(daemon, &run.session, CoachPart::Asks);
-        guess::ask_about_files(daemon, &run.session);
+        guess::ask_without_the_coach(daemon, &run.session);
     }
 }
 
@@ -111,9 +133,20 @@ pub fn coach_of(daemon: &Daemon, arm: &ArmId) -> Option<(TaskRun, Coach)> {
     Some((run, coach))
 }
 
-pub fn asks_for_choices(daemon: &Daemon, arm: &ArmId) -> Option<bool> {
-    let (_, coach) = coach_of(daemon, arm)?;
-    Some(coach.part != CoachPart::AsksWhy)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Choices,
+    Reasons,
+    OnlyTheQuestion,
+}
+
+pub fn wanted_from(daemon: &Daemon, arm: &ArmId) -> Option<Wanted> {
+    let (run, coach) = coach_of(daemon, arm)?;
+    Some(match coach.part {
+        CoachPart::AsksWhy if run.learning.why_is_a_pick => Wanted::Reasons,
+        CoachPart::AsksWhy => Wanted::OnlyTheQuestion,
+        _ => Wanted::Choices,
+    })
 }
 
 pub fn ask(
@@ -126,9 +159,13 @@ pub fn ask(
     let (run, coach) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
     if coach.part == CoachPart::AsksWhy {
         goes_from(daemon, &run.session, CoachPart::AsksWhy);
-        explain::is_asked(daemon, &run, Some(question));
+        explain::is_asked(daemon, &run, question);
         return Ok(());
     }
+    let (question, ability) = match &run.learning.question {
+        Some(own) => (own.clone(), run.learning.ability()),
+        None => (question, ability),
+    };
     let answer_with = AnswerWith::Choice { choices };
     guess::open(daemon, &run.session, question, answer_with).map_err(|error| error.message)?;
     goes_from(daemon, &run.session, CoachPart::Asks);
@@ -137,6 +174,20 @@ pub fn ask(
             coach.ability = ability;
         }
     });
+    Ok(())
+}
+
+pub fn ask_with_reasons(
+    daemon: &Daemon,
+    arm: &ArmId,
+    question: String,
+    reasons: Vec<Reason>,
+) -> Result<(), String> {
+    let (run, _) = coach_of(daemon, arm)
+        .filter(|(_, coach)| coach.part == CoachPart::AsksWhy)
+        .ok_or(NOT_ASKED_NOW)?;
+    explain::is_asked_with_reasons(daemon, &run, arm, question, reasons);
+    goes_from(daemon, &run.session, CoachPart::AsksWhy);
     Ok(())
 }
 
@@ -158,6 +209,7 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
     }
     match coach.part {
         CoachPart::Asks => asks_no_more(daemon, &run),
+        CoachPart::Judges if daemon.is_stopping() => {}
         CoachPart::Judges => gave_no_verdict(daemon, &run.session),
         CoachPart::AsksWhy => explain::asks_no_more(daemon, &run),
         CoachPart::ChecksWhy => explain::gave_no_answer(daemon, &run),
@@ -172,7 +224,8 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
 
 pub async fn judges(daemon: &Arc<Daemon>, run: &TaskRun, guess: &Guess) {
     let evidence = compare::evidence_of(daemon, run);
-    if !has_a_coach(daemon, run) && !can_start_to_judge(run, &evidence) {
+    let can_judge = has_a_coach(daemon, run) || can_start_to_judge(run, guess);
+    if !can_judge || still_looks_for_the_cause(run, &evidence) {
         return compare::show_unchecked(daemon, run, guess).await;
     }
     let that_counts = evidence::that_counts(&evidence);
@@ -191,9 +244,12 @@ fn has_a_coach(daemon: &Daemon, run: &TaskRun) -> bool {
     newest.is_some_and(|newest| newest.learning.coach.is_some())
 }
 
-fn can_start_to_judge(run: &TaskRun, evidence: &[Evidence]) -> bool {
-    let is_proven = evidence.iter().any(Evidence::is_the_cause);
-    run.learning.question.is_some() && (is_proven || !run.learning.looks_for_a_cause())
+fn can_start_to_judge(run: &TaskRun, guess: &Guess) -> bool {
+    run.learning.question.is_some() || guess.answer_with == AnswerWith::YesOrNo
+}
+
+fn still_looks_for_the_cause(run: &TaskRun, evidence: &[Evidence]) -> bool {
+    run.learning.looks_for_a_cause() && !evidence.iter().any(Evidence::is_the_cause)
 }
 
 pub async fn tell(

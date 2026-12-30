@@ -18,7 +18,7 @@ LANGUAGE_SERVER_TESTS := mac_language_servers mac_language_server_edits mac_lang
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers install-language-servers check-language-servers test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs install-language-servers check-language-servers test-hosts test-hosts-write test-loops test-texts test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -82,6 +82,10 @@ test-coding-exercise:
 
 test-language-servers:
 	cargo test --locked --no-fail-fast -p tako-integration $(foreach test,$(LANGUAGE_SERVER_TESTS),--test $(test)) -- --ignored
+	cargo test --locked -p tako-app --bin tako-app real_language_servers -- --ignored
+
+test-git-lfs:
+	cargo test --locked -p tako-app --bin tako-app git_lfs -- --ignored
 
 install-language-servers:
 	rustup component add rust-analyzer rust-src

@@ -24,6 +24,8 @@ mod menu;
 mod narrow;
 mod new_terminal;
 mod on_disk;
+#[cfg(debug_assertions)]
+mod real_language_servers;
 mod search;
 mod shells;
 mod your_lines;

@@ -25,6 +25,7 @@ use crate::session_header::widths::{BarContent, widths};
 use crate::session_header::{self, StopAll};
 use crate::sessions;
 use crate::sidebar;
+use crate::theme::off_field::off_fill;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -144,6 +145,7 @@ impl SessionView {
         } else {
             ("", widths.mode.short)
         };
+        let is_off = self.setting_mode.is_some();
         div()
             .debug_selector(|| "mode-picker".to_string())
             .flex_none()
@@ -158,7 +160,10 @@ impl SessionView {
                     .rounded(px(6.))
                     .text_role(TextRole::Detail, cx)
                     .text_color(hsla(cx.palette().text_soft))
-                    .disabled(self.setting_mode.is_some()),
+                    .disabled(is_off)
+                    .when(is_off, |select| {
+                        select.bg(off_fill(cx)).text_color(hsla(cx.palette().muted))
+                    }),
             )
     }
 

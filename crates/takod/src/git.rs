@@ -1,12 +1,17 @@
+pub mod arm_config;
+pub mod arm_folders;
+pub mod arm_repo;
 pub mod attributes;
 pub mod base_branch;
 pub mod changes;
 pub mod commit;
 pub mod fields;
 pub mod first_commit;
+pub mod git_folders;
 pub mod history;
 pub mod hooks;
 pub mod ignored;
+pub mod inside_submodule;
 pub mod lfs;
 pub mod lfs_server;
 pub mod objects;
@@ -16,6 +21,7 @@ pub mod process;
 pub mod pull_request;
 pub mod push;
 pub mod remote_head;
+pub mod staging;
 pub mod status;
 pub mod submodules;
 pub mod unpushed;
@@ -30,6 +36,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use self::arm_folders::ArmFolders;
+use self::arm_repo::{Passed, Refusal};
+use self::git_folders::{GitFolder, GitFolders};
 use self::hooks::Hooks;
 use self::process::{Finished, RunError, run_within};
 use self::writes::RepoWrites;
@@ -55,6 +64,9 @@ const REPO_VARIABLES: [&str; 16] = [
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
 ];
+const NO_HOOK_FILES: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+const STORE: &str = "GIT_DIR";
+const NO_PROTOCOLS: [&str; 2] = ["GIT_ALLOW_PROTOCOL", "none"];
 const INDEX_LOCK: &str = "index.lock";
 const INDEX_LOCK_WAIT: Duration = Duration::from_secs(2);
 const INDEX_LOCK_POLL: Duration = Duration::from_millis(100);
@@ -65,12 +77,17 @@ pub struct Git {
     search_path: Option<OsString>,
     writes: Arc<RepoWrites>,
     own_env: Vec<(OsString, OsString)>,
+    deadline: Option<Instant>,
+    git_folders: Option<GitFolders>,
+    arm_folders: ArmFolders,
+    passed: Passed,
 }
 
 #[derive(Debug)]
 pub enum GitError {
     Io(io::Error),
     Files(io::Error),
+    Refused(Refusal),
     Failed {
         command: String,
         exit: Option<i32>,
@@ -90,13 +107,59 @@ struct Extra<'a> {
 }
 
 impl Git {
-    pub fn new(program: &Path) -> Git {
+    pub fn new(program: &Path, home: &Path) -> Git {
         Git {
             program: program.to_path_buf(),
             search_path: None,
             writes: Arc::default(),
             own_env: Vec::new(),
+            deadline: None,
+            git_folders: None,
+            arm_folders: ArmFolders::in_home(home),
+            passed: Passed::default(),
         }
+    }
+
+    pub fn with_worktrees_in(mut self, home: &Path) -> Git {
+        self.git_folders = Some(GitFolders::in_home(home));
+        self
+    }
+
+    pub fn git_folders(&self) -> Option<&GitFolders> {
+        self.git_folders.as_ref()
+    }
+
+    pub fn arm_folders(&self) -> &ArmFolders {
+        &self.arm_folders
+    }
+
+    pub fn an_arm_can_write_its_hooks(&self, folder: &Path) -> Result<bool, GitError> {
+        let own = self.git_folder_of(folder)?;
+        arm_repo::check(self, folder, own.as_ref()).map(|found| found.is_some())
+    }
+
+    fn own_value(&self, name: &str) -> Option<&OsStr> {
+        let mut set = self.own_env.iter().rev();
+        set.find(|(variable, _)| variable == name)
+            .map(|(_, value)| value.as_os_str())
+    }
+
+    fn store(&self) -> Option<&OsStr> {
+        self.own_value(STORE)
+    }
+
+    pub fn for_a_submodule(&self) -> Git {
+        let mut git = self.with_no_network();
+        git.git_folders = None;
+        git.own_env
+            .retain(|(name, _)| !name.to_str().is_some_and(is_about_a_repo));
+        git
+    }
+
+    pub fn with_no_network(&self) -> Git {
+        let mut git = self.clone();
+        git.own_env.push(NO_PROTOCOLS.map(OsString::from).into());
+        git
     }
 
     pub fn with_search_path(mut self, path: OsString) -> Git {
@@ -119,8 +182,9 @@ impl Git {
     }
 
     pub fn with_store(mut self, store: &Path, folder: &Path) -> Git {
+        self.git_folders = None;
         self.own_env.extend([
-            ("GIT_DIR".into(), store.into()),
+            (STORE.into(), store.into()),
             ("GIT_WORK_TREE".into(), folder.into()),
         ]);
         self
@@ -148,9 +212,24 @@ impl Git {
         self
     }
 
+    pub fn until(mut self, deadline: Instant) -> Git {
+        self.deadline = Some(deadline);
+        self
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
+    fn time_left(&self, limit: Duration) -> Duration {
+        self.deadline.map_or(limit, |deadline| {
+            limit.min(deadline.saturating_duration_since(Instant::now()))
+        })
+    }
+
     pub fn with_hooks(&self, hooks: Hooks, folder: &Path) -> Result<Git, GitError> {
         let mut git = self.clone();
-        if hooks == Hooks::Off {
+        if hooks == Hooks::Off || self.an_arm_can_write_its_hooks(folder)? {
             git.own_env.extend(hooks::all_off(self, folder)?);
         }
         Ok(git)
@@ -174,12 +253,12 @@ impl Git {
     }
 
     fn read_with(&self, folder: &Path, args: &[&str], extra: Extra) -> Result<Vec<u8>, GitError> {
-        let mut command = self.command(folder, args);
+        let mut command = self.command(folder, args)?;
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .envs(extra.env.iter().copied());
         let limit = extra.limit.unwrap_or(LOCAL_LIMIT);
-        run(&mut command, args, extra.input, limit)
+        run(&mut command, args, extra.input, self.time_left(limit))
     }
 
     pub fn read_line(&self, folder: &Path, args: &[&str]) -> Result<String, GitError> {
@@ -201,7 +280,11 @@ impl Git {
     pub fn write(&self, folder: &Path, args: &[&str], limit: Duration) -> Result<(), GitError> {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            retry_while_locked(|| run(&mut self.command(folder, args), args, None, limit)).map(drop)
+            retry_while_locked(|| {
+                let limit = self.time_left(limit);
+                run(&mut self.command(folder, args)?, args, None, limit)
+            })
+            .map(drop)
         })
     }
 
@@ -216,7 +299,8 @@ impl Git {
         self.writes.one_at_a_time(&repo, || {
             retry_while_locked(|| {
                 let input = Some(input.to_vec());
-                run(&mut self.command(folder, args), args, input, limit)
+                let limit = self.time_left(limit);
+                run(&mut self.command(folder, args)?, args, input, limit)
             })
             .map(drop)
         })
@@ -230,7 +314,8 @@ impl Git {
     ) -> Result<Finished, GitError> {
         let repo = self.shared_folder(folder)?;
         self.writes.one_at_a_time(&repo, || {
-            finish(&mut self.command(folder, args), args, None, limit)
+            let limit = self.time_left(limit);
+            finish(&mut self.command(folder, args)?, args, None, limit)
         })
     }
 
@@ -239,13 +324,16 @@ impl Git {
         self.read_line(folder, &args).map(PathBuf::from)
     }
 
-    fn command(&self, folder: &Path, args: &[&str]) -> Command {
+    fn command(&self, folder: &Path, args: &[&str]) -> Result<Command, GitError> {
+        let own = self.git_folder_of(folder)?;
+        let checked = arm_repo::check(self, folder, own.as_ref())?;
         let mut command = Command::new(&self.program);
         ignore_inherited_repo(&mut command);
         command
             .arg("-C")
             .arg(folder)
             .args(["-c", "core.fsmonitor=false"])
+            .args(checked.iter().flat_map(|_| NO_HOOK_FILES))
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("SSH_ASKPASS_REQUIRE", "never")
@@ -253,7 +341,18 @@ impl Git {
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }
-        command
+        if let Some(own) = own {
+            command.envs(own.env(folder));
+        }
+        command.envs(checked.into_iter().flatten());
+        Ok(command)
+    }
+
+    pub fn git_folder_of(&self, folder: &Path) -> Result<Option<GitFolder>, GitError> {
+        match &self.git_folders {
+            Some(git_folders) => git_folders.of(folder),
+            None => Ok(None),
+        }
     }
 }
 
@@ -347,6 +446,7 @@ impl fmt::Display for GitError {
         match self {
             GitError::Io(error) => write!(formatter, "can't run git: {error}"),
             GitError::Files(error) => error.fmt(formatter),
+            GitError::Refused(refusal) => refusal.fmt(formatter),
             GitError::Failed { output, .. } => formatter.write_str(output),
             GitError::TooSlow { command, limit } => write!(
                 formatter,
@@ -359,6 +459,8 @@ impl fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+#[cfg(test)]
+mod program_tests;
 #[cfg(test)]
 pub mod test_repo;
 
@@ -390,12 +492,28 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let git = Git::new(&program).with_search_path(OsString::from("/usr/bin:/bin"));
+        let git =
+            Git::new(&program, folder.path()).with_search_path(OsString::from("/usr/bin:/bin"));
         let printed = git.read_line(Path::new("/repo"), &["status"]).unwrap();
         assert_eq!(
             printed,
             "0 never 0 /usr/bin:/bin -C /repo -c core.fsmonitor=false status"
         );
+    }
+
+    #[test]
+    fn a_deadline_ends_reads_and_writes_before_their_own_limit() {
+        let repo = TestRepo::with_a_commit();
+        let program = repo.path().join("slow-git");
+        fs::write(&program, "#!/bin/sh\nsleep 30\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let git = Git::new(&program, repo.path()).until(started + Duration::from_millis(200));
+        let read = git.read(repo.path(), &["status"]);
+        let write = git.write(repo.path(), &["add", "."], CHECKOUT_LIMIT);
+        assert!(matches!(read, Err(GitError::TooSlow { .. })));
+        assert!(matches!(write, Err(GitError::TooSlow { .. })));
+        assert!(started.elapsed() < LOCAL_LIMIT);
     }
 
     #[test]
@@ -423,7 +541,7 @@ mod tests {
         let listed = git
             .read_line(Path::new("/"), &["rev-parse", "--local-env-vars"])
             .unwrap();
-        let production = git.command(Path::new("/"), &["status"]);
+        let production = git.command(Path::new("/"), &["status"]).unwrap();
         let in_tests = test_repo::git_command(Path::new("/"), &["status"]);
         for command in [&production, &in_tests] {
             for name in listed.lines() {

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::hooks::Hooks;
+use super::staging;
 use super::status::{self, Entry, Kind};
 use super::{CHECKOUT_LIMIT, Git, GitError};
 
@@ -16,7 +17,9 @@ pub fn commit_all(
     let writes = git.with_hooks(hooks, worktree)?;
     let write = |args: &[&str]| writes.write(worktree, args, CHECKOUT_LIMIT);
     if !has_a_conflict(&entries) && !entries.is_empty() {
-        write(&["add", "--all"])?;
+        for step in staging::of_everything(&writes, worktree, &[])? {
+            writes.write_input(worktree, &step.args, &step.input, CHECKOUT_LIMIT)?;
+        }
     }
     if has_a_conflict(&entries) || has_staged_changes(git, worktree)? {
         write(&["commit", "--quiet", "-m", message])?;
@@ -47,7 +50,7 @@ pub fn branch(git: &Git, worktree: &Path) -> Result<Option<String>, GitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::test_repo::{self, TestRepo};
+    use crate::git::test_repo::{self, TestRepo, git_in};
 
     const TITLE: &str = "Retry failed uploads";
 
@@ -89,6 +92,36 @@ mod tests {
         let before = repo.git(&["rev-parse", "HEAD"]);
         repo.write("mod/README.md", "# changed\n");
         assert_eq!(commit(&repo).unwrap(), before);
+    }
+
+    #[test]
+    fn a_submodule_outside_a_sparse_checkout_stays_in_the_repo() {
+        let repo = TestRepo::with_your_name();
+        repo.write("src/a.txt", "one\n");
+        repo.add_submodule(&TestRepo::with_a_commit(), "libs/net");
+        repo.git(&["sparse-checkout", "set", "--cone", "src"]);
+        let folder = tempfile::tempdir().unwrap();
+        let worktree = folder.path().join("worktree");
+        repo.git(&["worktree", "add", "-q", worktree.to_str().unwrap()]);
+        std::fs::write(worktree.join("src/a.txt"), "two\n").unwrap();
+        commit_all(&test_repo::git(), &worktree, TITLE, Hooks::Off).unwrap();
+        assert_eq!(
+            git_in(&worktree, &["show", "--format=", "--name-status", "HEAD"]),
+            "M\tsrc/a.txt"
+        );
+    }
+
+    #[test]
+    fn a_file_in_place_of_a_submodule_is_committed() {
+        let repo = TestRepo::with_your_name();
+        repo.add_submodule(&TestRepo::with_a_commit(), "mod");
+        std::fs::remove_dir_all(repo.path().join("mod")).unwrap();
+        repo.write("mod", "a file\n");
+        commit(&repo).unwrap();
+        assert_eq!(
+            repo.git(&["show", "--format=", "--name-status", "HEAD"]),
+            "T\tmod"
+        );
     }
 
     #[test]

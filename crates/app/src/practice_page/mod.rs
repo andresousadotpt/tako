@@ -152,6 +152,14 @@ impl Card {
         }
     }
 
+    fn what_opens(&self, asked_for: Popover) -> Popover {
+        if self.item.read_this.is_empty() {
+            Popover::Source
+        } else {
+            asked_for
+        }
+    }
+
     fn is_open(&self) -> bool {
         matches!(self.stage, Stage::Open(_))
     }
@@ -604,14 +612,10 @@ impl PracticePage {
     }
 
     fn show_popover(&mut self, item: &ItemRef, popover: Popover, cx: &mut Context<PracticePage>) {
-        let was = self.card(item).and_then(|card| card.popover);
         self.close_popovers(cx);
-        if was == Some(popover) {
-            return;
-        }
         let Some(card) = self.card(item) else { return };
-        let popover = match (&card.item.source, popover) {
-            (_, Popover::ReadThis) if !card.item.read_this.is_empty() => Popover::ReadThis,
+        let popover = match (&card.item.source, card.what_opens(popover)) {
+            (_, Popover::ReadThis) => Popover::ReadThis,
             (ItemSource::Page { url }, _) => {
                 let url = url.clone();
                 return cx.open_url(&url);
@@ -643,6 +647,11 @@ impl PracticePage {
             .ok();
         })
         .detach();
+    }
+
+    fn show_the_filter(&mut self, cx: &mut Context<PracticePage>) {
+        self.close_popovers(cx);
+        self.filter_is_open = true;
     }
 
     fn close_popovers(&mut self, cx: &mut Context<PracticePage>) {
