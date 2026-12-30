@@ -402,6 +402,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | Your answer can't be saved                      | The reason, in red on the card. Your answer stays, and 30 seconds              |
 | A peek fails before the question                | The reason, in red, where the card comes                                       |
 | `takod` restarts while you guess                | The question stays, with what you picked                                       |
+| `takod` stops while the Coach checks            | After the next start, both sides show, with no verdict                         |
 | An item's file is broken                        | The Practice page shows its name, with **Open** and **Ask an agent**           |
 
 @andresousadotpt approved two of these looks with no mockup on 2026-12-29: the card with only the red line when a peek fails, and the red line "tako couldn't send your answer" on the explain back.

@@ -209,6 +209,7 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
     }
     match coach.part {
         CoachPart::Asks => asks_no_more(daemon, &run),
+        CoachPart::Judges if daemon.is_stopping() => {}
         CoachPart::Judges => gave_no_verdict(daemon, &run.session),
         CoachPart::AsksWhy => explain::asks_no_more(daemon, &run),
         CoachPart::ChecksWhy => explain::gave_no_answer(daemon, &run),

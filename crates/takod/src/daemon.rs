@@ -715,6 +715,10 @@ impl Daemon {
         self.stop.subscribe()
     }
 
+    pub fn is_stopping(&self) -> bool {
+        self.stop.borrow().is_some()
+    }
+
     pub fn status(&self) -> Status {
         let terminals = self.terminals.running();
         self.shared().status(terminals)
@@ -928,7 +932,7 @@ impl Daemon {
 
     pub fn stop(&self, reason: StopReason) {
         let mut shared = self.shared();
-        if self.stop.borrow().is_some() {
+        if self.is_stopping() {
             return;
         }
         shared.notify_apps(method::STOPPING, Stopping { reason });
