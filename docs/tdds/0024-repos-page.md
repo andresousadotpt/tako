@@ -1,6 +1,6 @@
 # 0024 Repos page
 
-**Status:** Draft · 2026-12-29
+**Status:** Accepted · 2026-12-30
 
 ## Context
 
@@ -23,6 +23,7 @@ The screens:
 
 - The page shows every repo a session has opened, with what applies there now.
 - You change a repo's dial, loop, and language servers with no file to edit.
+- You go back to your own dial or loop in one click.
 - A comment in `settings.yaml` stays. So does a change you made outside tako.
 - The app never names a path or a key. `takod` knows the few settings the page can change, and checks each value.
 - The page is never an easier way to run a repo's code than the editor's card.
@@ -50,19 +51,20 @@ The screens:
 | Business knowledge | `knowledge.md`, one row for each line that starts with a dash | Nothing                              |
 
 - **What applies now** is what the page shows, so a repo with no dial of its own shows yours. `takod` picks the same way when a task starts.
+- **Use my default** shows next to a dial or a loop that's in the repo's own file. It takes that line out, so yours applies again, also when you change yours later. A row that already uses yours says **Your default**.
 - **The list** starts with the repo you used last. A plain folder isn't a repo, so it isn't in the list.
 - **The search** looks at the name, the repo ID, and the folders. Every word you type must be there.
 - **The panel** shows the repo you picked. When the search or the filter hides it, the panel shows the first repo in the list.
 
 ### Messages
 
-| Message                             | What it does                                                                  |
-| ----------------------------------- | ----------------------------------------------------------------------------- |
-| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read  |
-| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value |
-| `business_knowledge.list`           | A repo's rules, without their dates, and the path of the file                 |
-| `language_server.choices_in_a_repo` | Step 2. What `language_server.choices` gives, for a repo and a language       |
-| `language_server.choose_in_a_repo`  | Step 2. What `language_server.choose` does, for a repo and a language         |
+| Message                             | What it does                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                        |
+| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out |
+| `business_knowledge.list`           | A repo's rules, without their dates, and the path of the file                                                       |
+| `language_server.choices_in_a_repo` | Step 2. What `language_server.choices` gives, for a repo and a language                                             |
+| `language_server.choose_in_a_repo`  | Step 2. What `language_server.choose` does, for a repo and a language                                               |
 
 `takod` checks each message that names a repo:
 
@@ -122,11 +124,11 @@ Each one uses the look and the words another page has.
 - **Speed:** the page shows the list the app already has, then the settings. `takod` reads one small file per repo, off the main thread.
 - **CPU:** no timer.
 - **Security and privacy:** the checks under [Messages](#messages), and nothing leaves the Mac.
-- **Tests:** end to end, each message with a repo that isn't there and a wrong value, a broken file, comments that stay, and a change made outside tako. For language servers, the same safety tests as the editor's choice. UI tests for the list, search, filter, sort, each setting, and a save that fails.
+- **Tests:** end to end, each message with a repo that isn't there and a wrong value, a broken file, comments that stay, and a change made outside tako. For language servers, the same safety tests as the editor's choice. **Use my default** with a file that has other lines and comments, and with one that changed outside tako. UI tests for the list, search, filter, sort, each setting, **Use my default**, and a save that fails.
 
 ## Plan
 
-1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Done.
+1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Built, except **Use my default** and the states that wait for a drawing.
 2. **Language servers:** the two messages, and the editor's card over the page. This step gets a security review of its own.
 3. **Side-by-side check** of screens 9 and 92, in light and dark, with `make previews`.
 
@@ -134,7 +136,6 @@ Each one uses the look and the words another page has.
 
 - **What no screen shows yet:** a broken file, a save that fails, no results, a narrow window, and dark mode. The page uses what other pages have. None of these has **Ask an agent** yet, which the [design rules](../../design/README.md) ask for on every error.
 - **What the fixes ask for,** with no screen: the git host, the base remote, MCP servers, and trust.
-- **Go back to yours.** Once a repo has its own dial or loop, the page can't remove it. You remove the line in the file.
 - **The text under Learn and Ship.** Screen 9 only has the one for Balanced, so the other two show none.
 - **Sort.** Screen 9 only shows Recent. The page also has Name.
 - **The count.** Screen 9 says 4 in the sidebar and 128 on the page. tako shows every repo in both.
@@ -143,6 +144,10 @@ Each one uses the look and the words another page has.
 - **Your own badge color** (#136).
 - **A folder you deleted.** The default loop's menu reads the loops of the folder you used last. When that folder is gone, the menu shows only your loops and tako's.
 - **A repo with no remote** shows its folder in place of its ID, and **a repo with no rules** shows only the name of the file. No screen shows either one.
+
+What @andresousadotpt decided on 2026-12-30:
+
+- **The plan is accepted,** with **Use my default** added.
 
 ## Sources
 
