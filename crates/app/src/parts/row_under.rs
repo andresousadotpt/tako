@@ -1,6 +1,10 @@
+use std::collections::HashSet;
+
 use gpui::{
-    App, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Styled, Window, div, px, rems,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    Styled, Window, div, px, rems,
 };
+use gpui_component::diff::DiffAnnotation;
 
 use crate::story_files::LineKind;
 use crate::theme::{TakoTheme, hsla};
@@ -47,4 +51,25 @@ pub fn card_under(card: impl IntoElement, width: Pixels, window: &Window, cx: &A
         .block_mouse_except_scroll()
         .child(behind)
         .child(div().relative().child(card))
+}
+
+pub struct LaterRows(HashSet<ElementId>);
+
+impl LaterRows {
+    pub fn of(rows: &[DiffAnnotation]) -> LaterRows {
+        let mut lines_with_a_row = HashSet::new();
+        let later = rows
+            .iter()
+            .filter(|row| !lines_with_a_row.insert(row.position()))
+            .map(|row| row.id().clone())
+            .collect();
+        LaterRows(later)
+    }
+
+    pub fn add_the_missing_border(&self, row: &DiffAnnotation, drawn: AnyElement) -> AnyElement {
+        if !self.0.contains(row.id()) {
+            return drawn;
+        }
+        div().pt(px(LIBRARY_BORDER)).child(drawn).into_any_element()
+    }
 }
