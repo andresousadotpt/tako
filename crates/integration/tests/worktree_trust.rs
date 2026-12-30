@@ -23,6 +23,8 @@ const FORMAT_SRC: &str = "#!/bin/sh\nnpm run format -- src\n";
 const SKIPS: &str = "shown_name: Fake Agent\nuntrusted:\n    meta:\n        fake.trustWorkspace: false\nrepo_config: [.claude/hooks]\n";
 const CANT_SKIP: &str = "shown_name: Fake Agent\nrepo_config: [.claude/hooks]\n";
 const SKIPS_PER_FOLDER: &str = "shown_name: Fake Agent\nuntrusted:\n    meta:\n        fake.folders:\n            \"{folder}\": untrusted\nrepo_config: [.claude/hooks]\n";
+const WRITE_LOOP: &str =
+    "name: write\nstages:\n    - stage: write\n      per: repo\n      arms: [writer]\n";
 const LOAD: &str = "    - expect: session/load\n";
 
 struct Session {
@@ -304,6 +306,29 @@ fn trust_for_one_arm_counts_for_the_others_in_its_worktree() {
     session.trust_worktree(&reviewer);
     let changed = session.notice(method::REPO_TRUST_CHANGED, &tester);
     assert_eq!(changed.state, TrustState::Trusted);
+}
+
+#[test]
+fn trust_for_a_loops_worktree_in_one_repo_doesnt_count_in_another() {
+    let (session, web) = with_another_repo(SKIPS);
+    session.trust_folder(web.path());
+    write(session.agent.home.path(), "loops/write.yaml", WRITE_LOOP);
+    session.arms.start(AGENT, "/write Fix the bug");
+    let writers: [ArmStarted; 2] =
+        std::array::from_fn(|_| params(&session.arms.next(method::ARM_STARTED)));
+    let [one, other] = &writers;
+    assert_ne!(one.folder, other.folder);
+    assert_eq!(one.folder.file_name(), other.folder.file_name());
+    for writer in &writers {
+        write(&writer.folder, HOOK, FORMAT_SRC);
+    }
+
+    let reviewer = session.join(&one.arm);
+    session.asked(&reviewer);
+    session.trust_worktree(&reviewer);
+    let state = |arm: &ArmId| session.arms.app.get_repo_trust(arm).unwrap().state;
+    assert_eq!(state(&one.arm), TrustState::Trusted);
+    assert_eq!(state(&other.arm), TrustState::Changed);
 }
 
 #[test]

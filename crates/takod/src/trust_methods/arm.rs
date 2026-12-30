@@ -111,16 +111,21 @@ fn ask(daemon: &Daemon, arm: &ArmId, place: &ArmPlace) {
     daemon.notify_apps(method::REPO_TRUST_ASKED, notice);
 }
 
-pub async fn remember_new_worktree(daemon: &Arc<Daemon>, session: &SessionId, worktree: &Path) {
+pub async fn remember_new_worktree(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    repo: &RepoId,
+    worktree: &Path,
+) {
     let agents = daemon.agents().repo_config();
-    let session = session.clone();
+    let (session, repo) = (session.clone(), repo.clone());
     let worktree = worktree.to_path_buf();
     let changing = Arc::clone(daemon);
     let written = in_background(move || {
         let home = &changing.config().home;
         changing
             .trust()
-            .change_records(|| worktree::remember_new(home, &session, &worktree, &agents))
+            .change_records(|| worktree::remember_new(home, &session, &repo, &worktree, &agents))
     });
     if let Ok(Err(error)) = written.await {
         tracing::warn!(%error, "can't write a worktree's trust record");

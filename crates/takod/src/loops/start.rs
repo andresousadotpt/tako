@@ -217,7 +217,7 @@ impl Beginning<'_> {
                     let home = &daemon.config().home;
                     let session = self.session;
                     let new = NewWorktree::for_arm(home, folder, repo, session, &named_after);
-                    workplace::make_worktree(daemon, session, &new)
+                    workplace::make_worktree(daemon, session, repo, &new)
                         .await
                         .map_err(RpcError::internal)?
                 }
