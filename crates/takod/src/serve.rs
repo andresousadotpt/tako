@@ -55,6 +55,7 @@ pub async fn serve(
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
+    worktrees::record::keep_missing(&daemon).await;
     save_as_methods::settle_stopped_saves(&daemon);
     attach_methods::start(&daemon);
     let _storage = storage::start(&daemon, is_new_home);

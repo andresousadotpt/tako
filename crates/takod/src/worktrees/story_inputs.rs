@@ -251,7 +251,7 @@ mod tests {
     }
 
     fn read_after(setup: &TestWorktree, before: Option<&Read>) -> Read {
-        let git = test_repo::git();
+        let git = setup.takods_git();
         let reading = reading::read(&git, setup.path(), &setup.removal.base).unwrap();
         let before = before.map(|before| Before {
             reading: &before.reading,
