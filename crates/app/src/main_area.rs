@@ -10,6 +10,7 @@ use crate::arms_page::ArmsPage;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
 use crate::pages::{EmptyState, Page};
+use crate::parts::button::NamedButton;
 use crate::practice_page::PracticePage;
 use crate::repos_page::ReposPage;
 use crate::session_view::SessionView;
@@ -141,6 +142,7 @@ fn banner_button(action: BannerAction, cx: &Context<Workspace>) -> impl IntoElem
     let theme = cx.theme();
     div()
         .id("banner-action")
+        .button_named(action.label())
         .debug_selector(|| "banner-action".to_string())
         .px_3()
         .py_1()

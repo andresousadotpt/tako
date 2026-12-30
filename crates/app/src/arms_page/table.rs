@@ -231,7 +231,7 @@ impl ArmsPage {
         let link = |what: &'static str| {
             let id = format!("{what}-{name}-{place:?}").to_lowercase();
             let selector = format!("{what}-{name}").to_lowercase();
-            text_button(div().id(ElementId::Name(id.into())), cx)
+            text_button(div().id(ElementId::Name(id.into())), what, cx)
                 .debug_selector(move || selector)
                 .child(what)
         };

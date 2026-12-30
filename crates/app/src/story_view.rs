@@ -28,6 +28,7 @@ use tako_protocol::task::{DiffSide as ChangeSide, Pin, Task as TakoTask};
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
+use tako_terminal::visible;
 
 use crate::blank_card::place::lines_of_your_part;
 use crate::blank_card::{BlankCard, WhereToWrite, YourPart};
@@ -37,6 +38,7 @@ use crate::editor::view::OpenInEditor;
 use crate::folder_undo::{FolderUndo, an_arm_can_write, width_of_undo};
 use crate::labels;
 use crate::link_state::LinkState;
+use crate::parts::button::NamedButton;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
 use crate::parts::pin::{PinText, pin, pin_row, width_with_line_gone};
 use crate::parts::pinned::pinned_to_the_left;
@@ -1150,7 +1152,7 @@ impl StoryView {
                 ..
             }) => {
                 let row = side_effect_row(&repo.0, what.clone(), *is_open, cx);
-                self.opens_on_click(row, key, cx)
+                self.opens_on_click(row, key, visible(what), cx)
             }
             Some(Row::Entry { entry, fold }) => self.render_entry(key, entry, *fold, window, cx),
             Some(Row::MergeOrder) => self.merge_order.clone().into_any_element(),
@@ -1193,7 +1195,7 @@ impl StoryView {
                 let note = self.note(file);
                 let header =
                     side_effect_file_row(&file.repo.0, path, pins, note, is_open, undo, cx);
-                self.opens_on_click(header, row, cx)
+                self.opens_on_click(header, row, visible(&file.changed.path), cx)
             }
         };
         let body = fold.shows_lines().then(|| self.render_body(key, cx));
@@ -1204,9 +1206,16 @@ impl StoryView {
             .into_any_element()
     }
 
-    fn opens_on_click(&self, row: Div, key: &SharedString, cx: &Context<StoryView>) -> AnyElement {
+    fn opens_on_click(
+        &self,
+        row: Div,
+        key: &SharedString,
+        name: String,
+        cx: &Context<StoryView>,
+    ) -> AnyElement {
         let (selector, key) = (key.to_string(), key.clone());
         row.id(key.clone())
+            .button_named(name)
             .debug_selector(move || selector)
             .on_click(cx.listener(move |view, _, _, cx| view.open_or_close(&key, cx)))
             .into_any_element()

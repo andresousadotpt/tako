@@ -22,4 +22,6 @@ pub mod shown_once;
 pub mod system;
 pub mod system_protection;
 #[cfg(target_os = "macos")]
+pub mod voiceover;
+#[cfg(target_os = "macos")]
 pub mod window_shadow;

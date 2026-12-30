@@ -6,6 +6,7 @@ use tako_protocol::blank::{Blank, BlankState};
 use tako_terminal::visible;
 
 use crate::labels::{blank as texts, explain};
+use crate::parts::button::NamedButton;
 use crate::parts::question_card::{Ended, ended};
 use crate::transcript_view::muted;
 
@@ -24,6 +25,7 @@ pub fn still_yours(
 ) -> AnyElement {
     div()
         .id("blank-still-yours")
+        .button_named(text.clone())
         .debug_selector(|| "blank-still-yours".to_string())
         .cursor_pointer()
         .hover(|line| line.underline())

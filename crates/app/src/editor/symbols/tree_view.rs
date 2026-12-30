@@ -18,6 +18,7 @@ use super::rows::{Closed, Row, first_match, rows};
 use crate::editor::language_server::places::position_of;
 use crate::editor::open_files::FileKey;
 use crate::editor::view::EditorView;
+use crate::parts::button::NamedButton;
 use crate::parts::scroll_bar::scroll_bar;
 use crate::parts::tree::{self as part, TreeRow};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -203,6 +204,7 @@ impl SymbolTree {
         let at = row.at;
         part::tree_row(shown, chevron, cx)
             .id(("symbol-row", index))
+            .button_named(row.name.clone())
             .debug_selector(move || format!("symbol-row-{index}"))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(TreeEvent::GoTo(at))))
             .into_any_element()

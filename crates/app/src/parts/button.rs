@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, BoxShadow, Div, ElementId, InteractiveElement, MouseButton, ParentElement, SharedString,
-    Stateful, Styled, div, point, px,
+    App, BoxShadow, Div, ElementId, InteractiveElement, MouseButton, ParentElement, Role,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, div, point, px,
 };
 
 use crate::focus;
@@ -29,6 +29,16 @@ pub enum ButtonKind {
     Ghost,
 }
 
+pub trait NamedButton {
+    fn button_named(self, name: impl Into<SharedString>) -> Self;
+}
+
+impl NamedButton for Stateful<Div> {
+    fn button_named(self, name: impl Into<SharedString>) -> Stateful<Div> {
+        self.role(Role::Button).aria_label(name)
+    }
+}
+
 pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -38,9 +48,11 @@ pub fn button(
     let palette = cx.palette();
     let active = hsla(palette.active);
     let ring = focus_ring(BUTTON_RING, cx);
+    let label = label.into();
     let is_pressable = !matches!(kind, ButtonKind::Waiting | ButtonKind::Disabled);
     let base = div()
         .id(id)
+        .button_named(label.clone())
         .when(is_pressable, is_a_stop_for_tab)
         .flex()
         .flex_none()
@@ -49,7 +61,7 @@ pub fn button(
         .px_3()
         .py(px(6.))
         .rounded(px(6.))
-        .child(label.into());
+        .child(label);
     match kind {
         ButtonKind::Primary => {
             let hover = hsla(palette.primary.mix(palette.background, 0.15));
@@ -108,9 +120,13 @@ pub fn is_a_stop_for_tab(element: Stateful<Div>) -> Stateful<Div> {
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-pub fn text_button(element: Stateful<Div>, cx: &App) -> Stateful<Div> {
+pub fn text_button(
+    element: Stateful<Div>,
+    name: impl Into<SharedString>,
+    cx: &App,
+) -> Stateful<Div> {
     let ring = focus_ring(TEXT_RING, cx);
-    is_a_stop_for_tab(element)
+    is_a_stop_for_tab(element.button_named(name))
         .cursor_pointer()
         .rounded(px(2.))
         .focus_visible(move |style| style.shadow(ring))

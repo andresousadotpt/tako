@@ -1,8 +1,8 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Focusable, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    px,
+    ParentElement, Render, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, px,
 };
 use gpui_component::input::Escape;
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile, YES_OR_NO};
@@ -13,7 +13,7 @@ use super::{
     PickSecond, PickThird,
 };
 use crate::labels::guess as labels;
-use crate::parts::button::text_button;
+use crate::parts::button::{NamedButton, text_button};
 use crate::parts::check_box::{CheckBoxState, check_box};
 use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
@@ -111,7 +111,7 @@ impl GuessCard {
         } else {
             (palette.muted, FontWeight::NORMAL)
         };
-        let dont_know = text_button(div().id("dont-know"), cx)
+        let dont_know = text_button(div().id("dont-know"), labels::DONT_KNOW, cx)
             .debug_selector(|| "dont-know".to_string())
             .flex()
             .gap(px(7.))
@@ -188,8 +188,9 @@ impl GuessCard {
         look: Look,
         cx: &Context<GuessCard>,
     ) -> Stateful<Div> {
-        numbered_choice(place, text, look, cx)
+        numbered_choice(place, text.clone(), look, cx)
             .id(("guess-choice", place))
+            .button_named(text)
             .debug_selector(move || format!("guess-choice-{}", place + 1))
             .cursor_pointer()
             .on_click(cx.listener(move |card, _, window, cx| card.pick(place, window, cx)))
@@ -238,6 +239,9 @@ impl GuessCard {
         let badge = badge_unless_scratch(&file.repo.0, BadgeSize::Small, cx);
         div()
             .id(("guess-file", place))
+            .role(Role::CheckBox)
+            .aria_label(path.clone())
+            .aria_toggled(is_picked.into())
             .debug_selector(move || format!("guess-file-{}", place + 1))
             .flex()
             .items_center()
@@ -284,6 +288,7 @@ impl GuessCard {
         let level = |(confidence, id): (Confidence, &'static str)| {
             div()
                 .id(id)
+                .button_named(labels::sure(confidence))
                 .debug_selector(move || id.to_string())
                 .px(px(12.))
                 .py(px(3.))

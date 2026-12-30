@@ -104,7 +104,7 @@ impl ArmsPage {
             (TextRole::Detail, palette.muted)
         };
         let lifted = hsla(palette.background);
-        text_button(div().id(id), cx)
+        text_button(div().id(id), name, cx)
             .debug_selector(move || id.to_string())
             .flex()
             .items_center()
@@ -231,7 +231,7 @@ fn scope(id: &'static str, name: String, is_picked: bool, cx: &App) -> Stateful<
     } else {
         (TextRole::Detail, palette.text_soft)
     };
-    text_button(div().id(id), cx)
+    text_button(div().id(id), name.clone(), cx)
         .debug_selector(move || id.to_string())
         .flex()
         .flex_none()

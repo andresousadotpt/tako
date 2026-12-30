@@ -14,7 +14,7 @@ use super::labels;
 use super::place_list::{Content, Found, PlaceList};
 use super::place_rows::Row;
 use crate::editor::view::EditorView;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::place_list::{self as part, Head, Message, PlaceLine};
 
@@ -135,6 +135,7 @@ impl EditorView {
         };
         part::place_row(line, cx)
             .id(("place-row", index))
+            .button_named(place.text.trim().to_string())
             .debug_selector(move || format!("place-row-{index}"))
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.open_from_the_list(index, window, cx);

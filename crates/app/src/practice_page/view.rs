@@ -163,7 +163,7 @@ fn broken_file(error: &FileError, cx: &Context<PracticePage>) -> Div {
     let name = visible(&name.to_string_lossy());
     let path = error.path.clone();
     let selector = format!("open-{name}");
-    let open = text_button(div().id(selector.clone()), cx)
+    let open = text_button(div().id(selector.clone()), labels::OPEN_THE_FILE, cx)
         .debug_selector(move || selector)
         .flex_none()
         .text_role(TextRole::Button, cx)

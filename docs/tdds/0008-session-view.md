@@ -389,6 +389,7 @@ You can answer and press every button without the mouse ([screen 212](../../desi
 - **A permission prompt never takes the focus while you type.** Tab from an empty message box goes to its first button that isn't gray. With text in the box, Tab indents. After you answer with the keyboard, the focus is back in the message box.
 - **In a question, like Delete session,** Tab stays inside until you answer.
 - **In a terminal and in the editor,** Tab does what it does there.
+- **VoiceOver** says the name of each button, row, and text box, and follows the focus. macOS asks the view that has the keyboard what has the focus, and GPUI 0.3.0 gives its answer in the view around it. So tako makes the first view ask the second (`voiceover.rs` in `crates/platform`).
 
 ### Rename a session
 

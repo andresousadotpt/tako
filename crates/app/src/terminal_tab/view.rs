@@ -33,6 +33,7 @@ use self::reading::SharedReading;
 use super::keys;
 use crate::actions::{CopyFromTerminal, PasteIntoTerminal};
 use crate::labels;
+use crate::parts::button::NamedButton;
 use crate::parts::raised::raised;
 use crate::parts::terminal::{CursorLook, Grid, Source, grid_size};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -337,6 +338,7 @@ impl TerminalView {
         let hover = hsla(palette.fill);
         raised(END_BUTTON_HEIGHT / 2., cx)
             .id("go-to-the-end")
+            .button_named(labels::GO_TO_THE_END)
             .debug_selector(|| "go-to-the-end".to_string())
             .occlude()
             .absolute()

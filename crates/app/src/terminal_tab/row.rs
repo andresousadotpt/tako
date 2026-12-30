@@ -14,6 +14,7 @@ use super::menu::MenuKind;
 use super::places::{Place, place_of};
 use super::{ItemKey, TerminalTab};
 use crate::labels;
+use crate::parts::button::NamedButton;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -152,6 +153,7 @@ impl TerminalTab {
         let (pick, hover) = (item.key.clone(), item.key.clone());
         div()
             .id(id_of(&item.key))
+            .button_named(item.title.clone())
             .debug_selector(move || format!("terminal-item-{place}"))
             .flex()
             .flex_none()
@@ -218,6 +220,7 @@ impl TerminalTab {
         let item = item.clone();
         div()
             .id("close")
+            .button_named(labels::CLOSE)
             .flex()
             .flex_none()
             .items_center()
@@ -257,6 +260,7 @@ impl TerminalTab {
         let is_open = self.menu.as_ref().is_some_and(|menu| menu.kind == kind);
         div()
             .id(SharedString::from(label.clone()))
+            .button_named(label.clone())
             .relative()
             .flex()
             .flex_none()

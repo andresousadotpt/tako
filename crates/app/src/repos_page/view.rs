@@ -168,7 +168,7 @@ impl ReposPage {
     }
 
     fn back_link(&self, cx: &Context<ReposPage>) -> Div {
-        let link = text_button(div().id("all-repos"), cx)
+        let link = text_button(div().id("all-repos"), labels::ALL_REPOS, cx)
             .debug_selector(|| "all-repos".to_string())
             .flex()
             .items_center()

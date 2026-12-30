@@ -17,7 +17,7 @@ struct EveryKind {
 impl Render for EveryKind {
     fn render(&mut self, _: &mut Window, cx: &mut Context<EveryKind>) -> impl gpui::IntoElement {
         let palette = cx.palette();
-        let undo = text_button(div().id("undo"), cx)
+        let undo = text_button(div().id("undo"), "Undo", cx)
             .text_role(TextRole::Button, cx)
             .text_color(hsla(palette.tako_blue_text))
             .child("Undo");

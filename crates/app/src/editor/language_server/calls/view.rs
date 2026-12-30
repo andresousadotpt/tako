@@ -13,7 +13,7 @@ use super::tree::{Row, Tree};
 use super::{CallList, Content, Failure, labels};
 use crate::editor::language_server::labels as server_labels;
 use crate::editor::view::EditorView;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::call_row::{self, CallRow, Side, call_row, note_row, rows_box};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::place_list::{self as part, Head, Message};
@@ -156,6 +156,7 @@ impl EditorView {
         let opened = path.clone();
         let row = call_row(shown, chevron, cx)
             .id(("call-row", row))
+            .button_named(visible(&call.function.name))
             .debug_selector(move || format!("call-row-{row}"))
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.open_a_call(&opened, window, cx);

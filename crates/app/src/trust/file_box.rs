@@ -276,7 +276,7 @@ fn toggle(
     } else {
         labels::SHOW_ALL
     };
-    text_button(div().id((id, "show-all")), cx)
+    text_button(div().id((id, "show-all")), label, cx)
         .debug_selector(move || selector)
         .flex_none()
         .text_role(TextRole::Button, cx)

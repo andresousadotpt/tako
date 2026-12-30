@@ -9,6 +9,7 @@ use tako_protocol::trust::ArmConfig;
 use crate::arm_card::{self, CardBounds};
 use crate::labels;
 use crate::open_in_terminal::labels::IN_ITS_CLI;
+use crate::parts::button::NamedButton;
 use crate::parts::context_ring::context_ring;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::session_view::{SessionView, Target};
@@ -70,6 +71,7 @@ pub fn render(
 
 pub fn new_arm(selected: bool, view: WeakEntity<SessionView>, cx: &App) -> AnyElement {
     chip("new-arm-chip".to_string(), selected, cx)
+        .button_named(labels::NEW_ARM)
         .debug_selector(|| "new-arm-chip".to_string())
         .on_click(move |_, _, cx| {
             view.update(cx, |view, cx| view.pick(Target::NewArm, cx))
@@ -89,6 +91,8 @@ fn arm_chip(
     let id = chip_id(arm);
     let selector = id.clone();
     chip(id, state.selected, cx)
+        .button_named(arm.arm.to_string())
+        .aria_selected(state.selected)
         .relative()
         .debug_selector(move || selector)
         .on_click(move |_, _, cx| {

@@ -14,6 +14,7 @@ use tako_protocol::types::SessionId;
 use super::lines::{self, Line, Reading, Tone};
 use crate::connection::Connection;
 use crate::labels::activity as texts;
+use crate::parts::button::NamedButton;
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::parts::scroll_bar::scroll_bar;
@@ -156,6 +157,7 @@ impl ActivityList {
         let mark = if is_folded { FOLD_UP } else { CHEVRON };
         div()
             .id("activity-title")
+            .button_named(texts::ACTIVITY)
             .debug_selector(|| "activity-title".to_string())
             .flex()
             .flex_none()
@@ -214,6 +216,7 @@ impl ActivityList {
         let (arm, turns_after) = (line.arm.clone(), line.turns_after);
         div()
             .id(SharedString::from(format!("activity-row-{place}")))
+            .button_named(format!("{} {}", line.name, line.text))
             .debug_selector(move || format!("activity-row-{place}"))
             .flex()
             .items_center()

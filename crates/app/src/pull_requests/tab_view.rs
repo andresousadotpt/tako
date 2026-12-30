@@ -8,6 +8,7 @@ use tako_terminal::{address_to_open, visible};
 
 use super::tab::{ChecksLine, PullRequestRow, RowState};
 use crate::labels::push;
+use crate::parts::button::NamedButton;
 use crate::parts::repo_badge::{BadgeSize, repo_badge};
 use crate::parts::working::working;
 use crate::theme::palette::Color;
@@ -41,6 +42,7 @@ fn pull_request(row: PullRequestRow, cx: &App) -> impl IntoElement {
     };
     div()
         .id(SharedString::from(url.clone()))
+        .button_named(visible(&row.title))
         .debug_selector(move || selector)
         .group(ROW)
         .flex()
@@ -168,6 +170,7 @@ fn failed_check(place: usize, check: FailedCheck, cx: &App) -> AnyElement {
     };
     let link = said(push::with_an_arrow(&name), cx.palette().tako_blue_text, cx)
         .id(("failed-check", place))
+        .button_named(name.clone())
         .debug_selector(move || format!("failed-check-{place}"))
         .min_w_0()
         .truncate()

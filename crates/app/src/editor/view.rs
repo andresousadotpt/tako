@@ -903,6 +903,7 @@ impl EditorView {
             .with_line_number_color(hsla(palette.muted))
             .with_active_line_number_color(hsla(palette.muted));
         let editor = Editor::new(&file.text)
+            .aria_label(shown_path(file.disk.place.as_ref(), &file.disk.path))
             .readonly(file.is_read_only())
             .appearance(false)
             .bordered(false)

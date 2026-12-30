@@ -472,7 +472,7 @@ fn settings_file_lines(cx: &App) -> Div {
                 .text_color(hsla(palette.muted))
                 .child(labels::SETTINGS_FILE),
         )
-        .child(text_button(open, cx))
+        .child(text_button(open, labels::OPEN_FILE, cx))
 }
 
 impl Render for SettingsPage {

@@ -142,13 +142,17 @@ fn state(read: &ReadPullRequest, cx: &App) -> Div {
 
 fn open_on_its_host(link: &PullRequestLink, cx: &App) -> impl IntoElement {
     let address = link.to_string();
-    text_button(div().id("open-their-pull-request"), cx)
-        .debug_selector(|| "open-their-pull-request".to_string())
-        .flex_none()
-        .text_role(TextRole::Detail, cx)
-        .text_color(hsla(cx.palette().tako_blue_text))
-        .child(push::open_on(link.host_type))
-        .on_click(move |_, _, cx| cx.open_url(&address))
+    text_button(
+        div().id("open-their-pull-request"),
+        push::open_on(link.host_type),
+        cx,
+    )
+    .debug_selector(|| "open-their-pull-request".to_string())
+    .flex_none()
+    .text_role(TextRole::Detail, cx)
+    .text_color(hsla(cx.palette().tako_blue_text))
+    .child(push::open_on(link.host_type))
+    .on_click(move |_, _, cx| cx.open_url(&address))
 }
 
 fn news(read: &ReadPullRequest, cx: &Context<PullRequestStory>) -> Div {

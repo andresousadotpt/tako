@@ -1,8 +1,9 @@
 use std::ops::Range;
 
+use gpui::accesskit::{Live, Node};
 use gpui::{
-    AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Role, SharedString, Stateful,
+    A11ySubtreeBuilder, AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Role, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, px, uniform_list,
 };
 
@@ -71,6 +72,10 @@ impl EditorView {
         cx: &Context<EditorView>,
     ) -> impl IntoElement + use<> {
         let count = open.rows.len();
+        let picked = open
+            .rows
+            .row(open.rows.picked())
+            .map(|row| row.name.clone());
         let rows = uniform_list(
             "completion-rows",
             count,
@@ -86,6 +91,7 @@ impl EditorView {
             .id("completion-list")
             .debug_selector(|| "completion-list".to_string())
             .role(Role::ListBox)
+            .a11y_synthetic_children(move |builder| say_the_picked(picked, builder))
             .occlude()
             .children(scrolls)
     }
@@ -107,6 +113,16 @@ impl EditorView {
             }))
             .into_any_element()
     }
+}
+
+fn say_the_picked(name: Option<SharedString>, builder: &mut A11ySubtreeBuilder) {
+    let Some(name) = name else {
+        return;
+    };
+    let mut said = Node::new(Role::Status);
+    said.set_live(Live::Assertive);
+    said.set_value(name.to_string());
+    builder.push_child(builder.synthetic_node_id("picked"), said);
 }
 
 fn keep_your_caret(_: &MouseDownEvent, window: &mut Window, _: &mut App) {

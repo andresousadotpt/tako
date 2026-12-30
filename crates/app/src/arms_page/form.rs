@@ -149,7 +149,7 @@ fn card(id: &'static str, name: String, line: String, is_picked: bool, cx: &App)
     } else {
         name
     };
-    text_button(div().id(id), cx)
+    text_button(div().id(id), name.clone(), cx)
         .debug_selector(move || id.to_string())
         .flex()
         .flex_col()

@@ -111,6 +111,7 @@ use std::time::Duration;
 use gpui::App;
 use gpui_platform::application;
 use tako_crash::Program;
+use tako_platform::voiceover;
 use tako_protocol::home;
 use tako_trace::Output;
 
@@ -141,6 +142,9 @@ fn main() -> ExitCode {
     );
     let connector = Arc::new(SocketConnector::new(home::socket_path(&home), policy));
     let app = application().with_assets(assets::source());
+    if !voiceover::follow_the_focus() {
+        tracing::warn!("VoiceOver can't follow the focus in tako");
+    }
     app.on_reopen(shell::show_window);
     app.run(move |cx| {
         tako_home::is_in(home.clone(), cx);

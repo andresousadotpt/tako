@@ -3,9 +3,10 @@ use std::path::Path;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, px,
+    Role, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::first_commit::{FirstCommitRow, WhyNotCommitted};
+use tako_terminal::visible;
 
 use super::{Card, Failure, Step};
 use crate::focus::stays_inside;
@@ -153,6 +154,9 @@ impl UndoControls<'_> {
             .gap(px(10.))
             .h(px(ROW_HEIGHT))
             .px(px(11.))
+            .role(Role::CheckBox)
+            .aria_label(visible(&listed.path))
+            .aria_toggled(is_checked.into())
             .when(can_change, |one| {
                 one.cursor_pointer().on_click(check(&listed.path))
             })

@@ -10,7 +10,7 @@ use crate::labels;
 use crate::labels::save_as_folder::SAVE_AS_A_FOLDER;
 use crate::labels::scratch::{EXAMPLES_SHOW_HERE, IN_THE_SCRATCH_FOLDER, new_file};
 use crate::labels::undo::CLOSE;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::error_line::error_box;
 use crate::parts::file_header::{self, FileNote, file_note, path_text};
@@ -125,6 +125,7 @@ impl SidePane {
         let path: SharedString = file.changed.path.clone().into();
         div()
             .id(file.key.clone())
+            .button_named(path.clone())
             .debug_selector(move || selector)
             .flex()
             .items_center()

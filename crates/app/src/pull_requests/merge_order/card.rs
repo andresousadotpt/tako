@@ -14,6 +14,7 @@ use tako_terminal::address_to_open;
 use crate::connection::Connection;
 use crate::focus;
 use crate::labels::push;
+use crate::parts::button::NamedButton;
 use crate::parts::pull_request_chip::pull_request_chip;
 use crate::parts::raised::lifted;
 use crate::parts::repo_badge::name_of_repo;
@@ -227,8 +228,9 @@ impl MergeOrderCard {
         let active = hsla(cx.palette().active);
         let card = cx.weak_entity();
         let (earlier, later) = (chip.worktree.clone(), chip.worktree.clone());
-        pull_request_chip(&chip.repo.0, label, cx)
+        pull_request_chip(&chip.repo.0, label.clone(), cx)
             .id(id)
+            .button_named(label)
             .debug_selector(move || format!("merge-{name}"))
             .when(is_dragged, |chip| chip.opacity(0.))
             .when(opens || self.order.can_move, |element| {

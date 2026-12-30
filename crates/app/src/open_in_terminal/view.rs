@@ -12,7 +12,7 @@ use tako_protocol::session::SessionArm;
 
 use super::standing::{AgentsCli, Standing, WhyNot, cli_of};
 use super::{OpenBox, Refusal, TerminalBox, labels};
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::error_line::ASK_AN_AGENT;
 use crate::parts::hover_text::hover_text;
 use crate::parts::raised::raised;
@@ -345,6 +345,7 @@ impl TerminalBox {
             .child(
                 div()
                     .id("copy-attach-command")
+                    .button_named(copy)
                     .debug_selector(move || copy_selector.to_string())
                     .flex_none()
                     .cursor_pointer()

@@ -14,7 +14,7 @@ use super::words::what_you_wrote;
 use super::{LoopRunCard, look};
 use crate::arm_chip::{chip, context_of, dot};
 use crate::labels;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::error_line::{ask_button, error_box};
 use crate::parts::notice::{Notice, notice, notice_with_a_field};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
@@ -143,6 +143,8 @@ impl LoopRunCard {
         };
         let picking = arm.arm.clone();
         chip(id, is_picked, cx)
+            .button_named(visible(&arm.name))
+            .aria_selected(is_picked)
             .debug_selector(move || selector)
             .on_click(cx.listener(move |card, _, _, cx| {
                 let target = Target::Arm(picking.clone());

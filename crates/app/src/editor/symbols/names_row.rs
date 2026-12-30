@@ -12,6 +12,7 @@ use super::labels;
 use crate::editor::labels::SYMBOLS_IN_THE_FILE;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::EditorView;
+use crate::parts::button::NamedButton;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -43,6 +44,7 @@ impl EditorView {
         let drawn = self.symbols_row.clone();
         let row = div()
             .id("symbols-row")
+            .button_named(SYMBOLS_IN_THE_FILE)
             .debug_selector(|| "symbols-row".to_string())
             .relative()
             .flex()

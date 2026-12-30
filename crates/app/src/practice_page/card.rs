@@ -21,7 +21,7 @@ use super::{
     PickFourth, PickSecond, PickThird, PracticePage, Stage, today,
 };
 use crate::labels::practice as labels;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -232,6 +232,7 @@ impl PracticePage {
         };
         div()
             .id(id_of("flip", item))
+            .button_named(text.clone())
             .debug_selector(|| "flashcard".to_string())
             .flex()
             .items_center()
@@ -294,6 +295,7 @@ impl PracticePage {
             let id = ElementId::from(("practice-choice", place));
             choice_row(visible(text), ChoiceLook::Open, cx)
                 .id(id)
+                .button_named(visible(text))
                 .debug_selector(move || format!("practice-choice-{}", place + 1))
                 .cursor_pointer()
                 .hover(|row| row.bg(hsla(cx.palette().fill)))

@@ -4,9 +4,10 @@ use gpui::{
     ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::task::{Plan, PlanState, Step, StepId, StepState};
+use tako_terminal::visible;
 
 use crate::labels;
-use crate::parts::button::text_button;
+use crate::parts::button::{NamedButton, text_button};
 use crate::parts::repo_badge::BadgeSize;
 use crate::plan_card::drag::{DraggedStep, Landing, drop_line};
 use crate::plan_card::edit::{EditedStep, step_badge};
@@ -101,6 +102,7 @@ impl PlanCard {
         let (clicked, edited) = (step.clone(), step.clone());
         let selector = format!("step-{}", step.step.0);
         row.id(SharedString::from(selector.clone()))
+            .button_named(visible(&step.text))
             .debug_selector(move || selector)
             .key_context(KEY_CONTEXT)
             .when(self.is_dragged(&step.step, cx), |row| row.opacity(FADED))
@@ -187,7 +189,8 @@ impl PlanCard {
             .id(SharedString::from(id))
             .debug_selector(move || selector)
             .cursor_pointer()
-            .when(stays_on_screen, |undo| text_button(undo, cx))
+            .button_named(label)
+            .when(stays_on_screen, |undo| text_button(undo, label, cx))
             .text_role(TextRole::Button, cx)
             .text_color(hsla(cx.palette().tako_blue_text))
             .child(label)

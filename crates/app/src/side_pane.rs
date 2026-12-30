@@ -22,6 +22,7 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::session::SessionInfo;
 use tako_protocol::task::{Pin, Plan, PlanState, RunStageState};
 use tako_protocol::types::SessionId;
+use tako_terminal::visible;
 
 use crate::activity::ActivityList;
 use crate::connection::Connection;
@@ -29,7 +30,7 @@ use crate::guess_card::cover::cover;
 use crate::labels;
 use crate::labels::scratch::{EXAMPLES_SHOW_HERE, name_in_a_sentence};
 use crate::loop_panel;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::covered::covered_code;
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::file_header::{self, file_row, repo_note};
@@ -586,6 +587,7 @@ impl SidePane {
         let path = file.changed.path.clone().into();
         let row = file_row(&file.repo.0, path, story.note(file), cx)
             .id(file.key.clone())
+            .button_named(visible(&file.changed.path))
             .debug_selector(move || selector)
             .on_click(cx.listener(move |pane, _, _, cx| pane.go_to_file(place, cx)));
         Some(row.into_any_element())

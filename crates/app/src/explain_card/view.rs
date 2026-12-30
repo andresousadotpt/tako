@@ -11,7 +11,7 @@ use tako_terminal::visible;
 use super::{Asked, ExplainCard, KEY_CONTEXT, PickFirst, PickSecond, PickThird, has_reasons};
 use crate::editor::view::OpenInEditor;
 use crate::labels::explain as labels;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
     Ended, ended, question_card, question_field, question_title, question_trouble,
@@ -112,8 +112,9 @@ impl ExplainCard {
         look: Look,
         cx: &Context<ExplainCard>,
     ) -> Stateful<Div> {
-        numbered_choice(place, text, look, cx)
+        numbered_choice(place, text.clone(), look, cx)
             .id(("explain-reason", place))
+            .button_named(text)
             .debug_selector(move || format!("explain-reason-{}", place + 1))
             .cursor_pointer()
             .on_click(cx.listener(move |card, _, _, cx| card.pick(place, cx)))
@@ -188,12 +189,14 @@ impl ExplainCard {
 
     fn link(&self, at: &LineOfCode, cx: &Context<ExplainCard>) -> AnyElement {
         let line = at.line;
-        let shown = div().child(labels::see(&visible(&at.path), line));
+        let see = labels::see(&visible(&at.path), line);
+        let shown = div().child(see.clone());
         let Some(path) = self.path_of(at, cx) else {
             return shown.into_any_element();
         };
         shown
             .id("explain-line")
+            .button_named(see)
             .debug_selector(|| "explain-line".to_string())
             .cursor_pointer()
             .hover(|link| link.underline())

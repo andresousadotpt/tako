@@ -342,7 +342,7 @@ impl KnowledgeLibrary {
                     .text_color(hsla(palette.muted))
                     .child(folder.name.clone())
             }));
-        text_button(row, cx)
+        text_button(row, place_of(inside, hit.line), cx)
             .rounded_none()
             .hover(move |row| row.bg(fill))
             .focus_visible(move |row| row.border_color(active))

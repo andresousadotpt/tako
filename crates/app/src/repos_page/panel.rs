@@ -151,14 +151,16 @@ impl ReposPage {
             ),
             Whose::TheRepos => {
                 let repo = repo.clone();
-                let link = text_button(div().id(ElementId::Name(id.into())), cx)
-                    .debug_selector(move || id.to_string())
-                    .text_role(TextRole::Button, cx)
-                    .text_color(hsla(cx.palette().tako_blue_text))
-                    .on_click(
-                        cx.listener(move |page, _, _, cx| page.use_mine(repo.clone(), kind, cx)),
-                    )
-                    .child(labels::USE_MY_DEFAULT);
+                let link = text_button(
+                    div().id(ElementId::Name(id.into())),
+                    labels::USE_MY_DEFAULT,
+                    cx,
+                )
+                .debug_selector(move || id.to_string())
+                .text_role(TextRole::Button, cx)
+                .text_color(hsla(cx.palette().tako_blue_text))
+                .on_click(cx.listener(move |page, _, _, cx| page.use_mine(repo.clone(), kind, cx)))
+                .child(labels::USE_MY_DEFAULT);
                 Some(
                     div()
                         .flex()

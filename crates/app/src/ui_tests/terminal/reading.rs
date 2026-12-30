@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui_tests::voiceover::{told, tree};
 
 fn open_with_voiceover(output: &str, cx: &mut TestAppContext) -> Harness {
     let harness = open_with(output, &[terminal("1")], cx);
@@ -6,23 +7,6 @@ fn open_with_voiceover(output: &str, cx: &mut TestAppContext) -> Harness {
     pointer(&harness, cx).simulate_accessibility_activation();
     harness.click("terminal-screen", cx);
     harness
-}
-
-fn tree(harness: &Harness, cx: &mut TestAppContext) -> Value {
-    let json = pointer(harness, cx).update(|window, _| window.debug_a11y_tree_json());
-    serde_json::from_str(&json.expect("no tree for VoiceOver")).unwrap()
-}
-
-fn told<'a>(tree: &'a Value, element: &str, role: &str) -> Vec<&'a Value> {
-    let element = format!("Name(\"{element}\")");
-    tree["nodes"]
-        .as_object()
-        .unwrap()
-        .values()
-        .filter(|node| node["element_id"] == element.as_str())
-        .map(|node| &node["aria"])
-        .filter(|told| told["role"] == role)
-        .collect()
 }
 
 fn wait_for_row(harness: &Harness, row: &str, cx: &mut TestAppContext) {

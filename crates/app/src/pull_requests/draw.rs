@@ -117,14 +117,14 @@ pub fn blue_text(
     text: impl Into<SharedString>,
     cx: &App,
 ) -> Stateful<Div> {
-    let id = id.into();
+    let (id, text) = (id.into(), text.into());
     let selector = id.to_string();
-    text_button(div().id(id), cx)
+    text_button(div().id(id), text.clone(), cx)
         .debug_selector(move || selector)
         .flex_none()
         .text_role(TextRole::Button, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
-        .child(text.into())
+        .child(text)
 }
 
 pub fn why_it_cant_be_in(why: &str, link: Stateful<Div>, cx: &App) -> Div {

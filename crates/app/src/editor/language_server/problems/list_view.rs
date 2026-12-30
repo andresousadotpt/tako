@@ -16,7 +16,7 @@ use crate::editor::language_server::labels::{
 };
 use crate::editor::language_server::status::{Act, ServerNote};
 use crate::editor::view::EditorView;
-use crate::parts::button::{ButtonKind, button};
+use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::place_list::{self as part, Head, Message};
 use crate::parts::problem_row::{ProblemLine, problem_row};
 use tako_protocol::repo_or_folder::RepoOrFolder;
@@ -144,6 +144,7 @@ impl EditorView {
                 };
                 problem_row(line, cx)
                     .id(("problem-row", number))
+                    .button_named(labels::first_line(&problem.message).to_string())
                     .debug_selector(move || format!("problem-row-{number}"))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.go_to_problem(number, window, cx);

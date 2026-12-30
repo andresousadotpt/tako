@@ -26,14 +26,19 @@ impl PracticePage {
             ItemSource::Command { command } => visible(command),
         };
         let has_a_source = !matches!(item.source, ItemSource::Command { .. });
-        let source = div().min_w_0().truncate().child(source);
+        let shown = div().min_w_0().truncate().child(source.clone());
         let source = if has_a_source {
-            self.opens(card, "practice-source", Popover::Source, cx)
-                .min_w_0()
-                .child(source)
-                .into_any_element()
+            self.opens(
+                card,
+                ("practice-source", source.clone()),
+                Popover::Source,
+                cx,
+            )
+            .min_w_0()
+            .child(shown)
+            .into_any_element()
         } else {
-            source.into_any_element()
+            shown.into_any_element()
         };
         div()
             .relative()
@@ -46,9 +51,14 @@ impl PracticePage {
             .children(badge)
             .child(div().flex().flex_1().min_w_0().child(source))
             .child(
-                self.opens(card, "practice-read-this", Popover::ReadThis, cx)
-                    .flex_none()
-                    .child(labels::READ_THIS),
+                self.opens(
+                    card,
+                    ("practice-read-this", labels::READ_THIS),
+                    Popover::ReadThis,
+                    cx,
+                )
+                .flex_none()
+                .child(labels::READ_THIS),
             )
             .child(self.puts_aside(card, "too-hard", labels::TOO_HARD, SetAside::TooHard, cx))
             .child(self.puts_aside(card, "flag", labels::FLAG, SetAside::Flagged, cx))
@@ -58,13 +68,13 @@ impl PracticePage {
     fn opens(
         &self,
         card: &Card,
-        part: &'static str,
+        (part, name): (&'static str, impl Into<SharedString>),
         popover: Popover,
         cx: &Context<PracticePage>,
     ) -> Stateful<Div> {
         let item = card.item.item.clone();
         opens_a_menu(
-            action(id_of(part, &card.item), cx),
+            action(id_of(part, &card.item), name, cx),
             card.popover == Some(card.what_opens(popover)),
             cx.listener(move |page, _, _, cx| page.show_popover(&item, popover, cx)),
             cx.listener(|page, _, _, cx| page.close_popovers(cx)),
@@ -80,7 +90,7 @@ impl PracticePage {
         cx: &Context<PracticePage>,
     ) -> Stateful<Div> {
         let item = card.item.item.clone();
-        action(id_of(part, &card.item), cx)
+        action(id_of(part, &card.item), text, cx)
             .flex_none()
             .on_click(cx.listener(move |page, _, _, cx| page.set_aside(&item, to, cx)))
             .child(text)
@@ -94,7 +104,7 @@ impl PracticePage {
         };
         let item = card.item.item.clone();
         let has_changed = card.item.has_changed;
-        let undo = action(id_of("undo", &card.item), cx)
+        let undo = action(id_of("undo", &card.item), labels::UNDO, cx)
             .flex_none()
             .text_role(TextRole::Button, cx)
             .text_color(hsla(palette.tako_blue_text))
@@ -116,10 +126,14 @@ impl PracticePage {
     }
 }
 
-fn action(id: SharedString, cx: &Context<PracticePage>) -> Stateful<Div> {
+fn action(
+    id: SharedString,
+    name: impl Into<SharedString>,
+    cx: &Context<PracticePage>,
+) -> Stateful<Div> {
     let selector = id.to_string();
     let hover = hsla(cx.palette().text);
-    text_button(div().id(id), cx)
+    text_button(div().id(id), name, cx)
         .debug_selector(move || selector)
         .hover(move |style| style.text_color(hover))
 }

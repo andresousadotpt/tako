@@ -1,6 +1,7 @@
 use gpui::{MouseButton, ScrollDelta, ScrollEvent, point, px, size};
 
 use super::*;
+use crate::ui_tests::voiceover::{has_the_focus, says, tree, turn_on};
 
 const LIST: &str = "completion-list";
 const DOCS_OF_A_ROW: &str = "completion-docs";
@@ -81,6 +82,19 @@ fn the_names_are_in_line_with_the_word_and_stay_there(cx: &mut TestAppContext) {
     assert_eq!(list.size, size(WIDTH, px(60.)));
     repo.type_text("a", cx);
     assert_eq!(repo.bounds(LIST, cx).left(), list.left());
+}
+
+#[gpui::test]
+fn voiceover_hears_the_picked_name_and_stays_in_the_text(cx: &mut TestAppContext) {
+    let repo = Repo::after("a.b ", cx);
+    turn_on(&repo.harness, cx);
+    repo.type_and_wait("w", cx);
+    let shown = tree(&repo.harness, cx);
+    assert!(says(&shown, "Status", "wait"), "{shown}");
+    assert_eq!(has_the_focus(&shown)["role"], "MultilineTextInput");
+    repo.press("down", cx);
+    let shown = tree(&repo.harness, cx);
+    assert!(says(&shown, "Status", "window"), "{shown}");
 }
 
 #[gpui::test]

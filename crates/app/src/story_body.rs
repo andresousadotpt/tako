@@ -103,16 +103,20 @@ impl BodyOf {
     fn open_in_the_editor(&self, cx: &App) -> Stateful<Div> {
         let (view, key) = (self.view.clone(), self.key.clone());
         let selector = format!("open-in-the-editor-{key}");
-        text_button(div().id(SharedString::from(selector.clone())), cx)
-            .debug_selector(move || selector)
-            .pl_1()
-            .text_color(hsla(cx.palette().tako_blue_text))
-            .hover(|link| link.underline())
-            .on_click(move |_, _, cx| {
-                view.update(cx, |view, cx| view.open_in_the_editor(&key, cx))
-                    .ok();
-            })
-            .child(labels::OPEN_IT_IN_THE_EDITOR)
+        text_button(
+            div().id(SharedString::from(selector.clone())),
+            labels::OPEN_IT_IN_THE_EDITOR,
+            cx,
+        )
+        .debug_selector(move || selector)
+        .pl_1()
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .hover(|link| link.underline())
+        .on_click(move |_, _, cx| {
+            view.update(cx, |view, cx| view.open_in_the_editor(&key, cx))
+                .ok();
+        })
+        .child(labels::OPEN_IT_IN_THE_EDITOR)
     }
 
     fn try_again(&self, cx: &App) -> Stateful<Div> {

@@ -45,7 +45,7 @@ fn which_loop(plan: &Plan, menu: Option<&Entity<LoopMenu>>, cx: &App) -> Div {
     let choice = &plan.loop_choice;
     let why = labels::task::why_this_loop(choice, &|repo| name_of_repo(repo, cx));
     name_and_why(&choice.runs, why, cx).children(menu.map(|menu| {
-        let change = text_button(div().id("change-loop"), cx)
+        let change = text_button(div().id("change-loop"), labels::task::CHANGE, cx)
             .debug_selector(|| "change-loop".to_string())
             .flex_none()
             .text_role(TextRole::Button, cx)
@@ -225,7 +225,7 @@ impl Selectable for MenuChip {
 
 impl RenderOnce for MenuChip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let chip = composer::chip(self.id, self.id, cx);
+        let chip = composer::chip(self.id, self.id, cx).accessibility_label(self.label.clone());
         let chip = match self.area {
             Some(area) => chip.child(
                 div()

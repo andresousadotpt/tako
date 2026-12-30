@@ -417,7 +417,7 @@ fn change_button(arm: &PlanArm, change: &OnChangePlan, cx: &App) -> Option<State
     let change = Rc::clone(change);
     let id = format!("change-arm-{}-{}", arm.stage, arm.arm_file);
     let selector = id.clone();
-    let button = text_button(div().id(SharedString::from(id)), cx)
+    let button = text_button(div().id(SharedString::from(id)), label, cx)
         .debug_selector(move || selector)
         .flex_none()
         .text_role(TextRole::Button, cx)

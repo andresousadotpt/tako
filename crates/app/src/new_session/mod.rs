@@ -508,6 +508,7 @@ impl NewSessionView {
         let names = labels::in_folders(&self.folder_names());
         let menu = self.menu.as_ref().map(|menu| menu.view.clone());
         let chip = composer::chip(FOLDER_CHIP, FOLDER_CHIP, cx)
+            .accessibility_label(names.clone())
             .max_w(px(FOLDER_CHIP_WIDTH))
             .child(div().min_w_0().truncate().child(names))
             .child(CHEVRON);

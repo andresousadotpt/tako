@@ -447,6 +447,7 @@ How it works where the screen shows nothing. @andresousadotpt saw the renders an
 - **The docs are Markdown,** drawn like the hover card: links, code, and bold text. Only `https` links open. A name in brackets that links nowhere, like ``[`Timer`]`` in Rust docs, loses its brackets. The one line shows the first part of the docs, with no marks. `takod` sends at most 2,000 characters for each row, and cuts longer docs after a whole paragraph.
 - **A click** takes a row. A click outside closes the list.
 - **When you scroll your line away,** the list hides, and the keys go to the text.
+- **VoiceOver** says the picked name when the list opens, and the next one after ↓ or ↑. The focus stays in the text.
 
 **What it leaves out:** whole lines, code snippets, and filled-in arguments.
 

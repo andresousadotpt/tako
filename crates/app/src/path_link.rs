@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::editor::folders::SessionFolders;
 use crate::editor::view::OpenInEditor;
+use crate::parts::button::NamedButton;
 use crate::session_view::SessionView;
 use crate::theme::{TakoTheme, hsla};
 
@@ -34,6 +35,7 @@ impl PathLinks<'_> {
         let hover = hsla(cx.palette().text);
         one_line()
             .id(ElementId::from(SharedString::from(selector.clone())))
+            .button_named(shown.clone())
             .debug_selector(move || selector)
             .cursor_pointer()
             .hover(move |link| link.underline().text_color(hover))

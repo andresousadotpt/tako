@@ -9,7 +9,7 @@ use tako_protocol::task::{Compare, CompareOutcome, PinKind};
 use crate::compare_card::columns::{self, Column, Line, Mark, Tone};
 use crate::compare_card::{CompareCards, FoldOrOpen, KEY_CONTEXT};
 use crate::labels;
-use crate::parts::button::{ButtonKind, button, text_button};
+use crate::parts::button::{ButtonKind, NamedButton, button, text_button};
 use crate::parts::line_under_a_card::line_under_a_card;
 use crate::parts::tag::{TagKind, tag};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -75,6 +75,7 @@ impl CompareCards {
         let toggled = compare.clone();
         div()
             .id("compare-head")
+            .button_named(labels::compare::outcome(compare))
             .debug_selector(|| "compare-head".to_string())
             .flex()
             .items_center()
@@ -157,6 +158,7 @@ impl CompareCards {
             .bg(hsla(palette.subtle))
             .when_some(pin, |shape, pin| {
                 shape
+                    .button_named(title.clone())
                     .cursor_pointer()
                     .on_click(cx.listener(move |cards, _, _, cx| cards.show_pin(&pin, &arm, cx)))
             })
@@ -178,17 +180,21 @@ impl CompareCards {
         cx: &Context<CompareCards>,
     ) -> Stateful<Div> {
         let compare = compare.compare.clone();
-        text_button(div().id("show-more"), cx)
-            .debug_selector(move || format!("{column}-more"))
-            .ml(MARK_WIDTH)
-            .text_role(TextRole::Button, cx)
-            .line_height(px(16.))
-            .text_color(hsla(cx.palette().tako_blue_text))
-            .child(labels::compare::show_more(hidden))
-            .on_click(cx.listener(move |cards, _, _, cx| {
-                cx.stop_propagation();
-                cards.show_every_file(compare.clone(), cx);
-            }))
+        text_button(
+            div().id("show-more"),
+            labels::compare::show_more(hidden),
+            cx,
+        )
+        .debug_selector(move || format!("{column}-more"))
+        .ml(MARK_WIDTH)
+        .text_role(TextRole::Button, cx)
+        .line_height(px(16.))
+        .text_color(hsla(cx.palette().tako_blue_text))
+        .child(labels::compare::show_more(hidden))
+        .on_click(cx.listener(move |cards, _, _, cx| {
+            cx.stop_propagation();
+            cards.show_every_file(compare.clone(), cx);
+        }))
     }
 
     fn foot(&self, compare: &Compare, cx: &Context<CompareCards>) -> Div {

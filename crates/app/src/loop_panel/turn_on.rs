@@ -49,7 +49,7 @@ fn undo(arm: &PlanArm, turn_on: &OnTurnArmOn, cx: &App) -> Stateful<Div> {
 
 fn link(id: SharedString, label: SharedString, cx: &App) -> Stateful<Div> {
     let selector = id.to_string();
-    text_button(div().id(id), cx)
+    text_button(div().id(id), label.clone(), cx)
         .debug_selector(move || selector)
         .flex_none()
         .text_role(TextRole::Button, cx)

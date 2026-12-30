@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Entity, FontWeight, Image, ImageFormat, InteractiveElement,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement, Role, SharedString, Stateful,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Window, div, img, px,
 };
 use gpui_component::input::{Input, InputState};
@@ -18,7 +18,7 @@ use crate::delete_session::row::{DeleteState, state_line};
 use crate::labels;
 use crate::link_state::arms_working;
 use crate::pages::{NO_SESSIONS_YET, Page};
-use crate::parts::button::{shortcut_hint, text_button};
+use crate::parts::button::{NamedButton, shortcut_hint, text_button};
 use crate::parts::hover_text::hover_text;
 use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
 use crate::rename_session::RenameSession;
@@ -157,7 +157,7 @@ fn open_palette(cx: &App) -> impl IntoElement {
         .debug_selector(|| "open-palette".to_string())
         .flex_none()
         .cursor_pointer()
-        .aria_label(labels::COMMAND_PALETTE)
+        .button_named(labels::COMMAND_PALETTE)
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCommandPalette), cx))
         .child(icon(IconName::Search, cx).size(px(12.)))
 }
@@ -167,6 +167,7 @@ fn new_session(cx: &Context<Workspace>) -> impl IntoElement {
     let hover = hsla(palette.fill);
     div()
         .id("new-session")
+        .button_named(labels::NEW_SESSION)
         .debug_selector(|| "new-session".to_string())
         .flex()
         .flex_none()
@@ -207,7 +208,7 @@ fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyEleme
         Page::Repos if data.repos > 0 => Some(("repos-count", data.repos.to_string())),
         _ => None,
     };
-    row(page.id().into(), selected, cx)
+    row(page.id().into(), page.label(), selected, cx)
         .debug_selector(move || page.id().to_string())
         .on_click(
             cx.listener(move |workspace, _, _, cx| workspace.select(Selection::Page(page), cx)),
@@ -386,7 +387,7 @@ fn failed_item(summary: &SessionSummary, cx: &Context<Workspace>) -> AnyElement 
     let session = summary.session.clone();
     let id = session_element_id(summary);
     let selector = id.to_string();
-    let content = with_menu(row(id, false, cx), summary, cx)
+    let content = with_menu(row(id, sessions::title(summary), false, cx), summary, cx)
         .debug_selector(move || selector)
         .on_click(cx.listener(move |workspace, _, window, cx| {
             workspace.show_delete_failure(&session, window, cx)
@@ -448,7 +449,7 @@ fn usual_item(
     } else {
         TextRole::Body
     };
-    with_menu(row(id, selected, cx), summary, cx)
+    with_menu(row(id, sessions::title(summary), selected, cx), summary, cx)
         .debug_selector(move || selector)
         .on_click(cx.listener(move |workspace, _, _, cx| {
             workspace.select(Selection::Session(session.clone()), cx)
@@ -549,11 +550,13 @@ fn folder_chip(folder: &Path, cx: &App) -> impl IntoElement {
         )
 }
 
-fn row(id: SharedString, selected: bool, cx: &App) -> Stateful<Div> {
+fn row(id: SharedString, name: impl Into<SharedString>, selected: bool, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let hover = hsla(palette.nav_highlight);
     let row = div()
         .id(id)
+        .button_named(name)
+        .aria_selected(selected)
         .flex_none()
         .px_2()
         .rounded(px(6.))
@@ -598,8 +601,6 @@ fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
         .id("open-settings")
         .debug_selector(|| "open-settings".to_string())
         .flex_none()
-        .role(Role::Button)
-        .aria_label(settings_page::labels::SETTINGS)
         .on_click(|_, _, cx| shell::open_settings(cx))
         .child(
             Icon::new(IconName::Settings)
@@ -634,7 +635,7 @@ fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
                 .text_color(hsla(palette.muted))
                 .child(arms_working(arms)),
         )
-        .child(text_button(settings, cx))
+        .child(text_button(settings, settings_page::labels::SETTINGS, cx))
 }
 
 #[cfg(test)]

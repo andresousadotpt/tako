@@ -8,6 +8,7 @@ use gpui_kit_assets::IconName;
 
 use crate::actions::CloseWindow;
 use crate::editor::labels;
+use crate::parts::button::NamedButton;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::parts::unsaved_dot::unsaved_dot;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -132,6 +133,7 @@ fn expand_button(
     };
     div()
         .id(ElementId::from("expand-editor"))
+        .button_named(label)
         .debug_selector(|| "expand-editor".to_string())
         .flex()
         .items_center()
@@ -148,6 +150,7 @@ fn close_button(cx: &App) -> Stateful<Div> {
     let (fill, hover) = (hsla(palette.nav_highlight), hsla(palette.text));
     div()
         .id("close-editor")
+        .button_named(labels::CLOSE)
         .debug_selector(|| "close-editor".to_string())
         .flex()
         .items_center()

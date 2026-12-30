@@ -4,7 +4,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 
-use crate::parts::button::text_button;
+use crate::parts::button::{NamedButton, text_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -93,7 +93,9 @@ fn status_note(note: StatusNote, cx: &App) -> Div {
                 .truncate()
                 .text_color(hsla(color))
                 .when_some(note.on_click, |text, on_click| {
-                    text.cursor_pointer().on_click(on_click)
+                    text.button_named(note.text.clone())
+                        .cursor_pointer()
+                        .on_click(on_click)
                 })
                 .child(note.text),
         )
@@ -115,11 +117,12 @@ pub fn status_button(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
-    text_button(div().id(id), cx)
+    let label = label.into();
+    text_button(div().id(id), label.clone(), cx)
         .debug_selector(move || id.to_string())
         .flex_none()
         .text_role(TextRole::Section, cx)
         .text_color(hsla(cx.palette().tako_blue_text))
-        .child(label.into())
+        .child(label)
         .on_click(on_click)
 }

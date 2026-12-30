@@ -7,6 +7,7 @@ use gpui_kit_assets::IconName;
 use tako_terminal::{visible, visible_lines};
 
 use crate::labels::practice::{ONE_GAP, YOUR_WAY_WORKS, the_code_says};
+use crate::parts::button::NamedButton;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -73,6 +74,7 @@ pub fn rating_row(
     let hover = hsla(palette.fill);
     div()
         .id(("practice-rating", place))
+        .button_named(text)
         .debug_selector(move || format!("practice-rating-{}", place + 1))
         .flex()
         .items_center()

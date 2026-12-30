@@ -8,6 +8,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{ActiveTheme, Icon, IconName, Sizable, Size};
 
 use crate::labels;
+use crate::parts::button::NamedButton;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -97,6 +98,7 @@ pub fn send_button(
     };
     let button = div()
         .id("send-button")
+        .button_named(labels::SEND)
         .debug_selector(|| "send-button".to_string())
         .flex()
         .flex_none()

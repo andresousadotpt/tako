@@ -85,7 +85,7 @@ impl LoopCanvas {
                 })
         });
         let dashed = |id: &'static str, text: &'static str| {
-            text_button(div().id(id), cx)
+            text_button(div().id(id), text, cx)
                 .debug_selector(move || id.to_string())
                 .flex()
                 .flex_none()

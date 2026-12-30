@@ -82,6 +82,7 @@ mod top_bar;
 mod trust;
 mod unsent_text;
 mod usage;
+mod voiceover;
 
 struct Harness {
     takod: Arc<FakeTakod>,

@@ -28,7 +28,7 @@ impl PracticePage {
         };
         let open = cx.listener(|page, _, _, cx| page.show_the_filter(cx));
         let close = cx.listener(|page, _, _, cx| page.close_popovers(cx));
-        let button = text_button(div().id("practice-filter"), cx)
+        let button = text_button(div().id("practice-filter"), name.clone(), cx)
             .debug_selector(|| "practice-filter".to_string())
             .flex()
             .items_center()
@@ -87,30 +87,34 @@ impl PracticePage {
             TextRole::Detail
         };
         let selector = format!("practice-show-{name}");
-        text_button(div().id(SharedString::from(selector.clone())), cx)
-            .debug_selector(move || selector)
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .h(px(30.))
-            .px(px(8.))
-            .rounded(px(6.))
-            .hover(move |style| style.bg(hover))
-            .text_role(role, cx)
-            .text_color(hsla(palette.text))
-            .on_click(cx.listener(move |page, _, _, cx| {
-                page.show = show.clone();
-                page.close_popovers(cx);
-            }))
-            .children(is_picked.then_some("✓"))
-            .children(badge)
-            .child(div().flex_1().min_w_0().truncate().child(name))
-            .child(
-                div()
-                    .text_role(TextRole::Small, cx)
-                    .text_color(hsla(palette.muted))
-                    .child(count.to_string()),
-            )
+        text_button(
+            div().id(SharedString::from(selector.clone())),
+            name.clone(),
+            cx,
+        )
+        .debug_selector(move || selector)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(px(30.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .hover(move |style| style.bg(hover))
+        .text_role(role, cx)
+        .text_color(hsla(palette.text))
+        .on_click(cx.listener(move |page, _, _, cx| {
+            page.show = show.clone();
+            page.close_popovers(cx);
+        }))
+        .children(is_picked.then_some("✓"))
+        .children(badge)
+        .child(div().flex_1().min_w_0().truncate().child(name))
+        .child(
+            div()
+                .text_role(TextRole::Small, cx)
+                .text_color(hsla(palette.muted))
+                .child(count.to_string()),
+        )
     }
 }
 

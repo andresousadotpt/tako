@@ -11,6 +11,7 @@ use crate::blank_card::in_thread::{how_it_ended, still_yours};
 use crate::editor::view::OpenInEditor;
 use crate::labels;
 use crate::labels::blank::WhatWaits;
+use crate::parts::button::NamedButton;
 
 impl SessionView {
     pub fn your_part(&self, blank: &Blank, cx: &App) -> Option<AnyElement> {
@@ -50,6 +51,7 @@ impl SessionView {
         let (line, pane) = (at.line, self.side_pane.clone());
         let link = div()
             .id("blank-line")
+            .button_named(labels::explain::see(&visible(&at.path), line))
             .debug_selector(|| "blank-line".to_string())
             .cursor_pointer()
             .hover(|link| link.underline())

@@ -5,6 +5,8 @@ use gpui::{
 
 use super::DeleteSession;
 use super::question::KeptLine;
+use crate::labels;
+use crate::parts::button::NamedButton;
 use crate::sidebar;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -65,6 +67,7 @@ fn notice(lines: &[KeptLine], cx: &Context<DeleteSession>) -> impl IntoElement {
         .child(
             div()
                 .id("kept-branch-close")
+                .button_named(labels::CLOSE)
                 .debug_selector(|| "kept-branch-close".to_string())
                 .flex_none()
                 .cursor_pointer()

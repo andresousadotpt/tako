@@ -11,6 +11,7 @@ use crate::editor::view::OpenInEditor;
 use crate::guess_card::cover::cover;
 use crate::labels::evidence as labels;
 use crate::labels::guess::findings;
+use crate::parts::button::NamedButton;
 use crate::parts::covered::covered_cards;
 use crate::parts::empty_tab::empty_tab;
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
@@ -148,6 +149,7 @@ impl SidePane {
                 let selector = format!("source-{at}-{place}");
                 div()
                     .id(SharedString::from(selector.clone()))
+                    .button_named(shown.clone())
                     .debug_selector(move || selector)
                     .cursor_pointer()
                     .text_color(hsla(palette.tako_blue_text))

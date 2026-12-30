@@ -20,6 +20,7 @@ use crate::editor::folders::SessionFolders;
 use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
 use crate::labels::{self, push, scratch};
 use crate::markdown::markdown;
+use crate::parts::button::NamedButton;
 use crate::parts::covered::covered_text;
 use crate::parts::repo_badge::name_of_repo;
 use crate::path_link::PathLinks;
@@ -295,6 +296,7 @@ impl Rows {
         let arrow = if open { "▾" } else { "▸" };
         div()
             .id(ElementId::NamedInteger("fold".into(), index as u64))
+            .button_named(text.clone())
             .debug_selector(move || format!("fold-{index}"))
             .flex()
             .gap_2()

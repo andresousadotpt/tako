@@ -67,32 +67,36 @@ fn link(place: usize, page: &ReadThis, cx: &Context<PracticePage>) -> Stateful<D
     let palette = cx.palette();
     let url = page.url.clone();
     let address = labels::address(&visible(&page.url));
-    text_button(div().id(("read-this-page", place)), cx)
-        .debug_selector(move || format!("read-this-page-{}", place + 1))
-        .flex()
-        .flex_col()
-        .on_click(move |_, _, cx| cx.open_url(&url))
-        .child(
-            div()
-                .flex()
-                .gap(px(4.))
-                .text_role(TextRole::Label, cx)
-                .text_color(hsla(palette.tako_blue_text))
-                .child(div().min_w_0().truncate().child(address))
-                .child(div().flex_none().child("↗")),
-        )
-        .child(
-            div()
-                .text_role(TextRole::Body, cx)
-                .text_color(hsla(palette.text))
-                .child(visible(&page.look_for)),
-        )
-        .child(
-            div()
-                .text_role(TextRole::Small, cx)
-                .text_color(hsla(palette.muted))
-                .child(labels::minutes(page.minutes)),
-        )
+    text_button(
+        div().id(("read-this-page", place)),
+        visible(&page.look_for),
+        cx,
+    )
+    .debug_selector(move || format!("read-this-page-{}", place + 1))
+    .flex()
+    .flex_col()
+    .on_click(move |_, _, cx| cx.open_url(&url))
+    .child(
+        div()
+            .flex()
+            .gap(px(4.))
+            .text_role(TextRole::Label, cx)
+            .text_color(hsla(palette.tako_blue_text))
+            .child(div().min_w_0().truncate().child(address))
+            .child(div().flex_none().child("↗")),
+    )
+    .child(
+        div()
+            .text_role(TextRole::Body, cx)
+            .text_color(hsla(palette.text))
+            .child(visible(&page.look_for)),
+    )
+    .child(
+        div()
+            .text_role(TextRole::Small, cx)
+            .text_color(hsla(palette.muted))
+            .child(labels::minutes(page.minutes)),
+    )
 }
 
 fn source(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {

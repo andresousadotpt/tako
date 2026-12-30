@@ -75,7 +75,7 @@ impl ActionsCount {
         if self.count == 0 || !self.room.fits(width) {
             return None;
         }
-        let link = text_button(div().id("actions-count"), cx)
+        let link = text_button(div().id("actions-count"), text.clone(), cx)
             .debug_selector(|| "actions-count".to_string())
             .absolute()
             .right(EDGE)

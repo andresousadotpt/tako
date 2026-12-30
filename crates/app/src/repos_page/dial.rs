@@ -61,7 +61,7 @@ impl ReposPage {
             };
             let choice = if can_save {
                 let repo = repo.clone();
-                text_button(div().id(id), cx).on_click(
+                text_button(div().id(id), labels::dial(dial), cx).on_click(
                     cx.listener(move |page, _, _, cx| page.set_the_dial(repo.clone(), dial, cx)),
                 )
             } else {

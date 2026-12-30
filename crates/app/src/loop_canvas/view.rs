@@ -69,7 +69,7 @@ impl LoopCanvas {
         let name = labels::title_without_loop(shown_name.as_deref().unwrap_or(&self.name));
         let place = labels::place(&self.place, &self.repo);
         let back = |id: &'static str, text: &'static str| {
-            text_button(div().id(id), cx)
+            text_button(div().id(id), text, cx)
                 .debug_selector(move || id.to_string())
                 .child(text)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(CanvasEvent::Close)))
@@ -178,7 +178,7 @@ impl LoopCanvas {
         let palette = cx.palette();
         let zoom = drawing.zoom;
         let part = |id: &'static str, text: &str| {
-            text_button(div().id(id), cx)
+            text_button(div().id(id), text.to_string(), cx)
                 .debug_selector(move || id.to_string())
                 .px(px(5.))
                 .child(text.to_string())
