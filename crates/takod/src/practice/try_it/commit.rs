@@ -220,6 +220,39 @@ mod tests {
     }
 
     #[test]
+    fn a_repo_whose_git_settings_an_arm_could_have_changed_isnt_copied() {
+        let repo = TestRepo::with_a_commit();
+        let commit = repo.git(&["rev-parse", "HEAD"]);
+        let home = tempfile::tempdir().unwrap();
+        let git = test_repo::git_in_home(home.path());
+        git.arm_folders().add([repo.path()]).unwrap();
+        assert!(Commit::open(&git, repo.path(), &commit).is_ok());
+        repo.git(&["config", "filter.planted.smudge", "touch ran"]);
+        let error = Commit::open(&git, repo.path(), &commit).err().unwrap();
+        assert!(error.to_string().contains("filter.planted.smudge"));
+    }
+
+    #[test]
+    fn a_worktree_with_no_recorded_git_folder_isnt_copied() {
+        let repo = TestRepo::with_a_commit();
+        let commit = repo.git(&["rev-parse", "HEAD"]);
+        let home = tempfile::tempdir().unwrap();
+        let worktree = home
+            .path()
+            .join("worktrees/github.com/acme/api/retry/writer-1");
+        repo.git(&[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &worktree.to_string_lossy(),
+        ]);
+        let git = test_repo::git_in_home(home.path());
+        let error = Commit::open(&git, &worktree, &commit).err().unwrap();
+        assert!(error.to_string().contains("it has no record"), "{error}");
+    }
+
+    #[test]
     fn your_line_goes_only_in_its_own_file() {
         let repo = TestRepo::with_a_commit();
         repo.write("a.ts", "same\n");

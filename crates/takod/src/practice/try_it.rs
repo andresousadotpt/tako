@@ -9,7 +9,7 @@ mod stop;
 use std::env;
 use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -214,7 +214,12 @@ fn folders_of(daemon: &Daemon, repo: &RepoId) -> Vec<PathBuf> {
 
 fn real_folder_in(copy: &Path, folder: &Path) -> io::Result<PathBuf> {
     let mut real = copy.to_path_buf();
-    for name in folder {
+    for part in folder.components() {
+        let Component::Normal(name) = part else {
+            return Err(io::Error::other(
+                "the folder of the test is outside its repo",
+            ));
+        };
         real.push(name);
         if !real.symlink_metadata()?.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
@@ -228,4 +233,37 @@ async fn blocking<T: Send + 'static>(
 ) -> io::Result<T> {
     let done = tokio::task::spawn_blocking(work).await;
     done.map_err(io::Error::other)?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn a_test_starts_only_in_a_real_folder_of_its_copy() {
+        let own = tempfile::tempdir().unwrap();
+        let copy = own.path().join("tries/copy");
+        fs::create_dir_all(copy.join("web/src")).unwrap();
+        fs::write(copy.join("file"), "").unwrap();
+        symlink(own.path(), copy.join("link")).unwrap();
+        let of = |folder: &str| real_folder_in(&copy, Path::new(folder)).ok();
+        assert_eq!(of(""), Some(copy.clone()));
+        assert_eq!(of("web/src"), Some(copy.join("web/src")));
+        for outside in [
+            "..",
+            "../..",
+            "web/../..",
+            "./web",
+            "/",
+            "/etc",
+            "link",
+            "file",
+            "api",
+        ] {
+            assert_eq!(of(outside), None, "{outside}");
+        }
+    }
 }

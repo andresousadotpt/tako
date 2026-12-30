@@ -206,9 +206,7 @@ fn a_test_cant_reach_the_download_service_the_keychain_or_the_clipboard() {
     assert!(mac.runs(&looks_up("com.apple.system.notification_center")));
 }
 
-#[test]
-#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
-fn a_test_cant_let_macos_download_in_the_background() {
+fn lets_macos_download(runs: fn(&FakeMac, &str) -> bool) -> bool {
     let mac = FakeMac::new();
     let info = mac.folders.copy().join("Info.plist");
     fs::write(&info, DOWNLOADS_INFO).unwrap();
@@ -218,14 +216,21 @@ fn a_test_cant_let_macos_download_in_the_background() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let line = format!("'{}' http://127.0.0.1:{port}/", program.display());
-    let is_visited = gets_a_visit(&listener, A_DOWNLOAD_STARTS, || {
-        mac.runs(&line);
-    });
-    assert!(!is_visited, "macOS downloaded for a test in the sandbox");
-    let is_visited = gets_a_visit(&listener, A_DOWNLOAD_STARTS, || {
-        mac.runs_with_no_sandbox(&line);
-    });
-    assert!(is_visited, "the download never works");
+    gets_a_visit(&listener, A_DOWNLOAD_STARTS, || {
+        runs(&mac, &line);
+    })
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_test_cant_let_macos_download_in_the_background() {
+    assert!(!lets_macos_download(FakeMac::runs));
+}
+
+#[test]
+#[ignore = "macOS keeps the download in your own Library/Caches"]
+fn macos_downloads_in_the_background_with_no_sandbox() {
+    assert!(lets_macos_download(FakeMac::runs_with_no_sandbox));
 }
 
 #[test]
@@ -286,6 +291,21 @@ fn a_test_writes_only_to_its_copy_and_its_temp_folder() {
     }
     let link = "ln -s ../../../.. up && echo x > up/note";
     assert!(!mac.runs(link));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_test_cant_write_to_a_file_outside_through_a_hard_link() {
+    let mac = FakeMac::new();
+    let outside = mac.put_in_home("notes/kept");
+    let text = || fs::read_to_string(&outside).unwrap();
+    let links = format!("rm -f linked; ln '{}' linked", outside.display());
+    let writes = format!("{links}; echo x > linked");
+    assert!(!mac.runs(&links), "the sandbox allows a hard link");
+    mac.runs(&writes);
+    assert_eq!(text(), CANARY);
+    assert!(mac.runs_with_no_sandbox(&writes));
+    assert_eq!(text(), "x\n");
 }
 
 #[test]

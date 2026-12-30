@@ -305,6 +305,44 @@ fn a_test_that_did_not_pass_on_its_own_is_never_kept() {
 }
 
 #[test]
+fn only_the_newest_run_of_all_arms_proves_a_test() {
+    let write = format!("    - write: {{ path: {CLIENT}, text: \"send(key)\\nsave(key)\\n\" }}\n");
+    let coach = turn("", "Nothing to ask.");
+    let scribe = adds_a_gap();
+    for (first, last, kept) in [("completed", "failed", 0), ("failed", "completed", 1)] {
+        let writer = turn(
+            &(write.clone() + &runs("run-1", first, "1 test")),
+            "It sends a key.",
+        );
+        let checker = turn(&runs("run-1", last, "1 test"), "I ran the test.");
+        let actor = |name, fields, turns| Actor {
+            name,
+            fields,
+            turns,
+        };
+        let actors = [
+            actor("writer", "tools: [read, edit, run]", writer.as_str()),
+            actor("checker", "tools: [read, run]", checker.as_str()),
+            actor("coach", "tools: [read]\nshown_name: Coach", coach.as_str()),
+            actor(
+                "scribe",
+                "tools: [read]\nshown_name: Scribe",
+                scribe.as_str(),
+            ),
+        ];
+        let checks = "      arms: [writer]\n    - stage: check\n      arms: [checker]\n";
+        let ship = ship(LIGHT).replace("      arms: [writer]\n", checks);
+        let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship, &actors);
+        test.arms.start("writer", "/ship Give each request a key.");
+        test.until_task(|task| is_done(task) && task.open_guess().is_some());
+        is_surprised(&test);
+        until_the_scribe_ends(&test, 1);
+        assert_eq!(items(&test).len(), 1, "{}", ends_with(&test));
+        assert_eq!(proven_tests(&test).len(), kept, "{first}, then {last}");
+    }
+}
+
+#[test]
 fn a_right_guess_you_were_sure_of_makes_no_item() {
     let test = start(LIGHT, &turn("", "Only tags."));
     guesses(&test, CLIENT, Confidence::Certain);

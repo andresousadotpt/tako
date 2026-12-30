@@ -129,7 +129,7 @@ You fill the blank and press ↵:
 4. **It fails:** `takod` runs the same test on a second copy, with the source's own line. When that passes, your answer is wrong, and the card shows the last lines of your test's output.
 5. **It can't run:** the card shows the source's line, and you rate yourself. The same goes when the source's own line fails too, when it takes longer than 60 seconds, and when you press Stop.
 
-**Which command runs.** An item is a file that you or anyone else can edit, so the item alone never decides what runs. When the Scribe makes a coding exercise, `takod` looks for the command in the calls of the task's arms. It must be the whole command of a call, and its last run must have finished and passed. Then `takod` adds one line to `repos/<repo ID>/proven-tests.jsonl`:
+**Which command runs.** An item is a file that you or anyone else can edit, so the item alone never decides what runs. When the Scribe makes a coding exercise, `takod` looks for the command in the calls of the task's arms. It must be the whole command of a call. The newest run of all the arms that worked in the repo must have finished and passed. When `takod` can't tell which run is the newest, like after a restart, the last run of each arm must have passed. When it can't read what one of these arms ran, it keeps no command. Else `takod` adds one line to `repos/<repo ID>/proven-tests.jsonl`:
 
 ```json
 {
@@ -148,7 +148,7 @@ You fill the blank and press ↵:
 }
 ```
 
-- **`folder`** is where the command ran, inside the repo.
+- **`folder`** is where the command ran, inside the repo. `takod` checks it again before each run. A path that leads out of the copy, like `../..` or `/etc`, runs nothing.
 - **Any difference means nothing runs.** The item's command, code, file, lines, hash, and commit must all be the same as in the newest line. An item with no line, like one from before this step, lets you rate yourself.
 - **The record follows the code.** When `takod` finds an item's lines [in a new place](0022-learning-gates.md#practice-items), it adds a line with the new source. It does that only for an item that was the same as its record.
 - **The card shows the whole command** before you press ↵. `takod` never keeps one with hidden or control characters. The app sends back the command and the code it showed. When the item changed since, nothing runs, and the card shows the item again.
@@ -159,8 +159,9 @@ You fill the blank and press ↵:
 
 - **Only what the commit has:** no `.git`, no submodules, no ignored files, and no changes you didn't commit. So a test that needs installed packages can't run.
 - **No code of the repo runs** while the copy is made: no hooks, no filters, and nothing is fetched.
+- **Git's own checks hold here too.** When an arm could have changed [the repo's git settings](0011-git.md#a-repo-in-a-folder-where-an-arm-worked), `takod` makes no copy, and nothing runs.
 - **The file with the blank** is a normal file in the commit. `takod` never writes through a link.
-- **Afterwards nothing in it runs.** `takod` deletes the folder once every process has ended, without following a link. When `takod` starts, it clears what a crash left.
+- **Afterwards nothing in it runs.** `takod` deletes the folder once every process it knows has ended, without following a link. When `takod` starts, it clears what a crash left.
 
 **The sandbox.** The test runs in tako's own sandbox ([ADR 0014](../adrs/0014-trust-sandbox.md#closed-for-the-coding-exercise)), closed to the outside. With no sandbox, nothing runs, and you rate yourself.
 
@@ -173,7 +174,7 @@ You fill the blank and press ↵:
 | Signals     | Only to its own processes                                                                                                                            |
 | Environment | Your `PATH`, a language, its temp folder, an empty home folder, and where Cargo and Rust are. The shell is a plain `/bin/bash` with no startup files |
 
-**How it ends.** After a pass, a fail, 60 seconds, **Stop**, and when `takod` quits, every process in its group gets SIGTERM, then SIGKILL. `takod` checks that the group is empty. It also ends the test's children that left the group. One test runs at a time.
+**How it ends.** After a pass, a fail, 60 seconds, **Stop**, and when `takod` quits, every process in its group gets SIGTERM, then SIGKILL. `takod` checks that the group is empty. While the test runs, `takod` also looks for its processes every 200 ms, and ends the ones it saw leave the group. It misses some, so [this is still open](#open). One test runs at a time.
 
 **The output** is plain text: the last 10 lines, with no colors, control characters, links, or [secrets](../adrs/0014-trust-sandbox.md). `takod` keeps only the last 64 KB while it reads. The output stays on the card: it's in no log, not in the learner log, and no agent gets it.
 
@@ -260,7 +261,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 - **Size:** `fsrs` 7 has no machine-learning framework any more. It adds `ndarray`, `rayon`, and `wide`, and the first two are already in tako.
 - **Privacy:** only your sentence, the item, and its source lines go to an agent. Never to anyone else.
 - **Security:** a command runs only after you press ↵, only in the sandbox, and only when `takod` kept that it passed. Step 5 gets a security review of its own.
-- **Tests:** the first days, the limit of 20, a log with a broken line, each format right and wrong, no agent ready, and a test that passes, fails, hangs, or prints without end. For each rule of the [coding exercise](#the-coding-exercise), an item that breaks it runs nothing. `make test-coding-exercise` checks the sandbox on a real Mac.
+- **Tests:** the first days, the limit of 20, a log with a broken line, each format right and wrong, no agent ready, and a test that passes, fails, hangs, or prints without end. For each rule of the [coding exercise](#the-coding-exercise), an item that breaks it runs nothing. `make test-coding-exercise` checks the sandbox on a real Mac. CI runs it [every night](0004-tests.md#ci), not before a merge.
 
 ## Plan
 
@@ -268,14 +269,18 @@ A coding exercise's card has a `command` only when that command can run. The ans
 2. **The mockups:** screens 245 and 246, in the design file and the previews. Done.
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
-5. **The coding exercise,** with the sandbox. Built. Its security review comes before it lands.
+5. **The coding exercise,** with the sandbox. Built. The first run of its tests on a Mac found a process that stays alive, which is [still open](#open).
 6. **The no-AI drill.** Its editor gets a mockup first.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open
 
-- **The coding exercise.** @andresousadotpt has to confirm that takod may run a command that an agent put in a practice item, with the rules above.
+- **A process of a test can stay alive.** Some programs start a child that leaves the group, and then end at once, like a daemon does. On a Mac, `takod` doesn't see that child, and the unit test `a_child_that_left_the_group_ends_too` fails. After a crash, `takod` also can't find processes whose first process has ended. Such a process stays in the sandbox: it has no network, and can't write new files. But it can read the files that the test could read, use the processor, and make a file it has open larger. @andresousadotpt has to decide how to close this before the step lands.
 - **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
+
+What @andresousadotpt decided on 2026-12-30:
+
+- **`takod` may run a test command that an agent put in a practice item.** It runs on its own when you answer, inside the Mac sandbox with no network, with the rules of [the coding exercise](#the-coding-exercise).
 
 What @andresousadotpt decided on 2026-12-28:
 

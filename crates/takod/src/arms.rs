@@ -1,6 +1,7 @@
 pub mod agent_session;
 pub mod attach;
 pub mod batch;
+mod call_order;
 pub mod cli_writes;
 pub mod comeback;
 pub mod context_meter;
@@ -52,6 +53,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use self::attach::Lock;
+use self::call_order::CallOrder;
 use self::comeback::{Comeback, Opened, Queued};
 use self::pause::{DRAIN_GAP, Pause, PauseQueue, RateLimit, Waiting};
 use self::permissions::{AlwaysAllow, Permissions, Reply};
@@ -148,6 +150,7 @@ struct Registry {
     permissions: Permissions,
     pauses: BTreeMap<String, PauseQueue>,
     attached: BTreeMap<ArmId, Lock>,
+    call_order: CallOrder,
     last_arm: u64,
 }
 
@@ -216,13 +219,18 @@ impl Arms {
     }
 
     pub fn forget_history(&self, arm: &ArmId) {
-        self.registry().kept.remove(arm);
+        let mut registry = self.registry();
+        registry.kept.remove(arm);
+        registry.call_order.forget(arm);
     }
 
     pub fn forget_histories_of(&self, session: &SessionId) {
-        self.registry()
-            .kept
-            .retain(|_, kept| kept.session != *session);
+        let mut registry = self.registry();
+        let Registry {
+            kept, call_order, ..
+        } = &mut *registry;
+        let forgotten = kept.extract_if(.., |_, kept| kept.session == *session);
+        forgotten.for_each(|(arm, _)| call_order.forget(&arm));
     }
 
     pub fn number_after<'a>(&self, arms: impl Iterator<Item = &'a ArmId>) {
@@ -283,6 +291,7 @@ impl Arms {
         let Some(entry) = registry.take_out(arm) else {
             return false;
         };
+        registry.call_order.forget(arm);
         registry.forget_prompts(&entry.agent, arm)
     }
 
@@ -293,9 +302,18 @@ impl Arms {
     }
 
     pub fn record(&self, arm: &ArmId, update: &Value) {
-        if let Some(entry) = self.registry().arms.get_mut(arm) {
+        let mut registry = self.registry();
+        let Registry {
+            arms, call_order, ..
+        } = &mut *registry;
+        if let Some(entry) = arms.get_mut(arm) {
             entry.history.push(update.clone());
+            call_order.hear(arm, update);
         }
+    }
+
+    pub fn start_of_call(&self, arm: &ArmId, call: &str) -> Option<u64> {
+        self.registry().call_order.start_of(arm, call)
     }
 
     fn record_in_the_thread(&self, arm: &ArmId, update: &Value) -> bool {
@@ -897,6 +915,32 @@ mod tests {
         );
         arms.forget_histories_of(&api());
         assert!(arms.history(&arm).is_err());
+    }
+
+    #[test]
+    fn calls_of_all_arms_keep_the_order_they_started_in() {
+        let arms = Arms::default();
+        let (first, _first_commands) = arms.add(&api(), &api_repo(), "codex");
+        let (second, _second_commands) = arms.add(&api(), &api_repo(), "codex");
+        let call = |id: &str| json!({ "sessionUpdate": "tool_call", "toolCallId": id });
+        for (arm, id) in [
+            (&second, "1"),
+            (&first, "1"),
+            (&second, "2"),
+            (&second, "1"),
+        ] {
+            arms.record(arm, &call(id));
+        }
+        let start = |arm: &ArmId, id: &str| arms.start_of_call(arm, id);
+        assert!(start(&second, "1") < start(&first, "1"));
+        assert!(start(&first, "1") < start(&second, "2"));
+        assert_eq!(start(&first, "2"), None);
+        arms.remove(&first);
+        assert_eq!(start(&first, "1"), None);
+        arms.fail(&second, None);
+        assert!(start(&second, "2").is_some());
+        arms.forget_histories_of(&api());
+        assert_eq!(start(&second, "2"), None);
     }
 
     #[test]

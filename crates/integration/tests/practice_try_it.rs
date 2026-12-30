@@ -240,7 +240,16 @@ fn a_line_that_passes_the_test_is_right() {
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
-fn a_test_runs_in_takos_sandbox() {
+fn a_line_that_passes_the_test_in_takos_sandbox_is_right() {
+    let setup = Setup::new(runs_in_takos_sandbox);
+    let item = setup.put_proven();
+    assert_passed(&setup.answer(&item, ALSO_RIGHT));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_test_in_takos_sandbox_writes_nothing_outside_its_copy() {
     let setup = Setup::new(runs_in_takos_sandbox);
     let item = setup.put_proven();
     let result = setup.answer(&item, &setup.leaves_a_marker());
@@ -249,7 +258,6 @@ fn a_test_runs_in_takos_sandbox() {
         "{result:?}"
     );
     assert!(!setup.marker().exists(), "the test wrote outside its copy");
-    assert_passed(&setup.answer(&item, ALSO_RIGHT));
 }
 
 #[test]
@@ -394,14 +402,26 @@ fn an_answer_goes_only_into_the_file() {
 #[test]
 fn a_commit_or_a_folder_that_isnt_there_runs_nothing() {
     let mut setup = Setup::new(runs_tests);
-    let item = setup.put_proven();
-    setup.keep_record(json!({ "folder": "packages/api" }));
+    let command = format!("touch '{}'", setup.marker().display());
+    let item = setup.put(&command);
+    let keep = |setup: &Setup, folder: &str| {
+        setup.keep_record(json!({ "command": command, "folder": folder }));
+    };
+    for folder in ["packages/api", "..", "../..", "/etc", "/"] {
+        keep(&setup, folder);
+        assert_eq!(setup.shown_command().as_ref(), Some(&command), "{folder}");
+        setup.assert_nothing_runs(&item);
+    }
+    let real_commit = std::mem::replace(&mut setup.commit, "b".repeat(40));
+    setup.put(&command);
+    keep(&setup, "");
+    assert_eq!(setup.shown_command().as_ref(), Some(&command));
     setup.assert_nothing_runs(&item);
-    setup.keep_record(json!({ "folder": "../.." }));
-    setup.assert_nothing_runs(&item);
-    setup.commit = "b".repeat(40);
-    setup.put_proven();
-    setup.assert_nothing_runs(&item);
+    setup.commit = real_commit;
+    setup.put(&command);
+    keep(&setup, "");
+    assert_passed(&setup.answer(&item, ALSO_RIGHT));
+    assert!(setup.marker().exists(), "the command never works");
 }
 
 #[test]

@@ -227,6 +227,7 @@ An arm runs one agent process over ACP ([TDD 0005](../docs/tdds/0005-agents.md#a
 | `arms/write_lock.rs`    | `WriteLocks`: one arm or undo writes in a folder and in the folders inside it. One place in line for all the folders of a turn                                         |
 | `arms/writes.rs`        | A turn that can write: wait for the locks, save a copy of each plain folder before and after, and add the first line to the thread                                     |
 | `arms/fixes.rs`         | Keep the newest error that an arm of a loop fixed, in the task's file                                                                                                  |
+| `arms/call_order.rs`    | Which tool call of which arm started first                                                                                                                             |
 | `arms/cli_writes.rs`    | An arm in its own CLI in a plain folder: hold the lock, save a copy before and after, and take the lock again after a restart                                          |
 | `arms/first_write.rs`   | Remember the save before a session's first turn that can write in a plain folder. It's the base of the Diff tab, and starts again when the copies broke                |
 | `arms/agent_session.rs` | Check an agent session ID: which characters it holds, and how long it is                                                                                               |
@@ -540,7 +541,7 @@ When your line differs from the source, `takod` runs the repo's own test with it
 | `commit.rs`  | Copy a commit's files out of git's objects, with your line in one of them                           |
 | `room.rs`    | The folder in `~/.tako/tries/` that holds one copy: make it, delete it, and clear what a crash left |
 | `program.rs` | Run the test until it ends, you stop it, or its time is up. Then end its process group              |
-| `family.rs`  | Find the test's children that left the group, and end them                                          |
+| `family.rs`  | Look for the test's children that left the group, and end the ones it saw                           |
 | `output.rs`  | Keep the end of the output, and make plain text of its last lines                                   |
 | `stop.rs`    | One test at a time, and what Stop and the end of `takod` do to it                                   |
 

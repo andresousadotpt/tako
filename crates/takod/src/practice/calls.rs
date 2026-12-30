@@ -26,6 +26,12 @@ const NEVER_RAN: &str = "/_meta/claudeCode/nonExecutionKind";
 #[derive(Debug, Default)]
 pub struct Calls(Vec<Call>);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastRun {
+    pub call: String,
+    pub passed_in: Option<PathBuf>,
+}
+
 #[derive(Debug, Default)]
 pub struct Call {
     fields: Map<String, Value>,
@@ -68,6 +74,10 @@ impl Call {
 
     fn whole(&self) -> Value {
         Value::Object(self.fields.clone())
+    }
+
+    fn id(&self) -> Option<&str> {
+        self.fields.get("toolCallId").and_then(Value::as_str)
     }
 
     fn status(&self) -> Option<&str> {
@@ -155,14 +165,17 @@ impl Calls {
         ran.map(Call::output)
     }
 
-    pub fn passed_in(&self, command: &str, requests: Option<&Requests>) -> Option<PathBuf> {
+    pub fn last_run(&self, command: &str, requests: Option<&Requests>) -> Option<LastRun> {
         let is_the_whole_line = |call: &&Call| {
             let line = call.command(requests);
             line.is_some_and(|line| line == command || is_run_by_a_shell(&line, command))
         };
         let newest = self.0.iter().rev().find(is_the_whole_line)?;
         let is_proof = newest.has_passed() && !newest.runs_in_the_background();
-        is_proof.then(|| newest.folder().unwrap_or_default())
+        Some(LastRun {
+            call: newest.id()?.to_string(),
+            passed_in: is_proof.then(|| newest.folder().unwrap_or_default()),
+        })
     }
 
     pub fn opened(&self, url: &str, requests: Option<&Requests>) -> bool {
@@ -272,7 +285,8 @@ mod tests {
     }
 
     fn passed_in(history: &[Value], command: &str) -> Option<PathBuf> {
-        calls_in(history).passed_in(command, Some(&requests()))
+        let last = calls_in(history).last_run(command, Some(&requests()));
+        last?.passed_in
     }
 
     #[test]
