@@ -12,6 +12,7 @@ use super::BRANCH_PREFIX;
 use super::reading::{File, Reading};
 use super::story_inputs::StoryInputs;
 use crate::atomic;
+use crate::git::hooks::Hooks;
 use crate::git::{Git, GitError, LOCAL_LIMIT, changes};
 use crate::layout::FOLDER_MODE;
 use crate::sessions::SESSIONS;
@@ -96,6 +97,7 @@ pub fn keep_commits(
     base: &str,
     commit: &str,
 ) -> Result<(), GitError> {
+    let git = git.with_hooks(Hooks::Off, folder)?;
     for (name, kept) in [(BASE, base), (LAST, commit)] {
         let reference = format!("{REFERENCES}/{branch}/{name}");
         git.write(folder, &["update-ref", &reference, kept], LOCAL_LIMIT)?;
@@ -106,6 +108,7 @@ pub fn keep_commits(
 pub fn forget_commits_of(git: &Git, folder: &Path, session: &SessionId) -> Result<(), GitError> {
     let of_the_session = format!("{REFERENCES}/{BRANCH_PREFIX}/{session}/");
     let list = ["for-each-ref", "--format=%(refname)", &of_the_session];
+    let git = git.with_hooks(Hooks::Off, folder)?;
     for reference in git.read_lines(folder, &list)?.unwrap_or_default() {
         git.write(folder, &["update-ref", "-d", &reference], LOCAL_LIMIT)?;
     }

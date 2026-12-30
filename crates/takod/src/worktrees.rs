@@ -32,8 +32,10 @@ use tako_protocol::types::SessionId;
 
 pub use self::copies_of::copies_of;
 use self::place::is_missing;
+use crate::git::hooks::Hooks;
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT, commit};
 use crate::layout::FOLDER_MODE;
+use crate::repo_settings;
 
 pub const WORKTREES: &str = "worktrees";
 pub const MAX_FILES: usize = 5_000;
@@ -55,6 +57,7 @@ pub struct NewWorktree {
     pub branch: String,
     pub base: Option<String>,
     pub base_branch: Option<String>,
+    pub hooks: Hooks,
 }
 
 impl NewWorktree {
@@ -75,8 +78,13 @@ impl NewWorktree {
             branch: format!("{BRANCH_PREFIX}/{session}/{arm}"),
             base: None,
             base_branch: None,
+            hooks: hooks_of(home, repo),
         }
     }
+}
+
+fn hooks_of(home: &Path, repo: &RepoId) -> Hooks {
+    repo_settings::read_git(home, repo).map_or(Hooks::Off, |settings| settings.git_hooks())
 }
 
 pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
@@ -92,9 +100,10 @@ pub fn create(git: &Git, new: &NewWorktree) -> Result<Worktree, GitError> {
     let leftovers = Leftovers::of(git, new, &base)?;
     let path = new.worktree.to_string_lossy();
     let add = ["worktree", "add", "--lock", "-b", &new.branch, &path, &base];
-    git.write(&new.folder, &add, CHECKOUT_LIMIT)
+    git.with_hooks(new.hooks, &new.folder)
+        .and_then(|git| git.write(&new.folder, &add, CHECKOUT_LIMIT))
         .and_then(|()| record::keep(git, &new.folder, &new.worktree))
-        .inspect_err(|_| leftovers.remove(git))?;
+        .inspect_err(|_| warn_if_kept(leftovers.remove(git)))?;
     keep_handoffs_out_of_git(&new.worktree);
     Ok(Worktree {
         worktree: new.worktree.clone(),
@@ -146,8 +155,9 @@ impl Leftovers<'_> {
         })
     }
 
-    fn remove(&self, git: &Git) {
+    fn remove(&self, git: &Git) -> Result<(), GitError> {
         let folder = &self.new.folder;
+        let git = git.with_hooks(Hooks::Off, folder)?;
         if self.may_remove_the_folder && !is_missing(&self.new.worktree) {
             let path = self.new.worktree.to_string_lossy();
             let remove = ["worktree", "remove", "--force", "--force", &path];
@@ -158,6 +168,7 @@ impl Leftovers<'_> {
             let delete = ["update-ref", "-d", &self.branch, self.base];
             warn_if_kept(git.write(folder, &delete, LOCAL_LIMIT));
         }
+        Ok(())
     }
 }
 
@@ -282,7 +293,10 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let repo = TestRepo::with_a_commit();
         fail_the_checkout(&repo);
-        let new = new_worktree(home.path(), repo.path());
+        let new = NewWorktree {
+            hooks: Hooks::On,
+            ..new_worktree(home.path(), repo.path())
+        };
         create(&test_repo::git(), &new).unwrap_err();
         assert!(!new.worktree.exists());
         assert_eq!(repo.git(&["branch", "--list", &new.branch]), "");

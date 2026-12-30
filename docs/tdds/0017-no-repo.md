@@ -270,7 +270,7 @@ You pick a new name, or an empty folder. The app suggests a name from the sessio
 - **If `takod` can't tell,** both copies stay.
 - **The mode** goes to **Ask**. A session in **Read only** stays there.
 - **Trust is asked again,** as for any new folder.
-- **After `git init` by an arm,** the new folder counts as a repo.
+- **After `git init` by an arm,** the new folder counts as a repo. `takod` allows [fewer git settings](0011-git.md#a-repo-in-a-folder-where-an-arm-worked) there, as in each folder where an arm works.
 - **With a folder of yours in the session,** only the scratch folder moves. The other folder stays.
 - **From the question before a delete,** the session is saved, and not deleted.
 - **Unsaved text** of a file in the scratch folder asks first, as when you close the editor.

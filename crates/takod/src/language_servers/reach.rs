@@ -61,7 +61,8 @@ impl Reach {
             .language_servers()
             .open_files(&place.real_folder, language);
         let your_home = config.agent_env.user_home.as_deref();
-        Reach::of(&Git::new(&config.git), your_home, place, open_files)
+        let git = Git::new(&config.git, &config.home);
+        Reach::of(&git, your_home, place, open_files)
     }
 
     #[cfg(test)]
