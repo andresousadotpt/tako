@@ -1,0 +1,73 @@
+name: github-copilot
+shown_name: GitHub Copilot CLI
+about:
+    maker: GitHub
+    license: proprietary
+    page: https://github.com/features/copilot/cli
+    registry: [github-copilot-cli]
+start:
+    command: copilot
+    args: [--acp, --stdio, --no-auto-update, --allow-tool=tako]
+    version: 1.0.129
+    takos_copy:
+        url: https://registry.npmjs.org/@github/copilot-darwin-arm64/-/copilot-darwin-arm64-1.0.129.tgz
+        sha256: 46fadf38f617932319e431219628286cef58d66be912ce45e7bc7e0becbc7b16
+        program: package/copilot
+        megabytes: 174
+attach: copilot --resume={session}
+mcp_add: copilot mcp add {name} -- {command}
+mcp_add_http: copilot mcp add --transport http {name} {url}
+mcp_config:
+    - { path: ~/.copilot/mcp-config.json, format: json, pointer: /mcpServers }
+modes:
+    option: allow_all
+    read_only: { value: "off", refuse_all: true }
+    ask: { value: "off" }
+    accept_edits: { value: "off", allow_edits: true }
+    auto_review: { value: auto }
+    full_access: { value: "on" }
+    env:
+        COPILOT_ALLOW_ALL: "false"
+isolate:
+    args: [--disable-builtin-mcps, --no-custom-instructions]
+requests:
+    command: [/rawInput/command]
+    url: [/rawInput/url]
+deny:
+    pass:
+        arg: "{rule}"
+    run: "--deny-tool=shell({prefix}:*)"
+    edit: "--deny-tool=write({path})"
+    read: "--deny-tool=read({path})"
+    fetch: "--deny-url={host}"
+    mcp: "--deny-tool={srv}({tool})"
+    mcp_server: "--deny-tool={srv}"
+    tools:
+        run: [--deny-tool=shell]
+        edit: [--deny-tool=write]
+        read: [--deny-tool=read]
+        fetch: [--deny-tool=url]
+sandbox:
+    bot:
+        writes: [~/.copilot, ~/Library/Caches/copilot]
+        network: ["*.githubcopilot.com", api.github.com]
+        protect:
+            paths:
+                - ~/.copilot/settings.json
+                - ~/.copilot/config.json
+                - ~/.copilot/mcp-config.json
+                - ~/.copilot/permissions-config.json
+                - ~/.copilot/copilot-instructions.md
+                - ~/.copilot/hooks
+                - ~/.copilot/agents
+                - ~/.copilot/skills
+                - ~/.copilot/extensions
+repo_config:
+    - .github/hooks
+    - .github/copilot
+    - .github/extensions
+    - .github/mcp.json
+    - .github/lsp.json
+    - .mcp.json
+    - .github/agents
+    - .github/skills

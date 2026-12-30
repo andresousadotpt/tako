@@ -1,6 +1,7 @@
 use std::path::Path;
 
 const ANY_FOLDER: &str = "**";
+const GLOB_CHARACTERS: [char; 4] = ['*', '?', '[', '{'];
 
 pub fn forms_of(pattern: &str, folder: &Path) -> Vec<String> {
     let parts: Vec<&str> = pattern.trim_start_matches('/').split('/').collect();
@@ -18,6 +19,35 @@ pub fn forms_of(pattern: &str, folder: &Path) -> Vec<String> {
         is_new
     });
     forms
+}
+
+pub fn without_globs(pattern: &str) -> Option<String> {
+    let folder = pattern.strip_suffix("/**").unwrap_or(pattern);
+    let direct = folder.replace("/**/", "/");
+    (!direct.is_empty() && !direct.contains(GLOB_CHARACTERS)).then_some(direct)
+}
+
+pub fn regex_of(pattern: &str) -> String {
+    let parts: Vec<&str> = pattern.split('/').collect();
+    let last = parts.len().saturating_sub(1);
+    let parts = parts.iter().enumerate().map(|(index, part)| {
+        let slash = if index == last { "" } else { "/" };
+        match *part {
+            ANY_FOLDER if index == last => ".*".to_string(),
+            ANY_FOLDER => "(?:.*/)?".to_string(),
+            part => format!("{}{slash}", regex_of_name(part)),
+        }
+    });
+    parts.collect()
+}
+
+fn regex_of_name(name: &str) -> String {
+    let characters = name.chars().map(|character| match character {
+        '*' => "[^/]*".to_string(),
+        '?' => "[^/]".to_string(),
+        other => regex::escape(&other.to_string()),
+    });
+    characters.collect()
 }
 
 fn inside(parts: &[&str], folder: &[&str]) -> Vec<String> {
@@ -86,6 +116,31 @@ mod tests {
             forms("/work/tree/**/.env"),
             ["/work/tree/**/.env", "/work/tree/.env", "**/.env", ".env"]
         );
+    }
+
+    #[test]
+    fn an_agent_with_no_globs_gets_the_folder_or_the_plain_file() {
+        assert_eq!(without_globs("/home/.ssh/**").unwrap(), "/home/.ssh");
+        assert_eq!(without_globs("/work/**/.env").unwrap(), "/work/.env");
+        assert_eq!(without_globs("/work/a.rs").unwrap(), "/work/a.rs");
+        assert_eq!(without_globs("/work/**/*.rs"), None);
+        assert_eq!(without_globs("/**"), None);
+    }
+
+    #[test]
+    fn a_pattern_as_a_regex_matches_the_same_paths() {
+        let matches = |pattern: &str, path: &str| {
+            let whole = format!("^{}$", regex_of(pattern));
+            regex::Regex::new(&whole).unwrap().is_match(path)
+        };
+        assert!(matches("/work/**/.env", "/work/.env"));
+        assert!(matches("/work/**/.env", "/work/a/b/.env"));
+        assert!(!matches("/work/**/.env", "/work/a.env"));
+        assert!(!matches("/work/**/.env", "/work/a/xenv"));
+        assert!(matches("src/*.rs", "src/a.rs"));
+        assert!(!matches("src/*.rs", "src/a/b.rs"));
+        assert!(matches("/home/.ssh/**", "/home/.ssh/a/b"));
+        assert!(matches("a?.(c)", "ab.(c)"));
     }
 
     #[test]

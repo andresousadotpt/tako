@@ -15,6 +15,8 @@ pub mod runs_directly;
 pub mod signed_apps;
 #[cfg(debug_assertions)]
 pub mod terminals;
+#[cfg(target_os = "macos")]
+pub mod your_agent;
 pub mod your_programs;
 
 use std::io::{BufRead, BufReader, Write};

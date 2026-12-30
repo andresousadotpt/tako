@@ -9,6 +9,8 @@ pub struct Requests {
     #[serde(default)]
     pub command: Vec<String>,
     #[serde(default)]
+    pub title_is_command: bool,
+    #[serde(default)]
     pub url: Vec<String>,
     #[serde(default)]
     pub host: Vec<String>,

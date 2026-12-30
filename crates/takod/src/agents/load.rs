@@ -231,6 +231,7 @@ fn file_stem(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::profile::Answers;
     use crate::agents::profile::Start;
     use crate::agents::shipped::{SHIPPED, ShippedFile};
 
@@ -306,7 +307,17 @@ mod tests {
             .values()
             .map(|loaded| definition(loaded).profile.shown_name.as_str())
             .collect();
-        assert_eq!(shown, ["Claude Code", "Codex", "OpenCode"]);
+        assert_eq!(
+            shown,
+            [
+                "Antigravity CLI",
+                "Claude Code",
+                "Codex",
+                "Gemini CLI",
+                "GitHub Copilot CLI",
+                "OpenCode",
+            ]
+        );
     }
 
     #[test]
@@ -333,6 +344,19 @@ mod tests {
             assert_ne!(first["effect"], "allow", "{value}");
         }
         assert_eq!(modes.auto_review, None);
+    }
+
+    #[test]
+    fn an_agent_with_no_mode_for_edits_stays_in_ask_and_tako_allows_them() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        for name in ["antigravity", "gemini", "github-copilot"] {
+            let modes = definition(&profiles[name]).profile.modes.clone().unwrap();
+            let (ask, edits) = (modes.ask.unwrap(), modes.accept_edits.unwrap());
+            assert_eq!(ask.value, edits.value, "{name}");
+            assert_eq!(edits.answers(), Answers::AllowEdits, "{name}");
+            let read_only = modes.read_only.unwrap();
+            assert_eq!(read_only.answers(), Answers::RefuseAll, "{name}");
+        }
     }
 
     #[test]

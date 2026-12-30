@@ -1,0 +1,76 @@
+name: gemini
+shown_name: Gemini CLI
+about:
+    maker: Google
+    license: Apache-2.0
+    page: https://geminicli.com
+    registry: [gemini]
+start:
+    command: gemini
+    args: [--acp]
+    version: 0.74.1
+    takos_copy:
+        url: https://registry.npmjs.org/@google/gemini-cli/-/gemini-cli-0.74.1.tgz
+        sha256: 12d15ca4ec5e94022ef7a82ea18328beb3c785d3cdb5fc1c42504f84bf2ae412
+        program: package/bundle/gemini.js
+        megabytes: 25
+        runs_with_node: true
+attach: gemini --resume {session}
+mcp_add: gemini mcp add -s user {name} {command}
+mcp_config:
+    - { path: ~/.gemini/settings.json, format: json, pointer: /mcpServers }
+modes:
+    option: mode
+    read_only: { value: plan, refuse_all: true }
+    ask: { value: default }
+    accept_edits: { value: default, allow_edits: true }
+    full_access: { value: yolo }
+    env:
+        GEMINI_CLI_TRUST_WORKSPACE: "true"
+isolate:
+    args: [--allowed-mcp-server-names=tako, --extensions=none]
+requests:
+    title_is_command: true
+    mcp:
+        server: /_meta/gemini-cli/mcp/server_name
+        tool: /_meta/gemini-cli/mcp/tool_name
+deny:
+    pass:
+        file:
+            name: deny.toml
+            text: "{rules}\n"
+            arg: "--policy={file}"
+    escape: toml
+    relative_paths: true
+    run: "[[rule]]\ntoolName = \"run_shell_command\"\ncommandPrefix = \"{prefix}\"\ndecision = \"deny\"\npriority = 999\n"
+    edit: "[[rule]]\ntoolName = [\"write_file\", \"replace\"]\nargsPattern = \"\\\"file_path\\\":\\\"{path_regex}\\\"\"\ndecision = \"deny\"\npriority = 999\n"
+    read: "[[rule]]\ntoolName = \"read_file\"\nargsPattern = \"\\\"file_path\\\":\\\"{path_regex}\\\"\"\ndecision = \"deny\"\npriority = 999\n"
+    mcp: "[[rule]]\nmcpName = \"{srv}\"\ntoolName = \"{tool}\"\ndecision = \"deny\"\npriority = 999\n"
+    tools:
+        run: ["[[rule]]\ntoolName = \"run_shell_command\"\ndecision = \"deny\"\npriority = 999\n"]
+        edit: ["[[rule]]\ntoolName = [\"write_file\", \"replace\"]\ndecision = \"deny\"\npriority = 999\n"]
+        read: ["[[rule]]\ntoolName = [\"read_file\", \"read_many_files\", \"list_directory\", \"glob\", \"grep_search\"]\ndecision = \"deny\"\npriority = 999\n"]
+        fetch: ["[[rule]]\ntoolName = [\"web_fetch\", \"google_web_search\"]\ndecision = \"deny\"\npriority = 999\n"]
+sandbox:
+    bot:
+        writes: [~/.gemini]
+        network:
+            - cloudcode-pa.googleapis.com
+            - generativelanguage.googleapis.com
+            - oauth2.googleapis.com
+        protect:
+            paths:
+                - ~/.gemini/settings.json
+                - ~/.gemini/trustedFolders.json
+                - ~/.gemini/GEMINI.md
+                - ~/.gemini/policies
+                - ~/.gemini/commands
+                - ~/.gemini/extensions
+                - ~/.gemini/skills
+                - ~/.gemini/agents
+untrusted:
+    env:
+        GEMINI_CLI_TRUST_WORKSPACE: "false"
+repo_config:
+    - .gemini
+    - .env

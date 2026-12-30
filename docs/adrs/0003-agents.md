@@ -24,7 +24,7 @@ Use **ACP** ([Agent Client Protocol](https://agentclientprotocol.com)) as tako's
 
 ### Agent profiles
 
-An agent profile is a small file that tells tako how to run one agent. This ADR holds its one schema; other docs link here. tako ships profiles for eight agents ([0019](0019-shipped-agents.md)). You add your own in `~/.tako/agents/`.
+An agent profile is a small file that tells tako how to run one agent. This ADR holds its one schema; other docs link here. tako ships profiles for common agents ([0019](0019-shipped-agents.md)). You add your own in `~/.tako/agents/`.
 
 ```yaml
 name: claude-code
@@ -198,18 +198,18 @@ start:
     version: 0.74.1
 ```
 
-| Field           | Form    | What it holds                                                                                                                                              |
-| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `adapter`       | npm     | The npm package                                                                                                                                            |
-| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                                             |
-| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start                         |
-| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional                           |
-| `own_program`   | npm     | Your own agent, which the adapter can run: the `command` to look for, the `env` variable that hands it over, and the `oldest_version` that works. Optional |
-| `megabytes`     | npm     | How much a fetch puts on the disk, for the progress: the adapter `alone`, and `with_agent`. Optional                                                       |
-| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                                                       |
-| `args`          | command | Its arguments                                                                                                                                              |
-| `takos_copy`    | command | What **Install** fetches when you don't have the agent: `url`, `sha256`, the `program` inside, and `megabytes`. Optional                                   |
-| `pty`           | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)                                       |
+| Field           | Form    | What it holds                                                                                                                                                                      |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter`       | npm     | The npm package                                                                                                                                                                    |
+| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                                                                     |
+| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start                                                 |
+| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional                                                   |
+| `own_program`   | npm     | Your own agent, which the adapter can run: the `command` to look for, the `env` variable that hands it over, and the `oldest_version` that works. Optional                         |
+| `megabytes`     | npm     | How much a fetch puts on the disk, for the progress: the adapter `alone`, and `with_agent`. Optional                                                                               |
+| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                                                                               |
+| `args`          | command | Its arguments                                                                                                                                                                      |
+| `takos_copy`    | command | What **Install** fetches when you don't have the agent: `url`, `sha256`, the `program` inside, and `megabytes`. `runs_with_node: true` when the program is a Node script. Optional |
+| `pty`           | command | `true` for an agent with no ACP. tako runs its terminal UI in a PTY. See [TDD 0005](../tdds/0005-agents.md#pty-arms)                                                               |
 
 **Two versions.** An npm adapter has its own version, like `claude-agent-acp` 0.118.1. The agent it runs has another, like Claude Code 2.1.347. ACP's `initialize` answer names only the adapter's. So `agent_version` points at the package that holds the agent's: `claudeCodeVersion` in `@anthropic-ai/claude-agent-sdk`, and `version` in `@openai/codex`. When tako runs your own agent, it shows your agent's version, and warns when it isn't the one tako tested.
 
@@ -246,7 +246,8 @@ modes:
 - `option` is the ID of the agent's config option for the mode.
 - A mode with no row is grayed out.
 - `refuse_all` makes tako refuse every permission request in that mode.
-- `env` sends config that the modes need, at every start: variables, each with text or a map that tako writes as JSON. It's for an agent that has no modes of its own that fit, but takes new ones as config. OpenCode's `build` edits and runs commands without asking, so its profile sends `tako-read-only`, `tako-ask`, and `tako-accept-edits` ([0019](0019-shipped-agents.md#opencodes-modes)). Optional.
+- `allow_edits` makes tako allow an edit in the arm's folder that no rule covers. It's for Accept edits, on an agent that stays in its Ask mode there. tako still asks about `.git`, and about every agent's [repo config](#repo-config). A mode has `refuse_all` or `allow_edits`, never both.
+- `env` sends config that the modes need, at every start: variables, each with text or a map that tako writes as JSON. It's for an agent that has no modes of its own that fit, but takes new ones as config. OpenCode's `build` edits and runs commands without asking, so its profile sends `tako-read-only`, `tako-ask`, and `tako-accept-edits` ([0019](0019-shipped-agents.md#opencodes-modes)). `{tmp}` in a text is a temp folder of the arm's own. Optional.
 
 #### Requests
 
@@ -261,13 +262,14 @@ requests:
         tool: /rawInput/tool
 ```
 
-| Field         | What it holds                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `command`     | Pointers to the shell command. The first one that holds a string wins                                             |
-| `url`, `host` | Pointers to a URL or a host, for `fetch` rules                                                                    |
-| `mcp.server`  | A pointer to the MCP server's name                                                                                |
-| `mcp.tool`    | A pointer to the tool's name                                                                                      |
-| `mcp.name`    | Instead of `tool`: a pointer to one name that holds both. `mcp.pattern` takes it apart, with `{srv}` and `{tool}` |
+| Field              | What it holds                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `command`          | Pointers to the shell command. The first one that holds a string wins                                             |
+| `title_is_command` | `true` when a request to run a command holds it only in its `title`. Optional                                     |
+| `url`, `host`      | Pointers to a URL or a host, for `fetch` rules                                                                    |
+| `mcp.server`       | A pointer to the MCP server's name                                                                                |
+| `mcp.tool`         | A pointer to the tool's name                                                                                      |
+| `mcp.name`         | Instead of `tool`: a pointer to one name that holds both. `mcp.pattern` takes it apart, with `{srv}` and `{tool}` |
 
 With no `requests`, `edit` and `read` rules still match, from ACP's own fields. `run`, `fetch`, and `mcp` rules never match, so those requests ask. See [TDD 0006](../tdds/0006-gates.md#requests).
 
@@ -275,17 +277,19 @@ With no `requests`, `edit` and `read` rules still match, from ACP's own fields. 
 
 tako passes its deny rules to the agent at the start, in every mode ([0013](0013-permission-modes.md#how-tako-applies-rules)). In Auto review and Full access, the agent doesn't ask. In the other modes, it still skips some requests, like Claude Code's reads in its working folders.
 
-- `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute.
+- `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute. `{prefix}` is `{cmd}` without a `*` at the end, for an agent that matches every command that starts with it. `{path_regex}` is `{path}` as a regular expression.
+- `mcp_server` is the template for a rule on a whole server, like `mcp(slack/*)`, when the agent writes that in another way than `{tool}` as `*`. Optional.
 - `run_any` is the text that matches anything inside the agent's `run` rules, like `*`. With it, tako adds rules that also match git's own options before a command, like `git -C . push` ([TDD 0006](../tdds/0006-gates.md#deny-hand-off)). Optional.
 - `relative_paths` is `true` for an agent that names a file in the arm's folder by its path from there, like `src/a.rs`, and whose `*` also matches `/`. tako then sends each path in every form that the agent could use: from the root of the disk, from the arm's folder, and without `**/`, for a file right in the folder. Optional.
+- `no_globs` is `true` for an agent whose path rules take only a file or a folder. tako then sends `keys/**` as the folder, and `.env` as the file right in the arm's folder. It leaves out a path that still holds a `*`. Optional.
 - `pass` says how the rules reach the agent:
 
-    | `pass` | What tako does                                                           |
-    | ------ | ------------------------------------------------------------------------ |
-    | `meta` | Puts the list of rules at this `_meta` path on `session/new`             |
-    | `arg`  | Adds this start flag once per rule. `{rule}` is the rule                 |
-    | `env`  | Sets these variables. `{rules}` is every rule, joined with `join`        |
-    | `file` | Writes `text` to a file tako owns, then adds `arg`. `{file}` is its path |
+    | `pass` | What tako does                                                                                                                                                                                       |
+    | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | `meta` | Puts the list of rules at this `_meta` path on `session/new`                                                                                                                                         |
+    | `arg`  | Adds this start flag once per rule. `{rule}` is the rule                                                                                                                                             |
+    | `env`  | Sets these variables. `{rules}` is every rule, joined with `join`                                                                                                                                    |
+    | `file` | Writes `text` to a file tako owns, then adds `arg`. `{file}` is its path, and `{folder}` is the arm's temp folder. `name` is the file's name. With `always: true`, tako writes it even with no rules |
 
 - `join` goes between rules in `{rules}`. The default is a new line.
 - When `modes.env` and `pass` set the same variable, and both are JSON objects, tako joins them into one. Lists go one after the other.
@@ -340,6 +344,7 @@ Two more forms fit an agent that takes trust per folder:
 | Claude Code | `meta`: `claudeCode.options.settingSources: [user]`                             | The `project` and `local` setting sources: `.claude/settings.json` and `settings.local.json` with their hooks, permissions, and env, `.mcp.json` servers, `CLAUDE.md`, `CLAUDE.local.md`, rules, and the repo's skills, commands, and subagents |
 | Codex       | `env`: `CODEX_CONFIG: { projects: { "{folder}": { trust_level: untrusted } } }` | The repo's `.codex/` layer: config, hooks, and rules                                                                                                                                                                                            |
 | OpenCode    | `env`: `OPENCODE_DISABLE_PROJECT_CONFIG: "1"`                                   | `opencode.json`, `.opencode/` with its plugins, `AGENTS.md`, and the repo's skills                                                                                                                                                              |
+| Gemini CLI  | `env`: `GEMINI_CLI_TRUST_WORKSPACE: "false"`                                    | The repo's `.gemini/` settings, hooks, extensions, and agents, and all but the sign-in values in its `.env`                                                                                                                                     |
 
 The first two values come from the pinned adapters' source, read on 2026-12-19:
 
@@ -442,6 +447,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-30:** New optional fields for Gemini CLI, Antigravity CLI, and GitHub Copilot CLI: [`allow_edits` and `{tmp}`](#modes), [`title_is_command`](#requests), [`takos_copy.runs_with_node`](#start), and in [`deny`](#deny): `mcp_server`, `no_globs`, the slots `{prefix}` and `{path_regex}`, and `name` and `always` for `file` ([#297](https://github.com/andresousadotpt/tako/issues/297)).
 - **2026-12-30:** Three new optional fields for the list of agents: [`about`, `sign_in`](#agent-profiles), and [`takos_copy`](#start). See [0025](0025-getting-agents.md).
 - **2026-12-30:** Two new optional fields for OpenCode: [`modes.env`](#modes) and [`deny.relative_paths`](#deny). `mcp_config` also reads a server with its whole `command` in one list, with the types `local` and `remote` ([#297](https://github.com/andresousadotpt/tako/issues/297)).
 - **2026-12-30:** @andresousadotpt decided that tako runs the agent you have, and pins only its adapter. A profile gets [`own_program` and `megabytes`](#start). See [0025](0025-getting-agents.md).

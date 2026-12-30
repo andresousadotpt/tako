@@ -6,18 +6,18 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::mode::GrayedOutMode;
 
 use super::client::AgentSession;
-use crate::agents::profile::Modes;
+use crate::agents::profile::{Answers, Modes};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModeChoice {
     ConfigOption {
         option: String,
         value: String,
-        refuse_all: bool,
+        answers: Answers,
     },
     SessionMode {
         value: String,
-        refuse_all: bool,
+        answers: Answers,
     },
     SetByAgent,
 }
@@ -26,11 +26,12 @@ pub enum ModeChoice {
 pub struct ModeNotOffered(pub String);
 
 impl ModeChoice {
-    pub fn refuse_all(&self) -> bool {
+    pub fn answers(&self) -> Answers {
         match self {
-            ModeChoice::ConfigOption { refuse_all, .. }
-            | ModeChoice::SessionMode { refuse_all, .. } => *refuse_all,
-            ModeChoice::SetByAgent => false,
+            ModeChoice::ConfigOption { answers, .. } | ModeChoice::SessionMode { answers, .. } => {
+                *answers
+            }
+            ModeChoice::SetByAgent => Answers::FromRules,
         }
     }
 
@@ -54,21 +55,21 @@ pub fn choose(
         return Ok(ModeChoice::SetByAgent);
     };
     let row = modes.value(mode).ok_or_else(|| not_offered(agent, mode))?;
-    let refuse_all = row.refuse_all;
+    let answers = row.answers();
     let value = row.value.clone();
     if let Some(option) = find_option(&session.config_options, &modes.option) {
         return if lists_value(option, &value) {
             Ok(ModeChoice::ConfigOption {
                 option: modes.option.clone(),
                 value,
-                refuse_all,
+                answers,
             })
         } else {
             Err(not_listed(agent, &value))
         };
     }
     if offers_session_mode(session, &value) {
-        return Ok(ModeChoice::SessionMode { value, refuse_all });
+        return Ok(ModeChoice::SessionMode { value, answers });
     }
     if session.config_options.is_empty() && session.modes.is_none() {
         return Ok(ModeChoice::SetByAgent);
@@ -134,7 +135,14 @@ pub fn most_open_with_value(modes: &Modes, value: &str) -> Option<PermissionMode
     PermissionMode::ALL
         .into_iter()
         .rev()
+        .filter(|mode| !tako_allows_edits(modes, *mode))
         .find(|mode| modes.value(*mode).is_some_and(|row| row.value == value))
+}
+
+fn tako_allows_edits(modes: &Modes, mode: PermissionMode) -> bool {
+    modes
+        .value(mode)
+        .is_some_and(|row| row.answers() == Answers::AllowEdits)
 }
 
 pub fn reported_value(update: &Value, option: &str) -> Option<String> {
@@ -179,15 +187,18 @@ mod tests {
             read_only: Some(ModeValue {
                 value: "read-only".to_string(),
                 refuse_all: true,
+                allow_edits: false,
             }),
             ask: None,
             accept_edits: Some(ModeValue {
                 value: "workspace-write".to_string(),
                 refuse_all: false,
+                allow_edits: false,
             }),
             auto_review: Some(ModeValue {
                 value: "agent".to_string(),
                 refuse_all: false,
+                allow_edits: false,
             }),
             full_access: None,
         }
@@ -232,7 +243,7 @@ mod tests {
             ModeChoice::ConfigOption {
                 option: "mode".to_string(),
                 value: "workspace-write".to_string(),
-                refuse_all: false,
+                answers: Answers::FromRules,
             }
         );
     }
@@ -262,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_refuse_all() {
+    fn keeps_who_answers() {
         let choice = choose(
             "codex",
             Some(&modes()),
@@ -270,7 +281,7 @@ mod tests {
             &session_with(&["read-only"]),
         )
         .unwrap();
-        assert!(choice.refuse_all());
+        assert_eq!(choice.answers(), Answers::RefuseAll);
     }
 
     #[test]
@@ -291,8 +302,26 @@ mod tests {
             choice,
             ModeChoice::SessionMode {
                 value: "workspace-write".to_string(),
-                refuse_all: false,
+                answers: Answers::FromRules,
             }
+        );
+    }
+
+    #[test]
+    fn a_reported_value_never_means_the_mode_where_tako_allows_edits() {
+        let mut modes = modes();
+        let row = |allow_edits| {
+            Some(ModeValue {
+                value: "default".to_string(),
+                refuse_all: false,
+                allow_edits,
+            })
+        };
+        modes.ask = row(false);
+        modes.accept_edits = row(true);
+        assert_eq!(
+            most_open_with_value(&modes, "default"),
+            Some(PermissionMode::Ask)
         );
     }
 

@@ -76,6 +76,7 @@ pub struct TakosCopy {
     pub download: Download,
     pub version: String,
     pub megabytes: u64,
+    pub runs_with_node: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -85,6 +86,8 @@ struct CopyFields {
     sha256: String,
     program: PathBuf,
     megabytes: u64,
+    #[serde(default)]
+    runs_with_node: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +166,15 @@ pub struct ModeValue {
     pub value: String,
     #[serde(default)]
     pub refuse_all: bool,
+    #[serde(default)]
+    pub allow_edits: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answers {
+    FromRules,
+    AllowEdits,
+    RefuseAll,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -184,12 +196,15 @@ pub struct Deny {
     pub escape: Option<Escape>,
     #[serde(default)]
     pub relative_paths: bool,
+    #[serde(default)]
+    pub no_globs: bool,
     pub run: Option<String>,
     pub run_any: Option<String>,
     pub edit: Option<String>,
     pub read: Option<String>,
     pub fetch: Option<String>,
     pub mcp: Option<String>,
+    pub mcp_server: Option<String>,
     #[serde(default)]
     pub tools: WholeTools,
 }
@@ -228,7 +243,22 @@ pub enum DenyPass {
     Meta(String),
     Arg(String),
     Env(BTreeMap<String, String>),
-    File { text: String, arg: String },
+    File(DenyFile),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DenyFile {
+    pub text: String,
+    pub arg: String,
+    #[serde(default = "default_deny_file")]
+    pub name: String,
+    #[serde(default)]
+    pub always: bool,
+}
+
+fn default_deny_file() -> String {
+    "deny".to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -328,6 +358,18 @@ struct StartFields {
     pty: bool,
 }
 
+impl ModeValue {
+    pub fn answers(&self) -> Answers {
+        if self.refuse_all {
+            Answers::RefuseAll
+        } else if self.allow_edits {
+            Answers::AllowEdits
+        } else {
+            Answers::FromRules
+        }
+    }
+}
+
 impl Modes {
     pub fn offered(&self) -> Vec<PermissionMode> {
         [
@@ -341,6 +383,20 @@ impl Modes {
         .filter(|(_, row)| row.is_some())
         .map(|(mode, _)| mode)
         .collect()
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let sends_both = |mode: &PermissionMode| {
+            self.value(*mode)
+                .is_some_and(|row| row.refuse_all && row.allow_edits)
+        };
+        match self.offered().iter().find(|mode| sends_both(mode)) {
+            Some(mode) => Err(format!(
+                "modes has refuse_all and allow_edits for {}. Keep one.",
+                mode.name()
+            )),
+            None => Ok(()),
+        }
     }
 
     pub fn value(&self, mode: PermissionMode) -> Option<&ModeValue> {
@@ -407,6 +463,11 @@ pub fn parse(path: &Path, text: &str) -> Result<Profile, FileError> {
         .map_err(|message| yaml::file_error(path, message))?;
     if let Some(requests) = &file.requests {
         requests::check(requests).map_err(|message| yaml::file_error(path, message))?;
+    }
+    if let Some(modes) = &file.modes {
+        modes
+            .check()
+            .map_err(|message| yaml::file_error(path, message))?;
     }
     check_repo_config(&file.repo_config).map_err(|message| yaml::file_error(path, message))?;
     check_efforts(&file.models, &file.efforts)
@@ -584,6 +645,7 @@ fn takos_copy(fields: CopyFields, version: Option<&str>) -> Result<TakosCopy, St
         download,
         version: version.to_string(),
         megabytes: fields.megabytes,
+        runs_with_node: fields.runs_with_node,
     })
 }
 
@@ -872,6 +934,31 @@ mod tests {
     }
 
     #[test]
+    fn a_mode_says_who_answers_its_requests() {
+        let modes = |row: &str| {
+            format!(
+                "name: a\nstart:\n    command: a\nmodes:\n    option: mode\n    accept_edits: {row}\n"
+            )
+        };
+        let answers = |row: &str| {
+            let profile = parsed(&modes(row));
+            let mode = profile.modes.unwrap().accept_edits.unwrap();
+            mode.answers()
+        };
+        assert_eq!(answers("{ value: a }"), Answers::FromRules);
+        assert_eq!(
+            answers("{ value: a, allow_edits: true }"),
+            Answers::AllowEdits
+        );
+        assert_eq!(
+            answers("{ value: a, refuse_all: true }"),
+            Answers::RefuseAll
+        );
+        let both = modes("{ value: a, refuse_all: true, allow_edits: true }");
+        assert!(error(&both).message.contains("for Accept edits. Keep one."));
+    }
+
+    #[test]
     fn a_profile_with_no_modes_offers_none() {
         assert!(parsed(&npm_profile()).offered_modes().is_empty());
     }
@@ -896,10 +983,12 @@ mod tests {
             ),
             (
                 "file: { text: \"{rules}\", arg: \"--policy={file}\" }",
-                DenyPass::File {
+                DenyPass::File(DenyFile {
                     text: "{rules}".to_string(),
                     arg: "--policy={file}".to_string(),
-                },
+                    name: "deny".to_string(),
+                    always: false,
+                }),
             ),
         ];
         for (yaml, expected) in passes {

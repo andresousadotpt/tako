@@ -211,6 +211,9 @@ fn command_state(
                 copy: Some(AgentCopy::Yours),
             }
         }
+        CommandChoice::Takos(copy) if copy.runs_with_node => {
+            takos(ready_with_node(home, probe.env))
+        }
         CommandChoice::Takos(_) => takos(AgentState::Ready),
         CommandChoice::NeedsFetch => takos(AgentState::NeedsFetch),
         CommandChoice::Nothing => Condition::refused(

@@ -43,7 +43,8 @@ use super::workplace::{self, OldAgentSession, Workplace};
 use super::writes::{self, NotStarted, SavedAfter, WritingTurn};
 use super::{Command, Commands, StopKind, temp};
 use crate::acp::client::{
-    self, AcpClient, AgentEvent, AgentSession, Driver, PermissionRequest, Restore, SessionSetup,
+    self, AcpClient, AgentEvent, AgentSession, Driver, Events, PermissionRequest, Restore,
+    SessionSetup,
 };
 use crate::acp::known_calls::KnownCalls;
 use crate::acp::mode::{self, ModeChoice};
@@ -258,6 +259,7 @@ struct Runner {
     gate: ArmGate,
     model: Applied,
     events: mpsc::UnboundedReceiver<AgentEvent>,
+    marks: Events,
     batch: Batch,
     flush_at: Option<Instant>,
     context: ContextMeter,
@@ -294,14 +296,14 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, mut commands: Commands)
         Err(failure) => return fail_start(&daemon, &spec, failure, None),
     };
     let (events_sender, events) = mpsc::unbounded_channel();
-    let (client, driver) = match client::connect(streams, events_sender).await {
+    let (client, driver) = match client::connect(streams, events_sender.clone()).await {
         Ok(connected) => connected,
         Err(error) => {
             process.stop().await;
             return fail_start(&daemon, &spec, agent_failure(&error), Some(&process));
         }
     };
-    match set_up(&daemon, &client, &spec, place.folder()).await {
+    match set_up(&daemon, &client, &spec, place.folder(), &events_sender).await {
         Ok(SetUp {
             rules_in_system_prompt,
             knowledge_above_a_prompt,
@@ -341,6 +343,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, mut commands: Commands)
                 gate,
                 model,
                 events,
+                marks: events_sender,
                 batch: Batch::default(),
                 flush_at: None,
                 context: ContextMeter::default(),
@@ -390,6 +393,12 @@ pub fn launch(
     let gate = ArmGate::new(spec, worktree);
     let delivery = gate.deny_delivery(daemon, &spec.temp);
     let plan = without_your_servers(daemon, spec, plan);
+    let plan = temp::with_its_own_tmp(plan, &spec.temp).map_err(|error| {
+        internal_failure(format!(
+            "Can't make {}'s temp folder: {error}.",
+            spec.shown_name
+        ))
+    })?;
     let mut plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
     if let Ok(file) = daemon.session_file(&spec.session) {
         let ceiling = ceiling::for_programs_in(&daemon.config().home, &file);
@@ -461,6 +470,7 @@ async fn set_up(
     client: &AcpClient,
     spec: &ArmSpec,
     worktree: &Path,
+    marks: &Events,
 ) -> Result<SetUp, Failure> {
     let capabilities = client
         .initialize()
@@ -484,16 +494,16 @@ async fn set_up(
     let session_to_save =
         AgentSessionId::parse(&id.0).ok_or_else(|| breaks_the_id_rule(&spec.shown_name))?;
     let options = session.config_options.clone();
-    let modes = ArmModes::start(&spec.shown_name, spec.modes.clone(), session, spec.mode).map_err(
-        |not_offered| Failure {
+    let mut modes = ArmModes::start(&spec.shown_name, spec.modes.clone(), session, spec.mode)
+        .map_err(|not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
             message: not_offered.0,
             details: None,
-        },
-    )?;
+        })?;
     set_mode(client, &id, modes.choice())
         .await
         .map_err(|error| agent_failure(&error))?;
+    mark_the_change(&mut modes, marks);
     let model = set_model(client, spec, &id, options).await?;
     let gets = spec.folders_it_gets(&capabilities).iter();
     let other_plain_folders = gets
@@ -669,6 +679,12 @@ fn cant_restore(spec: &ArmSpec) -> Failure {
         "{} can't load or resume its agent session. Start the arm again.",
         spec.shown_name
     ))
+}
+
+fn mark_the_change(modes: &mut ArmModes, marks: &Events) {
+    if marks.send(AgentEvent::ModeTaken).is_ok() {
+        modes.ignore_reports_until_caught_up();
+    }
 }
 
 pub async fn set_mode(
@@ -901,9 +917,12 @@ impl Runner {
         }
     }
 
-    async fn send_mode(&self, choice: &ModeChoice) -> Result<(), String> {
+    async fn send_mode(&mut self, choice: &ModeChoice) -> Result<(), String> {
         match timeout(MODE_SET_WAIT, set_mode(&self.client, &self.session, choice)).await {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                mark_the_change(&mut self.modes, &self.marks);
+                Ok(())
+            }
             Ok(Err(error)) => {
                 let known_values = self.daemon.secret_values();
                 Err(tako_redact::redact(&error.message, &known_values))
@@ -1091,6 +1110,7 @@ impl Runner {
                 self.fixes.hear(&update, was_stopped).await;
                 self.handle_update(update);
             }
+            AgentEvent::ModeTaken => self.modes.caught_up(),
             AgentEvent::Permission(request) => self.handle_permission(*request),
             AgentEvent::SignIn(request) => {
                 let asker = Asker {

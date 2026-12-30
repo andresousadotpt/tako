@@ -39,7 +39,7 @@ impl Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandChoice {
     Yours(PathBuf),
-    Takos(PathBuf),
+    Takos(TakosCopy),
     NeedsFetch,
     Nothing,
 }
@@ -55,7 +55,7 @@ pub fn choose_command(
     }
     match &command.takos_copy {
         Some(copy) if installed::is_complete(&copy.folder(home, name)) => {
-            CommandChoice::Takos(copy.folder(home, name))
+            CommandChoice::Takos(copy.clone())
         }
         Some(_) if installed::has_a_copy(home, name) => CommandChoice::NeedsFetch,
         _ => CommandChoice::Nothing,

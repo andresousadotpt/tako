@@ -29,7 +29,7 @@ It follows these docs:
 | [ADR 0012](../adrs/0012-mcp-servers.md)               | The MCP server list goes in `session/new`, `session/load`, and `session/resume`                                    |
 | [ADR 0013](../adrs/0013-permission-modes.md)          | Five modes, always set at the start. A mode the agent doesn't offer is grayed out                                  |
 | [ADR 0014](../adrs/0014-trust-sandbox.md)             | Repo trust, and bots in tako's sandbox. Bots get no ACP `fs` or `terminal`                                         |
-| [ADR 0019](../adrs/0019-shipped-agents.md)            | The eight shipped profiles and their `start` and `attach` values                                                   |
+| [ADR 0019](../adrs/0019-shipped-agents.md)            | The shipped profiles and their `start` and `attach` values                                                         |
 | [ADR 0020](../adrs/0020-profile-delivery.md)          | `isolate`, `deny`, and `sandbox` reach the agent through `meta`, `args`, `env`, or a file                          |
 | [TDD 0001](0001-token-use.md)                         | The usage meter, the rate-limit error shapes, and `arm.usage` and `arm.paused`                                     |
 | [TDD 0002](0002-takod.md)                             | Method names, error codes, the binary channel, the drain before a restart                                          |
@@ -198,7 +198,7 @@ modes:
     full_access: { value: agent-full-access }
 ```
 
-`option` is the config option's ID. A mode with no row is grayed out. `refuse_all` makes tako refuse every permission request in that mode ([ADR 0013](../adrs/0013-permission-modes.md#modes)).
+`option` is the config option's ID. A mode with no row is grayed out. `refuse_all` makes tako refuse every permission request in that mode, and `allow_edits` makes tako allow edits in the arm's folder ([ADR 0013](../adrs/0013-permission-modes.md#modes)).
 
 **3. `version_args`.** For the command form: the arguments that print the version. The default is `["--version"]`.
 
@@ -216,7 +216,7 @@ modes:
 
 @andresousadotpt decided on 2026-12-26 on the 10 seconds, the second read, and the text ([#181](https://github.com/andresousadotpt/tako/issues/181)).
 
-`agent.list` returns each profile with its state:
+`agent.list` returns each profile with its state. The shipped ones come first, in the order of `SHIPPED`, which starts with Claude Code. The rest follow from A to Z.
 
 | State           | When                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------- |

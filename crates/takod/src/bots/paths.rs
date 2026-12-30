@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use tako_platform::sandbox::PathRule;
 
 pub const HOME_PREFIX: &str = "~/";
-pub const TMP_SLOT: &str = "{tmp}";
+pub use crate::arms::temp::TMP_SLOT;
 pub const WORKTREE_DASHED_SLOT: &str = "{worktree_dashed}";
 pub const PREFIX_MARK: char = '*';
 pub const DASH: char = '-';

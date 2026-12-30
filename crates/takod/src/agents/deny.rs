@@ -5,15 +5,15 @@ use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
 
 use super::path_forms;
-use super::profile::{Deny, DenyPass, Escape};
+use super::profile::{Deny, DenyFile, DenyPass, Escape};
 use crate::rules::git;
 use crate::rules::paths::PathBases;
-use crate::rules::rule::{HostPattern, Pattern, Rule, RuleType, SUBDOMAINS};
+use crate::rules::rule::{ANY, HostPattern, Pattern, Rule, RuleType, SUBDOMAINS};
 
-pub const DENY_FILE: &str = "deny";
 const RULE_SLOT: &str = "{rule}";
 const RULES_SLOT: &str = "{rules}";
 const FILE_SLOT: &str = "{file}";
+const FOLDER_SLOT: &str = "{folder}";
 const DEFAULT_JOIN: &str = "\n";
 const ANY_TOOL: &str = "*";
 
@@ -41,7 +41,8 @@ pub fn deliver(deny: &Deny, denied: &Denied, bases: &PathBases, temp: &Path) -> 
         .flat_map(|rule| fill_rule(deny, rule, bases))
         .chain(whole_tools)
         .collect();
-    if filled.is_empty() {
+    let is_always_sent = matches!(&deny.pass, DenyPass::File(file) if file.always);
+    if filled.is_empty() && !is_always_sent {
         return Delivery::default();
     }
     let joined = || filled.join(deny.join.as_deref().unwrap_or(DEFAULT_JOIN));
@@ -64,10 +65,15 @@ pub fn deliver(deny: &Deny, denied: &Denied, bases: &PathBases, temp: &Path) -> 
                 .collect(),
             ..Delivery::default()
         },
-        DenyPass::File { text, arg } => {
-            let file = temp.join(DENY_FILE);
+        DenyPass::File(DenyFile {
+            text, arg, name, ..
+        }) => {
+            let file = temp.join(name);
+            let arg = arg
+                .replace(FILE_SLOT, &file.to_string_lossy())
+                .replace(FOLDER_SLOT, &temp.to_string_lossy());
             Delivery {
-                args: vec![arg.replace(FILE_SLOT, &file.to_string_lossy())],
+                args: vec![arg],
                 file: Some((file, text.replace(RULES_SLOT, &joined()))),
                 ..Delivery::default()
             }
@@ -133,7 +139,11 @@ fn template(deny: &Deny, rule_type: RuleType) -> Option<&String> {
 }
 
 fn fill_rule(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<String> {
-    let Some(template) = template(deny, rule.rule_type()) else {
+    let template = match &rule.pattern {
+        Pattern::Mcp(tool) if tool.tool.is_none() => deny.mcp_server.as_ref().or(deny.mcp.as_ref()),
+        _ => template(deny, rule.rule_type()),
+    };
+    let Some(template) = template else {
         return Vec::new();
     };
     slot_values(deny, rule, bases)
@@ -150,13 +160,19 @@ fn slot_values(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static
                     .iter()
                     .flat_map(|any| git::rules_past_options(&rule.body, any)),
             )
-            .map(|command| vec![("{cmd}", command)])
+            .map(|command| {
+                let prefix = command.trim_end_matches(ANY).trim_end().to_string();
+                vec![("{cmd}", command), ("{prefix}", prefix)]
+            })
             .collect(),
         Pattern::Edit(pattern) | Pattern::Read(pattern) => bases
             .expand(pattern)
             .into_iter()
             .flat_map(|expanded| path_forms(deny, expanded.path, bases))
-            .map(|path| vec![("{path}", path)])
+            .map(|path| {
+                let regex = path_forms::regex_of(&path);
+                vec![("{path}", path), ("{path_regex}", regex)]
+            })
             .collect(),
         Pattern::Fetch(host) => vec![vec![("{host}", host_text(host))]],
         Pattern::Mcp(tool) => vec![vec![
@@ -170,6 +186,9 @@ fn slot_values(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static
 }
 
 fn path_forms(deny: &Deny, path: String, bases: &PathBases) -> Vec<String> {
+    if deny.no_globs {
+        return path_forms::without_globs(&path).into_iter().collect();
+    }
     match bases.roots.first() {
         Some(arms_folder) if deny.relative_paths => path_forms::forms_of(&path, arms_folder),
         _ => vec![path],
@@ -319,6 +338,104 @@ mod tests {
         );
     }
 
+    fn sent_by(name: &str, list: &[&str], types: BTreeSet<RuleType>) -> Delivery {
+        let denied = Denied {
+            rules: &rules(list),
+            types: &types,
+        };
+        deliver(&shipped(name), &denied, &bases(), Path::new("/tmp/arm"))
+    }
+
+    #[test]
+    fn copilot_gets_a_flag_for_each_rule() {
+        let list = [
+            "run(git push *)",
+            "run(npm publish)",
+            "edit(prices.ts)",
+            "fetch(*.example.com)",
+            "mcp(linear/delete_issue)",
+            "mcp(slack/*)",
+        ];
+        let sent = sent_by(
+            "github-copilot.yaml",
+            &list,
+            BTreeSet::from([RuleType::Read]),
+        );
+        assert_eq!(
+            sent.args,
+            [
+                "--deny-tool=shell(git push:*)",
+                "--deny-tool=shell(npm publish:*)",
+                "--deny-tool=write(/work/tree/**/prices.ts)",
+                "--deny-tool=write(/code/api/**/prices.ts)",
+                "--deny-url=*.example.com",
+                "--deny-tool=linear(delete_issue)",
+                "--deny-tool=slack",
+                "--deny-tool=read",
+            ]
+        );
+    }
+
+    #[test]
+    fn antigravity_gets_settings_of_its_own_even_with_no_rules() {
+        let settings = |delivery: Delivery| -> Value {
+            let (file, text) = delivery.file.unwrap();
+            assert_eq!(file, Path::new("/tmp/arm/settings.json"));
+            let argument = delivery.args[0].strip_prefix("--cli_dir_name=");
+            assert!(argument.unwrap().ends_with("/../tmp/arm"));
+            serde_json::from_str(&text).unwrap()
+        };
+        let none = settings(sent_by("antigravity.yaml", &[], BTreeSet::new()));
+        assert_eq!(none["toolPermission"], "request-review");
+        assert_eq!(none["permissions"]["deny"], json!([]));
+        let list = [
+            "run(git push *)",
+            "read(.env)",
+            "read(*.pem)",
+            "read(/keys/**)",
+            "mcp(slack/*)",
+        ];
+        let some = settings(sent_by("antigravity.yaml", &list, BTreeSet::new()));
+        assert_eq!(
+            some["permissions"]["deny"],
+            json!([
+                "command(git push)",
+                "read_file(/work/tree/.env)",
+                "read_file(/code/api/.env)",
+                "read_file(/keys)",
+                "mcp(slack/*)",
+            ])
+        );
+    }
+
+    #[test]
+    fn gemini_gets_a_policy_file_that_parses() {
+        let list = ["run(git push *)", "edit(prices.ts)", "mcp(slack/*)"];
+        let sent = sent_by("gemini.yaml", &list, BTreeSet::from([RuleType::Fetch]));
+        assert_eq!(sent.args, ["--policy=/tmp/arm/deny.toml"]);
+        let (_, text) = sent.file.unwrap();
+        let policy: toml::Value = toml::from_str(&text).unwrap();
+        let sent = policy["rule"].as_array().unwrap();
+        assert!(
+            sent.iter()
+                .all(|rule| rule["decision"].as_str() == Some("deny"))
+        );
+        assert_eq!(sent[0]["commandPrefix"].as_str(), Some("git push"));
+        let patterns: Vec<&str> = sent
+            .iter()
+            .filter_map(|rule| rule.get("argsPattern")?.as_str())
+            .collect();
+        let denies = |path: &str| {
+            let args = json!({ "content": "x", "file_path": path }).to_string();
+            patterns
+                .iter()
+                .any(|pattern| regex::Regex::new(pattern).unwrap().is_match(&args))
+        };
+        assert!(denies("prices.ts") && denies("a/prices.ts"));
+        assert!(denies("/work/tree/a/prices.ts") && denies("/work/tree/prices.ts"));
+        assert!(!denies("oprices.ts") && !denies("prices.tsx"));
+    }
+
     fn claude_code() -> Deny {
         Deny {
             pass: DenyPass::Meta("claudeCode.options.disallowedTools".to_string()),
@@ -332,6 +449,8 @@ mod tests {
             fetch: Some("WebFetch(domain:{host})".to_string()),
             tools: WholeTools::default(),
             mcp: Some("mcp__{srv}__{tool}".to_string()),
+            mcp_server: None,
+            no_globs: false,
         }
     }
 
@@ -477,10 +596,12 @@ mod tests {
         );
         let file = deliver_rules(
             &Deny {
-                pass: DenyPass::File {
+                pass: DenyPass::File(DenyFile {
                     text: "{rules}\n".to_string(),
                     arg: "--policy={file}".to_string(),
-                },
+                    name: "deny".to_string(),
+                    always: false,
+                }),
                 ..base
             },
             &two,

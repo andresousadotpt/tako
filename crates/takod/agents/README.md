@@ -9,8 +9,11 @@ The [agent profiles](../../../docs/adrs/0003-agents.md#agent-profiles) that tako
 | [codex.yaml](codex.yaml)                       | Codex, through `codex-acp` 2.16.1                                  |
 | [codex.lock.json](codex.lock.json)             | The `package-lock.json` that pins every `codex-acp` package        |
 | [opencode.yaml](opencode.yaml)                 | OpenCode, which speaks ACP itself. No adapter                      |
+| [gemini.yaml](gemini.yaml)                     | Gemini CLI, which speaks ACP itself                                |
+| [antigravity.yaml](antigravity.yaml)           | Antigravity CLI, which speaks ACP itself                           |
+| [github-copilot.yaml](github-copilot.yaml)     | GitHub Copilot CLI, which speaks ACP itself                        |
 
-[ADR 0019](../../../docs/adrs/0019-shipped-agents.md) holds the values for every shipped agent. Each new one needs a row in `SHIPPED`, in `src/agents/shipped.rs`.
+[ADR 0019](../../../docs/adrs/0019-shipped-agents.md) holds the values for every shipped agent. Each new one needs a row in `SHIPPED`, in `src/agents/shipped.rs`. The order there is the order in the app.
 
 ## Update an adapter
 

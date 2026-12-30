@@ -8,7 +8,7 @@ use tako_protocol::mode::{ArmMode, GrayedOutMode};
 
 use crate::acp::client::AgentSession;
 use crate::acp::mode::{self, ModeChoice, ModeNotOffered};
-use crate::agents::profile::Modes;
+use crate::agents::profile::{Answers, Modes};
 
 pub struct ArmModes {
     shown_name: String,
@@ -20,6 +20,7 @@ pub struct ArmModes {
     only_reads: bool,
     turn_lacks_a_lock: bool,
     answered: Arc<AtomicBool>,
+    changes_to_catch_up: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +57,7 @@ impl ArmModes {
             only_reads: false,
             turn_lacks_a_lock: false,
             answered: Arc::new(AtomicBool::new(false)),
+            changes_to_catch_up: 0,
         })
     }
 
@@ -83,8 +85,8 @@ impl ArmModes {
         self.mode != Some(PermissionMode::ReadOnly)
     }
 
-    pub fn refuse_all(&self) -> bool {
-        self.choice.refuse_all()
+    pub fn answers(&self) -> Answers {
+        self.choice.answers()
     }
 
     pub fn switch(&self, mode: PermissionMode) -> Switch {
@@ -103,6 +105,14 @@ impl ArmModes {
     pub fn took(&mut self, mode: PermissionMode, choice: ModeChoice) {
         self.mode = Some(mode);
         self.choice = choice;
+    }
+
+    pub fn ignore_reports_until_caught_up(&mut self) {
+        self.changes_to_catch_up += 1;
+    }
+
+    pub fn caught_up(&mut self) {
+        self.changes_to_catch_up = self.changes_to_catch_up.saturating_sub(1);
     }
 
     pub fn defer(&mut self, mode: PermissionMode) {
@@ -126,6 +136,9 @@ impl ArmModes {
             return Reaction::Nothing;
         };
         let options_changed = self.refresh_options(update);
+        if self.changes_to_catch_up > 0 {
+            return changed_if(options_changed);
+        }
         let Some(value) = mode::reported_value(update, &profile.option) else {
             return changed_if(options_changed);
         };
@@ -227,6 +240,7 @@ mod tests {
         Some(ModeValue {
             value: value.to_string(),
             refuse_all,
+            allow_edits: false,
         })
     }
 
@@ -282,7 +296,21 @@ mod tests {
         let mut modes = arm_modes(PermissionMode::AcceptEdits);
         assert_eq!(modes.react(&agent_set("read-only")), Reaction::Changed);
         assert_eq!(mode_of(&modes), Some(PermissionMode::Ask));
-        assert!(!modes.refuse_all());
+        assert_eq!(modes.answers(), Answers::FromRules);
+    }
+
+    #[test]
+    fn a_report_from_before_a_change_doesnt_count() {
+        let mut modes = arm_modes(PermissionMode::FullAccess);
+        modes.ignore_reports_until_caught_up();
+        assert_eq!(modes.react(&agent_set("read-only")), Reaction::Nothing);
+        modes.caught_up();
+        assert_eq!(
+            modes.react(&agent_set("agent-full-access")),
+            Reaction::Nothing
+        );
+        assert_eq!(mode_of(&modes), Some(PermissionMode::FullAccess));
+        assert_eq!(modes.react(&agent_set("read-only")), Reaction::Changed);
     }
 
     #[test]

@@ -134,9 +134,14 @@ impl Agents {
 
     pub fn snapshots(&self) -> Vec<Snapshot> {
         let registry = self.registry();
-        registry
-            .profiles
-            .keys()
+        let shipped = self.shipped_names();
+        let mut names: Vec<&String> = registry.profiles.keys().collect();
+        names.sort_by_key(|name| {
+            let place = shipped.iter().position(|shipped| shipped == *name);
+            place.unwrap_or(shipped.len())
+        });
+        names
+            .into_iter()
             .filter_map(|name| snapshot_of(&registry, name))
             .collect()
     }

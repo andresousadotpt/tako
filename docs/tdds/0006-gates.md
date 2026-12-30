@@ -233,14 +233,15 @@ A URL or host doesn't hide an MCP tool in the same request: both count. A reques
 
 The gate is [TDD 0005's `PermissionGate`](0005-agents.md#permission-gate), with the same trait and `Decision`. It reads more from `ArmContext`. These fields are additions, not a change to the trait:
 
-| Field        | What it holds                                              |
-| ------------ | ---------------------------------------------------------- |
-| `mode`       | The arm's mode, and the profile's `refuse_all` for it      |
-| `rules`      | The compiled rule set for this arm or bot, behind an `Arc` |
-| `requests`   | The profile's `requests`                                   |
-| `roots`      | The worktree and the session folders, for relative rules   |
-| `unattended` | `true` for a bot. No one can answer                        |
-| `refusals`   | Where a bot's refusals go, for its report                  |
+| Field        | What it holds                                                          |
+| ------------ | ---------------------------------------------------------------------- |
+| `mode`       | The arm's mode, and the profile's `refuse_all` or `allow_edits` for it |
+| `own_edits`  | The arm's folder, and the paths in it that tako always asks about      |
+| `rules`      | The compiled rule set for this arm or bot, behind an `Arc`             |
+| `requests`   | The profile's `requests`                                               |
+| `roots`      | The worktree and the session folders, for relative rules               |
+| `unattended` | `true` for a bot. No one can answer                                    |
+| `refusals`   | Where a bot's refusals go, for its report                              |
 
 `decide` runs these steps:
 
@@ -250,7 +251,8 @@ The gate is [TDD 0005's `PermissionGate`](0005-agents.md#permission-gate), with 
 4. **Mode change or unknown:** ask.
 5. **Ask:** if any action matches an ask rule, ask.
 6. **Allow:** if every action matches an allow rule, allow. In Read only, only `read` allow rules count.
-7. **Otherwise:** ask.
+7. **Edits:** with `allow_edits`, if every action is an edit in the arm's folder, allow. Not for `.git`, or for a path in any agent's `repo_config`. tako follows links first, so a link can't lead an edit out of the folder.
+8. **Otherwise:** ask.
 
 Then the answer:
 
@@ -268,13 +270,13 @@ Then the answer:
 
 #### In each mode
 
-| Mode         | Who decides                                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Read only    | The agent's own read-only mode, then the gate. With `refuse_all`, every request is refused                                  |
-| Ask          | The gate, for every request the agent sends                                                                                 |
-| Accept edits | The gate. The agent doesn't ask about edits in its worktree, so the gate never sees them. Deny rules from `deny` cover them |
-| Auto review  | The agent's reviewer, and the deny rules from `deny`. The gate answers the few requests that still come                     |
-| Full access  | Deny rules from `deny` only. The gate answers what still comes, like Claude Code's safety checks                            |
+| Mode         | Who decides                                                                                                                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read only    | The agent's own read-only mode, then the gate. With `refuse_all`, every request is refused                                                                                                    |
+| Ask          | The gate, for every request the agent sends                                                                                                                                                   |
+| Accept edits | The gate. The agent doesn't ask about edits in its worktree, so the gate never sees them. Deny rules from `deny` cover them. With `allow_edits`, the agent does ask, and the gate allows them |
+| Auto review  | The agent's reviewer, and the deny rules from `deny`. The gate answers the few requests that still come                                                                                       |
+| Full access  | Deny rules from `deny` only. The gate answers what still comes, like Claude Code's safety checks                                                                                              |
 
 ### Always allow
 

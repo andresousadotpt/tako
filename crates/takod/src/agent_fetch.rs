@@ -182,7 +182,7 @@ impl Wanted {
     fn needs_node(&self) -> bool {
         match self {
             Wanted::Adapter { .. } => true,
-            Wanted::Copy { .. } => false,
+            Wanted::Copy { copy, .. } => copy.runs_with_node,
             Wanted::Listed(agent) => matches!(agent.get, Get::Npm { .. }),
         }
     }

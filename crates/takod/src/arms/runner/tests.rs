@@ -82,7 +82,7 @@ impl GoneAgent {
         let spec = spec(self.home.path());
         let spawned = process::spawn(&spec.start_plan().ok().unwrap(), place.folder()).unwrap();
         let (events_sender, events) = mpsc::unbounded_channel();
-        let (client, driver) = client::connect(spawned.streams, events_sender)
+        let (client, driver) = client::connect(spawned.streams, events_sender.clone())
             .await
             .unwrap();
         spawned.process.stop().await;
@@ -114,6 +114,7 @@ impl GoneAgent {
             other_plain_folders: Vec::new(),
             model,
             events,
+            marks: events_sender,
             batch: Batch::default(),
             flush_at: None,
             context: ContextMeter::default(),

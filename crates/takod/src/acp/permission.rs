@@ -7,8 +7,10 @@ use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
 
 use super::request;
+use crate::agents::profile::Answers;
 use crate::agents::requests::Requests;
 use crate::rules::action::Action;
+use crate::rules::own_edits::OwnEdits;
 use crate::rules::set::only_uses_takos_own_tools;
 use crate::rules::{RuleSet, Verdict};
 
@@ -16,7 +18,8 @@ use crate::rules::{RuleSet, Verdict};
 pub struct ArmContext {
     pub arm: ArmId,
     pub mode: Option<PermissionMode>,
-    pub refuse_all: bool,
+    pub answers: Answers,
+    pub own_edits: OwnEdits,
     pub rules: Arc<RuleSet>,
     pub requests: Option<Requests>,
     pub unattended: bool,
@@ -39,7 +42,7 @@ pub struct RuleGate;
 impl PermissionGate for RuleGate {
     fn decide(&self, arm: &ArmContext, request: &RequestPermissionRequest) -> Decision {
         let actions = actions(arm, request);
-        if arm.refuse_all && !only_uses_takos_own_tools(&actions) {
+        if arm.answers == Answers::RefuseAll && !only_uses_takos_own_tools(&actions) {
             return reject(arm, request);
         }
         match verdict(arm, &actions) {
@@ -48,9 +51,14 @@ impl PermissionGate for RuleGate {
                 reject(arm, request)
             }
             Verdict::Allow => allow(arm, request),
+            Verdict::NotCovered if allows_edits(arm, &actions) => allow(arm, request),
             Verdict::Ask(_) | Verdict::NotCovered => ask(arm, request),
         }
     }
+}
+
+fn allows_edits(arm: &ArmContext, actions: &[Action]) -> bool {
+    arm.answers == Answers::AllowEdits && arm.own_edits.cover(actions)
 }
 
 fn actions(arm: &ArmContext, request: &RequestPermissionRequest) -> Vec<Action> {
@@ -105,17 +113,17 @@ fn option_of(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use agent_client_protocol::v1::schema::{
-        PermissionOption, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+        PermissionOption, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
     };
     use serde_json::json;
     use tako_protocol::rule::RuleScope;
 
     use super::*;
     use crate::agents::requests::McpRequests;
-    use crate::rules::paths::PathBases;
+    use crate::rules::paths::{self, PathBases};
     use crate::rules::scope::{self, Source};
 
     const ALL_OPTIONS: [(&str, PermissionOptionKind); 4] = [
@@ -159,7 +167,8 @@ mod tests {
         ArmContext {
             arm: ArmId("codex-1".to_string()),
             mode: Some(mode),
-            refuse_all: false,
+            answers: Answers::FromRules,
+            own_edits: OwnEdits::default(),
             rules: rules(),
             requests: Some(Requests {
                 command: vec!["/rawInput/command".to_string()],
@@ -209,17 +218,59 @@ mod tests {
     #[test]
     fn refuse_all_rejects_even_what_rules_allow() {
         let arm = ArmContext {
-            refuse_all: true,
+            answers: Answers::RefuseAll,
             ..arm(PermissionMode::ReadOnly)
         };
         let request = command_request("npm test", &ALL_OPTIONS);
         assert_eq!(RuleGate.decide(&arm, &request), answer("no"));
     }
 
+    fn edit_request(path: &Path) -> RequestPermissionRequest {
+        let mut request = command_request("unused", &ALL_OPTIONS);
+        request.tool_call.fields = ToolCallUpdateFields::new()
+            .kind(ToolKind::Edit)
+            .locations(vec![ToolCallLocation::new(path)]);
+        request
+    }
+
+    #[test]
+    fn tako_allows_edits_in_the_folder_after_your_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        let bases = PathBases {
+            home: None,
+            roots: vec![paths::resolve(folder.path())],
+        };
+        let merged = scope::merge(&[Source {
+            scope: RuleScope::Global,
+            file: None,
+            lists: json!({"ask": ["edit(asks.ts)"], "deny": ["edit(prices.ts)"]}),
+        }]);
+        let arm = |answers| ArmContext {
+            answers,
+            own_edits: OwnEdits::inside(folder.path(), [".agents".to_string()]),
+            rules: Arc::new(RuleSet::compile(&merged, &bases)),
+            ..arm(PermissionMode::AcceptEdits)
+        };
+        let decide = |answers, name: &str| {
+            RuleGate.decide(&arm(answers), &edit_request(&folder.path().join(name)))
+        };
+        assert_eq!(decide(Answers::AllowEdits, "note.ts"), answer("yes"));
+        assert_eq!(decide(Answers::AllowEdits, "a/prices.ts"), answer("no"));
+        assert_eq!(decide(Answers::AllowEdits, "asks.ts"), Decision::Ask);
+        assert_eq!(decide(Answers::AllowEdits, ".agents/x.md"), Decision::Ask);
+        assert_eq!(decide(Answers::AllowEdits, "../note.ts"), Decision::Ask);
+        assert_eq!(decide(Answers::FromRules, "note.ts"), Decision::Ask);
+        let command = command_request("touch note.ts", &ALL_OPTIONS);
+        assert_eq!(
+            RuleGate.decide(&arm(Answers::AllowEdits), &command),
+            Decision::Ask
+        );
+    }
+
     #[test]
     fn an_arm_that_only_reads_can_still_use_takos_own_tools() {
         let arm = ArmContext {
-            refuse_all: true,
+            answers: Answers::RefuseAll,
             requests: Some(Requests {
                 mcp: Some(McpRequests {
                     server: Some("/rawInput/server".to_string()),

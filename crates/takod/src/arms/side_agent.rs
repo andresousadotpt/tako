@@ -242,7 +242,7 @@ impl Talk {
             }
             AgentEvent::Permission(request) => self.reply(*request, modes),
             AgentEvent::SignIn(_) => return Err(format!("{name} asks you to sign in")),
-            AgentEvent::SignedIn(_) => {}
+            AgentEvent::SignedIn(_) | AgentEvent::ModeTaken => {}
         }
         Ok(())
     }

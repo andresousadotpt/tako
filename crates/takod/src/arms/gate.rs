@@ -19,6 +19,7 @@ use crate::agents::requests::Requests;
 use crate::daemon::Daemon;
 use crate::rules::RuleSet;
 use crate::rules::load::{self, RuleCache};
+use crate::rules::own_edits::OwnEdits;
 use crate::rules::paths::PathBases;
 use crate::rules::suggest;
 
@@ -67,12 +68,19 @@ impl ArmGate {
         let context = ArmContext {
             arm: self.arm.clone(),
             mode: modes.mode(),
-            refuse_all: modes.refuse_all(),
+            answers: modes.answers(),
+            own_edits: self.own_edits(daemon),
             rules: self.rules(daemon),
             requests: self.requests.clone(),
             unattended: self.is_unattended,
         };
         RuleGate.decide(&context, request)
+    }
+
+    fn own_edits(&self, daemon: &Daemon) -> OwnEdits {
+        let configs = daemon.agents().repo_config();
+        let protected = configs.into_iter().flat_map(|agent| agent.paths);
+        OwnEdits::inside(&self.worktree, protected)
     }
 
     pub fn always_allow(&self, daemon: &Daemon, request: &RequestPermissionRequest) -> AlwaysAllow {

@@ -46,6 +46,7 @@ rusqlite_migration.workspace = true
 tantivy.workspace = true
 ignore.workspace = true
 globset.workspace = true
+regex.workspace = true
 imara-diff.workspace = true
 url.workspace = true
 blake3.workspace = true

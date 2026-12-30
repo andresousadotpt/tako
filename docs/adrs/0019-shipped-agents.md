@@ -15,7 +15,9 @@ What we found, read 2026-12-18 and 2026-12-19:
 
 ## Decision
 
-tako ships a profile for eight agents: Claude Code, Codex, Gemini CLI, Antigravity CLI, Kiro CLI, OpenCode, GitHub Copilot CLI, and Grok Build. Grok Build takes Cursor's place. You can add any other ACP agent with your own profile.
+tako ships a profile for eight agents: Claude Code, Codex, OpenCode, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, Kiro CLI, and Grok Build. Grok Build takes Cursor's place. You can add any other ACP agent with your own profile, or from the [list of agents](0025-getting-agents.md).
+
+Six of them ship today. [Kiro CLI and Grok Build](#not-shipped-yet) have no profile yet. The tables below keep what we know about them.
 
 Each profile's [`shown_name`](0003-agents.md#shown-name) is the name in the tables below.
 
@@ -26,7 +28,7 @@ Each profile's [`shown_name`](0003-agents.md#shown-name) is the name in the tabl
 | Claude Code        | `claude-agent-acp` 0.118.1, npm                        | `claude --resume {session}`                | `claude mcp add --scope user {name} -- {command}`                   |
 | Codex              | `codex-acp` 2.16.1, npm                                | `codex resume {session}`                   | `codex mcp add {name} -- {command}`                                 |
 | Gemini CLI         | `gemini --acp`, 0.74.1                                 | `gemini --resume {session}`                | `gemini mcp add -s user {name} {command}`                           |
-| Antigravity CLI    | `agy acp`, 1.5.32                                      | `agy --conversation {session}`             | `agy mcp add {name} -- {command}` `[AI INFERRED]`                   |
+| Antigravity CLI    | `agy acp --process-per-session`, 1.6.2                 | `agy --conversation {session}`             | `agy mcp add {name} -- {command}`                                   |
 | Kiro CLI           | `kiro-cli acp --agent-engine=v3`, 3.12.1               | `kiro-cli chat --v3 --resume-id {session}` | `kiro-cli mcp add --name {name} --scope global --command {command}` |
 | OpenCode           | `opencode acp`, 2.5.1                                  | `opencode --session {session}`             | `opencode mcp add --global {name} -- {command}`                     |
 | GitHub Copilot CLI | `copilot --acp --stdio`, 1.0.129, preview              | `copilot --resume={session}`               | `copilot mcp add {name} -- {command}`                               |
@@ -71,7 +73,7 @@ tako never uses an agent's login methods that pass a key or token through the cl
 | Claude Code        | `_meta`: `claudeCode.options.disallowedTools` | `_meta`: `strictMcpConfig: true`, `settingSources: []`                                 |
 | Codex              | None                                          | None                                                                                   |
 | Gemini CLI         | A policy file, `--policy {file}`              | `--allowed-mcp-server-names` with tako's servers, `-e none`                            |
-| Antigravity CLI    | None                                          | None                                                                                   |
+| Antigravity CLI    | Its own `settings.json`, `--cli_dir_name`     | None                                                                                   |
 | Kiro CLI           | None                                          | `--workspace-trust=untrusted`                                                          |
 | OpenCode           | `OPENCODE_CONFIG_CONTENT`, JSON `policies`    | `OPENCODE_DISABLE_PROJECT_CONFIG=1`, `OPENCODE_DISABLE_CLAUDE_CODE=1`                  |
 | GitHub Copilot CLI | `--deny-tool` and `--deny-url`, per process   | `--disable-builtin-mcps`, `--no-custom-instructions`                                   |
@@ -83,12 +85,13 @@ An agent with "None" gets tako's warning on the mode picker ([0013](0013-permiss
 
 Each agent's rule syntax:
 
-| Agent              | `run`           | `edit`                  | `read`          | `fetch`                   | `mcp`                 |
-| ------------------ | --------------- | ----------------------- | --------------- | ------------------------- | --------------------- |
-| Claude Code        | `Bash({cmd})`   | `Edit(/{path})`         | `Read(/{path})` | `WebFetch(domain:{host})` | `mcp__{srv}__{tool}`  |
-| Gemini CLI         | `commandPrefix` | `write_file`, `replace` | `read_file`     | none: no host match       | `mcpName`, `toolName` |
-| OpenCode           | `shell:{cmd}`   | `edit:{path}`           | `read:{path}`   | `webfetch:*://{host}*`    | `{srv}_{tool}:*`      |
-| GitHub Copilot CLI | `shell({cmd})`  | `write({path})`         | `read({path})`  | `url({host})`             | `{srv}({tool})`       |
+| Agent              | `run`            | `edit`                  | `read`              | `fetch`                   | `mcp`                 |
+| ------------------ | ---------------- | ----------------------- | ------------------- | ------------------------- | --------------------- |
+| Claude Code        | `Bash({cmd})`    | `Edit(/{path})`         | `Read(/{path})`     | `WebFetch(domain:{host})` | `mcp__{srv}__{tool}`  |
+| Gemini CLI         | `commandPrefix`  | `write_file`, `replace` | `read_file`         | none: no host match       | `mcpName`, `toolName` |
+| Antigravity CLI    | `command({cmd})` | `write_file({path})`    | `read_file({path})` | `read_url({host})`        | `mcp({srv}/{tool})`   |
+| OpenCode           | `shell:{cmd}`    | `edit:{path}`           | `read:{path}`       | `webfetch:*://{host}*`    | `{srv}_{tool}:*`      |
+| GitHub Copilot CLI | `shell({cmd}:*)` | `write({path})`         | `read({path})`      | `--deny-url={host}`       | `{srv}({tool})`       |
 
 `{path}` is absolute. Claude Code reads a leading `/` as the project folder, so an absolute path needs `//`. That's why the template adds one `/`. Claude Code's and OpenCode's `run_any` is `*` ([0003](0003-agents.md#deny)).
 
@@ -116,6 +119,48 @@ OpenCode asks only when its config says so. Its own `build` edits files and runs
 - **Attach** opens the session in your own OpenCode, which goes back to `build`.
 
 @andresousadotpt asked for the profile on 2026-12-30. Checked that day with OpenCode 2.5.1 and a fake model on the same Mac: each tool in each mode, a helper, an MCP tool, deny rules in a plain folder, a repo, and a worktree, and the session in OpenCode's own CLI. No one has run it with a real model yet.
+
+### Three agents that ask about every edit
+
+Gemini CLI, Antigravity CLI, and GitHub Copilot CLI can't do Accept edits in a way that keeps tako's rules. Gemini's `autoEdit` skips its own deny rules for new files. Antigravity's rules take no patterns, so its `accept-edits` would miss some of yours. Copilot has no such mode. So in Accept edits, they stay in the mode that asks, and tako allows the edits in the arm's folder itself ([`allow_edits`](0003-agents.md#modes)).
+
+| tako's mode  | Gemini CLI                             | Antigravity CLI                        | GitHub Copilot CLI                              |
+| ------------ | -------------------------------------- | -------------------------------------- | ----------------------------------------------- |
+| Read only    | `plan`, and tako refuses every request | `plan`, and tako refuses every request | `allow_all` off, and tako refuses every request |
+| Ask          | `default`                              | `default`                              | `allow_all` off                                 |
+| Accept edits | `default`, and tako allows edits       | `default`, and tako allows edits       | `allow_all` off, and tako allows edits          |
+| Auto review  | None                                   | None                                   | `allow_all` auto                                |
+| Full access  | `yolo`                                 | None                                   | `allow_all` on                                  |
+
+**Gemini CLI**
+
+- **Its own folder trust.** Full access needs a folder that Gemini trusts. tako has already asked you about the repo, so it passes your answer on. That's why the repo's `.env` is part of its [repo config](0003-agents.md#repo-config): Gemini reads it in a trusted folder. In a repo you haven't trusted, Gemini refuses Full access, so the arm doesn't start in that mode.
+- **Reads don't ask,** and neither do commands that only read, like `ls`.
+- **A git push in another form,** like `git -C . push`, gets past the deny rule in Full access. tako's own rule catches it in the modes that ask.
+
+**Antigravity CLI**
+
+- **Your own setting can open every mode.** With `toolPermission: always-proceed`, Antigravity asks nothing over ACP. So tako gives each arm a `settings.json` of its own. Your model provider and your own rules don't count in an arm. Your sign-in and your conversations do.
+- **It edits its temp folder without asking,** in every mode. So each arm gets an empty one.
+- **Deny rules take no patterns.** `.env` covers the file right in the arm's folder, not one in a subfolder.
+- **A shell command reads a file you denied,** like `cat .env`. tako's rules see the command when Antigravity asks.
+
+**GitHub Copilot CLI**
+
+- **`COPILOT_ALLOW_ALL` in your shell** would open every mode, so tako turns it off for its arms.
+- **An MCP request doesn't name the server.** So an allow rule like `mcp(slack/*)` can't match, and Copilot asks. Deny rules hold.
+- **A command by its full path,** like `/usr/bin/touch`, gets past a deny rule for `touch`. A `curl` gets past a deny rule for a host.
+
+Checked on 2026-12-30 with a fake model on the same Mac, and no account: each mode, deny rules, an MCP tool, and an arm in `takod`. `make test-gemini`, `make test-antigravity`, and `make test-copilot` run the arms again. No one has run them with a real model or a signed-in account yet.
+
+### Not shipped yet
+
+| Agent              | Why                                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grok Build 1.0.117 | It lists no modes over ACP. It ran `touch` and `mkdir` without asking, in plan mode too, and outside the arm's folder. So Read only wouldn't be true |
+| Kiro CLI 3.12.1    | It does nothing over ACP before you sign in to a Kiro account. So no test can run                                                                    |
+
+Both are in the [list of agents](0025-getting-agents.md), marked as not tested with tako.
 
 ### Sandbox
 
@@ -149,7 +194,7 @@ The [sandbox spike](0014-trust-sandbox.md#spike-results) checked the `writes` fo
 
 ### Models
 
-`takod` reads an agent's models from the `model` config option ([0016](0016-model-settings.md)). Gemini CLI doesn't send config options yet. It sends ACP's older `models.availableModels`, so `takod` reads that list when there are no config options.
+`takod` reads an agent's models from the `model` config option ([0016](0016-model-settings.md)). Gemini CLI doesn't send config options yet. It sends ACP's older `models.availableModels`, which `takod` doesn't read yet. So a Gemini CLI arm uses the model from your Gemini settings, and the model picker doesn't list its models.
 
 No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets a model's efforts from its agent at runtime: `claude-agent-acp` 0.118.1 from Claude Code's `supportedEffortLevels` (`dist/session-effort.js`), and `codex-acp` 2.16.1 from Codex's `supportedReasoningEfforts` (`dist/index.js`). Neither adapter holds a list per model, and the models depend on your account. So tako learns them after its first agent session on each model.
 
@@ -166,19 +211,20 @@ No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets 
 
 - **Good:** most users find their agent in Settings with no setup.
 - **Cost:** eight profiles to test on every tako release, and to bump when an agent changes. Agents ship new versions every few days.
-- **Risk:** five agents take no deny rules at the start. In Auto review and Full access, tako's deny rules don't hold for them. tako warns, as [0013](0013-permission-modes.md) already says.
-- **Risk:** Copilot's ACP mode is a preview, and Grok Build ships two version lines. Fallback: drop a profile from a release until it's stable.
+- **Risk:** Codex takes no deny rules at the start. In Auto review and Full access, tako's deny rules don't hold for it. tako warns, as [0013](0013-permission-modes.md) already says.
+- **Risk:** Copilot's ACP mode is a preview. Fallback: drop a profile from a release until it's stable.
 - **Other ADRs.** 0003, 0012, 0013, and 0014 now use these values, and Grok Build in Cursor's place.
+
+## Changes
+
+- **2026-12-30:** Gemini CLI, Antigravity CLI, and GitHub Copilot CLI got their profiles, after each one ran with a fake model ([#297](https://github.com/andresousadotpt/tako/issues/297)). Kiro CLI and Grok Build are [not shipped yet](#not-shipped-yet).
 
 ## Open
 
-- **Grok Build version.** The ACP registry pins npm `@xai-official/grok` 1.0.117, an alpha. The docs install the 2.x line. Pick one before tako ships the profile.
-- **Grok Build deny rules.** Whether `grok agent stdio` takes `--deny`.
-- **Antigravity.** Whether `agy acp` takes tako's MCP servers in `session/new`, and whether it takes `--settings`.
-- **Copilot.** Whether `--deny-tool` holds in ACP mode. Its terminal login method ID.
-- **Kiro.** Which MCP transports it takes. Check `mcpCapabilities` in `initialize`.
-- **Session IDs** for Antigravity, Kiro, Copilot, and Grok Build. Test `attach` on each.
-- **`mcp_add_http`, `mcp_config`, and `mcp_reconnect`** for the five other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
+- **A signed-in account.** No one has run Gemini CLI, Antigravity CLI, or GitHub Copilot CLI in tako with one.
+- **Kiro and Grok Build.** Test Kiro with an account. Test Grok Build again when it lists modes over ACP.
+- **`attach`** for Antigravity and Copilot. The session IDs are `[AI INFERRED]`.
+- **`mcp_add_http`, `mcp_config`, and `mcp_reconnect`** for Gemini CLI, Antigravity CLI, and GitHub Copilot CLI. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
 
 ## Sources
 

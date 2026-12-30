@@ -209,16 +209,20 @@ fn plan_command(
     env: &AgentEnv,
     cache: &mut HashCache,
 ) -> Result<StartPlan, NotReady> {
-    let program = match own_agent::choose_command(home, agent.name, command, env) {
-        CommandChoice::Yours(program) => program,
-        CommandChoice::Takos(folder) => {
-            adapter::check_folder(&folder, cache)
+    let (program, script) = match own_agent::choose_command(home, agent.name, command, env) {
+        CommandChoice::Yours(program) => (program, None),
+        CommandChoice::Takos(copy) => {
+            adapter::check_folder(&copy.folder(home, agent.name), cache)
                 .map_err(|error| copy_failed(agent.shown_name, error))?;
-            let inside = command
-                .takos_copy
-                .as_ref()
-                .map(|copy| &copy.download.program);
-            inside.map_or_else(|| folder.clone(), |inside| folder.join(inside))
+            let program = copy.folder(home, agent.name).join(&copy.download.program);
+            if copy.runs_with_node {
+                (
+                    node_to_run(home, agent.shown_name, env, cache)?,
+                    Some(program.to_string_lossy().into_owned()),
+                )
+            } else {
+                (program, None)
+            }
         }
         CommandChoice::NeedsFetch => {
             return Err(copy_failed(agent.shown_name, CheckError::NotInstalled));
@@ -232,7 +236,10 @@ fn plan_command(
     }
     Ok(StartPlan {
         program,
-        args: command.args.clone(),
+        args: script
+            .into_iter()
+            .chain(command.args.iter().cloned())
+            .collect(),
         env: path_env(env),
         meta: Map::new(),
     })
@@ -466,6 +473,7 @@ mod tests {
                 download,
                 version: "1.0.0".to_string(),
                 megabytes: 1,
+                runs_with_node: false,
             }),
         });
         let program = |env: &AgentEnv| {
@@ -476,6 +484,40 @@ mod tests {
         assert_eq!(program(&env_with(bin.path())).unwrap(), copy);
         let yours = program_in(bin.path(), "acme");
         assert_eq!(program(&env_with(bin.path())).unwrap(), yours);
+    }
+
+    #[test]
+    fn a_copy_that_is_a_script_runs_with_node() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        installed::make_folder(home.path());
+        let agent = install(home.path(), "1.0.0");
+        let Get::Archive { download, .. } = agent.get.clone() else {
+            panic!("not an archive");
+        };
+        let start = Start::Command(CommandStart {
+            command: PathBuf::from("acme"),
+            args: vec!["--acp".to_string()],
+            version: Some("1.0.0".to_string()),
+            sha256: None,
+            pty: false,
+            takos_copy: Some(TakosCopy {
+                download,
+                version: "1.0.0".to_string(),
+                megabytes: 1,
+                runs_with_node: true,
+            }),
+        });
+        let mut cache = HashCache::default();
+        let mut planned =
+            |env: &AgentEnv| plan(home.path(), named("acme"), &start, env, &mut cache);
+        let without_node = planned(&env_with(bin.path())).unwrap_err();
+        assert_eq!(without_node.state, AgentState::NeedsFetch);
+        let node = program_in(bin.path(), NODE);
+        let ready = planned(&env_with(bin.path())).unwrap();
+        let script = installed::folder_of(home.path(), &agent).join("acme");
+        assert_eq!(ready.program, node);
+        assert_eq!(ready.args, [&*script.to_string_lossy(), "--acp"]);
     }
 
     #[test]

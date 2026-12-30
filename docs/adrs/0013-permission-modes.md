@@ -32,18 +32,18 @@ Sessions and bots use the same five modes, plus one list of allow, ask, and deny
 
 ### Modes
 
-| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity      | Grok Build                            | OpenCode            |
-| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | ---------------- | ------------------------------------- | ------------------- |
-| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `strict`         | `ask`, and tako refuses every request | `tako-read-only`    |
-| Ask          | Asks before each action your rules don't cover   | `default`           | `read-only`                                 | `default`        | `ask`                                 | `tako-ask`          |
-| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `accept-edits`   | `acceptEdits`                         | `tako-accept-edits` |
-| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | `auto`           | `auto`                                | None                |
-| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | `always-proceed` | `always-approve`                      | `build`             |
+| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity                            | OpenCode            |
+| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | -------------------------------------- | ------------------- |
+| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `plan`, and tako refuses every request | `tako-read-only`    |
+| Ask          | Asks before each action your rules don't cover   | `default`           | `read-only`                                 | `default`                              | `tako-ask`          |
+| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `default`, and tako allows edits       | `tako-accept-edits` |
+| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | None                                   | None                |
+| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | None                                   | `build`             |
 
-OpenCode's three `tako-` modes are config that tako sends at the start ([0019](0019-shipped-agents.md#opencodes-modes)).
+OpenCode's three `tako-` modes are config that tako sends at the start ([0019](0019-shipped-agents.md#opencodes-modes)). [0019](0019-shipped-agents.md#three-agents-that-ask-about-every-edit) has the modes of Gemini CLI and GitHub Copilot CLI too.
 
 - **Names.** "Full access" is the mode that trusts everything. "Auto review" is the mode where an AI reviewer approves, like Cursor's Auto-review. It isn't called "Auto", because in tako [Auto](../loops/README.md#pick-a-loop) is the loop choice.
-- **Only real modes.** tako shows the modes the agent lists in its config options. A mode the agent doesn't offer is grayed out, with the reason. tako never maps it to a different mode.
+- **Only real modes.** tako shows the modes the agent lists in its config options. A mode the agent doesn't offer is grayed out, with the reason. tako never maps it to a different mode, but for one case: Accept edits on an agent whose own mode for it would skip your deny rules, or that has none. The agent then stays in its Ask mode, and tako allows the edits in the arm's folder ([0019](0019-shipped-agents.md#three-agents-that-ask-about-every-edit)).
 - **Always set.** tako sets the mode when every session starts. It never keeps the agent's own start mode: `codex-acp`, for example, starts in Auto review.
 - **Default for sessions: Accept edits.** Arms edit their own [worktree](../product/sessions.md#a-task-across-repos), never your files. You review every change in the diff, where you compare it with your prediction. A prompt per edit, across parallel arms, slows you down and teaches nothing. Commands, the network, and files outside the worktree still ask, unless your agent settings let a [command in the agent's sandbox](#commands-in-the-agents-sandbox) run without asking. You change the default in Settings, and the mode of one session from its header.
 - **Ask in a folder with no commit.** There, an arm works right in your folder, not in a worktree. So a session starts in Ask when one of its folders is a [plain folder](../product/sessions.md#with-no-repo). A scratch folder has none of your files, so it starts in Accept edits. @andresousadotpt decided this on 2026-12-25.
@@ -101,7 +101,7 @@ permissions:
 ### How tako applies rules
 
 1. **In Ask and Accept edits,** every request passes through tako. tako answers `allow_once` or `reject_once` from your rules. It shows you the rest. This works on every ACP agent, with no agent-specific code. When the profile has [`deny`](0003-agents.md#deny), tako also passes the deny rules at the start, as in step 2. The agent doesn't ask about everything, like a [command in its sandbox](#commands-in-the-agents-sandbox), and changing the mode can't add them later ([TDD 0006](../tdds/0006-gates.md#deny-hand-off)).
-2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. The shipped profiles for Claude Code, Gemini CLI, OpenCode, and GitHub Copilot CLI have one ([0019](0019-shipped-agents.md#deny-rules-and-isolation)). For an agent without it, tako warns that deny rules don't hold in these modes.
+2. **In Auto review and Full access,** the agent doesn't ask, so tako never sees the request. tako passes deny rules to the agent at the start, through the agent profile's [`deny`](0003-agents.md#deny) field. Every shipped profile but Codex's has one ([0019](0019-shipped-agents.md#deny-rules-and-isolation)). For an agent without it, tako warns that deny rules don't hold in these modes.
 3. **"Always allow"** on a prompt adds a rule to tako's list. tako asks: global or repo, like for skills. It answers the agent `allow_once`, so the rule lives in tako, not in the agent.
 
 ### Bots
@@ -127,12 +127,13 @@ permissions:
 - **Good:** one rule list for every agent, session, and bot.
 - **Good:** bots are safe by default: they do only what you allowed.
 - **Cost:** tako now adds its own gate in Ask and Accept edits. Update [Workspace](../product/workspace.md#bring-your-own-agents), [Settings](../product/settings.md#agents-and-models), [Sessions](../product/sessions.md), [Bots](../product/bots/README.md), and the glossary.
-- **Risk:** in Auto review and Full access, deny rules hold only on agents whose profile has a `deny` field: Claude Code, Gemini CLI, OpenCode, and GitHub Copilot CLI. Fallback: tako warns on the mode picker.
+- **Risk:** in Auto review and Full access, deny rules hold only on agents whose profile has a `deny` field: every shipped one but Codex. Fallback: tako warns on the mode picker.
 - **Risk:** agent modes change often. tako reads the modes each agent lists, so it never shows one the agent dropped.
 - **Risk:** in Ask and Accept edits, a shell command in the agent's sandbox can run with no prompt: on Codex always, and on Claude Code if your settings allow it. Your allow and ask rules don't see it. It can change any file the sandbox lets it write. You see those changes in the diff. See [Commands in the agent's sandbox](#commands-in-the-agents-sandbox).
 
 ## Changes
 
+- **2026-12-30:** @andresousadotpt decided that an agent can stay in its Ask mode in Accept edits, while tako allows the edits in the arm's folder. Gemini CLI, Antigravity CLI, and GitHub Copilot CLI do it, since their own mode would skip deny rules, or doesn't exist. See [Modes](#modes).
 - **2026-12-20:** @andresousadotpt decided that arms follow your own agent settings for a command in the agent's sandbox. A real run showed a Claude Code arm and a Codex arm in Ask mode run `python3 -c 'print(6*7)'` with no prompt, so tako's rules never saw it. Codex runs a sandboxed command without asking. Claude Code asks by default, but the Claude Code settings in that run set `autoAllowBashIfSandboxed: true`. tako's profiles send nothing for it ([#113](https://github.com/andresousadotpt/tako/issues/113)).
 - **2026-12-25:** @andresousadotpt decided that a session starts in Ask in a folder with no commit, and that arms only read in your home folder, Documents, Desktop, and Downloads themselves. See [Modes](#modes) and [RFC 0002](../rfcs/0002-no-repo.md).
 

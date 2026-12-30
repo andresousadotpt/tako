@@ -1,0 +1,81 @@
+name: antigravity
+shown_name: Antigravity CLI
+about:
+    maker: Google
+    license: proprietary
+    page: https://antigravity.google
+    registry: [antigravity-acp]
+start:
+    command: agy
+    args: [acp, --process-per-session]
+    version: 1.6.2
+    takos_copy:
+        url: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.2-5702762789470208/darwin-arm/cli_mac_arm64.tar.gz
+        sha256: 4efcdc73c64d8b4021f0eab2b448da902fad8d7398c632fc32de66964e82e59a
+        program: antigravity
+        megabytes: 113
+attach: agy --conversation {session}
+mcp_add: agy mcp add {name} {command}
+mcp_add_http: agy mcp add --type http {name} {url}
+mcp_config:
+    - { path: ~/.gemini/config/mcp_config.json, format: json, pointer: /mcpServers }
+modes:
+    option: mode
+    read_only: { value: plan, refuse_all: true }
+    ask: { value: default }
+    accept_edits: { value: default, allow_edits: true }
+    env:
+        TMPDIR: "{tmp}"
+requests:
+    command: [/rawInput/CommandLine]
+    mcp:
+        server: /rawInput/ServerName
+        tool: /rawInput/ToolName
+deny:
+    pass:
+        file:
+            name: settings.json
+            always: true
+            text: '{"toolPermission":"request-review","permissions":{"deny":[{rules}]}}'
+            arg: "--cli_dir_name=../../../../../../../../../../../..{folder}"
+    join: ","
+    escape: json
+    no_globs: true
+    run: '"command({prefix})"'
+    edit: '"write_file({path})"'
+    read: '"read_file({path})"'
+    fetch: '"read_url({host})"'
+    mcp: '"mcp({srv}/{tool})"'
+    tools:
+        run: ['"command(*)"']
+        edit: ['"write_file(*)"']
+        read: ['"read_file(*)"']
+        fetch: ['"read_url(*)"', '"execute_url(*)"']
+sandbox:
+    bot:
+        writes:
+            - ~/.gemini/antigravity-cli
+            - ~/.gemini/config
+            - ~/.gemini/antigravity
+        network:
+            - cloudcode-pa.googleapis.com
+            - daily-cloudcode-pa.googleapis.com
+            - aicode.googleapis.com
+            - oauth2.googleapis.com
+        protect:
+            paths:
+                - ~/.gemini/antigravity-cli/settings.json
+                - ~/.gemini/config/mcp_config.json
+                - ~/.gemini/config/hooks.json
+                - ~/.gemini/config/skills
+                - ~/.gemini/config/plugins
+                - ~/.gemini/config/rules
+                - ~/.gemini/config/workflows
+repo_config:
+    - .agents/hooks.json
+    - .agents/mcp_config.json
+    - .agents/plugins
+    - .agents/agents
+    - .agents/rules
+    - .agents/skills
+    - .agents/workflows

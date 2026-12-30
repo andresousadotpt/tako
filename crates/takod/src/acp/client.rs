@@ -20,6 +20,7 @@ pub const SESSION_UPDATE: &str = "session/update";
 
 pub enum AgentEvent {
     Update(Value),
+    ModeTaken,
     Permission(Box<PermissionRequest>),
     SignIn(Box<SignInRequest>),
     SignedIn(String),

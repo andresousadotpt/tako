@@ -8,6 +8,8 @@ use crate::rules::Action;
 use crate::rules::{paths, shell};
 
 const KIND: &str = "/kind";
+const TITLE: &str = "/title";
+const EXECUTE: &str = "execute";
 const LOCATIONS: &str = "/locations";
 const SWITCH_MODE: &str = "switch_mode";
 const EDIT_KINDS: [&str; 3] = ["edit", "delete", "move"];
@@ -16,7 +18,7 @@ const SCHEME_GAP: &str = "://";
 const DEFAULT_SCHEME: &str = "https://";
 
 pub fn actions(tool_call: &Value, requests: Option<&Requests>) -> Vec<Action> {
-    if tool_call.pointer(KIND).and_then(Value::as_str) == Some(SWITCH_MODE) {
+    if kind_of(tool_call) == SWITCH_MODE {
         return vec![Action::ModeChange];
     }
     let requests = requests.cloned().unwrap_or_default();
@@ -30,6 +32,13 @@ pub fn actions(tool_call: &Value, requests: Option<&Requests>) -> Vec<Action> {
         found.push(Action::Unknown);
     }
     found
+}
+
+fn kind_of(tool_call: &Value) -> &str {
+    tool_call
+        .pointer(KIND)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 fn first_value<'a>(tool_call: &'a Value, pointers: &[String]) -> Option<&'a Value> {
@@ -72,7 +81,14 @@ fn command(tool_call: &Value, requests: &Requests) -> Option<Action> {
 }
 
 pub fn command_line(tool_call: &Value, requests: Option<&Requests>) -> Option<String> {
-    match first_value(tool_call, &requests?.command)? {
+    let requests = requests?;
+    if requests.title_is_command && kind_of(tool_call) == EXECUTE {
+        return tool_call
+            .pointer(TITLE)
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    match first_value(tool_call, &requests.command)? {
         Value::String(line) => Some(line.clone()),
         Value::Array(words) => {
             let words: Option<Vec<&str>> = words.iter().map(Value::as_str).collect();
@@ -129,10 +145,7 @@ fn take_apart(name: &str, pattern: &str, server: Option<&str>) -> Option<(String
 }
 
 fn location_actions(tool_call: &Value) -> Vec<Action> {
-    let kind = tool_call
-        .pointer(KIND)
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let kind = kind_of(tool_call);
     let make: fn(std::path::PathBuf) -> Action = if EDIT_KINDS.contains(&kind) {
         Action::Edit
     } else if READ_KINDS.contains(&kind) {
@@ -167,6 +180,7 @@ mod tests {
     fn claude_code() -> Requests {
         Requests {
             command: vec!["/rawInput/command".to_string()],
+            title_is_command: false,
             url: vec!["/rawInput/url".to_string()],
             host: vec!["/rawInput/host".to_string()],
             mcp: Some(McpRequests {
@@ -181,6 +195,7 @@ mod tests {
     fn codex() -> Requests {
         Requests {
             command: vec!["/rawInput/command".to_string()],
+            title_is_command: false,
             url: vec!["/rawInput/url".to_string()],
             host: Vec::new(),
             mcp: Some(McpRequests {
@@ -190,6 +205,21 @@ mod tests {
                 pattern: None,
             }),
         }
+    }
+
+    #[test]
+    fn reads_a_command_from_the_title_only_when_it_runs_one() {
+        let gemini = Requests {
+            title_is_command: true,
+            ..Requests::default()
+        };
+        let run = json!({"toolCallId": "t", "kind": "execute", "title": "echo a && touch b"});
+        assert_eq!(
+            actions(&run, Some(&gemini)),
+            [Action::Run("echo a && touch b".to_string())]
+        );
+        let other = json!({"toolCallId": "t", "kind": "other", "title": "say_hi"});
+        assert_eq!(actions(&other, Some(&gemini)), [Action::Unknown]);
     }
 
     #[test]

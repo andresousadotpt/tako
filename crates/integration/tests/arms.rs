@@ -521,6 +521,35 @@ fn a_session_starts_its_arms_in_the_mode_from_settings() {
 }
 
 #[test]
+fn a_mode_the_agent_reported_before_the_change_doesnt_count() {
+    let old_report = agent_sets("read-only").replace("- send:", "      updates:\n              -");
+    let script = format!(
+        "steps:\n    - expect: initialize\n{CODEX_OPTION}{}{old_report}    - expect: session/prompt\n{}    - end_turn\n",
+        set_mode_to("workspace-write"),
+        agent_sets("workspace-write"),
+    );
+    let arms = start_with(&[("fake", &script, CODEX_MODES)]);
+    let arm = arms.start("fake", "Fix the bug");
+    let seen = arms.until(|notification| {
+        [
+            method::ARM_TURN_ENDED,
+            method::ARM_TURN_FAILED,
+            method::ARM_FAILED,
+        ]
+        .contains(&notification.method.as_str())
+            && arm_of(notification) == Some(arm.0.as_str())
+    });
+    let last = seen.last().unwrap();
+    assert_eq!(last.method, method::ARM_TURN_ENDED, "{last:?}");
+    let modes: Vec<Option<PermissionMode>> = seen
+        .iter()
+        .filter(|notification| notification.method == method::ARM_MODE)
+        .map(|notification| params::<ArmMode>(notification).mode)
+        .collect();
+    assert_eq!(modes, [Some(PermissionMode::AcceptEdits)]);
+}
+
+#[test]
 fn the_arm_mode_grays_out_each_mode_the_agent_doesnt_offer() {
     let arms = start_with(&[("fake", &codex_script(ONE_TURN), CODEX_MODES)]);
     let arm = arms.start("fake", "Fix the bug");

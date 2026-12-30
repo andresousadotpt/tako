@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::acp::client::{self, AcpClient, AgentEvent, Driver, SessionSetup};
 use crate::acp::process::{self, AgentProcess};
 use crate::arm_methods;
 use crate::arms::runner::CLOSE_WAIT;
+use crate::arms::temp;
 use crate::daemon::Daemon;
 use crate::params::field;
 
@@ -64,8 +66,10 @@ fn no_reconnect(agent: &str) -> String {
 async fn start(daemon: &Arc<Daemon>, agent: &str, shown_name: &str) -> Result<Short, RpcError> {
     let plan = arm_methods::plan(daemon, agent).await?;
     let home = daemon.config().home.clone();
-    let spawned = process::spawn(&plan, &home)
-        .map_err(|error| RpcError::internal(format!("Can't start {shown_name}: {error}.")))?;
+    let cant_start =
+        |error: io::Error| RpcError::internal(format!("Can't start {shown_name}: {error}."));
+    let plan = temp::with_its_own_tmp(plan, &daemon.config().arm_temp).map_err(cant_start)?;
+    let spawned = process::spawn(&plan, &home).map_err(cant_start)?;
     let (sender, events) = mpsc::unbounded_channel();
     let process = spawned.process;
     let (client, driver) = match client::connect(spawned.streams, sender).await {
@@ -194,7 +198,7 @@ impl Short {
 
     async fn handle(&self, event: AgentEvent) {
         match event {
-            AgentEvent::Update(_) => {}
+            AgentEvent::Update(_) | AgentEvent::ModeTaken => {}
             AgentEvent::Permission(request) => {
                 let response = RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled);
                 let _ = request.responder.respond(response);
