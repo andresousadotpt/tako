@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tako_protocol::agent::PermissionMode;
+use tako_protocol::agent::{AgentState, PermissionMode};
 use tako_protocol::arm::{
     AgentNotReadyData, ArmHistoryResult, ArmId, ArmParams, ArmPromptParams, ArmStartParams,
     ArmStartResult, ArmUpdate, SessionStopParams, SessionStopResult,
@@ -166,7 +166,7 @@ pub async fn start_arm(
     let model = model_settings::for_arm(&new.agent, models, |agent| {
         daemon.agents().shown_name(agent)
     })?;
-    let plan = plan(daemon, &new.agent).await?;
+    let plan = plan_or_fetch(daemon, &new.agent).await?;
     daemon.session_file(&new.session)?.refuse_during_a_save()?;
     let (arm, commands) = daemon.arms().add(&new.session, &target.repo, &new.agent);
     let workplace = match target.joins {
@@ -288,7 +288,7 @@ pub fn arm_spec(
     arm: &ArmId,
     agent: &str,
     placement: Placement,
-    plan: StartPlan,
+    plan: impl Into<Option<StartPlan>>,
     model: Option<Resolved>,
 ) -> ArmSpec {
     let spec = read_only_spec(daemon, &file.session, arm, agent, placement, plan, model);
@@ -304,7 +304,7 @@ pub fn read_only_spec(
     arm: &ArmId,
     agent: &str,
     placement: Placement,
-    plan: StartPlan,
+    plan: impl Into<Option<StartPlan>>,
     model: Option<Resolved>,
 ) -> ArmSpec {
     let profile = daemon.agents().profile(agent);
@@ -330,12 +330,40 @@ pub fn read_only_spec(
             known_names: daemon.agents().model_names(agent),
             effort: EffortChoice::default(),
         },
-        plan,
+        plan: plan.into(),
         temp: daemon.config().arm_temp.join(&arm.0),
     }
 }
 
 pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcError> {
+    try_to_plan(daemon, agent)
+        .await?
+        .map_err(|not_ready| refuse(agent, not_ready))
+}
+
+pub async fn plan_or_fetch(
+    daemon: &Arc<Daemon>,
+    agent: &str,
+) -> Result<Option<StartPlan>, RpcError> {
+    match try_to_plan(daemon, agent).await? {
+        Ok(plan) => Ok(Some(plan)),
+        Err(not_ready) if not_ready.state == AgentState::NeedsFetch => Ok(None),
+        Err(not_ready) => Err(refuse(agent, not_ready)),
+    }
+}
+
+fn refuse(agent: &str, not_ready: NotReady) -> RpcError {
+    RpcError::agent_not_ready(AgentNotReadyData {
+        agent: agent.to_string(),
+        state: not_ready.state,
+        reason: not_ready.reason,
+    })
+}
+
+async fn try_to_plan(
+    daemon: &Arc<Daemon>,
+    agent: &str,
+) -> Result<Result<StartPlan, NotReady>, RpcError> {
     let env = daemon.agents().env().await;
     let planned = match plan_with(daemon, agent, env).await? {
         Err(not_ready) if not_ready.lacks_a_program() => {
@@ -344,15 +372,7 @@ pub async fn plan(daemon: &Arc<Daemon>, agent: &str) -> Result<StartPlan, RpcErr
         }
         planned => planned,
     };
-    planned
-        .map(|plan| with_own_sandbox(daemon, agent, plan))
-        .map_err(|not_ready| {
-            RpcError::agent_not_ready(AgentNotReadyData {
-                agent: agent.to_string(),
-                state: not_ready.state,
-                reason: not_ready.reason,
-            })
-        })
+    Ok(planned.map(|plan| with_own_sandbox(daemon, agent, plan)))
 }
 
 async fn plan_with(

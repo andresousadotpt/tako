@@ -9,7 +9,8 @@ use tako_protocol::activity::{
     LinesChanged, TurnState,
 };
 use tako_protocol::agent::{
-    Agent, AgentCli, AgentFetchParams, AgentListResult, AgentSource, AgentState, PermissionMode,
+    Agent, AgentCli, AgentFetchParams, AgentFetching, AgentListResult, AgentSource, AgentState,
+    PermissionMode,
 };
 use tako_protocol::arm::{
     AgentNotReadyData, ArmFailed, ArmHistoryResult, ArmId, ArmParams, ArmPaused, ArmPromptParams,
@@ -2609,6 +2610,7 @@ fn claude_code() -> Agent {
         }),
         hides_tools: vec![ArmTool::Edit, ArmTool::Run],
         has_sandbox: true,
+        details: None,
     }
 }
 
@@ -2628,6 +2630,7 @@ fn agent_messages() -> Vec<(&'static str, String)> {
         attach: None,
         hides_tools: Vec::new(),
         has_sandbox: false,
+        details: None,
     };
     vec![
         ("agent-list-request", request(method::AGENT_LIST, None)),
@@ -2654,6 +2657,29 @@ fn agent_messages() -> Vec<(&'static str, String)> {
                 Agent {
                     state: AgentState::Fetching,
                     ..claude_code()
+                },
+            ),
+        ),
+        (
+            "agent-changed-after-a-failed-fetch",
+            notification(
+                method::AGENT_CHANGED,
+                Agent {
+                    state: AgentState::NeedsFetch,
+                    reason: Some("npm gave no answer. Check your network.".to_string()),
+                    details: Some("npm error code ENOTFOUND".to_string()),
+                    ..claude_code()
+                },
+            ),
+        ),
+        (
+            "agent-fetching",
+            notification(
+                method::AGENT_FETCHING,
+                AgentFetching {
+                    agent: "claude-code".to_string(),
+                    bytes: 21_000_000,
+                    total_bytes: Some(56_000_000),
                 },
             ),
         ),
@@ -3089,6 +3115,7 @@ fn session_info() -> SessionInfo {
                 }),
                 in_turn: true,
                 waits_for: None,
+                waits_for_fetch: false,
                 failure: None,
                 goes_on: false,
                 has_agent_session: true,
@@ -3109,6 +3136,7 @@ fn session_info() -> SessionInfo {
                 paused: None,
                 in_turn: false,
                 waits_for: None,
+                waits_for_fetch: false,
                 failure: Some(ArmFailed {
                     arm: ArmId("codex-1".to_string()),
                     code: -32603,

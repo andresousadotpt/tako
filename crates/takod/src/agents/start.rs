@@ -7,6 +7,7 @@ use tako_protocol::agent::AgentState;
 use super::adapter::{self, CheckError};
 use super::env::AgentEnv;
 use super::manifest::HashCache;
+use super::own_agent::{self, Choice, Copy};
 use super::profile::{CommandStart, NpmStart, Start};
 
 pub const NODE: &str = "node";
@@ -23,9 +24,25 @@ pub struct StartPlan {
 pub struct NotReady {
     pub state: AgentState,
     pub reason: String,
+    pub details: Option<String>,
 }
 
 impl NotReady {
+    pub fn new(state: AgentState, reason: impl Into<String>) -> NotReady {
+        NotReady {
+            state,
+            reason: reason.into(),
+            details: None,
+        }
+    }
+
+    pub fn with_details(self, details: String) -> NotReady {
+        NotReady {
+            details: Some(details),
+            ..self
+        }
+    }
+
     pub fn lacks_a_program(&self) -> bool {
         matches!(self.state, AgentState::NotInstalled | AgentState::NeedsNode)
     }
@@ -54,17 +71,62 @@ fn plan_adapter(
     let node = env
         .find(Path::new(NODE))
         .ok_or_else(|| needs_node(shown_name, env))?;
-    adapter::check(home, npm, cache).map_err(|error| check_failed(npm, error))?;
-    let entry = adapter::entry_point(home, npm).map_err(|error| NotReady {
-        state: AgentState::Broken,
-        reason: format!("Can't find {}'s program: {error}", adapter::label(npm)),
+    let copy = installed_copy(shown_name, npm, own_agent::choose(home, npm, env), env)?;
+    adapter::check(home, npm, copy.contents, cache).map_err(|error| check_failed(npm, error))?;
+    let entry = adapter::entry_point(home, npm, copy.contents).map_err(|error| {
+        let label = adapter::label(npm);
+        NotReady::new(
+            AgentState::Broken,
+            format!("Can't find {label}'s program: {error}"),
+        )
     })?;
     Ok(StartPlan {
         program: node,
         args: vec![entry.to_string_lossy().into_owned()],
-        env: path_env(env),
+        env: path_env(env)
+            .into_iter()
+            .chain(own_agent_env(npm, &copy))
+            .collect(),
         meta: Map::new(),
     })
+}
+
+fn installed_copy(
+    shown_name: &str,
+    npm: &NpmStart,
+    choice: Choice,
+    env: &AgentEnv,
+) -> Result<Copy, NotReady> {
+    match choice {
+        Choice::Installed(copy) => Ok(copy),
+        Choice::NeedsFetch(_) => Err(check_failed(npm, CheckError::NotInstalled)),
+        Choice::NoAgent => Err(no_agent(shown_name, npm, env)),
+        Choice::TooOld { version, oldest } => Err(too_old(&version, &oldest)),
+    }
+}
+
+fn own_agent_env(npm: &NpmStart, copy: &Copy) -> Option<(String, OsString)> {
+    let own_program = npm.own_program.as_ref()?;
+    let own_agent = copy.own_agent.as_ref()?;
+    Some((
+        own_program.env.clone(),
+        own_agent.program.clone().into_os_string(),
+    ))
+}
+
+pub fn no_agent(shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> NotReady {
+    let command = npm.own_program.as_ref().map(|own| own.command.as_str());
+    let reason = env
+        .why_it_cant_find(shown_name)
+        .unwrap_or_else(|| format!("{} isn't on your PATH.", command.unwrap_or(shown_name)));
+    NotReady::new(AgentState::NotInstalled, reason)
+}
+
+pub fn too_old(version: &str, oldest: &str) -> NotReady {
+    NotReady::new(
+        AgentState::TooOld,
+        format!("You have v{version}, and tako needs v{oldest} or newer."),
+    )
 }
 
 fn plan_command(
@@ -94,6 +156,7 @@ pub fn find_command(
         reason: env
             .why_it_cant_find(shown_name)
             .unwrap_or_else(|| format!("{} isn't on your PATH.", command.command.display())),
+        details: None,
     })
 }
 
@@ -103,6 +166,7 @@ pub fn needs_node(shown_name: &str, env: &AgentEnv) -> NotReady {
         reason: env
             .why_it_cant_find("Node")
             .unwrap_or_else(|| format!("{shown_name} needs Node. Install it, then try again.")),
+        details: None,
     }
 }
 
@@ -110,6 +174,7 @@ fn check_program(program: &Path, expected: &str) -> Result<(), NotReady> {
     let actual = adapter::sha256_of(program).map_err(|error| NotReady {
         state: AgentState::Broken,
         reason: format!("Can't read {}: {error}.", program.display()),
+        details: None,
     })?;
     if actual == expected {
         Ok(())
@@ -120,6 +185,7 @@ fn check_program(program: &Path, expected: &str) -> Result<(), NotReady> {
                 "{} doesn't match its sha256 in the profile. tako didn't run it.",
                 program.display()
             ),
+            details: None,
         })
     }
 }
@@ -130,14 +196,17 @@ fn check_failed(npm: &NpmStart, error: CheckError) -> NotReady {
         CheckError::NotInstalled => NotReady {
             state: AgentState::NeedsFetch,
             reason: format!("{label} isn't installed yet."),
+            details: None,
         },
         CheckError::Changed(path) => NotReady {
             state: AgentState::Broken,
             reason: format!("{label} changed on disk: `{path}`. tako didn't run it."),
+            details: None,
         },
         CheckError::Disk(error) => NotReady {
             state: AgentState::Broken,
             reason: format!("Can't check {label}: {error}."),
+            details: None,
         },
     }
 }
@@ -152,7 +221,9 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start};
+    use crate::agents::adapter::Contents;
+    use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start, whole};
+    use crate::agents::profile::OwnProgram;
 
     fn program_in(folder: &Path, name: &str) -> PathBuf {
         let path = folder.join(name);
@@ -291,8 +362,7 @@ mod tests {
         let env = env_with(bin.path());
         adapter::fetch(
             home.path(),
-            &npm,
-            None,
+            &whole(&npm),
             &FakeInstaller::serving(TARBALL),
             &env,
         )
@@ -308,9 +378,72 @@ mod tests {
         assert_eq!(plan.program, node);
         assert_eq!(
             plan.args,
-            [adapter::entry_point(home.path(), &npm)
+            [adapter::entry_point(home.path(), &npm, Contents::WithAgent)
                 .unwrap()
                 .to_string_lossy()]
+        );
+    }
+
+    fn npm_with_an_agent_of_yours(oldest_version: &str) -> Start {
+        Start::Npm(NpmStart {
+            own_program: Some(OwnProgram {
+                command: "acme".to_string(),
+                env: "ACME_PATH".to_string(),
+                oldest_version: Some(oldest_version.to_string()),
+            }),
+            ..npm_start(TARBALL)
+        })
+    }
+
+    #[test]
+    fn hands_your_agent_to_the_adapter() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        program_in(bin.path(), NODE);
+        let yours = program_in(bin.path(), "acme");
+        let start = npm_with_an_agent_of_yours("1.0.0");
+        let Start::Npm(npm) = &start else {
+            panic!("not the npm form");
+        };
+        let alone = adapter::Fetch {
+            contents: Contents::AdapterAlone,
+            ..whole(npm)
+        };
+        let env = env_with(bin.path());
+        let installer = FakeInstaller::serving(TARBALL);
+        adapter::fetch(home.path(), &alone, &installer, &env).unwrap();
+        let mut cache = HashCache::default();
+        let plan = plan(home.path(), "a", &start, &env, &mut cache).unwrap();
+        assert!(
+            plan.env
+                .contains(&("ACME_PATH".to_string(), yours.into_os_string()))
+        );
+    }
+
+    #[test]
+    fn says_when_you_have_no_agent_or_an_old_one() {
+        let bin = tempfile::tempdir().unwrap();
+        program_in(bin.path(), NODE);
+        let refused = |oldest_version| {
+            plan(
+                Path::new("/unused"),
+                "Acme",
+                &npm_with_an_agent_of_yours(oldest_version),
+                &env_with(bin.path()),
+                &mut HashCache::default(),
+            )
+            .unwrap_err()
+        };
+        let missing = refused("1.0.0");
+        assert_eq!(missing.state, AgentState::NotInstalled);
+        assert_eq!(missing.reason, "acme isn't on your PATH.");
+        let program = program_in(bin.path(), "acme");
+        fs::write(&program, "#!/bin/sh\necho 0.9.0\n").unwrap();
+        let old = refused("1.0.0");
+        assert_eq!(old.state, AgentState::TooOld);
+        assert_eq!(
+            old.reason,
+            "You have v0.9.0, and tako needs v1.0.0 or newer."
         );
     }
 
@@ -323,14 +456,13 @@ mod tests {
         let env = env_with(bin.path());
         adapter::fetch(
             home.path(),
-            &npm,
-            None,
+            &whole(&npm),
             &FakeInstaller::serving(TARBALL),
             &env,
         )
         .unwrap();
         fs::write(
-            adapter::entry_point(home.path(), &npm).unwrap(),
+            adapter::entry_point(home.path(), &npm, Contents::WithAgent).unwrap(),
             "steal()\n",
         )
         .unwrap();

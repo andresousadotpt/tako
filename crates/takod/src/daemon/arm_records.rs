@@ -167,6 +167,18 @@ impl Daemon {
         Ok(Claim::Won(Box::new(won)))
     }
 
+    pub fn arm_waits_for_fetch(&self, arm: &ArmId, waits: bool) {
+        self.arms.set_waits_for_fetch(arm, waits);
+        let file = self
+            .shared()
+            .sessions
+            .record(arm)
+            .map(|(file, _)| file.clone());
+        if let Some(file) = file {
+            self.arm_record_changed(&file);
+        }
+    }
+
     pub fn arm_has_started_again(&self, arm: &ArmId) {
         self.arms.has_started_again(arm);
         self.send_session_states(&mut self.shared());

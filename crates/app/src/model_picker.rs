@@ -7,7 +7,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme, Disableable, Selectable};
-use tako_protocol::agent::{Agent, AgentState, model_name};
+use tako_protocol::agent::{Agent, model_name};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::session::SessionArm;
 
@@ -132,7 +132,7 @@ fn agent_choices(picked: Option<&str>, agents: &[Agent]) -> Vec<Choice> {
         .map(|agent| Choice {
             id: format!("model-agent-{}", agent.name),
             label: agent.shown_name.clone(),
-            grayed_out: (agent.state != AgentState::Ready).then(|| {
+            grayed_out: (!agent.state.can_start_an_arm()).then(|| {
                 agent
                     .reason
                     .clone()
@@ -488,7 +488,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
-    use tako_protocol::agent::AgentSource;
+    use tako_protocol::agent::{AgentSource, AgentState};
     use tako_protocol::arm::ArmId;
     use tako_protocol::model::{ArmModel, GrayedOutModel, ModelEfforts, ModelSource};
     use tako_protocol::session::ArmState;
@@ -535,6 +535,7 @@ mod tests {
             attach: None,
             hides_tools: Vec::new(),
             has_sandbox: false,
+            details: None,
         }
     }
 
@@ -560,6 +561,7 @@ mod tests {
             paused: None,
             in_turn: false,
             waits_for: None,
+            waits_for_fetch: false,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -583,6 +585,17 @@ mod tests {
             .filter(|choice| choice.picked)
             .map(|choice| choice.label.as_str())
             .collect()
+    }
+
+    #[test]
+    fn an_agent_tako_still_has_to_get_can_be_picked() {
+        let agents = [
+            agent("claude-code", AgentState::NeedsFetch),
+            agent("codex", AgentState::TooOld),
+        ];
+        let choices = choices(None, None, &agents, &[]);
+        assert!(choices.agents[0].grayed_out.is_none());
+        assert!(choices.agents[1].grayed_out.is_some());
     }
 
     #[test]

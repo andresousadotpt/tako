@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmFailed, ArmId};
-use tako_protocol::method;
+use tako_protocol::{code, method};
 
 use super::signed_out::{self, Said};
 use crate::acp::process::AgentProcess;
 use crate::activity;
+use crate::agents::start::NotReady;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
@@ -16,6 +17,17 @@ use crate::timestamp;
 pub struct Failure {
     pub code: i32,
     pub message: String,
+    pub details: Option<String>,
+}
+
+impl From<NotReady> for Failure {
+    fn from(not_ready: NotReady) -> Failure {
+        Failure {
+            code: code::AGENT_NOT_READY,
+            message: not_ready.reason,
+            details: not_ready.details,
+        }
+    }
 }
 
 impl From<RpcError> for Failure {
@@ -23,6 +35,7 @@ impl From<RpcError> for Failure {
         Failure {
             code: error.code,
             message: error.message,
+            details: None,
         }
     }
 }
@@ -69,6 +82,7 @@ impl Failing<'_> {
             stderr: self
                 .process
                 .map(|process| process.last_stderr_lines(&known_values))
+                .or_else(|| failure.details.clone())
                 .unwrap_or_default(),
             at: timestamp::now(),
         }

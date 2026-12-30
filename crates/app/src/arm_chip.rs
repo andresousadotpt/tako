@@ -211,6 +211,7 @@ fn dot_color(arm: &SessionArm, state: &ChipState, cx: &App) -> Hsla {
     let color = match arm.state {
         _ if state.asks_for_trust => palette.soon,
         _ if state.starting => palette.active,
+        ArmState::Running if arm.waits_for_fetch => palette.active,
         ArmState::Running if arm.paused.is_some() => palette.soon,
         ArmState::Running if arm.waits_for.is_some() => palette.faint,
         ArmState::Running if arm.in_turn => palette.active,

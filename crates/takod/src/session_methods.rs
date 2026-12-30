@@ -122,6 +122,7 @@ fn arm_info(daemon: &Daemon, session: &SessionId, record: &ArmRecord) -> Session
         paused: live.paused,
         in_turn: live.in_turn,
         waits_for: live.waits_for,
+        waits_for_fetch: live.waits_for_fetch,
         failure: record.failure.clone(),
         goes_on: state == ArmState::Failed && !record.queue.is_empty(),
         has_agent_session: record.has_agent_session(),

@@ -286,13 +286,17 @@ fn a_secret_in_a_failed_adapter_install_reaches_the_app_redacted() {
     });
     let app = takod.connect_as(ClientKind::App);
     app.fetch_agent("acme").unwrap();
-    let reason = loop {
+    let details = loop {
         let changed: Agent = params(&next_notification_named(&app, method::AGENT_CHANGED));
         if changed.state != AgentState::Fetching {
-            break changed.reason.unwrap();
+            assert_eq!(
+                changed.reason.as_deref(),
+                Some("npm stopped with an error.")
+            );
+            break changed.details.unwrap();
         }
     };
-    assert!(reason.contains("npm failed: "), "{reason}");
-    assert!(reason.contains(REDACTED), "{reason}");
-    assert!(!reason.contains(&last_line), "{reason}");
+    assert!(details.contains("npm failed: "), "{details}");
+    assert!(details.contains(REDACTED), "{details}");
+    assert!(!details.contains(&last_line), "{details}");
 }

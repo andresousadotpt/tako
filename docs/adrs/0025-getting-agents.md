@@ -26,8 +26,7 @@ On 2026-12-30, @andresousadotpt decided that tako uses the agents you have, with
 
 **1. Your own agent comes first.** tako looks for each agent on your `PATH`, and runs that program with your login.
 
-- A profile gets `own_program`: the command to look for, and the env variable that hands it to the adapter.
-- A profile gets `oldest_version`. With an older agent, tako says so and offers its own copy.
+- A profile gets [`own_program`](0003-agents.md#start): the command to look for, the env variable that hands it to the adapter, and the oldest version that works. With an older agent, tako says so and offers its own copy.
 - With a version tako didn't test, it still runs, and Settings shows both versions.
 
 **2. The adapter comes by itself.** When you send the first message to Claude Code or Codex, tako fetches only the adapter, checks it as today ([0003](0003-agents.md#agent-profiles)), and starts the arm. The arm shows the progress. You never answer a question about it.

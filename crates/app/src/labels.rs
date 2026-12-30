@@ -32,6 +32,7 @@ pub mod compare;
 pub mod evidence;
 pub mod explain;
 pub mod first_commit;
+pub mod getting_an_agent;
 pub mod guess;
 pub mod keep_rule;
 pub mod loop_run;
@@ -448,6 +449,7 @@ pub fn chip_state(arm: &SessionArm, stopping: bool, agent: &str, zone: &TimeZone
         ArmState::Attached => format!("Open in {agent}'s CLI"),
         ArmState::Running => {
             let doing = match &arm.waits_for {
+                _ if arm.waits_for_fetch => getting_an_agent::GETTING_READY.to_string(),
                 Some(writer) => waits_for(writer),
                 None if arm.in_turn => "Working".to_string(),
                 None => "Ready".to_string(),
@@ -1182,6 +1184,7 @@ mod tests {
             paused: None,
             in_turn,
             waits_for: None,
+            waits_for_fetch: false,
             failure: None,
             goes_on: false,
             has_agent_session: state != ArmState::Stopped,
@@ -1211,6 +1214,7 @@ mod tests {
             }),
             hides_tools: Vec::new(),
             has_sandbox: false,
+            details: None,
         }
     }
 

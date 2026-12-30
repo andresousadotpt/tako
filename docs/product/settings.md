@@ -63,7 +63,7 @@ A choice shows each value as a picture, like a small window or a few lines of co
 
 ## Agents and models
 
-tako runs the agents you already use, over ACP, with their own login. It never sees your tokens ([ADR 0003](../adrs/0003-agents.md)).
+tako runs the agents you already use, over ACP, with their own login. With Claude Code or Codex on your Mac, your first message works: tako fetches a small [adapter](../../GLOSSARY.md) once, and shows the progress in the arm. It never sees your tokens ([ADR 0003](../adrs/0003-agents.md)).
 
 - **Agents found on this Mac**: each agent on your Mac that has a [profile](workspace.md#agent-profiles). Each row shows the version, whether you're signed in, and whether it supports ACP. ACP is the protocol tako uses to talk to agents.
     - An agent with ACP gets a model picker.

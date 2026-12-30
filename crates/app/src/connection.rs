@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use tako_app::live_sessions::{LiveSession, LiveSessions};
 use tako_app::terminal::TerminalLists;
 use tako_app::worktrees::{CantList, WhyNot};
-use tako_protocol::agent::{Agent, AgentListResult, PermissionMode};
+use tako_protocol::agent::{Agent, AgentFetching, AgentListResult, PermissionMode};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult, SessionStopResult};
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult};
 use tako_protocol::blank::TaskBlankParams;
@@ -132,6 +132,7 @@ pub struct Connection {
     push_flows: BTreeMap<SessionId, PushFlow>,
     refuses_every_push: bool,
     agents: Vec<Agent>,
+    fetches: BTreeMap<String, AgentFetching>,
     terminal_colors: Option<TerminalColors>,
     takod_crashed: bool,
     watching: Task<()>,
@@ -146,7 +147,8 @@ impl EventEmitter<ConnectionEvent> for Connection {}
 fn can_change_a_session(method: &str) -> bool {
     !matches!(
         method,
-        method::ARM_FILE_CHANGED
+        method::AGENT_FETCHING
+            | method::ARM_FILE_CHANGED
             | method::ARM_UPDATE
             | method::FILE_TEXT_FOUND
             | method::INDEX_PROGRESS
@@ -201,6 +203,7 @@ impl Connection {
             push_flows: BTreeMap::new(),
             refuses_every_push: false,
             agents: Vec::new(),
+            fetches: BTreeMap::new(),
             terminal_colors: None,
             takod_crashed: false,
             watching: Task::ready(()),
@@ -531,6 +534,10 @@ impl Connection {
             .ok();
             Ok(listed)
         })
+    }
+
+    pub fn fetch_of(&self, agent: &str) -> Option<&AgentFetching> {
+        self.fetches.get(agent)
     }
 
     pub fn agents(&self) -> &[Agent] {
@@ -1289,7 +1296,14 @@ impl Connection {
             }
             method::AGENT_CHANGED => {
                 if let Some(agent) = read_params::<Agent>(notification.params) {
+                    self.fetches.remove(&agent.name);
                     cx.emit(ConnectionEvent::AgentChanged(Box::new(agent)));
+                }
+            }
+            method::AGENT_FETCHING => {
+                if let Some(fetching) = read_params::<AgentFetching>(notification.params) {
+                    self.fetches.insert(fetching.agent.clone(), fetching);
+                    cx.notify();
                 }
             }
             method::STOPPING => {
@@ -1415,6 +1429,7 @@ impl Connection {
     }
 
     fn forget_takod(&mut self) {
+        self.fetches.clear();
         self.generation += 1;
         self.takod = None;
         self.language_servers = LanguageServers::default();

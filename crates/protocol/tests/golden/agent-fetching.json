@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"agent.fetching","params":{"agent":"claude-code","bytes":21000000,"total_bytes":56000000}}

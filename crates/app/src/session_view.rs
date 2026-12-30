@@ -1087,6 +1087,16 @@ impl SessionView {
             .update(cx, |terminal_box, cx| terminal_box.toggle(arm, window, cx));
     }
 
+    pub fn shown_agent(&self, agent: &str) -> String {
+        shown_name(&self.agents, agent).to_string()
+    }
+
+    pub fn another_ready_agent(&self, agent: &str) -> Option<&Agent> {
+        self.agents
+            .iter()
+            .find(|other| other.name != agent && other.state == AgentState::Ready)
+    }
+
     pub fn ask_an_agent(&mut self, arm: &ArmId, cx: &mut Context<SessionView>) {
         let Some(failure) = self.live(cx).and_then(|live| live.failure(arm)) else {
             return;
@@ -2882,10 +2892,14 @@ pub fn agent_for_new_arm(
         .and_then(|model| model.agent.clone())
         .or_else(|| your_model.and_then(|model| model.agent.clone()))
         .or_else(|| {
-            agents
-                .iter()
-                .find(|agent| agent.state == AgentState::Ready)
-                .map(|agent| agent.name.clone())
+            [
+                AgentState::Ready,
+                AgentState::Fetching,
+                AgentState::NeedsFetch,
+            ]
+            .into_iter()
+            .find_map(|state| agents.iter().find(|agent| agent.state == state))
+            .map(|agent| agent.name.clone())
         })
 }
 
@@ -2930,6 +2944,7 @@ mod tests {
             attach: None,
             hides_tools: Vec::new(),
             has_sandbox: false,
+            details: None,
         }
     }
 
@@ -2962,5 +2977,20 @@ mod tests {
             Some("claude-code".to_string())
         );
         assert_eq!(agent_for_new_arm(None, None, &agents[..1]), None);
+    }
+
+    #[test]
+    fn an_agent_tako_still_has_to_get_can_take_a_new_arm() {
+        let agents = [
+            agent("aider", AgentState::NotInstalled),
+            agent("claude-code", AgentState::NeedsFetch),
+            agent("codex", AgentState::Fetching),
+            agent("goose", AgentState::Ready),
+        ];
+        let first = |agents: &[Agent]| agent_for_new_arm(None, None, agents);
+        assert_eq!(first(&agents), Some("goose".to_string()));
+        assert_eq!(first(&agents[..3]), Some("codex".to_string()));
+        assert_eq!(first(&agents[..2]), Some("claude-code".to_string()));
+        assert_eq!(first(&agents[..1]), None);
     }
 }

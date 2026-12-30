@@ -10,20 +10,29 @@ use tako_protocol::arm::{ArmFailed, ArmId};
 use tako_protocol::code;
 use tako_protocol::trust::TrustPlace;
 
-use crate::labels;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::error_line::{ask_button, error_box, error_box_with_buttons_below};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 use crate::transcript_view::{Rows, muted};
 use crate::trust::banner::review_button;
+use crate::{getting_an_agent, labels};
 
-pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
+#[derive(Debug, Clone, Copy)]
+pub struct Details {
+    pub index: usize,
+    pub open: bool,
+}
+
+pub fn render(rows: &Rows, ending: &Ending, details: Details, cx: &App) -> AnyElement {
     match ending {
         Ending::EmptyTranscript => named(
             "empty-transcript",
             muted(labels::EMPTY_TRANSCRIPT.to_string(), cx),
         ),
+        Ending::ArmFailed(failure, None) if failure.code == code::AGENT_NOT_READY => {
+            getting_an_agent::failed(rows, failure, details, cx)
+        }
         Ending::ArmFailed(failure, refusal) => match what_to_review(rows, failure, cx) {
             Some(place) => not_trusted(rows, failure, place, cx),
             None => arm_failed(rows, failure, refusal.as_ref(), cx),
@@ -32,6 +41,7 @@ pub fn render(rows: &Rows, ending: &Ending, cx: &App) -> AnyElement {
             not_saved(rows, failure, cx)
         }
         Ending::TurnFailed(failure) => turn_failed(rows, failure, cx),
+        Ending::GettingReady { agent } => getting_an_agent::getting_ready(rows, agent, cx),
         Ending::StartingAgain(starting) => starting_again(&rows.arm, *starting, cx),
     }
 }

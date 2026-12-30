@@ -1,9 +1,9 @@
 use gpui::{
     App, BoxShadow, Div, Hsla, IntoElement, ParentElement, SharedString, Styled, div, point, px,
-    relative,
 };
 
 use crate::parts::context_ring::{NEAR_LIMIT, ring_colors};
+use crate::parts::progress_bar::progress_bar;
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -74,18 +74,7 @@ fn count_row(label: &'static str, count: SharedString, color: Color, cx: &App) -
 
 fn context_bar(used: f32, cx: &App) -> Div {
     let colors = ring_colors(used, cx.palette());
-    div()
-        .h(px(4.))
-        .w_full()
-        .rounded_full()
-        .bg(colors.track)
-        .child(
-            div()
-                .h_full()
-                .w(relative(used.clamp(0.0, 1.0)))
-                .rounded_full()
-                .bg(colors.used),
-        )
+    progress_bar(used, colors.track, colors.used)
 }
 
 pub fn card_frame(cx: &App) -> Div {

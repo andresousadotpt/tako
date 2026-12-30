@@ -188,7 +188,7 @@ Small additions, so the view works when the app connects late. All follow [TDD 0
     - A mode change that fails: the `reason` in the `session.set_mode` reply and in `arm.mode`.
     - **Sign in again**: the agent's error in the `mcp_server.reconnect` reply.
     - **Add to an agent**: the last stderr line of the agent's command.
-    - An adapter that doesn't install: the last lines of `curl` or `npm`, in the agent's `reason`.
+    - An adapter that doesn't install: the last lines of `curl` or `npm`, in the agent's `details` and the arm's stderr lines.
 - **Redact, then cut:** `takod` redacts all the output it kept, then takes the last lines. So a limit can't cut a secret of several lines in two and show the rest.
 - **Known values:** every value in the secret store, as for crash reports ([`crates/README.md`](../../crates/README.md#redaction)). `takod` reads them once and reads again after it sets or deletes a secret.
 - **Once:** `takod` redacts an update before it sends it and keeps it in the arm's history, so `arm.history` returns the same text.
@@ -261,7 +261,7 @@ A session with no arms shows screen 8's empty state instead of the thread: the l
 - **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. While a plan waits for you, it sends to the arm that wrote the plan, and ⌘↵ in an empty composer is **Go**. An error from `takod` shows under the composer, and your text stays.
 - **Unsent text.** Each session keeps its own. Pick another session, and the composer shows that session's unsent text, or nothing. Sending clears it. The app keeps it in memory only, so it's gone when you close the window or quit.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
-- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. The composer says which: "Starts a new Claude Code arm".
+- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. With none ready, it takes the first one that tako [still has to fetch](0005-agents.md#adapters). The composer says which: "Starts a new Claude Code arm".
 
 #### When the top bar runs out of room
 

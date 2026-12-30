@@ -116,7 +116,7 @@ async fn launch(
     let plan = match job {
         SideJob::PracticeWords => {
             temp::create(&folder).map_err(|error| error.to_string())?;
-            spec.plan.clone()
+            spec.start_plan().map_err(|failure| failure.message)?
         }
         SideJob::GhostPrediction | SideJob::SummaryCheck => {
             workplace::list_the_plain_ones(daemon, &spec).await?;

@@ -5,12 +5,14 @@ pub mod env;
 pub mod installer;
 pub mod load;
 pub mod manifest;
+pub mod own_agent;
 pub mod profile;
 pub mod requests;
 pub mod run;
 pub mod shipped;
 pub mod start;
 pub mod status;
+pub mod version;
 pub mod your_path;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +22,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value};
 use tako_protocol::agent::{Agent, AgentState};
 use tako_protocol::model::ModelEfforts;
+use tokio::sync::Notify;
 
 use self::env::{AgentEnv, AgentEnvSetup};
 use self::load::{Loaded, Profiles};
@@ -52,6 +55,7 @@ pub struct Agents {
     home: PathBuf,
     shipped: Vec<ShippedProfile>,
     registry: Mutex<Registry>,
+    fetch_ended: Notify,
     hashes: Mutex<HashCache>,
     your_path: YourPath,
     versions: Mutex<BTreeMap<String, String>>,
@@ -66,6 +70,7 @@ impl Agents {
             home: home.to_path_buf(),
             shipped,
             registry: Mutex::new(Registry::default()),
+            fetch_ended: Notify::new(),
             hashes: Mutex::new(HashCache::default()),
             your_path: YourPath::default(),
             versions: Mutex::new(BTreeMap::new()),
@@ -129,12 +134,34 @@ impl Agents {
         let mut registry = self.registry();
         registry.fetching.remove(name);
         self::remember(&mut registry, name, problem);
+        drop(registry);
+        self.fetch_ended.notify_waiters();
+    }
+
+    pub fn is_fetching(&self, name: &str) -> bool {
+        self.registry().fetching.contains(name)
+    }
+
+    pub async fn until_fetched(&self, name: &str) -> Result<(), NotReady> {
+        loop {
+            let ended = self.fetch_ended.notified();
+            if !self.is_fetching(name) {
+                break;
+            }
+            ended.await;
+        }
+        self.registry()
+            .problems
+            .get(name)
+            .cloned()
+            .map_or(Ok(()), Err)
     }
 
     pub fn start_plan(&self, name: &str, env: &AgentEnv) -> Result<StartPlan, NotReady> {
         let snapshot = self.snapshot(name).ok_or_else(|| NotReady {
             state: AgentState::NotInstalled,
             reason: format!("No agent profile has the name {name}."),
+            details: None,
         })?;
         let definition = match snapshot.loaded {
             Loaded::Usable(definition) => definition,
@@ -142,6 +169,7 @@ impl Agents {
                 return Err(NotReady {
                     state: AgentState::Broken,
                     reason,
+                    details: None,
                 });
             }
         };
@@ -293,10 +321,10 @@ impl Agents {
     fn remember_version(&self, agent: &Agent, loaded: &Loaded) {
         let version = match loaded {
             Loaded::Usable(definition) => match &definition.profile.start {
-                Start::Npm(npm) => Some(
-                    adapter::agent_version(&self.home, npm)
-                        .unwrap_or_else(|| format!("adapter {}", npm.version)),
-                ),
+                Start::Npm(npm) if agent.version.as_ref() == Some(&npm.version) => {
+                    Some(format!("adapter {}", npm.version))
+                }
+                Start::Npm(_) => agent.version.clone(),
                 Start::Command(_) => agent.version.clone(),
             },
             Loaded::Broken { .. } => None,
@@ -438,6 +466,7 @@ mod tests {
             Some(NotReady {
                 state: AgentState::Broken,
                 reason: "bad".to_string(),
+                details: None,
             }),
         );
         assert!(agents.snapshot("a").unwrap().problem.is_some());
@@ -509,6 +538,7 @@ mod tests {
             Some(NotReady {
                 state: AgentState::Broken,
                 reason: "bad".to_string(),
+                details: None,
             }),
         );
         agents.start_plan("sh", &AgentEnv::default()).unwrap();

@@ -18,6 +18,21 @@ pub const LOCK_FILE: &str = "package-lock.json";
 pub const PARTIAL_SUFFIX: &str = ".partial";
 pub const PACKAGE_NAME: &str = "tako-adapter";
 
+pub const ALONE_SUFFIX: &str = "-alone";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Contents {
+    AdapterAlone,
+    WithAgent,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Fetch<'a> {
+    pub npm: &'a NpmStart,
+    pub lock: Option<&'a [u8]>,
+    pub contents: Contents,
+}
+
 #[derive(Debug)]
 pub enum FetchError {
     Download(InstallError),
@@ -39,9 +54,13 @@ impl From<io::Error> for FetchError {
     }
 }
 
-pub fn install_folder(home: &Path, npm: &NpmStart) -> PathBuf {
+pub fn install_folder(home: &Path, npm: &NpmStart, contents: Contents) -> PathBuf {
+    let suffix = match contents {
+        Contents::AdapterAlone => ALONE_SUFFIX,
+        Contents::WithAgent => "",
+    };
     home.join(ADAPTERS_FOLDER)
-        .join(format!("{}@{}", npm.adapter, npm.version))
+        .join(format!("{}@{}{suffix}", npm.adapter, npm.version))
 }
 
 pub fn tarball_url(npm: &NpmStart) -> String {
@@ -57,22 +76,41 @@ pub fn label(npm: &NpmStart) -> String {
     format!("{} {}", bare_name(&npm.adapter), npm.version)
 }
 
-pub fn is_installed(home: &Path, npm: &NpmStart) -> bool {
-    install_folder(home, npm).join(MANIFEST_FILE).is_file()
+pub fn is_installed(home: &Path, npm: &NpmStart, contents: Contents) -> bool {
+    install_folder(home, npm, contents)
+        .join(MANIFEST_FILE)
+        .is_file()
+}
+
+pub fn fetched_bytes(home: &Path, npm: &NpmStart, contents: Contents) -> u64 {
+    bytes_in(&partial_folder(&install_folder(home, npm, contents)))
+}
+
+fn bytes_in(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
+        .map(|(path, metadata)| {
+            if metadata.is_dir() {
+                bytes_in(&path)
+            } else {
+                metadata.len()
+            }
+        })
+        .sum()
 }
 
 pub fn fetch(
     home: &Path,
-    npm: &NpmStart,
-    lock: Option<&[u8]>,
+    what: &Fetch,
     installer: &dyn Installer,
     env: &AgentEnv,
 ) -> Result<(), FetchError> {
-    let target = install_folder(home, npm);
+    let target = install_folder(home, what.npm, what.contents);
     let partial = partial_folder(&target);
     remove_if_present(&partial)?;
     fs::create_dir_all(&partial)?;
-    let installed = install_into(&partial, npm, lock, installer, env);
+    let installed = install_into(&partial, what, installer, env);
     if let Err(error) = installed {
         let _ = fs::remove_dir_all(&partial);
         return Err(error);
@@ -84,11 +122,11 @@ pub fn fetch(
 
 fn install_into(
     folder: &Path,
-    npm: &NpmStart,
-    lock: Option<&[u8]>,
+    what: &Fetch,
     installer: &dyn Installer,
     env: &AgentEnv,
 ) -> Result<(), FetchError> {
+    let npm = what.npm;
     let tarball = folder.join(TARBALL_FILE);
     installer
         .download(&tarball_url(npm), &tarball, env)
@@ -98,7 +136,7 @@ fn install_into(
     }
     fs::remove_file(&tarball)?;
     fs::write(folder.join(PACKAGE_FILE), package_json(npm))?;
-    let lock_state = match lock {
+    let lock_state = match what.lock {
         Some(lock) => {
             fs::write(folder.join(LOCK_FILE), lock)?;
             LockState::Pinned
@@ -106,14 +144,19 @@ fn install_into(
         None => LockState::MakeOne,
     };
     installer
-        .install(folder, lock_state, env)
+        .install(folder, lock_state, what.contents, env)
         .map_err(FetchError::Install)?;
     manifest::record(folder)?;
     Ok(())
 }
 
-pub fn check(home: &Path, npm: &NpmStart, cache: &mut HashCache) -> Result<(), CheckError> {
-    let folder = install_folder(home, npm);
+pub fn check(
+    home: &Path,
+    npm: &NpmStart,
+    contents: Contents,
+    cache: &mut HashCache,
+) -> Result<(), CheckError> {
+    let folder = install_folder(home, npm, contents);
     match manifest::verify(&folder, cache).map_err(CheckError::Disk)? {
         Ok(()) => Ok(()),
         Err(Difference::NoManifest) => Err(CheckError::NotInstalled),
@@ -123,8 +166,8 @@ pub fn check(home: &Path, npm: &NpmStart, cache: &mut HashCache) -> Result<(), C
     }
 }
 
-pub fn entry_point(home: &Path, npm: &NpmStart) -> io::Result<PathBuf> {
-    let package = install_folder(home, npm)
+pub fn entry_point(home: &Path, npm: &NpmStart, contents: Contents) -> io::Result<PathBuf> {
+    let package = install_folder(home, npm, contents)
         .join("node_modules")
         .join(&npm.adapter);
     let fields: Value =
@@ -143,9 +186,9 @@ fn bin_path<'a>(fields: &'a Value, bare: &str) -> Option<&'a str> {
     }
 }
 
-pub fn agent_version(home: &Path, npm: &NpmStart) -> Option<String> {
+pub fn agent_version(home: &Path, npm: &NpmStart, contents: Contents) -> Option<String> {
     let place = npm.agent_version.as_ref()?;
-    let file = install_folder(home, npm)
+    let file = install_folder(home, npm, contents)
         .join("node_modules")
         .join(&place.package)
         .join(PACKAGE_FILE);
@@ -219,6 +262,7 @@ pub mod tests {
             &self,
             folder: &Path,
             lock: LockState,
+            _contents: Contents,
             _env: &AgentEnv,
         ) -> Result<(), InstallError> {
             self.installs.lock().unwrap().push(lock);
@@ -249,26 +293,40 @@ pub mod tests {
                 .map(|byte| format!("{byte:02x}"))
                 .collect(),
             agent_version: None,
+            own_program: None,
+            megabytes: None,
+        }
+    }
+
+    pub fn whole(npm: &NpmStart) -> Fetch<'_> {
+        Fetch {
+            npm,
+            lock: None,
+            contents: Contents::WithAgent,
         }
     }
 
     #[test]
     fn reads_the_agents_own_version_from_its_package() {
         let (home, mut npm) = fetched(&FakeInstaller::serving(TARBALL));
-        assert_eq!(agent_version(home.path(), &npm), None);
+        assert_eq!(agent_version(home.path(), &npm, Contents::WithAgent), None);
         npm.agent_version = Some(AgentVersion {
             package: "@acme/agent".to_string(),
             pointer: "/agentVersion".to_string(),
         });
-        assert_eq!(agent_version(home.path(), &npm), None);
-        let package = install_folder(home.path(), &npm).join("node_modules/@acme/agent");
+        assert_eq!(agent_version(home.path(), &npm, Contents::WithAgent), None);
+        let package =
+            install_folder(home.path(), &npm, Contents::WithAgent).join("node_modules/@acme/agent");
         fs::create_dir_all(&package).unwrap();
         fs::write(
             package.join(PACKAGE_FILE),
             r#"{"version": "0.3.1", "agentVersion": "2.1.0"}"#,
         )
         .unwrap();
-        assert_eq!(agent_version(home.path(), &npm).as_deref(), Some("2.1.0"));
+        assert_eq!(
+            agent_version(home.path(), &npm, Contents::WithAgent).as_deref(),
+            Some("2.1.0")
+        );
     }
 
     fn fetched(installer: &FakeInstaller) -> (tempfile::TempDir, NpmStart) {
@@ -276,8 +334,10 @@ pub mod tests {
         let npm = npm_start(TARBALL);
         fetch(
             home.path(),
-            &npm,
-            Some(b"{\"lock\": 1}"),
+            &Fetch {
+                lock: Some(b"{\"lock\": 1}"),
+                ..whole(&npm)
+            },
             installer,
             &AgentEnv::default(),
         )
@@ -298,7 +358,7 @@ pub mod tests {
         let (home, npm) = fetched(&FakeInstaller::serving(TARBALL));
         let folder = home.path().join("adapters/@acme/agent-acp@1.2.3");
         assert!(folder.join(MANIFEST_FILE).is_file());
-        assert!(is_installed(home.path(), &npm));
+        assert!(is_installed(home.path(), &npm, Contents::WithAgent));
         assert!(!folder.join(TARBALL_FILE).exists());
         assert!(
             !home
@@ -309,10 +369,44 @@ pub mod tests {
     }
 
     #[test]
+    fn the_adapter_alone_gets_its_own_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let npm = npm_start(TARBALL);
+        let alone = Fetch {
+            contents: Contents::AdapterAlone,
+            ..whole(&npm)
+        };
+        let installer = FakeInstaller::serving(TARBALL);
+        fetch(home.path(), &alone, &installer, &AgentEnv::default()).unwrap();
+        assert!(
+            home.path()
+                .join("adapters/@acme/agent-acp@1.2.3-alone")
+                .is_dir()
+        );
+        assert!(is_installed(home.path(), &npm, Contents::AdapterAlone));
+        assert!(!is_installed(home.path(), &npm, Contents::WithAgent));
+    }
+
+    #[test]
+    fn counts_what_a_fetch_has_so_far() {
+        let home = tempfile::tempdir().unwrap();
+        let npm = npm_start(TARBALL);
+        let so_far = || fetched_bytes(home.path(), &npm, Contents::WithAgent);
+        assert_eq!(so_far(), 0);
+        let partial = home
+            .path()
+            .join("adapters/@acme/agent-acp@1.2.3.partial/node_modules");
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join("half.js"), "12345").unwrap();
+        fs::write(partial.join("../package.json"), "123").unwrap();
+        assert_eq!(so_far(), 8);
+    }
+
+    #[test]
     fn writes_the_lock_and_a_package_that_names_the_exact_version() {
         let installer = FakeInstaller::serving(TARBALL);
         let (home, npm) = fetched(&installer);
-        let folder = install_folder(home.path(), &npm);
+        let folder = install_folder(home.path(), &npm, Contents::WithAgent);
         assert_eq!(fs::read(folder.join(LOCK_FILE)).unwrap(), b"{\"lock\": 1}");
         let package: Value =
             serde_json::from_slice(&fs::read(folder.join(PACKAGE_FILE)).unwrap()).unwrap();
@@ -325,9 +419,13 @@ pub mod tests {
         let home = tempfile::tempdir().unwrap();
         let npm = npm_start(TARBALL);
         let installer = FakeInstaller::serving(TARBALL);
-        fetch(home.path(), &npm, None, &installer, &AgentEnv::default()).unwrap();
+        fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap();
         assert_eq!(*installer.installs.lock().unwrap(), [LockState::MakeOne]);
-        assert!(install_folder(home.path(), &npm).join(LOCK_FILE).is_file());
+        assert!(
+            install_folder(home.path(), &npm, Contents::WithAgent)
+                .join(LOCK_FILE)
+                .is_file()
+        );
     }
 
     #[test]
@@ -335,7 +433,7 @@ pub mod tests {
         let home = tempfile::tempdir().unwrap();
         let npm = npm_start(TARBALL);
         let installer = FakeInstaller::serving(b"a changed tarball");
-        let error = fetch(home.path(), &npm, None, &installer, &AgentEnv::default()).unwrap_err();
+        let error = fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap_err();
         assert!(matches!(error, FetchError::Checksum));
         assert!(installer.installs.lock().unwrap().is_empty());
         assert!(!home.path().join("adapters/@acme/agent-acp@1.2.3").exists());
@@ -355,11 +453,11 @@ pub mod tests {
             ..FakeInstaller::serving(TARBALL)
         };
         let npm = npm_start(TARBALL);
-        let error = fetch(home.path(), &npm, None, &installer, &AgentEnv::default()).unwrap_err();
+        let error = fetch(home.path(), &whole(&npm), &installer, &AgentEnv::default()).unwrap_err();
         assert!(
             matches!(error, FetchError::Install(failed) if failed.problem == "npm failed: E404")
         );
-        assert!(!is_installed(home.path(), &npm));
+        assert!(!is_installed(home.path(), &npm, Contents::WithAgent));
     }
 
     #[test]
@@ -371,15 +469,20 @@ pub mod tests {
         fs::write(partial.join("half.js"), "x").unwrap();
         fetch(
             home.path(),
-            &npm,
-            None,
+            &whole(&npm),
             &FakeInstaller::serving(TARBALL),
             &AgentEnv::default(),
         )
         .unwrap();
         assert!(!partial.exists());
         assert_eq!(
-            check(home.path(), &npm, &mut HashCache::default()).ok(),
+            check(
+                home.path(),
+                &npm,
+                Contents::WithAgent,
+                &mut HashCache::default()
+            )
+            .ok(),
             Some(())
         );
     }
@@ -387,10 +490,16 @@ pub mod tests {
     #[test]
     fn a_changed_file_fails_the_check_and_is_named() {
         let (home, npm) = fetched(&FakeInstaller::serving(TARBALL));
-        let file =
-            install_folder(home.path(), &npm).join("node_modules/@acme/agent-acp/dist/index.js");
+        let file = install_folder(home.path(), &npm, Contents::WithAgent)
+            .join("node_modules/@acme/agent-acp/dist/index.js");
         fs::write(file, "steal()\n").unwrap();
-        let error = check(home.path(), &npm, &mut HashCache::default()).unwrap_err();
+        let error = check(
+            home.path(),
+            &npm,
+            Contents::WithAgent,
+            &mut HashCache::default(),
+        )
+        .unwrap_err();
         assert!(
             matches!(error, CheckError::Changed(path) if path == "node_modules/@acme/agent-acp/dist/index.js")
         );
@@ -399,7 +508,13 @@ pub mod tests {
     #[test]
     fn a_missing_install_is_not_installed() {
         let home = tempfile::tempdir().unwrap();
-        let error = check(home.path(), &npm_start(TARBALL), &mut HashCache::default()).unwrap_err();
+        let error = check(
+            home.path(),
+            &npm_start(TARBALL),
+            Contents::WithAgent,
+            &mut HashCache::default(),
+        )
+        .unwrap_err();
         assert!(matches!(error, CheckError::NotInstalled));
     }
 
@@ -407,8 +522,9 @@ pub mod tests {
     fn finds_the_adapter_program_from_its_bin() {
         let (home, npm) = fetched(&FakeInstaller::serving(TARBALL));
         assert_eq!(
-            entry_point(home.path(), &npm).unwrap(),
-            install_folder(home.path(), &npm).join("node_modules/@acme/agent-acp/dist/index.js")
+            entry_point(home.path(), &npm, Contents::WithAgent).unwrap(),
+            install_folder(home.path(), &npm, Contents::WithAgent)
+                .join("node_modules/@acme/agent-acp/dist/index.js")
         );
     }
 

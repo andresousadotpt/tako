@@ -14,7 +14,7 @@ use tako_app::transcript::{Entry, ToolContent, ToolEntry};
 use tako_protocol::arm::{ArmId, FolderAddedUpdate, NewWorktreeUpdate, SavedAsAFolderUpdate};
 use tako_protocol::types::SessionId;
 
-use crate::arm_ending;
+use crate::arm_ending::{self, Details};
 use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
 use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
@@ -95,7 +95,10 @@ impl Rows {
             Row::Entry(Entry::Notice(text)) => notice(text, cx),
             Row::Entry(Entry::TurnEnded(reason)) => muted(labels::turn_ended(&reason), cx),
             Row::WaitsForTheLimit => self.waits_for_the_limit(cx),
-            Row::Ending(ending) => arm_ending::render(self, &ending, cx),
+            Row::Ending(ending) => {
+                let details = Details { index, open };
+                arm_ending::render(self, &ending, details, cx)
+            }
             Row::Entry(Entry::NewWorktree(new)) => self.new_worktree(&new, cx),
             Row::Entry(Entry::WritesInYourFolder(writes)) => named_line(
                 "writes-in-your-folder",

@@ -168,6 +168,8 @@ pub struct SessionArm {
     pub in_turn: bool,
     #[serde(default)]
     pub waits_for: Option<ArmId>,
+    #[serde(default)]
+    pub waits_for_fetch: bool,
     pub failure: Option<ArmFailed>,
     #[serde(default)]
     pub goes_on: bool,

@@ -80,7 +80,7 @@ impl GoneAgent {
     async fn runner(&self, turn: Turn) -> Runner {
         let place = Place::from(worktree(self.home.path()));
         let spec = spec(self.home.path());
-        let spawned = process::spawn(&spec.plan, place.folder()).unwrap();
+        let spawned = process::spawn(&spec.start_plan().ok().unwrap(), place.folder()).unwrap();
         let (events_sender, events) = mpsc::unbounded_channel();
         let (client, driver) = client::connect(spawned.streams, events_sender)
             .await
@@ -200,12 +200,12 @@ fn spec(folder: &Path) -> ArmSpec {
         limits: None,
         rules: None,
         model: ModelPlan::default(),
-        plan: StartPlan {
+        plan: Some(StartPlan {
             program: PathBuf::from("/bin/sleep"),
             args: vec!["30".to_string()],
             env: vec![("PATH".to_string(), OsString::from("/usr/bin:/bin"))],
             meta: serde_json::Map::new(),
-        },
+        }),
         temp: folder.join("temp"),
     }
 }

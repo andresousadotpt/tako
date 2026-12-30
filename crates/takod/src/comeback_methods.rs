@@ -172,7 +172,7 @@ async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Re
     let agent_session = old_agent_session(record, may_be_new)?;
     scratch::require(&daemon.config().home, coming_back.file)?;
     let way_in = way_in(daemon, coming_back)?;
-    let plan = arm_methods::plan(daemon, &record.agent).await?;
+    let plan = arm_methods::plan_or_fetch(daemon, &record.agent).await?;
     let wanted = Wanted {
         record,
         new_prompt: coming_back.new_prompt,

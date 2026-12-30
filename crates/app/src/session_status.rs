@@ -212,6 +212,7 @@ mod tests {
             paused: None,
             in_turn,
             waits_for: None,
+            waits_for_fetch: false,
             failure: None,
             goes_on: false,
             has_agent_session: true,

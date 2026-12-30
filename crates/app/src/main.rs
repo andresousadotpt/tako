@@ -19,6 +19,7 @@ mod editor;
 mod explain_card;
 mod focus;
 mod folder_undo;
+mod getting_an_agent;
 mod guess_card;
 mod install_cli;
 mod keep_rule;

@@ -75,6 +75,10 @@ use crate::tasks;
 use crate::trust_methods;
 use crate::usage;
 
+mod waits_for_agent;
+
+use self::waits_for_agent::Waited;
+
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
 pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 pub const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
@@ -97,7 +101,7 @@ pub struct ArmSpec {
     pub limits: Option<Limits>,
     pub rules: Option<String>,
     pub model: ModelPlan,
-    pub plan: StartPlan,
+    pub plan: Option<StartPlan>,
     pub temp: PathBuf,
 }
 
@@ -124,6 +128,12 @@ impl ArmSpec {
             effort: model.and_then(|model| model.effort.clone()),
             tokens: response.usage.as_ref().map(|usage| usage.total_tokens),
         }
+    }
+
+    pub fn start_plan(&self) -> Result<StartPlan, Failure> {
+        self.plan
+            .clone()
+            .ok_or_else(|| internal_failure(format!("{} isn't on this Mac yet.", self.shown_name)))
     }
 
     fn may_change_files(&self) -> bool {
@@ -269,7 +279,7 @@ pub struct Launched {
     pub streams: AgentStreams,
 }
 
-pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
+pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, mut commands: Commands) {
     let Spawned {
         place,
         launched: Launched {
@@ -277,8 +287,9 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             process,
             streams,
         },
-    } = match spawn(&daemon, &mut spec).await {
-        Ok(spawned) => spawned,
+    } = match spawn(&daemon, &mut spec, &mut commands).await {
+        Ok(Some(spawned)) => spawned,
+        Ok(None) => return,
         Err(failure) => return fail_start(&daemon, &spec, failure, None),
     };
     let (events_sender, events) = mpsc::unbounded_channel();
@@ -349,16 +360,24 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
     }
 }
 
-async fn spawn(daemon: &Arc<Daemon>, spec: &mut ArmSpec) -> Result<Spawned, Failure> {
+async fn spawn(
+    daemon: &Arc<Daemon>,
+    spec: &mut ArmSpec,
+    commands: &mut Commands,
+) -> Result<Option<Spawned>, Failure> {
     let place = workplace::prepare(daemon, spec)
         .await
         .map_err(internal_failure)?;
+    match waits_for_agent::until_it_can_start(daemon, spec, commands).await? {
+        Waited::CanStart(plan) => spec.plan = Some(plan),
+        Waited::Stopped => return Ok(None),
+    }
     let plan = trust_methods::arm::fit_plan(daemon, spec, place.folder()).await?;
     workplace::list_its_folders(daemon, spec, &place)
         .await
         .map_err(internal_failure)?;
     let launched = launch(daemon, spec, &plan, place.folder())?;
-    Ok(Spawned { place, launched })
+    Ok(Some(Spawned { place, launched }))
 }
 
 pub fn launch(
@@ -370,13 +389,14 @@ pub fn launch(
     let gate = ArmGate::new(spec, worktree);
     let delivery = gate.deny_delivery(daemon, &spec.temp);
     let plan = without_your_servers(daemon, spec, plan);
-    spec.plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
+    let mut plan = with_push_guard(with_deny(&plan, delivery).map_err(internal_failure)?);
     if let Ok(file) = daemon.session_file(&spec.session) {
         let ceiling = ceiling::for_programs_in(&daemon.config().home, &file);
-        spec.plan.env.extend(ceiling);
+        plan.env.extend(ceiling);
     }
-    let process::Spawned { process, streams } = process::spawn(&spec.plan, worktree)
+    let process::Spawned { process, streams } = process::spawn(&plan, worktree)
         .map_err(|error| internal_failure(format!("Can't start {}: {error}.", spec.shown_name)))?;
+    spec.plan = Some(plan);
     Ok(Launched {
         gate,
         process,
@@ -470,6 +490,7 @@ async fn set_up(
         |not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
             message: not_offered.0,
+            details: None,
         },
     )?;
     set_mode(client, &id, modes.choice())
@@ -507,6 +528,7 @@ async fn set_model(
             ModelFailure::NotOffered(message) => Failure {
                 code: code::MODEL_NOT_OFFERED,
                 message,
+                details: None,
             },
         })
 }
@@ -580,7 +602,11 @@ pub fn session_setup(
             .collect(),
         mcp_servers: tako.mcp_servers.clone(),
         system_prompt: tako.system_prompt.clone(),
-        meta: spec.plan.meta.clone(),
+        meta: spec
+            .plan
+            .as_ref()
+            .map(|plan| plan.meta.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -666,6 +692,7 @@ fn internal_failure(message: String) -> Failure {
     Failure {
         code: code::INTERNAL_ERROR,
         message,
+        details: None,
     }
 }
 
@@ -673,6 +700,7 @@ fn cant_save(message: String) -> Failure {
     Failure {
         code: code::CANT_SAVE_A_COPY,
         message,
+        details: None,
     }
 }
 
@@ -680,6 +708,7 @@ fn agent_failure(error: &Error) -> Failure {
     Failure {
         code: i32::from(error.code),
         message: error.message.clone(),
+        details: None,
     }
 }
 
@@ -933,6 +962,7 @@ impl Runner {
         (must && self.modes.may_write()).then(|| Failure {
             code: code::MODE_NOT_OFFERED,
             message: mode::not_offered(&self.spec.shown_name, PermissionMode::ReadOnly).0,
+            details: None,
         })
     }
 

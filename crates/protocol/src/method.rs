@@ -39,6 +39,7 @@ pub const INDEX_PROGRESS: &str = "index.progress";
 pub const AGENT_LIST: &str = "agent.list";
 pub const AGENT_FETCH: &str = "agent.fetch";
 pub const AGENT_CHANGED: &str = "agent.changed";
+pub const AGENT_FETCHING: &str = "agent.fetching";
 pub const SESSION_GET: &str = "session.get";
 pub const SESSION_ADD_FOLDER: &str = "session.add_folder";
 pub const SESSION_CHANGED: &str = "session.changed";

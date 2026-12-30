@@ -112,20 +112,21 @@ Facts this design starts from, checked on 2026-12-19:
 
 ### Parts
 
-| Part            | Module in `takod` | Job                                                                                                    |
-| --------------- | ----------------- | ------------------------------------------------------------------------------------------------------ |
-| Profiles        | `agents::profile` | Parse profiles, merge shipped ones with yours, report errors with line and column                      |
-| Agent env       | `agents::env`     | Read your login shell's `PATH`, so `takod` finds `node`, `npm`, and agent commands                     |
-| Adapters        | `agents::adapter` | Fetch an npm adapter, check its SHA-256, install it from a lockfile, and check its files at each start |
-| Start plan      | `agents::start`   | Turn a profile and an arm into a command, args, env, folder, and `_meta`                               |
-| ACP client      | `acp::client`     | One ACP connection per agent process: `initialize`, the agent session calls, updates, and requests     |
-| Permission gate | `acp::permission` | Decide each permission request: allow, reject, or ask you. Keep open requests until answered           |
-| Modes           | `acp::mode`       | Map tako's five modes to the agent's config option, set it, and watch for changes                      |
-| Arm runner      | `arms::runner`    | One arm's life: start, prompt, cancel, stop, pause, attach, and restore                                |
-| Pause queue     | `arms::pause`     | Per agent: paused or not, until when, and the prompts that wait                                        |
-| Sessions        | `sessions`        | Folders, repos, worktrees, arms, the session mode, and the session file. Extends today's module        |
-| Worktrees       | `worktrees`       | Create, list, and remove worktrees and branches with the `git` CLI                                     |
-| PTY arms        | `arms::pty`       | Run an agent with no ACP in a PTY, through the terminal code from #81                                  |
+| Part            | Module in `takod`   | Job                                                                                                    |
+| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------ |
+| Profiles        | `agents::profile`   | Parse profiles, merge shipped ones with yours, report errors with line and column                      |
+| Agent env       | `agents::env`       | Read your login shell's `PATH`, so `takod` finds `node`, `npm`, and agent commands                     |
+| Your own agent  | `agents::own_agent` | Pick your agent or tako's copy, and what a fetch must bring                                            |
+| Adapters        | `agents::adapter`   | Fetch an npm adapter, check its SHA-256, install it from a lockfile, and check its files at each start |
+| Start plan      | `agents::start`     | Turn a profile and an arm into a command, args, env, folder, and `_meta`                               |
+| ACP client      | `acp::client`       | One ACP connection per agent process: `initialize`, the agent session calls, updates, and requests     |
+| Permission gate | `acp::permission`   | Decide each permission request: allow, reject, or ask you. Keep open requests until answered           |
+| Modes           | `acp::mode`         | Map tako's five modes to the agent's config option, set it, and watch for changes                      |
+| Arm runner      | `arms::runner`      | One arm's life: start, prompt, cancel, stop, pause, attach, and restore                                |
+| Pause queue     | `arms::pause`       | Per agent: paused or not, until when, and the prompts that wait                                        |
+| Sessions        | `sessions`          | Folders, repos, worktrees, arms, the session mode, and the session file. Extends today's module        |
+| Worktrees       | `worktrees`         | Create, list, and remove worktrees and branches with the `git` CLI                                     |
+| PTY arms        | `arms::pty`         | Run an agent with no ACP in a PTY, through the terminal code from #81                                  |
 
 ### Agent profiles
 
@@ -143,6 +144,13 @@ start:
     agent_version:
         package: "@anthropic-ai/claude-agent-sdk"
         pointer: /claudeCodeVersion
+    own_program:
+        {
+            command: claude,
+            env: CLAUDE_CODE_EXECUTABLE,
+            oldest_version: 2.1.327,
+        }
+    megabytes: { alone: 56, with_agent: 381 }
 ---
 start:
     command: gemini
@@ -155,16 +163,18 @@ start:
     sha256: "..."
 ```
 
-| Field           | Form    | What it holds                                                                                                                      |
-| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `adapter`       | npm     | The npm package                                                                                                                    |
-| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                     |
-| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start |
-| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional   |
-| `lock`          | npm     | A `package-lock.json` that pins every dependency. Shipped profiles ship one next to the profile. Optional for yours                |
-| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                               |
-| `args`          | command | Its arguments                                                                                                                      |
-| `pty`           | command | `true` for an agent with no ACP. See [PTY arms](#pty-arms)                                                                         |
+| Field           | Form    | What it holds                                                                                                                                              |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adapter`       | npm     | The npm package                                                                                                                                            |
+| `version`       | both    | npm: the exact version to install. Command: the version tako tested. tako warns when the installed one differs                                             |
+| `sha256`        | both    | npm: the tarball's checksum, required. Command: the program file's checksum, optional. With it, tako checks the file at each start                         |
+| `agent_version` | npm     | Where the installed files hold the agent's own version: an npm `package`, and a JSON `pointer` into its `package.json`. Optional                           |
+| `own_program`   | npm     | Your own agent, which the adapter can run: the `command` to look for, the `env` variable that hands it over, and the `oldest_version` that works. Optional |
+| `megabytes`     | npm     | How much a fetch puts on the disk, for the progress: the adapter `alone`, and `with_agent`. Optional                                                       |
+| `lock`          | npm     | A `package-lock.json` that pins every dependency. Shipped profiles ship one next to the profile. Optional for yours                                        |
+| `command`       | command | A program name, found on `PATH`, or an absolute path                                                                                                       |
+| `args`          | command | Its arguments                                                                                                                                              |
+| `pty`           | command | `true` for an agent with no ACP. See [PTY arms](#pty-arms)                                                                                                 |
 
 The fake agent's test profile uses the command form with `sha256`, so the same check runs in tests.
 
@@ -208,32 +218,53 @@ modes:
 
 `agent.list` returns each profile with its state:
 
-| State           | When                                                                |
-| --------------- | ------------------------------------------------------------------- |
-| `ready`         | It can start now                                                    |
-| `not_installed` | Command form: the command isn't on `PATH`                           |
-| `needs_fetch`   | npm form: the adapter isn't installed yet                           |
-| `needs_node`    | npm form: no `node` or `npm` on `PATH`                              |
-| `fetching`      | The fetch runs. Progress comes in `agent.changed`                   |
-| `broken`        | A checksum failed, or the profile has an error. `reason` says which |
+| State           | When                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `ready`         | It can start now                                                                      |
+| `not_installed` | The command isn't on `PATH`. npm form: you don't have the agent, and tako has no copy |
+| `too_old`       | npm form: your agent is older than `oldest_version`. `reason` names both versions     |
+| `needs_fetch`   | npm form: the adapter isn't installed yet                                             |
+| `needs_node`    | npm form: no `node` or `npm` on `PATH`                                                |
+| `fetching`      | The fetch runs. Progress comes in `agent.fetching`                                    |
+| `broken`        | A checksum failed, or the profile has an error. `reason` says which                   |
 
-For the command form, `agent.list` also runs the command with `version_args` and returns what it printed, with a 2-second limit.
+For the command form, `agent.list` also runs the command with `version_args` and returns what it printed, with a 2-second limit. It asks your own agent the same way.
+
+A new arm can start on an agent that is `ready`, `needs_fetch`, or `fetching`.
+
+### Your own agent
+
+With `own_program` in its profile, tako looks for your agent on the `PATH` before each start ([ADR 0025](../adrs/0025-getting-agents.md)):
+
+| Your agent                      | What tako runs                                         | What it fetches with your first message |
+| ------------------------------- | ------------------------------------------------------ | --------------------------------------- |
+| Works                           | Yours. The profile's `env` variable holds its path     | The adapter alone                       |
+| Prints no version tako can read | Yours                                                  | The adapter alone                       |
+| Too old, or not there           | tako's copy, when it has one. If not, no arm can start | Nothing. **Install** fetches both       |
+
+tako's copy never wins over an agent of yours that works.
 
 ### Adapters
 
-An npm adapter installs once per version, into `~/.tako/adapters/<package>@<version>/` ([TDD 0003](0003-storage.md#tako)). It lives in `~/.tako`, not in the cache, so deleting the cache never breaks an agent while you're offline.
+An npm adapter installs once per version, into `~/.tako/adapters/` ([TDD 0003](0003-storage.md#tako)). `<package>@<version>-alone/` holds the adapter alone, and `<package>@<version>/` holds it with the agent. It lives in `~/.tako`, not in the cache, so deleting the cache never breaks an agent while you're offline.
 
 Two things pin it: the profile's lockfile pins every dependency, and a hash of every installed file catches a change after the install. The tarball's SHA-256 alone pins only the adapter's own files.
 
 1. **Fetch** the tarball from the npm registry: `https://registry.npmjs.org/<package>/-/<name>-<version>.tgz`.
-2. **Check** its SHA-256 against `start.sha256`. On a mismatch, delete it and stop with `broken`.
-3. **Install** in a temp folder next to the target: a `package.json` that names the adapter at its exact version, the profile's `lock` file, then `npm ci --ignore-scripts --omit=dev --no-audit --no-fund`. npm checks every package against the lockfile's `integrity` hashes. With no `lock`, tako runs `npm install` once and keeps the lockfile it made, so later installs match it.
+2. **Check** its SHA-256 against `start.sha256`. On a mismatch, delete it and stop. `reason` says that the download isn't what its maker published.
+3. **Install** in a temp folder next to the target: a `package.json` that names the adapter at its exact version, the profile's `lock` file, then `npm ci --ignore-scripts --omit=dev --no-audit --no-fund`. For the adapter alone, `--omit=optional` leaves the agent's program out. npm checks every package against the lockfile's `integrity` hashes. With no `lock`, tako runs `npm install` once and keeps the lockfile it made, so later installs match it.
 4. **Record** a manifest: the `blake3` hash of every file in the folder, in `.tako-manifest.json`.
 5. **Rename** the temp folder to the target. A crash leaves a temp folder, which the next start removes.
 
 At each agent start, `takod` hashes the installed files again and compares them with the manifest. Any change, extra file, or missing file stops the start with `broken`, and the reason names the first file that differs. **Reinstall** in Settings deletes the folder and fetches it again.
 
-The fetch starts when you first start an arm on that agent, or from **Fetch** in Settings. It never starts on its own at login.
+The fetch starts with your first message to that agent, or from `agent.fetch`. It never starts on its own at login.
+
+**The arm waits for the fetch.** `arm.start` answers at once. The arm gets its place and saves your message, then waits with `waits_for_fetch`, so the session shows as working. Every 500 ms, `agent.fetching` says how many bytes are on the disk. The app shows the bar of [screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png).
+
+- **Several arms** on one agent wait for the same fetch.
+- **Stop** ends an arm that waits. The fetch goes on, so the next arm finds the adapter.
+- **When the fetch fails,** the arm fails with `-32009`, one line that says why, and npm's own output as its details. **Try again** sends the same message.
 
 ### Start plan
 
@@ -567,8 +598,9 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
 | Name                 | Kind         | Params                                                          | Result or payload                                                                                                                                                         |
 | -------------------- | ------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `agent.list`         | Request      | none                                                            | `agents`: each with `name`, `shown_name`, `source`, `state`, `reason`, `version`, `modes`, `attach`                                                                       |
-| `agent.fetch`        | Request      | `agent`                                                         | `{}` at once. Progress in `agent.changed`                                                                                                                                 |
+| `agent.fetch`        | Request      | `agent`                                                         | `{}` at once. Progress in `agent.fetching`                                                                                                                                |
 | `agent.changed`      | Notification |                                                                 | One agent, in the `agent.list` shape                                                                                                                                      |
+| `agent.fetching`     | Notification |                                                                 | `agent`, `bytes` on the disk so far, and `total_bytes`, or `null` when the profile has no `megabytes`                                                                     |
 | `session.get`        | Request      | `session`                                                       | Title, folders, repos, mode, model, arms, the first message, and the newest [task](0014-plan-compare.md#data) or `null`. See below                                        |
 | `session.add_folder` | Request      | `session`, `folder`                                             | `repo`: its repo ID, or `null`                                                                                                                                            |
 | `session.rename`     | Request      | `session`, `title`: empty clears yours                          | `{}`. `session.changed` follows. See [Session title](#session-title)                                                                                                      |
@@ -610,12 +642,12 @@ New JSON-RPC methods and notifications, named by [TDD 0002's rule](0002-takod.md
     - `{"sessionUpdate": "_tako/writes_in_your_folder"}`, with `arm` and `folder`, once per [plain folder](0017-no-repo.md#the-copies) in a session. In the arm's own folder, it follows your prompt. In another folder, it follows the first turn that changed something there.
     - `{"sessionUpdate": "_tako/folder_added"}`, with `folder`, when you add your first folder to a session with only a [scratch folder](0017-no-repo.md#a-session-with-no-folder).
     - `{"sessionUpdate": "_tako/saved_as_a_folder"}`, with `folder`, when you [save the scratch folder](0017-no-repo.md#save-a-scratch-folder).
-- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call. `worktree` and `branch` are `null` for an arm that [got no worktree](#no-worktree), and for one in a plain folder. That one has `your_folder`. `waits_for` names the arm it waits for. `has_agent_session` says whether the arm has an agent session that its CLI can open. `prompt_waits` says whether a prompt waits for the arm.
+- **Each arm in `session.get`** has `arm`, `agent`, `repo`, `worktree`, `branch`, `state` (`running`, `attached`, `failed`, or `stopped`), `mode` (the last `arm.mode`), `model` (the last `arm.model`), `paused` (`agent` and `until`, or `null`), `in_turn`, `failure` (the last `arm.failed`, or `null`), and `goes_on` (a failed arm has prompts to send). An arm that isn't `running` has `null` and `false`, but a failed one has its `failure` and `goes_on`. So an app that connects late learns each arm's state with one call. `worktree` and `branch` are `null` for an arm that [got no worktree](#no-worktree), and for one in a plain folder. That one has `your_folder`. `waits_for` names the arm it waits for. `waits_for_fetch` says whether it waits for its [adapter](#adapters). `has_agent_session` says whether the arm has an agent session that its CLI can open. `prompt_waits` says whether a prompt waits for the arm.
 - **Your prompts** go into the arm's history as `user_message_chunk` updates. `arm.prompt` sends one as `arm.update` at once. The prompt of `arm.start` comes as `arm.update` right after `arm.started`.
 - **`suggested` and `repo_folder`** in `permission.asked` serve **Always allow**, and `attach` in `agent.list` is the profile's CLI: its `command`, whether it's `on_path`, and its `note`. It's `null` when the profile has no `attach`. See [TDD 0008](0008-session-view.md#what-takod-adds).
 - **Text chunks are batched.** `takod` joins `agent_message_chunk` and `agent_thought_chunk` updates of one arm, and sends them at most every 50 ms `[AI INFERRED]`.
 - **The CLI gets no notifications,** as in [TDD 0002](0002-takod.md#methods-in-m1). `tako attach` needs none.
-- **`version`** in `agent.list` is the adapter's for an npm adapter, and the agent's for a command.
+- **`version`** in `agent.list` is the agent's own. It's the adapter's when tako can't tell the agent's. `details` holds npm's output when a fetch failed, redacted.
 - **`shown_name`** in `agent.list` is the profile's [`shown_name`](../adrs/0003-agents.md#shown-name), or its ID when it has none. The app and the CLI look up an arm's `agent` there. `takod` puts it in the reasons and errors it writes.
 - **`arm.start` and `session.open` take a `model`,** a [model setting](#models) or `null`. `session.set_model` changes the session's model setting any time. Running arms keep theirs. `agent.list` also lists `models`, `model_names`, `grayed_out_models`, and `efforts`.
 - **`arm.start` is the one entry point.** `task.start` in [TDD 0001](0001-token-use.md#interfaces) calls the same code later.
@@ -626,7 +658,7 @@ New error codes:
 
 | Code     | Name               | When                                                                                                                                                                                                      | `data`                                                                   |
 | -------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `-32009` | Agent not ready    | `arm.start` or `arm.start_again` on an agent that isn't `ready`                                                                                                                                           | `agent`, `state`, `reason`                                               |
+| `-32009` | Agent not ready    | `arm.start` or `arm.start_again` on an agent that tako can't start or fetch                                                                                                                               | `agent`, `state`, `reason`                                               |
 | `-32010` | Arm busy           | `arm.attach` during a turn, while a prompt waits, or while another arm writes in the arm's plain folder, `arm.prompt` or `arm.start_again` to an attached arm, or `arm.detach` while the agent's CLI runs | `arm`, `attached`, and `process` for an attached arm: who holds the lock |
 | `-32011` | No attach          | `arm.attach` on a profile with no `attach`                                                                                                                                                                | `agent`                                                                  |
 | `-32012` | Mode not offered   | `session.set_mode` that no arm in the session can take, or another mode than Read only where [arms only read](0017-no-repo.md#where-an-arm-works)                                                         | `mode`                                                                   |
@@ -639,7 +671,7 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 ### Flow: one arm, start to end
 
 1. You type a task. The app calls `arm.start` with the session, the repo, the agent, and the prompt.
-2. `takod` checks the agent is `ready`. An npm adapter that isn't installed is fetched first, with progress on the arm's chip.
+2. `takod` checks the agent is `ready`. If its adapter isn't installed, the arm [waits for the fetch](#adapters) after step 3's worktree.
 3. `takod` creates the worktree, builds the start plan, checks the adapter's files, and spawns the agent.
 4. `initialize`, `session/new`, set the mode, model, and effort. `arm.started` goes to the app.
 5. `session/prompt` and `arm.turn_started`. Updates stream as `arm.update`. A permission request shows as `permission.asked`, and you answer.
@@ -651,8 +683,9 @@ An arm that can't take the session's mode fails with `arm.failed` and code `-320
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | A profile doesn't parse                  | Settings › Agents: the file, line, column, and the parser's message                                          |
 | No Node or npm for an npm adapter        | "Claude Code needs Node. Install it, then try again"                                                         |
-| The fetch fails                          | The chip: "Couldn't fetch claude-agent-acp 0.118.1", with **Try again** and the npm output                   |
-| The tarball's checksum differs           | "The download of claude-agent-acp 0.118.1 doesn't match its checksum. tako didn't run it"                    |
+| The fetch fails                          | "tako couldn't get Claude Code ready", why, and **Show details**, **Use Codex**, and **Try again**           |
+| The tarball's checksum differs           | The same, with "The download isn't what its maker published. tako deleted it."                               |
+| Your agent is too old                    | "You have v0.162.1, and tako needs v0.178.0 or newer."                                                       |
 | An installed file changed                | "claude-agent-acp 0.118.1 changed on disk: `dist/index.js`. tako didn't run it", with **Reinstall**          |
 | A command form's version differs         | A warning on the chip: "Tested with 0.74.1. You have 0.75.0". The arm still runs                             |
 | The agent isn't signed in                | "Claude Code isn't signed in. Sign in with its own CLI", from the error. See [Not signed in](#not-signed-in) |
@@ -735,6 +768,7 @@ At the start, the arm fails. At the prompt, only the turn fails, and the arm sti
 - **Tests:** around the [fake agent](0004-tests.md#fake-agent), at the levels in [TDD 0004](0004-tests.md#levels):
     - **Unit, profiles:** both `start` forms, a profile in `~/.tako/agents/` over a shipped one, a broken file, two files with one name, `modes` rows, `refuse_all`.
     - **Unit, adapters:** behind an `Installer` trait, so no test calls npm. A tarball fixture with a good and a bad SHA-256. A manifest with one changed, one extra, and one missing file.
+    - **Your own agent:** unit tests cover each row of the [table](#your-own-agent). `tests/getting_an_agent.rs` sends a first message to a real `takod` with a fake npm: the progress, a failed fetch and **Try again**, two arms with one fetch, and a stop.
     - **Unit, ACP client:** `fake_agent::serve` over an in-memory pipe. Every step type reaches `arm.update`. A permission prompt waits for `permission.answer`. Cancel answers open prompts with `cancelled`. A `-32003` with and without `resetsAt`, and a `-32603` with `errorKind`, pause the agent. Any other error fails only the arm.
     - **Unit, session IDs:** `~/repos/api` gives `api`, and a second session on it gives `api-2`. `My App!` gives `my-app`. Adding a folder keeps the name.
     - **Unit, session state:** a turn makes a session `running`, a prompt makes it `needs_you`, even during a turn, and neither makes it `done`. Only a changed state is sent.

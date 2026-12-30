@@ -1,17 +1,20 @@
+use std::io;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::agent::{Agent, AgentListResult, AgentState};
+use tako_protocol::agent::{Agent, AgentFetching, AgentListResult, AgentState};
 use tako_protocol::method;
 use tako_protocol::types::Empty;
 use tokio::task::JoinHandle;
 
-use crate::agents::adapter::{self, FetchError};
+use crate::agents::adapter::{self, Contents, Fetch, FetchError};
 use crate::agents::env::AgentEnv;
+use crate::agents::installer::{NO_SPACE_LEFT, NOT_WHAT_ITS_MAKER_PUBLISHED};
 use crate::agents::load::Loaded;
+use crate::agents::own_agent;
 use crate::agents::profile::{NpmStart, Start};
 use crate::agents::start::NotReady;
 use crate::agents::{Agents, Snapshot};
@@ -21,6 +24,8 @@ use crate::trust_methods;
 
 const WAITS_FOR_THE_FIRST_READ: Duration = Duration::from_secs(3);
 const WAITS_IN_A_CALL: Duration = Duration::from_secs(5);
+const BETWEEN_PROGRESS: Duration = Duration::from_millis(500);
+const BYTES_IN_A_MEGABYTE: u64 = 1_000_000;
 
 pub fn start(daemon: &Arc<Daemon>) {
     daemon.agents().reload();
@@ -107,14 +112,26 @@ pub async fn fetch(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, 
         .agents()
         .snapshot(&name)
         .ok_or_else(|| RpcError::not_found("agent", &name))?;
-    let Some((npm, lock)) = npm_parts(&snapshot.loaded) else {
-        announce(&daemon, &name).await;
-        return Ok(Empty {});
-    };
-    if daemon.agents().begin_fetch(&name) {
-        tokio::spawn(run_fetch(daemon, name, npm, lock));
+    match npm_parts(&snapshot.loaded) {
+        Some((npm, lock)) => begin_fetch(&daemon, name, npm, lock),
+        None => announce(&daemon, &name).await,
     }
     Ok(Empty {})
+}
+
+pub async fn until_fetched(daemon: &Arc<Daemon>, name: &str) -> Result<(), NotReady> {
+    let snapshot = daemon.agents().snapshot(name);
+    let parts = snapshot.and_then(|snapshot| npm_parts(&snapshot.loaded));
+    if let Some((npm, lock)) = parts {
+        begin_fetch(daemon, name.to_string(), npm, lock);
+    }
+    daemon.agents().until_fetched(name).await
+}
+
+fn begin_fetch(daemon: &Arc<Daemon>, name: String, npm: NpmStart, lock: Option<Vec<u8>>) {
+    if daemon.agents().begin_fetch(&name) {
+        tokio::spawn(run_fetch(Arc::clone(daemon), name, npm, lock));
+    }
 }
 
 fn npm_parts(loaded: &Loaded) -> Option<(NpmStart, Option<Vec<u8>>)> {
@@ -131,30 +148,30 @@ async fn run_fetch(daemon: Arc<Daemon>, name: String, npm: NpmStart, lock: Optio
     announce(&daemon, &name).await;
     let env = daemon.agents().env().await;
     let worker = Arc::clone(&daemon);
+    let agent = name.clone();
     let fetched = tokio::task::spawn_blocking(move || {
+        let home = worker.agents().home();
+        let what = Fetch {
+            npm: &npm,
+            lock: lock.as_deref(),
+            contents: own_agent::choose(home, &npm, &env).to_fetch(),
+        };
         let installer = Arc::clone(&worker.config().installer);
-        adapter::fetch(
-            worker.agents().home(),
-            &npm,
-            lock.as_deref(),
-            installer.as_ref(),
-            &env,
-        )
-        .map_err(|error| fetch_problem(&npm, error, &worker.secret_values()))
+        let _progress = Progress::start(&worker, &agent, &what);
+        adapter::fetch(home, &what, installer.as_ref(), &env)
+            .map_err(|error| fetch_problem(&npm, error, &worker.secret_values()))
     })
     .await;
     let problem = match fetched {
         Ok(Ok(())) => None,
         Ok(Err(problem)) => Some(problem),
-        Err(error) => Some(NotReady {
-            state: AgentState::NeedsFetch,
-            reason: error.to_string(),
-        }),
+        Err(error) => Some(NotReady::new(AgentState::NeedsFetch, error.to_string())),
     };
     if let Some(problem) = &problem {
         tracing::warn!(
             agent = name,
             reason = problem.reason,
+            details = problem.details,
             "the adapter fetch failed"
         );
     }
@@ -162,23 +179,67 @@ async fn run_fetch(daemon: Arc<Daemon>, name: String, npm: NpmStart, lock: Optio
     announce(&daemon, &name).await;
 }
 
+struct Progress {
+    ticks: JoinHandle<()>,
+}
+
+impl Progress {
+    fn start(daemon: &Arc<Daemon>, agent: &str, what: &Fetch) -> Progress {
+        let (daemon, agent) = (Arc::clone(daemon), agent.to_string());
+        let (npm, contents) = (what.npm.clone(), what.contents);
+        let total_bytes = npm.megabytes.map(|sizes| {
+            BYTES_IN_A_MEGABYTE
+                * match contents {
+                    Contents::AdapterAlone => sizes.alone,
+                    Contents::WithAgent => sizes.with_agent,
+                }
+        });
+        let ticks = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(BETWEEN_PROGRESS).await;
+                let (counting, its_npm) = (Arc::clone(&daemon), npm.clone());
+                let counted = tokio::task::spawn_blocking(move || {
+                    adapter::fetched_bytes(counting.agents().home(), &its_npm, contents)
+                });
+                let Ok(bytes) = counted.await else {
+                    return;
+                };
+                let fetching = AgentFetching {
+                    agent: agent.clone(),
+                    bytes: total_bytes.map_or(bytes, |total| bytes.min(total)),
+                    total_bytes,
+                };
+                daemon.notify_apps(method::AGENT_FETCHING, fetching);
+            }
+        });
+        Progress { ticks }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        self.ticks.abort();
+    }
+}
+
 fn fetch_problem(npm: &NpmStart, error: FetchError, known_values: &[String]) -> NotReady {
     let label = adapter::label(npm);
+    let not_ready = |reason: String| NotReady::new(AgentState::NeedsFetch, reason);
     match error {
-        FetchError::Checksum => NotReady {
-            state: AgentState::Broken,
-            reason: format!(
-                "The download of {label} doesn't match its checksum. tako didn't run it."
-            ),
-        },
-        FetchError::Download(failed) | FetchError::Install(failed) => NotReady {
-            state: AgentState::NeedsFetch,
-            reason: format!("Couldn't fetch {label}. {}", failed.shown(known_values)),
-        },
-        FetchError::Disk(error) => NotReady {
-            state: AgentState::NeedsFetch,
-            reason: format!("Couldn't fetch {label}: {error}."),
-        },
+        FetchError::Checksum => not_ready(NOT_WHAT_ITS_MAKER_PUBLISHED.to_string()).with_details(
+            format!("The download of {label} doesn't match its checksum."),
+        ),
+        FetchError::Download(failed) | FetchError::Install(failed) => {
+            let details = format!("Couldn't fetch {label}. {}", failed.shown(known_values));
+            not_ready(failed.reason()).with_details(details)
+        }
+        FetchError::Disk(error) => {
+            let reason = match error.kind() {
+                io::ErrorKind::StorageFull => NO_SPACE_LEFT.to_string(),
+                _ => format!("Couldn't write {label} to the disk."),
+            };
+            not_ready(reason).with_details(format!("Couldn't fetch {label}: {error}."))
+        }
     }
 }
 

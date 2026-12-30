@@ -7,6 +7,11 @@ start:
     agent_version:
         package: "@anthropic-ai/claude-agent-sdk"
         pointer: /claudeCodeVersion
+    own_program:
+        command: claude
+        env: CLAUDE_CODE_EXECUTABLE
+        oldest_version: 2.1.327
+    megabytes: { alone: 56, with_agent: 381 }
 lock: claude-code.lock.json
 attach: claude --resume {session}
 attach_note: Claude Code may ask once per repo whether you trust it. Pick Yes.

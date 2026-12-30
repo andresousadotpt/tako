@@ -72,7 +72,7 @@ async fn fit(daemon: &Arc<Daemon>, spec: &ArmSpec, worktree: &Path) -> Result<Fi
         });
     }
     let plan = match not_trusted.first() {
-        None => Ok(spec.plan.clone()),
+        None => spec.start_plan(),
         Some(folder) => without_repo_config(daemon, spec, &not_trusted)
             .ok_or_else(|| cant_skip_the_repos_config(spec, folder)),
     };
@@ -300,7 +300,7 @@ fn place(
 
 fn without_repo_config(daemon: &Daemon, spec: &ArmSpec, folders: &[PathBuf]) -> Option<StartPlan> {
     let untrusted = daemon.agents().untrusted(&spec.agent)?;
-    let plan = spec.plan.clone();
+    let plan = spec.plan.clone()?;
     Some(delivery::apply_for_folders(plan, &untrusted, folders))
 }
 
@@ -325,5 +325,6 @@ fn not_trusted(message: String) -> Failure {
     Failure {
         code: code::NOT_TRUSTED,
         message,
+        details: None,
     }
 }

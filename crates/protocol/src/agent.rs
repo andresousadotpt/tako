@@ -20,10 +20,20 @@ pub enum AgentSource {
 pub enum AgentState {
     Ready,
     NotInstalled,
+    TooOld,
     NeedsFetch,
     NeedsNode,
     Fetching,
     Broken,
+}
+
+impl AgentState {
+    pub fn can_start_an_arm(self) -> bool {
+        matches!(
+            self,
+            AgentState::Ready | AgentState::NeedsFetch | AgentState::Fetching
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -75,6 +85,8 @@ pub struct Agent {
     pub hides_tools: Vec<ArmTool>,
     #[serde(default)]
     pub has_sandbox: bool,
+    #[serde(default)]
+    pub details: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +114,13 @@ pub fn model_name<'a>(agents: &'a [Agent], agent: &str, model: &'a str) -> &'a s
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentListResult {
     pub agents: Vec<Agent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentFetching {
+    pub agent: String,
+    pub bytes: u64,
+    pub total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +162,7 @@ mod tests {
             attach: None,
             hides_tools: Vec::new(),
             has_sandbox: false,
+            details: None,
         }
     }
 

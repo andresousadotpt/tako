@@ -36,6 +36,7 @@ pub mod pinned;
 pub mod place_list;
 pub mod problem_card;
 pub mod problem_row;
+pub mod progress_bar;
 pub mod pull_request_chip;
 pub mod question;
 pub mod question_card;

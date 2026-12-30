@@ -100,6 +100,7 @@ struct ArmEntry {
     model: Option<ArmModel>,
     in_turn: bool,
     waits_for: Option<ArmId>,
+    waits_for_fetch: bool,
     is_on_hold: bool,
     starts_again: bool,
 }
@@ -132,6 +133,7 @@ pub struct LiveState {
     pub paused: Option<ArmPause>,
     pub in_turn: bool,
     pub waits_for: Option<ArmId>,
+    pub waits_for_fetch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -355,6 +357,12 @@ impl Arms {
         }
     }
 
+    pub fn set_waits_for_fetch(&self, arm: &ArmId, waits: bool) {
+        if let Some(entry) = self.registry().arms.get_mut(arm) {
+            entry.waits_for_fetch = waits;
+        }
+    }
+
     pub fn has_started_again(&self, arm: &ArmId) {
         if let Some(entry) = self.registry().arms.get_mut(arm) {
             entry.starts_again = false;
@@ -388,6 +396,7 @@ impl Arms {
             paused,
             in_turn: entry.in_turn,
             waits_for: entry.waits_for.clone(),
+            waits_for_fetch: entry.waits_for_fetch,
         })
     }
 
@@ -575,7 +584,7 @@ impl ArmEntry {
     }
 
     fn is_working(&self) -> bool {
-        self.in_turn || self.starts_again
+        self.in_turn || self.starts_again || self.waits_for_fetch
     }
 
     fn last_work(&self) -> LastWork {
@@ -603,6 +612,7 @@ impl Registry {
             model: None,
             in_turn: false,
             waits_for: None,
+            waits_for_fetch: false,
             is_on_hold: false,
             starts_again: false,
         };

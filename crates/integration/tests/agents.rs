@@ -10,6 +10,7 @@ use tako_protocol::types::ClientKind;
 use tako_protocol::{CallError, Client, code, method};
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::{FakeAgentProfile, script_path};
+use takod::agents::adapter::Contents;
 use takod::agents::env::AgentEnv;
 use takod::agents::installer::{InstallError, Installer, LockState};
 
@@ -30,6 +31,7 @@ impl Installer for FixtureInstaller {
         &self,
         folder: &Path,
         _lock: LockState,
+        _contents: Contents,
         _env: &AgentEnv,
     ) -> Result<(), InstallError> {
         let package = folder.join("node_modules/@acme/agent-acp");
@@ -203,10 +205,14 @@ fn a_tarball_with_the_wrong_checksum_is_refused() {
     let takod = start_with_adapter(b"a changed tarball");
     let app = takod.connect_as(ClientKind::App);
     app.fetch_agent("acme").unwrap();
-    let acme = changed_until(&app, AgentState::Broken);
+    let acme = changed_until(&app, AgentState::NeedsFetch);
     assert_eq!(
         acme.reason.as_deref(),
-        Some("The download of agent-acp 1.2.3 doesn't match its checksum. tako didn't run it.")
+        Some("The download isn't what its maker published. tako deleted it.")
+    );
+    assert_eq!(
+        acme.details.as_deref(),
+        Some("The download of agent-acp 1.2.3 doesn't match its checksum.")
     );
     assert!(!takod.home().join("adapters/@acme/agent-acp@1.2.3").exists());
 }

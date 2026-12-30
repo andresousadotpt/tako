@@ -113,7 +113,7 @@ It follows these docs:
 ├── sessions/<session>/pull-requests.yaml  its PR draft and pull requests
 ├── sessions/<session>/merged/<arm>.yaml  what the diff story of a merged change needs
 ├── sessions/<session>/copies/<folder hash>/  tako's copies of a folder with no repo (TDD 0017)
-├── adapters/                    npm adapters, in <package>@<version>/
+├── adapters/                    npm adapters, in <package>@<version>/, or with -alone
 ├── worktrees/                   one per arm, in <repo ID>/<session>/<arm>/
 ├── tries/<random name>/         the copy that a coding exercise's test runs in (TDD 0023)
 ├── scratch/<session>/           the scratch folder of a session with no folder (TDD 0017)

@@ -62,6 +62,23 @@ pub struct NpmStart {
     pub version: String,
     pub sha256: String,
     pub agent_version: Option<AgentVersion>,
+    pub own_program: Option<OwnProgram>,
+    pub megabytes: Option<AdapterMegabytes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnProgram {
+    pub command: String,
+    pub env: String,
+    pub oldest_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterMegabytes {
+    pub alone: u64,
+    pub with_agent: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -265,6 +282,8 @@ struct StartFields {
     version: Option<String>,
     sha256: Option<String>,
     agent_version: Option<AgentVersion>,
+    own_program: Option<OwnProgram>,
+    megabytes: Option<AdapterMegabytes>,
     #[serde(default)]
     pty: bool,
 }
@@ -445,6 +464,9 @@ fn start_form(fields: StartFields) -> Result<Start, String> {
         (None, Some(_)) if fields.agent_version.is_some() => {
             Err("agent_version works only with adapter, not with command.".to_string())
         }
+        (None, Some(_)) if fields.own_program.is_some() || fields.megabytes.is_some() => {
+            Err("own_program and megabytes work only with adapter, not with command.".to_string())
+        }
         (None, Some(command)) => Ok(Start::Command(CommandStart {
             command,
             args: fields.args,
@@ -472,12 +494,34 @@ fn npm_start(adapter: String, fields: StartFields) -> Result<Start, String> {
     if let Some(agent_version) = &fields.agent_version {
         check_agent_version(agent_version)?;
     }
+    if let Some(own_program) = &fields.own_program {
+        check_own_program(own_program)?;
+    }
     Ok(Start::Npm(NpmStart {
         adapter,
         version,
         sha256: checked_sha256(sha256)?,
         agent_version: fields.agent_version,
+        own_program: fields.own_program,
+        megabytes: fields.megabytes,
     }))
+}
+
+fn check_own_program(own: &OwnProgram) -> Result<(), String> {
+    let is_a_name = !own.command.trim().is_empty() && !own.command.contains('/');
+    if !is_a_name {
+        return Err(format!(
+            "own_program.command must be a program's name, like claude, but it's {:?}.",
+            own.command
+        ));
+    }
+    if own.env.trim().is_empty() || own.env.contains('=') {
+        return Err(format!(
+            "own_program.env must be a variable's name, like CODEX_PATH, but it's {:?}.",
+            own.env
+        ));
+    }
+    own.oldest_version.as_deref().map_or(Ok(()), check_version)
 }
 
 fn check_agent_version(agent_version: &AgentVersion) -> Result<(), String> {
@@ -578,8 +622,52 @@ mod tests {
                 version: "0.118.1".to_string(),
                 sha256: SHA.to_string(),
                 agent_version: None,
+                own_program: None,
+                megabytes: None,
             })
         );
+    }
+
+    #[test]
+    fn reads_which_program_of_yours_an_adapter_can_run() {
+        let own = |value: &str| format!("{}    own_program: {value}\n", npm_profile());
+        let sizes = "    megabytes: { alone: 56, with_agent: 381 }\n";
+        let text = own("{ command: acme, env: ACME_PATH, oldest_version: 2.1.327 }") + sizes;
+        let Start::Npm(npm) = parsed(&text).start else {
+            panic!("not the npm form");
+        };
+        assert_eq!(
+            npm.own_program,
+            Some(OwnProgram {
+                command: "acme".to_string(),
+                env: "ACME_PATH".to_string(),
+                oldest_version: Some("2.1.327".to_string()),
+            })
+        );
+        assert_eq!(
+            npm.megabytes,
+            Some(AdapterMegabytes {
+                alone: 56,
+                with_agent: 381,
+            })
+        );
+        for (bad, reason) in [
+            ("{ command: /bin/acme, env: ACME_PATH }", "a program's name"),
+            ("{ command: acme, env: A=B }", "a variable's name"),
+            (
+                "{ command: acme, env: ACME_PATH, oldest_version: '2' }",
+                "an exact version",
+            ),
+        ] {
+            let message = error(&own(bad)).message;
+            assert!(message.contains(reason), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_command_takes_no_own_program() {
+        let text = "name: a\nstart:\n    command: a\n    own_program: { command: b, env: B }\n";
+        assert!(error(text).message.contains("work only with adapter"));
     }
 
     #[test]
@@ -926,6 +1014,8 @@ mod tests {
                 version: "1.0.0-beta.2".to_string(),
                 sha256: SHA.to_string(),
                 agent_version: None,
+                own_program: None,
+                megabytes: None,
             })
         );
     }

@@ -69,6 +69,7 @@ pub enum Ending {
     ArmFailed(ArmFailed, Option<Refusal>),
     TurnFailed(ArmFailed),
     StartingAgain(Starting),
+    GettingReady { agent: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +528,13 @@ impl LiveSession {
     }
 
     pub fn endings(&self, arm: &ArmId) -> Vec<Ending> {
+        let waits_for_fetch = self
+            .arm_info(arm)
+            .filter(|info| info.waits_for_fetch && info.state == ArmState::Running);
+        if let Some(info) = waits_for_fetch {
+            let agent = info.agent.clone();
+            return vec![Ending::GettingReady { agent }];
+        }
         if let Some(starting) = self.starting(arm) {
             return vec![Ending::StartingAgain(starting)];
         }
@@ -754,6 +762,7 @@ mod tests {
             paused: None,
             in_turn: false,
             waits_for: None,
+            waits_for_fetch: false,
             failure: None,
             goes_on: false,
             has_agent_session: true,
@@ -871,6 +880,7 @@ mod tests {
             paused: Some(paused.clone()),
             in_turn: true,
             waits_for: None,
+            waits_for_fetch: false,
             failure: None,
             goes_on: false,
             has_agent_session: true,

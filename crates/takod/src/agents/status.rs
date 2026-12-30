@@ -1,19 +1,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use tako_protocol::agent::{Agent, AgentCli, AgentState};
 
-use super::adapter;
+use super::adapter::{self, Contents};
 use super::env::AgentEnv;
 use super::installer;
 use super::load::{Definition, Loaded};
+use super::own_agent::{self, Choice, Copy};
 use super::profile::{Attach, CommandStart, NpmStart, Start};
-use super::run::run_within;
 use super::start::{self, NODE, NotReady};
-
-pub const VERSION_LIMIT: Duration = Duration::from_secs(2);
+use super::version::{self, VERSION_LIMIT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
@@ -65,6 +63,7 @@ fn describe_with(
             attach: None,
             hides_tools: Vec::new(),
             has_sandbox: false,
+            details: None,
         },
         Loaded::Usable(definition) => {
             let mut agent = describe_usable(home, definition, probe);
@@ -72,6 +71,7 @@ fn describe_with(
                 agent.state = AgentState::Fetching;
                 agent.reason = None;
             } else if let Some(problem) = problem.filter(|_| agent.state != AgentState::NeedsNode) {
+                agent.details.clone_from(&problem.details);
                 agent.state = problem.state;
                 agent.reason = Some(problem.reason.clone());
             }
@@ -107,6 +107,7 @@ fn describe_usable(home: &Path, definition: &Definition, probe: &Probe) -> Agent
             .map(|deny| deny.tools.hidden())
             .unwrap_or_default(),
         has_sandbox: profile.sandbox.is_some(),
+        details: None,
     }
 }
 
@@ -123,6 +124,8 @@ type State = (AgentState, Option<String>, Option<String>);
 
 fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> State {
     let version = Some(npm.version.clone());
+    let packaged_version =
+        |contents| adapter::agent_version(home, npm, contents).or_else(|| version.clone());
     let has_node = [NODE, installer::NPM]
         .iter()
         .all(|program| env.find(Path::new(program)).is_some());
@@ -130,13 +133,28 @@ fn npm_state(home: &Path, shown_name: &str, npm: &NpmStart, env: &AgentEnv) -> S
         return (
             AgentState::NeedsNode,
             Some(start::needs_node(shown_name, env).reason),
-            version,
+            packaged_version(Contents::WithAgent),
         );
     }
-    if adapter::is_installed(home, npm) {
-        (AgentState::Ready, None, version)
-    } else {
-        (AgentState::NeedsFetch, None, version)
+    let describe = |state, copy: &Copy| {
+        let packaged = adapter::agent_version(home, npm, copy.contents);
+        match copy.own_agent.as_ref().map(|own| own.version.clone()) {
+            Some(own) => {
+                let warning = version_warning(packaged.as_deref(), own.as_deref());
+                (state, warning, own)
+            }
+            None => (state, None, packaged_version(copy.contents)),
+        }
+    };
+    let refuse = |not_ready: NotReady, version| (not_ready.state, Some(not_ready.reason), version);
+    match own_agent::choose(home, npm, env) {
+        Choice::Installed(copy) => describe(AgentState::Ready, &copy),
+        Choice::NeedsFetch(copy) => describe(AgentState::NeedsFetch, &copy),
+        Choice::NoAgent => refuse(start::no_agent(shown_name, npm, env), None),
+        Choice::TooOld {
+            version: yours,
+            oldest,
+        } => refuse(start::too_old(&yours, &oldest), Some(yours)),
     }
 }
 
@@ -156,19 +174,7 @@ fn command_state(
 }
 
 fn installed_version(program: &Path, version_args: &[String], probe: &Probe) -> Option<String> {
-    let mut command = Command::new(program);
-    command.args(version_args).env("PATH", &probe.env.path);
-    let finished = run_within(&mut command, probe.version_limit).ok()?;
-    let printed = if finished.stdout.trim().is_empty() {
-        finished.stderr
-    } else {
-        finished.stdout
-    };
-    printed
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_string)
+    version::printed_by(program, version_args, &probe.env.path, probe.version_limit)
 }
 
 fn version_warning(tested: Option<&str>, installed: Option<&str>) -> Option<String> {
@@ -188,7 +194,7 @@ mod tests {
     use tako_protocol::agent::{AgentSource, PermissionMode};
 
     use super::*;
-    use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start};
+    use crate::agents::adapter::tests::{FakeInstaller, TARBALL, npm_start, whole};
     use crate::agents::profile;
 
     const TEST_LIMIT: Duration = Duration::from_secs(60);
@@ -328,8 +334,7 @@ mod tests {
         let npm = npm_start(TARBALL);
         adapter::fetch(
             home.path(),
-            &npm,
-            None,
+            &whole(&npm),
             &FakeInstaller::serving(TARBALL),
             &env,
         )
@@ -361,6 +366,7 @@ mod tests {
         let problem = NotReady {
             state: AgentState::Broken,
             reason: "changed on disk".to_string(),
+            details: None,
         };
         let agent = describe(
             Path::new("/unused"),

@@ -43,6 +43,7 @@ mod copy_text;
 mod delete_session;
 mod diff_story;
 mod editor;
+mod getting_an_agent;
 mod keep_rule;
 mod loop_canvas;
 mod message_links;
