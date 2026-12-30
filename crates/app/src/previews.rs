@@ -60,6 +60,7 @@ mod pull_request_story;
 pub mod pull_requests;
 mod rename_session;
 mod repo_symbols;
+mod repos_page;
 pub mod right_pane;
 mod settings_page;
 mod start_again;

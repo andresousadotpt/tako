@@ -58,6 +58,7 @@ mod reading_time;
 mod real_takod;
 mod rename_session;
 mod repo_card;
+mod repos_page;
 mod restart_question;
 mod retro_card;
 mod retry;

@@ -33,5 +33,11 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 29. [252-loops-and-learning-pictures-dark.png](252-loops-and-learning-pictures-dark.png): the same in dark
 30. [253-loops-and-learning-states.png](253-loops-and-learning-states.png): Loops and learning: a narrow window, the menu of loops, the keyboard, and what fails
 31. [253-loops-and-learning-states-dark.png](253-loops-and-learning-states-dark.png): the same in dark
+32. [254-repos-states.png](254-repos-states.png): Repos: your default or the repo's own, no results, and what fails
+33. [254-repos-states-dark.png](254-repos-states-dark.png): the same in dark
+34. [255-repos-narrow-list.png](255-repos-narrow-list.png): Repos in a narrow window: the list
+35. [255-repos-narrow-list-dark.png](255-repos-narrow-list-dark.png): the same in dark
+36. [256-repos-narrow-repo.png](256-repos-narrow-repo.png): Repos in a narrow window: one repo
+37. [256-repos-narrow-repo-dark.png](256-repos-narrow-repo-dark.png): the same in dark
 
 Screens 252 and 253 are in [252-loops-and-learning.figcraft](../../waiting/252-loops-and-learning.figcraft) until they move to the page "9 Repos and settings". See [fixes.md](../../fixes.md#repos-and-settings).

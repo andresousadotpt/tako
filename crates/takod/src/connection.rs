@@ -51,6 +51,7 @@ use crate::practice_methods;
 use crate::pull_request_methods;
 use crate::pull_request_story;
 use crate::repo_methods;
+use crate::repo_settings_methods;
 use crate::rule_methods;
 use crate::save_as_methods;
 use crate::secrets::SecretCall;
@@ -313,6 +314,13 @@ impl Connection {
                 repo_methods::branch(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::REPO_LIST => self.reply(id, Ok(self.daemon.list_repos())),
+            method::REPO_SETTINGS_LIST => {
+                self.reply_later(id, repo_settings_methods::list(Arc::clone(&self.daemon)))
+            }
+            method::REPO_SETTINGS_SET => self.reply_later(
+                id,
+                repo_settings_methods::set(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::FILE_CHECK => self.reply(id, file_methods::check(&self.daemon, params)),
             method::FILE_FIND => self.reply_later(
                 id,
@@ -562,6 +570,9 @@ impl Connection {
             method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
             method::LEARNER_STATE => self.reply(id, Ok(learner_methods::state(&self.daemon))),
             method::LEARNER_RESET => self.reply(id, learner_methods::reset(&self.daemon)),
+            method::BUSINESS_KNOWLEDGE_LIST => {
+                self.reply(id, business_knowledge_methods::list(&self.daemon, params))
+            }
             method::BUSINESS_KNOWLEDGE_FIND => self.reply_later(
                 id,
                 business_knowledge_methods::find(Arc::clone(&self.daemon), params.cloned()),

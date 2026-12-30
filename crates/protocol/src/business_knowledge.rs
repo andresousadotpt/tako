@@ -4,8 +4,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::{CallError, Client};
 use crate::method;
-use crate::storage::RepoId;
+use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, SessionId};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRulesParams {
+    pub repo: RepoId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptRules {
+    pub file: PathBuf,
+    pub rules: Vec<String>,
+    pub error: Option<FileError>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleInAPromptParams {
@@ -38,6 +50,11 @@ pub struct KeepRuleResult {
 }
 
 impl Client {
+    pub fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError> {
+        let repo = repo.clone();
+        self.call_with(method::BUSINESS_KNOWLEDGE_LIST, &KeptRulesParams { repo })
+    }
+
     pub fn rule_in_a_prompt(
         &self,
         params: &RuleInAPromptParams,

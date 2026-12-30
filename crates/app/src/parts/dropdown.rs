@@ -28,6 +28,23 @@ pub fn dropdown(id: impl Into<ElementId>, value: impl IntoElement, cx: &App) -> 
         .child(div().text_color(hsla(palette.muted)).child(CHEVRON))
 }
 
+pub fn dropdown_that_filters(
+    id: impl Into<ElementId>,
+    value: impl IntoElement,
+    cx: &App,
+) -> Stateful<Div> {
+    let palette = cx.palette();
+    let active = hsla(palette.active);
+    is_a_stop_for_tab(frame(id, cx))
+        .border_color(hsla(palette.tako_blue))
+        .bg(hsla(palette.tako_blue))
+        .text_color(hsla(palette.on_tako_blue))
+        .cursor_pointer()
+        .focus_visible(move |style| style.border_color(active))
+        .child(value)
+        .child(CHEVRON)
+}
+
 pub fn dropdown_you_cant_open(
     id: impl Into<ElementId>,
     value: impl IntoElement,

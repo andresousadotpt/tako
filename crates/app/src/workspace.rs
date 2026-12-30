@@ -46,6 +46,7 @@ use crate::palette::rows::PickedFile;
 use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
 use crate::practice_page::PracticePage;
 use crate::rename_session::RenameSession;
+use crate::repos_page::{ReposPage, StartASession};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
@@ -85,6 +86,7 @@ pub struct Workspace {
     settings_page: Entity<SettingsPage>,
     arms_page: Entity<ArmsPage>,
     practice_page: Entity<PracticePage>,
+    repos_page: Entity<ReposPage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
@@ -114,6 +116,7 @@ impl Workspace {
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
+        let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
@@ -159,6 +162,16 @@ impl Workspace {
                     workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
+            cx.subscribe_in(
+                &repos_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe(&repos_page, |workspace, _, _: &StartASession, cx| {
+                workspace.select(Selection::Home, cx)
+            }),
             cx.subscribe(&arms_page, |workspace, _, review: &ReviewTheRepo, cx| {
                 workspace.review_the_repo(review, cx)
             }),
@@ -237,6 +250,7 @@ impl Workspace {
             settings_page,
             arms_page,
             practice_page,
+            repos_page,
             session_menu,
             rename_session,
             delete_session,
@@ -293,6 +307,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn repos_page(&self) -> &Entity<ReposPage> {
+        &self.repos_page
+    }
+
+    #[cfg(test)]
     pub fn new_session_view(&self) -> &Entity<NewSessionView> {
         &self.new_session_view
     }
@@ -317,6 +336,10 @@ impl Workspace {
         self.show_or_leave_the_arms_page(&selection, cx);
         self.practice_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Practice) => page.open(cx),
+            _ => page.close(),
+        });
+        self.repos_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Repos) => page.open(cx),
             _ => page.close(),
         });
         self.selection = selection;
@@ -798,6 +821,8 @@ impl Workspace {
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.arms_page
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
+        self.repos_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
@@ -1030,6 +1055,7 @@ impl Render for Workspace {
                     rename: &self.rename_session,
                     arms,
                     ready: self.practice_page.read(cx).ready(),
+                    repos: self.connection.read(cx).repos().len(),
                     window,
                 },
                 cx,
@@ -1042,6 +1068,7 @@ impl Render for Workspace {
                     settings: &self.settings_page,
                     arms: &self.arms_page,
                     practice: &self.practice_page,
+                    repos: &self.repos_page,
                 },
                 banner,
                 cx,

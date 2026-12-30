@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::session::SessionRepo;
-use tako_protocol::storage::{ListedRepo, RepoBranchResult};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoId};
 
 use crate::daemon::Daemon;
 use crate::params::field;
@@ -34,6 +34,19 @@ pub async fn branch(
     Ok(RepoBranchResult {
         branch: lines.and_then(|lines| lines.into_iter().next()),
     })
+}
+
+pub fn yours(daemon: &Daemon) -> Vec<ListedRepo> {
+    let mut repos = daemon.list_repos().repos;
+    repos.retain(|listed| !listed.repo.is_a_folder());
+    repos
+}
+
+pub fn one_of_yours(daemon: &Daemon, repo: &RepoId) -> Result<ListedRepo, RpcError> {
+    let mut repos = yours(daemon).into_iter();
+    repos
+        .find(|listed| listed.repo == *repo)
+        .ok_or_else(|| RpcError::not_found("repo", &repo.0))
 }
 
 pub fn list(home: &Path, newest_first: &[SessionFile]) -> Vec<ListedRepo> {
@@ -70,7 +83,6 @@ fn current_repos(file: &SessionFile) -> impl Iterator<Item = &SessionRepo> {
 #[cfg(test)]
 mod tests {
     use tako_protocol::agent::PermissionMode;
-    use tako_protocol::storage::RepoId;
     use tako_protocol::types::SessionId;
 
     use super::*;

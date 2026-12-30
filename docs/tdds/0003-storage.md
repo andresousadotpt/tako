@@ -293,7 +293,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 
 **Watch.** The watcher covers `~/.tako`. Most editors save by writing a new file and renaming it, so the router matches on the path, not the inode.
 
-**A repo's settings** are in `repos/<repo ID>/settings.yaml`. They hold `git.host` and `git.base_remote` ([TDD 0011](0011-git.md#git-host-layer)), and `git.hooks`, which turns git hooks on when `takod` makes a worktree, commits, and pushes ([TDD 0011](0011-git.md#push-and-pull-requests)). `git_host.set` edits a key the same way. `takod` reads the file each time it needs it, so nothing watches it yet. The Repos page adds more keys.
+**A repo's settings** are in `repos/<repo ID>/settings.yaml`. They hold `git.host` and `git.base_remote` ([TDD 0011](0011-git.md#git-host-layer)), and `git.hooks`, which turns git hooks on when `takod` makes a worktree, commits, and pushes ([TDD 0011](0011-git.md#push-and-pull-requests)). `git_host.set` edits a key the same way. `takod` reads the file each time it needs it. When the file changes, `takod` tells the app and checks the language servers again. The [Repos page](0024-repos-page.md) saves `learning_dial` and `default_loop` there.
 
 ### Watcher
 

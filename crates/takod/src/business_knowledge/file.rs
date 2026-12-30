@@ -31,7 +31,11 @@ pub fn on_one_line(text: &str) -> String {
 }
 
 pub fn has(text: &str, rule: &str) -> bool {
-    text.lines().filter_map(rule_on).any(|kept| kept == rule)
+    rules_in(text).any(|kept| kept == rule)
+}
+
+pub fn rules_in(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(rule_on)
 }
 
 pub fn add(home: &Path, repo: &RepoId, rule: &str) -> io::Result<()> {
