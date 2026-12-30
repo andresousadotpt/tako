@@ -79,7 +79,10 @@ This changes [0003](0003-agents.md): the agent itself is no longer pinned. When 
 2. The six missing profiles, OpenCode first (#297).
 3. The list with **Install**, **Update**, and **Remove**. Node when you have none.
 
-New mockups come first: the arm while it fetches, a failed fetch, no agent found, and the list.
+@andresousadotpt approved the mockups on 2026-12-30:
+
+- [Screen 257](../../design/previews/repos-and-settings/257-add-agent.png): the list.
+- [Screen 258](../../design/previews/repos-and-settings/258-getting-an-agent.png): the first message, no agent, the install and sign-in, and what goes wrong.
 
 ## Open
 
