@@ -142,7 +142,7 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 ### Overlay and panel
 
 - **Overlay.** `Workspace` draws the view over itself: 600 px wide, 150 px from the top, on the `dim` color of [TDD 0009](0009-theme.md#color-roles). It doesn't use gpui-component's `Dialog`, which needs its `Root` view. Closing it gives the focus back to what had it, so a half-written prompt stays.
-- **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. The card is centered, 150 px from the top of the screen. tako turns off the shadow macOS adds, because it draws a box around the clear part. It's a new view each time, so it always opens empty.
+- **Panel.** A `PopUp` window, clear around the card, with the same card and no dimming. The card is centered, 150 px from the top of the screen. tako turns off the shadow macOS adds, because it draws a box around the clear part. It's a new view each time, so it always opens empty. tako shows the window only once it's in its place: GPUI moves a new window to its screen after it shows it.
 - **What closes the panel:** Esc, ⌥ Space, ⌘K, Cmd+W, a click outside the card, and losing the focus. If you leave while a task starts, the panel stays until the task has started, so an error isn't lost.
 - **Enter in the panel** closes it. If the row needs the main window, tako opens or shows that window, brings tako to the front, and runs the row there. Quit, Stop all and quit, and the appearance actions need no window.
 - **Close window in the panel** closes the main window and leaves the other app in front. With no window open, the palette doesn't list it, not even when you type its name.

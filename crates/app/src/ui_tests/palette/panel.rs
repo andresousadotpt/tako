@@ -9,7 +9,7 @@ use tako_protocol::language_server::TextPlace;
 
 use super::*;
 use crate::editor::question::Leaving;
-use crate::palette::panel::PalettePanel;
+use crate::palette::panel::{PalettePanel, window_options};
 use crate::palette::rows::Pick;
 use crate::palette::view::{PickRow, WAIT_FOR_FILES};
 use crate::shortcut::fake::FakeHost;
@@ -44,12 +44,6 @@ impl OverAnotherApp {
 
     fn press_the_shortcut(&self, cx: &mut TestAppContext) {
         press_the_shortcut(&self.host, cx);
-        if let Some(panel) = cx.update(|cx| shell::panel(cx)) {
-            panel
-                .update(cx, |_, window, _| window.activate_window())
-                .unwrap();
-            cx.run_until_parked();
-        }
     }
 
     fn panel(&self, cx: &mut TestAppContext) -> WindowHandle<PalettePanel> {
@@ -123,6 +117,16 @@ fn in_another_app_the_panel_opens_and_the_window_stays_as_it_is(cx: &mut TestApp
     assert_eq!(app.host.shadows_removed.get(), 1);
     assert!(!is_open(&app.harness, cx));
     assert_eq!(app.harness.selection(cx), Selection::Home);
+}
+
+#[gpui::test]
+fn the_panel_shows_only_once_it_is_on_its_screen(cx: &mut TestAppContext) {
+    let app = OverAnotherApp::with_the_window_open(two_sessions(), cx);
+    let panel = app.panel(cx);
+    cx.update(|cx| {
+        assert!(!window_options(cx).show);
+        assert_eq!(cx.active_window(), Some(panel.into()));
+    });
 }
 
 #[gpui::test]

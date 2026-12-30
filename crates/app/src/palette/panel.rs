@@ -36,6 +36,7 @@ impl PalettePanel {
                 shell::close_the_panel(cx);
             }
         });
+        window.activate_window();
         PalettePanel {
             view,
             _subscriptions: [picked, left],
@@ -85,6 +86,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
         window_bounds: bounds.map(WindowBounds::Windowed),
         display_id: display.map(|display| display.id()),
         titlebar: None,
+        show: false,
         kind: WindowKind::PopUp,
         is_movable: false,
         is_resizable: false,
