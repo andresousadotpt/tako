@@ -38,6 +38,7 @@ Every decision serves three goals, in this order:
 | [0022](0022-model-engine.md)       | Run models with ONNX Runtime from Microsoft's own release, through `ort`, in a process of their own                                          | Accepted |
 | [0023](0023-docs-site.md)          | Publish every doc in the repo as one site, built with Starlight, on GitHub Pages                                                             | Accepted |
 | [0024](0024-arm-and-loop-files.md) | Arm files with one job and five tool words, and loop files with one list of stages and gates                                                 | Accepted |
+| [0025](0025-getting-agents.md)     | tako runs the agent you have, fetches only its small adapter, and installs other agents from a list                                          | Proposed |
 
 ## Speed budget
 
