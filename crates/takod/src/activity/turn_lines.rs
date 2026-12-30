@@ -25,10 +25,7 @@ pub struct WorktreeAtStart {
 impl WorktreeAtStart {
     pub fn read(git: &Git, worktree: &Path) -> Result<WorktreeAtStart, GitError> {
         let own = tempfile::tempdir().map_err(GitError::Files)?;
-        let theirs = git.read_line(worktree, &OBJECTS)?;
-        let git = git
-            .with_hooks(Hooks::Off, worktree)?
-            .with_objects(own.path(), Path::new(&theirs));
+        let git = with_own_objects(git, worktree, own.path())?;
         let tree = tree_of(&git, worktree)?;
         Ok(WorktreeAtStart {
             git,
@@ -51,7 +48,13 @@ impl WorktreeAtStart {
     }
 }
 
-fn tree_of(git: &Git, worktree: &Path) -> Result<String, GitError> {
+pub fn with_own_objects(git: &Git, worktree: &Path, own: &Path) -> Result<Git, GitError> {
+    let theirs = git.read_line(worktree, &OBJECTS)?;
+    let git = git.with_hooks(Hooks::Off, worktree)?;
+    Ok(git.with_objects(own, Path::new(&theirs)))
+}
+
+pub fn tree_of(git: &Git, worktree: &Path) -> Result<String, GitError> {
     let index = changes::index_with(git, worktree, &[])?;
     let git = git.clone().with_index(index.path());
     for step in staging::of_everything(&git, worktree, &GO_ON_AFTER_AN_ERROR)? {

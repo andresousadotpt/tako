@@ -27,6 +27,7 @@ use super::batch::{BATCH_GAP, Batch};
 use super::comeback::Opened;
 use super::context_meter::{self, ContextMeter};
 use super::failure::{Failing, Failure};
+use super::fixes::ArmFixes;
 use super::gate::ArmGate;
 use super::limits::Limits;
 use super::model::{self as arm_model, Applied, ModelFailure, ModelPlan};
@@ -249,6 +250,7 @@ struct Runner {
     flush_at: Option<Instant>,
     context: ContextMeter,
     known_calls: KnownCalls,
+    fixes: ArmFixes,
     opened: Opened,
     holds_work: bool,
     old_thread: Option<String>,
@@ -303,6 +305,13 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
             }
             let old_thread = spec.workplace.old_thread().map(str::to_string);
             remember_models(&daemon, &spec.agent, &model);
+            let fixes = ArmFixes::new(
+                &daemon,
+                &spec.session,
+                &spec.arm,
+                &place,
+                spec.requests.clone(),
+            );
             let runner = Runner {
                 daemon,
                 spec,
@@ -323,6 +332,7 @@ pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, commands: Commands) {
                 flush_at: None,
                 context: ContextMeter::default(),
                 known_calls: KnownCalls::default(),
+                fixes,
                 opened,
                 holds_work: opened.has_old_work(),
                 old_thread,
@@ -740,7 +750,10 @@ impl Runner {
                     self.handle(event).await;
                     Flow::Go
                 }
-                ended = turn_end(&mut self.turn), if self.turn.is_some() => self.end_turn(ended),
+                ended = turn_end(&mut self.turn), if self.turn.is_some() => {
+                    self.fixes.turn_ended().await;
+                    self.end_turn(ended)
+                }
                 () = self.process.exited() => Flow::Crashed,
             };
             if let Flow::Crashed = flow {
@@ -952,6 +965,7 @@ impl Runner {
         let prompting = Arc::new(AtomicBool::new(false));
         let started = Arc::clone(&prompting);
         let daemon = Arc::clone(&self.daemon);
+        let fixes = self.fixes.clone();
         let (session_id, arm, repo) = (
             self.spec.session.clone(),
             self.spec.arm.clone(),
@@ -962,6 +976,7 @@ impl Runner {
                 Some(writing) => Some(writing.start().await?),
                 None => None,
             };
+            fixes.turn_began(writes.is_some()).await;
             started.store(true, Ordering::Release);
             activity::turn_began(
                 &daemon,
@@ -1040,6 +1055,8 @@ impl Runner {
         match event {
             AgentEvent::Update(update) => {
                 self.follow_agent_mode(&update).await;
+                let was_stopped = self.turn.as_ref().is_some_and(|turn| turn.is_canceled);
+                self.fixes.hear(&update, was_stopped).await;
                 self.handle_update(update);
             }
             AgentEvent::Permission(request) => self.handle_permission(*request),

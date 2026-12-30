@@ -3,6 +3,7 @@ use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::time::Instant;
 
 use ignore::{DirEntry, WalkBuilder};
 pub use tako_protocol::worktree::WhyLeftOut;
@@ -23,6 +24,7 @@ pub struct Limits {
     pub files: usize,
     pub bytes: u64,
     pub bytes_of_a_file: u64,
+    pub deadline: Option<Instant>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +50,7 @@ impl Default for Limits {
             files: 50_000,
             bytes: 1024 * MB,
             bytes_of_a_file: 10 * MB,
+            deadline: None,
         }
     }
 }
@@ -83,6 +86,7 @@ impl<'a> Listing<'a> {
             })
             .build();
         for entry in entries {
+            listing.check_time()?;
             let looked_at = entry.and_then(|entry| Ok((entry.metadata()?, entry)));
             match looked_at {
                 Ok((metadata, entry)) => listing.add(listing.within(entry.path()), &metadata)?,
@@ -137,6 +141,14 @@ impl<'a> Listing<'a> {
     fn leave_out(&mut self, path: PathBuf, why: WhyLeftOut) -> Result<(), CantSave> {
         self.left_out.push(LeftOut { path, why });
         self.check_limits()
+    }
+
+    fn check_time(&self) -> Result<(), CantSave> {
+        let deadline = self.limits.deadline;
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(CantSave::from(io::Error::from(io::ErrorKind::TimedOut)));
+        }
+        Ok(())
     }
 
     fn check_limits(&self) -> Result<(), CantSave> {

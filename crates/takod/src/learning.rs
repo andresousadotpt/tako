@@ -26,7 +26,8 @@ pub use explain::{Checked, answer as explain_back};
 pub use guess::answer;
 pub use items_follow::items_follow_the_code;
 pub use keep::{
-    SCRIBE, ended as scribe_ended, fixed_error, gives_the_place_back, scribe_of, takes_a_place,
+    SCRIBE, can_still_make_an_item, ended as scribe_ended, fixed_error, gives_the_place_back,
+    scribe_of, takes_a_place,
 };
 pub use of_run::LearningOfRun;
 pub use retro::{answer as answer_retro, close_compare};
