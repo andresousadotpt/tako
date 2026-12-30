@@ -434,7 +434,12 @@ fn a_program_that_isnt_installed_says_how_to_install_it() {
     let no_component = "#!/bin/sh\nexit 1\n";
     fs::write(setup.editor.bin.path().join("rust-analyzer"), no_component).unwrap();
     setup.editor.open_text(&setup.code);
-    let shown = setup.choose(RunIn::YourFolder, RunIn::Off);
+    let first = setup.choose(RunIn::YourFolder, RunIn::Off);
+    let shown = if first.is_being_looked_for() {
+        setup.editor.next_state(ServerState::NotInstalled)
+    } else {
+        first
+    };
     assert_eq!(shown.state, ServerState::NotInstalled);
     let install = "rustup component add rust-analyzer";
     assert_eq!(shown.install.as_deref(), Some(install));
