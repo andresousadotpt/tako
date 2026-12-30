@@ -2892,14 +2892,10 @@ pub fn agent_for_new_arm(
         .and_then(|model| model.agent.clone())
         .or_else(|| your_model.and_then(|model| model.agent.clone()))
         .or_else(|| {
-            [
-                AgentState::Ready,
-                AgentState::Fetching,
-                AgentState::NeedsFetch,
-            ]
-            .into_iter()
-            .find_map(|state| agents.iter().find(|agent| agent.state == state))
-            .map(|agent| agent.name.clone())
+            agents
+                .iter()
+                .find(|agent| agent.state.can_start_an_arm())
+                .map(|agent| agent.name.clone())
         })
 }
 
@@ -2980,17 +2976,25 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_tako_still_has_to_get_can_take_a_new_arm() {
-        let agents = [
-            agent("aider", AgentState::NotInstalled),
-            agent("claude-code", AgentState::NeedsFetch),
-            agent("codex", AgentState::Fetching),
-            agent("goose", AgentState::Ready),
-        ];
-        let first = |agents: &[Agent]| agent_for_new_arm(None, None, agents);
-        assert_eq!(first(&agents), Some("goose".to_string()));
-        assert_eq!(first(&agents[..3]), Some("codex".to_string()));
-        assert_eq!(first(&agents[..2]), Some("claude-code".to_string()));
-        assert_eq!(first(&agents[..1]), None);
+    fn an_agent_tako_still_has_to_get_keeps_its_place_in_the_list() {
+        let agents = |state| {
+            [
+                agent("aider", AgentState::NotInstalled),
+                agent("claude-code", state),
+                agent("opencode", AgentState::Ready),
+            ]
+        };
+        let first = |state| agent_for_new_arm(None, None, &agents(state));
+        for state in [
+            AgentState::NeedsFetch,
+            AgentState::Fetching,
+            AgentState::Ready,
+        ] {
+            assert_eq!(first(state), Some("claude-code".to_string()));
+        }
+        assert_eq!(
+            first(AgentState::NotInstalled),
+            Some("opencode".to_string())
+        );
     }
 }

@@ -238,6 +238,7 @@ mod tests {
             accept_edits: row("workspace-write", false),
             auto_review: row("agent", false),
             full_access: row("agent-full-access", false),
+            env: std::collections::BTreeMap::new(),
         }
     }
 

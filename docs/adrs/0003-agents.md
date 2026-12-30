@@ -243,6 +243,7 @@ modes:
 - `option` is the ID of the agent's config option for the mode.
 - A mode with no row is grayed out.
 - `refuse_all` makes tako refuse every permission request in that mode.
+- `env` sends config that the modes need, at every start: variables, each with text or a map that tako writes as JSON. It's for an agent that has no modes of its own that fit, but takes new ones as config. OpenCode's `build` edits and runs commands without asking, so its profile sends `tako-read-only`, `tako-ask`, and `tako-accept-edits` ([0019](0019-shipped-agents.md#opencodes-modes)). Optional.
 
 #### Requests
 
@@ -273,6 +274,7 @@ tako passes its deny rules to the agent at the start, in every mode ([0013](0013
 
 - `run`, `edit`, `read`, `fetch`, and `mcp` turn each [rule](0013-permission-modes.md#rules) into the agent's own syntax. `{cmd}`, `{path}`, `{host}`, `{srv}`, and `{tool}` come from the rule. `{path}` is absolute.
 - `run_any` is the text that matches anything inside the agent's `run` rules, like `*`. With it, tako adds rules that also match git's own options before a command, like `git -C . push` ([TDD 0006](../tdds/0006-gates.md#deny-hand-off)). Optional.
+- `relative_paths` is `true` for an agent that names a file in the arm's folder by its path from there, like `src/a.rs`, and whose `*` also matches `/`. tako then sends each path in every form that the agent could use: from the root of the disk, from the arm's folder, and without `**/`, for a file right in the folder. Optional.
 - `pass` says how the rules reach the agent:
 
     | `pass` | What tako does                                                           |
@@ -283,6 +285,7 @@ tako passes its deny rules to the agent at the start, in every mode ([0013](0013
     | `file` | Writes `text` to a file tako owns, then adds `arg`. `{file}` is its path |
 
 - `join` goes between rules in `{rules}`. The default is a new line.
+- When `modes.env` and `pass` set the same variable, and both are JSON objects, tako joins them into one. Lists go one after the other.
 - `escape` is `json` or `toml`. tako escapes each value from a rule before it fills the template. With no `escape`, tako refuses a value with a new line.
 - `tools` lists the agent's whole tools behind each word of an arm file's [`tools`](0024-arm-and-loop-files.md#arm-file): `run`, `edit`, `read`, and `fetch`. When an arm's list leaves a word out, tako sends these names as they are, next to the rules. Optional. Claude Code's:
 
@@ -333,11 +336,13 @@ Two more forms fit an agent that takes trust per folder:
 | ----------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code | `meta`: `claudeCode.options.settingSources: [user]`                             | The `project` and `local` setting sources: `.claude/settings.json` and `settings.local.json` with their hooks, permissions, and env, `.mcp.json` servers, `CLAUDE.md`, `CLAUDE.local.md`, rules, and the repo's skills, commands, and subagents |
 | Codex       | `env`: `CODEX_CONFIG: { projects: { "{folder}": { trust_level: untrusted } } }` | The repo's `.codex/` layer: config, hooks, and rules                                                                                                                                                                                            |
+| OpenCode    | `env`: `OPENCODE_DISABLE_PROJECT_CONFIG: "1"`                                   | `opencode.json`, `.opencode/` with its plugins, `AGENTS.md`, and the repo's skills                                                                                                                                                              |
 
-Both values come from the pinned adapters' source, read on 2026-12-19:
+The first two values come from the pinned adapters' source, read on 2026-12-19:
 
 - **Claude Code.** `claude-agent-acp` 0.118.1 sets `settingSources: ["user", "project", "local"]`, then spreads `_meta.claudeCode.options` over it, so tako's value wins (npm tarball, `dist/v1/acp-agent.js` and `dist/v2/agent.js`). The Agent SDK 0.3.347 it pins documents each source. Claude Code's MCP docs list "exclude project settings with `settingSources`" as one way to keep `.mcp.json` servers out. tako doesn't use `strictMcpConfig` here: it also drops your own servers.
 - **Codex.** `codex-acp` 2.16.1 reads the `CODEX_CONFIG` env as JSON and passes its `projects` table to the Codex app-server as `-c projects=…` (`src/CodexConfigOverride.ts`). Codex 0.178.0 merges that flag over `~/.codex/config.toml`, looks up the trust of the folder, its project root, and its git root, and disables the project layer of a folder marked `untrusted` (`codex-rs/config/src/loader/mod.rs` at `rust-v0.178.0`). The adapter marks a folder trusted only when no trust record names the folder or its git root. tako's record names it, so the adapter leaves it untrusted.
+- **OpenCode.** Checked by running OpenCode 2.5.1 on 2026-12-30, in a repo with a server, a plugin, a skill, and an `AGENTS.md`. With the variable, it used none of them. Without it, it ran the server and the plugin at the start.
 
 What still loads in a repo you haven't trusted:
 
@@ -434,6 +439,7 @@ Rate limits weren't reached: a cheap prompt can't reach one. The shapes come fro
 
 ## Changes
 
+- **2026-12-30:** Two new optional fields for OpenCode: [`modes.env`](#modes) and [`deny.relative_paths`](#deny). `mcp_config` also reads a server with its whole `command` in one list, with the types `local` and `remote` ([#297](https://github.com/andresousadotpt/tako/issues/297)).
 - **2026-12-30:** @andresousadotpt decided that tako runs the agent you have, and pins only its adapter. A profile gets [`own_program` and `megabytes`](#start). See [0025](0025-getting-agents.md).
 - **2026-12-27:** @andresousadotpt decided that an agent profile lists the whole tools behind each word of an arm's `tools`, in [`deny.tools`](#deny). A rule like `run(*)` covers one tool, and an agent can have several that do the same job. `without_mcp` came with it, so an arm without `mcp` doesn't load the agent's own servers ([TDD 0019](../tdds/0019-arms-and-loops.md#tools)).
 - **2026-12-23:** @andresousadotpt decided how repo trust covers a link in `repo_config` that points outside the repo: tako hashes where the link leads, shows it in the prompt, and asks again when it changes. It doesn't read what's behind it. A repo with such a link asks once more. See [TDD 0006](../tdds/0006-gates.md#links-out-of-the-repo).

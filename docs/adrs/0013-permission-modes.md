@@ -32,13 +32,15 @@ Sessions and bots use the same five modes, plus one list of allow, ask, and deny
 
 ### Modes
 
-| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity      | Grok Build                            |
-| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | ---------------- | ------------------------------------- |
-| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `strict`         | `ask`, and tako refuses every request |
-| Ask          | Asks before each action your rules don't cover   | `default`           | `read-only`                                 | `default`        | `ask`                                 |
-| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `accept-edits`   | `acceptEdits`                         |
-| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | `auto`           | `auto`                                |
-| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | `always-proceed` | `always-approve`                      |
+| Mode         | What it does                                     | Claude Code         | Codex                                       | Antigravity      | Grok Build                            | OpenCode            |
+| ------------ | ------------------------------------------------ | ------------------- | ------------------------------------------- | ---------------- | ------------------------------------- | ------------------- |
+| Read only    | Reads and plans. Changes nothing                 | `plan`              | `read-only`, and tako refuses every request | `strict`         | `ask`, and tako refuses every request | `tako-read-only`    |
+| Ask          | Asks before each action your rules don't cover   | `default`           | `read-only`                                 | `default`        | `ask`                                 | `tako-ask`          |
+| Accept edits | Edits files in the worktree. Asks for the rest   | `acceptEdits`       | `workspace-write`                           | `accept-edits`   | `acceptEdits`                         | `tako-accept-edits` |
+| Auto review  | The agent's own AI reviewer approves each action | `auto`              | `agent`                                     | `auto`           | `auto`                                | None                |
+| Full access  | Does anything without asking                     | `bypassPermissions` | `agent-full-access`                         | `always-proceed` | `always-approve`                      | `build`             |
+
+OpenCode's three `tako-` modes are config that tako sends at the start ([0019](0019-shipped-agents.md#opencodes-modes)).
 
 - **Names.** "Full access" is the mode that trusts everything. "Auto review" is the mode where an AI reviewer approves, like Cursor's Auto-review. It isn't called "Auto", because in tako [Auto](../loops/README.md#pick-a-loop) is the loop choice.
 - **Only real modes.** tako shows the modes the agent lists in its config options. A mode the agent doesn't offer is grayed out, with the reason. tako never maps it to a different mode.

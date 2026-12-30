@@ -435,12 +435,9 @@ fn with_deny(plan: &StartPlan, delivery: Delivery) -> Result<StartPlan, String> 
     }
     let mut plan = plan.clone();
     plan.args.extend(delivery.args.iter().cloned());
-    plan.env.extend(
-        delivery
-            .env
-            .iter()
-            .map(|(name, value)| (name.clone(), value.into())),
-    );
+    for (name, value) in &delivery.env {
+        delivery::set_env(&mut plan.env, name, value.into());
+    }
     deny::merge_meta(&mut plan.meta, delivery.meta);
     Ok(plan)
 }

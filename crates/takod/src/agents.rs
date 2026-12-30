@@ -6,6 +6,7 @@ pub mod installer;
 pub mod load;
 pub mod manifest;
 pub mod own_agent;
+pub mod path_forms;
 pub mod profile;
 pub mod requests;
 pub mod run;
@@ -176,7 +177,8 @@ impl Agents {
         let mut hashes = self.hashes.lock().unwrap_or_else(PoisonError::into_inner);
         let start = &definition.profile.start;
         let shown_name = &definition.profile.shown_name;
-        let planned = start::plan(&self.home, shown_name, start, env, &mut hashes);
+        let planned = start::plan(&self.home, shown_name, start, env, &mut hashes)
+            .map(|plan| with_its_modes(plan, definition.profile.modes.as_ref()));
         drop(hashes);
         let problem = planned
             .as_ref()
@@ -419,6 +421,19 @@ fn changed_names(old: &Profiles, new: &Profiles) -> Vec<String> {
         .filter(|name| old.get(*name) != new.get(*name))
         .cloned()
         .collect()
+}
+
+fn with_its_modes(plan: StartPlan, modes: Option<&Modes>) -> StartPlan {
+    match modes {
+        Some(modes) => delivery::apply(
+            plan,
+            &Delivery {
+                env: modes.env.clone(),
+                ..Delivery::default()
+            },
+        ),
+        None => plan,
+    }
 }
 
 #[cfg(test)]

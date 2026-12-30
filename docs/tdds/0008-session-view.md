@@ -261,7 +261,7 @@ A session with no arms shows screen 8's empty state instead of the thread: the l
 - **Composer.** Sends to the selected arm with `arm.prompt`, or starts one with `arm.start`. Enter sends, and Shift+Enter adds a line. The round send button shows **Send** on hover. During a turn, it's off and the composer says "Press Esc to cancel the turn." Esc, or **Cancel** on the context card, calls `arm.cancel`. For a stopped or attached arm, the composer is off, with the reason. While a plan waits for you, it sends to the arm that wrote the plan, and ⌘↵ in an empty composer is **Go**. An error from `takod` shows under the composer, and your text stays.
 - **Unsent text.** Each session keeps its own. Pick another session, and the composer shows that session's unsent text, or nothing. Sending clears it. The app keeps it in memory only, so it's gone when you close the window or quit.
 - **Which arm.** The view shows the arm you picked. With none picked, it shows the first arm, or **+ Arm** when the session has none. After `arm.start`, it shows the new arm.
-- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first ready agent in `agent.list`. With none ready, it takes the first one that tako [still has to fetch](0005-agents.md#adapters). The composer says which: "Starts a new Claude Code arm".
+- **The agent for a new arm.** A new arm uses the agent of the session's model, which the [model picker](#model-label-and-picker) sets, then of your default model in `settings.yaml`, then the first agent in `agent.list` that can start an arm. One that [still needs its adapter](0005-agents.md#adapters) counts, so the pick stays the same before and after the fetch. The composer says which: "Starts a new Claude Code arm".
 
 #### When the top bar runs out of room
 
@@ -441,7 +441,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 
 | List   | Rows                                                                                                  | A pick sends                  |
 | ------ | ----------------------------------------------------------------------------------------------------- | ----------------------------- |
-| Agent  | Every agent in `agent.list`. An agent that isn't ready is grayed out, with its `reason`               | `agent` only                  |
+| Agent  | Every agent in `agent.list`. An agent that can't start an arm is grayed out, with its `reason`        | `agent` only                  |
 | Model  | "The agent's default", the agent's `models`, then its `grayed_out_models`, grayed out with the reason | `agent` and `name`            |
 | Effort | "The agent's default", then the agent's efforts for the picked model, as below                        | `agent`, `name`, and `effort` |
 

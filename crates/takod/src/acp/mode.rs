@@ -174,6 +174,7 @@ mod tests {
 
     fn modes() -> Modes {
         Modes {
+            env: std::collections::BTreeMap::new(),
             option: "mode".to_string(),
             read_only: Some(ModeValue {
                 value: "read-only".to_string(),

@@ -28,7 +28,7 @@ Each profile's [`shown_name`](0003-agents.md#shown-name) is the name in the tabl
 | Gemini CLI         | `gemini --acp`, 0.74.1                                 | `gemini --resume {session}`                | `gemini mcp add -s user {name} {command}`                           |
 | Antigravity CLI    | `agy acp`, 1.5.32                                      | `agy --conversation {session}`             | `agy mcp add {name} -- {command}` `[AI INFERRED]`                   |
 | Kiro CLI           | `kiro-cli acp --agent-engine=v3`, 3.12.1               | `kiro-cli chat --v3 --resume-id {session}` | `kiro-cli mcp add --name {name} --scope global --command {command}` |
-| OpenCode           | `opencode acp`, 2.6.4                                  | `opencode --session {session}`             | `opencode mcp add --global {name} -- {command}`                     |
+| OpenCode           | `opencode acp`, 2.5.1                                  | `opencode --session {session}`             | `opencode mcp add --global {name} -- {command}`                     |
 | GitHub Copilot CLI | `copilot --acp --stdio`, 1.0.129, preview              | `copilot --resume={session}`               | `copilot mcp add {name} -- {command}`                               |
 | Grok Build         | `grok agent stdio --no-auto-update`, see [Open](#open) | `grok --resume {session}`                  | `grok mcp add {name} -- {command}`                                  |
 
@@ -39,12 +39,13 @@ Each profile's [`shown_name`](0003-agents.md#shown-name) is the name in the tabl
 
 For an http server, the agent's own server list ([TDD 0007](../tdds/0007-mcp.md#agents-own-configs)), and **Sign in again** ([TDD 0007](../tdds/0007-mcp.md#sign-in-through-the-agent)), known so far:
 
-| Agent       | `mcp_add_http`                                              | `mcp_config`                                   | `mcp_reconnect`  |
-| ----------- | ----------------------------------------------------------- | ---------------------------------------------- | ---------------- |
-| Claude Code | `claude mcp add --transport http --scope user {name} {url}` | `~/.claude.json`, `json`, `/mcpServers`        | `/mcp reconnect` |
-| Codex       | `codex mcp add {name} --url {url}`                          | `~/.codex/config.toml`, `toml`, `/mcp_servers` | `/mcp reconnect` |
+| Agent       | `mcp_add_http`                                              | `mcp_config`                                               | `mcp_reconnect`  |
+| ----------- | ----------------------------------------------------------- | ---------------------------------------------------------- | ---------------- |
+| Claude Code | `claude mcp add --transport http --scope user {name} {url}` | `~/.claude.json`, `json`, `/mcpServers`                    | `/mcp reconnect` |
+| Codex       | `codex mcp add {name} --url {url}`                          | `~/.codex/config.toml`, `toml`, `/mcp_servers`             | `/mcp reconnect` |
+| OpenCode    | `opencode mcp add --global {name} --url {url}`              | `~/.config/opencode/opencode.json`, `json`, `/mcp/servers` | None             |
 
-Both `mcp_add_http` values come from `--help` in Claude Code 2.1.353 and Codex 0.162.1. Both `mcp_reconnect` values come from the adapters' source: `src/mcp-command.ts` in `claude-agent-acp` v0.118.1, and `src/mcp/McpCommand.ts` in `codex-acp` v2.16.1.
+The `mcp_add_http` values come from `--help` in Claude Code 2.1.353, Codex 0.162.1, and OpenCode 2.5.1. tako doesn't read `opencode.jsonc`, the other name OpenCode takes for its config. Both `mcp_reconnect` values come from the adapters' source: `src/mcp-command.ts` in `claude-agent-acp` v0.118.1, and `src/mcp/McpCommand.ts` in `codex-acp` v2.16.1.
 
 ### Login
 
@@ -76,20 +77,45 @@ tako never uses an agent's login methods that pass a key or token through the cl
 | GitHub Copilot CLI | `--deny-tool` and `--deny-url`, per process   | `--disable-builtin-mcps`, `--no-custom-instructions`                                   |
 | Grok Build         | Not confirmed                                 | `GROK_CLAUDE_MCPS_ENABLED=0`, `GROK_CURSOR_MCPS_ENABLED=0`. Its own config still loads |
 
-Kiro's `--workspace-trust=untrusted` also fits the profile's [`untrusted`](0003-agents.md#untrusted) field. Claude Code and Codex ship `untrusted` values: [0003](0003-agents.md#untrusted) lists them. A profile with no `untrusted` gets a warning in a repo you haven't trusted.
+Kiro's `--workspace-trust=untrusted` also fits the profile's [`untrusted`](0003-agents.md#untrusted) field. Claude Code, Codex, and OpenCode ship `untrusted` values: [0003](0003-agents.md#untrusted) lists them. A profile with no `untrusted` gets a warning in a repo you haven't trusted.
 
 An agent with "None" gets tako's warning on the mode picker ([0013](0013-permission-modes.md#how-tako-applies-rules)), and on bots ([0003](0003-agents.md#agent-profiles)).
 
 Each agent's rule syntax:
 
-| Agent              | `run`           | `edit`                  | `read`          | `fetch`                     | `mcp`                 |
-| ------------------ | --------------- | ----------------------- | --------------- | --------------------------- | --------------------- |
-| Claude Code        | `Bash({cmd})`   | `Edit(/{path})`         | `Read(/{path})` | `WebFetch(domain:{host})`   | `mcp__{srv}__{tool}`  |
-| Gemini CLI         | `commandPrefix` | `write_file`, `replace` | `read_file`     | none: no host match         | `mcpName`, `toolName` |
-| OpenCode           | `shell:{cmd}`   | `edit:{path}`           | `read:{path}`   | `webfetch:https://{host}/*` | `{srv}_{tool}`        |
-| GitHub Copilot CLI | `shell({cmd})`  | `write({path})`         | `read({path})`  | `url({host})`               | `{srv}({tool})`       |
+| Agent              | `run`           | `edit`                  | `read`          | `fetch`                   | `mcp`                 |
+| ------------------ | --------------- | ----------------------- | --------------- | ------------------------- | --------------------- |
+| Claude Code        | `Bash({cmd})`   | `Edit(/{path})`         | `Read(/{path})` | `WebFetch(domain:{host})` | `mcp__{srv}__{tool}`  |
+| Gemini CLI         | `commandPrefix` | `write_file`, `replace` | `read_file`     | none: no host match       | `mcpName`, `toolName` |
+| OpenCode           | `shell:{cmd}`   | `edit:{path}`           | `read:{path}`   | `webfetch:*://{host}*`    | `{srv}_{tool}:*`      |
+| GitHub Copilot CLI | `shell({cmd})`  | `write({path})`         | `read({path})`  | `url({host})`             | `{srv}({tool})`       |
 
-`{path}` is absolute. Claude Code reads a leading `/` as the project folder, so an absolute path needs `//`. That's why the template adds one `/`. Claude Code's `run_any` is `*` ([0003](0003-agents.md#deny)).
+`{path}` is absolute. Claude Code reads a leading `/` as the project folder, so an absolute path needs `//`. That's why the template adds one `/`. Claude Code's and OpenCode's `run_any` is `*` ([0003](0003-agents.md#deny)).
+
+OpenCode names a file in the arm's folder by its path from there, so its profile sets [`relative_paths`](0003-agents.md#deny). `webfetch:*://{host}*` also refuses a longer host that starts the same, like `example.community` for `example.com`. Refusing too much is the safe side.
+
+### OpenCode's modes
+
+OpenCode asks only when its config says so. Its own `build` edits files and runs commands with no question, and tako would never see them. So the profile's [`modes.env`](0003-agents.md#modes) sends three agents, OpenCode's word for its modes, in `OPENCODE_CONFIG_CONTENT`:
+
+| tako's mode  | OpenCode's          | What it does                                                                                                                       |
+| ------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Read only    | `tako-read-only`    | Reads and searches. Every other tool is off                                                                                        |
+| Ask          | `tako-ask`          | Reads and searches the arm's folder. Asks for the rest                                                                             |
+| Accept edits | `tako-accept-edits` | The same, and edits files in the arm's folder. Asks before it edits OpenCode's own config or `.git`                                |
+| Auto review  | None                | OpenCode has no AI reviewer, so the mode is grayed out                                                                             |
+| Full access  | `build`             | Follows your own OpenCode permissions, which allow almost everything by default. OpenCode still asks before it reads a `.env` file |
+
+- **Nothing is written to disk.** The config holds for one arm. Your OpenCode doesn't change.
+- **A helper has the same permissions.** Each of the three can start only itself as a subagent. OpenCode's own `general` allows everything, so it's off in these modes.
+- **`.env` files ask** in every mode, as they do in OpenCode.
+- **Your own `permissions` in OpenCode's config don't count** in the three modes, since tako's come after them. Your `policies` do.
+- **Your `policies` come first.** One that allows a tool beats tako's deny rule for it.
+- **A link in the repo can get around a deny rule.** OpenCode checks the link's own path, not where it leads.
+- **A server with `_` in its name** can't match an allow rule like `mcp(my_server/*)`: OpenCode writes `my_server_tool`, and tako reads the server as `my`. So it asks again. A deny rule holds.
+- **Attach** opens the session in your own OpenCode, which goes back to `build`.
+
+@andresousadotpt asked for the profile on 2026-12-30. Checked that day with OpenCode 2.5.1 and a fake model on the same Mac: each tool in each mode, a helper, an MCP tool, deny rules in a plain folder, a repo, and a worktree, and the session in OpenCode's own CLI. No one has run it with a real model yet.
 
 ### Sandbox
 
@@ -152,7 +178,7 @@ No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets 
 - **Copilot.** Whether `--deny-tool` holds in ACP mode. Its terminal login method ID.
 - **Kiro.** Which MCP transports it takes. Check `mcpCapabilities` in `initialize`.
 - **Session IDs** for Antigravity, Kiro, Copilot, and Grok Build. Test `attach` on each.
-- **`mcp_add_http`, `mcp_config`, and `mcp_reconnect`** for the six other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
+- **`mcp_add_http`, `mcp_config`, and `mcp_reconnect`** for the five other agents. [0012](0012-mcp-servers.md#context) lists the user files of Antigravity and Grok Build.
 
 ## Sources
 
@@ -173,7 +199,7 @@ No shipped profile lists [`efforts`](0003-agents.md#efforts). Each adapter gets 
 - Kiro sandbox: https://kiro.dev/docs/sandbox/
 - Kiro network hosts: https://kiro.dev/docs/privacy-and-security/firewalls/
 - Kiro login: https://kiro.dev/docs/getting-started/authentication/
-- OpenCode v2.6.4, `cli/acp.mdx`, `permissions.mdx`, `policies.mdx`: https://github.com/anomalyco/opencode
+- OpenCode v2.5.1, `cli/acp.mdx`, `permissions.mdx`, `policies.mdx`, `packages/core/src/permission.ts`, `managed-policy.ts`, and `util/wildcard.ts`: https://github.com/anomalyco/opencode/tree/v2.5.1
 - Copilot CLI command reference: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference
 - Copilot CLI ACP server: https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server
 - Copilot CLI changelog, 1.0.129: https://github.com/github/copilot-cli/blob/main/changelog.md

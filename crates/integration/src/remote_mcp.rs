@@ -39,7 +39,7 @@ impl SeenRequest {
     }
 }
 
-type Handler = Arc<dyn Fn(&SeenRequest, &mut TcpStream) + Send + Sync>;
+pub type Handler = Arc<dyn Fn(&SeenRequest, &mut TcpStream) + Send + Sync>;
 
 pub struct TestServer {
     pub url: String,
@@ -73,7 +73,7 @@ impl TestServer {
         )
     }
 
-    fn serve(path: &str, handler: Handler) -> TestServer {
+    pub fn serve(path: &str, handler: Handler) -> TestServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("can't bind a test MCP server");
         let url = format!("http://{}{path}", listener.local_addr().unwrap());
         let seen: Arc<Mutex<Vec<SeenRequest>>> = Arc::default();
@@ -216,7 +216,7 @@ fn write_status(connection: &mut TcpStream, status: &str, headers: &[(&str, &str
     write_response(connection, status, headers, "");
 }
 
-fn write_reply(connection: &mut TcpStream, kind: &str, headers: &[(&str, &str)], body: &str) {
+pub fn write_reply(connection: &mut TcpStream, kind: &str, headers: &[(&str, &str)], body: &str) {
     let mut all = vec![("Content-Type", kind)];
     all.extend_from_slice(headers);
     write_response(connection, "200 OK", &all, body);

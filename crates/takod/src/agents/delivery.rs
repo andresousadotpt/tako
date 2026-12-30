@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,14 +22,41 @@ pub fn apply_for_folders(
 ) -> StartPlan {
     let spellings = folder_spellings(folders);
     plan.args.extend(delivery.args.iter().cloned());
-    plan.env.extend(delivery.env.iter().map(|(name, value)| {
+    for (name, value) in &delivery.env {
         let value = for_each_folder(value, &spellings);
-        (name.clone(), env_text(&value))
-    }));
+        set_env(&mut plan.env, name, env_text(&value));
+    }
     for (path, value) in &delivery.meta {
         put_at(&mut plan.meta, path, for_each_folder(value, &spellings));
     }
     plan
+}
+
+pub fn set_env(env: &mut Vec<(String, OsString)>, name: &str, value: OsString) {
+    let existing = env.iter_mut().find(|(known, _)| known == name);
+    match existing {
+        Some((_, text)) => *text = joined_config(text, &value).unwrap_or(value),
+        None => env.push((name.to_string(), value)),
+    }
+}
+
+fn joined_config(first: &OsStr, second: &OsStr) -> Option<OsString> {
+    let object = |text: &OsStr| serde_json::from_str::<Map<String, Value>>(text.to_str()?).ok();
+    let mut joined = object(first)?;
+    add_config(&mut joined, object(second)?);
+    Some(Value::Object(joined).to_string().into())
+}
+
+fn add_config(into: &mut Map<String, Value>, from: Map<String, Value>) {
+    for (key, value) in from {
+        match (into.get_mut(&key), value) {
+            (Some(Value::Object(known)), Value::Object(more)) => add_config(known, more),
+            (Some(Value::Array(known)), Value::Array(more)) => known.extend(more),
+            (_, value) => {
+                into.insert(key, value);
+            }
+        }
+    }
 }
 
 fn folder_spellings(folders: &[PathBuf]) -> Vec<String> {
@@ -168,6 +195,33 @@ mod tests {
                 "/repos/web": { "trust_level": "untrusted" },
             } })
         );
+    }
+
+    #[test]
+    fn two_maps_for_one_variable_become_one() {
+        let mut env = plan().env;
+        set_env(
+            &mut env,
+            "CONFIG",
+            r#"{"agents":{"a":1},"rules":[1]}"#.into(),
+        );
+        set_env(
+            &mut env,
+            "CONFIG",
+            r#"{"agents":{"b":2},"rules":[2]}"#.into(),
+        );
+        let written: Value = serde_json::from_str(env[1].1.to_str().unwrap()).unwrap();
+        assert_eq!(
+            written,
+            json!({ "agents": { "a": 1, "b": 2 }, "rules": [1, 2] })
+        );
+    }
+
+    #[test]
+    fn a_plain_value_replaces_the_one_before() {
+        let mut env = plan().env;
+        set_env(&mut env, "PATH", "/bin".into());
+        assert_eq!(env, [("PATH".to_string(), OsString::from("/bin"))]);
     }
 
     #[test]

@@ -1,0 +1,122 @@
+name: opencode
+shown_name: OpenCode
+start:
+    command: opencode
+    args: [acp]
+    version: 2.5.1
+attach: opencode --session {session}
+mcp_add: opencode mcp add --global {name} -- {command}
+mcp_add_http: opencode mcp add --global {name} --url {url}
+mcp_config:
+    - { path: ~/.config/opencode/opencode.json, format: json, pointer: /mcp/servers }
+modes:
+    option: mode
+    read_only: { value: tako-read-only }
+    ask: { value: tako-ask }
+    accept_edits: { value: tako-accept-edits }
+    full_access: { value: build }
+    env:
+        OPENCODE_CONFIG_CONTENT:
+            agents:
+                tako-read-only:
+                    mode: all
+                    description: Reads one part of the task, and changes nothing.
+                    permissions:
+                        - { action: "*", resource: "*", effect: deny }
+                        - &read { action: read, resource: "*", effect: allow }
+                        - &secrets { action: read, resource: "*.env", effect: ask }
+                        - &more_secrets { action: read, resource: "*.env.*", effect: ask }
+                        - &glob { action: glob, resource: "*", effect: allow }
+                        - &grep { action: grep, resource: "*", effect: allow }
+                        - &question { action: question, resource: "*", effect: allow }
+                        - &skill { action: skill, resource: "*", effect: allow }
+                        - &tako { action: "tako_*", resource: "*", effect: allow }
+                        - { action: external_directory, resource: "*", effect: ask }
+                        - { action: subagent, resource: tako-read-only, effect: allow }
+                tako-ask:
+                    mode: all
+                    description: Works on one part of the task, and asks before each change.
+                    permissions:
+                        - &ask { action: "*", resource: "*", effect: ask }
+                        - *read
+                        - *secrets
+                        - *more_secrets
+                        - *glob
+                        - *grep
+                        - *question
+                        - *skill
+                        - *tako
+                        - &execute { action: execute, resource: "*", effect: allow }
+                        - &no_other_helper { action: subagent, resource: "*", effect: deny }
+                        - { action: subagent, resource: tako-ask, effect: allow }
+                tako-accept-edits:
+                    mode: all
+                    description: Works on one part of the task, and edits files.
+                    permissions:
+                        - *ask
+                        - *read
+                        - *secrets
+                        - *more_secrets
+                        - *glob
+                        - *grep
+                        - *question
+                        - *skill
+                        - *tako
+                        - *execute
+                        - { action: edit, resource: "*", effect: allow }
+                        - { action: edit, resource: ".git/*", effect: ask }
+                        - { action: edit, resource: ".opencode/*", effect: ask }
+                        - { action: edit, resource: "opencode.json*", effect: ask }
+                        - *no_other_helper
+                        - { action: subagent, resource: tako-accept-edits, effect: allow }
+isolate:
+    env:
+        OPENCODE_DISABLE_PROJECT_CONFIG: "1"
+        OPENCODE_DISABLE_CLAUDE_CODE: "1"
+requests:
+    command: [/rawInput/command]
+    url: [/rawInput/url]
+    mcp:
+        name: /name
+        pattern: "{srv}_{tool}"
+deny:
+    pass:
+        env:
+            OPENCODE_CONFIG_CONTENT: '{"policies":[{rules}]}'
+    join: ","
+    escape: json
+    relative_paths: true
+    run: '{"action":"tool.use","resource":"shell:{cmd}","effect":"deny"}'
+    run_any: "*"
+    edit: '{"action":"tool.use","resource":"edit:{path}","effect":"deny"}'
+    read: '{"action":"tool.use","resource":"read:{path}","effect":"deny"}'
+    fetch: '{"action":"tool.use","resource":"webfetch:*://{host}*","effect":"deny"}'
+    mcp: '{"action":"tool.use","resource":"{srv}_{tool}:*","effect":"deny"}'
+    tools:
+        run: ['{"action":"tool.use","resource":"shell:*","effect":"deny"}']
+        edit: ['{"action":"tool.use","resource":"edit:*","effect":"deny"}']
+        read:
+            - '{"action":"tool.use","resource":"read:*","effect":"deny"}'
+            - '{"action":"tool.use","resource":"glob:*","effect":"deny"}'
+            - '{"action":"tool.use","resource":"grep:*","effect":"deny"}'
+        fetch:
+            - '{"action":"tool.use","resource":"webfetch:*","effect":"deny"}'
+            - '{"action":"tool.use","resource":"websearch:*","effect":"deny"}'
+            - '{"action":"tool.use","resource":"browser*","effect":"deny"}'
+sandbox:
+    bot:
+        writes:
+            - ~/.config/opencode
+            - ~/.local/share/opencode
+            - ~/.cache/opencode
+            - ~/.local/state/opencode
+        network: [opencode.ai, models.dev]
+        protect:
+            paths: [~/.config/opencode]
+untrusted:
+    env:
+        OPENCODE_DISABLE_PROJECT_CONFIG: "1"
+repo_config:
+    - opencode.json
+    - opencode.jsonc
+    - .opencode

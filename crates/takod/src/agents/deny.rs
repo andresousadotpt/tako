@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
 
+use super::path_forms;
 use super::profile::{Deny, DenyPass, Escape};
 use crate::rules::git;
 use crate::rules::paths::PathBases;
@@ -154,7 +155,8 @@ fn slot_values(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static
         Pattern::Edit(pattern) | Pattern::Read(pattern) => bases
             .expand(pattern)
             .into_iter()
-            .map(|expanded| vec![("{path}", expanded.path)])
+            .flat_map(|expanded| path_forms(deny, expanded.path, bases))
+            .map(|path| vec![("{path}", path)])
             .collect(),
         Pattern::Fetch(host) => vec![vec![("{host}", host_text(host))]],
         Pattern::Mcp(tool) => vec![vec![
@@ -164,6 +166,13 @@ fn slot_values(deny: &Deny, rule: &Rule, bases: &PathBases) -> Vec<Vec<(&'static
                 tool.tool.clone().unwrap_or_else(|| ANY_TOOL.to_string()),
             ),
         ]],
+    }
+}
+
+fn path_forms(deny: &Deny, path: String, bases: &PathBases) -> Vec<String> {
+    match bases.roots.first() {
+        Some(arms_folder) if deny.relative_paths => path_forms::forms_of(&path, arms_folder),
+        _ => vec![path],
     }
 }
 
@@ -263,11 +272,59 @@ mod tests {
         assert!(!sent.iter().any(|rule| rule.starts_with("mcp__")));
     }
 
+    #[test]
+    fn opencode_gets_each_path_the_way_it_names_files() {
+        let list = rules(&["run(git push *)", "read(.env)", "fetch(*.example.com)"]);
+        let types = BTreeSet::from([RuleType::Fetch]);
+        let denied = Denied {
+            rules: &list,
+            types: &types,
+        };
+        let delivery = deliver(
+            &shipped("opencode.yaml"),
+            &denied,
+            &bases(),
+            Path::new("/tmp/arm"),
+        );
+        let (name, text) = &delivery.env[0];
+        assert_eq!(name, "OPENCODE_CONFIG_CONTENT");
+        let sent: Value = serde_json::from_str(text).unwrap();
+        let resources: Vec<&str> = sent["policies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|policy| {
+                assert_eq!(policy["action"], "tool.use");
+                assert_eq!(policy["effect"], "deny");
+                policy["resource"].as_str().unwrap()
+            })
+            .collect();
+        assert_eq!(
+            resources,
+            [
+                "shell:git push *",
+                "shell:git -* push",
+                "shell:git -* push *",
+                "read:/work/tree/**/.env",
+                "read:/work/tree/.env",
+                "read:**/.env",
+                "read:.env",
+                "read:/code/api/**/.env",
+                "read:/code/api/.env",
+                "webfetch:*://*.example.com*",
+                "webfetch:*",
+                "websearch:*",
+                "browser*",
+            ]
+        );
+    }
+
     fn claude_code() -> Deny {
         Deny {
             pass: DenyPass::Meta("claudeCode.options.disallowedTools".to_string()),
             join: None,
             escape: None,
+            relative_paths: false,
             run: Some("Bash({cmd})".to_string()),
             run_any: None,
             edit: Some("Edit(/{path})".to_string()),

@@ -9,6 +9,9 @@ use crate::agents::profile::{ConfigFormat, McpConfig};
 
 pub const HOME_PREFIX: &str = "~/";
 const ENTRY_FIELDS: [&str; 6] = ["type", "command", "args", "env", "url", "headers"];
+const ENV_ALIAS: &str = "environment";
+const LOCAL: &str = "local";
+const REMOTE: &str = "remote";
 const HEADERS_ALIAS: &str = "http_headers";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,12 +78,32 @@ fn tako_entry(value: &Value) -> Value {
         .iter()
         .filter_map(|field| Some((field.to_string(), fields.get(*field)?.clone())))
         .collect();
+    use_takos_words(&mut entry, fields);
     if let Some(headers) = fields.get(HEADERS_ALIAS) {
         entry
             .entry("headers".to_string())
             .or_insert_with(|| headers.clone());
     }
     Value::Object(entry)
+}
+
+fn use_takos_words(entry: &mut Map<String, Value>, fields: &Map<String, Value>) {
+    if let Some(Value::Array(words)) = entry.get("command").cloned() {
+        let mut words = words.into_iter();
+        entry.insert("command".to_string(), words.next().unwrap_or_default());
+        entry.insert("args".to_string(), words.collect());
+    }
+    let transport = match entry.get("type").and_then(Value::as_str) {
+        Some(LOCAL) => "stdio",
+        Some(REMOTE) => "http",
+        _ => return,
+    };
+    entry.insert("type".to_string(), transport.into());
+    if let Some(env) = fields.get(ENV_ALIAS) {
+        entry
+            .entry("env".to_string())
+            .or_insert_with(|| env.clone());
+    }
 }
 
 #[cfg(test)]
@@ -129,6 +152,28 @@ mod tests {
         assert_eq!(names, ["docs", "postgres"]);
         assert_eq!(found[0].entry["headers"], json!({ "X-Team": "tako" }));
         assert_eq!(found[1].transport(), Some(McpTransport::Stdio));
+    }
+
+    #[test]
+    fn reads_a_config_with_the_whole_command_in_one_list() {
+        let home = tempfile::tempdir().unwrap();
+        let text = json!({ "mcp": { "servers": {
+            "files": { "type": "local", "command": ["files-mcp", "--read-only"], "environment": { "LEVEL": "1" } },
+            "docs": { "type": "remote", "url": "https://docs.example.com/mcp" },
+        } } });
+        fs::write(home.path().join("opencode.json"), text.to_string()).unwrap();
+        let configs = [config(
+            "~/opencode.json",
+            ConfigFormat::Json,
+            "/mcp/servers",
+        )];
+        let found = read("opencode", &configs, Some(home.path()));
+        assert_eq!(found[1].entry["type"], "http");
+        assert_eq!(
+            found[0].entry,
+            json!({ "type": "stdio", "command": "files-mcp", "args": ["--read-only"], "env": { "LEVEL": "1" } })
+        );
+        assert!(found.iter().all(|entry| entry.transport().is_some()));
     }
 
     #[test]

@@ -362,7 +362,7 @@ enum Decision {
 
 The session holds one mode. The default comes from `permission_mode` in `settings.yaml`, which is Accept edits ([ADR 0013](../adrs/0013-permission-modes.md#modes)). `session.open` reads it once, when the session starts. The session file keeps the mode, and `session.set_mode` writes it there. A new arm, and an arm that comes back after a restart, starts in the session's mode.
 
-A profile with no `modes` leaves the mode to the agent.
+A profile with no `modes` leaves the mode to the agent. [`modes.env`](../adrs/0003-agents.md#modes) goes into the [start plan](#start-plan), so the agent lists the modes it defines.
 
 1. **Before an agent session exists,** the mode picker grays out each mode with no row in the profile's `modes`.
 2. **After `session/new`,** `takod` finds the config option named by `modes.option`. It checks that the mapped value is in its list. If it isn't, the mode is grayed out for that arm, with "Claude Code 0.118.1 doesn't list `acceptEdits`", and the arm doesn't start.

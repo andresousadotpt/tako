@@ -105,13 +105,13 @@ fn changed_until(client: &Client, state: AgentState) -> Agent {
 }
 
 #[test]
-fn lists_both_shipped_profiles() {
+fn lists_every_shipped_profile() {
     let takod = TestTakod::start();
     let client = takod.connect_as(ClientKind::Test);
-    for name in ["claude-code", "codex"] {
+    for (name, modes) in [("claude-code", 5), ("codex", 5), ("opencode", 4)] {
         let agent = agent(&client, name);
         assert_eq!(agent.source, AgentSource::Shipped);
-        assert_eq!(agent.modes.len(), 5, "{name}");
+        assert_eq!(agent.modes.len(), modes, "{name}");
     }
 }
 

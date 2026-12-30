@@ -305,7 +305,7 @@ tako gives the agent its deny rules at the start, in every mode, through the pro
 TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. This TDD gives it the list:
 
 1. Take the arm's merged deny rules, with the bot's `sandbox.bot.network` hosts left out.
-2. Expand each path to absolute paths. A relative pattern becomes one rule per root. `.env` becomes `<root>/**/.env`. `~` becomes your home.
+2. Expand each path to absolute paths. A relative pattern becomes one rule per root. `.env` becomes `<root>/**/.env`. `~` becomes your home. With [`relative_paths`](../adrs/0003-agents.md#deny), `agents::path_forms` adds the path from the arm's folder, and each form without `**/`.
 3. Fill each rule type's template. A type with no template is left out. Then add the names in `deny.tools` for each type the arm's `tools` leave out ([TDD 0019](0019-arms-and-loops.md#tools)).
 4. Hand the list to the start plan, which passes it as `meta`, `args`, `env`, or `file`.
 
@@ -315,10 +315,11 @@ TDD 0005's [start plan](0005-agents.md#start-plan) already places the result. Th
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Claude Code | `Bash(git push *)` catches only a command that begins with `git push`. tako adds `Bash(git -* push)` and `Bash(git -* push *)`, since a `*` in its rules matches any text. They catch every option git takes before `push` | `/usr/bin/git push` and `bash -c 'git push'`. The gate catches both, when Claude Code asks |
 | Codex       | Nothing: its profile has no `deny`                                                                                                                                                                                         | Every push it doesn't ask about. The gate catches the others                               |
+| OpenCode    | `shell:git push *` catches only a command that begins with `git push`. tako adds the same two forms as for Claude Code                                                                                                     | `/usr/bin/git push` and `bash -c 'git push'`, in Full access                               |
 
 - **The profile says if it works.** [`run_any`](../adrs/0003-agents.md#deny) holds the text that matches anything inside the agent's `run` rules. Without it, tako adds no such rules.
 - **The added rules refuse a little too much.** They also match a git command that starts with an option and has the word later, like `git -C . stash push` or `git -C . commit -m "a push button"`. The agent can run it from the folder, with no option before the command. Refusing too much is the safe side for a deny rule.
-- **Not run yet.** The added rules follow Claude Code's docs. No one has tried `git -C . push` with the real agent.
+- **Not run yet with Claude Code.** The added rules follow its docs. No one has tried `git -C . push` with the real agent. OpenCode 2.5.1 refused it, on 2026-12-30.
 
 **Warnings on the mode picker.** `deny::missing_types(profile, rules)` lists the rule types that won't reach the agent: all of them with no `deny`, or the types with no template. `arm.mode` carries the warning in `deny_warning`. Auto review and Full access show "Deny rules for `fetch` don't reach Gemini CLI" or "No deny rules reach Codex in this mode".
 

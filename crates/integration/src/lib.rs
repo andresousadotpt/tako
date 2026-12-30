@@ -1,5 +1,6 @@
 pub mod arms;
 #[cfg(target_os = "macos")]
+pub mod chat_model;
 pub mod development_build;
 pub mod git;
 pub mod language_servers;

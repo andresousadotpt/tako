@@ -8,6 +8,7 @@ The [agent profiles](../../../docs/adrs/0003-agents.md#agent-profiles) that tako
 | [claude-code.lock.json](claude-code.lock.json) | The `package-lock.json` that pins every `claude-agent-acp` package |
 | [codex.yaml](codex.yaml)                       | Codex, through `codex-acp` 2.16.1                                  |
 | [codex.lock.json](codex.lock.json)             | The `package-lock.json` that pins every `codex-acp` package        |
+| [opencode.yaml](opencode.yaml)                 | OpenCode, which speaks ACP itself. No adapter                      |
 
 [ADR 0019](../../../docs/adrs/0019-shipped-agents.md) holds the values for every shipped agent. Each new one needs a row in `SHIPPED`, in `src/agents/shipped.rs`.
 

@@ -10,7 +10,7 @@ pub struct ShippedProfile {
     pub lock: Option<ShippedFile>,
 }
 
-pub const SHIPPED: [ShippedProfile; 2] = [
+pub const SHIPPED: [ShippedProfile; 3] = [
     ShippedProfile {
         profile: ShippedFile {
             name: "claude-code.yaml",
@@ -30,5 +30,12 @@ pub const SHIPPED: [ShippedProfile; 2] = [
             name: "codex.lock.json",
             text: include_str!("../../agents/codex.lock.json"),
         }),
+    },
+    ShippedProfile {
+        profile: ShippedFile {
+            name: "opencode.yaml",
+            text: include_str!("../../agents/opencode.yaml"),
+        },
+        lock: None,
     },
 ];

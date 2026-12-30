@@ -18,7 +18,7 @@ LANGUAGE_SERVER_TESTS := mac_language_servers mac_language_server_edits mac_lang
 TERMINALS_IN_RELEASE := --config 'profile.release.package.takod.debug-assertions=true'
 APP_TESTS_WITH_TERMINALS := $(TERMINALS_IN_RELEASE) --config 'profile.release.package.tako-app.debug-assertions=true'
 
-.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs test-mac-keys install-language-servers check-language-servers test-hosts test-hosts-write test-hosts-push test-loops test-texts test-e2e previews run-takod run-app
+.PHONY: fmt check check-md check-comments check-rust check-linux check-speed check-scroll check-terminal check-typing check-workflows check-site site site-build test-mac test-coding-exercise test-language-servers test-git-lfs test-mac-keys install-language-servers check-language-servers test-hosts test-hosts-write test-hosts-push test-loops test-opencode test-texts test-e2e previews run-takod run-app
 
 node_modules: package.json package-lock.json
 	npm ci --ignore-scripts
@@ -110,6 +110,9 @@ test-hosts-push:
 
 test-loops:
 	LOOPS="$(LOOPS)" cargo test --locked -p tako-integration --test real_loops -- --ignored --nocapture
+
+test-opencode:
+	cargo test --locked -p tako-integration --test real_opencode -- --ignored --test-threads=1
 
 test-texts:
 	cargo test --locked -p tako-integration --test real_texts -- --ignored --nocapture

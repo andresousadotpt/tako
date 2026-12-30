@@ -282,7 +282,7 @@ mod tests {
             .values()
             .map(|loaded| definition(loaded).profile.shown_name.as_str())
             .collect();
-        assert_eq!(shown, ["Claude Code", "Codex"]);
+        assert_eq!(shown, ["Claude Code", "Codex", "OpenCode"]);
     }
 
     #[test]
@@ -291,6 +291,24 @@ mod tests {
         assert!(definition(&profiles["claude-code"]).profile.deny.is_some());
         let codex = &definition(&profiles["codex"]).profile;
         assert!(codex.sandbox.as_ref().unwrap().bot.use_own);
+    }
+
+    #[test]
+    fn opencode_asks_only_in_modes_that_tako_sends() {
+        let profiles = load(home_with(&[]).path(), &SHIPPED);
+        let modes = definition(&profiles["opencode"])
+            .profile
+            .modes
+            .clone()
+            .unwrap();
+        let agents = &modes.env["OPENCODE_CONFIG_CONTENT"]["agents"];
+        for row in [&modes.read_only, &modes.ask, &modes.accept_edits] {
+            let value = &row.as_ref().unwrap().value;
+            let first = &agents[value]["permissions"][0];
+            assert_eq!(first["action"], "*", "{value}");
+            assert_ne!(first["effect"], "allow", "{value}");
+        }
+        assert_eq!(modes.auto_review, None);
     }
 
     #[test]

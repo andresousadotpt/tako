@@ -121,6 +121,8 @@ pub struct Modes {
     pub accept_edits: Option<ModeValue>,
     pub auto_review: Option<ModeValue>,
     pub full_access: Option<ModeValue>,
+    #[serde(default)]
+    pub env: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -148,6 +150,8 @@ pub struct Deny {
     pub pass: DenyPass,
     pub join: Option<String>,
     pub escape: Option<Escape>,
+    #[serde(default)]
+    pub relative_paths: bool,
     pub run: Option<String>,
     pub run_any: Option<String>,
     pub edit: Option<String>,
