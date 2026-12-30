@@ -190,10 +190,10 @@ fn read_facts(folder: &RepoFolder, known: Known, started_from: &str) -> Result<F
     let head = commit::head(git, worktree).map_err(failed)?;
     let push_urls = PushUrls::read(git, worktree, &remotes.names).map_err(failed)?;
     let push_to = push_urls.push_to(SSH.as_ref());
-    let hooks = if settings.hooks == Some(true) {
-        Hooks::On
-    } else {
+    let hooks = if git.an_arm_can_write_its_hooks(worktree).map_err(failed)? {
         Hooks::Off
+    } else {
+        settings.git_hooks()
     };
     let unpushed = unpushed::commits(git, worktree, &head).map_err(failed)?;
     let lfs_server = match push_to.target() {

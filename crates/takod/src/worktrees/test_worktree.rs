@@ -91,7 +91,7 @@ impl TestWorktree {
 }
 
 fn git_of_takod(home: &Path) -> Git {
-    test_repo::git().with_worktrees_in(home)
+    test_repo::git_in_home(home)
 }
 
 pub fn set_mode(path: &Path, mode: u32) {

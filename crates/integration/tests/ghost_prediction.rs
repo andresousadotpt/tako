@@ -226,6 +226,7 @@ fn your_own_folder_uses_the_sessions_agent() {
     };
     assert_eq!(text, LINE);
     assert!(matches!(from, Predictor::Agent(_)), "{from:?}");
+    assert!(!setup.agent.home.path().join("arm-folders.yaml").exists());
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::process::Command;
 use super::*;
 use crate::config::GIT;
 use crate::git::LOCAL_LIMIT;
-use crate::git::test_repo::git_in;
+use crate::git::test_repo::{self, git_in};
 
 const HASH: &str = "0a1b2c";
 const PRIVATE: u32 = 0o700;
@@ -18,7 +18,7 @@ struct Course {
 
 impl Course {
     fn new() -> Course {
-        Course::with_git(&Git::new(Path::new(GIT)))
+        Course::with_git(&test_repo::git_of(Path::new(GIT)))
     }
 
     fn with_git(git: &Git) -> Course {
@@ -416,7 +416,7 @@ fn git_with_your_settings(your_home: &Path) -> Git {
             your_home.display()
         ),
     );
-    Git::new(&git)
+    test_repo::git_of(&git)
 }
 
 #[test]

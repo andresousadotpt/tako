@@ -1,3 +1,6 @@
+pub mod arm_config;
+pub mod arm_folders;
+pub mod arm_repo;
 pub mod attributes;
 pub mod base_branch;
 pub mod changes;
@@ -33,6 +36,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use self::arm_folders::ArmFolders;
+use self::arm_repo::{Passed, Refusal};
 use self::git_folders::{GitFolder, GitFolders};
 use self::hooks::Hooks;
 use self::process::{Finished, RunError, run_within};
@@ -59,6 +64,8 @@ const REPO_VARIABLES: [&str; 16] = [
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
 ];
+const NO_HOOK_FILES: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+const STORE: &str = "GIT_DIR";
 const NO_PROTOCOLS: [&str; 2] = ["GIT_ALLOW_PROTOCOL", "none"];
 const INDEX_LOCK: &str = "index.lock";
 const INDEX_LOCK_WAIT: Duration = Duration::from_secs(2);
@@ -72,12 +79,15 @@ pub struct Git {
     own_env: Vec<(OsString, OsString)>,
     deadline: Option<Instant>,
     git_folders: Option<GitFolders>,
+    arm_folders: ArmFolders,
+    passed: Passed,
 }
 
 #[derive(Debug)]
 pub enum GitError {
     Io(io::Error),
     Files(io::Error),
+    Refused(Refusal),
     Failed {
         command: String,
         exit: Option<i32>,
@@ -97,7 +107,7 @@ struct Extra<'a> {
 }
 
 impl Git {
-    pub fn new(program: &Path) -> Git {
+    pub fn new(program: &Path, home: &Path) -> Git {
         Git {
             program: program.to_path_buf(),
             search_path: None,
@@ -105,6 +115,8 @@ impl Git {
             own_env: Vec::new(),
             deadline: None,
             git_folders: None,
+            arm_folders: ArmFolders::in_home(home),
+            passed: Passed::default(),
         }
     }
 
@@ -115,6 +127,25 @@ impl Git {
 
     pub fn git_folders(&self) -> Option<&GitFolders> {
         self.git_folders.as_ref()
+    }
+
+    pub fn arm_folders(&self) -> &ArmFolders {
+        &self.arm_folders
+    }
+
+    pub fn an_arm_can_write_its_hooks(&self, folder: &Path) -> Result<bool, GitError> {
+        let own = self.git_folder_of(folder)?;
+        arm_repo::check(self, folder, own.as_ref()).map(|found| found.is_some())
+    }
+
+    fn own_value(&self, name: &str) -> Option<&OsStr> {
+        let mut set = self.own_env.iter().rev();
+        set.find(|(variable, _)| variable == name)
+            .map(|(_, value)| value.as_os_str())
+    }
+
+    fn store(&self) -> Option<&OsStr> {
+        self.own_value(STORE)
     }
 
     pub fn for_a_submodule(&self) -> Git {
@@ -153,7 +184,7 @@ impl Git {
     pub fn with_store(mut self, store: &Path, folder: &Path) -> Git {
         self.git_folders = None;
         self.own_env.extend([
-            ("GIT_DIR".into(), store.into()),
+            (STORE.into(), store.into()),
             ("GIT_WORK_TREE".into(), folder.into()),
         ]);
         self
@@ -189,7 +220,7 @@ impl Git {
 
     pub fn with_hooks(&self, hooks: Hooks, folder: &Path) -> Result<Git, GitError> {
         let mut git = self.clone();
-        if hooks == Hooks::Off {
+        if hooks == Hooks::Off || self.an_arm_can_write_its_hooks(folder)? {
             git.own_env.extend(hooks::all_off(self, folder)?);
         }
         Ok(git)
@@ -285,12 +316,15 @@ impl Git {
     }
 
     fn command(&self, folder: &Path, args: &[&str]) -> Result<Command, GitError> {
+        let own = self.git_folder_of(folder)?;
+        let checked = arm_repo::check(self, folder, own.as_ref())?;
         let mut command = Command::new(&self.program);
         ignore_inherited_repo(&mut command);
         command
             .arg("-C")
             .arg(folder)
             .args(["-c", "core.fsmonitor=false"])
+            .args(checked.iter().flat_map(|_| NO_HOOK_FILES))
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("SSH_ASKPASS_REQUIRE", "never")
@@ -298,9 +332,10 @@ impl Git {
         if let Some(path) = &self.search_path {
             command.env("PATH", path);
         }
-        if let Some(own) = self.git_folder_of(folder)? {
+        if let Some(own) = own {
             command.envs(own.env(folder));
         }
+        command.envs(checked.into_iter().flatten());
         Ok(command)
     }
 
@@ -402,6 +437,7 @@ impl fmt::Display for GitError {
         match self {
             GitError::Io(error) => write!(formatter, "can't run git: {error}"),
             GitError::Files(error) => error.fmt(formatter),
+            GitError::Refused(refusal) => refusal.fmt(formatter),
             GitError::Failed { output, .. } => formatter.write_str(output),
             GitError::TooSlow { command, limit } => write!(
                 formatter,
@@ -447,7 +483,8 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let git = Git::new(&program).with_search_path(OsString::from("/usr/bin:/bin"));
+        let git =
+            Git::new(&program, folder.path()).with_search_path(OsString::from("/usr/bin:/bin"));
         let printed = git.read_line(Path::new("/repo"), &["status"]).unwrap();
         assert_eq!(
             printed,
@@ -462,7 +499,7 @@ mod tests {
         fs::write(&program, "#!/bin/sh\nsleep 30\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
-        let git = Git::new(&program).until(started + Duration::from_millis(200));
+        let git = Git::new(&program, repo.path()).until(started + Duration::from_millis(200));
         let read = git.read(repo.path(), &["status"]);
         let write = git.write(repo.path(), &["add", "."], CHECKOUT_LIMIT);
         assert!(matches!(read, Err(GitError::TooSlow { .. })));
