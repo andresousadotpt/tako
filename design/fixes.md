@@ -5,17 +5,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 - **Must fix:** the screen goes against an ADR.
 - **Should fix:** something is missing, or a name doesn't match the [glossary](../GLOSSARY.md).
 
-## Waiting for approval
-
-Nobody builds these drawings until @andresousadotpt approves them.
-
-| #   | Screen                                                                                                                       | Plan                                                     |
-| --- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 248 | [No notes yet](previews/notes/248-no-notes.png), [in dark](previews/notes/248-no-notes-dark.png)                             | [#59](https://github.com/andresousadotpt/tako/issues/59) |
-| 249 | [Notes with no results](previews/notes/249-no-results.png), [in dark](previews/notes/249-no-results-dark.png)                | [#59](https://github.com/andresousadotpt/tako/issues/59) |
-| 250 | [Notes in a narrow window: the list](previews/notes/250-narrow-list.png), [in dark](previews/notes/250-narrow-list-dark.png) | [#59](https://github.com/andresousadotpt/tako/issues/59) |
-| 251 | [Notes in a narrow window: a note](previews/notes/251-narrow-note.png), [in dark](previews/notes/251-narrow-note-dark.png)   | [#59](https://github.com/andresousadotpt/tako/issues/59) |
-
 ## Every screen
 
 - **Must fix.** The dictation key is **right ⌘**. Replace ⌥ and `fn` in every composer, the editor, and [Dictation](previews/repos-and-settings/32-dictation.png). See [0007](../docs/adrs/0007-dictation.md).
