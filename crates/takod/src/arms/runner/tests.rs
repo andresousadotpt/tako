@@ -90,6 +90,7 @@ impl GoneAgent {
         let session = AgentSession {
             id: SessionId::new("agent-session-1"),
             config_options: Vec::new(),
+            older_models: None,
             modes: None,
         };
         let id = session.id.clone();

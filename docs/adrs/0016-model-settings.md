@@ -33,7 +33,7 @@ model:
 | Field    | What it holds                                                                        | If you leave it out            |
 | -------- | ------------------------------------------------------------------------------------ | ------------------------------ |
 | `agent`  | The `name` of an [agent profile](0003-agents.md#agent-profiles)                      | Your default agent             |
-| `name`   | One of the models in that profile's `models` list                                    | The agent's own default model  |
+| `name`   | One of the models you can pick for that agent                                        | The agent's own default model  |
 | `effort` | An effort level the agent lists for that model, in the agent's own words, like `low` | The agent's own default effort |
 
 ### Where you set it
@@ -61,9 +61,9 @@ For each arm, tako uses the first level that sets `model`:
 
 ### How tako applies it
 
-- tako sets the model and the effort with `session/set_config_option`, after `session/new` and before the first prompt, so the arm runs on the right model from its first turn.
+- tako sets the model and the effort with `session/set_config_option`, after `session/new` and before the first prompt, so the arm runs on the right model from its first turn. An agent with only [ACP's older model list](0019-shipped-agents.md#models) gets `session/set_model` instead.
 - tako reads the values back from the agent's answer. The agent ignores values it doesn't offer, so tako never assumes they took.
-- **Only real models.** tako shows the models in the profile's `models` list that the agent also lists in its `model` option. Before an agent's first agent session, tako knows only the profile's list. A model the agent doesn't offer is grayed out, with the reason. tako never swaps it for another model.
+- **Only real models.** tako shows the models in the profile's `models` list that the agent also lists in its `model` option. When the profile has no list, tako shows all the models the agent lists. Before an agent's first agent session, tako knows only the profile's list. A model the agent doesn't offer is grayed out, with the reason. tako never swaps it for another model.
 - **A model the agent doesn't offer:** the arm fails. Its chip shows the error with the model's name. tako doesn't pick another model.
 - **Only real efforts.** tako shows the efforts the agent listed for a model in an earlier agent session. Before tako runs on a model, it shows the efforts in the profile's [`efforts`](0003-agents.md#efforts) list, if it has one. What the agent lists wins over the profile.
 - **An effort the model doesn't offer:** the arm runs with the agent's default effort, and its chip says so.

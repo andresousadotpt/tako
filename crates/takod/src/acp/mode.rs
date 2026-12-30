@@ -217,6 +217,7 @@ mod tests {
                 "Mode",
                 SessionConfigKind::Select(select),
             )],
+            older_models: None,
             modes: None,
         }
     }
@@ -225,6 +226,7 @@ mod tests {
         AgentSession {
             id: SessionId::new("s"),
             config_options: Vec::new(),
+            older_models: None,
             modes: None,
         }
     }

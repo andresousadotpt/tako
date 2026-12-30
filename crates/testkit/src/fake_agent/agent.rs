@@ -9,15 +9,16 @@ use std::time::Duration;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientRequest, CompleteElicitationNotification, ContentBlock, ContentChunk,
     CreateElicitationRequest, ElicitationAction, ElicitationSessionScope, ElicitationUrlMode,
-    InitializeResponse, PermissionOption, PromptResponse, RequestPermissionRequest, SessionId,
-    SessionNotification, SessionUpdate, StopReason, Usage,
+    ExtRequest, InitializeResponse, PermissionOption, PromptResponse, RequestPermissionRequest,
+    SessionId, SessionNotification, SessionUpdate, StopReason, Usage,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
-use agent_client_protocol::{Agent, Client, ConnectTo, Error};
+use agent_client_protocol::{Agent, Client, ConnectTo, Error, JsonRpcRequest};
 use futures::channel::{mpsc, oneshot};
 use futures::future::{self, Either};
 use futures::{FutureExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::to_raw_value;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -34,6 +35,22 @@ pub const SESSION_ID: &str = "fake-session";
 const SCRIPT_FAILED: i32 = -32603;
 
 const SENDS_WHAT_IT_WROTE: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonRpcRequest)]
+#[request(method = "session/set_model", response = Value)]
+#[serde(rename_all = "camelCase")]
+struct SetModel {
+    session_id: String,
+    model_id: String,
+}
+
+impl SetModel {
+    fn into_client_request(self) -> Result<ClientRequest, Error> {
+        let params = to_raw_value(&self).map_err(Error::into_internal_error)?;
+        let request = ExtRequest::new(Method::SetModel.name(), params.into());
+        Ok(ClientRequest::ExtMethodRequest(request))
+    }
+}
 
 struct State {
     steps: VecDeque<(usize, Step)>,
@@ -74,10 +91,18 @@ pub async fn serve(
     let (crash, crashed) = oneshot::channel();
     let run = Arc::new(Run::new(script, crash));
     let request_run = run.clone();
+    let set_model_run = run.clone();
     let cancel_run = run.clone();
     let connection = Agent
         .v1()
         .name("fake-agent")
+        .on_receive_request(
+            async move |request: SetModel, responder: Responder<Value>, connection| {
+                let request = request.into_client_request()?;
+                answer(&set_model_run, request, responder, connection)
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
         .on_receive_request(
             async move |request: ClientRequest, responder: Responder<Value>, connection| {
                 answer(&request_run, request, responder, connection)

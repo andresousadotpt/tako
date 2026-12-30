@@ -360,6 +360,36 @@ fn the_agent_list_carries_the_model_names_the_agent_reported() {
     assert_eq!(after[0].model_names["small"], "Small");
 }
 
+fn older_list(model: &str) -> String {
+    format!(
+        "models: {{ currentModelId: {model}, availableModels: [{{ modelId: auto, name: Auto }}, {{ modelId: flash, name: Flash }}] }}"
+    )
+}
+
+#[test]
+fn an_arm_runs_on_a_model_from_the_older_list() {
+    let script = format!(
+        "steps:\n    - expect: initialize\n    - expect:\n          method: session/new\n          reply: {{ {} }}\n    - expect:\n          method: session/set_model\n          params: {{ modelId: flash }}\n{ONE_TURN}",
+        older_list("auto")
+    );
+    let older = FakeAgent {
+        name: "fake",
+        script: &script,
+        extra: "",
+    };
+    let arms = start(&[older], "", None);
+    let arm = start_arm(&arms, "fake", named("flash"));
+    let model: ArmModel = arms.next_of(method::ARM_MODEL, &arm);
+    assert_eq!(
+        (model.model.as_deref(), model.reason),
+        (Some("flash"), None)
+    );
+    let _: ArmTurnEnded = arms.next_of(method::ARM_TURN_ENDED, &arm);
+    let after = arms.app.list_agents().unwrap().agents;
+    assert_eq!(after[0].models, ["auto", "flash"]);
+    assert_eq!(after[0].model_names["flash"], "Flash");
+}
+
 fn options_with_efforts(model: &str, efforts: &[&str]) -> String {
     let choices: Vec<String> = efforts
         .iter()

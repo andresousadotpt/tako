@@ -269,6 +269,7 @@ mod tests {
         AgentSession {
             id: SessionId::new("s"),
             config_options: vec![mode_option(values)],
+            older_models: None,
             modes: None,
         }
     }

@@ -101,6 +101,8 @@ pub enum Method {
     SetConfigOption,
     #[serde(rename = "session/set_mode")]
     SetMode,
+    #[serde(rename = "session/set_model")]
+    SetModel,
     #[serde(rename = "session/load")]
     Load,
     #[serde(rename = "session/resume")]
@@ -234,6 +236,7 @@ impl Method {
             Method::Prompt => "session/prompt",
             Method::SetConfigOption => "session/set_config_option",
             Method::SetMode => "session/set_mode",
+            Method::SetModel => "session/set_model",
             Method::Load => "session/load",
             Method::Resume => "session/resume",
             Method::Close => "session/close",

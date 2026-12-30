@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     Anchor, AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::popover::Popover;
@@ -17,6 +17,7 @@ use crate::parts::dropdown::{CHEVRON, dropdown_button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
+const TALLEST_LIST: Pixels = px(254.);
 pub const BUTTON_ID: &str = "model-button";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -416,10 +417,18 @@ fn section(
                 .text_color(cx.theme().muted_foreground)
                 .child(heading),
         )
-        .children(
-            choices
-                .iter()
-                .map(|choice| choice_row(choice, picker.busy, on_pick, cx)),
+        .child(
+            div()
+                .id(heading)
+                .flex()
+                .flex_col()
+                .max_h(TALLEST_LIST)
+                .overflow_y_scroll()
+                .children(
+                    choices
+                        .iter()
+                        .map(|choice| choice_row(choice, picker.busy, on_pick, cx)),
+                ),
         )
 }
 

@@ -22,6 +22,12 @@ pub fn split(
             grayed_out: Vec::new(),
         };
     };
+    if profile_models.is_empty() {
+        return Offer {
+            models: listed.to_vec(),
+            grayed_out: Vec::new(),
+        };
+    }
     let (models, missing): (Vec<String>, Vec<String>) = profile_models
         .iter()
         .cloned()
@@ -61,6 +67,14 @@ mod tests {
     fn before_an_agent_session_offers_the_whole_profile_list() {
         let offer = split("fake", &names(&["big", "small"]), None, &ModelNames::new());
         assert_eq!(offer.models, names(&["big", "small"]));
+        assert!(offer.grayed_out.is_empty());
+    }
+
+    #[test]
+    fn a_profile_with_no_list_offers_what_the_agent_lists() {
+        let listed = names(&["auto", "flash"]);
+        let offer = split("fake", &[], Some(&listed), &ModelNames::new());
+        assert_eq!(offer.models, listed);
         assert!(offer.grayed_out.is_empty());
     }
 

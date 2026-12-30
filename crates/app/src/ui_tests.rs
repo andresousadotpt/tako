@@ -1776,6 +1776,28 @@ fn the_model_button_lists_agents_models_and_efforts_and_says_why_one_is_grayed_o
 }
 
 #[gpui::test]
+fn a_long_list_of_models_scrolls_inside_the_window(cx: &mut TestAppContext) {
+    let harness = open_model_session(json!(null), Vec::new(), cx);
+    let mut claude = ready_agent("claude-code");
+    let mut models: Vec<String> = (0..60).map(|number| format!("model-{number}")).collect();
+    models.push("last".to_string());
+    claude["models"] = json!(models);
+    harness
+        .takod
+        .notify_app(method::AGENT_CHANGED, Some(claude));
+    cx.run_until_parked();
+    let mut window = VisualTestContext::from_window(harness.window(cx).into(), cx);
+    let height = window.update(|window, _| window.viewport_size().height);
+    let picker = window.debug_bounds("model-picker").unwrap();
+    assert!(picker.top() >= gpui::px(0.) && picker.bottom() <= height);
+    let first = window.debug_bounds("model-name-default").unwrap().center();
+    side_pane::scroll_at(&harness, first, -10_000., cx);
+    harness.click("model-name-last", cx);
+    let sent = harness.takod.sent(method::SESSION_SET_MODEL);
+    assert_eq!(sent[0]["model"]["name"], "last");
+}
+
+#[gpui::test]
 fn a_pick_before_any_arm_sets_the_session_model_and_the_agent_of_the_new_arm(
     cx: &mut TestAppContext,
 ) {

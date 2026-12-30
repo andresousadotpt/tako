@@ -5,6 +5,7 @@ use tako_protocol::model::{ArmModel, ModelEfforts};
 
 use crate::acp::client::AcpClient;
 use crate::acp::model::{current_value, effort_option, id, model_option, names, values};
+use crate::acp::older_models;
 use crate::model_settings::Resolved;
 use crate::model_settings::offer::{self, ModelNames};
 
@@ -92,7 +93,7 @@ pub async fn apply(
     if let Step::Set { option, value } =
         model_step(agent, plan, &known_names, &options).map_err(ModelFailure::NotOffered)?
     {
-        options = set(client, session, &option, &value).await?;
+        options = set(client, session, &option, &value, &options).await?;
         if current(model_option(&options)).as_deref() != Some(value.as_str()) {
             return Err(ModelFailure::NotOffered(not_taken(
                 agent,
@@ -111,7 +112,7 @@ pub async fn apply(
     };
     reasons.extend(reason);
     if let Step::Set { option, value } = step {
-        options = set(client, session, &option, &value).await?;
+        options = set(client, session, &option, &value, &options).await?;
         if current(effort_option(&options)).as_deref() != Some(value.as_str()) {
             reasons.push(effort_fallback(agent, &value));
         }
@@ -138,7 +139,15 @@ async fn set(
     session: &SessionId,
     option: &str,
     value: &str,
+    options: &[SessionConfigOption],
 ) -> Result<Vec<SessionConfigOption>, ModelFailure> {
+    if older_models::is_the_option(option) {
+        return client
+            .set_older_model(session, value)
+            .await
+            .map(|()| older_models::switched_to(value, options))
+            .map_err(ModelFailure::Agent);
+    }
     client
         .set_config_option(session, option, value)
         .await

@@ -437,7 +437,7 @@ Loops and loop stages come between the arm and the session once loop files exist
 
 `arm.model` tells the app what the arm runs on: `model`, `effort`, `from` (`arm`, `loop_stage`, `loop`, `session`, `you`, or `null` when no level set one), `reason`, and `grayed_out`. `takod` sends it after `arm.mode`.
 
-**Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. Before an agent's first agent session, `models` is the profile's whole list.
+**Grayed-out models.** `takod` keeps the values of each agent's `model` option from its last agent session. `agent.list` puts the profile's `models` that the agent also listed in `models`, and the rest in `grayed_out_models`, each with its reason. A profile with no list offers every model the agent listed. Before an agent's first agent session, `models` is the profile's whole list.
 
 **Model names.** Each value of the `model` option has a `name` for people, like "Sonnet 5.5" for `sonnet`. `takod` keeps the names by model ID, and `agent.list` returns them in `model_names`. A name stays after the agent stops listing its model, so a reason can use it: "Claude Code doesn't list the model Haiku 5.5." A model with no reported name, or a blank one, shows its ID. Files and requests always hold the ID.
 

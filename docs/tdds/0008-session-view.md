@@ -445,6 +445,7 @@ Its popover has three lists, and a pick calls `session.set_model` at once:
 | Model  | "The agent's default", the agent's `models`, then its `grayed_out_models`, grayed out with the reason | `agent` and `name`            |
 | Effort | "The agent's default", then the agent's efforts for the picked model, as below                        | `agent`, `name`, and `effort` |
 
+- **A long list scrolls.** Each list shows at most 254 px of rows, since some agents list dozens of models.
 - **The picked row** has a check. With no model set, the agent is the one a new arm uses ([The screen](#the-screen)).
 - **Running arms keep their model,** so their labels don't change. The popover says so: "New arms use this model. Running arms keep theirs."
 - **Clear the session's model** shows when the session has one. It sends `null`, and new arms use your default again.

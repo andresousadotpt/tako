@@ -5,6 +5,7 @@ pub mod known_calls;
 pub mod leader;
 pub mod mode;
 pub mod model;
+pub mod older_models;
 pub mod permission;
 pub mod pipe;
 pub mod process;

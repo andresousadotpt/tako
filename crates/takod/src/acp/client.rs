@@ -11,10 +11,15 @@ use agent_client_protocol::v1::schema::{
     SetSessionConfigOptionRequest, SetSessionModeRequest, SystemPrompt,
 };
 use agent_client_protocol::v1::{ConnectionTo, Responder};
-use agent_client_protocol::{Agent, Client, ConnectTo, Error, UntypedMessage};
-use serde_json::{Map, Value};
+use agent_client_protocol::{
+    Agent, Client, ConnectTo, Error, JsonRpcRequest, JsonRpcResponse, UntypedMessage,
+};
+use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+
+use crate::acp::model::model_option;
+use crate::acp::older_models::{self, SET_MODEL};
 
 pub const SESSION_UPDATE: &str = "session/update";
 
@@ -52,7 +57,18 @@ pub struct Driver {
 pub struct AgentSession {
     pub id: SessionId,
     pub config_options: Vec<SessionConfigOption>,
+    pub older_models: Option<SessionConfigOption>,
     pub modes: Option<SessionModeState>,
+}
+
+impl AgentSession {
+    pub fn model_options(&self) -> Vec<SessionConfigOption> {
+        let mut options = self.config_options.clone();
+        if model_option(&options).is_none() {
+            options.extend(self.older_models.clone());
+        }
+        options
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,12 +199,31 @@ impl AcpClient {
             .mcp_servers(setup.mcp_servers.clone())
             .system_prompt(setup.system_prompt.clone())
             .meta(setup.meta_to_send());
-        let response = self.connection.send_request(request).block_task().await?;
+        let (response, older_models) = self.open(request).await?;
         Ok(AgentSession {
             id: response.session_id,
             config_options: response.config_options.unwrap_or_default(),
+            older_models,
             modes: response.modes,
         })
+    }
+
+    async fn open<R: JsonRpcRequest>(
+        &self,
+        request: R,
+    ) -> Result<(R::Response, Option<SessionConfigOption>), Error> {
+        let untyped = request.to_untyped_message()?;
+        let answer = self.connection.send_request(untyped).block_task().await?;
+        let older_models = older_models::as_an_option(&answer);
+        let response = R::Response::from_json(request.method(), answer)?;
+        Ok((response, older_models))
+    }
+
+    pub async fn set_older_model(&self, session: &SessionId, model: &str) -> Result<(), Error> {
+        let params = json!({ "sessionId": session, "modelId": model });
+        let request = UntypedMessage::new(SET_MODEL, params)?;
+        self.connection.send_request(request).block_task().await?;
+        Ok(())
     }
 
     pub async fn set_config_option(
@@ -247,10 +282,11 @@ impl AcpClient {
             .mcp_servers(setup.mcp_servers.clone())
             .system_prompt(setup.system_prompt.clone())
             .meta(setup.meta_to_send());
-        let response = self.connection.send_request(request).block_task().await?;
+        let (response, older_models) = self.open(request).await?;
         Ok(AgentSession {
             id: session.clone(),
             config_options: response.config_options.unwrap_or_default(),
+            older_models,
             modes: response.modes,
         })
     }
@@ -265,10 +301,11 @@ impl AcpClient {
             .mcp_servers(setup.mcp_servers.clone())
             .system_prompt(setup.system_prompt.clone())
             .meta(setup.meta_to_send());
-        let response = self.connection.send_request(request).block_task().await?;
+        let (response, older_models) = self.open(request).await?;
         Ok(AgentSession {
             id: session.clone(),
             config_options: response.config_options.unwrap_or_default(),
+            older_models,
             modes: response.modes,
         })
     }

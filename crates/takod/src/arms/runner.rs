@@ -493,7 +493,7 @@ async fn set_up(
     let id = session.id.clone();
     let session_to_save =
         AgentSessionId::parse(&id.0).ok_or_else(|| breaks_the_id_rule(&spec.shown_name))?;
-    let options = session.config_options.clone();
+    let options = session.model_options();
     let mut modes = ArmModes::start(&spec.shown_name, spec.modes.clone(), session, spec.mode)
         .map_err(|not_offered| Failure {
             code: code::MODE_NOT_OFFERED,
