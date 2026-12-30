@@ -104,6 +104,7 @@ impl OpenFile {
                 .soft_wrap(mode.wraps)
                 .folding(can_fold)
                 .indent_guides(false)
+                .match_brackets(false)
                 .default_value(text)
         });
         if can_fold {

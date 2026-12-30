@@ -1,9 +1,9 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, Context, Div, InteractiveElement, IntoElement, MouseDownEvent, ParentElement,
-    Pixels, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
-    uniform_list,
+    AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, Pixels, Role, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, div, px, uniform_list,
 };
 
 use super::OpenWord;
@@ -39,6 +39,7 @@ impl EditorView {
         let place = Place::at(word, window.viewport_size(), open.rows.len());
         let list = self.list_of_names(open, place, cx);
         let docs = docs_at(place, &open.rows, cx);
+        let docs = docs.map(|docs| self.with_your_keys_in_the_text(docs, cx));
         let box_of_both = div().flex().gap(GAP);
         let box_of_both = match (place.docs_go, place.side) {
             (DocsGo::BesideTheList { .. }, Side::Below) => box_of_both.items_start(),
@@ -51,6 +52,16 @@ impl EditorView {
             .children(docs)
             .on_mouse_down_out(cx.listener(|view, _, _, cx| view.close_the_names(cx)));
         Some(at_the_line_from(place.left, word, place.side, shown))
+    }
+
+    fn with_your_keys_in_the_text(&self, docs: Stateful<Div>, cx: &App) -> Stateful<Div> {
+        let Some(file) = self.shown_file() else {
+            return docs;
+        };
+        let text = file.text.focus_handle(cx);
+        docs.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            window.focus(&text, cx);
+        })
     }
 
     fn list_of_names(

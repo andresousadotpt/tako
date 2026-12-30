@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui::TestAppContext;
+use gpui::{Pixels, TestAppContext, px};
 use serde_json::json;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::method;
@@ -13,6 +13,7 @@ use super::super::side_pane::scroll;
 use super::pins::bounds;
 use super::{CLIENT, WORKTREE, arms, changed};
 
+const ROW_UNDER_A_LINE: Pixels = px(26.);
 const ZERO_WIDTH: char = '\u{200b}';
 
 fn diff(patch: &str, revision: u64) -> FileDiff {
@@ -68,6 +69,7 @@ fn the_marks_come_before_the_pin_of_the_same_line(cx: &mut TestAppContext) {
     let pin = bounds(&harness, pin, cx).unwrap();
     let marks = bounds(&harness, marks_at("new", 41), cx).unwrap();
     assert!(marks.bottom() <= pin.top(), "{marks:?} {pin:?}");
+    assert_eq!(pin.center().y - marks.center().y, ROW_UNDER_A_LINE);
 }
 
 #[gpui::test]

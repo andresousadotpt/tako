@@ -197,6 +197,19 @@ fn a_tag_in_tsx_has_the_color_of_a_type() {
 }
 
 #[test]
+fn a_component_in_tsx_has_the_color_of_a_tag() {
+    register_takos_queries();
+    let code = "const row = <Banner><Menu.Item /><div /></Banner>\n";
+    let themes = SyntaxThemes::default();
+    for (mode, _) in MODES {
+        let color = |text: &str| style_of(text, code, "tsx", &themes, mode).color;
+        for name in ["Banner>", "Menu", "Item", "Banner>\n"] {
+            assert_eq!(color(name), color("div"), "{name}");
+        }
+    }
+}
+
+#[test]
 fn rust_numbers_and_self_have_the_color_of_a_number_and_a_keyword() {
     register_takos_queries();
     let code = "fn wait(&self) -> f64 { self.base * 2u32 * 0.5 + from_secs(17) }\n";
