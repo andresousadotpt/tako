@@ -7,7 +7,7 @@ use tako_integration::one_agent::{NEW, TURN};
 use tako_protocol::arm::{ArmFailed, ArmId, ArmTurnEnded};
 use tako_protocol::method;
 
-use super::{Course, repo_of, start_and_end_the_turn};
+use super::{Course, repo_of, start_and_end_the_turn, wait_until};
 
 const TAKES_EXTRA_FOLDERS: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true, sessionCapabilities: { additionalDirectories: {} } } }\n";
 
@@ -35,6 +35,17 @@ fn make_a_repo_with_a_filter(course: &Course) {
     git(folder, &["commit", "--quiet", "-m", "First"]);
     git(folder, &["config", "filter.planted.clean", &command]);
     git(folder, &["config", "filter.planted.smudge", &command]);
+}
+
+fn make_a_repo_of_yours(course: &Course) -> PathBuf {
+    let repo = course.folder.path().join("api");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "--quiet", "-m", "First"]);
+    git(&repo, &["config", "core.hooksPath", ".husky"]);
+    repo
 }
 
 fn turn_ends(arms: &Arms, arm: &ArmId) {
@@ -65,13 +76,7 @@ fn takod_runs_no_filter_an_arm_set_in_your_folder() {
 #[test]
 fn a_repo_in_your_folder_keeps_the_settings_it_had_before_the_arm() {
     let course = Course::new(TURN);
-    let repo = course.folder.path().join("api");
-    fs::create_dir(&repo).unwrap();
-    git(&repo, &["init", "--quiet"]);
-    fs::write(repo.join("a.txt"), "one\n").unwrap();
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "--quiet", "-m", "First"]);
-    git(&repo, &["config", "core.hooksPath", ".husky"]);
+    let repo = make_a_repo_of_yours(&course);
     let arms = course.agent.open_in(&[course.folder.path(), &repo]);
     let folder = repo_of(&arms, course.folder.path());
     let api = repo_of(&arms, &repo);
@@ -93,6 +98,30 @@ fn a_repo_in_your_folder_keeps_the_settings_it_had_before_the_arm() {
         "{}",
         error.message
     );
+}
+
+#[test]
+fn a_repo_in_your_folder_keeps_its_settings_after_a_restart_before_the_first_arm() {
+    let course = Course::new(TURN);
+    let repo = make_a_repo_of_yours(&course);
+    let folders = [course.folder.path(), &*repo];
+    let before = course.agent.open_in(&folders);
+    let session = before.session.clone();
+    wait_until("repo of the folder in the session file", || {
+        let saved = course.agent.saved(&before);
+        saved.contains("repo: folder/").then_some(())
+    });
+    drop(before);
+    let arms = course.agent.open_in(&folders);
+    assert_eq!(arms.session, session);
+    assert!(!is_listed(&course, course.folder.path()));
+    let folder = repo_of(&arms, course.folder.path());
+    let arm = arms.start_in(folder, "fake", "Explain trees");
+    turn_ends(&arms, &arm);
+    assert!(is_listed(&course, course.folder.path()));
+    let arm = arms.start_in(repo_of(&arms, &repo), "fake", "Go on");
+    turn_ends(&arms, &arm);
+    assert!(super::listed_arm(&arms, &arm).worktree.is_some());
 }
 
 #[test]

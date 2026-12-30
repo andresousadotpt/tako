@@ -217,7 +217,9 @@ impl SessionFile {
 
     pub fn folders_arms_worked_in(&self) -> Vec<PathBuf> {
         let own = self.arms.iter().filter_map(ArmRecord::your_folder);
-        let had_no_commit = self.repos.iter().filter(|entry| entry.repo.is_a_folder());
+        let has_an_arm = !self.arms.is_empty();
+        let repos = self.repos.iter().filter(|_| has_an_arm);
+        let had_no_commit = repos.filter(|entry| entry.repo.is_a_folder());
         let saves = [&self.saving, &self.saved].into_iter().flatten();
         own.chain(had_no_commit.map(|entry| entry.folder.as_path()))
             .chain(saves.map(|saving| saving.to.as_path()))
@@ -335,6 +337,7 @@ mod tests {
     use crate::arms::holder::ProcessMark;
     use tako_protocol::model::ModelSource;
     use tako_protocol::session::WhyOnlyReads;
+    use tako_protocol::storage::FOLDER_HOST;
 
     use super::*;
 
@@ -521,6 +524,17 @@ mod tests {
         assert_eq!(file.repos.len(), 2);
         assert_eq!(file.folder_of(&api), Some(Path::new("/repos/api")));
         assert!(!file.lacks_a_repo(&identified));
+    }
+
+    #[test]
+    fn an_arm_worked_in_no_folder_before_the_session_has_an_arm() {
+        let course = PathBuf::from("/code/course");
+        let folder = RepoId(format!("{FOLDER_HOST}/course-0a1b"));
+        let mut file = sample();
+        file.add_repos(&[(course.clone(), Some(folder))]);
+        assert_eq!(file.folders_arms_worked_in(), [course]);
+        file.arms.clear();
+        assert!(file.folders_arms_worked_in().is_empty());
     }
 
     #[test]

@@ -34,6 +34,7 @@ const GIT_LFS_SERVER: [(&str, &str); 3] = [
     ("locksverify", "true"),
     ("locksverify", "false"),
 ];
+const FETCHES_TAGS: [&str; 2] = ["--no-tags", "--tags"];
 const GIT_CONNECTS_ITSELF: [&str; 8] = [
     "http", "https", "ssh", "git", "file", "git+ssh", "ssh+git", "ftp",
 ];
@@ -164,12 +165,13 @@ impl Setting {
             ("user", None) => YOU.contains(&variable),
             ("remote", Some(_)) => match variable {
                 "url" => value.is_some_and(git_connects_itself),
-                "fetch" => true,
+                "fetch" | "gh-resolved" => true,
+                "tagopt" => value.is_some_and(|value| FETCHES_TAGS.contains(&value)),
                 _ => false,
             },
             ("branch", Some(_)) => match variable {
                 "remote" => value.is_some_and(git_connects_itself),
-                "merge" | "rebase" => true,
+                "merge" | "rebase" | "vscode-merge-base" => true,
                 _ => false,
             },
             ("filter", Some("lfs")) => is_one_of(&GIT_LFS),
@@ -248,6 +250,45 @@ mod tests {
         let settings = settings_of(&repo);
         assert!(settings.len() > 8);
         assert!(settings.iter().all(Setting::is_allowed), "{settings:?}");
+    }
+
+    #[test]
+    fn the_base_branch_vs_code_saves_is_allowed() {
+        assert!(refused(&["branch.main.vscode-merge-base\norigin/main"]).is_empty());
+        assert_eq!(refused(&["core.vscode-merge-base\nmain"]).len(), 1);
+    }
+
+    #[test]
+    fn the_repo_github_cli_saves_is_allowed() {
+        assert!(refused(&["remote.origin.gh-resolved\nbase"]).is_empty());
+        assert!(refused(&["remote.origin.gh-resolved\nacme/api"]).is_empty());
+        assert_eq!(refused(&["branch.main.gh-resolved\nbase"]).len(), 1);
+    }
+
+    #[test]
+    fn a_clone_with_no_tags_is_allowed() {
+        let original = TestRepo::with_a_commit();
+        let clone = TestRepo::new();
+        let from = original.path().to_string_lossy();
+        clone.git(&["clone", "--quiet", "--no-tags", &from, "copy"]);
+        let config = clone.path().join("copy/.git/config");
+        let Read::Settings(settings, _) = read(&test_repo::git(), &config).unwrap() else {
+            panic!("no settings");
+        };
+        assert!(settings.contains(&Setting::of("remote.origin.tagopt\n--no-tags")));
+        assert!(settings.iter().all(Setting::is_allowed), "{settings:?}");
+    }
+
+    #[test]
+    fn tagopt_is_allowed_only_with_a_value_git_knows() {
+        assert!(refused(&["remote.origin.tagopt\n--tags"]).is_empty());
+        for other in [
+            "remote.origin.tagopt",
+            "remote.origin.tagopt\n",
+            "remote.origin.tagopt\n--upload-pack=planted",
+        ] {
+            assert_eq!(refused(&[other]).len(), 1, "{other}");
+        }
     }
 
     #[test]

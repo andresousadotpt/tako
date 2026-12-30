@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ const FILTERED: &str = "*.txt filter=planted\n";
 const URL: &str = "https://github.com/acme/api.git";
 const REPO: &str = "github.com/acme/api";
 const VALUE: &str = "your-own-value";
+const MAIN: &str = "ref: refs/heads/main\n";
 
 struct Arm {
     home: tempfile::TempDir,
@@ -163,6 +165,25 @@ impl Arm {
         Ok(status.entries.len())
     }
 
+    fn yours(&self, folder: &str) -> PathBuf {
+        let folder = self.yours.path().join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn share_its_git_folder_with(&self, folder: &Path) {
+        let shared = self.repo.join(".git");
+        fs::write(folder.join("HEAD"), MAIN).unwrap();
+        fs::write(folder.join("commondir"), shared.as_os_str().as_bytes()).unwrap();
+        assert_git_uses_the_filter_in(folder);
+    }
+
+    fn link_its_git_folder_to(&self, folder: &Path) {
+        let link = format!("gitdir: {}\n", self.repo.join(".git").display());
+        fs::write(folder.join(".git"), link).unwrap();
+        assert_git_uses_the_filter_in(folder);
+    }
+
     fn assert_refused<T>(&self, result: Result<T, GitError>, because: &str) {
         match result {
             Err(GitError::Refused(refusal)) => {
@@ -175,6 +196,11 @@ impl Arm {
         }
         assert!(!self.ran());
     }
+}
+
+fn assert_git_uses_the_filter_in(folder: &Path) {
+    let filter = git_in(folder, &["config", "filter.planted.clean"]);
+    assert!(filter.starts_with("touch"), "{filter}");
 }
 
 #[test]
@@ -376,6 +402,123 @@ fn a_repo_with_no_files_of_its_own_is_refused() {
     arm.git(&["init", "-q", "--bare", &bare.to_string_lossy()]);
     let read = arm.takods_git().read(&bare, &["rev-parse", "--git-dir"]);
     arm.assert_refused(read, "no files of its own");
+}
+
+#[test]
+fn a_git_folder_that_keeps_its_data_in_another_one_is_refused() {
+    let arm = Arm::made_a_repo_in("course/hidden", "course");
+    arm.plant_a_filter();
+    let folder = arm.yours("course/week-1");
+    arm.share_its_git_folder_with(&folder);
+    let read = arm.takods_git().read(&folder, &["rev-parse", "--git-dir"]);
+    arm.assert_refused(read, "leads to another folder");
+}
+
+#[test]
+fn a_git_folder_of_yours_that_keeps_its_data_where_an_arm_worked_is_refused() {
+    let arm = Arm::made_a_repo();
+    arm.plant_a_filter();
+    let folder = arm.yours("notes");
+    arm.share_its_git_folder_with(&folder);
+    let read = arm.takods_git().read(&folder, &["rev-parse", "--git-dir"]);
+    arm.assert_refused(read, "leads to another folder");
+}
+
+#[test]
+fn a_store_that_keeps_its_data_in_another_one_is_refused() {
+    let arm = Arm::made_a_repo_in("course/hidden", "course");
+    arm.plant_a_filter();
+    let folder = arm.yours("course/week-1");
+    let store = arm.yours("course/week-1/.git");
+    arm.share_its_git_folder_with(&store);
+    let git = arm.takods_git().with_store(&store, &folder);
+    arm.assert_refused(status::read(&git, &folder), "leads to another folder");
+}
+
+#[test]
+fn a_git_folder_with_its_objects_elsewhere_is_refused() {
+    let arm = Arm::made_a_repo_in("course/bare", "course");
+    arm.plant_a_filter();
+    let git_folder = arm.repo.join(".git");
+    let objects = arm.tools.path().join("objects");
+    fs::rename(git_folder.join("objects"), &objects).unwrap();
+    let folder = arm.yours.path().join("course/week-1");
+    fs::rename(&git_folder, &folder).unwrap();
+    let git = arm.takods_git().with_objects(&objects, &objects);
+    let read = git.read(&folder, &["rev-parse", "--git-dir"]);
+    arm.assert_refused(read, "no files of its own");
+}
+
+#[test]
+fn a_git_folder_counts_with_each_head_git_reads() {
+    let refused_with = |head: &dyn Fn(&Path)| {
+        let arm = Arm::made_a_repo();
+        let bare = arm.repo.join("bare");
+        arm.git(&["init", "-q", "--bare", &bare.to_string_lossy()]);
+        fs::remove_file(bare.join("HEAD")).unwrap();
+        head(&bare);
+        let git_folder = ["rev-parse", "--absolute-git-dir"];
+        assert!(git_in(&bare, &git_folder).ends_with("bare"));
+        let read = arm.takods_git().read(&bare, &git_folder);
+        arm.assert_refused(read, "no files of its own");
+    };
+    refused_with(&|bare| symlink("refs/heads/main", bare.join("HEAD")).unwrap());
+    refused_with(&|bare| fs::write(bare.join("HEAD"), "1".repeat(40)).unwrap());
+    refused_with(&|bare| {
+        fs::write(bare.join("HEAD"), "ref: refs/heads/.invalid\n").unwrap();
+        fs::create_dir(bare.join("reftable")).unwrap();
+    });
+}
+
+#[test]
+fn a_git_folder_that_git_skips_doesnt_hide_a_link_above_it() {
+    let below = |skipped: &dyn Fn(&Path)| {
+        let arm = Arm::made_a_repo();
+        arm.plant_a_filter();
+        arm.link_its_git_folder_to(&arm.yours("notes"));
+        let folder = arm.yours("notes/inside");
+        skipped(&folder.join(".git"));
+        assert_git_uses_the_filter_in(&folder);
+        let read = status::read(&arm.takods_git(), &folder);
+        arm.assert_refused(read, "filter.planted.clean");
+    };
+    below(&|git_folder| fs::create_dir(git_folder).unwrap());
+    below(&|git_folder| symlink("no-such-folder", git_folder).unwrap());
+    below(&|git_folder| symlink("..", git_folder).unwrap());
+}
+
+#[test]
+fn a_git_folder_of_yours_hides_a_link_above_it() {
+    let arm = Arm::made_a_repo();
+    arm.plant_a_filter();
+    arm.link_its_git_folder_to(&arm.yours("notes"));
+    let folder = arm.yours("notes/api");
+    git_in(&folder, &["init", "-q"]);
+    assert!(status::read(&arm.takods_git(), &folder).is_ok());
+}
+
+#[test]
+fn a_path_that_ends_in_a_space_is_followed_as_git_does() {
+    let arm = Arm::made_a_repo_in("course ", "course ");
+    arm.plant_a_filter();
+    arm.yours("course");
+    let folder = arm.yours("notes");
+    symlink(arm.repo.join(".git"), arm.repo.join("git ")).unwrap();
+    let link = format!("gitdir: {}\n", arm.repo.join("git ").display());
+    fs::write(folder.join(".git"), link).unwrap();
+    assert_git_uses_the_filter_in(&folder);
+    let read = status::read(&arm.takods_git(), &folder);
+    arm.assert_refused(read, "filter.planted.clean");
+}
+
+#[test]
+fn the_error_first_says_to_remove_a_setting_you_didnt_set() {
+    let arm = Arm::made_a_repo();
+    arm.plant_a_filter();
+    let shown = arm.status().unwrap_err().to_string();
+    let remove = shown.find("If you didn't, remove filter.planted.clean from that file.");
+    let keep = shown.find("If you did, move it to your own git config.");
+    assert!(remove.is_some() && remove < keep, "{shown}");
 }
 
 #[test]
