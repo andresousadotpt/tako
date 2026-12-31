@@ -30,6 +30,17 @@ impl Place {
         (!is_another_arms_worktree).then_some((place, path))
     }
 
+    pub fn of_your_repo(folder: PathBuf, repo: &RepoId) -> Option<Place> {
+        Some(Place {
+            real_folder: fs::canonicalize(&folder).ok()?,
+            kind: FolderKind::YourFolder,
+            repo: Some(repo.clone()),
+            trusted_as: folder.clone(),
+            session_folders: vec![folder.clone()],
+            folder,
+        })
+    }
+
     pub fn choice_is_kept_for(&self, repo: &RepoId) -> RepoId {
         match self.kind {
             FolderKind::ScratchFolder => RepoId(SCRATCH.to_string()),

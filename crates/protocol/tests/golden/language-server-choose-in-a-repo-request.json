@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"language_server.choose_in_a_repo","params":{"digest":"3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c","language":"rust","repo":"github.com/acme/api","repo_code":"your_folder","run_in":"everywhere"}}

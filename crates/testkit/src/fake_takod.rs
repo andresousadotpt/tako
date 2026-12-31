@@ -35,16 +35,18 @@ use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
     EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer,
     LanguageServerCalls, LanguageServerCallsParams, LanguageServerCanRename,
-    LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesParams,
-    LanguageServerChooseParams, LanguageServerColors, LanguageServerColorsParams,
-    LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
-    LanguageServerFixes, LanguageServerFixesParams, LanguageServerFoundSymbols,
-    LanguageServerHints, LanguageServerHintsParams, LanguageServerHover, LanguageServerHoverParams,
-    LanguageServerMakeEditsParams, LanguageServerOpenParams, LanguageServerPlaces,
-    LanguageServerPlacesParams, LanguageServerSameSymbol, LanguageServerSameSymbolParams,
-    LanguageServerSignature, LanguageServerSignatureParams, LanguageServerStartParams,
-    LanguageServerSymbols, LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
+    LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesInARepo,
+    LanguageServerChoicesInARepoParams, LanguageServerChoicesParams,
+    LanguageServerChooseInARepoParams, LanguageServerChooseParams, LanguageServerColors,
+    LanguageServerColorsParams, LanguageServerCompleteParams, LanguageServerCompletion,
+    LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
+    LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
+    LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHintsParams,
+    LanguageServerHover, LanguageServerHoverParams, LanguageServerMakeEditsParams,
+    LanguageServerOpenParams, LanguageServerPlaces, LanguageServerPlacesParams,
+    LanguageServerSameSymbol, LanguageServerSameSymbolParams, LanguageServerSignature,
+    LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
+    LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
@@ -1533,6 +1535,28 @@ impl Takod for FakeTakod {
         self.answer(method::LANGUAGE_SERVER_CHOOSE, json!(params), || {
             Err(no_language_server(&params.path))
         })
+    }
+
+    fn language_server_choices_in_a_repo(
+        &self,
+        params: &LanguageServerChoicesInARepoParams,
+    ) -> Result<LanguageServerChoicesInARepo, CallError> {
+        self.answer(
+            method::LANGUAGE_SERVER_CHOICES_IN_A_REPO,
+            json!(params),
+            || Ok(LanguageServerChoicesInARepo::default()),
+        )
+    }
+
+    fn choose_language_server_in_a_repo(
+        &self,
+        params: &LanguageServerChooseInARepoParams,
+    ) -> Result<Empty, CallError> {
+        self.answer(
+            method::LANGUAGE_SERVER_CHOOSE_IN_A_REPO,
+            json!(params),
+            || Ok(Empty {}),
+        )
     }
 
     fn start_language_server(

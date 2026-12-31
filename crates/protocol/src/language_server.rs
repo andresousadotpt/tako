@@ -666,6 +666,27 @@ pub struct LanguageServerChooseParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerChoicesInARepoParams {
+    pub repo: RepoId,
+    pub language: Language,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerChoicesInARepo {
+    pub choices: Option<LanguageServerChoices>,
+    pub accepted_every_file: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageServerChooseInARepoParams {
+    pub repo: RepoId,
+    pub language: Language,
+    pub run_in: RunIn,
+    pub repo_code: RunIn,
+    pub digest: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerStartParams {
     pub worktree: PathBuf,
     pub language: Language,
@@ -848,6 +869,20 @@ impl Client {
         params: &LanguageServerChooseParams,
     ) -> Result<LanguageServer, CallError> {
         self.call_with_within(ANSWER_TIMEOUT, method::LANGUAGE_SERVER_CHOOSE, params)
+    }
+
+    pub fn language_server_choices_in_a_repo(
+        &self,
+        params: &LanguageServerChoicesInARepoParams,
+    ) -> Result<LanguageServerChoicesInARepo, CallError> {
+        self.call_with(method::LANGUAGE_SERVER_CHOICES_IN_A_REPO, params)
+    }
+
+    pub fn choose_language_server_in_a_repo(
+        &self,
+        params: &LanguageServerChooseInARepoParams,
+    ) -> Result<Empty, CallError> {
+        self.call_with(method::LANGUAGE_SERVER_CHOOSE_IN_A_REPO, params)
     }
 
     pub fn start_language_server(

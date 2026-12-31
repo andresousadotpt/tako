@@ -60,13 +60,13 @@ The screens:
 
 ### Messages
 
-| Message                             | What it does                                                                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                        |
-| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out |
-| `business_knowledge.list`           | A repo's rules, without their dates, the path of the file, and why it can't be read                                 |
-| `language_server.choices_in_a_repo` | Step 2. What `language_server.choices` gives, for a repo and a language                                             |
-| `language_server.choose_in_a_repo`  | Step 2. What `language_server.choose` does, for a repo and a language                                               |
+| Message                             | What it does                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                                                |
+| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out                         |
+| `business_knowledge.list`           | A repo's rules, without their dates, the path of the file, and why it can't be read                                                         |
+| `language_server.choices_in_a_repo` | What `language_server.choices` gives, for a repo and a language, and if you accepted every program file. Nothing when you chose nothing yet |
+| `language_server.choose_in_a_repo`  | Saves what `language_server.choose` saves, for a repo and a language. It never makes the first choice                                       |
 
 `takod` checks each message that names a repo:
 
@@ -85,6 +85,8 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 - **Other folders and worktrees.** Before a server starts there, `takod` checks the program files in that place. One that differs from what you accepted keeps it off, and the editor asks.
 - **The review.** **Off** saves at once. Any other answer saves at once only when you accepted every program file before and nothing keeps the server off. Else the editor's card opens over the page, with the files.
 - **A file changed while you read it:** `takod` refuses with `-32014`, and the card shows the new version.
+- **No choice yet:** the page shows nothing for that language, and `takod` looks at no file. You choose the first time in the editor, and `takod` refuses it from the page.
+- **No folder left:** when no folder of the repo is there, `takod` can't show its program files, so it refuses with `-32004`.
 - **Trust** stays its own question. In a repo you don't trust, no server starts, whatever you pick.
 
 ### Parts
@@ -95,7 +97,7 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 | `repo_settings_methods`      | `crates/takod/src/`     | Read them for every repo, and check and save one   |
 | `business_knowledge_methods` | `crates/takod/src/`     | Gets the list                                      |
 | `ask`                        | `crates/protocol/`      | Gets the error of a repo list that can't load      |
-| `language_server_methods`    | `crates/takod/src/`     | Step 2: gets the two ways to choose                |
+| `language_server_methods`    | `crates/takod/src/`     | Gets the two messages for a repo                   |
 | `repos_page`                 | `crates/app/src/`       | The list, the search, the filters, and the panel   |
 | `repo_badge`                 | `crates/app/src/parts/` | Gets two larger sizes, for a row and for the panel |
 
@@ -132,7 +134,7 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 ## Plan
 
 1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Also **Use my default**, and the states of screens 254 to 256.
-2. **Language servers:** the two messages, and the editor's card over the page. This step gets a security review of its own.
+2. **Language servers:** the two messages, which are built, and the editor's card over the page. This step gets a security review of its own.
 3. **Side-by-side check** of screens 9, 92, and 254 to 256, in light and dark, with `make previews`.
 
 ## Open
@@ -140,10 +142,13 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 - **What the fixes ask for,** with no screen: the git host, the base remote, MCP servers, and trust.
 - **Sort.** Screen 9 only shows Recent. The page also has Name.
 - **The count.** Screen 9 says 4 in the sidebar and 128 on the page. tako shows every repo in both.
-- **A repo with no choice yet** for a language: screen 92 only shows saved choices.
 - **"Too many folders to watch"** on the page, from [TDD 0011](0011-git.md).
 - **Your own badge color** (#136).
 - **A folder you deleted.** The default loop's menu reads the loops of the folder you used last. When that folder is gone, the menu shows only your loops and tako's.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **A language with no choice yet** doesn't show on the page. Its row is there after you choose once in the editor, like on screen 92.
 
 What @andresousadotpt decided on 2026-12-30:
 

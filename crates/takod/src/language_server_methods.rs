@@ -6,11 +6,12 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::language_server::{
     CallsOf, EditAction, EditSet, Language, LanguageServer, LanguageServerCalls,
-    LanguageServerCanRename, LanguageServerChoices, LanguageServerChooseParams,
-    LanguageServerColors, LanguageServerCompletion, LanguageServerCompletionDocs,
-    LanguageServerEditParams, LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHints,
-    LanguageServerHover, LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature,
-    LanguageServerSymbols, MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
+    LanguageServerCanRename, LanguageServerChoices, LanguageServerChoicesInARepo,
+    LanguageServerChooseInARepoParams, LanguageServerChooseParams, LanguageServerColors,
+    LanguageServerCompletion, LanguageServerCompletionDocs, LanguageServerEditParams,
+    LanguageServerFixes, LanguageServerFoundSymbols, LanguageServerHints, LanguageServerHover,
+    LanguageServerPlaces, LanguageServerSameSymbol, LanguageServerSignature, LanguageServerSymbols,
+    MAX_TEXT_BYTES, PlaceKind, ProgramFile, RunIn, TextPlace, TextSpan,
 };
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::RepoId;
@@ -28,8 +29,9 @@ use crate::language_servers::{
 };
 use crate::params::field;
 use crate::settings::SetError;
-use crate::storage;
-use crate::trust_methods;
+use crate::{repo_methods, storage, trust_methods};
+
+const CHOOSE_IN_THE_EDITOR: &str = "Choose in the editor first.";
 
 pub fn open(
     daemon: &Arc<Daemon>,
@@ -364,33 +366,90 @@ pub async fn choices(
     let session: SessionId = field(params.as_ref(), "session")?;
     let path: PathBuf = field(params.as_ref(), "path")?;
     let (repo, place, language) = locate_with_its_id(&daemon, &session, &path).await?;
+    blocking(move || Ok(look(&daemon, &repo, &place, language)?.choices)).await
+}
+
+pub async fn choices_in_a_repo(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LanguageServerChoicesInARepo, RpcError> {
+    let repo: RepoId = field(params.as_ref(), "repo")?;
+    let language: Language = field(params.as_ref(), "language")?;
+    let folders = repo_methods::folders_newest_first(&daemon, &repo)?;
     blocking(move || {
-        let home = &daemon.config().home;
-        let kept_for = place.choice_is_kept_for(&repo);
-        let choice = choices::read(home, &kept_for, language)
-            .map_err(RpcError::settings_broken)?
-            .map(|choice| choice.allowed_in(place.kind));
-        let (found, reach) = find_program_files(&daemon, &place, language)?;
-        let accepted = Accepted::of(home, &kept_for);
-        let own = RepoOrFolder::of(Some(&repo));
-        let repo_folders = reach.map_or_else(Vec::new, |reach| reach.repo_folders(home));
-        Ok(LanguageServerChoices {
-            language,
-            has_repo: own == RepoOrFolder::Repo,
-            run_in: choice.map(|choice| choice.run_in),
-            repo_code: choice.map(|choice| choice.repo_code),
-            digest: found.digest(),
-            program_files: found
-                .files
-                .iter()
-                .map(|(path, content)| ProgramFile {
-                    repo_programs: found.repo_programs(path, &repo_folders),
-                    ..shown_file(&accepted, path, content, own)
-                })
-                .collect(),
+        if saved_choice(&daemon, &repo, language)?.is_none() {
+            return Ok(LanguageServerChoicesInARepo::default());
+        }
+        let place = place_in_your_repo(&daemon, &repo, folders)?;
+        let looked = look(&daemon, &repo, &place, language)?;
+        Ok(LanguageServerChoicesInARepo {
+            choices: Some(looked.choices),
+            accepted_every_file: looked.accepted_every_file,
         })
     })
     .await
+}
+
+struct Looked {
+    choices: LanguageServerChoices,
+    accepted_every_file: bool,
+}
+
+fn look(
+    daemon: &Daemon,
+    repo: &RepoId,
+    place: &Place,
+    language: Language,
+) -> Result<Looked, RpcError> {
+    let home = &daemon.config().home;
+    let kept_for = place.choice_is_kept_for(repo);
+    let choice =
+        saved_choice(daemon, &kept_for, language)?.map(|choice| choice.allowed_in(place.kind));
+    let (found, reach) = find_program_files(daemon, place, language)?;
+    let accepted = Accepted::of(home, &kept_for);
+    let own = RepoOrFolder::of(Some(repo));
+    let repo_folders = reach.map_or_else(Vec::new, |reach| reach.repo_folders(home));
+    let choices = LanguageServerChoices {
+        language,
+        has_repo: own == RepoOrFolder::Repo,
+        run_in: choice.map(|choice| choice.run_in),
+        repo_code: choice.map(|choice| choice.repo_code),
+        digest: found.digest(),
+        program_files: found
+            .files
+            .iter()
+            .map(|(path, content)| ProgramFile {
+                repo_programs: found.repo_programs(path, &repo_folders),
+                ..shown_file(&accepted, path, content, own)
+            })
+            .collect(),
+    };
+    Ok(Looked {
+        choices,
+        accepted_every_file: accepted.first_not_accepted(&found).is_none(),
+    })
+}
+
+fn saved_choice(
+    daemon: &Daemon,
+    repo: &RepoId,
+    language: Language,
+) -> Result<Option<Choice>, RpcError> {
+    choices::read(&daemon.config().home, repo, language).map_err(RpcError::settings_broken)
+}
+
+fn place_in_your_repo(
+    daemon: &Daemon,
+    repo: &RepoId,
+    newest_first: Vec<PathBuf>,
+) -> Result<Place, RpcError> {
+    let has_the_repo =
+        |folder: &PathBuf| trust_methods::repo_now(daemon, folder, None).as_ref() == Some(repo);
+    newest_first
+        .into_iter()
+        .filter(has_the_repo)
+        .find_map(|folder| Place::of_your_repo(folder, repo))
+        .ok_or_else(|| RpcError::not_found("folder of the repo", &repo.0))
 }
 
 fn shown_file(
@@ -422,22 +481,70 @@ pub async fn choose(
         repo_code: field(params.as_ref(), "repo_code")?,
         digest: field(params.as_ref(), "digest")?,
     };
-    if params.repo_code > params.run_in {
-        return Err(RpcError::invalid_params("repo_code"));
-    }
+    let choice = Choice {
+        run_in: params.run_in,
+        repo_code: params.repo_code,
+    };
     let (repo, place, language) =
         locate_with_its_id(&daemon, &params.session, &params.path).await?;
-    if place.kind == FolderKind::ScratchFolder && params.repo_code != RunIn::Off {
-        return Err(RpcError::invalid_params("repo_code"));
-    }
-    if repo.is_a_folder() && params.run_in == RunIn::Everywhere {
-        return Err(RpcError::invalid_params("run_in"));
-    }
+    check_the_choice(choice, &repo, &place)?;
     let (writer, chosen_in) = (Arc::clone(&daemon), place.clone());
     let kept_for = place.choice_is_kept_for(&repo);
-    blocking(move || write_choice(&writer, &kept_for, &chosen_in, language, &params)).await?;
+    blocking(move || {
+        write_choice(
+            &writer,
+            &kept_for,
+            &chosen_in,
+            language,
+            choice,
+            &params.digest,
+        )
+    })
+    .await?;
     let shown = daemon.language_servers().check(&daemon, &place, language);
     state(Ok(shown)).await
+}
+
+pub async fn choose_in_a_repo(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<Empty, RpcError> {
+    let params = LanguageServerChooseInARepoParams {
+        repo: field(params.as_ref(), "repo")?,
+        language: field(params.as_ref(), "language")?,
+        run_in: field(params.as_ref(), "run_in")?,
+        repo_code: field(params.as_ref(), "repo_code")?,
+        digest: field(params.as_ref(), "digest")?,
+    };
+    let folders = repo_methods::folders_newest_first(&daemon, &params.repo)?;
+    let writer = Arc::clone(&daemon);
+    blocking(move || {
+        let (repo, language) = (&params.repo, params.language);
+        if saved_choice(&writer, repo, language)?.is_none() {
+            return Err(RpcError::invalid_request(CHOOSE_IN_THE_EDITOR));
+        }
+        let choice = Choice {
+            run_in: params.run_in,
+            repo_code: params.repo_code,
+        };
+        let place = place_in_your_repo(&writer, repo, folders)?;
+        check_the_choice(choice, repo, &place)?;
+        write_choice(&writer, repo, &place, language, choice, &params.digest)
+    })
+    .await?;
+    daemon.language_servers().check_all();
+    Ok(Empty {})
+}
+
+fn check_the_choice(choice: Choice, repo: &RepoId, place: &Place) -> Result<(), RpcError> {
+    let is_scratch = place.kind == FolderKind::ScratchFolder;
+    if choice.repo_code > choice.run_in || (is_scratch && choice.repo_code != RunIn::Off) {
+        return Err(RpcError::invalid_params("repo_code"));
+    }
+    if repo.is_a_folder() && choice.run_in == RunIn::Everywhere {
+        return Err(RpcError::invalid_params("run_in"));
+    }
+    Ok(())
 }
 
 fn write_choice(
@@ -445,17 +552,14 @@ fn write_choice(
     repo: &RepoId,
     place: &Place,
     language: Language,
-    params: &LanguageServerChooseParams,
+    choice: Choice,
+    shown_digest: &str,
 ) -> Result<(), RpcError> {
-    let new_versions = match params.run_in {
+    let new_versions = match choice.run_in {
         RunIn::Off => NewVersions::default(),
         RunIn::YourFolder | RunIn::Everywhere => {
-            prepare_shown_versions(daemon, repo, place, language, &params.digest)?
+            prepare_shown_versions(daemon, repo, place, language, shown_digest)?
         }
-    };
-    let choice = Choice {
-        run_in: params.run_in,
-        repo_code: params.repo_code,
     };
     choices::write(&daemon.config().home, repo, language, choice).map_err(cant_write)?;
     new_versions

@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,6 +48,13 @@ pub fn one_of_yours(daemon: &Daemon, repo: &RepoId) -> Result<ListedRepo, RpcErr
     repos
         .find(|listed| listed.repo == *repo)
         .ok_or_else(|| RpcError::not_found("repo", &repo.0))
+}
+
+pub fn folders_newest_first(daemon: &Daemon, repo: &RepoId) -> Result<Vec<PathBuf>, RpcError> {
+    let mut folders = one_of_yours(daemon, repo)?.folders;
+    let last_used = daemon.list_repos().last_used;
+    folders.sort_by_key(|folder| Reverse(last_used.get(folder).copied()));
+    Ok(folders)
 }
 
 pub fn list(home: &Path, newest_first: &[SessionFile]) -> Vec<ListedRepo> {

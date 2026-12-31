@@ -517,6 +517,20 @@ impl Connection {
                 id,
                 language_server_methods::choose(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::LANGUAGE_SERVER_CHOICES_IN_A_REPO => self.reply_later(
+                id,
+                language_server_methods::choices_in_a_repo(
+                    Arc::clone(&self.daemon),
+                    params.cloned(),
+                ),
+            ),
+            method::LANGUAGE_SERVER_CHOOSE_IN_A_REPO => self.reply_later(
+                id,
+                language_server_methods::choose_in_a_repo(
+                    Arc::clone(&self.daemon),
+                    params.cloned(),
+                ),
+            ),
             method::LANGUAGE_SERVER_START => {
                 let started = language_server_methods::start(&self.daemon, params);
                 self.reply_later(id, language_server_methods::state(started));

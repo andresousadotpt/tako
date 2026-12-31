@@ -68,7 +68,8 @@ use tako_protocol::language_server::{
     CompletionRowDocs, EditAction, EditBase, EditSet, FileEdits, FilePlace, FileSymbol, Fix, FixId,
     FixKind, FunctionCall, Hint, HintKind, Indent, Language, LanguageServer, LanguageServerCalls,
     LanguageServerCallsParams, LanguageServerCanRename, LanguageServerCanRenameParams,
-    LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
+    LanguageServerChoices, LanguageServerChoicesInARepo, LanguageServerChoicesInARepoParams,
+    LanguageServerChoicesParams, LanguageServerChooseInARepoParams, LanguageServerChooseParams,
     LanguageServerColors, LanguageServerColorsChanged, LanguageServerColorsParams,
     LanguageServerCompleteParams, LanguageServerCompletion, LanguageServerCompletionDocs,
     LanguageServerCompletionDocsParams, LanguageServerEditParams, LanguageServerFindSymbolsParams,
@@ -1166,6 +1167,47 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                 repo_code: true,
                 ..language_server(ServerState::Starting)
             }),
+        ),
+        (
+            "language-server-choices-in-a-repo-request",
+            request(
+                method::LANGUAGE_SERVER_CHOICES_IN_A_REPO,
+                Some(value(LanguageServerChoicesInARepoParams {
+                    repo: RepoId("github.com/acme/api".to_string()),
+                    language: Language::Typescript,
+                })),
+            ),
+        ),
+        (
+            "language-server-choices-in-a-repo-result",
+            result(LanguageServerChoicesInARepo {
+                choices: Some(LanguageServerChoices {
+                    language: Language::Typescript,
+                    has_repo: true,
+                    run_in: Some(RunIn::YourFolder),
+                    repo_code: Some(RunIn::Off),
+                    digest: trust_digest(),
+                    program_files: Vec::new(),
+                }),
+                accepted_every_file: true,
+            }),
+        ),
+        (
+            "language-server-choices-in-a-repo-none-result",
+            result(LanguageServerChoicesInARepo::default()),
+        ),
+        (
+            "language-server-choose-in-a-repo-request",
+            request(
+                method::LANGUAGE_SERVER_CHOOSE_IN_A_REPO,
+                Some(value(LanguageServerChooseInARepoParams {
+                    repo: RepoId("github.com/acme/api".to_string()),
+                    language: Language::Rust,
+                    run_in: RunIn::Everywhere,
+                    repo_code: RunIn::YourFolder,
+                    digest: trust_digest(),
+                })),
+            ),
         ),
         (
             "language-server-start-request",

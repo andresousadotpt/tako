@@ -25,7 +25,8 @@ use crate::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
-    LanguageServerChoicesParams, LanguageServerChooseParams, LanguageServerColors,
+    LanguageServerChoicesInARepo, LanguageServerChoicesInARepoParams, LanguageServerChoicesParams,
+    LanguageServerChooseInARepoParams, LanguageServerChooseParams, LanguageServerColors,
     LanguageServerColorsParams, LanguageServerCompleteParams, LanguageServerCompletion,
     LanguageServerCompletionDocs, LanguageServerCompletionDocsParams, LanguageServerEditParams,
     LanguageServerFindSymbolsParams, LanguageServerFixes, LanguageServerFixesParams,
@@ -332,6 +333,14 @@ pub trait Takod: Send + Sync {
         &self,
         params: &LanguageServerChooseParams,
     ) -> Result<LanguageServer, CallError>;
+    fn language_server_choices_in_a_repo(
+        &self,
+        params: &LanguageServerChoicesInARepoParams,
+    ) -> Result<LanguageServerChoicesInARepo, CallError>;
+    fn choose_language_server_in_a_repo(
+        &self,
+        params: &LanguageServerChooseInARepoParams,
+    ) -> Result<Empty, CallError>;
     fn start_language_server(
         &self,
         params: &LanguageServerStartParams,
@@ -964,6 +973,20 @@ impl Takod for Client {
         params: &LanguageServerChooseParams,
     ) -> Result<LanguageServer, CallError> {
         Client::choose_language_server(self, params)
+    }
+
+    fn language_server_choices_in_a_repo(
+        &self,
+        params: &LanguageServerChoicesInARepoParams,
+    ) -> Result<LanguageServerChoicesInARepo, CallError> {
+        Client::language_server_choices_in_a_repo(self, params)
+    }
+
+    fn choose_language_server_in_a_repo(
+        &self,
+        params: &LanguageServerChooseInARepoParams,
+    ) -> Result<Empty, CallError> {
+        Client::choose_language_server_in_a_repo(self, params)
     }
 
     fn start_language_server(
