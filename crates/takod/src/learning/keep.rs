@@ -18,7 +18,7 @@ use crate::learner::KNOWN_FROM;
 use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
-use crate::practice::{FixedError, MadeFrom};
+use crate::practice::{Drills, FixedError, MadeFrom};
 use crate::tasks;
 
 pub const SCRIBE: &str = "scribe";
@@ -146,7 +146,8 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
         return;
     }
     let weakest = known.map_or(Ability::Understanding, |known| known.weakest);
-    let text = keep_prompt::keep(&run.learning.may_become, most_items(&run), weakest);
+    let drills = Drills::of(daemon);
+    let text = keep_prompt::keep(&run.learning.may_become, most_items(&run), weakest, drills);
     let told = run.learning.may_become.len();
     let started = |arm: &ArmId, prompt: &str| {
         let scribe = Scribe {

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -395,4 +396,168 @@ fn a_second_click_closes_each_menu(cx: &mut TestAppContext) {
 fn enter_or_space_on_the_filter_closes_its_menu(cx: &mut TestAppContext) {
     let harness = open(&[flashcard(API, "one")], cx);
     closes_with_the_keyboard(&harness, "practice-filter", "practice-repos", 1, cx);
+}
+
+const BODY: &str = "fn backoff() {\n  ____\n}";
+
+fn drill_with(command: Value) -> Value {
+    let asks = json!({"kind": "drill", "command": command});
+    let mut drill = item(WEB, "rebuild", "drill", asks);
+    drill["question"] = json!("Rebuild backoff(). It doubles the wait on each try.");
+    drill["code"] = json!(BODY);
+    drill
+}
+
+fn drill() -> Value {
+    drill_with(json!("npm test"))
+}
+
+fn open_the_drill(ready: &[Value], cx: &mut TestAppContext) -> Harness {
+    let harness = open(ready, cx);
+    harness.takod.set_reply(
+        method::PRACTICE_OPEN_DRILL,
+        json!({
+            "above": ["// Waits longer", "fn backoff() {"], "below": ["}"],
+            "first_line": 6, "indent": "  ", "comes_back_late": "2026-12-30",
+        }),
+    );
+    harness.click("open-the-editor", cx);
+    harness
+}
+
+fn wait(seconds: u64, cx: &mut TestAppContext) {
+    cx.executor().advance_clock(Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+fn answers_a_drill(harness: &Harness, verdict: Value, tried: Value) {
+    let mut answered = result(verdict);
+    answered["tried"] = tried;
+    answered["right"] = json!({"kind": "body", "text": "  return 2 ** i"});
+    harness.takod.set_reply(method::PRACTICE_ANSWER, answered);
+}
+
+#[gpui::test]
+fn you_rebuild_a_function_and_the_card_says_how_it_went(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill()], cx);
+    assert!(harness.is_on_screen("drill-clock", cx));
+    assert!(!harness.is_on_screen("practice-page", cx));
+    type_text(&harness, "return 2 * i", cx);
+    wait(48, cx);
+    let passed = json!({"kind": "passed", "says": "  return 2 ** i"});
+    answers_a_drill(&harness, json!({"kind": "right"}), passed);
+    press(&harness, "cmd-enter", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    let shown = json!({"code": BODY, "command": "npm test"});
+    assert_eq!(
+        sent["reply"],
+        json!({"kind": "drill", "text": "  return 2 * i", "is_late": false, "shown": shown})
+    );
+    assert_eq!(sent["seconds"], 48);
+    assert!(harness.is_on_screen("practice-right", cx));
+    assert!(harness.is_on_screen("what-the-code-says", cx));
+    harness.click("back-to-practice", cx);
+    assert!(harness.is_on_screen("drill-passed", cx));
+    assert!(harness.is_on_screen("comes-back", cx));
+    assert!(!harness.is_on_screen("open-the-editor", cx));
+}
+
+#[gpui::test]
+fn a_failed_test_stops_the_clock_until_you_type(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill()], cx);
+    type_text(&harness, "return 2", cx);
+    wait(10, cx);
+    let failed = json!({"kind": "failed", "says": null, "output": "expected 4, got 2"});
+    answers_a_drill(&harness, json!({"kind": "try_again"}), failed);
+    harness.click("run-the-test", cx);
+    assert!(harness.is_on_screen("practice-error", cx));
+    assert!(!harness.is_on_screen("what-the-code-says", cx));
+    wait(60, cx);
+    press(&harness, "cmd-enter", cx);
+    assert_eq!(harness.calls_to(method::PRACTICE_ANSWER), 1);
+    type_text(&harness, " ** i", cx);
+    assert!(!harness.is_on_screen("practice-error", cx));
+    wait(5, cx);
+    press(&harness, "cmd-enter", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"]["text"], "  return 2 ** i");
+    assert_eq!(sent["seconds"], 15);
+}
+
+#[gpui::test]
+fn you_leave_the_editor_and_your_code_and_time_stay(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill()], cx);
+    type_text(&harness, "return 2", cx);
+    wait(30, cx);
+    harness.click("leave-the-drill", cx);
+    assert!(harness.is_on_screen("drill-card-clock", cx));
+    wait(60, cx);
+    harness.click("page-repos", cx);
+    harness.click("page-practice", cx);
+    harness.click("open-the-editor", cx);
+    assert_eq!(harness.calls_to(method::PRACTICE_OPEN_DRILL), 1);
+    type_text(&harness, " ** i", cx);
+    wait(300, cx);
+    harness.click("run-the-test", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"]["text"], "  return 2 ** i");
+    assert_eq!(sent["reply"]["is_late"], true);
+    assert_eq!(sent["seconds"], 330);
+}
+
+#[gpui::test]
+fn show_the_code_ends_a_drill(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill()], cx);
+    answers_a_drill(&harness, json!({"kind": "wrong", "gap": null}), Value::Null);
+    harness.click("show-the-code", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    assert_eq!(sent["reply"], json!({"kind": "show_code"}));
+    assert!(harness.is_on_screen("what-the-code-says", cx));
+    harness.click("back-to-practice", cx);
+    assert!(harness.is_on_screen("drill-looked", cx));
+}
+
+#[gpui::test]
+fn you_rate_a_drill_that_no_test_can_check(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill_with(Value::Null)], cx);
+    harness.click("run-the-test", cx);
+    assert_eq!(harness.calls_to(method::PRACTICE_ANSWER), 0);
+    let rate = json!({"kind": "rate_yourself", "days": days()});
+    type_text(&harness, "return 2 * i", cx);
+    answers_a_drill(&harness, rate, Value::Null);
+    harness.click("run-the-test", cx);
+    assert!(harness.is_on_screen("practice-ratings", cx));
+    let rated = result(json!({"kind": "rated"}));
+    harness.takod.set_reply(method::PRACTICE_ANSWER, rated);
+    press(&harness, "2", cx);
+    let sent = last(&harness, method::PRACTICE_ANSWER);
+    let reply = json!({"kind": "rated", "recall": "with_effort"});
+    assert_eq!(sent["reply"], reply);
+    assert!(harness.is_on_screen("back-to-practice", cx));
+    assert!(harness.is_on_screen("what-the-code-says", cx));
+}
+
+#[gpui::test]
+fn a_drill_that_changed_since_shows_its_card_again(cx: &mut TestAppContext) {
+    let harness = open_the_drill(&[drill()], cx);
+    type_text(&harness, "return 2 * i", cx);
+    let changed = RpcError::invalid_request("the item changed, so look at it again");
+    harness.takod.fail_with(method::PRACTICE_ANSWER, changed);
+    let now = listed(&[drill_with(json!("npm run other"))]);
+    harness.takod.set_reply(method::PRACTICE_LIST, now);
+    harness.click("run-the-test", cx);
+    assert!(harness.is_on_screen("open-the-editor", cx));
+    assert!(!harness.is_on_screen("drill-clock", cx));
+}
+
+#[gpui::test]
+fn a_drill_that_cant_open_says_why(cx: &mut TestAppContext) {
+    let harness = open(&[drill()], cx);
+    harness.takod.fail_with(
+        method::PRACTICE_OPEN_DRILL,
+        RpcError::invalid_request("this item is no drill"),
+    );
+    harness.click("open-the-editor", cx);
+    assert!(harness.is_on_screen("practice-trouble", cx));
+    assert!(harness.is_on_screen("open-the-editor", cx));
 }

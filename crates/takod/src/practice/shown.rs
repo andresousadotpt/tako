@@ -42,6 +42,9 @@ fn asks(waiting: &Waiting, now: &Now) -> Asks {
             back: waiting.item.answer.clone(),
             days: rating_days(waiting.turn.known, now),
         },
+        Format::Drill if head.code.is_some() => Asks::Drill {
+            command: waiting.command.clone(),
+        },
         Format::Explain | Format::Drill => Asks::Words,
         Format::Trace | Format::MultipleChoice | Format::BreakIt => Asks::Choice {
             choices: head.choices.clone(),

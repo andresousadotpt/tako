@@ -1,3 +1,4 @@
+use super::body::{self, Body};
 use super::item::{Format, Item};
 
 pub const GAP: &str = "____";
@@ -40,11 +41,28 @@ fn code(format: Format, code: Option<&str>, source: Option<&str>) -> Result<(), 
         Format::Coding if code.matches(GAP).count() != 1 => Err(format!(
             "Put {GAP} once in the code, where the user writes."
         )),
+        Format::Drill => body_of_a_drill(code, source),
         Format::Trace if !are_in_order(code.lines(), source) => {
             Err("Copy the code as it is in the source.".to_string())
         }
         _ => Ok(()),
     }
+}
+
+fn body_of_a_drill(code: &str, source: Option<&str>) -> Result<(), String> {
+    let body = source.and_then(|source| Body::in_source(code, source));
+    let body = body.ok_or_else(|| {
+        format!(
+            "Copy the whole function as it is in the source, with {GAP} on a line of its own in place of its body."
+        )
+    })?;
+    if body.says.lines().count() > body::MOST_LINES {
+        return Err(format!(
+            "Pick a function with a body of at most {} lines.",
+            body::MOST_LINES
+        ));
+    }
+    Ok(())
 }
 
 fn lines_in_order(format: Format, lines: &[String], source: Option<&str>) -> Result<(), String> {
@@ -106,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_question_and_an_answer_are_enough_for_the_simple_ones() {
-        for format in [Format::Flashcard, Format::Explain, Format::Drill] {
+        for format in [Format::Flashcard, Format::Explain] {
             assert!(fits(&item(format)), "{format:?}");
         }
         let mut with_choices = item(Format::Flashcard);
@@ -143,6 +161,22 @@ mod tests {
         assert!(fits(&trace));
         trace.head.code = Some("save(key)".to_string());
         assert!(!fits(&trace));
+    }
+
+    #[test]
+    fn a_drill_is_a_whole_function_of_the_source_with_a_small_body() {
+        let mut drill = item(Format::Drill);
+        assert!(!fits(&drill));
+        drill.head.code = Some("const key = make()\n  ____\nremember(key)".to_string());
+        assert!(fits(&drill));
+        assert!(fits_its_format(&drill, None).is_err());
+        drill.head.code = Some("const key = make()\n  ____\nforget(key)".to_string());
+        assert!(!fits(&drill));
+
+        drill.head.code = Some("wait() {\n  ____\n}".to_string());
+        let with_lines = |count| format!("wait() {{\n{}}}", "  go()\n".repeat(count));
+        assert!(fits_its_format(&drill, Some(&with_lines(15))).is_ok());
+        assert!(fits_its_format(&drill, Some(&with_lines(16))).is_err());
     }
 
     #[test]

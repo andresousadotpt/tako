@@ -14,10 +14,10 @@ use tako_integration::runs_directly::RunsDirectly;
 use tako_platform::sandbox::NoSandbox;
 use tako_protocol::CallError;
 use tako_protocol::practice::{
-    Asks, ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeReply,
-    PracticeStopTestParams, ShownGap, Tried, Verdict,
+    Asks, ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeOpenDrillParams,
+    PracticeReply, PracticeStopTestParams, RightAnswer, ShownGap, Tried, Verdict,
 };
-use tako_protocol::storage::RepoId;
+use tako_protocol::storage::{RepoId, SettingsSetParams};
 use takod::{CoachTimes, Config};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -27,6 +27,9 @@ const NET: &str = "backoff() {\n  echo $((200 * 2 ** $1))\n}\n";
 const NET_HASH: &str = "0e1df0c9211b3b58";
 const TEST: &str = "cd \"$(dirname \"$0\")\"\n. ./net.sh\ngot=$(backoff 1)\n[ \"$got\" = 400 ] || { echo \"expected 400, got $got\"; exit 1; }\n";
 const CODE: &str = "backoff() {\n  echo ____\n}";
+const DRILL_CODE: &str = "backoff() {\n  ____\n}";
+const BODY: &str = "  echo $((200 * 2 ** $1))";
+const ALSO_RIGHT_BODY: &str = "  local wait=$((2 ** $1))\n  echo $((200 * wait))\n";
 const COMMAND: &str = "bash test.sh";
 const PATH: &str = "/usr/bin:/bin";
 const MADE_AT: &str = "2026-12-01T10:00:00Z";
@@ -111,12 +114,16 @@ impl Setup {
     }
 
     fn put(&self, command: &str) -> ItemRef {
+        self.put_item("coding", CODE, command)
+    }
+
+    fn put_item(&self, format: &str, code: &str, command: &str) -> ItemRef {
         let Setup { commit, .. } = self;
         let folder = self.shelf().join("practice");
         fs::create_dir_all(&folder).unwrap();
-        let code = json!(CODE);
+        let code = json!(code);
         let text = format!(
-            "---\nformat: coding\nability: reading\ncode: {code}\ncommand: {command}\nsource: {{ code: net.sh, lines: 1-3, hash: {NET_HASH}, commit: \"{commit}\" }}\nmade: {{ at: {MADE_AT}, by: scribe, from: new, session: s, task: task-1, arm: scribe-1 }}\n---\n\nWhat waits longer each time?\n\n## Answer\n\nIt doubles.\n"
+            "---\nformat: {format}\nability: reading\ncode: {code}\ncommand: {command}\nsource: {{ code: net.sh, lines: 1-3, hash: {NET_HASH}, commit: \"{commit}\" }}\nmade: {{ at: {MADE_AT}, by: scribe, from: new, session: s, task: task-1, arm: scribe-1 }}\n---\n\nWhat waits longer each time?\n\n## Answer\n\nIt doubles.\n"
         );
         fs::write(folder.join("backoff.md"), text).unwrap();
         ItemRef {
@@ -150,10 +157,47 @@ impl Setup {
         item
     }
 
+    fn put_drill(&self) -> ItemRef {
+        let app = &self.test.arms.app;
+        app.set_setting(&SettingsSetParams {
+            key: vec!["no_ai_drills".to_string()],
+            value: json!("on"),
+            shown: Value::Null,
+        })
+        .unwrap();
+        let item = self.put_item("drill", DRILL_CODE, COMMAND);
+        self.keep_record(json!({ "format": "drill", "code": DRILL_CODE }));
+        item
+    }
+
+    fn try_drill(
+        &self,
+        item: &ItemRef,
+        reply: PracticeReply,
+    ) -> Result<PracticeAnswerResult, CallError> {
+        self.test.arms.app.practice_answer(&PracticeAnswerParams {
+            item: item.clone(),
+            reply,
+            seconds: 200,
+        })
+    }
+
+    fn answer_drill(&self, item: &ItemRef, text: &str, is_late: bool) -> PracticeAnswerResult {
+        let reply = drill(text, is_late, Some(COMMAND));
+        let result = self.try_drill(item, reply).unwrap();
+        assert_eq!(self.copies(), 0, "a copy stayed");
+        result
+    }
+
+    fn reviews(&self) -> usize {
+        let log = fs::read_to_string(self.shelf().join("reviews.jsonl"));
+        log.map_or(0, |log| log.lines().count())
+    }
+
     fn shown_command(&self) -> Option<String> {
         let list = self.test.arms.app.practice_list().unwrap();
         match &list.ready[0].asks {
-            Asks::Gap { command } => command.clone(),
+            Asks::Gap { command } | Asks::Drill { command } => command.clone(),
             asks => panic!("{asks:?}"),
         }
     }
@@ -214,6 +258,22 @@ impl Setup {
     }
 }
 
+fn drill(text: &str, is_late: bool, command: Option<&str>) -> PracticeReply {
+    PracticeReply::Drill {
+        text: text.to_string(),
+        is_late,
+        shown: ShownGap {
+            code: DRILL_CODE.to_string(),
+            command: command.map(str::to_string),
+        },
+    }
+}
+
+fn shows_the_body(result: &PracticeAnswerResult) -> bool {
+    let text = BODY.to_string();
+    result.right == Some(RightAnswer::Body { text })
+}
+
 fn assert_you_rate_yourself(result: &PracticeAnswerResult) {
     assert!(
         matches!(result.verdict, Verdict::RateYourself { days: Some(_) }),
@@ -268,7 +328,7 @@ fn a_line_that_fails_the_test_is_wrong_and_shows_the_output() {
     let Some(Tried::Failed { says, output }) = &result.tried else {
         panic!("{result:?}");
     };
-    assert_eq!(says, "$((200 * 2 ** $1))");
+    assert_eq!(says.as_deref(), Some("$((200 * 2 ** $1))"));
     assert_eq!(output, "expected 400, got 200");
     assert_eq!(result.verdict, Verdict::Wrong { gap: None });
 }
@@ -495,5 +555,102 @@ fn what_you_rate_yourself_is_no_answer_yet() {
     let setup = Setup::new(has_no_sandbox);
     let item = setup.put_proven();
     setup.assert_nothing_runs(&item);
-    assert!(!setup.shelf().join("practice/reviews.jsonl").exists());
+    assert_eq!(setup.reviews(), 0);
+}
+
+#[test]
+fn a_body_that_passes_the_test_is_right_and_a_late_one_is_close() {
+    for (is_late, verdict) in [
+        (false, Verdict::Right),
+        (true, Verdict::Close { gap: String::new() }),
+    ] {
+        let setup = Setup::new(runs_tests);
+        let item = setup.put_drill();
+        assert_eq!(setup.shown_command().as_deref(), Some(COMMAND));
+        let result = setup.answer_drill(&item, ALSO_RIGHT_BODY, is_late);
+        let says = BODY.to_string();
+        assert_eq!(result.tried, Some(Tried::Passed { says }));
+        assert_eq!(result.verdict, verdict);
+        assert!(shows_the_body(&result) && result.comes_back.is_some());
+        assert_eq!(setup.reviews(), 1);
+    }
+}
+
+#[test]
+fn a_body_that_fails_the_test_hides_the_code_and_lets_you_try_again() {
+    let setup = Setup::new(runs_tests);
+    let item = setup.put_drill();
+    let failed = setup.answer_drill(&item, "  echo $((100 * 2 ** $1))", false);
+    assert_eq!(failed.verdict, Verdict::TryAgain);
+    let output = "expected 400, got 200".to_string();
+    assert_eq!(failed.tried, Some(Tried::Failed { says: None, output }));
+    assert_eq!((failed.right, failed.comes_back), (None, None));
+    assert_eq!(failed.answer, "");
+    assert_eq!(setup.reviews(), 0);
+    let passed = setup.answer_drill(&item, ALSO_RIGHT_BODY, false);
+    assert_eq!(passed.verdict, Verdict::Right);
+    assert_eq!(setup.reviews(), 1);
+}
+
+#[test]
+fn show_the_code_ends_a_drill_as_wrong() {
+    let setup = Setup::new(runs_tests);
+    let item = setup.put_drill();
+    let looked = setup.try_drill(&item, PracticeReply::ShowCode).unwrap();
+    assert_eq!(looked.verdict, Verdict::Wrong { gap: None });
+    assert!(shows_the_body(&looked) && looked.comes_back.is_some());
+    assert_eq!(setup.reviews(), 1);
+}
+
+#[test]
+fn a_drill_whose_test_cant_run_lets_you_rate_yourself() {
+    let setup = Setup::new(has_no_sandbox);
+    let item = setup.put_drill();
+    let body = format!("  {}", setup.leaves_a_marker());
+    let result = setup.answer_drill(&item, &body, false);
+    assert_you_rate_yourself(&result);
+    assert!(shows_the_body(&result) && !setup.marker().exists());
+}
+
+#[test]
+fn a_drill_runs_only_the_command_of_its_own_record() {
+    let setup = Setup::new(runs_tests);
+    let item = setup.put_drill();
+    let body = setup.leaves_a_marker();
+    for shown in [None, Some("npm test")] {
+        let answer = setup.try_drill(&item, drill(&body, false, shown));
+        let message = rpc_error(answer).message;
+        assert_eq!(message, "the item changed, so look at it again");
+    }
+    setup.keep_record(json!({ "code": DRILL_CODE }));
+    assert_eq!(setup.shown_command(), None);
+    let result = setup.try_drill(&item, drill(&body, false, None)).unwrap();
+    assert_you_rate_yourself(&result);
+    assert!(!setup.marker().exists());
+}
+
+#[test]
+fn the_editor_of_a_drill_gets_the_file_without_the_body() {
+    let mut setup = Setup::new(runs_tests);
+    let file = format!("# Waits longer\n{NET}# The end\n");
+    setup.commit = setup.commit_files(&[("net.sh", &file)]);
+    let item = setup.put_drill();
+    let params = PracticeOpenDrillParams { item };
+    let app = &setup.test.arms.app;
+    let only_the_function = app.practice_open_drill(&params).unwrap();
+    assert_eq!(only_the_function.above, ["backoff() {"]);
+    assert_eq!(only_the_function.first_line, 1);
+
+    let own = setup.shelf().join("practice/backoff.md");
+    let text = fs::read_to_string(&own).unwrap();
+    fs::write(&own, text.replace("lines: 1-3", "lines: 2-4")).unwrap();
+    let opened = app.practice_open_drill(&params).unwrap();
+    assert_eq!(opened.above, ["# Waits longer", "backoff() {"]);
+    assert_eq!(opened.below, ["}", "# The end"]);
+    assert_eq!((opened.first_line, opened.indent.as_str()), (1, "  "));
+    assert!(opened.comes_back_late.is_some());
+
+    setup.put(COMMAND);
+    let error = rpc_error(app.practice_open_drill(&params));
+    assert_eq!(error.message, "this item is no drill");
 }

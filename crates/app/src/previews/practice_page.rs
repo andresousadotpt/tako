@@ -4,6 +4,8 @@ use crate::pages::Page;
 const PRACTICE: &str = "practice-and-learning/17-practice.png";
 const ANSWERED: &str = "practice-and-learning/245-after-you-answer.png";
 const REST: &str = "practice-and-learning/246-the-rest.png";
+const DRILL: &str = "practice-and-learning/259-no-ai-drill.png";
+const DRILL_STATES: &str = "practice-and-learning/260-no-ai-drill-states.png";
 const TALL: f32 = 1000.;
 const SYNC: &str = "github.com/acme/sync-service";
 const API: &str = "github.com/acme/api";
@@ -192,6 +194,7 @@ fn render_look(mode: ThemeMode, look: &Look, list: &Value) -> Picture {
         method::PRACTICE_SOURCE,
         json!({"text": "async function push(batch) {\n  const key = keyOf(batch)\n  return withRetry(() =>\n    send(batch, key))\n}"}),
     );
+    takod.set_reply(method::PRACTICE_OPEN_DRILL, around_the_drill());
     let connector = Arc::new(FakeConnector::new(takod.clone(), true));
     let window = open_workspace_of(SCREEN_WIDTH, TALL, connector, &mut cx);
     change_workspace(window, &mut cx, |workspace, _, cx| {
@@ -357,5 +360,146 @@ fn practice_rest_screens() {
     preview(&Look {
         items: Vec::new(),
         ..look("246-nothing-ready", &[])
+    });
+}
+
+const YOURS: &str = "  const wait = 200 * 2 ** i\\n  return Math.min(wait, MAX_DELAY)";
+const NOT_DONE: &str = "  const wait = 200 * 2 ** i\\n  return Math.min(wait, ";
+const WRONG: &str = "  return 200 * 2 ** i";
+const NEXT_TO_IT: &str = "  return Math.min(200 * 2 ** i, MAX_DELAY)";
+
+fn drill() -> Value {
+    named_drill("drill")
+}
+
+fn named_drill(name: &str) -> Value {
+    let question = "Rebuild backoff(). It doubles the wait on each try, and never waits longer than MAX_DELAY.";
+    let asks = json!({"kind": "drill", "command": "npm test net.test.ts"});
+    let code = "export function backoff(i: number): number {\n  ____\n}";
+    with(
+        item(SYNC, name, "drill", question, asks),
+        "code",
+        json!(code),
+    )
+}
+
+fn around_the_drill() -> Value {
+    json!({
+        "above": [
+            "// Tries a call again when it fails. Waits longer each time.",
+            "import { sleep } from \"./time\"", "", "const MAX_DELAY = 5_000", "",
+            "export function backoff(i: number): number {",
+        ],
+        "below": [
+            "}", "", "export async function withRetry<T>(", "  fn: () => Promise<T>,",
+            "  tries = 3,", "): Promise<T> {", "  for (let i = 0; i < tries; i++) {",
+            "    try {", "      return await fn()", "    } catch (err) {",
+            "      if (i === tries - 1) throw err", "      await sleep(backoff(i))",
+            "    }", "  }", "}",
+        ],
+        "first_line": 1, "indent": "  ", "comes_back_late": day(2),
+    })
+}
+
+fn body_of(mut answered: Value) -> Value {
+    answered["right"] = json!({"kind": "body", "text": NEXT_TO_IT});
+    answered
+}
+
+fn drill_passed() -> Value {
+    let mut passed = body_of(result(right(), "", Some(5)));
+    passed["tried"] = json!({"kind": "passed", "says": NEXT_TO_IT});
+    passed
+}
+
+fn drill_failed() -> Value {
+    let mut failed = result(json!({"kind": "try_again"}), "", None);
+    let output = "× never waits longer than MAX_DELAY\nexpected 5000, got 6400\nexpect(backoff(5)).toBe(5_000)";
+    failed["tried"] = json!({"kind": "failed", "says": null, "output": output});
+    failed
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn practice_drill_screens() {
+    let steps = |seconds: u64, text: &str, then: &str| -> &'static [&'static str] {
+        let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+        let mut steps = vec![
+            "open-drill drill",
+            leak(format!("drill drill {seconds} {text}")),
+        ];
+        steps.extend((!then.is_empty()).then(|| leak(format!("end-drill drill {then}"))));
+        Box::leak(steps.into_boxed_slice())
+    };
+    let looks = [
+        ("259-no-ai-drill", DRILL, steps(48, NOT_DONE, ""), None),
+        (
+            "260-passed",
+            DRILL_STATES,
+            steps(200, YOURS, "run"),
+            Some(drill_passed()),
+        ),
+        (
+            "260-failed",
+            DRILL_STATES,
+            steps(175, WRONG, "run"),
+            Some(drill_failed()),
+        ),
+        (
+            "260-time-is-up",
+            DRILL_STATES,
+            steps(320, NOT_DONE, ""),
+            None,
+        ),
+        (
+            "260-looked",
+            DRILL_STATES,
+            steps(175, WRONG, "look"),
+            Some(body_of(result(wrong(), "", Some(1)))),
+        ),
+        (
+            "260-compare-it-yourself",
+            DRILL_STATES,
+            steps(200, YOURS, "run"),
+            Some(body_of(result(rate_yourself(), "", None))),
+        ),
+    ];
+    for (name, mockup, clicks, answer) in looks {
+        let answers = match (answer, clicks) {
+            (Some(answer), [first, ..]) => vec![(*first, answer)],
+            _ => Vec::new(),
+        };
+        let clicks = &clicks[answers.len()..];
+        preview(&Look {
+            name,
+            mockup,
+            items: vec![drill()],
+            answers,
+            clicks,
+        });
+    }
+    preview(&Look {
+        name: "260-cards",
+        mockup: DRILL_STATES,
+        items: ["new", "started", "passed", "looked"]
+            .map(named_drill)
+            .to_vec(),
+        answers: vec![
+            ("open-drill passed", drill_passed()),
+            ("drill passed 200 return 1", drill_passed()),
+            ("end-drill passed run", drill_passed()),
+            ("end-drill passed leave", drill_passed()),
+            ("open-drill looked", body_of(result(wrong(), "", Some(1)))),
+            (
+                "end-drill looked look",
+                body_of(result(wrong(), "", Some(1))),
+            ),
+            ("end-drill looked leave", Value::Null),
+        ],
+        clicks: &[
+            "open-drill started",
+            "drill started 48 return 1",
+            "end-drill started leave",
+        ],
     });
 }

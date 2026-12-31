@@ -1,4 +1,5 @@
 mod card;
+mod drill;
 mod filter;
 mod footer;
 mod lines;
@@ -26,6 +27,7 @@ use tako_protocol::practice::{
 };
 use tako_protocol::storage::RepoId;
 
+use self::drill::Drills;
 use crate::connection::{Connection, ConnectionEvent};
 use crate::labels;
 use crate::labels::practice as texts;
@@ -102,6 +104,19 @@ struct Answered {
     result: PracticeAnswerResult,
 }
 
+impl Answered {
+    fn then_rated(self, rated: PracticeAnswerResult) -> Answered {
+        Answered {
+            reply: self.reply,
+            result: PracticeAnswerResult {
+                verdict: rated.verdict,
+                comes_back: rated.comes_back,
+                ..self.result
+            },
+        }
+    }
+}
+
 enum Stage {
     Open(Box<Open>),
     Done(Box<Answered>),
@@ -136,6 +151,7 @@ pub struct PracticePage {
     asked: Option<(u64, Date)>,
     answering_since: Instant,
     dragged_line: Option<(ItemRef, usize)>,
+    drills: Drills,
     reading: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -243,7 +259,9 @@ impl Open {
                 let (field, events) = gap_field(&item.item, window, cx);
                 (Some(Field::Gap(field)), Some(events))
             }
-            Asks::Rating { .. } | Asks::Choice { .. } | Asks::Order { .. } => (None, None),
+            Asks::Rating { .. } | Asks::Choice { .. } | Asks::Order { .. } | Asks::Drill { .. } => {
+                (None, None)
+            }
         };
         let lines = match &item.asks {
             Asks::Order { lines } => lines.as_slice(),
@@ -282,7 +300,7 @@ impl Open {
             Asks::Order { .. } => Some(PracticeReply::Order {
                 lines: self.lines.iter().map(|line| line.text.clone()).collect(),
             }),
-            Asks::Rating { .. } | Asks::Choice { .. } => None,
+            Asks::Rating { .. } | Asks::Choice { .. } | Asks::Drill { .. } => None,
         }
     }
 
@@ -329,6 +347,7 @@ impl PracticePage {
             asked: None,
             answering_since: Instant::now(),
             dragged_line: None,
+            drills: Drills::default(),
             reading: Task::ready(()),
             _subscriptions: subscriptions,
         }
@@ -348,7 +367,8 @@ impl PracticePage {
         self.read_again(cx);
     }
 
-    pub fn close(&mut self) {
+    pub fn close(&mut self, cx: &mut Context<PracticePage>) {
+        self.close_the_drills(cx);
         self.is_open = false;
         self.filter_is_open = false;
         self.show = Show::AllRepos;
@@ -410,8 +430,11 @@ impl PracticePage {
         cx: &mut Context<PracticePage>,
     ) {
         let is_first = self.cards.is_empty();
-        self.cards
-            .retain(|card| card.you_started() || ready.contains(&card.item));
+        self.drills.forget_the_changed(ready);
+        let drills = &self.drills;
+        self.cards.retain(|card| {
+            card.you_started() || drills.has(&card.item) || ready.contains(&card.item)
+        });
         for item in ready {
             if !self.cards.iter().any(|card| card.item.item == item.item) {
                 self.cards.push(Card::new(item.clone(), window, cx));
@@ -538,14 +561,7 @@ impl PracticePage {
             return;
         }
         let answered = match open.compared.take() {
-            Some(compared) => Answered {
-                reply: compared.reply,
-                result: PracticeAnswerResult {
-                    verdict: result.verdict,
-                    comes_back: result.comes_back,
-                    ..compared.result
-                },
-            },
+            Some(compared) => compared.then_rated(result),
             None => Answered { reply, result },
         };
         card.stage = Stage::Done(Box::new(answered));

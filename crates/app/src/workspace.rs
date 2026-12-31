@@ -360,7 +360,7 @@ impl Workspace {
         self.show_or_leave_the_arms_page(&selection, cx);
         self.practice_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Practice) => page.open(cx),
-            _ => page.close(),
+            _ => page.close(cx),
         });
         self.repos_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Repos) => page.open(cx),

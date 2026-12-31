@@ -283,6 +283,24 @@ fn a_test_that_passed_is_kept_outside_the_item_and_follows_the_code() {
 }
 
 #[test]
+fn a_drill_keeps_its_test_as_one_of_a_drill() {
+    let body = "send(key)\n  ____";
+    let drill = json!({ "format": "drill", "code": body, "command": "npm test" });
+    let test = start(LIGHT, &turn(&adds(drill), "Kept one."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    let items = items(&test);
+    assert_eq!(items.len(), 1, "{}", ends_with(&test));
+    assert!(items[0].contains("format: drill"), "{}", items[0]);
+    let kept = proven_tests(&test);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        (&kept[0]["format"], &kept[0]["code"]),
+        (&json!("drill"), &json!(body))
+    );
+}
+
+#[test]
 fn a_test_that_did_not_pass_on_its_own_is_never_kept() {
     let ran = |command: &str, status: &str| {
         let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "run-1", "title": "Test", "kind": "execute", "rawInput": { "command": command } });

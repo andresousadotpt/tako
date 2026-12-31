@@ -2,7 +2,7 @@ use tako_protocol::learner::Ability;
 use tako_protocol::task::{Compare, Confidence, GuessPart, ResultPart};
 
 use super::keep::MayBecomeAnItem;
-use crate::practice::{FixedError, MadeFrom};
+use crate::practice::{Drills, FixedError, MadeFrom};
 
 const KEEP: &str = "\
 The task is done. Keep what's worth remembering.
@@ -16,6 +16,8 @@ const HOW: &str = "\
 - Keep the answer in one or two short sentences. The source must show it. When you only reasoned it, make no item.
 - Pick the format from what there is to know. A fact: `flashcard`. A reason: `explain`. What code does: `trace`. How a change fits together: `order_lines`. Which way is better: `multiple_choice`. A skill: `coding`. What breaks: `break_it`.
 - When tako says no to an item, fix what it says. When it says there's no item, go on.";
+const DRILL: &str = "\
+- The user turned on no-AI drills: they write a small function again from memory. When a line is about one with a body of 15 lines at most, `drill` fits it best. Make one at most.";
 const NOTHING: &str = "\
 The task is done. Nothing in it surprised the user, so make no practice item.
 
@@ -23,7 +25,12 @@ Call tako's `concept_tag` tool once for each concept that the changed files are 
 const ONE_MORE: &str = "\
 Something else happened in this task. Make a practice item from it with tako's `item_add` tool, when no item asks about it yet. Then end your turn.";
 
-pub fn keep(may_become: &[MayBecomeAnItem], most: usize, weakest: Ability) -> String {
+pub fn keep(
+    may_become: &[MayBecomeAnItem],
+    most: usize,
+    weakest: Ability,
+    drills: Drills,
+) -> String {
     if may_become.is_empty() {
         return NOTHING.to_string();
     }
@@ -32,10 +39,14 @@ pub fn keep(may_become: &[MayBecomeAnItem], most: usize, weakest: Ability) -> St
         Ability::Reading => "reading code",
         Ability::Debugging => "finding the cause of a problem",
     };
+    let drill = match drills {
+        Drills::On => format!("\n{DRILL}"),
+        Drills::Off => String::new(),
+    };
     [
         KEEP.to_string(),
         list(may_become, most),
-        format!("# How\n\n{HOW}\n- The user needs practice in {weakest}. When two formats fit, pick the one that trains it."),
+        format!("# How\n\n{HOW}\n- The user needs practice in {weakest}. When two formats fit, pick the one that trains it.{drill}"),
     ]
     .join("\n\n")
 }
@@ -160,6 +171,7 @@ mod tests {
             &[a_surprise("Question: Why?\nThe user was certain.")],
             3,
             Ability::Debugging,
+            Drills::Off,
         );
         assert!(
             text.contains("1. Question: Why?\n    The user was certain.\n\n    Always make"),
@@ -170,8 +182,16 @@ mod tests {
     }
 
     #[test]
+    fn the_scribe_hears_of_drills_only_when_they_are_on() {
+        for (drills, hears) in [(Drills::On, true), (Drills::Off, false)] {
+            let text = keep(&[a_surprise("Why?")], 3, Ability::Reading, drills);
+            assert_eq!(text.contains("`drill`"), hears, "{text}");
+        }
+    }
+
+    #[test]
     fn with_no_surprise_it_only_tags() {
-        let text = keep(&[], 3, Ability::Reading);
+        let text = keep(&[], 3, Ability::Reading, Drills::On);
         assert!(text.contains("concept_tag") && !text.contains("item_add"));
     }
 

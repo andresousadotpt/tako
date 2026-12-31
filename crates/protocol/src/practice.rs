@@ -41,7 +41,10 @@ impl Format {
     }
 
     pub fn shows_code(self) -> bool {
-        matches!(self, Format::Trace | Format::BreakIt | Format::Coding)
+        matches!(
+            self,
+            Format::Trace | Format::BreakIt | Format::Coding | Format::Drill
+        )
     }
 }
 
@@ -79,6 +82,7 @@ pub enum Asks {
     Choice { choices: Vec<String> },
     Order { lines: Vec<String> },
     Gap { command: Option<String> },
+    Drill { command: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,11 +133,28 @@ pub struct PracticeAnswerParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum PracticeReply {
-    Rated { recall: Recall },
-    Words { text: String },
-    Choice { choice: usize },
-    Order { lines: Vec<String> },
-    Gap { text: String, shown: ShownGap },
+    Rated {
+        recall: Recall,
+    },
+    Words {
+        text: String,
+    },
+    Choice {
+        choice: usize,
+    },
+    Order {
+        lines: Vec<String>,
+    },
+    Gap {
+        text: String,
+        shown: ShownGap,
+    },
+    Drill {
+        text: String,
+        is_late: bool,
+        shown: ShownGap,
+    },
+    ShowCode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,8 +176,13 @@ pub struct PracticeAnswerResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Tried {
-    Passed { says: String },
-    Failed { says: String, output: String },
+    Passed {
+        says: String,
+    },
+    Failed {
+        says: Option<String>,
+        output: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +192,7 @@ pub enum Verdict {
     Right,
     Close { gap: String },
     Wrong { gap: Option<String> },
+    TryAgain,
     RateYourself { days: Option<RatingDays> },
 }
 
@@ -175,6 +202,7 @@ pub enum RightAnswer {
     Choice { choice: usize },
     Order { lines: Vec<String> },
     Gap { text: String },
+    Body { text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +234,20 @@ pub struct PracticeSourceResult {
     pub text: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeOpenDrillParams {
+    pub item: ItemRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeOpenDrillResult {
+    pub above: Vec<String>,
+    pub below: Vec<String>,
+    pub first_line: usize,
+    pub indent: String,
+    pub comes_back_late: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PracticeChanged {
     pub ready: usize,
@@ -221,7 +263,7 @@ impl Client {
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError> {
         let limit = match &params.reply {
-            PracticeReply::Gap { .. } => TEST_TIMEOUT,
+            PracticeReply::Gap { .. } | PracticeReply::Drill { .. } => TEST_TIMEOUT,
             _ => ANSWER_TIMEOUT,
         };
         self.call_with_within(limit, method::PRACTICE_ANSWER, params)
@@ -240,5 +282,12 @@ impl Client {
         params: &PracticeSourceParams,
     ) -> Result<PracticeSourceResult, CallError> {
         self.call_with(method::PRACTICE_SOURCE, params)
+    }
+
+    pub fn practice_open_drill(
+        &self,
+        params: &PracticeOpenDrillParams,
+    ) -> Result<PracticeOpenDrillResult, CallError> {
+        self.call_with(method::PRACTICE_OPEN_DRILL, params)
     }
 }

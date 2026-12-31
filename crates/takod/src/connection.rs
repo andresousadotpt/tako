@@ -598,6 +598,10 @@ impl Connection {
                 id,
                 practice_methods::source(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::PRACTICE_OPEN_DRILL => self.reply_later(
+                id,
+                practice_methods::open_drill(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
             method::LEARNER_STATE => self.reply(id, Ok(learner_methods::state(&self.daemon))),
             method::LEARNER_RESET => self.reply(id, learner_methods::reset(&self.daemon)),

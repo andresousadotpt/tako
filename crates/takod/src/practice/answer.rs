@@ -1,5 +1,6 @@
 use tako_protocol::practice::{PracticeReply, Recall, RightAnswer, Tried};
 
+use super::body::Body;
 use super::check::GAP;
 use super::item::{Item, ItemState};
 use super::reviews::Rating;
@@ -12,6 +13,7 @@ pub enum Mark {
     Right,
     Close,
     Wrong,
+    TryAgain,
     CompareItYourself,
 }
 
@@ -28,12 +30,22 @@ impl Mark {
             Mark::Rated(Recall::WithEffort) | Mark::Right => Some(Rating::Good),
             Mark::Close => Some(Rating::Hard),
             Mark::Rated(Recall::Easily) => Some(Rating::Easy),
-            Mark::CompareItYourself => None,
+            Mark::TryAgain | Mark::CompareItYourself => None,
         }
     }
 
-    pub fn of_a_test(tried: &Tried) -> Mark {
-        Mark::of(matches!(tried, Tried::Passed { .. }))
+    pub fn of_a_test(reply: &PracticeReply, tried: &Tried) -> Mark {
+        match (reply, tried) {
+            (PracticeReply::Drill { is_late, .. }, Tried::Passed { .. }) => {
+                Mark::of_a_drill(*is_late)
+            }
+            (PracticeReply::Drill { .. }, Tried::Failed { .. }) => Mark::TryAgain,
+            _ => Mark::of(matches!(tried, Tried::Passed { .. })),
+        }
+    }
+
+    fn of_a_drill(is_late: bool) -> Mark {
+        if is_late { Mark::Close } else { Mark::Right }
     }
 
     fn of(is_right: bool) -> Mark {
@@ -80,7 +92,27 @@ pub fn mark(item: &Item, reply: &PracticeReply, source: Option<&str>) -> Result<
             };
             marked(mark, right.map(|text| RightAnswer::Gap { text }))
         }
+        PracticeReply::Drill { text, is_late, .. } => {
+            let body = body_of(head.code.as_deref(), source)?;
+            let is_the_same = body.as_ref().is_some_and(|body| body.is_the_same_as(text));
+            let mark = if is_the_same {
+                Mark::of_a_drill(*is_late)
+            } else {
+                Mark::CompareItYourself
+            };
+            marked(mark, body.map(|body| RightAnswer::Body { text: body.says }))
+        }
+        PracticeReply::ShowCode => {
+            let body = body_of(head.code.as_deref(), source)?;
+            let right = body.map(|body| RightAnswer::Body { text: body.says });
+            marked(Mark::Wrong, right)
+        }
     }
+}
+
+fn body_of(code: Option<&str>, source: Option<&str>) -> Result<Option<Body>, String> {
+    let code = code.ok_or(NOT_ITS_ANSWER)?;
+    Ok(source.and_then(|source| Body::in_source(code, source)))
 }
 
 fn gap_line(code: &str) -> Option<&str> {
@@ -187,6 +219,48 @@ mod tests {
         );
         let gone = mark(&item, &gap("2**i"), None).unwrap();
         assert_eq!(gone.right, None);
+    }
+
+    fn drill(text: &str, is_late: bool) -> PracticeReply {
+        PracticeReply::Drill {
+            text: text.to_string(),
+            is_late,
+            shown: ShownGap {
+                code: String::new(),
+                command: None,
+            },
+        }
+    }
+
+    #[test]
+    fn a_drill_is_right_when_it_says_what_the_source_says() {
+        let mut item = item();
+        assert!(mark(&item, &drill("return 200 * 2 ** i", false), Some(BACKOFF)).is_err());
+        item.head.code = Some("function backoff(i) {\n  ____\n}".to_string());
+        let same = "return 200 * 2 ** i\n";
+        assert_eq!(mark_of(&item, drill(same, false)), Mark::Right);
+        assert_eq!(mark_of(&item, drill(same, true)), Mark::Close);
+        let other = mark_of(&item, drill("return 200 * (1 << i)", false));
+        assert_eq!(other, Mark::CompareItYourself);
+        let looked = mark(&item, &PracticeReply::ShowCode, Some(BACKOFF)).unwrap();
+        assert_eq!(looked.mark, Mark::Wrong);
+        let text = "  return 200 * 2 ** i".to_string();
+        assert_eq!(looked.right, Some(RightAnswer::Body { text }));
+    }
+
+    #[test]
+    fn a_drill_whose_test_fails_counts_for_nothing_yet() {
+        let passed = Tried::Passed {
+            says: String::new(),
+        };
+        let failed = Tried::Failed {
+            says: None,
+            output: String::new(),
+        };
+        let mark = |is_late, tried| Mark::of_a_test(&drill("", is_late), tried);
+        assert_eq!(mark(false, &passed).rating(), Some(Rating::Good));
+        assert_eq!(mark(true, &passed).rating(), Some(Rating::Hard));
+        assert_eq!(mark(false, &failed).rating(), None);
     }
 
     #[test]

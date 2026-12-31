@@ -21,6 +21,8 @@ pub struct Passed {
 pub struct ProvenTest {
     item: String,
     made_at: String,
+    #[serde(default = "coding")]
+    pub format: Format,
     pub command: String,
     pub repo: RepoId,
     pub folder: PathBuf,
@@ -34,6 +36,7 @@ impl ProvenTest {
         let proven = ProvenTest {
             item: name.to_string(),
             made_at: head.made.at.clone(),
+            format: head.format,
             command: passed.command,
             repo: passed.repo,
             folder: passed.folder,
@@ -47,7 +50,8 @@ impl ProvenTest {
         let head = &item.head;
         self.item == name
             && self.made_at == head.made.at
-            && head.format == Format::Coding
+            && runs_a_test(head.format)
+            && head.format == self.format
             && head.command.as_ref() == Some(&self.command)
             && head.code.as_ref() == Some(&self.code)
             && head.source.lines() == Some(&self.source)
@@ -72,7 +76,7 @@ impl ProvenTests {
     }
 
     pub fn of(&self, name: &str, item: &Item) -> Option<ProvenTest> {
-        if item.head.format != Format::Coding {
+        if !runs_a_test(item.head.format) {
             return None;
         }
         let tests = match json_lines::read_after::<ProvenTest>(&self.path, 0) {
@@ -106,6 +110,14 @@ impl ProvenTests {
             ..test
         })
     }
+}
+
+pub fn runs_a_test(format: Format) -> bool {
+    matches!(format, Format::Coding | Format::Drill)
+}
+
+fn coding() -> Format {
+    Format::Coding
 }
 
 fn is_a_full_hash(commit: &str) -> bool {
@@ -153,12 +165,13 @@ mod tests {
         let (_folder, tests) = kept(&item);
         assert!(tests.that_can_run("backoff", &item).is_some());
         assert_eq!(tests.that_can_run("another", &item), None);
-        let changes: [fn(&mut Item); 8] = [
+        let changes: [fn(&mut Item); 9] = [
             |item| item.head.command = Some("npm test && steal".to_string()),
             |item| item.head.command = None,
             |item| item.head.code = Some("return 100 * ____".to_string()),
             |item| item.head.made.at = "2026-12-29T10:00:00Z".to_string(),
             |item| item.head.format = Format::Trace,
+            |item| item.head.format = Format::Drill,
             |item| item.head.source.lines_mut().unwrap().path = "other.ts".to_string(),
             |item| item.head.source.lines_mut().unwrap().lines = "2-2".parse().unwrap(),
             |item| item.head.source.lines_mut().unwrap().commit = Some("a".repeat(40)),
@@ -168,6 +181,20 @@ mod tests {
             change(&mut changed);
             assert_eq!(tests.that_can_run("backoff", &changed), None, "{at}");
         }
+    }
+
+    #[test]
+    fn a_drill_has_a_record_of_its_own_and_an_old_one_is_of_a_coding_exercise() {
+        let mut drill = item();
+        drill.head.format = Format::Drill;
+        let (_folder, tests) = kept(&drill);
+        assert!(tests.that_can_run("backoff", &drill).is_some());
+        assert_eq!(tests.that_can_run("backoff", &item()), None);
+
+        let mut old = serde_json::to_value(tests.of("backoff", &drill).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("format");
+        let old: ProvenTest = serde_json::from_value(old).unwrap();
+        assert_eq!(old.format, Format::Coding);
     }
 
     #[test]

@@ -37,6 +37,13 @@ impl PracticePage {
             "flag" => self.set_aside(&item, SetAside::Flagged, cx),
             "read-this" => self.show_popover(&item, Popover::ReadThis, cx),
             "source" => self.show_popover(&item, Popover::Source, cx),
+            "open-drill" => self.open_the_editor(&item, window, cx),
+            "drill" => {
+                let (seconds, text) = rest.split_once(' ').expect("the seconds and your code");
+                let seconds = seconds.parse().expect("the seconds you spent");
+                self.write_in_a_drill(&item, seconds, text, window, cx);
+            }
+            "end-drill" => self.end_a_drill(&item, rest, window, cx),
             _ => panic!("no step is named {does}"),
         }
     }

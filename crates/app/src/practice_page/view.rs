@@ -19,6 +19,9 @@ const NARROWEST_CARD: f32 = 270.;
 
 impl Render for PracticePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<PracticePage>) -> impl IntoElement {
+        if let Some(drill) = self.the_open_drill(window, cx) {
+            return drill;
+        }
         let shown: Vec<&Card> = self.cards.iter().filter(|card| self.shows(card)).collect();
         let is_empty = shown.is_empty() && self.list.broken.is_empty();
         let body = if is_empty {
@@ -45,6 +48,7 @@ impl Render for PracticePage {
             .child(self.head(cx).px(px(PADDING)))
             .children(trouble.map(|trouble| trouble.px(px(PADDING))))
             .children(self.has_list.then_some(body))
+            .into_any_element()
     }
 }
 

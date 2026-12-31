@@ -22,7 +22,7 @@ use crate::loops::changes;
 use crate::loops::record::TaskRun;
 use crate::practice::{
     FixedError, Format, GAP, Head, Item, Lines, Made, MadeFrom, Passed, ProvenTest, ReadThis,
-    Shelf, Source, SourceLines, first_day, fits_its_format, name_of,
+    Shelf, Source, SourceLines, first_day, fits_its_format, name_of, runs_a_test,
 };
 use crate::{tasks, timestamp};
 
@@ -160,7 +160,7 @@ fn test_that_passed(
     item: &Item,
     typed_command: Option<String>,
 ) -> Option<Passed> {
-    let command = typed_command.filter(|_| item.head.format == Format::Coding)?;
+    let command = typed_command.filter(|_| runs_a_test(item.head.format))?;
     let is_shown_as_it_ran = item.head.command.as_ref() == Some(&command);
     if !is_shown_as_it_ran {
         return None;
@@ -407,7 +407,7 @@ pub fn tool() -> Tool {
         "type": "object",
         "properties": {
             "about": { "type": "integer", "minimum": 1, "description": "The number of the line under What may become an item" },
-            "question": text(LONGEST_QUESTION, "One question, like: Why does the retry send a key with each batch?"),
+            "question": text(LONGEST_QUESTION, "One question, like: Why does the retry send a key with each batch? For drill, name the function first, and then what it does: Rebuild backoff(). It doubles the wait on each try."),
             "answer": text(LONGEST_ANSWER, "The answer, in one or two short sentences"),
             "is_shown_in_the_source": { "type": "boolean", "description": "true when the source itself shows the answer. false when you only reasoned it" },
             "format": { "type": "string", "enum": ["flashcard", "explain", "trace", "order_lines", "multiple_choice", "coding", "break_it", "drill"] },
@@ -416,8 +416,8 @@ pub fn tool() -> Tool {
             "choices": { "type": "array", "items": choice, "minItems": 2, "maxItems": 4, "description": "For multiple_choice, trace, and break_it" },
             "right": { "type": "integer", "minimum": 1, "description": "The number of the right choice. The first one is 1" },
             "in_order": { "type": "array", "items": { "type": "string" }, "minItems": 3, "maxItems": 8, "description": "For order_lines: lines of the source, in their right order" },
-            "code": { "type": "string", "description": format!("For trace: the code, as it is in the source. For coding: the code with {GAP} once, where the user writes. For break_it: the change") },
-            "command": { "type": "string", "description": "For trace, coding, and break_it: a command that an arm ran in this task, word for word. For trace and break_it, its output has the right choice in it" },
+            "code": { "type": "string", "description": format!("For trace: the code, as it is in the source. For coding: the code with {GAP} once, where the user writes. For drill: the whole function as it is in the source, with {GAP} on a line of its own in place of its body. For break_it: the change") },
+            "command": { "type": "string", "description": "For trace, coding, and break_it: a command that an arm ran in this task, word for word. For trace and break_it, its output has the right choice in it. For drill: the test of the function, when one passed" },
             "concepts": { "type": "array", "items": { "type": "string", "maxLength": LONGEST_NAME }, "maxItems": MOST_CONCEPTS, "description": "The concepts it's about, with the names you tagged" },
             "read_this": { "type": "array", "items": link, "maxItems": MOST_LINKS, "description": "Primary sources to read next, best first" }
         },

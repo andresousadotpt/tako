@@ -3,17 +3,35 @@ use std::cmp::Ordering;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use serde_json::Value;
 
 use super::days::{Known, first_day};
 use super::item::{Format, Item, ItemState};
 use super::reviews::Review;
+use crate::daemon::Daemon;
 
+const DRILLS: &str = "no_ai_drills";
+const ON: &str = "on";
 pub const MOST_A_DAY: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drills {
     On,
     Off,
+}
+
+impl Drills {
+    pub fn of(daemon: &Daemon) -> Drills {
+        Drills::in_settings(&daemon.settings().values)
+    }
+
+    fn in_settings(settings: &Value) -> Drills {
+        match settings.get(DRILLS) {
+            Some(Value::Bool(true)) => Drills::On,
+            Some(Value::String(value)) if value == ON => Drills::On,
+            _ => Drills::Off,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -89,6 +107,8 @@ impl Turn {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::super::fixed_error::FixedError;
     use super::super::item::{MadeFrom, Source, samples::why_a_key};
     use super::super::reviews::Rating;
@@ -146,6 +166,19 @@ mod tests {
         let known = [review("2026-12-03", Rating::Good)];
         assert!(!is_ready(&surprise, &known, "2026-12-07"));
         assert!(is_ready(&surprise, &known, "2026-12-08"));
+    }
+
+    #[test]
+    fn drills_are_off_until_you_turn_them_on() {
+        for on in [json!("on"), json!(true)] {
+            let settings = json!({ "no_ai_drills": on });
+            assert_eq!(Drills::in_settings(&settings), Drills::On, "{settings}");
+        }
+        for off in [json!("off"), json!(false), json!(null), json!("yes")] {
+            let settings = json!({ "no_ai_drills": off });
+            assert_eq!(Drills::in_settings(&settings), Drills::Off, "{settings}");
+        }
+        assert_eq!(Drills::in_settings(&json!({})), Drills::Off);
     }
 
     #[test]

@@ -116,9 +116,9 @@ use tako_protocol::permission::{
 };
 use tako_protocol::practice::{
     Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
-    PracticeItem, PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
-    PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside,
-    ShownGap, Tried, Verdict,
+    PracticeItem, PracticeListResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
+    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+    PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside, ShownGap, Tried, Verdict,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
@@ -5326,11 +5326,88 @@ fn model_messages() -> Vec<(&'static str, String)> {
                     text: "return 200 * 2 ** i".to_string(),
                 }),
                 tried: Some(Tried::Failed {
-                    says: "2 ** i".to_string(),
+                    says: Some("2 ** i".to_string()),
                     output: "expected 1600, got 1200".to_string(),
                 }),
                 diff: None,
                 comes_back: Some("2026-12-29".to_string()),
+            }),
+        ),
+        (
+            "practice-drill-request",
+            request(
+                method::PRACTICE_ANSWER,
+                Some(value(PracticeAnswerParams {
+                    item: practice_item("rebuild-backoff"),
+                    reply: PracticeReply::Drill {
+                        text: "  return 200 * 2 ** i".to_string(),
+                        is_late: false,
+                        shown: ShownGap {
+                            code: "function backoff(i) {\n  ____\n}".to_string(),
+                            command: Some("npm test net.test.ts".to_string()),
+                        },
+                    },
+                    seconds: 200,
+                })),
+            ),
+        ),
+        (
+            "practice-show-code-request",
+            request(
+                method::PRACTICE_ANSWER,
+                Some(value(PracticeAnswerParams {
+                    item: practice_item("rebuild-backoff"),
+                    reply: PracticeReply::ShowCode,
+                    seconds: 175,
+                })),
+            ),
+        ),
+        (
+            "practice-try-again-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::TryAgain,
+                answer: String::new(),
+                right: None,
+                tried: Some(Tried::Failed {
+                    says: None,
+                    output: "expected 5000, got 6400".to_string(),
+                }),
+                diff: None,
+                comes_back: None,
+            }),
+        ),
+        (
+            "practice-drill-result",
+            result(PracticeAnswerResult {
+                verdict: Verdict::Right,
+                answer: "It doubles.".to_string(),
+                right: Some(RightAnswer::Body {
+                    text: "  return 200 * 2 ** i".to_string(),
+                }),
+                tried: Some(Tried::Passed {
+                    says: "  return 200 * 2 ** i".to_string(),
+                }),
+                diff: None,
+                comes_back: Some("2027-01-02".to_string()),
+            }),
+        ),
+        (
+            "practice-open-drill-request",
+            request(
+                method::PRACTICE_OPEN_DRILL,
+                Some(value(PracticeOpenDrillParams {
+                    item: practice_item("rebuild-backoff"),
+                })),
+            ),
+        ),
+        (
+            "practice-open-drill-result",
+            result(PracticeOpenDrillResult {
+                above: vec!["function backoff(i) {".to_string()],
+                below: vec!["}".to_string()],
+                first_line: 6,
+                indent: "  ".to_string(),
+                comes_back_late: Some("2027-01-02".to_string()),
             }),
         ),
         (

@@ -25,7 +25,7 @@ use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
-const SHORTEST_CARD: f32 = 352.;
+pub(super) const SHORTEST_CARD: f32 = 352.;
 const FLASHCARD: f32 = 120.;
 const GAP_IN_THE_CODE: &str = "____";
 
@@ -42,6 +42,9 @@ impl PracticePage {
     ) -> AnyElement {
         if let Stage::Aside(to) = card.stage {
             return self.aside(card, to, cx).into_any_element();
+        }
+        if matches!(card.item.asks, Asks::Drill { .. }) {
+            return self.drill_card(card, cx);
         }
         let palette = cx.palette();
         let item = &card.item;
@@ -187,6 +190,7 @@ impl PracticePage {
                 }
                 body.push(self.check_button(item, open, cx));
             }
+            Asks::Drill { .. } => {}
             Asks::Gap {
                 command: Some(command),
             } if open.is_sending => {
@@ -587,7 +591,7 @@ fn code_with_a_field(
     code_box("", cx).children(rows).into_any_element()
 }
 
-fn comes_back(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
+pub(super) fn comes_back(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
     let Stage::Done(answered) = &card.stage else {
         return None;
     };

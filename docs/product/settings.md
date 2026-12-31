@@ -106,7 +106,7 @@ Add a server once, and every arm gets it, on any agent. tako sends the list over
 | Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds)                                                                  |
 | Ghost prediction            | On       | See [Editor](workspace.md#editor). In `settings.yaml` it's `ghost_prediction`: `on` or `off`                              |
 | Retro                       | On       | One line, once per session. See [The retro](../loops/README.md#the-retro). In `settings.yaml` it's `retro`: `on` or `off` |
-| No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats)                                                         |
+| No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats). In `settings.yaml` it's `no_ai_drills`: `on` or `off`  |
 
 With every learning setting off, tako is still a full agent workspace. Learning prompts never show while you type fast, whatever you set here. See [Respect flow](workspace.md#respect-flow).
 

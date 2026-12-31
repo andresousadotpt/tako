@@ -109,6 +109,7 @@ pub const PRACTICE_ANSWER: &str = "practice.answer";
 pub const PRACTICE_STOP_TEST: &str = "practice.stop_test";
 pub const PRACTICE_SET_ASIDE: &str = "practice.set_aside";
 pub const PRACTICE_SOURCE: &str = "practice.source";
+pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
 pub const BUSINESS_KNOWLEDGE_LIST: &str = "business_knowledge.list";
 pub const BUSINESS_KNOWLEDGE_FIND: &str = "business_knowledge.find";

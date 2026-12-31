@@ -137,6 +137,7 @@ You fill the blank and press ↵:
 {
     "item": "how-long-does-try-3-wait",
     "made_at": "2026-12-28T10:04:00Z",
+    "format": "coding",
     "command": "npm test net.test.ts",
     "repo": "github.com/acme/sync-service",
     "folder": "",
@@ -151,7 +152,7 @@ You fill the blank and press ↵:
 ```
 
 - **`folder`** is where the command ran, inside the repo. `takod` checks it again before each run. A path that leads out of the copy, like `../..` or `/etc`, runs nothing.
-- **Any difference means nothing runs.** The item's command, code, file, lines, hash, and commit must all be the same as in the newest line. An item with no line, like one from before this step, lets you rate yourself.
+- **Any difference means nothing runs.** The item's format, command, code, file, lines, hash, and commit must all be the same as in the newest line. An item with no line, like one from before this step, lets you rate yourself.
 - **The record follows the code.** When `takod` finds an item's lines [in a new place](0022-learning-gates.md#practice-items), it adds a line with the new source. It does that only for an item that was the same as its record.
 - **The card shows the whole command** before you press ↵. `takod` never keeps one with hidden or control characters. The app sends back the command and the code it showed. When the item changed since, nothing runs, and the card shows the item again.
 - **The code around the blank** must be the same as the source's lines at the commit, and fit in one place. Your text goes only into the file, never into the command.
@@ -205,21 +206,21 @@ A test can't read these in your home folder:
 
 You write the body of a small function again, in 5 minutes, with no arms, no hints, and no autocomplete. **Open the editor** on the card opens it in place of the page.
 
-**The item.** `code` holds the whole function with `____` on a line of its own, in place of its body. `command` is the test, when an arm ran one that passed. The Scribe gives the function's lines as the source, 15 lines of body at most.
+**The item.** `code` holds the whole function with `____` on a line of its own, in place of its body. `command` is the test, when an arm ran one that passed. The Scribe gives the function's lines as the source, 15 lines of body at most. It hears of drills only when **No-AI drills** is on. The question names the function in its first sentence, and says what it does after that: the card shows only the first one.
 
-**The editor** shows the file as it was in the item's `commit`, and only the body is yours to write. The rest is gray. When `takod` can't read that file, you see only the function. `practice.open_drill` gives the lines above and below, never the body.
+**The editor** shows the file as it was in the item's `commit`, and only the body is yours to write. The rest is gray. When `takod` can't read that file, you see only the function. `practice.open_drill` gives up to 400 lines above and 400 below, never the body.
 
 **The clock** runs only while the editor is open and no test runs. It starts again when you type after a failed test. When you go back to the page, your text and your time stay until tako quits.
 
 | What you do                            | What counts                                    |
 | -------------------------------------- | ---------------------------------------------- |
 | Your body passes in the 5 minutes      | Right, so Good in FSRS                         |
-| It passes after the time is up         | Close, so Hard: it comes back in 2 days        |
+| It passes after the time is up         | Close, so Hard: the first time, in 2 days      |
 | It fails                               | Nothing yet. Change it, and run the test again |
 | **Show the code**                      | Wrong, so Again: it comes back tomorrow        |
 | No test can run, or you press **Stop** | You compare it yourself, and rate it           |
 
-- **The test** runs by the rules of [the coding exercise](#the-coding-exercise): the same record of the command, the same copy, and the same sandbox. The same body as in the source, apart from spaces, is right without a test.
+- **The test** runs by the rules of [the coding exercise](#the-coding-exercise): the same record of the command, the same copy, and the same sandbox. The same body as in the source is right without a test. Blank lines, spaces at the end of a line, and how far the whole body is indented don't count.
 - **A failed test never shows the source's body.** You can still try again.
 - **After the drill,** the editor shows the source's body under yours, and the card on the page says how it went.
 
@@ -257,7 +258,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 | `practice/proven`       | `crates/takod/src/practice/` | Keep which command passed for an item, and say if it still can run |
 | `practice/gap`          | `crates/takod/src/practice/` | Find the blank in the source, and put your line there              |
 | `practice/body`         | `crates/takod/src/practice/` | Find the body of a drill in the source, and put yours there        |
-| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line, in a copy and in the sandbox          |
+| `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your code, in a copy and in the sandbox          |
 | `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                             |
 | `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format                      |
 | `practice_page/drill`   | `crates/app/src/`            | The editor of a drill, its clock, and what its test says           |
@@ -268,7 +269,7 @@ The item is over after that: it gets `state: over`, and its file stays.
 | --------------------- | ------------------------------------------------------------------------------------------------------ |
 | `practice.list`       | The items that are ready, the next day, and the files that can't be read                               |
 | `practice.answer`     | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
-| `practice.open_drill` | The lines of the file above and below the body of a drill                                              |
+| `practice.open_drill` | The lines of the file above and below the body of a drill, and the day a late pass comes back          |
 | `practice.stop_test`  | Stop the test that runs for an item. Its answer then lets you rate yourself                            |
 | `practice.set_aside`  | **Flag** or **Too hard**, and their **Undo**                                                           |
 | `practice.source`     | The lines of an item's source                                                                          |
@@ -318,7 +319,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox. Done.
-6. **The no-AI drill,** with screens 259 and 260.
+6. **The no-AI drill,** with screens 259 and 260. Done, but for its row in Settings: that needs a picture of its own first. Until then, set `no_ai_drills: on` in `settings.yaml`.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tako_platform::sandbox::{Command, Confined, Sandbox, SandboxState};
-use tako_protocol::practice::Tried;
+use tako_protocol::practice::{Format, Tried};
 use tako_protocol::storage::RepoId;
 
 use self::commit::{Commit, WithYourLine};
@@ -23,6 +23,7 @@ use self::program::{How, Ran};
 use self::room::Room;
 pub use self::room::{TRIES, clear, left_by_a_stopped_takod};
 pub use self::stop::{Stop, Tries};
+use super::body::Body;
 use super::gap::Gap;
 use super::proven::ProvenTest;
 use crate::daemon::Daemon;
@@ -57,18 +58,19 @@ pub async fn try_it(
 ) -> Option<Tried> {
     let secrets = daemon.secret_values();
     let limit = daemon.config().practice_test;
+    let is_a_drill = test.format == Format::Drill;
     let tried = async {
         let attempt = Arc::new(Attempt::of(daemon, folder, test).await?);
-        let (gap, yours) = attempt.your_file(text).await?;
+        let (says, yours) = attempt.your_file(text).await?;
         let ran = attempt.run(Some(yours), limit, &mut stop).await?;
         match ran.how {
-            How::Passed => Ok(Some(Tried::Passed { says: gap.says })),
+            How::Passed => Ok(Some(Tried::Passed { says })),
             How::TooLong | How::Stopped => Ok(None),
             How::Failed => {
                 let output = ran.output.last_lines(&secrets);
                 let left = limit.saturating_sub(ran.took);
                 let source = attempt.run(None, left, &mut stop).await?;
-                let says = gap.says;
+                let says = (!is_a_drill).then_some(says);
                 Ok((source.how == How::Passed).then_some(Tried::Failed { says, output }))
             }
         }
@@ -114,17 +116,21 @@ impl Attempt {
         }
     }
 
-    async fn your_file(self: &Arc<Attempt>, text: String) -> io::Result<(Gap, String)> {
+    async fn your_file(self: &Arc<Attempt>, text: String) -> io::Result<(String, String)> {
         let attempt = Arc::clone(self);
         blocking(move || {
             let ProvenTest { source, code, .. } = &attempt.test;
             let commit = Commit::open(&attempt.git, &attempt.folder, &attempt.commit)?;
             let file = commit.text(Path::new(&source.path))?;
-            let gap = Gap::find(code, source, &file);
-            let filled = gap.and_then(|gap| Some((gap.fill(&file, &text)?, gap)));
-            let (filled, gap) =
+            let filled = match attempt.test.format {
+                Format::Drill => Body::in_file(code, source, &file)
+                    .and_then(|body| Some((body.fill(&file, &text)?, body.says))),
+                _ => Gap::find(code, source, &file)
+                    .and_then(|gap| Some((gap.fill(&file, &text)?, gap.says))),
+            };
+            let (filled, says) =
                 filled.ok_or_else(|| io::Error::other("the code around the gap differs"))?;
-            Ok((gap, filled))
+            Ok((says, filled))
         })
         .await
     }

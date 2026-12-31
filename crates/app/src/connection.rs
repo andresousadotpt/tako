@@ -47,7 +47,8 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
+    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams,
+    PracticeSourceResult, PracticeStopTestParams,
 };
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::retro::TaskRetroParams;
@@ -646,6 +647,14 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<PracticeSourceResult, CallError>> {
         self.call(cx, move |takod| takod.practice_source(&params))
+    }
+
+    pub fn open_drill(
+        &mut self,
+        params: PracticeOpenDrillParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeOpenDrillResult, CallError>> {
+        self.call(cx, move |takod| takod.practice_open_drill(&params))
     }
 
     pub fn answer_retro(

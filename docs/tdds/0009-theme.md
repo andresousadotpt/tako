@@ -160,6 +160,12 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `log_control_border` | The border of that button                         | `#52525B` | `#52525B` |
 | `log_control_text`   | Text on that button                               | `#F4F4F5` | `#F4F4F5` |
 | `log_track`          | The scroll bar's track, and that button on hover  | `#3F3F46` | `#3F3F46` |
+| `band`               | Behind the no-AI drill's card and its clock       | `#18181B` | `#09090B` |
+| `band_text`          | Text on `band`                                    | `#FFFFFF` | `#F4F4F5` |
+| `band_control`       | A button on `band`                                | `#2E2E33` | `#2E2E33` |
+| `band_blue`          | "NO-AI DRILL", and the line of the time left      | `#8DB8EE` | `#8DB8EE` |
+| `band_soon`          | The clock when the time is up                     | `#FBBF24` | `#FBBF24` |
+| `band_success`       | The check of a test that passed                   | `#4ADE80` | `#4ADE80` |
 
 **Terminal.** The 16 colors a program can pick, from [screen 69](../../design/previews/terminal/69-colors.png). Each is a role, like `terminal_red` and `terminal_bright_red`:
 
@@ -272,6 +278,12 @@ WCAG 2.2 AA asks for 4.5:1 for normal text, and 3:1 for the parts of a control y
 | `log_muted`        | `log_box`       | 6.91 Pass     | 7.36 Pass     |
 | `log_control_text` | `log_control`   | 13.55 Pass    | 13.55 Pass    |
 | `log_control_text` | `log_track`     | 9.50 Pass     | 9.50 Pass     |
+| `band_text`        | `band`          | 17.72 Pass    | 18.10 Pass    |
+| `band_text`        | `band_control`  | 13.51 Pass    | 12.29 Pass    |
+| `log_muted`        | `band`          | 6.91 Pass     | 7.76 Pass     |
+| `band_blue`        | `band`          | 8.62 Pass     | 9.69 Pass     |
+| `band_soon`        | `band`          | 10.61 Pass    | 11.92 Pass    |
+| `band_success`     | `band_control`  | 7.75 Pass     | 7.75 Pass     |
 | Badge violet       | its fill        | 5.98 Pass     | 8.25 Pass     |
 | Badge teal         | its fill        | 4.86 Pass     | 9.78 Pass     |
 | Badge orange       | its fill        | 4.52 Pass     | 9.28 Pass     |

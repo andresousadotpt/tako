@@ -140,6 +140,20 @@ pub const TEXT_PAIRS: &[TextPair] = &[
         |p| p.log_control_text,
         |p| p.log_track,
     ),
+    pair("band_text on band", |p| p.band_text, |p| p.band),
+    pair(
+        "band_text on band_control",
+        |p| p.band_text,
+        |p| p.band_control,
+    ),
+    pair("log_muted on band", |p| p.log_muted, |p| p.band),
+    pair("band_blue on band", |p| p.band_blue, |p| p.band),
+    pair("band_soon on band", |p| p.band_soon, |p| p.band),
+    pair(
+        "band_success on band_control",
+        |p| p.band_success,
+        |p| p.band_control,
+    ),
 ];
 
 pub const DISABLED_PAIRS: &[TextPair] = &[

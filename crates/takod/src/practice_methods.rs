@@ -6,8 +6,9 @@ use serde_json::Value;
 use tako_protocol::learner::Question;
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
-    PracticeStopTestParams, Recall, SetAside, ShownGap, Tried, Verdict,
+    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeReply, PracticeSetAsideParams,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, Recall, SetAside, ShownGap,
+    Tried, Verdict,
 };
 use tako_protocol::task::Confidence;
 use tako_protocol::types::Empty;
@@ -18,12 +19,13 @@ use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::params::field;
 use crate::practice::{
-    Checked, Code, Drills, Facts, Item, ItemState, Mark, Marked, Named, Now, ProvenTest, Rating,
-    Review, Shelf, Source, helper, mark, next_day, rating_days, shown, try_it,
+    Body, Checked, Code, Drills, Facts, Format, Item, ItemState, Mark, Marked, Named, Now,
+    ProvenTest, Rating, Review, Shelf, Source, around_the_blank, helper, mark, next_day,
+    rating_days, shown, try_it,
 };
 
-const DRILLS: &str = "no_ai_drills";
 const ITEM: &str = "practice item";
+const IS_NO_DRILL: &str = "this item is no drill";
 const HAS_ANOTHER_LOOK: &str = "the item changed, so look at it again";
 const ANOTHER_TEST_RUNS: &str = "another test still runs";
 
@@ -35,18 +37,10 @@ struct Clock {
 
 impl Clock {
     fn of(daemon: &Daemon) -> Clock {
-        let drills = daemon
-            .settings()
-            .values
-            .get(DRILLS)
-            .and_then(Value::as_bool);
         Clock {
             zone: TimeZone::system(),
             at: Timestamp::now(),
-            drills: match drills {
-                Some(true) => Drills::On,
-                _ => Drills::Off,
-            },
+            drills: Drills::of(daemon),
         }
     }
 
@@ -84,7 +78,9 @@ pub async fn answer(
     };
     let own = named(&daemon, &params.item)?;
     let test = match &params.reply {
-        PracticeReply::Gap { shown, .. } => test_you_saw(&daemon, &params.item, &own, shown)?,
+        PracticeReply::Gap { shown, .. } | PracticeReply::Drill { shown, .. } => {
+            test_you_saw(&daemon, &params.item, &own, shown)?
+        }
         _ => None,
     };
     let code = Code::of(&daemon, params.item.repo.as_ref(), &own.item).await;
@@ -109,7 +105,7 @@ pub async fn answer(
     });
     let mut answered = read.await?;
     if let (Some(test), Mark::CompareItYourself) = (test, answered.marked.mark) {
-        answered.tried = try_your_line(&daemon, &answered, test).await?;
+        answered.tried = try_yours(&daemon, &answered, test).await?;
     }
     let checked = check_the_words(&daemon, &answered).await;
     blocking(move || save(&daemon, answered, checked)).await
@@ -142,13 +138,15 @@ fn test_you_saw(
     }
 }
 
-async fn try_your_line(
+async fn try_yours(
     daemon: &Daemon,
     answered: &Answered,
     test: ProvenTest,
 ) -> Result<Option<Tried>, RpcError> {
     let Answered { params, code, .. } = answered;
-    let (PracticeReply::Gap { text, .. }, Some(code)) = (&params.reply, code) else {
+    let (PracticeReply::Gap { text, .. } | PracticeReply::Drill { text, .. }, Some(code)) =
+        (&params.reply, code)
+    else {
         return Ok(None);
     };
     let is_of_this_repo = Some(&test.repo) == params.item.repo.as_ref();
@@ -196,7 +194,7 @@ fn save(
     } = answered;
     let (mark, gap) = match (checked, &tried) {
         (Some(Checked { mark, gap }), _) => (mark, gap),
-        (None, Some(tried)) => (Mark::of_a_test(tried), None),
+        (None, Some(tried)) => (Mark::of_a_test(&params.reply, tried), None),
         (None, None) => (marked.mark, None),
     };
     let repo = params.item.repo.as_ref();
@@ -204,6 +202,7 @@ fn save(
     let now = clock.now();
     let known = daemon.practice().known(repo, &own, &now);
     let is_over = has_changed(&own.item);
+    let can_try_again = mark == Mark::TryAgain;
     let mut result = PracticeAnswerResult {
         verdict: match mark {
             Mark::Rated(_) => Verdict::Rated,
@@ -212,12 +211,17 @@ fn save(
                 gap: gap.unwrap_or_default(),
             },
             Mark::Wrong => Verdict::Wrong { gap },
+            Mark::TryAgain => Verdict::TryAgain,
             Mark::CompareItYourself => Verdict::RateYourself {
                 days: (!is_over).then(|| rating_days(known, &now)),
             },
         },
-        answer: own.item.answer.clone(),
-        right: marked.right,
+        answer: if can_try_again {
+            String::new()
+        } else {
+            own.item.answer.clone()
+        },
+        right: marked.right.filter(|_| !can_try_again),
         tried,
         diff,
         comes_back: None,
@@ -297,6 +301,47 @@ pub async fn source(
     let code = Code::of(&daemon, params.item.repo.as_ref(), &own.item).await;
     let text = blocking(move || Ok(code.as_ref().and_then(Code::lines))).await?;
     Ok(PracticeSourceResult { text })
+}
+
+pub async fn open_drill(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PracticeOpenDrillResult, RpcError> {
+    let params = PracticeOpenDrillParams {
+        item: field(params.as_ref(), "item")?,
+    };
+    let own = named(&daemon, &params.item)?;
+    let code = Code::of(&daemon, params.item.repo.as_ref(), &own.item).await;
+    blocking(move || {
+        let head = &own.item.head;
+        let shown = head.code.as_deref().filter(|_| can_open(&own.item));
+        let (Some(shown), Some(source)) = (shown, head.source.lines()) else {
+            return Err(RpcError::invalid_request(IS_NO_DRILL));
+        };
+        let around = code
+            .as_ref()
+            .and_then(Code::file)
+            .and_then(|(file, source)| {
+                let body = Body::in_file(shown, &source, &file)?;
+                Some(body.around(&file))
+            });
+        let around = around.or_else(|| around_the_blank(shown, source));
+        let around = around.ok_or_else(|| RpcError::invalid_request(IS_NO_DRILL))?;
+        let clock = Clock::of(&daemon);
+        let now = clock.now();
+        let known = daemon
+            .practice()
+            .known(params.item.repo.as_ref(), &own, &now);
+        Ok(PracticeOpenDrillResult {
+            comes_back_late: next_day(known, Rating::Hard, &now),
+            ..around
+        })
+    })
+    .await
+}
+
+fn can_open(item: &Item) -> bool {
+    item.head.format == Format::Drill && !has_changed(item)
 }
 
 pub fn notify_changed(daemon: &Daemon) {

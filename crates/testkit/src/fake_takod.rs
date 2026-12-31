@@ -56,8 +56,9 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::practice::{
-    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOpenDrillParams,
+    PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+    PracticeStopTestParams,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::PullRequestReadResult;
@@ -653,6 +654,18 @@ impl Takod for FakeTakod {
     ) -> Result<PracticeSourceResult, CallError> {
         self.answer(method::PRACTICE_SOURCE, json!(params), || {
             Ok(PracticeSourceResult { text: None })
+        })
+    }
+
+    fn practice_open_drill(
+        &self,
+        params: &PracticeOpenDrillParams,
+    ) -> Result<PracticeOpenDrillResult, CallError> {
+        self.answer(method::PRACTICE_OPEN_DRILL, json!(params), || {
+            Err(CallError::Rpc(RpcError::not_found(
+                "practice item",
+                &params.item.name,
+            )))
         })
     }
 

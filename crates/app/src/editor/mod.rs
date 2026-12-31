@@ -13,7 +13,7 @@ mod head;
 mod keep_place;
 mod labels;
 pub mod language_server;
-mod languages;
+pub mod languages;
 pub mod line_colors;
 pub mod menu;
 mod on_disk;

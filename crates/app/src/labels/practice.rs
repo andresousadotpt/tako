@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use jiff::civil::Date;
 use tako_protocol::practice::{Format, PracticeItem};
 
@@ -32,6 +34,28 @@ pub const YOUR_WORDS: &str = "In one or two sentences";
 pub const NOTHING_READY: &str = "Nothing ready.";
 pub const NO_ITEM: &str = "No practice item this time";
 pub const WHERE_ITEMS_COME_FROM: &str = "New items come from your guesses and gaps.";
+
+pub const OPEN_THE_EDITOR: &str = "Open the editor";
+pub const GO_ON: &str = "Go on";
+pub const THE_CLOCK_STARTS_IN_THE_EDITOR: &str = "The clock starts in the editor";
+pub const YOUR_CODE_IS_STILL_THERE: &str = "left. Your code is still there.";
+pub const BACK: &str = "‹ Practice";
+pub const BACK_TO_PRACTICE: &str = "Back to Practice";
+pub const LEFT_OF_5_MINUTES: &str = "left of 5 minutes";
+pub const TIME_IS_UP: &str = "Time's up";
+pub const YOUR_REPO_STAYS: &str = "Your repo stays as it is";
+pub const NO_HELP: &str = "No arms, no hints, no autocomplete.";
+pub const THE_CLOCK_GOES_ON: &str = "The clock goes on when you type.";
+pub const SHOW_THE_CODE: &str = "Show the code";
+pub const RUN_THE_TEST: &str = "Run the test  ⌘↵";
+pub const CHECK_YOUR_CODE: &str = "Check  ⌘↵";
+pub const THE_TEST_PASSED: &str = "The test passed.";
+pub const YOU_LOOKED: &str = "You looked at the code.";
+pub const REBUILD_IT_TOMORROW: &str =
+    "Rebuild it tomorrow. That works better than reading it twice.";
+pub const THE_TEST_CANT_RUN: &str = "The test can't run here. Compare it yourself:";
+pub const WHAT_THE_CODE_SAYS: &str = "The code says";
+pub const YOUR_CODE: &str = "Your code";
 
 const DAYS_WITH_A_NAME: i32 = 7;
 
@@ -73,6 +97,33 @@ pub fn running(command: &str) -> String {
 
 pub fn the_code_says(says: &str) -> String {
     format!("The code says {says}.")
+}
+
+pub fn time_left(left: Duration) -> String {
+    let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+pub fn you_took(spent: Duration) -> String {
+    let seconds = spent.as_secs();
+    format!("You took {}:{:02}.", seconds / 60, seconds % 60)
+}
+
+pub fn take_the_time_you_need(day: Option<&str>, today: Date) -> String {
+    match day.and_then(|day| in_days(day, today)) {
+        Some(day) => format!("Take the time you need. A pass now comes back {day}."),
+        None => "Take the time you need.".to_string(),
+    }
+}
+
+pub fn title_and_ask(question: &str) -> (&str, &str) {
+    question
+        .split_once(". ")
+        .unwrap_or((question.trim_end_matches('.'), ""))
+}
+
+pub fn cant_open_the_drill(error: &str) -> String {
+    format!("tako can't open the drill: {error}")
 }
 
 pub fn ready(count: usize) -> String {
@@ -161,6 +212,23 @@ mod tests {
             "Nothing ready. Next item on January 11."
         );
         assert_eq!(nothing_ready(None, today), "Nothing ready.");
+    }
+
+    #[test]
+    fn the_clock_shows_the_second_that_runs() {
+        let left = |millis| time_left(Duration::from_millis(millis));
+        assert_eq!(left(300_000), "05:00");
+        assert_eq!(left(251_200), "04:12");
+        assert_eq!((left(400), left(0)), ("00:01".into(), "00:00".into()));
+        assert_eq!(you_took(Duration::from_millis(200_900)), "You took 3:20.");
+    }
+
+    #[test]
+    fn a_drill_has_a_title_and_what_it_asks() {
+        let split = title_and_ask("Rebuild backoff(). It doubles the wait. Then it stops.");
+        let ask = "It doubles the wait. Then it stops.";
+        assert_eq!(split, ("Rebuild backoff()", ask));
+        assert_eq!(title_and_ask("Rebuild it."), ("Rebuild it", ""));
     }
 
     #[test]

@@ -44,15 +44,21 @@ impl Code {
     }
 
     pub fn lines(&self) -> Option<String> {
-        let (text, lines) = match &self.source.commit {
-            Some(commit) => (self.at(commit)?, self.source.lines),
+        let (file, source) = self.file()?;
+        source.lines.in_text(&file)
+    }
+
+    pub fn file(&self) -> Option<(String, SourceLines)> {
+        let mut source = self.source.clone();
+        let file = match &source.commit {
+            Some(commit) => self.at(commit)?,
             None => {
-                let text = read_file(&self.folder.join(&self.source.path))?;
-                let lines = self.source.find_in(&text)?;
-                (text, lines)
+                let file = read_file(&self.folder.join(&source.path))?;
+                source.lines = source.find_in(&file)?;
+                file
             }
         };
-        lines.in_text(&text)
+        Some((file, source))
     }
 
     pub fn what_changed(&self) -> Option<String> {

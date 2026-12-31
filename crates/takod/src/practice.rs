@@ -1,4 +1,5 @@
 mod answer;
+mod body;
 mod calls;
 mod check;
 mod days;
@@ -22,6 +23,7 @@ mod what_changed;
 mod words;
 
 pub use answer::{Mark, Marked, mark};
+pub use body::{Body, around_the_blank};
 pub use calls::{Calls, calls_in};
 pub use check::{GAP, fits_its_format};
 pub use days::first_day;
@@ -30,7 +32,7 @@ pub use fixed_error::FixedError;
 pub use folder_trees::FolderTrees;
 pub use follow::follow_the_code;
 pub use item::{Format, Head, Item, ItemState, Made, MadeFrom, ReadThis, Source};
-pub use proven::{Passed, ProvenTest};
+pub use proven::{Passed, ProvenTest, runs_a_test};
 pub use queue::Practice;
 pub use ready::{Drills, Now};
 pub use reviews::{REVIEWS_FILE, Rating, Review};

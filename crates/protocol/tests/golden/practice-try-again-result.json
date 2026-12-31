@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"answer":"","comes_back":null,"diff":null,"right":null,"tried":{"kind":"failed","output":"expected 5000, got 6400","says":null},"verdict":{"kind":"try_again"}}}

@@ -46,8 +46,9 @@ use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::practice::{
-    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOpenDrillParams,
+    PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
+    PracticeStopTestParams,
 };
 use crate::pull_request::link::PullRequestLink;
 use crate::pull_request::story::PullRequestReadResult;
@@ -121,6 +122,10 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeSourceParams,
     ) -> Result<PracticeSourceResult, CallError>;
+    fn practice_open_drill(
+        &self,
+        params: &PracticeOpenDrillParams,
+    ) -> Result<PracticeOpenDrillResult, CallError>;
     fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError>;
     fn set_repo_setting(&self, params: &RepoSettingsSetParams) -> Result<Empty, CallError>;
     fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError>;
@@ -457,6 +462,13 @@ impl Takod for Client {
         params: &PracticeSourceParams,
     ) -> Result<PracticeSourceResult, CallError> {
         Client::practice_source(self, params)
+    }
+
+    fn practice_open_drill(
+        &self,
+        params: &PracticeOpenDrillParams,
+    ) -> Result<PracticeOpenDrillResult, CallError> {
+        Client::practice_open_drill(self, params)
     }
 
     fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError> {

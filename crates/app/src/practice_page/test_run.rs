@@ -41,7 +41,7 @@ impl PracticePage {
         ]
     }
 
-    fn stop_test(&mut self, item: &ItemRef, cx: &mut Context<PracticePage>) {
+    pub(super) fn stop_test(&mut self, item: &ItemRef, cx: &mut Context<PracticePage>) {
         let params = PracticeStopTestParams { item: item.clone() };
         let stopping = self.connection.update(cx, |connection, cx| {
             connection.stop_practice_test(params, cx)
@@ -62,11 +62,10 @@ pub(super) fn what_the_test_said(tried: &Tried, cx: &App) -> Vec<AnyElement> {
         Tried::Failed { says, output } => {
             let output = Some(output).filter(|output| !output.is_empty());
             let output = output.map(|output| failed_test_box(output, cx).into_any_element());
-            let says = text_under(&labels::the_code_says(says), cx);
-            output
-                .into_iter()
-                .chain([says.into_any_element()])
-                .collect()
+            let says = says
+                .as_deref()
+                .map(|says| text_under(&labels::the_code_says(says), cx).into_any_element());
+            output.into_iter().chain(says).collect()
         }
     }
 }
