@@ -582,7 +582,7 @@ The folder holds your work, so it's hard to move later. It sits outside your rep
 
 An arm counts as running for the drain before a restart ([TDD 0002](0002-takod.md#protocol-version)) only while it's in a turn. When `takod` quits, it stops every arm this way, for at most 10 seconds, with two changes: no `session/close`, and the arm keeps its `agent_session` and `queue` in the session file, so it comes back after the restart.
 
-**Cancel a turn** (`arm.cancel`) does only step 1. The arm stays, and you can prompt it again.
+**Cancel a turn** (`arm.cancel`) does only step 1. The arm stays, and you can prompt it again. When the prompt hasn't gone out yet, `takod` drops it, and the agent never sees it. So `session/cancel` always comes after the prompt it cancels.
 
 **Stop a session** (`session.stop`) stops all its arms at once.
 

@@ -15,11 +15,13 @@ use crate::worktrees::Worktree;
 type Answer = Result<PromptResponse, Error>;
 
 fn turn_with(task: JoinHandle<TurnEnd>, sent_update: bool, is_canceled: bool) -> Turn {
+    let sending = Sending::default();
+    sending.send_unless_dropped(|| ());
     Turn {
         prompt: QueuedPrompt::Yours("Fix the bug".to_string()),
         task,
         was_answered: false,
-        prompting: Arc::new(AtomicBool::new(true)),
+        sending,
         sent_update,
         is_canceled,
     }

@@ -149,7 +149,7 @@ impl Short {
         let client = self.client.clone();
         let text = prompt.to_string();
         let mut turn: JoinHandle<Result<PromptResponse, Error>> =
-            tokio::spawn(async move { client.prompt(&session, &text).await });
+            tokio::spawn(async move { client.send_prompt(&session, &text).await });
         loop {
             tokio::select! {
                 ended = &mut turn => {

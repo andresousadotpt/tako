@@ -247,9 +247,13 @@ impl AcpClient {
         Ok(())
     }
 
-    pub async fn prompt(&self, session: &SessionId, text: &str) -> Result<PromptResponse, Error> {
+    pub fn send_prompt(
+        &self,
+        session: &SessionId,
+        text: &str,
+    ) -> impl Future<Output = Result<PromptResponse, Error>> + use<> {
         let request = PromptRequest::new(session.clone(), vec![ContentBlock::from(text)]);
-        self.connection.send_request(request).block_task().await
+        self.connection.send_request(request).block_task()
     }
 
     pub fn cancel(&self, session: &SessionId) -> Result<(), Error> {
@@ -498,7 +502,7 @@ mod tests {
         ))
         .await;
         let session = within(fake.client.new_session(&setup())).await.unwrap();
-        let response = within(fake.client.prompt(&session.id, "Plan it"))
+        let response = within(fake.client.send_prompt(&session.id, "Plan it"))
             .await
             .unwrap();
         assert_eq!(response.stop_reason, StopReason::EndTurn);
@@ -522,7 +526,7 @@ mod tests {
         .await;
         let session = within(fake.client.new_session(&setup())).await.unwrap();
         let client = fake.client.clone();
-        let turn = tokio::spawn(async move { client.prompt(&session.id, "Run").await });
+        let turn = tokio::spawn(async move { client.send_prompt(&session.id, "Run").await });
         let Some(AgentEvent::SignIn(asked)) = within(fake.events.recv()).await else {
             panic!("expected a sign-in");
         };
@@ -545,7 +549,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cancel_ends_a_turn_that_waits() {
+    async fn a_cancel_right_after_the_prompt_ends_the_turn() {
         let fake = fake(concat!(
             "    - expect: session/new\n",
             "    - expect: session/prompt\n",
@@ -553,12 +557,27 @@ mod tests {
         ))
         .await;
         let session = within(fake.client.new_session(&setup())).await.unwrap();
-        let client = fake.client.clone();
-        let id = session.id.clone();
-        let turn = tokio::spawn(async move { client.prompt(&id, "Run").await });
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let answering = fake.client.send_prompt(&session.id, "Run");
         fake.client.cancel(&session.id).unwrap();
-        let response = within(turn).await.unwrap().unwrap();
+        let response = within(answering).await.unwrap();
+        assert_eq!(response.stop_reason, StopReason::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn the_fake_agent_ignores_a_cancel_before_the_prompt() {
+        let fake = fake(concat!(
+            "    - expect: session/new\n",
+            "    - expect: session/prompt\n",
+            "    - wait_for_cancel\n",
+        ))
+        .await;
+        let session = within(fake.client.new_session(&setup())).await.unwrap();
+        fake.client.cancel(&session.id).unwrap();
+        let mut answering = Box::pin(fake.client.send_prompt(&session.id, "Run"));
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut answering).await;
+        assert!(early.is_err());
+        fake.client.cancel(&session.id).unwrap();
+        let response = within(answering).await.unwrap();
         assert_eq!(response.stop_reason, StopReason::Cancelled);
     }
 
@@ -573,7 +592,7 @@ mod tests {
         let session = within(fake.client.new_session(&setup())).await.unwrap();
         let client = fake.client.clone();
         let id = session.id.clone();
-        tokio::spawn(async move { client.prompt(&id, "Run").await });
+        tokio::spawn(async move { client.send_prompt(&id, "Run").await });
         let served = within(fake.served).await.unwrap();
         assert_eq!(served.unwrap_err().message, "Step 3 crashes the fake agent");
     }

@@ -77,8 +77,10 @@ use crate::tasks;
 use crate::trust_methods;
 use crate::usage;
 
+mod sending;
 mod waits_for_agent;
 
+use self::sending::Sending;
 use self::waits_for_agent::Waited;
 
 pub const TURN_END_WAIT: Duration = Duration::from_secs(2);
@@ -190,7 +192,7 @@ struct Turn {
     prompt: QueuedPrompt,
     task: JoinHandle<TurnEnd>,
     was_answered: bool,
-    prompting: Arc<AtomicBool>,
+    sending: Sending,
     sent_update: bool,
     is_canceled: bool,
 }
@@ -205,7 +207,7 @@ impl Turn {
     }
 
     fn let_go(self) {
-        if self.waits_to_write() {
+        if self.sending.drop_unless_sent() {
             self.task.abort();
         }
     }
@@ -219,10 +221,6 @@ impl Turn {
         } else {
             Some(prompt.sent_again())
         }
-    }
-
-    fn waits_to_write(&self) -> bool {
-        !self.prompting.load(Ordering::Acquire)
     }
 }
 
@@ -1013,8 +1011,8 @@ impl Runner {
         let takes_no_lock = never_writes || !may_write;
         self.modes
             .set_turn_lacks_a_lock(takes_no_lock && self.reaches_a_plain_folder());
-        let prompting = Arc::new(AtomicBool::new(false));
-        let started = Arc::clone(&prompting);
+        let sending = Sending::default();
+        let task_sending = sending.clone();
         let daemon = Arc::clone(&self.daemon);
         let fixes = self.fixes.clone();
         let (session_id, arm, repo) = (
@@ -1028,16 +1026,21 @@ impl Runner {
                 None => None,
             };
             fixes.turn_began(writes.is_some()).await;
-            started.store(true, Ordering::Release);
-            activity::turn_began(
-                &daemon,
-                &ArmInTurn {
-                    session: &session_id,
-                    arm: &arm,
-                    repo: &repo,
-                },
-            );
-            let answer = client.prompt(&session, &text).await;
+            let answering = task_sending.send_unless_dropped(|| {
+                activity::turn_began(
+                    &daemon,
+                    &ArmInTurn {
+                        session: &session_id,
+                        arm: &arm,
+                        repo: &repo,
+                    },
+                );
+                client.send_prompt(&session, &text)
+            });
+            let answer = match answering {
+                Some(answering) => answering.await,
+                None => Ok(PromptResponse::new(StopReason::Cancelled)),
+            };
             let saved = match writes {
                 Some(writes) => writes.end().await,
                 None => SavedAfter::default(),
@@ -1048,7 +1051,7 @@ impl Runner {
             prompt,
             task,
             was_answered: false,
-            prompting,
+            sending,
             sent_update: false,
             is_canceled: false,
         });
@@ -1406,7 +1409,7 @@ impl Runner {
 
     fn cancel(&mut self) {
         match &mut self.turn {
-            Some(turn) if turn.waits_to_write() => self.drop_waiting_turn(),
+            Some(turn) if turn.sending.drop_unless_sent() => self.drop_waiting_turn(),
             Some(turn) => {
                 turn.is_canceled = true;
                 let _ = self.client.cancel(&self.session);

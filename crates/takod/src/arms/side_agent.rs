@@ -175,7 +175,7 @@ impl Talk {
     ) -> Result<String, String> {
         let mut answer = String::new();
         let client = self.client.clone();
-        let prompting = client.prompt(id, prompt);
+        let prompting = client.send_prompt(id, prompt);
         tokio::pin!(prompting);
         loop {
             tokio::select! {

@@ -246,6 +246,12 @@ impl Run {
         called.map_err(|error| script_failed(format!("Step {number}: {error}")))
     }
 
+    fn ignore_early_cancels(&self) {
+        if let Some(mut cancels) = self.cancels.try_lock() {
+            while cancels.try_recv().is_ok() {}
+        }
+    }
+
     async fn wait_for_cancel(&self) {
         self.cancels.lock().await.next().await;
     }
@@ -302,6 +308,7 @@ fn exchange(
     }
     match request {
         ClientRequest::PromptRequest(prompt) => {
+            run.ignore_early_cancels();
             let turn = run_turn(
                 run.clone(),
                 prompt.session_id,
