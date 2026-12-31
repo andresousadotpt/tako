@@ -53,7 +53,7 @@ impl Live {
             .map(|hits| CodeSearchResult { hits })
     }
 
-    fn with_reader<T>(
+    pub fn with_reader<T>(
         &self,
         search: impl FnOnce(&Connection) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {

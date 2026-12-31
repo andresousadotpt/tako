@@ -70,7 +70,7 @@ check-speed:
 	cargo build --release --locked -p tako-app -p takod -p tako --features tako-app/measure
 	cargo build --release --locked -p tako-redact --example speed
 	cargo build --release --locked -p tako-search --example palette-speed
-	cargo build --release --locked -p takod --example diff-speed
+	cargo build --release --locked -p takod --example diff-speed --example notes-speed
 	copy=$$(scripts/copy-build.sh $(RELEASE_FOLDER) tako-app tako) && $(SPEED_LIMITS) scripts/check-speed.sh $(RELEASE_FOLDER) $(MEASURE_START) "$$copy"
 
 test-mac:

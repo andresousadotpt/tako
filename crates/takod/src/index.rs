@@ -27,8 +27,10 @@ use tako_protocol::index::{
     CodeSearchParams, CodeSearchResult, DocKind, DocsSearchParams, DocsSearchResult, IndexProgress,
     IndexStatusResult, RootStatus,
 };
+use tako_protocol::note::{Note, NoteListFiltersResult, NoteListParams, NoteListResult};
 use tako_protocol::storage::RepoId;
 
+use crate::learner::concepts::Concepts;
 use crate::watcher::HomeWatcher;
 
 pub use cache::{DATABASE_FILE, create_private_folder, mac_cache_folder, xdg_cache_folder};
@@ -56,6 +58,7 @@ pub fn doc_kind(relative: &std::path::Path) -> Option<DocKind> {
 }
 
 pub type Progress = Box<dyn Fn(IndexProgress) + Send>;
+pub type NotesChanged = Box<dyn Fn() + Send>;
 
 #[derive(Default)]
 pub struct Shared {
@@ -102,6 +105,7 @@ pub struct IndexSetup {
     pub cache: PathBuf,
     pub git: PathBuf,
     pub progress: Progress,
+    pub notes_changed: NotesChanged,
 }
 
 pub struct Running {
@@ -138,15 +142,7 @@ impl Index {
     }
 
     pub fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, StoreError> {
-        let live = self
-            .shared
-            .live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        match live.as_ref() {
-            Some(live) => live.search_docs(params),
-            None => Ok(DocsSearchResult::default()),
-        }
+        self.read(|live| live.search_docs(params))
     }
 
     pub fn search_docs_for_an_arm(
@@ -154,27 +150,42 @@ impl Index {
         params: &DocsSearchParams,
         repos: &[RepoId],
     ) -> Result<Vec<ArmDoc>, StoreError> {
-        let live = self
-            .shared
-            .live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        match live.as_ref() {
-            Some(live) => live.search_docs_for_an_arm(params, repos),
-            None => Ok(Vec::new()),
-        }
+        self.read(|live| live.search_docs_for_an_arm(params, repos))
     }
 
     pub fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, StoreError> {
+        self.read(|live| live.search_code(params))
+    }
+
+    pub fn list_notes(
+        &self,
+        params: &NoteListParams,
+        concepts: &Concepts,
+    ) -> Result<NoteListResult, StoreError> {
+        self.read(|live| live.with_reader(|reader| notes::list::list(reader, params, concepts)))
+    }
+
+    pub fn get_note(&self, path_in_home: &str) -> Result<Option<Note>, StoreError> {
+        self.read(|live| live.with_reader(|reader| notes::list::get(reader, path_in_home)))
+    }
+
+    pub fn list_note_filters(
+        &self,
+        concepts: &Concepts,
+    ) -> Result<NoteListFiltersResult, StoreError> {
+        self.read(|live| live.with_reader(|reader| notes::filters::list(reader, concepts)))
+    }
+
+    fn read<T: Default>(
+        &self,
+        read: impl FnOnce(&Live) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
         let live = self
             .shared
             .live
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        match live.as_ref() {
-            Some(live) => live.search_code(params),
-            None => Ok(CodeSearchResult::default()),
-        }
+        live.as_ref().map_or_else(|| Ok(T::default()), read)
     }
 
     pub fn status(&self) -> IndexStatusResult {

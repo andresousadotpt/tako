@@ -6,6 +6,7 @@ pub mod git;
 pub mod language_servers;
 pub mod loops;
 pub mod no_downloads;
+pub mod notes;
 pub mod one_agent;
 pub mod program;
 pub mod real_agent;

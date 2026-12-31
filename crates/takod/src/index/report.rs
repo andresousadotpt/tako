@@ -4,18 +4,27 @@ use std::sync::Arc;
 use tako_protocol::index::{IndexProgress, RootKind, RootState, RootStatus};
 use tako_protocol::meaning::Meaning;
 
-use crate::index::{Progress, Shared, locked};
+use crate::index::{NotesChanged, Progress, Shared, locked};
 
 pub const PROGRESS_EVERY: u64 = 100;
 
 pub struct Reporter {
     shared: Arc<Shared>,
     progress: Progress,
+    notes_changed: NotesChanged,
 }
 
 impl Reporter {
-    pub fn new(shared: Arc<Shared>, progress: Progress) -> Reporter {
-        Reporter { shared, progress }
+    pub fn new(shared: Arc<Shared>, progress: Progress, notes_changed: NotesChanged) -> Reporter {
+        Reporter {
+            shared,
+            progress,
+            notes_changed,
+        }
+    }
+
+    pub fn notes_changed(&self) {
+        (self.notes_changed)();
     }
 
     pub fn shared(&self) -> &Shared {

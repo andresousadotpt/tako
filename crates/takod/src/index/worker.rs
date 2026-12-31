@@ -15,7 +15,7 @@ use crate::index::folders::{self, Move};
 use crate::index::indexer;
 use crate::index::live::Live;
 use crate::index::report::Reporter;
-use crate::index::store::{Root, Store, StoreError, StoreResult};
+use crate::index::store::{Committed, Root, Store, StoreError, StoreResult};
 use crate::index::walk;
 use crate::index::{IndexSetup, Job, Shared};
 use crate::repo_id;
@@ -63,7 +63,7 @@ impl Worker {
             home: std::fs::canonicalize(&setup.home).unwrap_or(setup.home),
             cache: CacheFolder::new(setup.cache),
             git: setup.git,
-            reporter: Reporter::new(shared, setup.progress),
+            reporter: Reporter::new(shared, setup.progress, setup.notes_changed),
             stopping,
             store: None,
             library: Vec::new(),
@@ -207,22 +207,13 @@ impl Worker {
             return;
         };
         match store.commit() {
-            Ok(true) => self.reload_code(),
-            Ok(false) => {}
+            Ok(committed) => show(committed, &self.reporter),
             Err(error) => tracing::error!(%error, "can't save the index"),
         }
     }
 
     fn reload_code(&self) {
-        let live = self
-            .reporter
-            .shared()
-            .live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(live) = live.as_ref() {
-            live.reload_code();
-        }
+        reload_code(&self.reporter);
     }
 
     fn walk_tako(&mut self) {
@@ -429,6 +420,8 @@ impl Worker {
             }
             Err(error) => self.stop_tako_root(&error),
         }
+        drop(live_slot);
+        self.reporter.notes_changed();
     }
 }
 
@@ -468,18 +461,31 @@ fn walk_root(
 }
 
 fn commit(store: &mut Store, reporter: &Reporter, is_live: bool) -> StoreResult<()> {
-    let code_changed = store.commit()?;
-    if is_live && code_changed {
-        let live = reporter
-            .shared()
-            .live
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(live) = live.as_ref() {
-            live.reload_code();
-        }
+    let committed = store.commit()?;
+    if is_live {
+        show(committed, reporter);
     }
     Ok(())
+}
+
+fn show(committed: Committed, reporter: &Reporter) {
+    if committed.code_changed {
+        reload_code(reporter);
+    }
+    if committed.notes_changed {
+        reporter.notes_changed();
+    }
+}
+
+fn reload_code(reporter: &Reporter) {
+    let live = reporter
+        .shared()
+        .live
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(live) = live.as_ref() {
+        live.reload_code();
+    }
 }
 
 fn index_one(store: &mut Store, root: &Root, path: &Path) -> StoreResult<()> {

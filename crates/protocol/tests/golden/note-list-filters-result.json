@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"areas":[{"area":{"kind":"code","path":"src/routes","repo":"github.com/acme/api"},"notes":3},{"area":{"kind":"concept","name":"idempotency"},"notes":4}],"repos":[{"notes":12,"repo":"github.com/acme/api"}]}}

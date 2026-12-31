@@ -44,11 +44,12 @@ Every decision serves three goals, in this order:
 
 Targets from the first build. A change that misses one is a bug.
 
-`make check-speed` checks redaction, search, the diff engine, start time, typing, the terminal, the CLI, and memory every night on `main` ([TDD 0004 › CI](../tdds/0004-tests.md#ci)). It builds release and fails when a measure misses its target:
+`make check-speed` checks redaction, search, the diff engine, the notes, start time, typing, the terminal, the CLI, and memory every night on `main` ([TDD 0004 › CI](../tdds/0004-tests.md#ci)). It builds release and fails when a measure misses its target:
 
 - **Redaction:** the median of 10 runs of `tako_redact::redact` on one 16 KB tool call output, with 20 values in the secret store. `takod` runs it on each `arm.update` ([TDD 0008](../tdds/0008-session-view.md#redaction)). It took 0.2 ms on an Apple M4 Pro. A second measure redacts a 160 KB Markdown file, because a search redacts whole files. It took 1 ms.
 - **Search:** the median of 10 runs of `tako_search::rank` on two lists, for the [command palette](../tdds/0013-command-palette.md#checks). Each run ranks five queries, and the slowest one counts. On an Apple M4 Pro, 1,000 rows took 0.03 ms and 256,000 file paths took 4.7 ms. CI checks the file paths against < 30 ms, because its runner took 12.5 to 18.4 ms.
 - **Diff engine:** the median of 10 runs on one 10,000-line file, with a change every 20 lines: its lines, its words, and the patch ([TDD 0011](../tdds/0011-git.md#diff-engine)). It took 2.5 ms on an Apple M4 Pro.
+- **Notes:** the median of 10 runs on 10,000 notes of 2 KB ([TDD 0025](../tdds/0025-notes.md#checks)). Each run asks for the list five times, with and without words and filters, and the slowest one counts. It took 20 ms on an Apple M4 Pro.
 - **Start:** the app starts, connects to `takod`, loads the last session, and lays out its first frame. Then it prints the time since the process started, and quits. The check runs it once first, because macOS checks a new binary on its first launch ([0001](0001-app-shell.md)). Then it takes the median of 10 runs.
     - `tako-app --measure-start` lays out the frame in a hidden window without drawing it. `make check-speed` uses it, so the 11 starts open no window on your Mac.
     - `tako-app --measure-start-window` draws the frame in a real window. CI uses it: the macOS runner logs in to a desktop, so it has a display.
@@ -72,6 +73,7 @@ The owner checks start, key to screen, and scrolling on a real Mac before each r
 | Rank 1,000 command palette rows                                                                              | < 2 ms   |
 | Search 256,000 file paths                                                                                    | < 16 ms  |
 | Compare a 10,000-line file in `takod`, lines and words                                                       | < 20 ms  |
+| List or search 10,000 notes in `takod`                                                                       | < 50 ms  |
 
 **Key press to screen** starts at the key event in GPUI and ends when the frame that shows it goes to macOS. The display adds up to one refresh: 17 ms at 60 Hz, 8 ms at 120 Hz.
 

@@ -1,3 +1,6 @@
+pub mod filters;
+pub mod list;
+
 use std::path::Path;
 
 use rusqlite::{Connection, params};
@@ -98,6 +101,10 @@ pub fn code_key(path: &str) -> String {
 
 fn concept_key(name: &str) -> String {
     Key::of(name).as_str().to_string()
+}
+
+fn as_count(rows: usize) -> u32 {
+    u32::try_from(rows).unwrap_or(u32::MAX)
 }
 
 fn as_integer(number: u64) -> Option<i64> {

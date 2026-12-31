@@ -51,6 +51,13 @@ pub struct Store {
     db: Connection,
     code: CodeIndex,
     code_writer: Option<CodeWriter>,
+    notes_changed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Committed {
+    pub code_changed: bool,
+    pub notes_changed: bool,
 }
 
 #[derive(Debug)]
@@ -122,6 +129,7 @@ impl Store {
             db,
             code,
             code_writer: None,
+            notes_changed: false,
         })
     }
 
@@ -129,7 +137,7 @@ impl Store {
         &self.code
     }
 
-    pub fn commit(&mut self) -> StoreResult<bool> {
+    pub fn commit(&mut self) -> StoreResult<Committed> {
         let code_changed = match &mut self.code_writer {
             Some(writer) => {
                 writer.commit()?;
@@ -138,7 +146,10 @@ impl Store {
             None => false,
         };
         self.db.execute_batch("COMMIT; BEGIN")?;
-        Ok(code_changed)
+        Ok(Committed {
+            code_changed,
+            notes_changed: std::mem::take(&mut self.notes_changed),
+        })
     }
 
     pub fn close_code_writer(&mut self) -> StoreResult<()> {
@@ -264,6 +275,10 @@ impl Store {
         Ok(())
     }
 
+    pub fn note_changed(&mut self) {
+        self.notes_changed = true;
+    }
+
     pub fn save_file(
         &self,
         root: &Root,
@@ -282,7 +297,7 @@ impl Store {
         Ok(id)
     }
 
-    pub fn save_doc(&self, file_id: i64, doc: &Doc) -> StoreResult<()> {
+    pub fn save_doc(&mut self, file_id: i64, doc: &Doc) -> StoreResult<()> {
         let doc_id = self.db.query_row(
             "INSERT INTO docs (file_id, kind, bot, repo_id, author, created, title, body)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -303,9 +318,11 @@ impl Store {
             ],
             |row| row.get(0),
         )?;
-        doc.note
-            .as_ref()
-            .map_or(Ok(()), |note| notes::save(&self.db, doc_id, note))
+        if let Some(note) = &doc.note {
+            notes::save(&self.db, doc_id, note)?;
+            self.note_changed();
+        }
+        Ok(())
     }
 
     pub fn save_chunks(
@@ -383,11 +400,28 @@ impl Store {
             params![root.id, relative, under],
         )?;
         self.delete_code_chunks(&chunk_ids)?;
+        if root.kind == RootKind::Tako && self.has_a_note_in(root, relative, &under)? {
+            self.note_changed();
+        }
         self.db.execute(
             "DELETE FROM files WHERE root_id = ?1 AND (path = ?2 OR substr(path, 1, length(?3)) = ?3)",
             params![root.id, relative, under],
         )?;
         Ok(())
+    }
+
+    fn has_a_note_in(&self, root: &Root, relative: &str, under: &str) -> StoreResult<bool> {
+        let has_one = self.db.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM notes n
+                 JOIN docs d ON d.id = n.doc_id
+                 JOIN files f ON f.id = d.file_id
+                 WHERE f.root_id = ?1 AND (f.path = ?2 OR substr(f.path, 1, length(?3)) = ?3)
+             )",
+            params![root.id, relative, under],
+            |row| row.get(0),
+        )?;
+        Ok(has_one)
     }
 
     fn chunk_ids_where(

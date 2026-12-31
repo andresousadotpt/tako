@@ -75,6 +75,9 @@ fn index_file(
     let hash = blake3::hash(&bytes);
     if let Some(known) = known.filter(|known| known.hash == hash.as_bytes()) {
         store.update_stamp(known.id, stamp)?;
+        if is_note {
+            store.note_changed();
+        }
         return Ok(Outcome::Unchanged);
     }
     if root.kind == RootKind::Library && chunks::is_binary(&bytes) {

@@ -257,7 +257,9 @@ Retries must use the same **key**, or the server can't spot a repeat.
 | `note.changed`      | From `takod`                                     | Nothing. The page asks again for what it shows                            |
 
 - **A row** has `note` (its ID), `path`, `title`, `first_words`, `by`, `name`, `repo`, `code`, `concepts`, `session`, `changed_at`, and `error`: the reason, with its line and column when there is one. In a search, `first_words` is the part that matches.
-- **`area`** is the learner model's `Area`: a code path in a repo, or a concept.
+- **`note.get`** answers "not found" for a note that isn't in the index.
+- **`area`** is the learner model's `Area`: a code path in a repo, or a concept. A concept also finds the notes that use its [other names](0021-learner-model.md). `note.list_filters` counts a note once per area, and leaves out a code path in a note with no `repo`.
+- **`note.changed`** comes after the index has the change, also after a rebuild. While `takod` reads many notes, it comes once per 200 files.
 - **`version`** is the `blake3` hash of the file, as the editor's file store has it.
 - **`limit`** is 100 at first, and 200 at most.
 - **`note.create` sends text,** like the retro's answer does. It's the start of one note, at most 1 MiB. After that, the app writes the file itself.
@@ -317,7 +319,8 @@ These texts on screen 19 change when it's drawn again:
 ## Checks
 
 - **Speed:** `crates/takod/examples/notes-speed.rs` fills an index with 10,000 notes of 2 KB. It prints 10 times for `note.list` with all its counts. One time is the slowest of five requests: no words, a common word, a rare one, three words, and a search with two filters. `make check-speed` fails when the median is 50 ms or more. This joins the [speed budget](../adrs/README.md#speed-budget).
-    - **A first try,** on 2026-12-29: the same tables and 10,000 made-up notes, in a Python script with SQLite 3.45.1, on a Linux server with other work running. 100 rows with their snippets took 5 to 41 ms, each count 1 to 12 ms, and the list with no words 9 ms. One single letter took 54 ms, so it isn't in the goal. A Mac isn't measured yet.
+    - **A first try,** on 2026-12-29: the same tables and 10,000 made-up notes, in a Python script with SQLite 3.45.1, on a Linux server with other work running. 100 rows with their snippets took 5 to 41 ms, each count 1 to 12 ms, and the list with no words 9 ms. One single letter took 54 ms, so it isn't in the goal.
+    - **In `takod`,** on 2026-12-31: a median of 20 ms on an Apple M4 Pro, with the common word in every note. The parts that match come from one scan for all 100 rows. One query per row took 43 ms.
     - **Key press to screen** stays under 16 ms: the app never waits for `takod`.
 - **Privacy:** notes stay on your Mac, except what an arm reads: that goes to its agent's provider. Rules 1 to 3 of [What an arm gets](#what-an-arm-gets) limit it. Redaction can miss a secret, so don't keep passwords in notes.
 - **Your own secrets.** tako saves what you type as you type it, also a secret, because the file is yours. It removes secrets from what it saves for you: the retro's line and an arm's answer.

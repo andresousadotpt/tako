@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde_json::Value;
 use tako_protocol::RpcError;
@@ -114,6 +114,14 @@ fn start_filevault_check(daemon: &Arc<Daemon>, is_new_home: bool) {
 fn start_index(daemon: &Arc<Daemon>) -> index::Running {
     let config = daemon.config();
     let weak = Arc::downgrade(daemon);
+    let notes_changed = {
+        let weak = Weak::clone(&weak);
+        move || {
+            if let Some(daemon) = weak.upgrade() {
+                daemon.notify_apps(method::NOTE_CHANGED, Empty {});
+            }
+        }
+    };
     daemon.storage().index.start(IndexSetup {
         home: config.home.clone(),
         cache: config.cache.clone(),
@@ -131,6 +139,7 @@ fn start_index(daemon: &Arc<Daemon>) -> index::Running {
                 daemon.notify_apps(method::INDEX_PROGRESS, progress);
             }
         }),
+        notes_changed: Box::new(notes_changed),
     })
 }
 

@@ -43,6 +43,7 @@ use crate::loop_methods;
 use crate::mcp;
 use crate::mcp_methods;
 use crate::mode_methods;
+use crate::note_methods;
 use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
@@ -338,6 +339,17 @@ impl Connection {
                 id,
                 index_methods::search_code(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::NOTE_LIST => self.reply_later(
+                id,
+                note_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_GET => self.reply_later(
+                id,
+                note_methods::get(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_LIST_FILTERS => {
+                self.reply_later(id, note_methods::list_filters(Arc::clone(&self.daemon)))
+            }
             method::INDEX_STATUS => self.reply(id, Ok(self.daemon.look_at_the_index())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
             method::INDEX_READ_AGAIN => self.reply(id, self.daemon.read_again(params)),

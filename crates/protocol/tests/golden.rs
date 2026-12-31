@@ -110,6 +110,10 @@ use tako_protocol::mode::{
 use tako_protocol::model::{
     ArmModel, GrayedOutModel, ModelEfforts, ModelSetting, ModelSource, SessionSetModelParams,
 };
+use tako_protocol::note::{
+    AreaWithNotes, Note, NoteGetParams, NoteId, NoteListFiltersResult, NoteListParams,
+    NoteListResult, RepoWithNotes, WrittenBy,
+};
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
     PermissionListResult,
@@ -555,6 +559,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(explain_messages());
     all.extend(blank_messages());
     all.extend(retro_messages());
+    all.extend(note_messages());
     all
 }
 
@@ -4650,6 +4655,113 @@ fn blank_messages() -> Vec<(&'static str, String)> {
             "task-changed-blank-handed-back",
             shown(BlankState::HandedBack),
         ),
+    ]
+}
+
+fn a_note() -> Note {
+    Note {
+        note: NoteId("2026-12-28-idempotency-keys".to_string()),
+        path: PathBuf::from("/Users/example/.tako/notes/2026-12-28-idempotency-keys.md"),
+        title: "Idempotency keys".to_string(),
+        first_words: "A retry sends the same write again.".to_string(),
+        by: Some(WrittenBy::You),
+        name: None,
+        repo: Some(api_repo()),
+        code: vec!["src/routes/sync.ts".to_string()],
+        concepts: vec!["idempotency".to_string()],
+        session: Some(session()),
+        changed_at: "2026-12-28T19:04:05Z".to_string(),
+        error: None,
+    }
+}
+
+fn a_broken_note() -> Note {
+    let path = PathBuf::from("/Users/example/.tako/notes/half.md");
+    Note {
+        note: NoteId("half".to_string()),
+        path: path.clone(),
+        title: "Half a link".to_string(),
+        by: None,
+        repo: None,
+        code: Vec::new(),
+        concepts: Vec::new(),
+        session: None,
+        error: Some(FileError {
+            path,
+            line: Some(3),
+            column: Some(5),
+            message: "expected a repo".to_string(),
+        }),
+        ..a_note()
+    }
+}
+
+fn note_messages() -> Vec<(&'static str, String)> {
+    let code = Area::Code {
+        repo: api_repo(),
+        path: "src/routes".to_string(),
+    };
+    let concept = Area::Concept {
+        name: "idempotency".to_string(),
+    };
+    vec![
+        (
+            "note-list-request",
+            request(
+                method::NOTE_LIST,
+                Some(value(NoteListParams {
+                    query: "retry".to_string(),
+                    by: Some(WrittenBy::Bot),
+                    repo: Some(api_repo()),
+                    area: Some(code.clone()),
+                    offset: 100,
+                    limit: Some(200),
+                })),
+            ),
+        ),
+        (
+            "note-list-result",
+            result(NoteListResult {
+                notes: vec![a_note(), a_broken_note()],
+                total: 1_284,
+                matches: 2,
+                matches_without_filters: 12,
+            }),
+        ),
+        (
+            "note-get-request",
+            request(
+                method::NOTE_GET,
+                Some(value(NoteGetParams {
+                    note: a_note().note,
+                })),
+            ),
+        ),
+        ("note-get-result", result(a_note())),
+        (
+            "note-list-filters-request",
+            request(method::NOTE_LIST_FILTERS, None),
+        ),
+        (
+            "note-list-filters-result",
+            result(NoteListFiltersResult {
+                repos: vec![RepoWithNotes {
+                    repo: api_repo(),
+                    notes: 12,
+                }],
+                areas: vec![
+                    AreaWithNotes {
+                        area: code,
+                        notes: 3,
+                    },
+                    AreaWithNotes {
+                        area: concept,
+                        notes: 4,
+                    },
+                ],
+            }),
+        ),
+        ("note-changed", notification(method::NOTE_CHANGED, Empty {})),
     ]
 }
 

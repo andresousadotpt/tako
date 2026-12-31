@@ -14,9 +14,9 @@ pub const DEFAULT_LIMIT: u32 = 20;
 pub const MAX_LIMIT: u32 = 200;
 pub const SNIPPET_START: &str = "**";
 pub const SNIPPET_END: &str = "**";
-const SNIPPET_TOKENS: i64 = 16;
-const TITLE_WEIGHT: f64 = 5.0;
-const BODY_WEIGHT: f64 = 1.0;
+pub const SNIPPET_TOKENS: i64 = 16;
+pub const TITLE_WEIGHT: f64 = 5.0;
+pub const BODY_WEIGHT: f64 = 1.0;
 
 pub fn limit(asked: Option<u32>) -> u32 {
     asked.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT)

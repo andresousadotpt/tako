@@ -166,6 +166,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::LANGUAGE_SERVER_HINTS_CHANGED
             | method::LANGUAGE_SERVER_COLORS_CHANGED
             | method::LOOP_CHANGED
+            | method::NOTE_CHANGED
             | method::PRACTICE_CHANGED
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED

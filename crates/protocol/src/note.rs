@@ -1,6 +1,13 @@
 use std::fmt;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+use crate::client::{CallError, Client};
+use crate::learner::Area;
+use crate::method;
+use crate::storage::{FileError, RepoId};
+use crate::types::SessionId;
 
 const BYTE_ORDER_MARK: char = '\u{feff}';
 const MARKER: &str = "---";
@@ -76,6 +83,84 @@ impl WrittenBy {
         [WrittenBy::You, WrittenBy::Tako, WrittenBy::Bot]
             .into_iter()
             .find(|by| by.as_str() == name)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NoteId(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub note: NoteId,
+    pub path: PathBuf,
+    pub title: String,
+    pub first_words: String,
+    pub by: Option<WrittenBy>,
+    pub name: Option<String>,
+    pub repo: Option<RepoId>,
+    pub code: Vec<String>,
+    pub concepts: Vec<String>,
+    pub session: Option<SessionId>,
+    pub changed_at: String,
+    pub error: Option<FileError>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteListParams {
+    #[serde(default)]
+    pub query: String,
+    pub by: Option<WrittenBy>,
+    pub repo: Option<RepoId>,
+    pub area: Option<Area>,
+    #[serde(default)]
+    pub offset: u32,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteListResult {
+    pub notes: Vec<Note>,
+    pub total: u32,
+    pub matches: u32,
+    pub matches_without_filters: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteGetParams {
+    pub note: NoteId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteListFiltersResult {
+    pub repos: Vec<RepoWithNotes>,
+    pub areas: Vec<AreaWithNotes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoWithNotes {
+    pub repo: RepoId,
+    pub notes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaWithNotes {
+    pub area: Area,
+    pub notes: u32,
+}
+
+impl Client {
+    pub fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError> {
+        self.call_with(method::NOTE_LIST, params)
+    }
+
+    pub fn get_note(&self, note: &NoteId) -> Result<Note, CallError> {
+        let params = NoteGetParams { note: note.clone() };
+        self.call_with(method::NOTE_GET, &params)
+    }
+
+    pub fn list_note_filters(&self) -> Result<NoteListFiltersResult, CallError> {
+        self.call(method::NOTE_LIST_FILTERS, None)
     }
 }
 

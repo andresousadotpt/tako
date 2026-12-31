@@ -14,11 +14,13 @@ readonly LONG_FILE=docs/tdds/0011-git.md
 readonly PALETTE_ROWS_LIMIT_MS=2
 readonly FILE_PATHS_LIMIT_MS=${FILE_PATHS_LIMIT_MS:-16}
 readonly DIFF_LIMIT_MS=20
+readonly NOTES_LIMIT_MS=50
 readonly TYPING_LIMIT_MS=${TYPING_LIMIT_MS:-16}
 readonly IDLE_SECONDS=5
 readonly RUN_TIMEOUT=20
 readonly TYPING_TIMEOUT=60
 readonly TERMINAL_TIMEOUT=120
+readonly NOTES_TIMEOUT=120
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/tako-speed.XXXXXX")
 export TAKO_HOME="$work/home"
@@ -211,6 +213,8 @@ check "Rank 1,000 command palette rows" ms "$PALETTE_ROWS_LIMIT_MS" "$(palette_t
 check "Search 256,000 file paths" ms "$FILE_PATHS_LIMIT_MS" "$(palette_times paths)"
 diff=$(with_timeout "$BIN/examples/diff-speed")
 check "Compare a 10,000-line file" ms "$DIFF_LIMIT_MS" "$diff"
+notes=$(within "$NOTES_TIMEOUT" "$BIN/examples/notes-speed")
+check "List and search 10,000 notes" ms "$NOTES_LIMIT_MS" "$notes"
 if system_protection_is_on; then
     check_terminals
 else
