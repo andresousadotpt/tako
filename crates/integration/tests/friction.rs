@@ -427,6 +427,8 @@ fn the_right_reason_stays_in_takod_until_you_pick() {
     let events = test.learner_events();
     assert!(events.contains("\"outcome\":\"wrong\""), "{events}");
     assert!(events.contains("-explain"), "{events}");
+    let has_its_own_answer = "\"how\":\"skipped\",\"files\"";
+    assert!(events.contains(has_its_own_answer), "{events}");
 }
 
 #[test]

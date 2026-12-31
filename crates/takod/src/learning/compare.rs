@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use tako_protocol::evidence::Evidence;
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState, GuessedFile};
-use tako_protocol::learner::{Ability, Question};
+use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{
     Author, Compare, CompareId, CompareOutcome, CompareState, Confidence, DiffSide, GuessPart, Pin,
@@ -19,6 +19,7 @@ use super::keep;
 use super::of_run::AsksYou;
 use crate::daemon::Daemon;
 use crate::git::changes::Change;
+use crate::learner::debt_of;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::loops::changes;
 use crate::loops::record::{RunArm, TaskRun};
@@ -59,15 +60,17 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
     }
     let question = run.learning.guess_type();
     let what = match ended {
-        Ended::Owed { debt, was_asked } => {
-            if !was_asked {
+        Ended::Owed { how, seconds } => {
+            if how == HowSkipped::LearningOff {
                 let left_out = What::NotAsked { question };
                 let files = files_about(&run, &task.evidence, &changed);
                 save(daemon, &run, &left_out, files);
             }
             What::Skipped {
                 question,
-                debt: Some(debt),
+                debt: Some(debt_of(daemon, &run, "guess")),
+                how: Some(how),
+                seconds,
             }
         }
         Ended::Asked { guess, by } => {
@@ -91,19 +94,24 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
 }
 
 enum Ended {
-    Asked { guess: Guess, by: Author },
-    Owed { debt: String, was_asked: bool },
+    Asked {
+        guess: Guess,
+        by: Author,
+    },
+    Owed {
+        how: HowSkipped,
+        seconds: Option<u32>,
+    },
 }
 
 impl Ended {
     fn of(run: &TaskRun, task: &Task) -> Option<Ended> {
-        let debt = format!("{}-{}-guess", run.session, run.task.0);
         match &task.guess {
             Some(guess) => match guess.state {
                 GuessState::Coming | GuessState::Open => None,
                 GuessState::Peeked => Some(Ended::Owed {
-                    debt,
-                    was_asked: true,
+                    how: HowSkipped::Peeked,
+                    seconds: Some(guess.seconds),
                 }),
                 GuessState::Guessed { .. } | GuessState::Gap => Some(Ended::Asked {
                     guess: guess.clone(),
@@ -113,8 +121,8 @@ impl Ended {
             None => {
                 let asks = run.learning.asks_for_a_guess(&run.for_task.found);
                 (asks == AsksYou::NotButOwed).then_some(Ended::Owed {
-                    debt,
-                    was_asked: false,
+                    how: HowSkipped::LearningOff,
+                    seconds: None,
                 })
             }
         }

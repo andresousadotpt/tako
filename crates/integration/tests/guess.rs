@@ -2,14 +2,19 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
 use tako_integration::WAIT;
 use tako_integration::arms::rpc_error;
+use tako_integration::git::repo_with_readme;
 use tako_integration::loops::{Actor, LoopTest, turn};
 use tako_protocol::guess::{GuessAnswer, GuessReply, GuessState, GuessedFile, TaskAnswerParams};
 use tako_protocol::learner::{Area, LearnerAreaResult, Question};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{CompareOutcome, Confidence, LoopRunState, Task};
 use tako_protocol::types::WaitsFor;
+
+use takod::CoachTimes;
+use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const SHIP: &str = "name: ship\nintent: feature\nstages:\n    - stage: read\n      arms: [reader]\n    - stage: predict\n    - stage: write\n      arms: [writer]\n    - stage: compare\n    - stage: keep\n";
@@ -23,6 +28,10 @@ struct Setup {
 
 impl Setup {
     fn new(loop_file: &str) -> Setup {
+        Setup::in_folder(repo_with_readme("# api\n"), loop_file)
+    }
+
+    fn in_folder(folder: TempDir, loop_file: &str) -> Setup {
         let reads = turn("", "I read it.");
         let writes = turn(WRITES, "Added retry.");
         let actors = [
@@ -37,7 +46,8 @@ impl Setup {
                 turns: &writes,
             },
         ];
-        let test = LoopTest::prepare(FAKE_AGENT, loop_file, &actors);
+        let coach = CoachTimes::default();
+        let test = LoopTest::prepare_in(folder, coach, FAKE_AGENT, loop_file, &actors);
         let started = Instant::now();
         let repo = loop {
             let mut repos = test.arms.app.list_repos().unwrap().repos;
@@ -119,6 +129,18 @@ impl Setup {
         self.test.arms.app.learner_area(&area).unwrap()
     }
 
+    fn until_logged(&self, wanted: &str) -> Value {
+        let started = Instant::now();
+        loop {
+            let events = self.test.learner_events();
+            if let Some(line) = events.lines().find(|line| line.contains(wanted)) {
+                return serde_json::from_str(line).unwrap();
+            }
+            assert!(started.elapsed() < WAIT, "no {wanted}: {events}");
+            thread::sleep(POLL);
+        }
+    }
+
     fn until_owed(&self) -> Question {
         let started = Instant::now();
         loop {
@@ -175,6 +197,14 @@ fn a_peek_is_a_skip_and_has_no_compare() {
     setup.reply(GuessReply::Peek);
     assert_eq!(setup.until_owed(), Question::Guess);
     assert!(setup.test.task().compares.is_empty());
+    let skip = setup.until_logged("skipped");
+    assert_eq!(
+        (&skip["how"], &skip["seconds"]),
+        (&json!("peeked"), &json!(9))
+    );
+    let session = setup.test.arms.session.0.as_str();
+    let made_at = skip["session_made_at"].as_str().unwrap();
+    assert_eq!(skip["debt"], format!("{session}-{made_at}-task-1-guess"));
 }
 
 #[test]
@@ -194,6 +224,36 @@ fn on_ship_nothing_is_asked_and_the_guess_is_owed() {
     let setup = Setup::new(SHIP).with_dial("ship").run();
     assert_eq!(setup.done().guess, None);
     assert_eq!(setup.until_owed(), Question::Guess);
+    let skip = setup.until_logged("skipped");
+    assert_eq!(
+        (&skip["how"], &skip["seconds"]),
+        (&json!("learning_off"), &Value::Null)
+    );
+}
+
+#[test]
+fn a_guess_counts_for_the_concepts_of_its_first_file() {
+    let setup = Setup::new(SHIP);
+    let folder = setup.test.home.path().join("repos").join(&setup.repo.0);
+    fs::create_dir_all(&folder).unwrap();
+    let tags = json!({"files": {"README.md": {"concepts": ["Retries"]}}});
+    fs::write(folder.join("areas.json"), tags.to_string()).unwrap();
+    let setup = setup.run();
+    setup.done();
+    setup.reply(setup.files(&["README.md"]));
+    let answer = setup.until_logged("answered");
+    assert_eq!(answer["concepts"], json!(["Retries"]));
+}
+
+#[test]
+fn code_says_if_it_shipped_with_learning_off() {
+    for (dial, is_off) in [("ship", json!(true)), ("balanced", Value::Null)] {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("README.md"), "# api\n").unwrap();
+        let setup = Setup::in_folder(folder, SHIP).with_dial(dial).run();
+        let shipped = setup.until_logged("shipped");
+        assert_eq!(shipped["learning_off"], is_off, "{dial}");
+    }
 }
 
 #[test]

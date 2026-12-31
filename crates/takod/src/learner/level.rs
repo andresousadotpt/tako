@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use tako_protocol::task::Confidence;
 use time::{Date, Duration, OffsetDateTime};
 
-use super::events::{Answer, Happened, Outcome, What};
+use super::events::{Answer, Happened, OneTask, Outcome, What};
 
 pub const HIGHEST: u8 = 5;
 pub const KNOWN_FROM: u8 = 4;
@@ -41,17 +41,15 @@ impl Standing {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum SameTask {
-    Task(String, String),
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum SameTask<'a> {
+    Task(OneTask<'a>),
     Day(Date),
 }
 
-fn same_task(happened: &Happened) -> SameTask {
-    match (&happened.event.session, &happened.event.task) {
-        (Some(session), Some(task)) => SameTask::Task(session.0.clone(), task.0.clone()),
-        _ => SameTask::Day(happened.at.date()),
-    }
+fn same_task(happened: &Happened) -> SameTask<'_> {
+    let task = happened.event.of_task();
+    task.map_or_else(|| SameTask::Day(happened.at.date()), SameTask::Task)
 }
 
 fn one_step_per_task(events: &[&Happened]) -> HashSet<usize> {
@@ -225,6 +223,13 @@ mod tests {
         let gap = known.clone().next_task().gap();
         let skip = known.next_task().skip("debt-1");
         assert_eq!((standing(&gap).level, standing(&skip).level), (4, 4));
+    }
+
+    #[test]
+    fn a_new_session_with_an_old_name_is_another_task() {
+        let once = Story::starts(START).then(sure(Outcome::Right));
+        let twice = once.made_again().then(sure(Outcome::Right));
+        assert_eq!(standing(&twice).level, 2);
     }
 
     #[test]

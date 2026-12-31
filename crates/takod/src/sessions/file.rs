@@ -20,16 +20,19 @@ use crate::arms::place::Place;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
 use crate::copies::yours::Written;
+use crate::learner::events::OneSession;
 use crate::model_settings::Resolved;
 use crate::scratch::save_as::Saving;
 use crate::worktrees::Worktree;
-use crate::yaml;
+use crate::{timestamp, yaml};
 
 pub const EXTENSION: &str = "yaml";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionFile {
     pub session: SessionId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_made_at: Option<String>,
     pub mode: PermissionMode,
     #[serde(default, skip_serializing_if = "is_false")]
     pub picked_mode: bool,
@@ -161,6 +164,7 @@ impl SessionFile {
     pub fn new(session: SessionId, mode: PermissionMode, folders: Vec<PathBuf>) -> SessionFile {
         SessionFile {
             session,
+            session_made_at: Some(timestamp::now_in_seconds()),
             mode,
             picked_mode: false,
             only_reads: None,
@@ -179,6 +183,13 @@ impl SessionFile {
             arms_off: Vec::new(),
             loop_name: None,
             arms: Vec::new(),
+        }
+    }
+
+    pub fn of_session(&self) -> OneSession<'_> {
+        OneSession {
+            name: &self.session,
+            made_at: self.session_made_at.as_deref(),
         }
     }
 

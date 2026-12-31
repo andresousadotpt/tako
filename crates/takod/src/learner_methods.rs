@@ -54,7 +54,12 @@ pub fn read(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcEr
         path,
     } = &params;
     let keeps_it = keeps_what_you_do(daemon, session, repo, path)?;
-    if keeps_it && !daemon.learner().was_just_read(repo, path, session) {
+    let file = daemon.session_file(session)?;
+    if keeps_it
+        && !daemon
+            .learner()
+            .was_just_read(repo, path, file.of_session())
+    {
         save(
             daemon,
             repo,

@@ -148,6 +148,7 @@ fn the_writer_writes_a_part_you_hand_back() {
     assert_eq!(test.task().blank.unwrap().state, BlankState::HandedBack);
     let events = test.learner_events();
     assert!(events.contains("-blank\""), "{events}");
+    assert!(events.contains("\"how\":\"handed_back\""), "{events}");
 }
 
 #[test]

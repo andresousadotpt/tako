@@ -162,6 +162,8 @@ fn a_skip_is_learning_debt_and_the_question_is_closed() {
     assert_eq!(owed.state, ExplainState::Owed { text: None });
     let events = test.learner_events();
     assert!(events.contains("-explain"), "{events}");
+    let how = "\"how\":\"skipped\",\"seconds\":14";
+    assert!(events.contains(how), "{events}");
 }
 
 #[test]
@@ -178,6 +180,8 @@ fn a_check_that_takes_too_long_keeps_your_sentence() {
     let owed = until_explain(&test, ExplainBack::is_over);
     let text = Some(WAITS.to_string());
     assert_eq!(owed.state, ExplainState::Owed { text });
+    let events = test.learner_events();
+    assert!(events.contains("\"how\":\"not_checked\""), "{events}");
 }
 
 #[test]

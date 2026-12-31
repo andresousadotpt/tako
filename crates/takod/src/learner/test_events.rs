@@ -1,4 +1,4 @@
-use tako_protocol::learner::{Ability, Question};
+use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::task::{Confidence, TaskId};
 use tako_protocol::types::SessionId;
 use time::format_description::well_known::Rfc3339;
@@ -13,6 +13,7 @@ pub struct Story {
     pub now: OffsetDateTime,
     pub events: Vec<Happened>,
     session: u32,
+    made_at: String,
     task: Option<u32>,
     files: Vec<String>,
 }
@@ -23,6 +24,7 @@ impl Story {
             now,
             events: Vec::new(),
             session: 1,
+            made_at: "2026-01-05T08:00:00Z".to_string(),
             task: Some(1),
             files: vec![FILE.to_string()],
         }
@@ -48,6 +50,12 @@ impl Story {
         self.next_task()
     }
 
+    pub fn made_again(mut self) -> Story {
+        self.made_at = self.now.format(&Rfc3339).unwrap();
+        self.now += Duration::hours(1);
+        self
+    }
+
     pub fn after_days(mut self, days: i64) -> Story {
         self.now += Duration::days(days);
         self
@@ -59,6 +67,7 @@ impl Story {
             session: self
                 .task
                 .map(|_| SessionId(format!("api-{}", self.session))),
+            session_made_at: self.task.map(|_| self.made_at.clone()),
             task: self.task.map(|task| TaskId(format!("task-{task}"))),
             ..Event::now(what).about(self.files.clone())
         };
@@ -78,6 +87,8 @@ impl Story {
         self.then(What::Skipped {
             question: Question::Guess,
             debt: Some(debt.to_string()),
+            how: Some(HowSkipped::Skipped),
+            seconds: None,
         })
     }
 }

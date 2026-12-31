@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use tako_protocol::learner::Question;
 
 use crate::daemon::Daemon;
-use crate::learner::events::{Happened, Outcome, What};
+use crate::learner::events::{Happened, OneTask, Outcome, What};
 use crate::loops::record::TaskRun;
 
 const ANSWERS_SEEN: usize = 10;
@@ -19,10 +19,13 @@ pub enum Form {
 }
 
 pub fn of_the_next(daemon: &Daemon, run: &TaskRun, question: Question) -> Form {
-    let is_of_this_task = |happened: &Happened| {
-        happened.event.session.as_ref() == Some(&run.session)
-            && happened.event.task.as_ref() == Some(&run.task)
-    };
+    let file = daemon.session_file(&run.session).ok();
+    let this_task = file.as_ref().map(|file| OneTask {
+        session: file.of_session(),
+        task: &run.task,
+    });
+    let is_of_this_task =
+        |happened: &Happened| this_task.is_some() && happened.event.of_task() == this_task;
     daemon.learner().every_line(|lines| {
         let earlier = lines.iter().copied().filter(|own| !is_of_this_task(own));
         form_of(question, earlier)
@@ -77,17 +80,15 @@ impl Turn {
 
 fn turns<'a>(question: Question, lines: impl Iterator<Item = &'a Happened>) -> Vec<Turn> {
     let mut turns: Vec<Turn> = Vec::new();
-    let mut of_tasks: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut of_tasks: HashMap<OneTask, usize> = HashMap::new();
     for happened in lines {
         let Some(turn) = Turn::of(question, &happened.event.what) else {
             continue;
         };
-        let event = &happened.event;
-        let Some(task) = event.session.as_ref().zip(event.task.as_ref()) else {
+        let Some(task) = happened.event.of_task() else {
             turns.push(turn);
             continue;
         };
-        let task = (task.0.0.as_str(), task.1.0.as_str());
         match of_tasks.get(&task) {
             Some(&at) => turns[at] = turns[at].and(turn),
             None => {
@@ -228,7 +229,12 @@ mod tests {
 
     fn skipped(question: Question) -> What {
         let debt = Some("debt".to_string());
-        What::Skipped { question, debt }
+        What::Skipped {
+            question,
+            debt,
+            how: None,
+            seconds: None,
+        }
     }
 
     fn times(story: Story, what: &What, times: usize) -> Story {

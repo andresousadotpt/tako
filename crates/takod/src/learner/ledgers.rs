@@ -4,7 +4,7 @@ use tako_protocol::learner::{SkippedLearning, TaskShare};
 use tako_protocol::storage::RepoId;
 use time::{Duration, OffsetDateTime};
 
-use super::events::{Happened, ShippedBy, What};
+use super::events::{Happened, OneTask, ShippedBy, What};
 use crate::timestamp;
 
 const DELEGATION_COUNTS: Duration = Duration::days(90);
@@ -49,7 +49,7 @@ fn you_did_it(happened: &Happened) -> bool {
 }
 
 fn is_the_same_session(one: &Happened, other: &Happened) -> bool {
-    one.event.session.is_some() && one.event.session == other.event.session
+    one.event.session.is_some() && one.event.of_session() == other.event.of_session()
 }
 
 pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning> {
@@ -64,6 +64,7 @@ pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning
         let What::Skipped {
             question,
             debt: Some(debt),
+            ..
         } = &happened.event.what
         else {
             return None;
@@ -83,14 +84,14 @@ pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning
 }
 
 pub fn tasks_you_took_part_in(events: &[&Happened], now: OffsetDateTime) -> TaskShare {
-    let mut tasks: HashMap<(&str, &str), bool> = HashMap::new();
+    let mut tasks: HashMap<OneTask, bool> = HashMap::new();
     let start = now - DELEGATION_COUNTS;
     for happened in events.iter().filter(|happened| happened.at >= start) {
-        let (Some(session), Some(task)) = (&happened.event.session, &happened.event.task) else {
+        let Some(task) = happened.event.of_task() else {
             continue;
         };
         let took_part = matches!(happened.event.what, What::Answered(_) | What::Wrote { .. });
-        *tasks.entry((&session.0, &task.0)).or_default() |= took_part;
+        *tasks.entry(task).or_default() |= took_part;
     }
     let yours = tasks.values().filter(|took_part| **took_part).count();
     let percent = (yours * 100).checked_div(tasks.len());
@@ -111,7 +112,11 @@ mod tests {
     const START: OffsetDateTime = datetime!(2026-01-05 09:00 UTC);
 
     fn shipped(by: ShippedBy) -> What {
-        What::Shipped { lines: 12, by }
+        What::Shipped {
+            lines: 12,
+            by,
+            learning_off: false,
+        }
     }
 
     fn all(story: &Story) -> Vec<&Happened> {
@@ -164,6 +169,8 @@ mod tests {
         assert_eq!(shipped_it(read.clone(), ShippedBy::YourFolder), Some(1));
         let in_another = read.next_session();
         assert_eq!(shipped_it(in_another, ShippedBy::PullRequest), Some(1));
+        let with_its_name = Story::starts(START).then(What::Read).made_again();
+        assert_eq!(shipped_it(with_its_name, ShippedBy::PullRequest), Some(1));
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
-use tako_protocol::learner::{Ability, Question, SkillDial};
+use tako_protocol::learner::{Ability, HowSkipped, Question, SkillDial};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::Author;
 use tako_protocol::types::Empty;
@@ -15,6 +15,7 @@ use super::coach::{self, CoachPart};
 use super::coach_prompt;
 use super::explain::{Checked, line_of_code};
 use crate::daemon::Daemon;
+use crate::learner::debt_of;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::loops::record::{RunArm, TaskRun};
 use crate::loops::{changes, runner};
@@ -207,9 +208,13 @@ async fn is_handed_back(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcEr
         changes_to(BlankState::HandedBack, BlankState::Open).ok();
         return Err(error);
     }
-    let debt = Some(format!("{}-{}-blank", run.session, run.task.0));
-    let question = Question::Blank;
-    save(daemon, run, &blank, What::Skipped { question, debt });
+    let skipped = What::Skipped {
+        question: Question::Blank,
+        debt: Some(debt_of(daemon, run, "blank")),
+        how: Some(HowSkipped::HandedBack),
+        seconds: None,
+    };
+    save(daemon, run, &blank, skipped);
     Ok(())
 }
 

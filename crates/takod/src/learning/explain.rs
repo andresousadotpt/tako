@@ -7,7 +7,7 @@ use tako_protocol::explain::{
     ExplainBack, ExplainReply, ExplainState, LineOfCode, RiskyFile, TaskExplainParams,
 };
 use tako_protocol::guess::{AnswerWith, GuessState};
-use tako_protocol::learner::{Ability, Question};
+use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::task::Task;
 use tako_protocol::types::{Empty, SessionId};
 
@@ -16,6 +16,7 @@ use super::friction::{self, Form};
 use super::reasons::{self, Reason, Reasons};
 use super::{coach_prompt, keep};
 use crate::daemon::Daemon;
+use crate::learner::debt_of;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
@@ -205,10 +206,12 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
             tokio::spawn(checks(Arc::clone(daemon), run, now));
         }
         ExplainState::Owed { .. } => {
-            if matches!(before, ExplainState::OneGap { .. }) {
+            let was_answered = matches!(before, ExplainState::OneGap { .. });
+            if was_answered {
                 save(daemon, &run, &now, answered(Outcome::Wrong, now.seconds));
             }
-            is_owed(daemon, &run, &now);
+            let seconds = (!was_answered).then_some(now.seconds);
+            is_owed(daemon, &run, &now, HowSkipped::Skipped, seconds);
             keep::didnt_explain(daemon, &run, &now.question, &before);
         }
         ExplainState::Right { .. } if !now.reasons.is_empty() => {
@@ -316,7 +319,8 @@ fn is_late(daemon: &Arc<Daemon>, run: &TaskRun, checked: &ExplainState) {
     });
     if let Ok(owed) = owed {
         coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
-        is_owed(daemon, run, &owed);
+        let seconds = Some(owed.seconds);
+        is_owed(daemon, run, &owed, HowSkipped::NotChecked, seconds);
     }
 }
 
@@ -405,10 +409,18 @@ fn answered(outcome: Outcome, seconds: u32) -> What {
     })
 }
 
-fn is_owed(daemon: &Arc<Daemon>, run: &TaskRun, explain: &ExplainBack) {
+fn is_owed(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    explain: &ExplainBack,
+    how: HowSkipped,
+    seconds: Option<u32>,
+) {
     let skipped = What::Skipped {
         question: Question::ExplainBack,
-        debt: Some(format!("{}-{}-explain", run.session, run.task.0)),
+        debt: Some(debt_of(daemon, run, "explain")),
+        how: Some(how),
+        seconds,
     };
     save(daemon, run, explain, skipped);
 }

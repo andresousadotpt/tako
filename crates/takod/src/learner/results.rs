@@ -126,6 +126,7 @@ mod tests {
 
     use super::*;
     use crate::learner::test_events::{Story, answer};
+    use tako_protocol::learner::HowSkipped;
 
     fn story() -> Story {
         Story::starts(datetime!(2026-01-05 09:00 UTC))
@@ -218,6 +219,8 @@ mod tests {
             story.then(What::Skipped {
                 question: Question::Blank,
                 debt: Some("debt-1".to_string()),
+                how: Some(HowSkipped::HandedBack),
+                seconds: None,
             })
         };
         let dial = |level, story: &Story| skill_dial(level, &all(story));

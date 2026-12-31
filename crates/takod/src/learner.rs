@@ -22,15 +22,15 @@ use tako_protocol::learner::{
 };
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
-use tako_protocol::types::SessionId;
 use time::{Duration, OffsetDateTime};
 
 use crate::daemon::Daemon;
+use crate::loops::record::TaskRun;
 use crate::timestamp;
 pub use reset::reset;
 
 use concepts::{Concepts, Key};
-use events::{Event, Happened, What};
+use events::{Event, Happened, OneSession, What};
 pub use level::KNOWN_FROM;
 use level::Standing;
 use logs::Logs;
@@ -112,11 +112,11 @@ impl Learner {
         debt
     }
 
-    pub fn was_just_read(&self, repo: &RepoId, file: &str, session: &SessionId) -> bool {
+    pub fn was_just_read(&self, repo: &RepoId, file: &str, session: OneSession) -> bool {
         let mut logs = self.logs();
         let events = logs.of_repo(repo).of_file(file);
         events.last().is_some_and(|newest| {
-            newest.event.what == What::Read && newest.event.session.as_ref() == Some(session)
+            newest.event.what == What::Read && newest.event.of_session() == Some(session)
         })
     }
 
@@ -242,6 +242,12 @@ fn count(things: impl Iterator) -> u32 {
 }
 
 pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::Result<()> {
+    let made_at = |session| daemon.session_file(session).ok()?.session_made_at;
+    let event = Event {
+        session_made_at: event.session.as_ref().and_then(made_at),
+        concepts: concepts_of(daemon, repo, &event),
+        ..event
+    };
     let event = event.without_secrets(&daemon.secret_values());
     let changed = LearnerChanged {
         repos: repo.cloned().into_iter().collect(),
@@ -254,6 +260,26 @@ pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::
         tokio::task::spawn_blocking(move || daemon.learner().write_numbers(&repo));
     }
     Ok(())
+}
+
+fn concepts_of(daemon: &Daemon, repo: Option<&RepoId>, event: &Event) -> Vec<String> {
+    let is_a_question = matches!(
+        event.what,
+        What::Answered(_) | What::Gap { .. } | What::Skipped { .. }
+    );
+    match (repo, event.files.first()) {
+        (Some(repo), Some(first)) if is_a_question && event.task.is_some() => {
+            daemon.learner().concepts_of(repo, first)
+        }
+        _ => event.concepts.clone(),
+    }
+}
+
+pub fn debt_of(daemon: &Daemon, run: &TaskRun, question: &str) -> String {
+    let file = daemon.session_file(&run.session).ok();
+    let made_at = file.and_then(|file| file.session_made_at);
+    let made_at = made_at.map(|at| format!("-{at}")).unwrap_or_default();
+    format!("{}{made_at}-{}-{question}", run.session, run.task.0)
 }
 
 pub fn tag(daemon: &Daemon, new: NewTag) -> io::Result<String> {

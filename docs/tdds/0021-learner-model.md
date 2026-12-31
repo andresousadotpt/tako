@@ -95,6 +95,7 @@ All in `crates/takod/src/learner/`:
     "files": ["src/sync/client.ts"],
     "concepts": ["retries"],
     "session": "add-retry",
+    "session_made_at": "2026-12-28T09:58:12Z",
     "task": "task-2"
 }
 ```
@@ -103,18 +104,22 @@ All in `crates/takod/src/learner/`:
 | ----------- | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `answered`  | You answered a question                                                         | `question`, `ability`, `outcome`, `confidence`, `seconds` |
 | `gap`       | You pressed **Don't know**, or the time ran out                                 | `question`, `ability`, `seconds`                          |
-| `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`: an ID, but none for a flash round     |
+| `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`, `how`, `seconds`. See below           |
 | `cleared`   | You did it later                                                                | `debt`                                                    |
 | `not_asked` | tako didn't ask you a question. See [Friction](0022-learning-gates.md#friction) | `question`                                                |
 | `read`      | You read a file's diff, or the file                                             |                                                           |
 | `wrote`     | You saved lines of your own in tako's editor                                    | `lines`                                                   |
-| `shipped`   | An arm's change to the file reached your branch or your folder                  | `lines`, `by`: `pull_request` or `your_folder`            |
+| `shipped`   | An arm's change to the file reached your branch or your folder                  | `lines`, `by`, `learning_off`. See below                  |
 | `you_know`  | You pressed **I already know this**                                             | `undo`, when you take it back                             |
 | `changed`   | Someone rewrote more than half of the file                                      |                                                           |
 | `moved`     | The file got a new name                                                         | `to`                                                      |
 
 - **An event names files, never a folder.** A guess about a change counts for the files that change touched, 10 at most: the ones with the most changed lines. A question about no file names only concepts.
+- **A question in a task names concepts too:** those of its first file, from `areas.json`.
 - **`outcome`** is `right`, `close`, or `wrong`.
+- **A skip** has a `debt`: an ID, but none for a flash round. `how` is `skipped`, `peeked`, `handed_back`, `learning_off`, or `not_checked`. `seconds` is there when no answer of the same question has them.
+- **`by`** says how code shipped: `pull_request` or `your_folder`. `learning_off` is there when the dial was on Ship, or the loop has `learning: none`.
+- **`session_made_at`** tells two sessions with the same name apart. A session made before tako saved this time has none.
 - **No text of yours.** A path or a concept's name goes through the redaction first, like every path in `takod`.
 - **`areas.json`** holds the concepts of each file, and the last commit `follow_git` read. It also has the numbers of each file, so you can read them. `takod` never reads the numbers back: it counts them from the log.
 - **You change a file by hand?** `takod` reads the log again when it changes. It skips a line it can't read, and says so in its own log.

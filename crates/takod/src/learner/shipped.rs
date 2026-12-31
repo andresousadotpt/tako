@@ -27,9 +27,14 @@ pub fn shipped(
         .iter()
         .fold(0_u32, |lines, change| lines.saturating_add(change.added));
     let task = daemon.task(session).map(|task| task.task);
-    let event = Event::now(What::Shipped { lines, by })
-        .about(files)
-        .in_task(session, task);
+    let run = daemon.runs().get(session);
+    let run = run.filter(|run| Some(&run.task) == task.as_ref());
+    let what = What::Shipped {
+        lines,
+        by,
+        learning_off: run.is_some_and(|run| run.learning.just_ships()),
+    };
+    let event = Event::now(what).about(files).in_task(session, task);
     if let Err(error) = super::record(daemon, Some(repo), event) {
         tracing::warn!(%error, "can't save which files shipped");
     }

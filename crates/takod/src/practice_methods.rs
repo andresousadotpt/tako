@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use tako_protocol::learner::Question;
+use tako_protocol::learner::{HowSkipped, Question};
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
     PracticeOfferParams, PracticeOfferResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
@@ -108,6 +108,8 @@ pub async fn skip(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     let skipped = What::Skipped {
         question: Question::FlashRound,
         debt: None,
+        how: Some(HowSkipped::Skipped),
+        seconds: None,
     };
     blocking(move || of_a_flash_round(&daemon, &session, skipped)).await?;
     Ok(Empty {})

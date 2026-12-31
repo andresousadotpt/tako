@@ -2,7 +2,7 @@ use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use tako_protocol::learner::{Ability, Question};
+use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::task::{Confidence, TaskId};
 use tako_protocol::types::SessionId;
 use tako_redact::redact;
@@ -24,7 +24,21 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_made_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OneSession<'a> {
+    pub name: &'a SessionId,
+    pub made_at: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OneTask<'a> {
+    pub session: OneSession<'a>,
+    pub task: &'a TaskId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +54,10 @@ pub enum What {
         question: Question,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         debt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<HowSkipped>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
     },
     NotAsked {
         question: Question,
@@ -54,6 +72,8 @@ pub enum What {
     Shipped {
         lines: u32,
         by: ShippedBy,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        learning_off: bool,
     },
     YouKnow {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -98,6 +118,7 @@ impl Event {
             files: Vec::new(),
             concepts: Vec::new(),
             session: None,
+            session_made_at: None,
             task: None,
         }
     }
@@ -112,6 +133,20 @@ impl Event {
             task,
             ..self
         }
+    }
+
+    pub fn of_session(&self) -> Option<OneSession<'_>> {
+        Some(OneSession {
+            name: self.session.as_ref()?,
+            made_at: self.session_made_at.as_deref(),
+        })
+    }
+
+    pub fn of_task(&self) -> Option<OneTask<'_>> {
+        Some(OneTask {
+            session: self.of_session()?,
+            task: self.task.as_ref()?,
+        })
     }
 
     pub fn without_secrets(mut self, known_values: &[String]) -> Event {
@@ -167,7 +202,7 @@ mod tests {
 
     use super::*;
 
-    const ANSWERED: &str = r#"{"at":"2026-12-28T10:04:00Z","kind":"answered","question":"guess","ability":"reading","outcome":"right","confidence":"certain","seconds":21,"files":["src/sync/client.ts"],"concepts":["retries"],"session":"add-retry","task":"task-2"}"#;
+    const ANSWERED: &str = r#"{"at":"2026-12-28T10:04:00Z","kind":"answered","question":"guess","ability":"reading","outcome":"right","confidence":"certain","seconds":21,"files":["src/sync/client.ts"],"concepts":["retries"],"session":"add-retry","session_made_at":"2026-12-28T10:00:00Z","task":"task-2"}"#;
 
     #[test]
     fn a_line_reads_back_as_it_was_written() {
