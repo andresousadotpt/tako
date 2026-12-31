@@ -105,7 +105,7 @@ All in `crates/takod/src/learner/`:
 | `answered`  | You answered a question                                                         | `question`, `ability`, `outcome`, `confidence`, `seconds` |
 | `gap`       | You pressed **Don't know**, or the time ran out                                 | `question`, `ability`, `seconds`                          |
 | `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`, `how`, `seconds`. See below           |
-| `cleared`   | You did it later                                                                | `debt`                                                    |
+| `cleared`   | You explained the code back                                                     | `debt`                                                    |
 | `not_asked` | tako didn't ask you a question. See [Friction](0022-learning-gates.md#friction) | `question`                                                |
 | `read`      | You read a file's diff, or the file                                             |                                                           |
 | `wrote`     | You saved lines of your own in tako's editor                                    | `lines`                                                   |
@@ -225,7 +225,7 @@ All three are counted from the log.
 - **Black box ledger:** files that shipped and that you never looked at. It shows how often arms changed the file, and since when. A file leaves the ledger when you answer about it, read it, write in it, or click **I already know this**. A gap or a skip leaves it there.
     - **For a pull request,** what you did earlier in the same session counts too. You read the diff before you open the pull request.
     - **For your own folder,** only what you do after the change counts.
-- **Learning debt:** `skipped` events with no `cleared` one. The row says what you skipped and where.
+- **Learning debt:** `skipped` events with no `cleared` one. The row says what you skipped and where. [TDD 0027](0027-progress.md#what-clears-an-item) says what clears one. A skip in two repos is one row. When a file moved, the row has its new name.
 - **Delegation ratio:** in the last 90 days, the share of tasks in an area where you answered or wrote something. `learner.area` sends it.
 
 **Read** has an exact meaning, so the ledger is honest. A file counts as read when its diff or its text was on your screen, in the window in front, for one second per 5 changed lines. At least 3 seconds, at most 30. In the editor, a file with no changes needs the time for all its lines. The app counts the time and sends `learner.read` once for each version of the file. `takod` keeps one line when you read the same file twice in a row.
@@ -276,7 +276,8 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 | `learner.map`     | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes                                                               |
 | `learner.graph`   | App   | The nodes and links for a set of repos, and the totals of the header line                                                                                |
 | `learner.area`    | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid |
-| `learner.debt`    | App   | The black box ledger and the learning debt                                                                                                               |
+| `learner.debt`    | App   | The black box ledger and the learning debt, each with its oldest first                                                                                   |
+| `learner.clear`   | App   | You explained the code of a skip ([TDD 0027](0027-progress.md#start))                                                                                    |
 | `learner.know`    | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
 | `learner.read`    | App   | You read this file                                                                                                                                       |
 | `learner.wrote`   | App   | You saved this many lines of your own in this file                                                                                                       |

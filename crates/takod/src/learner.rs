@@ -1,5 +1,7 @@
 mod areas;
+pub mod clear;
 pub mod concepts;
+pub mod debt;
 pub mod events;
 mod ledgers;
 mod level;
@@ -17,14 +19,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use tako_protocol::learner::{
-    Area, BlackBox, LearnerAreaResult, LearnerChanged, LearnerDebtResult, SkillDial,
-};
+use tako_protocol::RpcError;
+use tako_protocol::learner::{Area, LearnerAreaResult, LearnerChanged, SkillDial};
 use tako_protocol::method;
 use tako_protocol::storage::RepoId;
 use time::{Duration, OffsetDateTime};
 
 use crate::daemon::Daemon;
+use crate::error::without_code;
 use crate::loops::record::TaskRun;
 use crate::timestamp;
 pub use reset::reset;
@@ -87,29 +89,6 @@ impl Learner {
                 shown(std::slice::from_ref(&events), &events, now)
             }
         }
-    }
-
-    pub fn debt(&self) -> LearnerDebtResult {
-        let logs = self.logs();
-        let mut debt = LearnerDebtResult::default();
-        for (repo, log) in &logs.repos {
-            debt.skipped
-                .extend(ledgers::debts(Some(repo), &log.everything()));
-            for file in log.files_in("") {
-                if let Some(unseen) = ledgers::unseen(&log.of_file(file)) {
-                    debt.black_boxes.push(BlackBox {
-                        repo: repo.clone(),
-                        path: file.to_string(),
-                        times: unseen.times,
-                        since: timestamp::of(unseen.since),
-                    });
-                }
-            }
-        }
-        debt.skipped
-            .extend(ledgers::debts(None, &logs.no_repo.everything()));
-        debt.skipped.sort_by(|one, other| one.at.cmp(&other.at));
-        debt
     }
 
     pub fn was_just_read(&self, repo: &RepoId, file: &str, session: OneSession) -> bool {
@@ -222,6 +201,8 @@ fn shown(
     let skill_dial = dials.min().unwrap_or(SkillDial::None);
     let area = Together(standings);
     let abilities = results::abilities(together);
+    let skips = ledgers::open_skips(together).into_iter();
+    let debts: HashSet<&str> = skips.map(|skip| skip.debt).collect();
     LearnerAreaResult {
         level: area.level(),
         is_known: area.is_known(now),
@@ -233,7 +214,7 @@ fn shown(
         calibration: results::calibration(together),
         tasks_you_took_part_in: ledgers::tasks_you_took_part_in(together, now),
         black_boxes: count(each.iter().filter(|own| ledgers::unseen(own).is_some())),
-        debts: count(ledgers::debts(None, together).iter()),
+        debts: count(debts.iter()),
     }
 }
 
@@ -260,6 +241,13 @@ pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::
         tokio::task::spawn_blocking(move || daemon.learner().write_numbers(&repo));
     }
     Ok(())
+}
+
+pub fn save(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> Result<(), RpcError> {
+    record(daemon, repo, event).map_err(|error| {
+        let reason = without_code(&error);
+        RpcError::internal(format!("tako can't save what you learned: {reason}"))
+    })
 }
 
 fn concepts_of(daemon: &Daemon, repo: Option<&RepoId>, event: &Event) -> Vec<String> {

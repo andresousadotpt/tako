@@ -159,6 +159,8 @@ A black box is done once you've read the file. For a skip, a card also asks "Wha
 4. **A gap:** the card shows it, and you can try once more. After a second gap, the answer counts as wrong, and the skip stays.
 5. **Nobody can check it:** no agent is ready, it takes over 20 seconds, or it's a file that agents can't read. Nothing counts, and the skip stays.
 
+The answer's event names no session and no task, like an answer on the Practice page. So it never counts as taking part in the old task.
+
 - **Esc** closes the card, and makes no new debt.
 - **One file stands for the whole skip,** also when the guess was about 10. The explain back before a pull request is about one file too.
 - **A skip with no file,** like a question in the Explore loop, waits for the learning session.

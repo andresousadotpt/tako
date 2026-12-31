@@ -100,6 +100,7 @@ pub const LEARNER_KNOW: &str = "learner.know";
 pub const LEARNER_READ: &str = "learner.read";
 pub const LEARNER_WROTE: &str = "learner.wrote";
 pub const LEARNER_DEBT: &str = "learner.debt";
+pub const LEARNER_CLEAR: &str = "learner.clear";
 pub const LEARNER_STATE: &str = "learner.state";
 pub const LEARNER_RESET: &str = "learner.reset";
 pub const LEARNER_CHANGED: &str = "learner.changed";

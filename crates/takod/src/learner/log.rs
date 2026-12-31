@@ -93,6 +93,19 @@ impl Log {
         self.events.iter().collect()
     }
 
+    pub fn files_now(&self, happened: &Happened) -> Vec<String> {
+        let mut files = happened.event.files.clone();
+        for later in self.events.iter().filter(|own| own.at >= happened.at) {
+            if let What::Moved { to } = &later.event.what {
+                let moved = files
+                    .iter_mut()
+                    .filter(|file| later.event.files.contains(file));
+                moved.for_each(|file| file.clone_from(to));
+            }
+        }
+        files
+    }
+
     pub fn files_since(&self, start: OffsetDateTime) -> Vec<&str> {
         let is_recent = |indexes: &Vec<usize>| {
             let newest = indexes.last().map(|index| &self.events[*index]);

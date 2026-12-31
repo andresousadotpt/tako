@@ -44,6 +44,7 @@ use crate::ghost_prediction::GhostPredictions;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::learner::Learner;
+use crate::learner::debt::SessionsMadeAt;
 use crate::loops::record::TaskRun;
 use crate::loops::store::Runs;
 use crate::mcp::Mcp;
@@ -435,6 +436,14 @@ impl Daemon {
             .get(session)
             .cloned()
             .ok_or_else(|| RpcError::not_found("session", &session.0))
+    }
+
+    pub fn sessions_made_at(&self) -> SessionsMadeAt {
+        let shared = self.shared();
+        let files = shared.sessions.newest_first().iter();
+        files
+            .map(|file| (file.session.clone(), file.session_made_at.clone()))
+            .collect()
     }
 
     pub fn session_with_worktree(&self, worktree: &Path) -> Option<SessionFile> {

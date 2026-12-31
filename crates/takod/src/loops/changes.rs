@@ -237,6 +237,12 @@ async fn file_text(daemon: &Arc<Daemon>, target: &Target, path: String) -> Strin
     }
 }
 
+pub async fn change_to(daemon: &Arc<Daemon>, target: &Target, path: &str) -> Option<String> {
+    let diff = diff_methods::of_file(daemon, target.clone(), path.to_string()).await;
+    let patch = diff.ok()?.patch;
+    (!patch.is_empty()).then_some(patch)
+}
+
 fn is_hidden(daemon: &Daemon, target: &Target, full: &PathBuf) -> bool {
     let folders = daemon
         .session_file(&target.session)
@@ -270,7 +276,7 @@ pub fn text_of(daemon: &Daemon, run: &TaskRun, repo: &RepoId, path: &str) -> Opt
     text_in(&full)
 }
 
-fn text_in(file: &Path) -> Option<String> {
+pub fn text_in(file: &Path) -> Option<String> {
     let about = fs::symlink_metadata(file).ok()?;
     let is_small = usize::try_from(about.len()).is_ok_and(|bytes| bytes <= MOST_BYTES);
     if !about.is_file() || !is_small {

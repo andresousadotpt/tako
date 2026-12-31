@@ -230,7 +230,7 @@ What one right answer clears:
 
 A skip with no files and no concepts, like a question in the Explore loop, clears only when you picked it.
 
-`cleared` exists in the log's format, but nothing writes it yet. The Progress page builds the function for it, `learner::clear`, and this session calls the same one. It writes to the log of each repo that the skip is in. If this session is built first, it builds that function.
+`learner::clear` writes the `cleared` events, for the Progress page and for this session. It writes to the log of each repo that the skip is in. It doesn't look at concepts yet: this session adds that.
 
 ### What it costs
 

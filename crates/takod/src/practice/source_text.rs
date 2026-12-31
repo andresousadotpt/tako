@@ -35,14 +35,6 @@ impl Code {
         &self.folder
     }
 
-    pub fn path(&self) -> PathBuf {
-        self.path_in(&self.folder)
-    }
-
-    pub fn path_in(&self, folder: &Path) -> PathBuf {
-        folder.join(&self.source.path)
-    }
-
     pub fn lines(&self) -> Option<String> {
         let (file, source) = self.file()?;
         source.lines.in_text(&file)

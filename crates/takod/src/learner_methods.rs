@@ -5,8 +5,9 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::learner::{
-    LearnerAreaParams, LearnerAreaResult, LearnerDebtResult, LearnerKnowParams, LearnerReadParams,
-    LearnerStateResult, LearnerWroteParams,
+    LearnerAreaParams, LearnerAreaResult, LearnerClearParams, LearnerClearResult,
+    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerStateResult,
+    LearnerWroteParams,
 };
 use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
@@ -38,7 +39,7 @@ pub async fn know(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     };
     let files = files_in(&daemon, &params.repo, &params.path).await?;
     let event = Event::now(What::YouKnow { undo: params.undo }).about(files);
-    save(&daemon, &params.repo, event)?;
+    learner::save(&daemon, Some(&params.repo), event)?;
     Ok(Empty {})
 }
 
@@ -60,11 +61,8 @@ pub fn read(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcEr
             .learner()
             .was_just_read(repo, path, file.of_session())
     {
-        save(
-            daemon,
-            repo,
-            in_this_task(daemon, session, What::Read, path),
-        )?;
+        let read = in_this_task(daemon, session, What::Read, path);
+        learner::save(daemon, Some(repo), read)?;
     }
     Ok(Empty {})
 }
@@ -84,13 +82,27 @@ pub fn wrote(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, RpcE
     } = &params;
     if keeps_what_you_do(daemon, session, repo, path)? && *lines > 0 {
         let wrote = What::Wrote { lines: *lines };
-        save(daemon, repo, in_this_task(daemon, session, wrote, path))?;
+        let wrote = in_this_task(daemon, session, wrote, path);
+        learner::save(daemon, Some(repo), wrote)?;
     }
     Ok(Empty {})
 }
 
 pub fn debt(daemon: &Daemon) -> LearnerDebtResult {
-    daemon.learner().debt()
+    daemon.learner().debt(&daemon.sessions_made_at())
+}
+
+pub async fn clear(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LearnerClearResult, RpcError> {
+    let params = LearnerClearParams {
+        debt: field(params.as_ref(), "debt")?,
+        text: field(params.as_ref(), "text")?,
+        is_second: field(params.as_ref(), "is_second")?,
+        seconds: field(params.as_ref(), "seconds")?,
+    };
+    learner::clear::explain(&daemon, &params).await
 }
 
 pub fn state(daemon: &Daemon) -> LearnerStateResult {
@@ -131,13 +143,6 @@ fn in_this_task(daemon: &Daemon, session: &SessionId, what: What, path: &str) ->
     Event::now(what)
         .about(vec![path.to_string()])
         .in_task(session, task)
-}
-
-fn save(daemon: &Arc<Daemon>, repo: &RepoId, event: Event) -> Result<(), RpcError> {
-    learner::record(daemon, Some(repo), event).map_err(|error| {
-        let reason = without_code(&error);
-        RpcError::internal(format!("tako can't save what you learned: {reason}"))
-    })
 }
 
 async fn files_in(daemon: &Daemon, repo: &RepoId, path: &str) -> Result<Vec<String>, RpcError> {

@@ -134,6 +134,8 @@ pub struct BlackBox {
     pub path: String,
     pub times: u32,
     pub since: String,
+    pub session: Option<SessionId>,
+    pub learning_off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +147,23 @@ pub struct SkippedLearning {
     pub files: Vec<String>,
     pub concepts: Vec<String>,
     pub session: Option<SessionId>,
+    pub how: Option<HowSkipped>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerClearParams {
+    pub debt: String,
+    pub text: String,
+    pub is_second: bool,
+    pub seconds: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum LearnerClearResult {
+    Right,
+    Gap { gap: Option<String> },
+    NotChecked,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +193,13 @@ impl Client {
 
     pub fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
         self.call_with(method::LEARNER_WROTE, params)
+    }
+
+    pub fn learner_clear(
+        &self,
+        params: &LearnerClearParams,
+    ) -> Result<LearnerClearResult, CallError> {
+        self.call_with(method::LEARNER_CLEAR, params)
     }
 
     pub fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {

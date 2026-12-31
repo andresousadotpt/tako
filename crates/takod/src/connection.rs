@@ -590,6 +590,10 @@ impl Connection {
                 id,
                 learner_methods::know(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::LEARNER_CLEAR => self.reply_later(
+                id,
+                learner_methods::clear(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
             method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
             method::PRACTICE_LIST => {

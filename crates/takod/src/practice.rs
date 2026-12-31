@@ -1,5 +1,5 @@
 mod aim;
-mod answer;
+pub mod answer;
 mod body;
 mod calls;
 mod check;
@@ -23,7 +23,7 @@ mod source_lines;
 mod source_text;
 pub mod try_it;
 mod what_changed;
-mod words;
+pub mod words;
 
 pub use answer::{Mark, Marked, mark};
 pub use body::{Body, around_the_blank};

@@ -85,9 +85,10 @@ use tako_protocol::language_server::{
     TextSpan,
 };
 use tako_protocol::learner::{
-    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, LearnerAreaParams, LearnerAreaResult,
-    LearnerChanged, LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerStateResult,
-    LearnerWroteParams, Question, Share, SkillDial, SkippedLearning, TaskShare,
+    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, HowSkipped, LearnerAreaParams,
+    LearnerAreaResult, LearnerChanged, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
+    LearnerKnowParams, LearnerReadParams, LearnerStateResult, LearnerWroteParams, Question, Share,
+    SkillDial, SkippedLearning, TaskShare,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -5213,6 +5214,8 @@ fn what_waits_for_you() -> LearnerDebtResult {
             path: "src/sync/queue.ts".to_string(),
             times: 3,
             since: "2026-11-02T09:12:00Z".to_string(),
+            session: Some(session()),
+            learning_off: true,
         }],
         skipped: vec![SkippedLearning {
             debt: "debt-4".to_string(),
@@ -5222,6 +5225,7 @@ fn what_waits_for_you() -> LearnerDebtResult {
             files: vec!["src/auth/login.ts".to_string()],
             concepts: vec!["OAuth".to_string()],
             session: Some(session()),
+            how: Some(HowSkipped::Skipped),
         }],
     }
 }
@@ -5350,6 +5354,32 @@ fn model_messages() -> Vec<(&'static str, String)> {
         ),
         ("learner-debt-request", request(method::LEARNER_DEBT, None)),
         ("learner-debt-result", result(what_waits_for_you())),
+        (
+            "learner-clear-request",
+            request(
+                method::LEARNER_CLEAR,
+                Some(value(LearnerClearParams {
+                    debt: "debt-4".to_string(),
+                    text: "It signs you in again when the token is old.".to_string(),
+                    is_second: false,
+                    seconds: 41,
+                })),
+            ),
+        ),
+        (
+            "learner-clear-right-result",
+            result(LearnerClearResult::Right),
+        ),
+        (
+            "learner-clear-gap-result",
+            result(LearnerClearResult::Gap {
+                gap: Some("It also throws the old token away.".to_string()),
+            }),
+        ),
+        (
+            "learner-clear-not-checked-result",
+            result(LearnerClearResult::NotChecked),
+        ),
         (
             "learner-state-request",
             request(method::LEARNER_STATE, None),

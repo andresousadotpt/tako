@@ -1,21 +1,26 @@
 use std::collections::{HashMap, HashSet};
 
-use tako_protocol::learner::{SkippedLearning, TaskShare};
-use tako_protocol::storage::RepoId;
+use tako_protocol::learner::{HowSkipped, Question, TaskShare};
 use time::{Duration, OffsetDateTime};
 
-use super::events::{Happened, OneTask, ShippedBy, What};
-use crate::timestamp;
+use super::events::{Event, Happened, OneTask, ShippedBy, What};
 
 const DELEGATION_COUNTS: Duration = Duration::days(90);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unseen {
+pub struct Unseen<'a> {
     pub times: u32,
     pub since: OffsetDateTime,
+    pub newest: &'a Event,
 }
 
-pub fn unseen(events: &[&Happened]) -> Option<Unseen> {
+impl Unseen<'_> {
+    pub fn learning_was_off(&self) -> bool {
+        matches!(self.newest.what, What::Shipped { learning_off, .. } if learning_off)
+    }
+}
+
+pub fn unseen<'a>(events: &[&'a Happened]) -> Option<Unseen<'a>> {
     let mut open: Vec<&Happened> = Vec::new();
     for (index, happened) in events.iter().enumerate() {
         match happened.event.what {
@@ -34,10 +39,10 @@ pub fn unseen(events: &[&Happened]) -> Option<Unseen> {
             _ => {}
         }
     }
-    let first = open.first()?;
     Some(Unseen {
         times: u32::try_from(open.len()).unwrap_or(u32::MAX),
-        since: first.at,
+        since: open.first()?.at,
+        newest: &open.last()?.event,
     })
 }
 
@@ -52,7 +57,31 @@ fn is_the_same_session(one: &Happened, other: &Happened) -> bool {
     one.event.session.is_some() && one.event.of_session() == other.event.of_session()
 }
 
-pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning> {
+pub struct Skip<'a> {
+    pub debt: &'a str,
+    pub question: Question,
+    pub how: Option<HowSkipped>,
+    pub happened: &'a Happened,
+}
+
+fn skip_of(happened: &Happened) -> Option<Skip<'_>> {
+    match &happened.event.what {
+        What::Skipped {
+            question,
+            debt: Some(debt),
+            how,
+            ..
+        } => Some(Skip {
+            debt,
+            question: *question,
+            how: *how,
+            happened,
+        }),
+        _ => None,
+    }
+}
+
+pub fn open_skips<'a>(events: &[&'a Happened]) -> Vec<Skip<'a>> {
     let cleared: HashSet<&str> = events
         .iter()
         .filter_map(|happened| match &happened.event.what {
@@ -60,27 +89,8 @@ pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning
             _ => None,
         })
         .collect();
-    let skipped = events.iter().filter_map(|happened| {
-        let What::Skipped {
-            question,
-            debt: Some(debt),
-            ..
-        } = &happened.event.what
-        else {
-            return None;
-        };
-        let is_open = !cleared.contains(debt.as_str());
-        is_open.then(|| SkippedLearning {
-            debt: debt.clone(),
-            question: *question,
-            at: timestamp::of(happened.at),
-            repo: repo.cloned(),
-            files: happened.event.files.clone(),
-            concepts: happened.event.concepts.clone(),
-            session: happened.event.session.clone(),
-        })
-    });
-    skipped.collect()
+    let skips = events.iter().filter_map(|happened| skip_of(happened));
+    skips.filter(|skip| !cleared.contains(skip.debt)).collect()
 }
 
 pub fn tasks_you_took_part_in(events: &[&Happened], now: OffsetDateTime) -> TaskShare {
@@ -179,8 +189,8 @@ mod tests {
         let cleared = story.then(What::Cleared {
             debt: "debt-1".to_string(),
         });
-        let debts = debts(None, &all(&cleared));
-        let ids: Vec<_> = debts.iter().map(|own| own.debt.as_str()).collect();
+        let events = all(&cleared);
+        let ids: Vec<_> = open_skips(&events).iter().map(|own| own.debt).collect();
         assert_eq!(ids, ["debt-2"]);
     }
 
