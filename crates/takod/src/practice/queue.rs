@@ -1,21 +1,33 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
+use tako_protocol::practice::ItemRef;
 use tako_protocol::storage::{FileError, RepoId};
 
+use super::aim::aim;
 use super::days::Known;
 use super::item::Item;
+use super::quick::{self, Fitting};
 use super::ready::{Now, Turn};
-use super::reviews::{Review, ReviewLog};
+use super::reviews::{AskedIn, Review, ReviewLog};
 use super::shelf::{self, Named, OnTheShelf, PRACTICE, Shelf};
 use crate::repos_with::repos_with;
 
 pub struct Practice {
     home: PathBuf,
-    logs: Mutex<BTreeMap<Option<RepoId>, ReviewLog>>,
+    logs: Mutex<Logs>,
+}
+
+type Logs = BTreeMap<Option<RepoId>, ReviewLog>;
+
+#[derive(Default)]
+struct Items {
+    waiting: Vec<Waiting>,
+    broken: Vec<FileError>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +40,7 @@ pub struct Waiting {
     pub command: Option<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Queue {
     pub ready: Vec<Waiting>,
     pub next: Option<Date>,
@@ -43,15 +55,13 @@ impl Practice {
         }
     }
 
-    fn logs(&self) -> MutexGuard<'_, BTreeMap<Option<RepoId>, ReviewLog>> {
+    fn logs(&self) -> MutexGuard<'_, Logs> {
         self.logs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn queue(&self, now: &Now) -> io::Result<Queue> {
+    fn every_item(&self, logs: &mut Logs, now: &Now) -> io::Result<Items> {
         let repos = repos_with(PRACTICE, &self.home).into_iter().map(Some);
-        let mut logs = self.logs();
-        let mut waiting = Vec::new();
-        let mut queue = Queue::default();
+        let mut items = Items::default();
         for repo in repos.chain([None]) {
             let log = logs
                 .entry(repo.clone())
@@ -59,11 +69,39 @@ impl Practice {
             log.read_again();
             for own in Shelf::of(&self.home, repo.as_ref()).all()? {
                 match waiting_one(repo.as_ref(), own, log, now) {
-                    Ok(own) => waiting.extend(own),
-                    Err(error) => queue.broken.push(error),
+                    Ok(own) => items.waiting.extend(own),
+                    Err(error) => items.broken.push(error),
                 }
             }
         }
+        Ok(items)
+    }
+
+    pub fn quick_item(&self, now: &Now, seen: &[ItemRef]) -> io::Result<Option<Waiting>> {
+        let mut logs = self.logs();
+        let fitting = self.fitting(&mut logs, now, seen)?;
+        let of_flash_rounds = |review: &&Review| review.asked_in == Some(AskedIn::FlashRound);
+        let reviews = logs.values().flat_map(ReviewLog::all);
+        let mut answers: Vec<&Review> = reviews.filter(of_flash_rounds).collect();
+        answers.sort_by_key(|review| Reverse(review.at));
+        let aim = aim(answers.into_iter().map(|review| review.rating));
+        Ok(quick::closest_to(aim, fitting))
+    }
+
+    fn fitting(&self, logs: &mut Logs, now: &Now, seen: &[ItemRef]) -> io::Result<Vec<Fitting>> {
+        let items = self.every_item(logs, now)?;
+        if now.left_today(logs.values().flat_map(ReviewLog::all)) == 0 {
+            return Ok(Vec::new());
+        }
+        let waiting = items.waiting.into_iter();
+        Ok(waiting
+            .filter_map(|own| Fitting::of(own, now, seen))
+            .collect())
+    }
+
+    pub fn queue(&self, now: &Now) -> io::Result<Queue> {
+        let mut logs = self.logs();
+        let Items { waiting, broken } = self.every_item(&mut logs, now)?;
         let left = now.left_today(logs.values().flat_map(ReviewLog::all));
         let (mut ready, later): (Vec<_>, Vec<_>) =
             waiting.into_iter().partition(|own| own.turn.is_ready(now));
@@ -76,13 +114,16 @@ impl Practice {
             own.command = test.map(|test| test.command);
         }
         let first_later = later.iter().map(|own| own.turn.due).min();
-        queue.next = if has_more {
+        let next = if has_more {
             now.today().tomorrow().ok()
         } else {
             first_later
         };
-        queue.ready = ready;
-        Ok(queue)
+        Ok(Queue {
+            ready,
+            next,
+            broken,
+        })
     }
 
     pub fn known(&self, repo: Option<&RepoId>, own: &Named, now: &Now) -> Option<Known> {
@@ -169,6 +210,7 @@ mod tests {
             rating: Rating::Good,
             seconds: 4,
             arms_worked: None,
+            asked_in: None,
         }
     }
 
@@ -212,6 +254,77 @@ mod tests {
         assert_eq!(queue.next.unwrap().to_string(), "2027-01-03");
     }
 
+    fn answer(practice: &Practice, name: &str, day: &str, rating: Rating) {
+        let review = Review {
+            rating,
+            ..review(name, day)
+        };
+        practice.review(None, review).unwrap();
+    }
+
+    fn quick(practice: &Practice, day: &str, seen: &[ItemRef]) -> Option<String> {
+        let next = practice.quick_item(&now(day), seen).unwrap();
+        next.map(|own| own.name)
+    }
+
+    #[test]
+    fn a_flash_round_asks_only_what_you_have_answered_and_may_still_know() {
+        let home = tempfile::tempdir().unwrap();
+        let practice = Practice::new(home.path());
+        for number in 0..25 {
+            let hard = put(home.path(), None, &format!("Hard {number}?"));
+            answer(&practice, &hard, "2027-01-06", Rating::Again);
+        }
+        put(home.path(), None, "New?");
+        assert_eq!(quick(&practice, "2027-01-07", &[]), None);
+        let known = put(home.path(), None, "Known?");
+        answer(&practice, &known, "2027-01-01", Rating::Good);
+        assert_eq!(quick(&practice, "2027-01-05", &[]), None);
+        assert_eq!(quick(&practice, "2027-01-07", &[]), Some(known.clone()));
+        let seen = ItemRef {
+            repo: None,
+            name: known,
+        };
+        assert_eq!(quick(&practice, "2027-01-07", &[seen]), None);
+    }
+
+    #[test]
+    fn a_flash_round_stops_at_the_limit_of_a_day() {
+        let home = tempfile::tempdir().unwrap();
+        let practice = Practice::new(home.path());
+        let known = put(home.path(), None, "Known?");
+        answer(&practice, &known, "2027-01-01", Rating::Good);
+        for _ in 0..19 {
+            answer(&practice, "another", "2027-01-07", Rating::Good);
+        }
+        assert_eq!(quick(&practice, "2027-01-07", &[]), Some(known));
+        answer(&practice, "another", "2027-01-07", Rating::Good);
+        assert_eq!(quick(&practice, "2027-01-07", &[]), None);
+    }
+
+    #[test]
+    fn two_misses_in_flash_rounds_bring_an_easier_item() {
+        let home = tempfile::tempdir().unwrap();
+        let practice = Practice::new(home.path());
+        let [older, newer] = ["Older?", "Newer?"].map(|name| put(home.path(), None, name));
+        answer(&practice, &older, "2027-01-09", Rating::Good);
+        answer(&practice, &newer, "2027-01-12", Rating::Good);
+        let miss = |asked_in| Review {
+            rating: Rating::Again,
+            asked_in,
+            ..review("another", "2027-01-17")
+        };
+        for asked_in in [None, None] {
+            practice.review(None, miss(asked_in)).unwrap();
+        }
+        assert_eq!(quick(&practice, "2027-01-18", &[]), Some(older));
+        for _ in 0..2 {
+            let missed = miss(Some(AskedIn::FlashRound));
+            practice.review(None, missed).unwrap();
+        }
+        assert_eq!(quick(&practice, "2027-01-18", &[]), Some(newer));
+    }
+
     #[test]
     fn a_broken_file_shows_and_the_others_stay() {
         let home = tempfile::tempdir().unwrap();
@@ -240,6 +353,12 @@ mod tests {
             let started = Instant::now();
             let ready = practice.queue(&now).unwrap().ready.len();
             println!("round {round}: {ready} ready in {:?}", started.elapsed());
+            let started = Instant::now();
+            let next = practice.quick_item(&now, &[]).unwrap().is_some();
+            println!(
+                "round {round}: a quick item: {next} in {:?}",
+                started.elapsed()
+            );
         }
     }
 }

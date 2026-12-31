@@ -121,8 +121,9 @@ use tako_protocol::permission::{
 use tako_protocol::practice::{
     Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
     PracticeItem, PracticeListResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
-    PracticeReply, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
-    PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside, ShownGap, Tried, Verdict,
+    PracticeQuickItemParams, PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis,
+    RightAnswer, SetAside, ShownGap, Tried, Verdict,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
@@ -5372,6 +5373,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                     item: practice_item("how-many-times"),
                     reply: PracticeReply::Choice { choice: 1 },
                     seconds: 12,
+                    flash_round: None,
                 })),
             ),
         ),
@@ -5426,6 +5428,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                         },
                     },
                     seconds: 30,
+                    flash_round: None,
                 })),
             ),
         ),
@@ -5460,6 +5463,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                         },
                     },
                     seconds: 200,
+                    flash_round: None,
                 })),
             ),
         ),
@@ -5471,6 +5475,7 @@ fn model_messages() -> Vec<(&'static str, String)> {
                     item: practice_item("rebuild-backoff"),
                     reply: PracticeReply::ShowCode,
                     seconds: 175,
+                    flash_round: None,
                 })),
             ),
         ),
@@ -5521,6 +5526,37 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 indent: "  ".to_string(),
                 comes_back_late: Some("2027-01-02".to_string()),
             }),
+        ),
+        (
+            "practice-quick-item-request",
+            request(
+                method::PRACTICE_QUICK_ITEM,
+                Some(value(PracticeQuickItemParams {
+                    seen: vec![practice_item("how-many-times")],
+                })),
+            ),
+        ),
+        (
+            "practice-quick-item-result",
+            result(PracticeQuickItemResult {
+                item: what_is_ready().ready.into_iter().next(),
+            }),
+        ),
+        (
+            "practice-no-quick-item-result",
+            result(PracticeQuickItemResult { item: None }),
+        ),
+        (
+            "practice-flash-round-answer-request",
+            request(
+                method::PRACTICE_ANSWER,
+                Some(value(PracticeAnswerParams {
+                    item: practice_item("how-many-times"),
+                    reply: PracticeReply::Choice { choice: 1 },
+                    seconds: 9,
+                    flash_round: Some(SessionId("add-retry".to_string())),
+                })),
+            ),
         ),
         (
             "practice-stop-test-request",

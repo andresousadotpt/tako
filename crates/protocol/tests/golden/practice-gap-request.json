@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"practice.answer","params":{"item":{"name":"backoff","repo":"github.com/acme/sync-service"},"reply":{"kind":"gap","shown":{"code":"return 200 * ____","command":"npm test net.test.ts"},"text":"i * 2"},"seconds":30}}
+{"id":1,"jsonrpc":"2.0","method":"practice.answer","params":{"flash_round":null,"item":{"name":"backoff","repo":"github.com/acme/sync-service"},"reply":{"kind":"gap","shown":{"code":"return 200 * ____","command":"npm test net.test.ts"},"text":"i * 2"},"seconds":30}}

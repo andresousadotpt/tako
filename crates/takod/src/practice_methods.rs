@@ -6,9 +6,9 @@ use serde_json::Value;
 use tako_protocol::learner::Question;
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeReply, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, Recall, SetAside, ShownGap,
-    Tried, Verdict,
+    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
+    PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
+    PracticeSourceResult, PracticeStopTestParams, Recall, SetAside, ShownGap, Tried, Verdict,
 };
 use tako_protocol::task::Confidence;
 use tako_protocol::types::Empty;
@@ -19,7 +19,7 @@ use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
 use crate::params::field;
 use crate::practice::{
-    Body, Checked, Code, Drills, Facts, Format, Item, ItemState, Mark, Marked, Named, Now,
+    AskedIn, Body, Checked, Code, Drills, Facts, Format, Item, ItemState, Mark, Marked, Named, Now,
     ProvenTest, Rating, Review, Shelf, Source, around_the_blank, helper, mark, next_day,
     rating_days, shown, try_it,
 };
@@ -67,6 +67,25 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<PracticeListResult, RpcError> {
     .await
 }
 
+pub async fn quick_item(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PracticeQuickItemResult, RpcError> {
+    let params = PracticeQuickItemParams {
+        seen: field(params.as_ref(), "seen")?,
+    };
+    blocking(move || {
+        let clock = Clock::of(&daemon);
+        let now = clock.now();
+        let next = daemon.practice().quick_item(&now, &params.seen);
+        let next = next.map_err(disk_error)?;
+        Ok(PracticeQuickItemResult {
+            item: next.map(|own| shown(&own, &now)),
+        })
+    })
+    .await
+}
+
 pub async fn answer(
     daemon: Arc<Daemon>,
     params: Option<Value>,
@@ -75,6 +94,7 @@ pub async fn answer(
         item: field(params.as_ref(), "item")?,
         reply: field(params.as_ref(), "reply")?,
         seconds: field(params.as_ref(), "seconds")?,
+        flash_round: field(params.as_ref(), "flash_round")?,
     };
     let arms_worked = !daemon.arms().working().is_empty();
     let own = named(&daemon, &params.item)?;
@@ -233,12 +253,14 @@ fn save(
     let Some(rating) = mark.rating() else {
         return Ok(result);
     };
+    let is_quick = params.flash_round.is_some();
     let review = Review {
         at: now.at,
         item: own.name.clone(),
         rating,
         seconds: params.seconds,
         arms_worked: Some(arms_worked),
+        asked_in: is_quick.then_some(AskedIn::FlashRound),
     };
     daemon.practice().review(repo, review).map_err(disk_error)?;
     if is_over {
@@ -246,21 +268,26 @@ fn save(
     } else {
         result.comes_back = next_day(known, rating, &now);
     }
-    let event = event_of(&own.item, mark, rating, params.seconds);
+    let question = if is_quick {
+        Question::FlashRound
+    } else {
+        Question::Practice
+    };
+    let event = event_of(&own.item, question, mark, rating, params.seconds);
     if let Err(error) = learner::record(daemon, repo, event) {
         tracing::warn!(%error, "can't keep what a practice answer shows");
     }
     Ok(result)
 }
 
-fn event_of(item: &Item, mark: Mark, rating: Rating, seconds: u32) -> Event {
+fn event_of(item: &Item, question: Question, mark: Mark, rating: Rating, seconds: u32) -> Event {
     let is_right = rating != Rating::Again;
     let confidence = match mark {
         Mark::Rated(Recall::Easily) => Confidence::Certain,
         _ => Confidence::FairlySure,
     };
     let what = What::Answered(Answer {
-        question: Question::Practice,
+        question,
         ability: item.head.ability,
         outcome: match rating {
             Rating::Again => Outcome::Wrong,

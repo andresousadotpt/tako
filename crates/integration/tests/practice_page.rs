@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jiff::{ToSpan, ZonedDateTime};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use tako_integration::arms::{params, rpc_error};
 use tako_integration::git::git;
 use tako_integration::loops::{Actor, HOME, LoopTest, turn};
@@ -11,10 +11,11 @@ use tako_integration::{WAIT, next_notification_named};
 use tako_protocol::learner::Area;
 use tako_protocol::practice::{
     Asks, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
-    PracticeListResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams, Recall,
-    RightAnswer, SetAside, ShownGap, Verdict,
+    PracticeListResult, PracticeQuickItemParams, PracticeReply, PracticeSetAsideParams,
+    PracticeSourceParams, Recall, RightAnswer, SetAside, ShownGap, Verdict,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::types::SessionId;
 use tako_protocol::{code, method};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -109,10 +110,20 @@ impl Setup {
     }
 
     fn answer(&self, item: &ItemRef, reply: PracticeReply) -> PracticeAnswerResult {
+        self.answer_in(None, item, reply)
+    }
+
+    fn answer_in(
+        &self,
+        flash_round: Option<SessionId>,
+        item: &ItemRef,
+        reply: PracticeReply,
+    ) -> PracticeAnswerResult {
         let params = PracticeAnswerParams {
             item: item.clone(),
             reply,
             seconds: 5,
+            flash_round,
         };
         self.test.arms.app.practice_answer(&params).unwrap()
     }
@@ -317,4 +328,47 @@ fn the_review_log_says_if_an_arm_worked_when_you_answered() {
         .map(|line| line.rsplit_once(',').unwrap().1)
         .collect();
     assert_eq!(worked, ["\"arms_worked\":false}", "\"arms_worked\":true}"]);
+}
+
+#[test]
+fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
+    let setup = Setup::new();
+    let fields = "format: trace\nchoices: [\"200\", \"400\"]\nright: 2\ncode: backoff(1)\ncommand: node net.ts";
+    let item = setup.put_with_code("trace", fields);
+    let app = &setup.test.arms.app;
+    let next = |seen: &[ItemRef]| {
+        let seen = seen.to_vec();
+        let next = app.practice_quick_item(&PracticeQuickItemParams { seen });
+        next.unwrap().item
+    };
+    assert_eq!(next(&[]), None);
+    let last_week = Timestamp::now() - 144.hours();
+    let answered = format!(
+        "{{\"at\":\"{last_week}\",\"item\":\"trace\",\"rating\":\"good\",\"seconds\":4}}\n"
+    );
+    let log = setup
+        .folder(Some(&setup.repo))
+        .with_file_name("reviews.jsonl");
+    fs::write(&log, answered).unwrap();
+    let shown = next(&[]).unwrap();
+    assert_eq!(shown.item, item);
+    assert!(
+        !serde_json::to_string(&shown)
+            .unwrap()
+            .contains("It doubles.")
+    );
+    assert_eq!(next(std::slice::from_ref(&item)), None);
+    let session = setup.test.arms.session.clone();
+    let result = setup.answer_in(Some(session), &item, PracticeReply::Choice { choice: 0 });
+    assert_eq!(result.comes_back, in_days(1));
+    assert_eq!(next(&[]), None);
+    let last = |text: String| text.lines().last().unwrap().to_string();
+    let review = last(fs::read_to_string(&log).unwrap());
+    assert!(
+        review.ends_with(",\"asked_in\":\"flash_round\"}"),
+        "{review}"
+    );
+    let event = last(setup.test.learner_events());
+    assert!(event.contains("\"question\":\"flash_round\""), "{event}");
+    assert!(!event.contains("\"task\""), "{event}");
 }

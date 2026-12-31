@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::storage::{FileError, RepoId};
-use crate::types::Empty;
+use crate::types::{Empty, SessionId};
 
 pub const WORDS_TIMEOUT: Duration = Duration::from_secs(20);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(35);
@@ -128,6 +128,17 @@ pub struct PracticeAnswerParams {
     pub item: ItemRef,
     pub reply: PracticeReply,
     pub seconds: u32,
+    pub flash_round: Option<SessionId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeQuickItemParams {
+    pub seen: Vec<ItemRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeQuickItemResult {
+    pub item: Option<PracticeItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +278,13 @@ impl Client {
             _ => ANSWER_TIMEOUT,
         };
         self.call_with_within(limit, method::PRACTICE_ANSWER, params)
+    }
+
+    pub fn practice_quick_item(
+        &self,
+        params: &PracticeQuickItemParams,
+    ) -> Result<PracticeQuickItemResult, CallError> {
+        self.call_with(method::PRACTICE_QUICK_ITEM, params)
     }
 
     pub fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {

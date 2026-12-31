@@ -26,6 +26,7 @@ pub enum Question {
     ExplainBack,
     Blank,
     Practice,
+    FlashRound,
     Review,
 }
 

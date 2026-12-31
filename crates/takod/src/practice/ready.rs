@@ -154,6 +154,7 @@ mod tests {
             rating,
             seconds: 5,
             arms_worked: None,
+            asked_in: None,
         }
     }
 

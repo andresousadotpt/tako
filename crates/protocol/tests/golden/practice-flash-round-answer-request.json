@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"practice.answer","params":{"flash_round":"add-retry","item":{"name":"how-many-times","repo":"github.com/acme/sync-service"},"reply":{"choice":1,"kind":"choice"},"seconds":9}}

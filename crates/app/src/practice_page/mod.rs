@@ -518,6 +518,7 @@ impl PracticePage {
             item: item.clone(),
             reply: reply.clone(),
             seconds: u32::try_from(seconds).unwrap_or_default(),
+            flash_round: None,
         };
         let answering = self
             .connection

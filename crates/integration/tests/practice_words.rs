@@ -77,6 +77,7 @@ impl Setup {
                 text: words.to_string(),
             },
             seconds: 12,
+            flash_round: None,
         };
         self.arms.app.practice_answer(&params).unwrap()
     }

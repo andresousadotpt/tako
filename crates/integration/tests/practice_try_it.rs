@@ -179,6 +179,7 @@ impl Setup {
             item: item.clone(),
             reply,
             seconds: 200,
+            flash_round: None,
         })
     }
 
@@ -219,6 +220,7 @@ impl Setup {
             item: item.clone(),
             reply,
             seconds: 5,
+            flash_round: None,
         };
         self.test.arms.app.practice_answer(&params)
     }

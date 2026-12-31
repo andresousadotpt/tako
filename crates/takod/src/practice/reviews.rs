@@ -20,6 +20,14 @@ pub struct Review {
     pub seconds: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arms_worked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_in: Option<AskedIn>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskedIn {
+    FlashRound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +125,7 @@ mod tests {
             rating,
             seconds: 12,
             arms_worked: Some(true),
+            asked_in: Some(AskedIn::FlashRound),
         }
     }
 
@@ -129,7 +138,7 @@ mod tests {
         let path = home.path().join("repos/github.com/acme/api/reviews.jsonl");
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "{\"at\":\"2026-12-28T10:00:00Z\",\"item\":\"why-a-key\",\"rating\":\"good\",\"seconds\":12,\"arms_worked\":true}\n"
+            "{\"at\":\"2026-12-28T10:00:00Z\",\"item\":\"why-a-key\",\"rating\":\"good\",\"seconds\":12,\"arms_worked\":true,\"asked_in\":\"flash_round\"}\n"
         );
         fs::write(&path, "broken\n").unwrap();
         log.append(review("2026-12-30", Rating::Again)).unwrap();
