@@ -351,6 +351,30 @@ impl Connection {
             method::NOTE_LIST_FILTERS => {
                 self.reply_later(id, note_methods::list_filters(Arc::clone(&self.daemon)))
             }
+            method::NOTE_CREATE => self.reply_later(
+                id,
+                note_methods::create(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_FIND_LINKS => self.reply_later(
+                id,
+                note_methods::find_links(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_LINK => self.reply_later(
+                id,
+                note_methods::link(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_DELETE => self.reply_later(
+                id,
+                note_methods::delete(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_RESTORE => self.reply_later(
+                id,
+                note_methods::restore(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::NOTE_SAVE_ANSWER => self.reply_later(
+                id,
+                note_methods::save_answer(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::INDEX_STATUS => self.reply(id, Ok(self.daemon.look_at_the_index())),
             method::INDEX_REBUILD => self.reply(id, Ok(self.daemon.rebuild_index())),
             method::INDEX_READ_AGAIN => self.reply(id, self.daemon.read_again(params)),

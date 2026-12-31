@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"note.link","params":{"links":{"code":["routes/sync.ts"],"concepts":["idempotency"],"repo":"github.com/acme/api"},"note":"2026-12-28-idempotency-keys","version":"af1349b9"}}

@@ -6,7 +6,7 @@ use tako_integration::notes::{BROKEN, FROM_A_BOT, Notes, YOURS};
 use tako_protocol::client::CallError;
 use tako_protocol::learner::Area;
 use tako_protocol::note::{
-    AreaWithNotes, NoteId, NoteListParams, NoteListResult, RepoWithNotes, WrittenBy,
+    AreaWithNotes, NoteAbout, NoteId, NoteListParams, NoteListResult, RepoWithNotes, WrittenBy,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::{InvalidParamsData, NotFoundData, SessionId};
@@ -194,7 +194,7 @@ fn each_filter_narrows_the_list_and_they_add_up() {
         ..everything()
     };
     let of_repo = |id| NoteListParams {
-        repo: Some(repo(id)),
+        about: Some(NoteAbout::Repo { repo: repo(id) }),
         ..everything()
     };
     is_found(&app, &by(WrittenBy::You), &["folder", "plain", "yours"]);
@@ -216,7 +216,7 @@ fn each_filter_narrows_the_list_and_they_add_up() {
     let list = app
         .list_notes(&NoteListParams {
             by: Some(WrittenBy::You),
-            repo: Some(repo(SYNC)),
+            about: Some(NoteAbout::Repo { repo: repo(SYNC) }),
             area: Some(code_area(SYNC, "src/routes/sync.ts")),
             ..words("retry")
         })
@@ -227,7 +227,7 @@ fn each_filter_narrows_the_list_and_they_add_up() {
     let nothing = app
         .list_notes(&NoteListParams {
             by: Some(WrittenBy::Bot),
-            repo: Some(repo(SYNC)),
+            about: Some(NoteAbout::Repo { repo: repo(SYNC) }),
             ..words("retry")
         })
         .unwrap();
@@ -344,7 +344,7 @@ fn a_note_tako_cant_read_stays_in_the_list_with_the_reason() {
     is_found(&app, &everything(), &["big", "fine", "half", "picture"]);
     is_found(&app, &words("half"), &["half"]);
     let of_repo = NoteListParams {
-        repo: Some(repo(SYNC)),
+        about: Some(NoteAbout::Repo { repo: repo(SYNC) }),
         ..everything()
     };
     is_found(&app, &of_repo, &["fine"]);

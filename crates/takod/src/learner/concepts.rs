@@ -13,7 +13,7 @@ const PUNCTUATION: [char; 14] = [
     '.', ',', ':', ';', '!', '?', '(', ')', '[', ']', '"', '\'', '`', '*',
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Concept {
     pub name: String,
     #[serde(default)]

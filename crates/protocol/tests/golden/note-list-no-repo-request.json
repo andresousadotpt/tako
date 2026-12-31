@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"note.list","params":{"about":{"kind":"no_repo"},"area":null,"by":null,"limit":null,"offset":0,"query":""}}

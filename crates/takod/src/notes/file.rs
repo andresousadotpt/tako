@@ -24,6 +24,8 @@ const NO_REPO: &str = "\"repo\" is empty. Write a repo, like github.com/example/
 #[derive(Debug, Serialize)]
 struct Head<'a> {
     by: WrittenBy,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
     at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     repo: Option<&'a RepoId>,
@@ -34,21 +36,32 @@ struct Head<'a> {
 #[derive(Debug)]
 pub struct NewNote<'a> {
     pub by: WrittenBy,
+    pub name: Option<&'a str>,
     pub repo: Option<&'a RepoId>,
     pub session: Option<&'a SessionId>,
     pub text: &'a str,
 }
 
 pub fn save(home: &Path, note: &NewNote, at: OffsetDateTime) -> io::Result<PathBuf> {
+    save_as(home, &numbered_file::name_from(note.text), note, at)
+}
+
+pub fn save_as(
+    home: &Path,
+    words: &str,
+    note: &NewNote,
+    at: OffsetDateTime,
+) -> io::Result<PathBuf> {
     let head = Head {
         by: note.by,
+        name: note.name,
         at: timestamp::of(at.replace_nanosecond(0).map_err(io::Error::other)?),
         repo: note.repo,
         session: note.session,
     };
     let head = serde_saphyr::to_string(&head).map_err(io::Error::other)?;
     let contents = format!("---\n{head}---\n\n{}\n", note.text.trim());
-    let name = format!("{}-{}", at.date(), numbered_file::name_from(note.text));
+    let name = format!("{}-{words}", at.date());
     numbered_file::create(&home.join(NOTES), &name, &contents)
 }
 
@@ -210,6 +223,7 @@ A retry sends the same write again.
     fn yours<'a>(text: &'a str, repo: Option<&'a RepoId>) -> NewNote<'a> {
         NewNote {
             by: WrittenBy::You,
+            name: None,
             repo,
             session: None,
             text,

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde_json::json;
 use tako_protocol::learner::Area;
-use tako_protocol::note::{Note, NoteListParams, NoteListResult, WrittenBy};
+use tako_protocol::note::{Note, NoteAbout, NoteListParams, NoteListResult, WrittenBy};
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
@@ -27,6 +27,7 @@ const HEADING_MARKS: [char; 2] = ['#', ' '];
 const FITS: &str = "
     (:by IS NULL OR d.author IS :by)
     AND (:repo IS NULL OR d.repo_id IS :repo)
+    AND (NOT :no_repo OR (d.repo_id IS NULL AND n.error IS NULL))
     AND (:kind IS NULL OR (
         (:area_repo IS NULL OR d.repo_id IS :area_repo)
         AND EXISTS (
@@ -147,6 +148,10 @@ fn found_ids(
     words: Option<&str>,
     concepts: &Concepts,
 ) -> StoreResult<Vec<FoundId>> {
+    let repo = match &params.about {
+        Some(NoteAbout::Repo { repo }) => Some(&repo.0),
+        Some(NoteAbout::NoRepo) | None => None,
+    };
     let area = params.area.as_ref();
     let area = area.map_or_else(AreaFilter::default, |area| AreaFilter::of(area, concepts));
     let (from, matching, best_first) = match words {
@@ -170,7 +175,8 @@ fn found_ids(
         .query_map(
             named_params! {
                 ":by": params.by.map(WrittenBy::as_str),
-                ":repo": params.repo.as_ref().map(|repo| &repo.0),
+                ":repo": repo,
+                ":no_repo": params.about == Some(NoteAbout::NoRepo),
                 ":kind": area.kind,
                 ":area_repo": area.repo,
                 ":keys": area.keys,

@@ -7520,6 +7520,7 @@ name = "tako-integration"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
+ "blake3",
  "futures",
  "jiff 1.1.1",
  "libc",

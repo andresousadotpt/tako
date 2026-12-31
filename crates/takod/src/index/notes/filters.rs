@@ -27,6 +27,7 @@ pub fn list(db: &Connection, concepts: &Concepts) -> StoreResult<NoteListFilters
     areas.extend(concept_areas(concept_links(&same_moment)?, concepts));
     Ok(NoteListFiltersResult {
         repos: repos(&same_moment)?,
+        no_repo: notes_about_no_repo(&same_moment)?,
         areas,
     })
 }
@@ -47,6 +48,17 @@ fn repos(db: &Connection) -> StoreResult<Vec<RepoWithNotes>> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(repos)
+}
+
+fn notes_about_no_repo(db: &Connection) -> StoreResult<u32> {
+    let notes = db
+        .prepare_cached(
+            "SELECT count(*)
+             FROM notes n JOIN docs d ON d.id = n.doc_id
+             WHERE d.repo_id IS NULL AND n.error IS NULL",
+        )?
+        .query_row([], |row| row.get(0))?;
+    Ok(notes)
 }
 
 fn code_links(db: &Connection) -> StoreResult<Vec<CodeLink>> {

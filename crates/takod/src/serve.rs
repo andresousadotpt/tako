@@ -1,8 +1,9 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tako_protocol::types::StopReason;
+use time::OffsetDateTime;
 use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -13,6 +14,7 @@ use crate::config::Config;
 use crate::connection::serve_connection;
 use crate::daemon::Daemon;
 use crate::error::ServeError;
+use crate::notes::trash;
 use crate::practice::try_it;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
@@ -44,6 +46,15 @@ fn finish_stopped_deletes(home: &Path) {
     }
 }
 
+fn remove_old_deleted_notes(home: PathBuf) {
+    tokio::task::spawn_blocking(move || {
+        let today = OffsetDateTime::now_utc().date();
+        if let Err(error) = trash::remove_old(&home, today) {
+            tracing::warn!(%error, "can't remove old deleted notes");
+        }
+    });
+}
+
 pub async fn serve(
     config: Config,
     shutdown: impl Future<Output = ()>,
@@ -55,6 +66,7 @@ pub async fn serve(
     layout::create(&home)?;
     finish_stopped_deletes(&home);
     tokio::spawn(try_it::clear(try_it::left_by_a_stopped_takod(&home)));
+    remove_old_deleted_notes(home.clone());
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();

@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","method":"note.list","params":{"area":{"kind":"code","path":"src/routes","repo":"github.com/acme/api"},"by":"bot","limit":200,"offset":100,"query":"retry","repo":"github.com/acme/api"}}
+{"id":1,"jsonrpc":"2.0","method":"note.list","params":{"about":{"kind":"repo","repo":"github.com/acme/api"},"area":{"kind":"code","path":"src/routes","repo":"github.com/acme/api"},"by":"bot","limit":200,"offset":100,"query":"retry"}}

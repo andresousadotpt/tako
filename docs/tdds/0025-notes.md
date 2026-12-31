@@ -230,10 +230,12 @@ Retries must use the same **key**, or the server can't spot a repeat.
 
 | Part            | Where                  | Its one job                                                                    |
 | --------------- | ---------------------- | ------------------------------------------------------------------------------ |
-| `notes/file`    | `crates/takod/src/`    | The fields and the name: read, write, and add links                            |
+| `notes/file`    | `crates/takod/src/`    | The fields and the name: read and write                                        |
 | `notes/trash`   | `crates/takod/src/`    | Delete, undo, and clean up after 30 days                                       |
 | `notes/answer`  | `crates/takod/src/`    | Save an arm's last message                                                     |
-| `notes/links`   | `crates/takod/src/`    | What a note can link to                                                        |
+| `notes/links`   | `crates/takod/src/`    | What a note can link to, and its links in the file                             |
+| `notes/place`   | `crates/takod/src/`    | Find and replace a note's file, and never follow a link to another place       |
+| `notes/row`     | `crates/takod/src/`    | The row of a note, straight from its file                                      |
 | `index/notes`   | `crates/takod/src/`    | The list, the search, the filters, and their counts                            |
 | `note_methods`  | `crates/takod/src/`    | Answer the app's `note.*` messages                                             |
 | `mcp/notes`     | `crates/takod/src/`    | Which notes an arm sees, and none for a bot                                    |
@@ -243,23 +245,25 @@ Retries must use the same **key**, or the server can't spot a repeat.
 
 ### Messages
 
-| Message             | Takes                                            | Gives                                                                     |
-| ------------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
-| `note.list`         | `query`, `by`, `repo`, `area`, `offset`, `limit` | `notes`, `total` (all notes), `matches`, and `matches_without_filters`    |
-| `note.get`          | `note`                                           | One row, like in `note.list`                                              |
-| `note.list_filters` | Nothing                                          | The repos and the areas that notes link to, each with its number of notes |
-| `note.create`       | `text`, `repo`                                   | The new row. The file has `by: you`                                       |
-| `note.find_links`   | `query`, `repo`                                  | Up to 20 repos, code areas, and concepts                                  |
-| `note.link`         | `note`, `version`, `repo`, `code`, `concepts`    | The new row. An error when the file changed                               |
-| `note.delete`       | `note`                                           | `deleted`, its path in `.trash`                                           |
-| `note.restore`      | `deleted`                                        | The row that came back                                                    |
-| `note.save_answer`  | `session`, `arm`                                 | The new row                                                               |
-| `note.changed`      | From `takod`                                     | Nothing. The page asks again for what it shows                            |
+| Message             | Takes                                             | Gives                                                                                    |
+| ------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `note.list`         | `query`, `by`, `about`, `area`, `offset`, `limit` | `notes`, `total` (all notes), `matches`, and `matches_without_filters`                   |
+| `note.get`          | `note`                                            | One row, like in `note.list`                                                             |
+| `note.list_filters` | Nothing                                           | The repos and the areas that notes link to, each with its number of notes, and `no_repo` |
+| `note.create`       | `text`, `repo`                                    | The new row. The file has `by: you`                                                      |
+| `note.find_links`   | `query`, `repo`                                   | Up to 12 repos, or files and folders of `repo`, and up to 8 concepts                     |
+| `note.link`         | `note`, `version`, `links`                        | The new row. An error when the file changed                                              |
+| `note.delete`       | `note`                                            | `deleted`, its path in `.trash`                                                          |
+| `note.restore`      | `deleted`                                         | The row that came back                                                                   |
+| `note.save_answer`  | `session`, `arm`                                  | The new row                                                                              |
+| `note.changed`      | From `takod`                                      | Nothing. The page asks again for what it shows                                           |
 
 - **A row** has `note` (its ID), `path`, `title`, `first_words`, `by`, `name`, `repo`, `code`, `concepts`, `session`, `changed_at`, and `error`: the reason, with its line and column when there is one. In a search, `first_words` is the part that matches.
 - **`note.get`** answers "not found" for a note that isn't in the index.
 - **`area`** is the learner model's `Area`: a code path in a repo, or a concept. A concept also finds the notes that use its [other names](0021-learner-model.md). `note.list_filters` counts a note once per area, and leaves out a code path in a note with no `repo`.
+- **`about`** is one repo, or the notes with no repo. **`links`** is `repo`, `code`, and `concepts`, all three each time: what isn't in it goes away.
 - **`note.changed`** comes after the index has the change, also after a rebuild. While `takod` reads many notes, it comes once per 200 files.
+- **A change that `takod` makes** goes to the index at once. It doesn't wait for the watcher, which can miss the old place of a file that moves twice within 250 ms.
 - **`version`** is the `blake3` hash of the file, as the editor's file store has it.
 - **`limit`** is 100 at first, and 200 at most.
 - **`note.create` sends text,** like the retro's answer does. It's the start of one note, at most 1 MiB. After that, the app writes the file itself.
@@ -319,7 +323,7 @@ They replace these texts of screen 19:
     - **In `takod`,** on 2026-12-31: a median of 20 ms on an Apple M4 Pro, with the common word in every note. The parts that match come from one scan for all 100 rows. One query per row took 43 ms.
     - **Key press to screen** stays under 16 ms: the app never waits for `takod`.
 - **Privacy:** notes stay on your Mac, except what an arm reads: that goes to its agent's provider. Rules 1 to 3 of [What an arm gets](#what-an-arm-gets) limit it. Redaction can miss a secret, so don't keep passwords in notes.
-- **Your own secrets.** tako saves what you type as you type it, also a secret, because the file is yours. It removes secrets from what it saves for you: the retro's line and an arm's answer.
+- **Your own secrets.** tako saves what you type as you type it, also a secret, because the file is yours. The file's name leaves it out, because arms see the path. It removes secrets from what it saves for you: the retro's line and an arm's answer.
 - **Security:** step 2 gets a security review of its own.
 - **Tests,** at the [levels of TDD 0004](0004-tests.md#levels):
     - **Unit:** each field, a file with none, unknown fields that stay, broken fields, names, titles, IDs that try to leave the folder, the buttons on a line and on a selection, and which messages mean "save this".

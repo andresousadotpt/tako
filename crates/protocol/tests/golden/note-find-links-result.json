@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"code":[{"kind":"file","path":"routes/sync.ts"},{"kind":"folder","path":"routes/sync/"}],"concepts":["sync conflicts"],"repos":["github.com/acme/api"]}}

@@ -47,6 +47,10 @@ use crate::meaning::ReadAgainParams;
 use crate::message::{Notification, Outcome, Request};
 use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
+use crate::note::{
+    DeletedNote, Note, NoteCreateParams, NoteFindLinksParams, NoteFindLinksResult, NoteId,
+    NoteLinkParams, NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams,
+};
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
@@ -118,6 +122,18 @@ pub trait Takod: Send + Sync {
     fn learner_debt(&self) -> Result<LearnerDebtResult, CallError>;
     fn learner_reminder(&self, session: &SessionId) -> Result<LearnerReminderResult, CallError>;
     fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError>;
+    fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError>;
+    fn get_note(&self, note: &NoteId) -> Result<Note, CallError>;
+    fn list_note_filters(&self) -> Result<NoteListFiltersResult, CallError>;
+    fn create_note(&self, params: &NoteCreateParams) -> Result<Note, CallError>;
+    fn find_note_links(
+        &self,
+        params: &NoteFindLinksParams,
+    ) -> Result<NoteFindLinksResult, CallError>;
+    fn link_note(&self, params: &NoteLinkParams) -> Result<Note, CallError>;
+    fn delete_note(&self, note: &NoteId) -> Result<DeletedNote, CallError>;
+    fn restore_note(&self, deleted: &DeletedNote) -> Result<Note, CallError>;
+    fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError>;
     fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
     fn progress_month(&self) -> Result<ProgressMonthResult, CallError>;
     fn learner_reset(&self) -> Result<Empty, CallError>;
@@ -467,6 +483,45 @@ impl Takod for Client {
 
     fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError> {
         Client::learner_reminded(self, session)
+    }
+
+    fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError> {
+        Client::list_notes(self, params)
+    }
+
+    fn get_note(&self, note: &NoteId) -> Result<Note, CallError> {
+        Client::get_note(self, note)
+    }
+
+    fn list_note_filters(&self) -> Result<NoteListFiltersResult, CallError> {
+        Client::list_note_filters(self)
+    }
+
+    fn create_note(&self, params: &NoteCreateParams) -> Result<Note, CallError> {
+        Client::create_note(self, params)
+    }
+
+    fn find_note_links(
+        &self,
+        params: &NoteFindLinksParams,
+    ) -> Result<NoteFindLinksResult, CallError> {
+        Client::find_note_links(self, params)
+    }
+
+    fn link_note(&self, params: &NoteLinkParams) -> Result<Note, CallError> {
+        Client::link_note(self, params)
+    }
+
+    fn delete_note(&self, note: &NoteId) -> Result<DeletedNote, CallError> {
+        Client::delete_note(self, note)
+    }
+
+    fn restore_note(&self, deleted: &DeletedNote) -> Result<Note, CallError> {
+        Client::restore_note(self, deleted)
+    }
+
+    fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError> {
+        Client::save_answer(self, params)
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

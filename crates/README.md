@@ -149,7 +149,7 @@ The `index` module builds the search indexes in the index cache ([TDD 0003](../d
 | `folders.rs`   | Move `repos/<ID>/` and `memory/<ID>/` when a folder's repo ID changes                                                                                                                                |
 | `report.rs`    | Each root's state for `index.status`, and the `index.progress` and `note.changed` notifications                                                                                                      |
 
-Tests point the cache at a temp folder with `config.cache`, or leave it in the temp home. [integration/tests/note_list.rs](integration/tests/note_list.rs) checks the `note.*` messages over the socket.
+Tests point the cache at a temp folder with `config.cache`, or leave it in the temp home. [integration/tests/note_list.rs](integration/tests/note_list.rs) checks how you find notes over the socket, and [integration/tests/note_changes.rs](integration/tests/note_changes.rs) how you make, link, delete, and save one.
 
 **Speed.** `make check-speed` runs [takod/examples/notes-speed.rs](takod/examples/notes-speed.rs): the median time of the slowest of five `note.list` requests, with 10,000 notes.
 

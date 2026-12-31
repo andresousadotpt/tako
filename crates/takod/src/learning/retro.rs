@@ -66,6 +66,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         };
         let note = NewNote {
             by: WrittenBy::You,
+            name: None,
             repo: repo.as_ref(),
             session: Some(&params.session),
             text,

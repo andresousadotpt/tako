@@ -113,8 +113,10 @@ use tako_protocol::model::{
     ArmModel, GrayedOutModel, ModelEfforts, ModelSetting, ModelSource, SessionSetModelParams,
 };
 use tako_protocol::note::{
-    AreaWithNotes, Note, NoteGetParams, NoteId, NoteListFiltersResult, NoteListParams,
-    NoteListResult, RepoWithNotes, WrittenBy,
+    AreaWithNotes, CodeToLink, DeletedNote, Note, NoteAbout, NoteCreateParams, NoteDeleteParams,
+    NoteFindLinksParams, NoteFindLinksResult, NoteGetParams, NoteId, NoteLinkParams, NoteLinks,
+    NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams, RepoWithNotes,
+    WrittenBy,
 };
 use tako_protocol::permission::{
     PermissionAnswerParams, PermissionAsked, PermissionClosed, PermissionId, PermissionListParams,
@@ -568,6 +570,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(blank_messages());
     all.extend(retro_messages());
     all.extend(note_messages());
+    all.extend(note_change_messages());
     all
 }
 
@@ -4721,7 +4724,7 @@ fn note_messages() -> Vec<(&'static str, String)> {
                 Some(value(NoteListParams {
                     query: "retry".to_string(),
                     by: Some(WrittenBy::Bot),
-                    repo: Some(api_repo()),
+                    about: Some(NoteAbout::Repo { repo: api_repo() }),
                     area: Some(code.clone()),
                     offset: 100,
                     limit: Some(200),
@@ -4736,6 +4739,16 @@ fn note_messages() -> Vec<(&'static str, String)> {
                 matches: 2,
                 matches_without_filters: 12,
             }),
+        ),
+        (
+            "note-list-no-repo-request",
+            request(
+                method::NOTE_LIST,
+                Some(value(NoteListParams {
+                    about: Some(NoteAbout::NoRepo),
+                    ..NoteListParams::default()
+                })),
+            ),
         ),
         (
             "note-get-request",
@@ -4758,6 +4771,7 @@ fn note_messages() -> Vec<(&'static str, String)> {
                     repo: api_repo(),
                     notes: 12,
                 }],
+                no_repo: 835,
                 areas: vec![
                     AreaWithNotes {
                         area: code,
@@ -4771,6 +4785,85 @@ fn note_messages() -> Vec<(&'static str, String)> {
             }),
         ),
         ("note-changed", notification(method::NOTE_CHANGED, Empty {})),
+    ]
+}
+
+fn note_change_messages() -> Vec<(&'static str, String)> {
+    let note = a_note().note;
+    let deleted = DeletedNote {
+        deleted: "2026-12-29/2026-12-28-idempotency-keys.md".to_string(),
+    };
+    let ask = |method, params| request(method, Some(params));
+    vec![
+        (
+            "note-create-request",
+            ask(
+                method::NOTE_CREATE,
+                value(NoteCreateParams {
+                    text: "# Idempotency keys".to_string(),
+                    repo: Some(api_repo()),
+                }),
+            ),
+        ),
+        (
+            "note-find-links-request",
+            ask(
+                method::NOTE_FIND_LINKS,
+                value(NoteFindLinksParams {
+                    query: "sync".to_string(),
+                    repo: Some(api_repo()),
+                }),
+            ),
+        ),
+        (
+            "note-find-links-result",
+            result(NoteFindLinksResult {
+                repos: vec![api_repo()],
+                code: vec![
+                    CodeToLink::File {
+                        path: "routes/sync.ts".to_string(),
+                    },
+                    CodeToLink::Folder {
+                        path: "routes/sync/".to_string(),
+                    },
+                ],
+                concepts: vec!["sync conflicts".to_string()],
+            }),
+        ),
+        (
+            "note-link-request",
+            ask(
+                method::NOTE_LINK,
+                value(NoteLinkParams {
+                    note: note.clone(),
+                    version: "af1349b9".to_string(),
+                    links: NoteLinks {
+                        repo: Some(api_repo()),
+                        code: vec!["routes/sync.ts".to_string()],
+                        concepts: vec!["idempotency".to_string()],
+                    },
+                }),
+            ),
+        ),
+        (
+            "note-delete-request",
+            ask(method::NOTE_DELETE, value(NoteDeleteParams { note })),
+        ),
+        ("note-delete-result", result(deleted.clone())),
+        (
+            "note-restore-request",
+            ask(method::NOTE_RESTORE, value(deleted)),
+        ),
+        (
+            "note-save-answer-request",
+            ask(
+                method::NOTE_SAVE_ANSWER,
+                value(NoteSaveAnswerParams {
+                    session: session(),
+                    arm: arm(),
+                }),
+            ),
+        ),
     ]
 }
 

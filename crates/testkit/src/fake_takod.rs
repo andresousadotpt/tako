@@ -57,6 +57,10 @@ use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
 use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
+use tako_protocol::note::{
+    DeletedNote, Note, NoteCreateParams, NoteFindLinksParams, NoteFindLinksResult, NoteId,
+    NoteLinkParams, NoteListFiltersResult, NoteListParams, NoteListResult, NoteSaveAnswerParams,
+};
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
@@ -645,6 +649,53 @@ impl Takod for FakeTakod {
     fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError> {
         let params = json!({"session": session});
         self.answer(method::LEARNER_REMINDED, params, || Ok(Empty {}))
+    }
+
+    fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError> {
+        self.answer(method::NOTE_LIST, json!(params), || {
+            Ok(NoteListResult::default())
+        })
+    }
+
+    fn get_note(&self, note: &NoteId) -> Result<Note, CallError> {
+        self.answer(method::NOTE_GET, json!({"note": note}), || Err(no_answer()))
+    }
+
+    fn list_note_filters(&self) -> Result<NoteListFiltersResult, CallError> {
+        self.answer(method::NOTE_LIST_FILTERS, Value::Null, || {
+            Ok(NoteListFiltersResult::default())
+        })
+    }
+
+    fn create_note(&self, params: &NoteCreateParams) -> Result<Note, CallError> {
+        self.answer(method::NOTE_CREATE, json!(params), || Err(no_answer()))
+    }
+
+    fn find_note_links(
+        &self,
+        params: &NoteFindLinksParams,
+    ) -> Result<NoteFindLinksResult, CallError> {
+        self.answer(method::NOTE_FIND_LINKS, json!(params), || {
+            Ok(NoteFindLinksResult::default())
+        })
+    }
+
+    fn link_note(&self, params: &NoteLinkParams) -> Result<Note, CallError> {
+        self.answer(method::NOTE_LINK, json!(params), || Err(no_answer()))
+    }
+
+    fn delete_note(&self, note: &NoteId) -> Result<DeletedNote, CallError> {
+        self.answer(method::NOTE_DELETE, json!({"note": note}), || {
+            Err(no_answer())
+        })
+    }
+
+    fn restore_note(&self, deleted: &DeletedNote) -> Result<Note, CallError> {
+        self.answer(method::NOTE_RESTORE, json!(deleted), || Err(no_answer()))
+    }
+
+    fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError> {
+        self.answer(method::NOTE_SAVE_ANSWER, json!(params), || Err(no_answer()))
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {
@@ -1676,6 +1727,10 @@ fn put(settings: &mut Map<String, Value>, key: &[String], value: Value) {
     if let Some(inner) = inner.as_object_mut() {
         put(inner, rest, value);
     }
+}
+
+fn no_answer() -> CallError {
+    CallError::Rpc(RpcError::invalid_request("The fake takod has no answer."))
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::learner::Area;
 use crate::method;
@@ -106,12 +107,19 @@ pub struct Note {
     pub error: Option<FileError>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NoteAbout {
+    Repo { repo: RepoId },
+    NoRepo,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteListParams {
     #[serde(default)]
     pub query: String,
     pub by: Option<WrittenBy>,
-    pub repo: Option<RepoId>,
+    pub about: Option<NoteAbout>,
     pub area: Option<Area>,
     #[serde(default)]
     pub offset: u32,
@@ -134,6 +142,7 @@ pub struct NoteGetParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteListFiltersResult {
     pub repos: Vec<RepoWithNotes>,
+    pub no_repo: u32,
     pub areas: Vec<AreaWithNotes>,
 }
 
@@ -149,7 +158,94 @@ pub struct AreaWithNotes {
     pub notes: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteCreateParams {
+    pub text: String,
+    pub repo: Option<RepoId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteFindLinksParams {
+    #[serde(default)]
+    pub query: String,
+    pub repo: Option<RepoId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteFindLinksResult {
+    pub repos: Vec<RepoId>,
+    pub code: Vec<CodeToLink>,
+    pub concepts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CodeToLink {
+    File { path: String },
+    Folder { path: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteLinks {
+    pub repo: Option<RepoId>,
+    #[serde(default)]
+    pub code: Vec<String>,
+    #[serde(default)]
+    pub concepts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteLinkParams {
+    pub note: NoteId,
+    pub version: String,
+    pub links: NoteLinks,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteDeleteParams {
+    pub note: NoteId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletedNote {
+    pub deleted: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteSaveAnswerParams {
+    pub session: SessionId,
+    pub arm: ArmId,
+}
+
 impl Client {
+    pub fn create_note(&self, params: &NoteCreateParams) -> Result<Note, CallError> {
+        self.call_with(method::NOTE_CREATE, params)
+    }
+
+    pub fn find_note_links(
+        &self,
+        params: &NoteFindLinksParams,
+    ) -> Result<NoteFindLinksResult, CallError> {
+        self.call_with(method::NOTE_FIND_LINKS, params)
+    }
+
+    pub fn link_note(&self, params: &NoteLinkParams) -> Result<Note, CallError> {
+        self.call_with(method::NOTE_LINK, params)
+    }
+
+    pub fn delete_note(&self, note: &NoteId) -> Result<DeletedNote, CallError> {
+        let params = NoteDeleteParams { note: note.clone() };
+        self.call_with(method::NOTE_DELETE, &params)
+    }
+
+    pub fn restore_note(&self, deleted: &DeletedNote) -> Result<Note, CallError> {
+        self.call_with(method::NOTE_RESTORE, deleted)
+    }
+
+    pub fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError> {
+        self.call_with(method::NOTE_SAVE_ANSWER, params)
+    }
+
     pub fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError> {
         self.call_with(method::NOTE_LIST, params)
     }
