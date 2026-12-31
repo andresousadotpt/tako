@@ -19,6 +19,8 @@ The screens:
 - [Screen 2](../../design/previews/ship-a-feature/2-compare.png): "✦ Saved for practice in 2 days" on the compare.
 - [Screen 245](../../design/previews/practice-and-learning/245-after-you-answer.png): each card after you answer, and the coding exercise while its test runs.
 - [Screen 246](../../design/previews/practice-and-learning/246-the-rest.png): an arm's error, an item whose code changed, **Read this**, **Too hard**, **Flag**, the filter, and the empty page.
+- [Screen 259](../../design/previews/practice-and-learning/259-no-ai-drill.png): the no-AI drill in its editor.
+- [Screen 260](../../design/previews/practice-and-learning/260-no-ai-drill-states.png): the drill's card, and what happens after its test, when the time is up, and when nothing can check it.
 
 ### What exists today
 
@@ -199,6 +201,28 @@ A test can't read these in your home folder:
 - **Folders:** `.azure`, `.config/gcloud`, `.config/git`, `.docker`, `.kube`, `.password-store`, and `.terraform.d`
 - **Files:** `.gem/credentials`, `.git-credentials`, `.netrc`, `.npmrc`, `.pypirc`, and `.vault-token`
 
+### The no-AI drill
+
+You write the body of a small function again, in 5 minutes, with no arms, no hints, and no autocomplete. **Open the editor** on the card opens it in place of the page.
+
+**The item.** `code` holds the whole function with `____` on a line of its own, in place of its body. `command` is the test, when an arm ran one that passed. The Scribe gives the function's lines as the source, 15 lines of body at most.
+
+**The editor** shows the file as it was in the item's `commit`, and only the body is yours to write. The rest is gray. When `takod` can't read that file, you see only the function. `practice.open_drill` gives the lines above and below, never the body.
+
+**The clock** runs only while the editor is open and no test runs. It starts again when you type after a failed test. When you go back to the page, your text and your time stay until tako quits.
+
+| What you do                            | What counts                                    |
+| -------------------------------------- | ---------------------------------------------- |
+| Your body passes in the 5 minutes      | Right, so Good in FSRS                         |
+| It passes after the time is up         | Close, so Hard: it comes back in 2 days        |
+| It fails                               | Nothing yet. Change it, and run the test again |
+| **Show the code**                      | Wrong, so Again: it comes back tomorrow        |
+| No test can run, or you press **Stop** | You compare it yourself, and rate it           |
+
+- **The test** runs by the rules of [the coding exercise](#the-coding-exercise): the same record of the command, the same copy, and the same sandbox. The same body as in the source, apart from spaces, is right without a test.
+- **A failed test never shows the source's body.** You can still try again.
+- **After the drill,** the editor shows the source's body under yours, and the card on the page says how it went.
+
 ### When its code changed
 
 The card asks "This changed. What do you think changed, and why?" You answer in words, and the helper agent compares them with the diff from the item's `commit`. Then the card shows the diff.
@@ -232,20 +256,23 @@ The item is over after that: it gets `state: over`, and its file stays.
 | `practice/helper`       | `crates/takod/src/practice/` | Ask the helper agent, or nobody when the file isn't for agents     |
 | `practice/proven`       | `crates/takod/src/practice/` | Keep which command passed for an item, and say if it still can run |
 | `practice/gap`          | `crates/takod/src/practice/` | Find the blank in the source, and put your line there              |
+| `practice/body`         | `crates/takod/src/practice/` | Find the body of a drill in the source, and put yours there        |
 | `practice/try_it`       | `crates/takod/src/practice/` | Run the test with your line, in a copy and in the sandbox          |
 | `practice_methods`      | `crates/takod/src/`          | Answer the app's `practice.*` messages                             |
 | `practice_page`         | `crates/app/src/`            | The page, its filter, and one card per format                      |
+| `practice_page/drill`   | `crates/app/src/`            | The editor of a drill, its clock, and what its test says           |
 
 ### Messages
 
-| Message              | What it does                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `practice.list`      | The items that are ready, the next day, and the files that can't be read                               |
-| `practice.answer`    | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
-| `practice.stop_test` | Stop the test that runs for an item. Its answer then lets you rate yourself                            |
-| `practice.set_aside` | **Flag** or **Too hard**, and their **Undo**                                                           |
-| `practice.source`    | The lines of an item's source                                                                          |
-| `practice.changed`   | From `takod`: how many are ready. For the sidebar, and for the "Practice items are ready" notification |
+| Message               | What it does                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `practice.list`       | The items that are ready, the next day, and the files that can't be read                               |
+| `practice.answer`     | Check an answer, or take your own rating. Gives the outcome, the right answer, and the next day        |
+| `practice.open_drill` | The lines of the file above and below the body of a drill                                              |
+| `practice.stop_test`  | Stop the test that runs for an item. Its answer then lets you rate yourself                            |
+| `practice.set_aside`  | **Flag** or **Too hard**, and their **Undo**                                                           |
+| `practice.source`     | The lines of an item's source                                                                          |
+| `practice.changed`    | From `takod`: how many are ready. For the sidebar, and for the "Practice items are ready" notification |
 
 A coding exercise's card has a `command` only when that command can run. The answer sends back what the card `shown`: the code and the command. When a test ran, the result has `tried`: passed or failed, what the source says, and the output.
 
@@ -291,13 +318,20 @@ A coding exercise's card has a `command` only when that command can run. The ans
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox. Done.
-6. **The no-AI drill.** Its editor gets a mockup first.
+6. **The no-AI drill,** with screens 259 and 260.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open
 
 - **Other files in your home folder.** A test can still read what isn't a known login file, like the `.env` of another repo. It has no network, but the card shows the last lines of its output.
 - **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screens [259](../../design/previews/practice-and-learning/259-no-ai-drill.png) and [260](../../design/previews/practice-and-learning/260-no-ai-drill-states.png)** show the no-AI drill.
+- **The clock of a drill stops** while a test runs, and when you leave the editor.
+- **You can finish after the 5 minutes.** A pass then counts as Hard.
+- **Show the code ends the drill,** and it comes back tomorrow.
 
 What @andresousadotpt decided on 2026-12-30:
 

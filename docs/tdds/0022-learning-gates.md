@@ -215,14 +215,15 @@ A retry can send the same write twice. With the key, the server saves it once.
 
 - **`format`:** one of the eight on screen 17. Some have more fields:
 
-    | Format                              | Fields                                                                      |
-    | ----------------------------------- | --------------------------------------------------------------------------- |
-    | `flashcard`, `explain`, and `drill` | None                                                                        |
-    | `multiple_choice`                   | `choices` (2 to 4) and `right`, which counts from 1                         |
-    | `trace`                             | `choices`, `right`, `code`, and `command`                                   |
-    | `order_lines`                       | `in_order`: 3 to 8 lines of the source                                      |
-    | `coding`                            | `code` with `____` once, where you write, and `command`: the test that runs |
-    | `break_it`                          | `choices`, `right`, `code` (the change), and `command`                      |
+    | Format                    | Fields                                                                      |
+    | ------------------------- | --------------------------------------------------------------------------- |
+    | `flashcard` and `explain` | None                                                                        |
+    | `multiple_choice`         | `choices` (2 to 4) and `right`, which counts from 1                         |
+    | `trace`                   | `choices`, `right`, `code`, and `command`                                   |
+    | `order_lines`             | `in_order`: 3 to 8 lines of the source                                      |
+    | `coding`                  | `code` with `____` once, where you write, and `command`: the test that runs |
+    | `drill`                   | `code` with `____` in place of the body, and `command`, if a test passed    |
+    | `break_it`                | `choices`, `right`, `code` (the change), and `command`                      |
 
 - **`source`:** `code` with its `lines`, a `test` with its lines and the command it `passed_with`, a `doc` with its `tier` and `version`, or an [`error`](#errors-that-arms-fix) with its `fix`.
 - **`hash`** is a hash of those lines, without their indentation.

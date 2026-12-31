@@ -15,7 +15,7 @@ A [flash round](../learning/practice.md#flash-rounds) is 3 quick practice items 
 - tako measures the time and the skips of a flash round, and asks less when you skip a lot ([Friction](../learning/model.md#friction)).
 - The review log is a file, and FSRS counts from it ([ADR 0005](../adrs/0005-storage-search.md)).
 
-**No screen shows a flash round yet.** Step 1 draws it. It matches these:
+[Screen 261](../../design/previews/practice-and-learning/261-flash-rounds.png) shows the offer, the card, and the row in Settings. It matches these:
 
 - [Screen 1](../../design/previews/ship-a-feature/1-workspace.png) and [238](../../design/previews/ship-a-feature/238-guess.png): the guess card, in the same place on top of the composer.
 - [Screen 17](../../design/previews/practice-and-learning/17-practice.png), [245](../../design/previews/practice-and-learning/245-after-you-answer.png), and [246](../../design/previews/practice-and-learning/246-the-rest.png): the rows of an item, the right answer, and **Too hard** and **Flag** with **Undo**.
@@ -293,7 +293,7 @@ When the arms finish while you answer:
 
 Each step is one pull request. Steps 2 to 6 add their parts and messages to [crates/README.md](../../crates/README.md).
 
-1. **The mockups,** in light and dark, for the card, the offer, and the setting's pictures. The setting's text says "No new item comes when the arms finish", not "They stop when the arms finish" as on screen 30. @andresousadotpt approves them.
+1. **The mockup,** screen 261, in light and dark: the card, the offer, and the setting's pictures. Done. The setting's text says "No new item comes when the arms finish", not "They stop when the arms finish" as on screen 30.
 2. **The items in `takod`:** `aim`, `quick`, `practice.quick_item`, and `flash_round` on `practice.answer`, with both log lines. Nothing shows yet.
 3. **The offer in `takod`:** `offer`, `practice.offer`, `flash_rounds`, the dial, and the hour.
 4. **The round in the app:** the quiet moment, the offer, the card, and its end. Also the end-to-end test, the numbers of the idle check, and [Practice](../learning/practice.md#flash-rounds): the offer, the hour, the flashcard, and the item that stays when the arms finish. [Risks](../planning/risks.md#friction) gets that item as a second exception.
@@ -304,6 +304,10 @@ Each step is one pull request. Steps 2 to 6 add their parts and messages to [cra
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screen [261](../../design/previews/practice-and-learning/261-flash-rounds.png)** shows the flash round.
 
 What @andresousadotpt decided on 2026-12-29:
 

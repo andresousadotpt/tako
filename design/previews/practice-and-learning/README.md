@@ -8,3 +8,9 @@ Exports of the page "5 Practice and learning sessions" in [mockups.figcraft](../
 4. [245-after-you-answer-dark.png](245-after-you-answer-dark.png): the same in dark
 5. [246-the-rest.png](246-the-rest.png): an arm's error, code that changed, **Read this**, **Flag**, the filter, and the empty page
 6. [246-the-rest-dark.png](246-the-rest-dark.png): the same in dark
+7. [259-no-ai-drill.png](259-no-ai-drill.png): the no-AI drill in its editor
+8. [259-no-ai-drill-dark.png](259-no-ai-drill-dark.png): the same in dark
+9. [260-no-ai-drill-states.png](260-no-ai-drill-states.png): the drill's card, its test, the time that's up, and the code
+10. [260-no-ai-drill-states-dark.png](260-no-ai-drill-states-dark.png): the same in dark
+11. [261-flash-rounds.png](261-flash-rounds.png): a flash round while arms work, and its row in Settings
+12. [261-flash-rounds-dark.png](261-flash-rounds-dark.png): the same in dark

@@ -78,6 +78,7 @@ While arms run: 3 quick items in about 60 seconds, one tap each. It stops when t
 - **One card per item,** in its [format](#formats). The card's footer shows the repo, the source, **Read this**, and **Flag**.
 - **Answer in any order.** A flashcard flips with Space, and you rate it: **Forgot**, **Recalled with effort**, or **Recalled easily**. For other formats, tako checks your answer, and runs the tests when it can. When nothing can check it, you compare it yourself and rate it the same way.
 - **Use the keyboard.** Tab goes to the next card. **1**, **2**, and **3** pick a choice or a rating, and ⌥↑ and ⌥↓ move a line.
+- **A no-AI drill opens an editor.** You have 5 minutes. When they're over, you can still finish, and the item comes back sooner. **Show the code** ends it.
 - **An answered card stays** until you leave the page. It shows the right answer and the day the item comes back.
 - **Skip freely.** A skipped item stays ready. **Too hard** moves it to a [learning session](../loops/learning.md). Neither counts against you.
 - **Filter** by repo.
