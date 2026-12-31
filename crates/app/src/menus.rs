@@ -1,7 +1,7 @@
 use gpui::{App, Menu, MenuItem, SystemMenuType};
 
 use crate::actions::{
-    CloseWindow, InstallCli, NewSession, OpenSettings, Quit, ToggleCommandPalette,
+    CloseWindow, InstallCli, NewNote, NewSession, OpenSettings, Quit, ToggleCommandPalette,
     UseDarkAppearance, UseLightAppearance, UseSameAppearanceAsMacOs,
 };
 use crate::appearance::{self, Appearance};
@@ -21,6 +21,7 @@ pub fn set(cx: &mut App) {
         ]),
         Menu::new("File").items([
             MenuItem::action("New Session", NewSession),
+            MenuItem::action("New Note", NewNote),
             MenuItem::action("Close Window", CloseWindow),
         ]),
         Menu::new("View").items([

@@ -59,6 +59,7 @@ pub fn row_id(pick: &Pick) -> String {
         Pick::NoFolder => "palette-no-folder".to_string(),
         Pick::Folder(folder) => format!("palette-folder-{}", folder.display()),
         Pick::File(file) => format!("palette-file-{}", file.path.display()),
+        Pick::Note(note) => format!("palette-note-{}", note.0),
         Pick::PullRequest(_) => "palette-pull-request".to_string(),
         Pick::FilesLater => "palette-files-later".to_string(),
         Pick::Symbol(symbol) => {

@@ -36,6 +36,24 @@ pub enum Answer {
     DontSave,
 }
 
+impl Leaving {
+    pub fn closes_your_notes(&self) -> bool {
+        matches!(self, Leaving::Window | Leaving::App | Leaving::AppAndArms)
+    }
+}
+
+#[derive(Default)]
+pub struct Unsaved {
+    pub files: Vec<UnsavedFile>,
+    pub notes: Vec<String>,
+}
+
+impl Unsaved {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.notes.is_empty()
+    }
+}
+
 pub struct Answered {
     pub leaving: Leaving,
     pub files: Vec<FileKey>,
@@ -44,7 +62,7 @@ pub struct Answered {
 
 struct Asking {
     leaving: Leaving,
-    files: Vec<UnsavedFile>,
+    unsaved: Unsaved,
     focus: FocusHandle,
     focus_before: Option<FocusHandle>,
 }
@@ -63,14 +81,19 @@ impl SaveQuestion {
 
     #[cfg(test)]
     pub fn files(&self) -> Vec<String> {
-        let files = self.asking.iter().flat_map(|asking| &asking.files);
-        files.map(|file| file.path.to_string()).collect()
+        let unsaved = self.asking.iter().map(|asking| &asking.unsaved);
+        unsaved
+            .flat_map(|unsaved| {
+                let files = unsaved.files.iter().map(|file| file.path.to_string());
+                files.chain(unsaved.notes.iter().cloned())
+            })
+            .collect()
     }
 
     pub fn ask(
         &mut self,
         leaving: Leaving,
-        files: Vec<UnsavedFile>,
+        unsaved: Unsaved,
         window: &mut Window,
         cx: &mut Context<SaveQuestion>,
     ) {
@@ -82,7 +105,7 @@ impl SaveQuestion {
         focus.focus(window, cx);
         self.asking = Some(Asking {
             leaving,
-            files,
+            unsaved,
             focus,
             focus_before,
         });
@@ -107,7 +130,12 @@ impl SaveQuestion {
         if let Some(asking) = self.close(window, cx) {
             cx.emit(Answered {
                 leaving: asking.leaving,
-                files: asking.files.into_iter().map(|file| file.key).collect(),
+                files: asking
+                    .unsaved
+                    .files
+                    .into_iter()
+                    .map(|file| file.key)
+                    .collect(),
                 answer,
             });
         }
@@ -115,7 +143,7 @@ impl SaveQuestion {
 }
 
 fn question(asking: &Asking, cx: &Context<SaveQuestion>) -> impl IntoElement {
-    let title = labels::save_your_text(asking.files.len());
+    let title = labels::save_your_text(asking.unsaved.files.len() + asking.unsaved.notes.len());
     dialog_box("save-question", WIDTH, cx)
         .child(title_line(cx).child(title))
         .track_focus(&asking.focus)
@@ -132,17 +160,22 @@ fn question(asking: &Asking, cx: &Context<SaveQuestion>) -> impl IntoElement {
             }
         }))
         .child(labels::YOU_LOSE_WHAT_YOU_TYPED)
-        .child(files(&asking.files, cx))
+        .child(files(&asking.unsaved, cx))
         .child(buttons(cx))
 }
 
-fn files(files: &[UnsavedFile], cx: &Context<SaveQuestion>) -> impl IntoElement {
-    let rows = files.iter().map(|file| {
+fn files(unsaved: &Unsaved, cx: &Context<SaveQuestion>) -> impl IntoElement {
+    let of_repos = unsaved.files.iter().map(|file| {
+        let badge = badge_unless_scratch(&file.badge, BadgeSize::Medium, cx);
+        (badge, file.path.clone())
+    });
+    let notes = unsaved.notes.iter().map(|note| (None, note.into()));
+    let rows = of_repos.chain(notes).map(|(badge, path)| {
         div()
             .text_role(TextRole::Mono, cx)
             .text_color(hsla(cx.palette().text))
-            .children(badge_unless_scratch(&file.badge, BadgeSize::Medium, cx))
-            .child(div().min_w_0().truncate().child(file.path.clone()))
+            .children(badge)
+            .child(div().min_w_0().truncate().child(path))
     });
     dialog_rows("unsaved-files", rows, cx)
 }

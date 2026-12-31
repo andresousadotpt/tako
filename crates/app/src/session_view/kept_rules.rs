@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use gpui::{Context, Entity, Pixels, Point, Window};
 use tako_app::transcript::Entry;
 use tako_protocol::storage::RepoId;
@@ -55,14 +57,7 @@ impl SessionView {
     }
 
     pub(super) fn remeasure_the_card(&mut self, cx: &mut Context<SessionView>) {
-        let first = self
-            .shown
-            .as_ref()
-            .map_or(0, |shown| shown.task_rows.first.len());
-        let now = self.line_of_the_card(cx).map(|line| match line {
-            Line::TaskPrompt => 0..first,
-            Line::Entry(_, index) => first + index..first + index + 1,
-        });
+        let now = self.line_of_the_card(cx).map(|line| self.row_of(&line));
         let before = std::mem::replace(&mut self.rows_of_the_card, now.clone());
         self.scroller.update(cx, |scroller, cx| {
             for rows in [before, now].into_iter().flatten() {
@@ -70,6 +65,21 @@ impl SessionView {
             }
         });
         cx.notify();
+    }
+
+    pub(super) fn remeasure_the_line(&mut self, line: &Line, cx: &mut Context<SessionView>) {
+        let row = self.row_of(line);
+        self.scroller
+            .update(cx, |scroller, cx| scroller.remeasure_items(row, cx));
+    }
+
+    fn row_of(&self, line: &Line) -> Range<usize> {
+        let shown = self.shown.as_ref();
+        let first = shown.map_or(0, |shown| shown.task_rows.first.len());
+        match line {
+            Line::TaskPrompt => 0..first,
+            Line::Entry(_, index) => first + index..first + index + 1,
+        }
     }
 
     pub fn right_clicked(

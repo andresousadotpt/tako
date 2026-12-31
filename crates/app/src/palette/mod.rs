@@ -13,4 +13,5 @@ mod files;
 mod list;
 mod loop_rows;
 mod loops;
+mod notes;
 mod row;

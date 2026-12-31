@@ -8,7 +8,7 @@ use tako_protocol::file::{FileWithText, LineWithText};
 use tako_protocol::language_server::TextPlace;
 
 use super::*;
-use crate::editor::question::Leaving;
+use crate::editor::question::{Leaving, Unsaved};
 use crate::palette::panel::{PalettePanel, window_options};
 use crate::palette::rows::Pick;
 use crate::palette::view::{PickRow, WAIT_FOR_FILES};
@@ -325,7 +325,7 @@ fn an_action_waits_behind_a_question_in_the_window(cx: &mut TestAppContext) {
         .update(cx, |workspace, window, cx| {
             let question = workspace.save_question().clone();
             question.update(cx, |question, cx| {
-                question.ask(Leaving::Window, Vec::new(), window, cx)
+                question.ask(Leaving::Window, Unsaved::default(), window, cx)
             })
         })
         .unwrap();

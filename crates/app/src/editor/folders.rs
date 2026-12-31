@@ -67,6 +67,18 @@ impl SessionFolders {
         }
     }
 
+    pub fn only(folder: &Path) -> SessionFolders {
+        SessionFolders {
+            folders: vec![SessionFolder {
+                path: folder.to_path_buf(),
+                badge: name_of(folder),
+                repo: None,
+                is_worktree: false,
+                ask_from: folder.to_path_buf(),
+            }],
+        }
+    }
+
     pub fn names(&self, path: &Path) -> bool {
         self.named_place(path).is_some()
     }

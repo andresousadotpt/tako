@@ -7,6 +7,7 @@ use gpui_base::TextSelection;
 
 use crate::keep_rule::Line;
 use crate::session_view::SessionView;
+use crate::session_view::saved_answers::saved_answer;
 use crate::task_rows::{TaskRow, TaskRows};
 use crate::transcript_view::{ROW_GAP, Rows, named_line, you};
 
@@ -53,6 +54,11 @@ impl ThreadRows {
             .view
             .upgrade()
             .and_then(|view| view.read(cx).keep_rule_under(&line, cx));
+        let saved = self
+            .view
+            .upgrade()
+            .and_then(|view| view.read(cx).saved_answer_under(&line));
+        let saved = saved.map(|note| saved_answer(note, self.view.clone(), cx));
         let view = self.view.clone();
         row.on_mouse_down(MouseButton::Right, move |event, window, cx| {
             let text = TextSelection::selected_text(window, cx);
@@ -61,6 +67,7 @@ impl ThreadRows {
             })
             .ok();
         })
+        .children(saved.map(|saved| div().pt(GAP_ABOVE_THE_CARD).child(saved)))
         .children(card.map(|card| div().pt(GAP_ABOVE_THE_CARD).child(card)))
         .into_any_element()
     }

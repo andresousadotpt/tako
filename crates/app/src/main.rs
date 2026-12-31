@@ -44,6 +44,7 @@ mod message_log;
 mod mode_picker;
 mod model_picker;
 mod new_session;
+mod notes_page;
 mod on_off;
 mod open_in_terminal;
 mod pages;

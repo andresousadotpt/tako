@@ -122,6 +122,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::index::DocHit;
+    use tako_protocol::note::NoteId;
     use tako_testkit::sample;
 
     use super::*;
@@ -145,6 +146,7 @@ mod tests {
             hit: DocHit {
                 path: PathBuf::from("/home/.tako/notes/keys.md"),
                 kind: DocKind::Note,
+                note: Some(NoteId("keys".to_string())),
                 title: title.to_string(),
                 snippet: snippet.to_string(),
                 bot: None,

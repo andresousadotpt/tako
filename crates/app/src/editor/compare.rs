@@ -11,7 +11,6 @@ use gpui_component::diff::{
 
 use crate::editor::disk_edits::DiskEdits;
 use crate::editor::labels;
-use crate::editor::view::EditorView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -20,28 +19,42 @@ const LINES_AROUND_A_CHANGE: usize = 4;
 const LINES_NEAR_THE_TOP: usize = 200;
 const SIDE_PADDING: f32 = 13.;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Code(&'static str),
+    Prose,
+}
+
 pub struct Compare {
+    written: Written,
     edits: DiskEdits,
     diff: Entity<DiffState>,
 }
 
 impl Compare {
-    pub fn new(
+    pub fn new<V: 'static>(
         theirs: &str,
         yours: &str,
-        language: &'static str,
-        cx: &mut Context<EditorView>,
+        written: Written,
+        cx: &mut Context<V>,
     ) -> Compare {
         let edits = DiskEdits::between(theirs, yours);
         let hunks = edits.hunks(theirs, yours, LINES_AROUND_A_CHANGE);
-        let files = parse(&hunks).map(|file| file.with_language(language));
+        let files = parse(&hunks).map(|file| match written {
+            Written::Code(language) => file.with_language(language),
+            Written::Prose => file,
+        });
         let diff = cx.new(|cx| {
             DiffState::new(files, cx)
                 .with_mode(DiffMode::Split)
                 .with_inline_unit(None)
                 .with_context_lines(None)
         });
-        Compare { edits, diff }
+        Compare {
+            written,
+            edits,
+            diff,
+        }
     }
 
     pub fn render(&self, on_disk: SharedString, cx: &App) -> gpui::Div {
@@ -101,14 +114,21 @@ impl Compare {
         let yours = self.bands(DiffSide::Modified, self.edits.new_lines(), cx);
         let theirs = theirs.map(|band| band.with_background(hsla(palette.error_box)));
         let yours = yours.map(|band| band.with_background(hsla(palette.success_box)));
-        Diff::new(&self.diff)
+        let diff = Diff::new(&self.diff)
             .border_0()
             .header_visible(false)
             .sticky_header(false)
             .hunk_separator(DiffHunkSeparator::Simple)
             .change_indicator(DiffChangeIndicator::None)
             .change_background(false)
-            .decorations(theirs.chain(yours))
+            .decorations(theirs.chain(yours));
+        match self.written {
+            Written::Code(_) => diff,
+            Written::Prose => diff
+                .line_number(false)
+                .soft_wrap(true)
+                .text_role(TextRole::Body, cx),
+        }
     }
 
     fn bands(

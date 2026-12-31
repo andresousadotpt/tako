@@ -20,7 +20,7 @@ actions!(
     [SelectPrevious, SelectNext, PickChoice, CloseMenu]
 );
 
-const KEY_CONTEXT: &str = "ChoiceMenu";
+pub const KEY_CONTEXT: &str = "ChoiceMenu";
 const FIELD_CONTEXT: &str = "ChoiceMenu > Input";
 const WIDTH: f32 = 180.;
 const WIDTH_WITH_SEARCH: f32 = 218.;

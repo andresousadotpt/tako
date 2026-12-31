@@ -53,7 +53,7 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
 pub const KEY_CONTEXT: &str = "FileEditor";
-pub(super) const ROW_HEIGHT: f32 = 22.;
+pub(in crate::editor) const ROW_HEIGHT: f32 = 22.;
 const GAP_AFTER_THE_LINE_NUMBER: f32 = 14.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

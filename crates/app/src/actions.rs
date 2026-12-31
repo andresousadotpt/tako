@@ -10,7 +10,8 @@ use crate::parts::picture_cards;
 use crate::pull_requests::merge_order;
 use crate::{
     clear_card, compare_card, editor, explain_card, flash_round, focus, guess_card, menus,
-    new_session, plan_card, practice_page, session_view, settings_page, shell, terminal_tab,
+    new_session, notes_page, plan_card, practice_page, session_view, settings_page, shell,
+    terminal_tab,
 };
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
@@ -43,6 +44,7 @@ actions!(
         Fold,
         Unfold,
         NewSession,
+        NewNote,
         AddFolder,
         OpenInTerminal,
         StopSessionArms,
@@ -76,9 +78,11 @@ pub fn register(cx: &mut App) {
         KeyBinding::new("cmd-t", SearchSymbols, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("cmd-t", SearchSymbols, Some(palette_view::KEY_CONTEXT)),
         KeyBinding::new("cmd-n", NewSession, Some("Workspace")),
+        KeyBinding::new("alt-cmd-n", NewNote, Some("Workspace")),
         KeyBinding::new("cmd-t", OpenInTerminal, Some(OUTSIDE_THE_EDITOR)),
         KeyBinding::new("cmd-c", Copy, Some("Workspace")),
         KeyBinding::new("cmd-s", SaveFile, Some(editor::view::KEY_CONTEXT)),
+        KeyBinding::new("cmd-s", SaveFile, Some(notes_page::note::KEY_CONTEXT)),
         KeyBinding::new("ctrl--", GoBackAFile, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("f12", GoToDefinition, Some(editor::view::KEY_CONTEXT)),
         KeyBinding::new("shift-f12", FindUses, Some(editor::view::KEY_CONTEXT)),

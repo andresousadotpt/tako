@@ -1,7 +1,9 @@
 use std::fs;
+use std::time::Duration;
 
 use crate::agent_catalog::{AgentCatalogDialog, OpenTheCatalog};
 use crate::focus;
+use futures::future::{Either, select};
 use gpui::prelude::FluentBuilder;
 
 use gpui::{
@@ -16,12 +18,14 @@ use tako_app::live_sessions::LiveSession;
 use tako_app::terminal::TerminalKey;
 use tako_platform::launch_agent;
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource};
+use tako_protocol::note::NoteId;
+use tako_protocol::storage::RepoId;
 use tako_protocol::trust::TrustPlace;
 use tako_protocol::types::SessionId;
 use tako_protocol::{CallError, code};
 
 use crate::actions::{
-    AddFolder, CloseWindow, DeleteShownSession, NewSession, OpenInTerminal, SetMode,
+    AddFolder, CloseWindow, DeleteShownSession, NewNote, NewSession, OpenInTerminal, SetMode,
     StopSessionArms,
 };
 use crate::arms_page::ArmsPage;
@@ -36,11 +40,12 @@ use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::menu::NewTerminalHere;
 use crate::editor::open_files::{FileKey, UnsavedFile};
 use crate::editor::palette_actions::is_for_the_editor;
-use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion};
+use crate::editor::question::{Answer, Answered, Leaving, SaveQuestion, Unsaved};
 use crate::editor::view::OpenInEditor;
 use crate::link_state::{BannerAction, LinkState};
 use crate::main_area::Views;
 use crate::new_session::{NewSessionView, StartTask};
+use crate::notes_page::NotesPage;
 use crate::open_in_terminal::{ReviewTrust, ShowTerminal};
 use crate::pages::Page;
 use crate::palette::overlay;
@@ -54,6 +59,7 @@ use crate::repos_page::{ReposPage, StartASession};
 use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
+use crate::session_view::saved_answers::OpenTheNote;
 use crate::session_view::{AskAnAgent, SessionView};
 use crate::settings_page::{SettingsPage, agents::SignIn, sections::Section};
 use crate::side_pane::SaveAsAFolder;
@@ -68,19 +74,30 @@ pub enum Selection {
     Session(SessionId),
 }
 
-pub const PALETTE_ACTIONS: &[PaletteAction] = &[PaletteAction {
-    name: labels::NEW_SESSION,
-    keywords: &["start", "task"],
-    icon: IconName::Plus,
-    when: When::Always,
-    action: || Box::new(NewSession),
-}];
+pub const PALETTE_ACTIONS: &[PaletteAction] = &[
+    PaletteAction {
+        name: labels::NEW_SESSION,
+        keywords: &["start", "task"],
+        icon: IconName::Plus,
+        when: When::Always,
+        action: || Box::new(NewSession),
+    },
+    PaletteAction {
+        name: labels::notes::NEW_NOTE,
+        keywords: &["write", "keep", "markdown"],
+        icon: IconName::FileText,
+        when: When::Always,
+        action: || Box::new(NewNote),
+    },
+];
 
 struct OpenPalette {
     view: Entity<PaletteView>,
     had_focus: Option<FocusHandle>,
     _events: Subscription,
 }
+
+const LONGEST_WAIT_FOR_YOUR_NOTES: Duration = Duration::from_secs(3);
 
 pub struct Workspace {
     connection: Entity<Connection>,
@@ -90,6 +107,7 @@ pub struct Workspace {
     settings_page: Entity<SettingsPage>,
     agent_catalog: Entity<AgentCatalogDialog>,
     arms_page: Entity<ArmsPage>,
+    notes_page: Entity<NotesPage>,
     practice_page: Entity<PracticePage>,
     repos_page: Entity<ReposPage>,
     progress_page: Entity<ProgressPage>,
@@ -103,6 +121,7 @@ pub struct Workspace {
     focus_handle: FocusHandle,
     asking: bool,
     finding_code: Task<()>,
+    saving_your_notes: Task<()>,
     left_for_a_delete: Option<SessionId>,
     palette: Option<OpenPalette>,
     _subscriptions: Vec<Subscription>,
@@ -123,6 +142,7 @@ impl Workspace {
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let agent_catalog = cx.new(|cx| AgentCatalogDialog::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
+        let notes_page = cx.new(|cx| NotesPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
         let progress_page = cx.new(|cx| ProgressPage::new(connection.clone(), cx));
@@ -201,6 +221,13 @@ impl Workspace {
                 },
             ),
             cx.subscribe_in(
+                &notes_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
                 &progress_page,
                 window,
                 |workspace, _, start: &Start, window, cx| {
@@ -228,6 +255,13 @@ impl Workspace {
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &session_view,
+                window,
+                |workspace, _, open: &OpenTheNote, window, cx| {
+                    workspace.open_note(open.0.clone(), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -298,6 +332,7 @@ impl Workspace {
             settings_page,
             agent_catalog,
             arms_page,
+            notes_page,
             practice_page,
             repos_page,
             progress_page,
@@ -311,6 +346,7 @@ impl Workspace {
             focus_handle,
             asking: false,
             finding_code: Task::ready(()),
+            saving_your_notes: Task::ready(()),
             left_for_a_delete: None,
             palette: None,
             _subscriptions: subscriptions,
@@ -353,6 +389,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn notes_page(&self) -> &Entity<NotesPage> {
+        &self.notes_page
+    }
+
+    #[cfg(test)]
     pub fn practice_page(&self) -> &Entity<PracticePage> {
         &self.practice_page
     }
@@ -390,6 +431,10 @@ impl Workspace {
             self.settings_page.update(cx, |page, cx| page.leave(cx));
         }
         self.show_or_leave_the_arms_page(&selection, cx);
+        self.notes_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Notes) => page.open(cx),
+            _ => page.close(cx),
+        });
         self.practice_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Practice) => page.open(cx),
             _ => page.close(cx),
@@ -608,6 +653,32 @@ impl Workspace {
         self.new_session(window, cx);
     }
 
+    fn on_new_note(&mut self, _: &NewNote, window: &mut Window, cx: &mut Context<Workspace>) {
+        let repo = match &self.selection {
+            Selection::Session(session) => self.first_repo_of(session, cx),
+            Selection::Home | Selection::Page(_) | Selection::Settings => None,
+        };
+        self.go_to(Selection::Page(Page::Notes), window, cx);
+        self.notes_page
+            .update(cx, |page, cx| page.new_note(repo, window, cx));
+    }
+
+    fn first_repo_of(&self, session: &SessionId, cx: &Context<Workspace>) -> Option<RepoId> {
+        let live = self.connection.read(cx).live_sessions();
+        let info = live.session(session).map(LiveSession::info)?;
+        let folder = info
+            .folders
+            .iter()
+            .find(|folder| !info.is_scratch(folder))?;
+        info.newest_repo_of(folder).cloned()
+    }
+
+    pub fn open_note(&mut self, note: NoteId, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.go_to(Selection::Page(Page::Notes), window, cx);
+        self.notes_page
+            .update(cx, |page, cx| page.open_the_note(note, window, cx));
+    }
+
     fn copy_selected_text(&mut self, _: &Copy, window: &mut Window, cx: &mut Context<Workspace>) {
         let text = TextSelection::selected_text(window, cx);
         if text.is_empty() {
@@ -748,6 +819,7 @@ impl Workspace {
             PaletteEvent::PickTaskFolder { text } => self.pick_task_folder(text, window, cx),
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
+            PaletteEvent::OpenNote(note) => self.open_note(note.clone(), window, cx),
             PaletteEvent::OpenFile(PickedFile { session, path, at }) => {
                 self.go_to(Selection::Session(session.clone()), window, cx);
                 let file = OpenInEditor {
@@ -960,6 +1032,8 @@ impl Workspace {
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.repos_page
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
+        self.notes_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.session_view
             .update(cx, |view, cx| view.set_ask_error(error, cx));
     }
@@ -977,7 +1051,32 @@ impl Workspace {
         if self.save_question.read(cx).is_asking() {
             return;
         }
-        let unsaved = self.unsaved_files(&leaving, cx);
+        if !leaving.closes_your_notes() || !self.notes_page.read(cx).has_unsaved_text(cx) {
+            return self.ask_or_leave(leaving, window, cx);
+        }
+        let saving = self.save_your_notes(cx);
+        self.saving_your_notes = cx.spawn_in(window, async move |workspace, cx| {
+            saving.await;
+            workspace
+                .update_in(cx, |workspace, window, cx| {
+                    workspace.ask_or_leave(leaving, window, cx)
+                })
+                .ok();
+        });
+    }
+
+    fn save_your_notes(&self, cx: &mut Context<Workspace>) -> Task<()> {
+        let saving = self.notes_page.update(cx, |page, cx| page.save_all(cx));
+        let waited_enough = cx.background_executor().timer(LONGEST_WAIT_FOR_YOUR_NOTES);
+        cx.spawn(async move |_, _| {
+            if let Either::Right((_, saving)) = select(saving, waited_enough).await {
+                saving.detach();
+            }
+        })
+    }
+
+    fn ask_or_leave(&mut self, leaving: Leaving, window: &mut Window, cx: &mut Context<Workspace>) {
+        let unsaved = self.unsaved(&leaving, cx);
         if unsaved.is_empty() {
             return self.left(leaving, window, cx);
         }
@@ -987,6 +1086,18 @@ impl Workspace {
         self.save_question.update(cx, |question, cx| {
             question.ask(leaving, unsaved, window, cx)
         });
+    }
+
+    fn unsaved(&self, leaving: &Leaving, cx: &Context<Workspace>) -> Unsaved {
+        let notes = if leaving.closes_your_notes() {
+            self.notes_page.read(cx).unsaved_paths(cx)
+        } else {
+            Vec::new()
+        };
+        Unsaved {
+            files: self.unsaved_files(leaving, cx),
+            notes,
+        }
     }
 
     fn unsaved_files(&self, leaving: &Leaving, cx: &Context<Workspace>) -> Vec<UnsavedFile> {
@@ -1117,19 +1228,42 @@ impl Workspace {
             if !matches!(leaving, Leaving::Session(_)) {
                 editor.update(cx, |editor, _| editor.discard(files));
             }
+            if leaving.closes_your_notes() {
+                self.notes_page.update(cx, |page, cx| page.discard_all(cx));
+            }
             return self.left(leaving, window, cx);
         }
         let saving = editor.update(cx, |editor, cx| editor.save_all(files, cx));
         cx.spawn_in(window, async move |workspace, cx| {
-            let not_saved = saving.await;
+            if let Some(file) = saving.await {
+                return workspace
+                    .update_in(cx, |workspace, window, cx| {
+                        workspace.show_file(&file, window, cx)
+                    })
+                    .ok();
+            }
+            if leaving.closes_your_notes() {
+                let saving = workspace.update(cx, |workspace, cx| workspace.save_your_notes(cx));
+                saving.ok()?.await;
+            }
             workspace
-                .update_in(cx, |workspace, window, cx| match not_saved {
-                    Some(file) => workspace.show_file(&file, window, cx),
-                    None => workspace.leave(leaving, window, cx),
+                .update_in(cx, |workspace, window, cx| {
+                    let notes = workspace.notes_page.read(cx);
+                    if leaving.closes_your_notes() && notes.has_unsaved_text(cx) {
+                        workspace.show_an_unsaved_note(window, cx);
+                    } else {
+                        workspace.leave(leaving, window, cx);
+                    }
                 })
-                .ok();
+                .ok()
         })
         .detach();
+    }
+
+    fn show_an_unsaved_note(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.go_to(Selection::Page(Page::Notes), window, cx);
+        self.notes_page
+            .update(cx, |page, cx| page.show_an_unsaved_note(window, cx));
     }
 
     fn show_file(&mut self, file: &FileKey, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -1144,11 +1278,11 @@ fn ask_before_the_window_closes(window: &Window, cx: &mut Context<Workspace>) {
     window.on_window_should_close(cx, move |window, cx| {
         workspace
             .update(cx, |workspace, cx| {
-                let has_unsaved_files = !workspace.unsaved_files(&Leaving::Window, cx).is_empty();
-                if has_unsaved_files {
+                let has_unsaved_text = !workspace.unsaved(&Leaving::Window, cx).is_empty();
+                if has_unsaved_text {
                     workspace.leave(Leaving::Window, window, cx);
                 }
-                !has_unsaved_files
+                !has_unsaved_text
             })
             .unwrap_or(true)
     });
@@ -1171,6 +1305,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Workspace::close_window))
             .on_action(cx.listener(Workspace::copy_selected_text))
             .on_action(cx.listener(Workspace::on_new_session))
+            .on_action(cx.listener(Workspace::on_new_note))
             .on_action(cx.listener(Workspace::on_add_folder))
             .on_action(cx.listener(Workspace::on_open_in_terminal))
             .on_action(cx.listener(Workspace::on_set_mode))
@@ -1204,6 +1339,7 @@ impl Render for Workspace {
                     new_session: &self.new_session_view,
                     settings: &self.settings_page,
                     arms: &self.arms_page,
+                    notes: &self.notes_page,
                     practice: &self.practice_page,
                     repos: &self.repos_page,
                     progress: &self.progress_page,

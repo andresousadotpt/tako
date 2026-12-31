@@ -30,7 +30,9 @@ use tako_protocol::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use tako_protocol::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use tako_protocol::git_host::{GitHostCheckResult, GitHostSetParams, HostType};
 use tako_protocol::guess::TaskAnswerParams;
-use tako_protocol::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
+use tako_protocol::index::{
+    CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult, IndexStatusResult,
+};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
     EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, Language, LanguageServer,
@@ -696,6 +698,12 @@ impl Takod for FakeTakod {
 
     fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError> {
         self.answer(method::NOTE_SAVE_ANSWER, json!(params), || Err(no_answer()))
+    }
+
+    fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, CallError> {
+        self.answer(method::DOCS_SEARCH, json!(params), || {
+            Ok(DocsSearchResult::default())
+        })
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

@@ -117,7 +117,7 @@ fn no_image(_: &SharedUri) -> ImageSource {
     })
 }
 
-fn open_web_and_mail_links(
+pub fn open_web_and_mail_links(
     address: &SharedString,
     click: &ClickEvent,
     _: &mut Window,

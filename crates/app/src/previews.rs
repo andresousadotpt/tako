@@ -51,6 +51,7 @@ mod message_links;
 mod model_names;
 mod no_folder;
 mod no_remote;
+mod notes_page;
 mod palette_loops;
 mod palette_shortcut;
 mod palette_stage;

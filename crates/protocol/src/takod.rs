@@ -21,7 +21,9 @@ use crate::folder::{FolderRedoParams, FolderUndoParams, PutBack};
 use crate::ghost_prediction::{GhostPrediction, GhostPredictionAskParams};
 use crate::git_host::{GitHostCheckResult, GitHostSetParams};
 use crate::guess::TaskAnswerParams;
-use crate::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
+use crate::index::{
+    CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult, IndexStatusResult,
+};
 use crate::language_server::{
     EditSet, LanguageServer, LanguageServerCalls, LanguageServerCallsParams,
     LanguageServerCanRename, LanguageServerCanRenameParams, LanguageServerChoices,
@@ -134,6 +136,7 @@ pub trait Takod: Send + Sync {
     fn delete_note(&self, note: &NoteId) -> Result<DeletedNote, CallError>;
     fn restore_note(&self, deleted: &DeletedNote) -> Result<Note, CallError>;
     fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError>;
+    fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, CallError>;
     fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
     fn progress_month(&self) -> Result<ProgressMonthResult, CallError>;
     fn learner_reset(&self) -> Result<Empty, CallError>;
@@ -522,6 +525,10 @@ impl Takod for Client {
 
     fn save_answer(&self, params: &NoteSaveAnswerParams) -> Result<Note, CallError> {
         Client::save_answer(self, params)
+    }
+
+    fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, CallError> {
+        Client::search_docs(self, params)
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

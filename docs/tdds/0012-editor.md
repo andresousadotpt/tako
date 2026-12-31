@@ -42,7 +42,7 @@ Four other TDDs touch it:
 | Screen                                                          | What it shows for this build                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [12 Editor](../../design/previews/ship-a-feature/12-editor.png) | The editor in the right pane. A head with the repo badge, the path, a blue dot for unsaved text, and **Expand**. Line numbers, and the line with your caret on `ice`. Under it the ghost prediction in gray, with the chip "Writer · Tab to take". A hover card with a type. A status line: "Ln 9, Col 34", "No problems", "Ghost prediction on" |
-| [19 Notes](../../design/previews/notes/19-notes.png)            | A note. The Notes page decides its own Markdown view when it's built                                                                                                                                                                                                                                                                             |
+| [19 Notes](../../design/previews/notes/19-notes.png)            | A note. [TDD 0025](0025-notes.md#write) says how it looks while you read and while you write                                                                                                                                                                                                                                                     |
 
 Screen 12 also shows parts that other work builds: the card "Your line and the Writer's" (the learning loop), dictation (#17), and the terminal popover (#32).
 
@@ -156,7 +156,7 @@ What others do:
 - **Merging your text with an arm's.** You pick one side per file, and copy what you need from the other.
 - **Installing language servers.** tako shows you the command.
 - **The card "Your line and the Writer's" and the blank you fill.** They belong to the learning loop. The card can use the ghost prediction's data.
-- **The Notes page.** It decides its own Markdown view when it's built.
+- **The Notes page.** [TDD 0025](0025-notes.md) plans it. It uses this editor, its file store, and its checks on disk.
 - **Getting unsaved text back after a crash of the app.** Quitting and closing do ask.
 
 ## Design
@@ -294,7 +294,7 @@ No error has **Try again**: click the path again to open the file again.
 
 **A Markdown file** opens in the same editor as code, with line numbers and the code font. Only soft wrap is added. The text gets its own colors, like [screen 124](../../design/previews/editor/124-markdown-file.png): see [Colors for Markdown](#colors-for-markdown). Links, images, and HTML stay text: a click only moves the caret, and nothing loads.
 
-**No Markdown mode for now.** It would hide the line numbers and use the interface font. The library can't change the size of a heading or hide the marks, so the mode would hardly differ from this. @andresousadotpt decided that on 2026-12-22. It can come back with the Notes page.
+**No Markdown mode for now.** It would hide the line numbers and use the interface font. The library can't change the size of a heading or hide the marks, so the mode would hardly differ from this. @andresousadotpt decided that on 2026-12-22. A [note](0025-notes.md#write) does it: no line numbers, the interface font, and its marks show only while you write.
 
 ### Save
 

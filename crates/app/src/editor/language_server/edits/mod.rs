@@ -35,7 +35,7 @@ use crate::editor::edit_sets::changes::{CantRead, FileChange};
 use crate::editor::edit_sets::{DoesntFit, OneEdit, edits_of_one_file};
 use crate::editor::keep_place::{Moved, change_and_keep_the_place};
 use crate::editor::open_files::FileKey;
-use crate::editor::view::EditorView;
+use crate::editor::view::{EditorView, ROW_HEIGHT};
 
 #[derive(Default)]
 pub struct Edits {
@@ -220,7 +220,7 @@ pub(super) fn put_in_one_step(
     let put_in = |state: &mut EditorState, window: &mut Window, cx: &mut Context<_>| {
         state.insert_completion(&new, edit.replaced.clone(), window, cx);
     };
-    change_and_keep_the_place(text, moved, put_in, window, cx);
+    change_and_keep_the_place(text, moved, put_in, ROW_HEIGHT, window, cx);
     if let Some(had_your_keys) = had_your_keys {
         had_your_keys.focus(window, cx);
     }

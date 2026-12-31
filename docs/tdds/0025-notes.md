@@ -137,7 +137,7 @@ The list shows all notes, the last changed one first. That's the time of the fil
 | `notes`      | Per note: `name`, `session`, the first words for the list, and why it can't be read                            |
 | `note_areas` | One row per link to an area: the note, `code` or `concept`, the path or the name, and a key to compare them by |
 
-The command palette finds notes with `docs.search`, as [TDD 0013](0013-command-palette.md) plans. It gets the action **New note** too.
+The command palette finds notes with `docs.search`, and shows the ones with all your words in the title, as [TDD 0013](0013-command-palette.md#what-the-palette-lists) says. It has the action **New note** too.
 
 ### Write
 
@@ -275,7 +275,7 @@ Retries must use the same **key**, or the server can't spot a repeat.
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | A save, or `note.create`               | "tako can't save this note: No space left on device." Your text stays. tako tries again when you type, and on ⌘S |
 | `takod` is down, and the note is new   | The bottom line says "Waiting for takod…". The text is saved when it's back                                      |
-| You quit with text that can't be saved | The question of screen 77: **Save**, **Don't save**, or **Cancel**                                               |
+| You quit with text that can't be saved | The question of screen 77: **Save**, **Don't save**, or **Cancel**. It comes after 3 seconds at most             |
 | A note's fields don't parse            | "tako can't read the first lines of this note: line 3, column 5", and the reason                                 |
 | A note is too big, or isn't text       | Its row, and "tako can't open this note", with the reason                                                        |
 | The list or the search                 | "tako can't list your notes." with the reason, and **Ask an agent**                                              |
@@ -336,16 +336,16 @@ They replace these texts of screen 19:
 
 Each step is one pull request, and leaves tako working.
 
-1. **The file and the index.** `notes/file`, the two tables, the fields that the index reads, broken files, and `session` in the retro's note.
-2. **What an arm gets.** The four rules, for `search` and `read`. Update [TDD 0007](0007-mcp.md) and [Notes](../learning/notes.md).
-3. **List and search.** `note.list`, `note.get`, `note.list_filters`, `note.changed`, and the speed check.
+1. **The file and the index.** `notes/file`, the two tables, the fields that the index reads, broken files, and `session` in the retro's note. Done.
+2. **What an arm gets.** The four rules, for `search` and `read`. Update [TDD 0007](0007-mcp.md) and [Notes](../learning/notes.md). Done.
+3. **List and search.** `note.list`, `note.get`, `note.list_filters`, `note.changed`, and the speed check. Done.
 4. **The drawings:** screens 265 and 266. Done.
-5. **The page, to read.** The list, the search, the filters, the open note, and screens 248 to 251. Notes in the palette.
-6. **Write.** `note.create`, the editor in the page, saving, a file that changed, the buttons, ⌥⌘N, and **New note**. Update [TDD 0003](0003-storage.md), [TDD 0009](0009-theme.md), and [TDD 0013](0013-command-palette.md) with the exception for a note's text.
-7. **Links.** `note.find_links`, `note.link`, and the menu.
-8. **Delete and undo.** `.trash`, `note.delete`, and `note.restore`.
-9. **Save this.** `note.save_answer`, and the line in the thread.
-10. **Side-by-side check** of screens 19, 248 to 251, 265, and 266, in light and dark, with `make previews`.
+5. **The page, to read.** The list, the search, the filters, the open note, and screens 248 to 251. Notes in the palette. Done.
+6. **Write.** `note.create`, the editor in the page, saving, a file that changed, the buttons, ⌥⌘N, and **New note**. Update [TDD 0003](0003-storage.md#tako) with the exception for a note's text, and [TDD 0013](0013-command-palette.md). Done.
+7. **Links.** `note.find_links`, `note.link`, and the menu. Done.
+8. **Delete and undo.** `.trash`, `note.delete`, and `note.restore`. Done.
+9. **Save this.** `note.save_answer`, and the line in the thread. Done.
+10. **Side-by-side check** of screens 19, 248 to 251, 265, and 266, in light and dark, with `make previews`. Done.
 
 #59 is done after step 10. "Bots can write notes" moves to #86.
 

@@ -9,6 +9,7 @@ use tako_protocol::storage::RepoId;
 
 use crate::index::code::{CodeFilter, CodeReader};
 use crate::index::store::StoreError;
+use crate::notes::id;
 
 pub const DEFAULT_LIMIT: u32 = 20;
 pub const MAX_LIMIT: u32 = 200;
@@ -139,9 +140,12 @@ fn find_docs(
                 only_notes_of,
             ],
             |row| {
+                let path_in_home: String = row.get(1)?;
+                let kind = DocKind::from_name(&row.get::<_, String>(2)?).unwrap_or(DocKind::Note);
                 let hit = DocHit {
-                    path: PathBuf::from(row.get::<_, String>(0)?).join(row.get::<_, String>(1)?),
-                    kind: DocKind::from_name(&row.get::<_, String>(2)?).unwrap_or(DocKind::Note),
+                    path: PathBuf::from(row.get::<_, String>(0)?).join(&path_in_home),
+                    kind,
+                    note: (kind == DocKind::Note).then(|| id::of(&path_in_home)),
                     title: row.get(3)?,
                     snippet: row.get(4)?,
                     bot: row.get(5)?,

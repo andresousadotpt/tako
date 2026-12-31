@@ -11,7 +11,7 @@ use gpui_component::input::{EditorState, LineDecoration, LineDecorationProvider}
 use tako_protocol::arm::ArmId;
 
 use crate::actions::CloseWindow;
-use crate::editor::compare::Compare;
+use crate::editor::compare::{Compare, Written};
 use crate::editor::disk_edits::DiskEdits;
 use crate::editor::disk_look::{DiskText, Look, Seen, Stamp, look};
 use crate::editor::file_store::{CantOpen, CantSave, DiskFile};
@@ -19,7 +19,7 @@ use crate::editor::folders::SessionFolders;
 use crate::editor::keep_place::{Moved, change_and_keep_the_place};
 use crate::editor::labels;
 use crate::editor::open_files::{Conflict, FileKey, OpenFile};
-use crate::editor::view::{EditorView, Shown};
+use crate::editor::view::{EditorView, ROW_HEIGHT, Shown};
 use crate::editor::who::Moment;
 use crate::parts::banner::{Banner, Tone, banner};
 use crate::parts::button::{ButtonKind, button};
@@ -381,7 +381,12 @@ impl OpenFile {
     fn compare_with_theirs(&self, cx: &mut Context<EditorView>) -> Option<Compare> {
         let theirs = &self.theirs()?.text;
         let yours = self.now(cx).to_string();
-        Some(Compare::new(theirs, &yours, self.grammar(), cx))
+        Some(Compare::new(
+            theirs,
+            &yours,
+            Written::Code(self.grammar()),
+            cx,
+        ))
     }
 
     fn take(
@@ -410,7 +415,7 @@ impl OpenFile {
             state.set_selected_range(old, cx);
             state.replace(theirs.text[new].to_string(), window, cx);
         };
-        change_and_keep_the_place(&self.text, &moved, take, window, cx);
+        change_and_keep_the_place(&self.text, &moved, take, ROW_HEIGHT, window, cx);
     }
 
     fn light_up(&mut self, edits: &DiskEdits, cx: &mut Context<EditorView>) {

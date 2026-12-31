@@ -416,6 +416,7 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         | ConnectionEvent::DefinitionsChanged
         | ConnectionEvent::PracticeChanged(_)
         | ConnectionEvent::LearnerChanged
+        | ConnectionEvent::NotesChanged
         | ConnectionEvent::PullRequestsChanged
         | ConnectionEvent::LanguageServerProblems(_)
         | ConnectionEvent::LineDetailsChanged(..)

@@ -9,6 +9,7 @@ use gpui_component::ActiveTheme;
 use crate::arms_page::ArmsPage;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
+use crate::notes_page::NotesPage;
 use crate::pages::{EmptyState, Page};
 use crate::parts::button::NamedButton;
 use crate::practice_page::PracticePage;
@@ -32,6 +33,7 @@ pub struct Views<'a> {
     pub new_session: &'a Entity<NewSessionView>,
     pub settings: &'a Entity<SettingsPage>,
     pub arms: &'a Entity<ArmsPage>,
+    pub notes: &'a Entity<NotesPage>,
     pub practice: &'a Entity<PracticePage>,
     pub repos: &'a Entity<ReposPage>,
     pub progress: &'a Entity<ProgressPage>,
@@ -58,6 +60,7 @@ pub fn render(
 fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpui::AnyElement {
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
+        Selection::Page(Page::Notes) => views.notes.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
         Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
         Selection::Page(Page::Progress) => views.progress.clone().into_any_element(),

@@ -24,6 +24,7 @@ use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit_assets::IconName;
 use tako_protocol::CallError;
 use tako_protocol::file::{FileFindParams, FileFindResult, TextFound};
+use tako_protocol::note::NoteId;
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::types::SessionId;
@@ -41,6 +42,7 @@ use crate::palette::instead::Instead;
 use crate::palette::list::RowScroll;
 use crate::palette::loop_rows;
 use crate::palette::loops::{LoopSearch, Typed};
+use crate::palette::notes::NoteSearch;
 use crate::palette::panel;
 use crate::palette::registry::{Now, When};
 use crate::palette::row::{self, HEADING_HEIGHT, ROW_HEIGHT};
@@ -125,6 +127,7 @@ pub enum PaletteEvent {
     OpenSettingsSection(Section),
     OpenSession(SessionId),
     OpenFile(PickedFile),
+    OpenNote(NoteId),
     StartTask { session: SessionId, prompt: String },
     PickTaskFolder { text: String },
     ChangeShortcut,
@@ -202,6 +205,7 @@ pub struct PaletteView {
     symbols: SymbolSearch,
     asks_after_the_pause: Option<Task<()>>,
     text: TextSearch,
+    notes: NoteSearch,
     groups_shown: GroupsShown,
     instead_of_rows: Option<Instead>,
     colors: RefCell<LineColors>,
@@ -277,6 +281,7 @@ impl PaletteView {
             symbols: SymbolSearch::default(),
             asks_after_the_pause: None,
             text: TextSearch::default(),
+            notes: NoteSearch::default(),
             groups_shown: GroupsShown::Every,
             instead_of_rows: None,
             colors: RefCell::default(),
@@ -424,6 +429,7 @@ impl PaletteView {
             files: self.files.shown(),
             symbols: self.symbols.shown(),
             text: self.text.shown(),
+            notes: self.notes.shown(),
         };
         let name = |folder: &Path| rows::name_in_a_sentence(folder, &lists);
         let only_group = self.groups_shown.only().map(|group| match group {
@@ -536,9 +542,11 @@ impl PaletteView {
     fn search(&mut self, cx: &mut Context<PaletteView>) {
         if self.groups_shown == GroupsShown::Every {
             if PullRequestLink::parse(&self.field.read(cx).value()).is_some() {
+                self.notes.clear();
                 return self.files.clear();
             }
             self.search_files(cx);
+            self.search_notes(cx);
             self.read_the_loops(cx);
         }
         self.look_for_symbols(cx);
@@ -579,6 +587,37 @@ impl PaletteView {
             let found = finding.await;
             palette
                 .update(cx, |palette, cx| palette.files_found(found, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn search_notes(&mut self, cx: &mut Context<PaletteView>) {
+        let text = self.text_to_find(cx);
+        if text.is_empty() {
+            return self.notes.clear();
+        }
+        self.notes.want(text);
+        self.find_notes(cx);
+    }
+
+    fn find_notes(&mut self, cx: &mut Context<PaletteView>) {
+        if !self.linked(cx) {
+            return;
+        }
+        let Some(params) = self.notes.next_call() else {
+            return;
+        };
+        let connection = self.connection.clone();
+        let finding = connection.update(cx, |connection, cx| connection.search_docs(params, cx));
+        cx.spawn(async move |palette, cx| {
+            let found = finding.await;
+            palette
+                .update(cx, |palette, cx| {
+                    palette.notes.answer(found);
+                    palette.find_notes(cx);
+                    palette.list_rows_again(cx);
+                })
                 .ok();
         })
         .detach();
@@ -807,6 +846,7 @@ impl PaletteView {
             Pick::Text(line) => self.open_file(line.to_open(), cx),
             Pick::NewSession(task) | Pick::Urgent(task) => self.start_task(task, cx),
             Pick::Loop(picked) => self.pick_a_loop(&picked, window, cx),
+            Pick::Note(note) => cx.emit(PaletteEvent::OpenNote(note)),
             Pick::PullRequest(link) => self.read_pull_request(link, cx),
             Pick::FilesLater => {}
         }
@@ -1300,7 +1340,8 @@ fn enter_hint(pick: &Pick) -> &'static str {
         | Pick::File(_)
         | Pick::FilesLater
         | Pick::Symbol(_)
-        | Pick::Text(_) => labels::OPEN_HINT,
+        | Pick::Text(_)
+        | Pick::Note(_) => labels::OPEN_HINT,
     }
 }
 

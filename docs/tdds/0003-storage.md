@@ -181,7 +181,7 @@ A repo's folder, `~/.tako/repos/github.com/acme/api/`:
 - **Outside `~/.tako`.** An arm's temp files, like a `deny` file or a bot's `sandbox.sb` ([TDD 0006](0006-gates.md#seatbelt-backend)), go in `$TMPDIR/tako/arms/<arm>/`, mode `0700`. `takod` deletes the folder when the arm stops ([TDD 0005](0005-agents.md#start-plan)).
 - **Writes are atomic.** `takod` writes to a temp file in the same folder, syncs it, and renames it over the old one. A crash leaves the old file or the new one, never half of each.
 - **JSONL appends** add one whole line per write. A reader skips a last line with no newline: it's a write still in progress.
-- **Only `takod` writes** for the app and the CLI. They ask over the socket. You, your editor, and agents you approve write files directly. `takod` treats that as a hand edit.
+- **Only `takod` writes** for the app and the CLI. They ask over the socket. You, your editor, and agents you approve write files directly. `takod` treats that as a hand edit. The one exception is the text of a [note](0025-notes.md#write): the app saves it itself, and `takod` treats that as a hand edit too.
 
 #### First run
 
@@ -575,7 +575,7 @@ The fields, as #8 built them:
 
 | Name               | Params                                                                                                                                           | Result or payload                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `docs.search`      | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`                                    |
+| `docs.search`      | `query`, and optional `kinds` (`note`, `memory`, `fact`, `episode`, `knowledge`), `bot`, `repo`, `author`, `created_from`, `created_to`, `limit` | `hits`: `path`, `note` (the ID of a note), `kind`, `title`, `snippet`, `bot`, `repo`, `author`, `created`         |
 | `code.search`      | `query`, and optional `repo`, `lang`, `limit`, `by_meaning`                                                                                      | `hits`: `path`, `start_line`, `end_line`, `symbol`, `lang`, `repo`, `line`, `text`, `by_meaning`                  |
 | `index.status`     | none                                                                                                                                             | `rebuilding`, and `roots`: `root`, `kind` (`tako` or `library`), `state`, `files`, `total`, `error`, `meaning`    |
 | `index.rebuild`    | none                                                                                                                                             | `{}`                                                                                                              |

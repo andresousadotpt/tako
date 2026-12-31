@@ -3863,6 +3863,7 @@ fn index_messages() -> Vec<(&'static str, String)> {
                         "/Users/example/.tako/memory/github.com/acme/api/triage/facts/oauth.md",
                     ),
                     kind: DocKind::Fact,
+                    note: None,
                     title: "OAuth refresh".to_string(),
                     snippet: "**Refresh** tokens expire after thirty days".to_string(),
                     bot: Some("triage".to_string()),

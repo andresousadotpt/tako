@@ -6,8 +6,8 @@ Notes are only notes. [Business knowledge](model.md#business-knowledge) and the 
 
 ## Where notes come from
 
-- **You.** Create a note at any time, from anywhere: type or dictate it.
-- **A session.** Say "save this" during a session. tako also saves your [retro](../loops/README.md#the-retro) line as a note.
+- **You.** Press ⌥⌘N in tako, or press ⌘K and type "note". From another app, press ⌥ Space and type "note". You can't dictate a note yet.
+- **A session.** Send "save this", and tako saves the arm's last answer as a note. It costs no tokens. tako also saves your [retro](../loops/README.md#the-retro) line as a note.
 - **A bot.** For example, a [bot](../product/bots/README.md) that writes a summary of each session as a note.
 
 ## Write in Markdown
@@ -16,17 +16,28 @@ A note is a full Markdown page: headings, lists, links, code blocks. Write a sho
 
 The first lines of the file say who wrote it, when, for which repo, and in which session. tako writes them for you. Everything below them is yours.
 
+- **You read** a note with headings and lists, and no Markdown marks. Click in the text to write.
+- **It saves on its own.** ⌘S saves at once.
+- **Another app can change it too.** When it does and you have unsaved text, tako asks which one to keep. **Compare** shows both.
+
+[Screen 265](../../design/previews/notes/265-write-a-note.png) shows how you write.
+
 ## Find your notes
 
 Notes have their own page: a list on one side, the open note on the other.
 
 - **Search** all your notes.
 - **Filter** by who wrote it (you, a bot, tako), by repo, or by area.
+- **⌘K** finds a note by its title.
 - It works with thousands of notes, not only a few.
+
+## Delete a note
+
+Right-click a note and pick **Delete note**, or press ⌫ on it. tako doesn't ask. **Undo** stays in its place until you leave the page. After that, the file is in `~/.tako/notes/.trash` for 30 days.
 
 ## Where notes go
 
-A note can link to an area, a repo, or nothing.
+A note can link to an area, a repo, or nothing. Press **+ Link** to add a link. A note has at most one repo. When you make a note from a session, tako links it to the session's first repo.
 
 - Linked notes show on that node in the [brain map](model.md#brain-map).
 - Arms can search your notes, like the [knowledge library](../product/workspace.md#knowledge-library). [What arms see](#what-arms-see) says which ones.

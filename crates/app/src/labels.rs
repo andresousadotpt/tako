@@ -39,6 +39,7 @@ pub mod getting_an_agent;
 pub mod guess;
 pub mod keep_rule;
 pub mod loop_run;
+pub mod notes;
 pub mod palette_loops;
 pub mod plain_folder;
 pub mod practice;

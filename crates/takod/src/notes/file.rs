@@ -3,7 +3,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tako_protocol::note::WrittenBy;
+use tako_protocol::note::{Note, WrittenBy};
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
@@ -16,8 +16,6 @@ use crate::{numbered_file, timestamp};
 
 pub const MAX_NOTE_BYTES: usize = 1024 * 1024;
 
-const TOO_BIG: &str = "The file is over 1 MiB.";
-const NOT_TEXT: &str = "The file isn't UTF-8 text.";
 const NO_TIME: &str = "\"at\" isn't a time. Write it like 2026-12-28T19:04:05Z.";
 const NO_REPO: &str = "\"repo\" is empty. Write a repo, like github.com/example/api, or remove it.";
 
@@ -106,9 +104,9 @@ pub fn first_bytes(path: &Path) -> io::Result<Vec<u8>> {
 
 pub fn text_of<'a>(path: &Path, bytes: &'a [u8]) -> Result<&'a str, FileError> {
     if bytes.len() > MAX_NOTE_BYTES {
-        return Err(file_error(path, TOO_BIG));
+        return Err(file_error(path, Note::TOO_BIG));
     }
-    std::str::from_utf8(bytes).map_err(|_| file_error(path, NOT_TEXT))
+    std::str::from_utf8(bytes).map_err(|_| file_error(path, Note::NOT_TEXT))
 }
 
 impl NoteFile {
@@ -360,8 +358,8 @@ A retry sends the same write again.
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("big.md");
         for (contents, why) in [
-            (vec![b'a'; MAX_NOTE_BYTES + 100], TOO_BIG),
-            (b"caf\xe9".to_vec(), NOT_TEXT),
+            (vec![b'a'; MAX_NOTE_BYTES + 100], Note::TOO_BIG),
+            (b"caf\xe9".to_vec(), Note::NOT_TEXT),
         ] {
             fs::write(&path, contents).unwrap();
             let bytes = first_bytes(&path).unwrap();

@@ -50,7 +50,7 @@ Screen 6 shows one state. Screens 43 to 49 in [Scale](../../design/previews/scal
 
 ## Non-goals
 
-- **Search inside notes, or for code by its words.** `docs.search` and `code.search` keep their own screens. [Text search](0015-code-intelligence.md#text-search) finds an exact text in a session's files.
+- **Search inside notes, or for code by its words.** The palette finds a note by its title. The [Notes page](0025-notes.md#find) and `code.search` find the rest. [Text search](0015-code-intelligence.md#text-search) finds an exact text in a session's files.
 - **Files of every repo at once.** It searches the folders of one session. See [Open](#open).
 - **Learn from what you pick.** Ranking uses the text, the session state, and how recent a row is. tako stores no history of your searches.
 - **Your own shortcut per action.** Only **Open from any app** can change.
@@ -169,7 +169,7 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 | Text                          | Lines with your text, by file                                                                | `file.search_text` in `takod`             | Opens the file at the match                                           | [0015](0015-code-intelligence.md) |
 | Loops                         | `/debug`, with when to use it. Your own and a repo's show their stages                       | `loop.list` in `takod`                    | Puts the loop in the field                                            | -                                 |
 | Same task, urgent             | Your text, with the urgent loop                                                              | What you typed                            | Starts it in the urgent loop                                          | -                                 |
-| Notes                         | Title                                                                                        | `docs.search` in `takod`                  | Opens the note                                                        | #59                               |
+| Notes                         | Notes with every word you typed in the title                                                 | `docs.search` in `takod`                  | Opens the note                                                        | -                                 |
 | Code areas                    | "Take a 5-minute tour of api/auth"                                                           | The brain map                             | Starts the tour                                                       | #60                               |
 | Ask the Researcher            | Your text as a question                                                                      | What you typed                            | Starts the research loop                                              | #46                               |
 | Settings                      | "Settings: General", one row per section you can open. It also has the names of its settings | `settings_page/rows.rs`, in the app       | Opens the section                                                     | -                                 |
@@ -177,7 +177,7 @@ When the first program ended, macOS accepted the shortcut again. tako itself gav
 
 "-" ships with #40. A row that needs a later issue ships with that issue, and never shows before it works.
 
-The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The editor adds Go to definition, Go to declaration, Go to type definition, Go to implementations, Find uses, Symbols in the file, Problems list, Next problem, Previous problem, Completion, Signature help, Fold, and Unfold. **Symbols in the repo** and **Text search** switch the palette to only that group. In a session with only plain folders, the first is **Symbols in the folder** ([TDD 0015](0015-code-intelligence.md#symbols-in-the-repo)). The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, Delete session a trash can, Find uses and Text search a magnifier, each Go to row an arrow, Symbols in the file a tree, Symbols in the repo braces, Problems list a warning sign, Next and Previous problem an arrow down and up, Completion a text field with a caret, Signature help two parentheses, and Fold and Unfold their own arrows.
+The first **palette actions**: New session, Add a folder, Set mode (one row per mode), Stop all arms in this session, Close window, Install the `tako` command, the three Appearance choices, Quit tako, and Stop all and quit. The Notes page adds New note. The editor adds Go to definition, Go to declaration, Go to type definition, Go to implementations, Find uses, Symbols in the file, Problems list, Next problem, Previous problem, Completion, Signature help, Fold, and Unfold. **Symbols in the repo** and **Text search** switch the palette to only that group. In a session with only plain folders, the first is **Symbols in the folder** ([TDD 0015](0015-code-intelligence.md#symbols-in-the-repo)). The mockups don't show an icon for each one, so Stop all has a square, Close window an X, Install a terminal, both Quit rows an arrow out of a door, Delete session a trash can, Find uses and Text search a magnifier, each Go to row an arrow, Symbols in the file a tree, Symbols in the repo braces, Problems list a warning sign, Next and Previous problem an arrow down and up, Completion a text field with a caret, Signature help two parentheses, and Fold and Unfold their own arrows.
 
 **Delete session** deletes the session on screen, and asks first when you would lose changes ([TDD 0011](0011-git.md#removing-worktrees)). While an arm is in a turn or attached, it can't run.
 
@@ -258,6 +258,7 @@ The app asks `loop.list` for the chip's folder when the palette opens, when the 
 | ------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
 | The app, on the UI thread | Actions, pages, sessions, repos | They're in memory. Ranking takes far less than one frame, so the rows change with the key press |
 | `takod`                   | File paths                      | It owns the disk. The list can be large, and a walk can take a second                           |
+| `takod`                   | Notes                           | It has the index. The app asks on each key, and drops an old answer                             |
 | `takod`                   | Symbols                         | It runs the language servers. The app asks after a pause of 150 ms, not on each key             |
 | `takod`                   | Text in files                   | The same. The app searches only the text you haven't saved                                      |
 
@@ -273,7 +274,7 @@ Actions that can't run go under the ones that can. They must have every word you
 
 **The order of the groups:**
 
-- The group with the best row comes first. Files, Symbols, and then Text stay last, since they arrive later and mustn't push rows down. They don't change where New session goes, for the same reason.
+- The group with the best row comes first. Notes, Files, Symbols, and then Text stay last, since they arrive later and mustn't push rows down. They don't change where New session goes, for the same reason.
 - **New session goes last** when the query is one word, or when some row has every word you typed, letter for letter. So "bots" goes to Bots, and "flaky login" opens "Fix flaky login test".
 - **New session goes first** for any other text, like in screen 6. Under it, **Related** shows up to 5 sessions that share a word of 4 letters or more. It also goes first when nothing else matches.
 - A group with only gray rows goes under the ones that can run. ↑↓ skip gray rows.
@@ -357,6 +358,7 @@ It uses the [shared parts](0009-theme.md#shared-parts) and the [color roles](000
 | No sessions and no repos yet         | The actions and pages. New session says "No folder"                                                                                                             |
 | The first file walk still runs       | "Finding files…" in the Files group. The other groups work                                                                                                      |
 | `file.find` fails                    | "tako can't search files: " and the error, in the Files group                                                                                                   |
+| `docs.search` fails                  | "tako can't search your notes: " and the error, in the Notes group                                                                                              |
 | A folder can't be read               | "tako can't read ~/code/web", under the files of the other folders                                                                                              |
 | A folder has more than 500,000 files | "web has more than 500,000 files, so tako searches only some of them", under the files ([screen 193](../../design/previews/scale/193-palette-large-folder.png)) |
 | Several folders have a problem       | One line per folder. First the folders tako can't read, then the ones with too many files                                                                       |

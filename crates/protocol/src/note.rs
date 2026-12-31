@@ -107,6 +107,16 @@ pub struct Note {
     pub error: Option<FileError>,
 }
 
+impl Note {
+    pub const TOO_BIG: &str = "The file is over 1 MiB.";
+    pub const NOT_TEXT: &str = "The file isn't UTF-8 text.";
+
+    pub fn opens(&self) -> bool {
+        let error = self.error.as_ref();
+        error.is_none_or(|error| ![Note::TOO_BIG, Note::NOT_TEXT].contains(&error.message.as_str()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NoteAbout {

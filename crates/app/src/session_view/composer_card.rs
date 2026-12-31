@@ -56,6 +56,7 @@ impl SessionView {
             .when(can_shrink, |composer| composer.min_h_0())
             .children(self.how_clearing_ended(cx))
             .children(self.loop_cant_start(cx))
+            .children(self.answer_not_saved(cx))
             .child(card)
             .children(self.composer_errors(cx))
     }

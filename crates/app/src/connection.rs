@@ -4,6 +4,7 @@ pub mod folder_saves;
 mod indexes;
 mod language_servers;
 mod learner;
+mod notes;
 mod pull_requests;
 pub mod repo_settings;
 pub mod settings;
@@ -103,6 +104,7 @@ pub enum ConnectionEvent {
     DefinitionsChanged,
     PracticeChanged(PracticeChanged),
     LearnerChanged,
+    NotesChanged,
     PullRequestsChanged,
 }
 
@@ -1347,6 +1349,7 @@ impl Connection {
                 }
             }
             method::LEARNER_CHANGED => cx.emit(ConnectionEvent::LearnerChanged),
+            method::NOTE_CHANGED => cx.emit(ConnectionEvent::NotesChanged),
             method::PULL_REQUEST_CHANGED => {
                 if let Some(changed) = read_params::<PullRequests>(notification.params) {
                     self.pull_requests_changed(changed, cx);

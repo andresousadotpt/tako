@@ -48,6 +48,7 @@ use crate::flash_round::{BackToTheComposer, FlashRound, QuietMoment};
 use crate::guess_card::GuessCard;
 use crate::keep_rule::KeepRule;
 use crate::keep_rule::selection_menu::SelectionMenu;
+use crate::labels::notes::asks_to_save_the_answer;
 use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
 use crate::link_state::LinkState;
@@ -71,6 +72,7 @@ use crate::pull_requests::review_card::ReviewCard;
 use crate::pull_requests::summary::SummaryView;
 use crate::retro_card::RetroCard;
 use crate::session_header::{self, StopAll};
+use crate::session_view::saved_answers::SavedAnswers;
 use crate::side_pane::{PeekAnyway, Place, SaveAsAFolder, SidePane};
 use crate::task_controls::TaskControls;
 use crate::task_rows::TaskRows;
@@ -94,6 +96,7 @@ mod flash_round;
 mod kept_rules;
 mod loops;
 mod new_arm;
+pub mod saved_answers;
 mod sign_in;
 mod top_bar;
 mod your_part;
@@ -197,6 +200,7 @@ pub struct SessionView {
     unsent: BTreeMap<SessionId, String>,
     placeholder: String,
     composer_error: Option<String>,
+    saved_answers: SavedAnswers,
     sending: bool,
     answering: BTreeSet<PermissionId>,
     editors: BTreeMap<PermissionId, RuleEditor>,
@@ -439,6 +443,7 @@ impl SessionView {
             unsent: BTreeMap::new(),
             placeholder: labels::NEW_ARM_PLACEHOLDER.to_string(),
             composer_error: None,
+            saved_answers: SavedAnswers::default(),
             sending: false,
             answering: BTreeSet::new(),
             editors: BTreeMap::new(),
@@ -766,6 +771,7 @@ impl SessionView {
         self.load_error = None;
         self.picked = None;
         self.composer_error = None;
+        self.saved_answers.forget_what_went_wrong();
         self.cant_start = None;
         self.history_error = None;
         self.editors.clear();
@@ -794,6 +800,7 @@ impl SessionView {
     pub fn pick(&mut self, target: Target, cx: &mut Context<SessionView>) {
         self.picked = Some(target);
         self.composer_error = None;
+        self.saved_answers.forget_what_went_wrong();
         self.cant_start = None;
         self.sync(cx);
         cx.notify();
@@ -975,6 +982,14 @@ impl SessionView {
             shown_name(&self.agents, &info.agent),
             &jiff::tz::TimeZone::UTC,
         ))
+    }
+
+    #[cfg(test)]
+    pub fn say(&mut self, text: &str, window: &mut Window, cx: &mut Context<SessionView>) {
+        self.composer.update(cx, |composer, cx| {
+            composer.set_value(text.to_string(), window, cx)
+        });
+        self.send(window, cx);
     }
 
     #[cfg(test)]
@@ -1956,6 +1971,13 @@ impl SessionView {
             return;
         };
         let typed = self.composer.read(cx).value().trim().to_string();
+        if asks_to_save_the_answer(&typed)
+            && !self.sending
+            && let Some(session) = self.session.clone()
+        {
+            return self.save_the_last_answer(session, target, typed, window, cx);
+        }
+        self.saved_answers.forget_what_went_wrong();
         let prompt = match self.first_message(&target, cx) {
             Some(message) => message_card::prompt(message, &typed),
             None => typed,

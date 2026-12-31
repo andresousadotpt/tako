@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::{CallError, Client};
 use crate::meaning::Meaning;
 use crate::method;
+use crate::note::NoteId;
 use crate::storage::RepoId;
 use crate::types::Empty;
 
@@ -61,6 +62,7 @@ pub struct DocsSearchParams {
 pub struct DocHit {
     pub path: PathBuf,
     pub kind: DocKind,
+    pub note: Option<NoteId>,
     pub title: String,
     pub snippet: String,
     pub bot: Option<String>,

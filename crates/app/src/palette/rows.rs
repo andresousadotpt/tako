@@ -5,6 +5,7 @@ use gpui::SharedString;
 use gpui_kit_assets::IconName;
 use tako_protocol::file::{FileFindResult, FoundFile};
 use tako_protocol::language_server::TextPlace;
+use tako_protocol::note::NoteId;
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::storage::{ListedRepo, RepoId};
 use tako_protocol::types::{SessionId, SessionState, SessionSummary};
@@ -20,6 +21,7 @@ use crate::pages::Page;
 use crate::palette::files::ShownFiles;
 use crate::palette::loop_rows::{self, LoopPick};
 use crate::palette::loops::{LoopOfTask, ShownLoops, with_the_name};
+use crate::palette::notes::{self, ShownNotes};
 use crate::palette::registry::{self, Now, PaletteAction};
 use crate::palette::symbol_rows::{self, PickedSymbol};
 use crate::palette::symbol_search::ShownSymbols;
@@ -45,6 +47,7 @@ pub struct Lists<'a> {
     pub files: &'a ShownFiles,
     pub symbols: &'a ShownSymbols,
     pub text: &'a ShownText,
+    pub notes: &'a ShownNotes,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +103,7 @@ pub enum Pick {
     File(PickedFile),
     Symbol(PickedSymbol),
     Text(TextLine),
+    Note(NoteId),
     PullRequest(PullRequestLink),
     FilesLater,
 }
@@ -191,7 +195,7 @@ impl Candidate {
     }
 }
 
-fn has_every_word(name: &str, query: &str) -> bool {
+pub fn has_every_word(name: &str, query: &str) -> bool {
     let name = name.to_lowercase();
     query
         .to_lowercase()
@@ -218,6 +222,7 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
         return groups;
     }
     let mut groups = matching(query, lists);
+    groups.extend(notes::group(query, lists.notes));
     groups.extend(files_group(lists));
     groups.extend(symbol_rows::first_symbols(lists.symbols));
     groups.extend(text_rows::first_lines(lists.text));
@@ -728,7 +733,7 @@ pub fn only_new_session_matches(groups: &[Group]) -> bool {
 fn comes_from_takod(pick: &Pick) -> bool {
     matches!(
         pick,
-        Pick::File(_) | Pick::FilesLater | Pick::Symbol(_) | Pick::Text(_)
+        Pick::File(_) | Pick::FilesLater | Pick::Symbol(_) | Pick::Text(_) | Pick::Note(_)
     )
 }
 
@@ -809,6 +814,7 @@ mod tests {
             loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
+            notes: &ShownNotes::Nothing,
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -1014,6 +1020,7 @@ mod tests {
                 loops: &ShownLoops::Reading,
                 symbols: &ShownSymbols::Nothing,
                 text: &ShownText::Nothing,
+                notes: &ShownNotes::Nothing,
                 files: &ShownFiles::Nothing,
             };
             names_only_a_blocked_action(query, &lists)
@@ -1069,6 +1076,7 @@ mod tests {
             loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
+            notes: &ShownNotes::Nothing,
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -1112,6 +1120,7 @@ mod tests {
             loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
+            notes: &ShownNotes::Nothing,
             files: &ShownFiles::Nothing,
         };
         folders(query, TASK, &lists)
@@ -1292,6 +1301,7 @@ mod tests {
             loops: &ShownLoops::Reading,
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
+            notes: &ShownNotes::Nothing,
             now: &Now::default(),
             sessions: &[],
             asking: &BTreeMap::new(),

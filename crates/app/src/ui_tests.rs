@@ -61,6 +61,7 @@ mod menus;
 mod messages;
 mod new_session;
 mod no_folder;
+mod notes_page;
 mod open_in_terminal;
 mod palette;
 mod permission_box;
@@ -78,6 +79,7 @@ mod repos_page;
 mod reset;
 mod restart;
 mod retro;
+mod save_this;
 mod scribe;
 mod settings_page;
 mod shortcut;
@@ -289,8 +291,8 @@ fn new_session_goes_home(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_page_in_the_sidebar_shows_its_empty_state(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
-    harness.click("page-notes", cx);
-    assert_eq!(harness.selection(cx), Selection::Page(Page::Notes));
+    harness.click("page-schedules", cx);
+    assert_eq!(harness.selection(cx), Selection::Page(Page::Schedules));
     assert!(harness.is_on_screen("empty-state", cx));
 }
 

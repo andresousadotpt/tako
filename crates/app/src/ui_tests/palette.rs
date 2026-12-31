@@ -23,6 +23,7 @@ mod files;
 mod folders;
 mod links;
 mod loops;
+mod notes;
 mod panel;
 mod symbols;
 mod text;

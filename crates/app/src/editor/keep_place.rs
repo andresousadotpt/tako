@@ -1,21 +1,20 @@
 use gpui::{Context, Entity, Window};
 use gpui_component::input::EditorState;
 
-use crate::editor::view::{EditorView, ROW_HEIGHT};
-
 pub struct Moved<O, L> {
     pub offset: O,
     pub line: L,
 }
 
-pub fn change_and_keep_the_place(
+pub fn change_and_keep_the_place<V: 'static>(
     text: &Entity<EditorState>,
     moved: &Moved<impl Fn(usize) -> usize, impl Fn(usize) -> usize>,
     change: impl FnOnce(&mut EditorState, &mut Window, &mut Context<EditorState>),
+    row_height: f32,
     window: &mut Window,
-    cx: &mut Context<EditorView>,
+    cx: &mut Context<V>,
 ) {
-    let row_height = f64::from(ROW_HEIGHT);
+    let row_height = f64::from(row_height);
     text.update(cx, |state, cx| {
         let carets = state.selections().into_iter().map(|(range, reversed)| {
             let (start, end) = ((moved.offset)(range.start), (moved.offset)(range.end));
