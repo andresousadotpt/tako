@@ -48,6 +48,13 @@ impl Accepted {
             .map(|(path, _)| path.clone())
     }
 
+    pub fn how_many(&self, found: &Found) -> u32 {
+        let files = found.files.iter();
+        files
+            .filter(|(path, content)| self.has(path, content))
+            .count() as u32
+    }
+
     fn has(&self, path: &str, content: &Content) -> bool {
         match content {
             Content::Text(text) => self.copy(path, text).is_file(),

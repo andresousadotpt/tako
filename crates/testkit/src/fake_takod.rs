@@ -33,7 +33,7 @@ use tako_protocol::guess::TaskAnswerParams;
 use tako_protocol::index::{CodeSearchParams, CodeSearchResult, IndexStatusResult};
 use tako_protocol::language_server::{
     CallDirection, CallId, CallsOf, ColoredName, CompletionRow, CompletionRowDocs, EditBase,
-    EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, LanguageServer,
+    EditSet, FileEdits, FilePlace, FileSymbol, Fix, FunctionCall, Hint, Language, LanguageServer,
     LanguageServerCalls, LanguageServerCallsParams, LanguageServerCanRename,
     LanguageServerCanRenameParams, LanguageServerChoices, LanguageServerChoicesInARepo,
     LanguageServerChoicesInARepoParams, LanguageServerChoicesParams,
@@ -120,6 +120,7 @@ struct State {
     diffs: HashMap<(PathBuf, String), DiffReply>,
     pull_requests: FakePullRequests,
     replies: HashMap<&'static str, Reply>,
+    servers_in_a_repo: HashMap<Language, LanguageServerChoicesInARepo>,
     meanwhile: HashMap<&'static str, Meanwhile>,
     places: HashMap<PlaceKind, Vec<FilePlace>>,
     total_places: Option<usize>,
@@ -284,6 +285,15 @@ impl FakeTakod {
     pub fn set_reply(&self, method: &'static str, reply: impl Serialize) {
         let reply = serde_json::to_value(reply).expect("a fake reply must serialize");
         self.state().replies.insert(method, Reply::Answer(reply));
+    }
+
+    pub fn set_server_in_a_repo(&self, choices: LanguageServerChoices, accepted_files: u32) {
+        let language = choices.language;
+        let server = LanguageServerChoicesInARepo {
+            choices: Some(choices),
+            accepted_files,
+        };
+        self.state().servers_in_a_repo.insert(language, server);
     }
 
     pub fn while_it_answers(
@@ -1544,7 +1554,10 @@ impl Takod for FakeTakod {
         self.answer(
             method::LANGUAGE_SERVER_CHOICES_IN_A_REPO,
             json!(params),
-            || Ok(LanguageServerChoicesInARepo::default()),
+            || {
+                let servers = &self.state().servers_in_a_repo;
+                Ok(servers.get(&params.language).cloned().unwrap_or_default())
+            },
         )
     }
 

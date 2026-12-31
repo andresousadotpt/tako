@@ -9,11 +9,11 @@ use gpui_component::scroll::ScrollableElement;
 use tako_protocol::language_server::ProgramFile;
 use tako_protocol::trust::LineChange;
 
-use super::card::{Card, Placed};
+use super::card::Placed;
 use super::choice::{Choice, is_new};
 use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
+use super::form::{Form, ShowsAForm};
 use super::labels::{self, About};
-use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::dialog::title_line;
 use crate::parts::diff_line::diff_line;
@@ -30,13 +30,13 @@ pub(super) const BODY_LINE: f32 = 16.;
 pub(super) const INTRO_LINE: f32 = 20.;
 pub(super) const PADDING: f32 = 20.;
 
-pub fn choice_card(
-    card: &Card,
+pub fn choice_card<V: ShowsAForm>(
+    form: &Form,
     changed_by: Option<&str>,
     ask_error: Option<SharedString>,
-    cx: &Context<EditorView>,
+    cx: &Context<V>,
 ) -> Placed {
-    let choice = &card.choice;
+    let choice = &form.choice;
     let language = choice.choices.language;
     let body = div()
         .flex()
@@ -44,7 +44,7 @@ pub fn choice_card(
         .gap(px(14.))
         .px(px(PADDING - 1.))
         .pt(px(PADDING - 2.))
-        .child(title_line(cx).child(card.title()))
+        .child(title_line(cx).child(form.title()))
         .child(
             div()
                 .my(px(-(INTRO_LINE - BODY_LINE) / 2.))
@@ -67,7 +67,7 @@ pub fn choice_card(
                 .overflow_y_scrollbar()
                 .child(body),
         )
-        .child(foot(card, ask_error, cx));
+        .child(foot(form, ask_error, cx));
     Placed {
         card: shown,
         width: WIDTH,
@@ -75,7 +75,7 @@ pub fn choice_card(
     }
 }
 
-fn question(about: About, choice: &Choice, cx: &Context<EditorView>) -> Div {
+fn question<V: ShowsAForm>(about: About, choice: &Choice, cx: &Context<V>) -> Div {
     let (id, title, picked) = match about {
         About::WhereItRuns => (
             "where-it-runs",
@@ -239,8 +239,8 @@ fn file_box(file: &ProgramFile, own: RepoOrFolder, cx: &App) -> Div {
         }))
 }
 
-fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
-    let has_failed = card.has_failed_save();
+fn foot<V: ShowsAForm>(form: &Form, ask_error: Option<SharedString>, cx: &Context<V>) -> Div {
+    let has_failed = form.has_failed_save();
     div()
         .flex()
         .flex_col()
@@ -256,20 +256,24 @@ fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) 
                 .when(has_failed, |row| row.items_end())
                 .justify_between()
                 .gap(px(12.))
-                .child(foot_text(card, cx))
-                .child(foot_buttons(card, cx)),
+                .child(foot_text(form, cx))
+                .child(foot_buttons(form, cx)),
         )
         .children(ask_error.map(|error| cant_ask(error, cx)))
 }
 
-fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
+fn foot_text(form: &Form, cx: &App) -> Div {
     let palette = cx.palette();
-    if let Some(why) = card.why_not_saved() {
-        let language = card.choice.choices.language;
-        return failed_save_text(why, labels::still_off_with_your_answers(language), cx);
+    if let Some(why) = form.why_not_saved() {
+        let language = form.choice.choices.language;
+        return failed_save_text(
+            why,
+            labels::what_a_failed_save_keeps(language, form.choice.here),
+            cx,
+        );
     }
     let line = div().min_w_0();
-    let kept = card.keeps_answers.then_some(&card.choice);
+    let kept = form.keeps_answers.then_some(&form.choice);
     match kept.and_then(Choice::why_not_saved_yet) {
         Some(why) => line
             .debug_selector(|| "answers-not-saved-yet".to_string())
@@ -277,23 +281,23 @@ fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
             .child(why),
         None => line
             .text_color(hsla(palette.muted))
-            .child(labels::change_it_later(card.choice.own())),
+            .child(labels::change_it_later(form.choice.own())),
     }
 }
 
-fn foot_buttons(card: &Card, cx: &Context<EditorView>) -> Div {
-    let has_failed = card.has_failed_save();
+fn foot_buttons<V: ShowsAForm>(form: &Form, cx: &Context<V>) -> Div {
+    let has_failed = form.has_failed_save();
     let save: SharedString = if has_failed {
         labels::TRY_AGAIN.into()
-    } else if card.choice.starts_here() {
-        labels::start(card.choice.choices.language).into()
+    } else if form.choice.starts_here() {
+        labels::start(form.choice.choices.language).into()
     } else {
         labels::SAVE.into()
     };
     let secondary = ButtonKind::Secondary;
     let cancel = button("cancel-choice", crate::labels::CANCEL, secondary, cx)
         .debug_selector(|| "cancel-choice".to_string())
-        .on_click(cx.listener(|view, _, window, cx| view.close_card(window, cx)));
+        .on_click(cx.listener(|view, _, window, cx| view.close_the_form(window, cx)));
     let save = button("save-choice", save, ButtonKind::Primary, cx)
         .debug_selector(|| "save-choice".to_string())
         .on_click(cx.listener(|view, _, window, cx| view.send_the_choice(window, cx)));

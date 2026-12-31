@@ -6,9 +6,10 @@ use gpui_component::scroll::ScrollableElement;
 use tako_protocol::language_server::ProgramFile;
 use tako_protocol::trust::LineChange;
 
-use super::card::{Card, Placed};
+use super::card::Placed;
 use super::choice_card::PADDING;
 use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
+use super::form::{Form, ShowsAForm};
 use super::labels;
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
@@ -25,13 +26,13 @@ const ABOVE_THE_BUTTONS: f32 = 14.;
 const ABOVE_THE_BUTTONS_AFTER_A_FAILED_SAVE: f32 = 18.;
 
 pub fn review_card(
-    card: &Card,
+    form: &Form,
     changed: &ProgramFile,
     changed_by: Option<&str>,
     ask_error: Option<SharedString>,
     cx: &Context<EditorView>,
 ) -> Placed {
-    let choice = &card.choice;
+    let choice = &form.choice;
     let language = choice.choices.language;
     let body = div()
         .flex()
@@ -58,7 +59,7 @@ pub fn review_card(
                 .overflow_y_scrollbar()
                 .child(body),
         )
-        .child(foot(card, ask_error, cx));
+        .child(foot(form, ask_error, cx));
     Placed {
         card: shown,
         width: WIDTH,
@@ -119,7 +120,7 @@ fn changed_file(file: &ProgramFile, cx: &Context<EditorView>) -> Div {
         )
 }
 
-fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
+fn foot(form: &Form, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -128,14 +129,14 @@ fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) 
         .pt(px(14.))
         .pb(px(16.))
         .text_role(TextRole::Detail, cx)
-        .child(foot_text(card, cx))
-        .child(buttons(card.has_failed_save(), cx))
+        .child(foot_text(form, cx))
+        .child(buttons(form.has_failed_save(), cx))
         .children(ask_error.map(|error| cant_ask(error, cx)))
 }
 
-fn foot_text(card: &Card, cx: &Context<EditorView>) -> Div {
-    let language = card.choice.choices.language;
-    match card.why_not_saved() {
+fn foot_text(form: &Form, cx: &Context<EditorView>) -> Div {
+    let language = form.choice.choices.language;
+    match form.why_not_saved() {
         Some(why) => failed_save_text(why, labels::still_off_but_you_can_edit(language), cx),
         None => div()
             .text_color(hsla(cx.palette().muted))
@@ -163,6 +164,6 @@ fn buttons(has_failed: bool, cx: &Context<EditorView>) -> Div {
         .child(
             button("not-now", labels::NOT_NOW, ButtonKind::Primary, cx)
                 .debug_selector(|| "not-now".to_string())
-                .on_click(cx.listener(|view, _, window, cx| view.close_card(window, cx))),
+                .on_click(cx.listener(|view, _, window, cx| view.close_the_form(window, cx))),
         )
 }

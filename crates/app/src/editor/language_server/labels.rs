@@ -34,6 +34,7 @@ pub enum Here {
     YourFolder,
     ArmsWorktree,
     ScratchFolder,
+    ReposPage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,11 +304,14 @@ pub fn couldnt_save_your_answer(why: &str) -> String {
     format!("tako couldn't save your answer: {why}")
 }
 
-pub fn still_off_with_your_answers(language: Language) -> String {
-    format!(
-        "{} is still off here. Your answers stay in this card.",
-        name(language)
-    )
+pub fn what_a_failed_save_keeps(language: Language, here: Here) -> String {
+    const YOUR_ANSWERS: &str = "Your answers stay in this card.";
+    match here {
+        Here::ReposPage => YOUR_ANSWERS.to_string(),
+        Here::YourFolder | Here::ArmsWorktree | Here::ScratchFolder => {
+            format!("{} is still off here. {YOUR_ANSWERS}", name(language))
+        }
+    }
 }
 
 pub fn still_off_but_you_can_edit(language: Language) -> String {
@@ -411,8 +415,10 @@ pub fn who_changed(file: &Path, by: Option<&str>) -> String {
 
 pub fn why_it_stopped(language: Language, here: Here, own: RepoOrFolder) -> SharedString {
     let place = match (here, own) {
-        (Here::YourFolder, RepoOrFolder::Repo) => "your folder",
-        (Here::YourFolder, RepoOrFolder::Folder) | (Here::ScratchFolder, _) => "this folder",
+        (Here::YourFolder | Here::ReposPage, RepoOrFolder::Repo) => "your folder",
+        (Here::YourFolder | Here::ReposPage, RepoOrFolder::Folder) | (Here::ScratchFolder, _) => {
+            "this folder"
+        }
         (Here::ArmsWorktree, _) => "this worktree",
     };
     format!(

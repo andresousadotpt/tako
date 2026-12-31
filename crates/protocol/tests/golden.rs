@@ -1189,7 +1189,7 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     digest: trust_digest(),
                     program_files: Vec::new(),
                 }),
-                accepted_every_file: true,
+                accepted_files: 0,
             }),
         ),
         (

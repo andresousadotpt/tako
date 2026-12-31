@@ -33,6 +33,7 @@ enum Look {
 
 impl Render for ReposPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<ReposPage>) -> impl IntoElement {
+        self.focus_a_card_you_came_back_to(window, cx);
         let rows = self.rows(cx);
         let page = div()
             .debug_selector(|| "repos-page".to_string())
@@ -54,6 +55,7 @@ impl Render for ReposPage {
                 .child(head(cx))
                 .child(in_the_list_column(self.no_repos_yet(cx)));
         }
+        let page = page.children(self.card_over_the_page(cx));
         if !is_narrow(window) {
             let shown = self.shown_in_the_panel(&rows);
             let list = self.list_column(&rows, shown, Look::BesideThePanel, cx);

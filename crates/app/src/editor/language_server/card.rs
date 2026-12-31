@@ -2,8 +2,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, App, AppContext, ClickEvent, ClipboardItem, Context, Div, EventEmitter,
-    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString,
-    Styled, Task, Window, div, px,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, SharedString, Styled, Task,
+    Window, div, px,
 };
 use tako_protocol::language_server::{
     LanguageServer, LanguageServerChoices, LanguageServerChoicesParams, LanguageServerChooseParams,
@@ -14,6 +14,7 @@ use tako_protocol::{CallError, code};
 
 use super::choice::{Answers, Choice};
 use super::choice_card::choice_card;
+use super::form::{Form, Kind, ShowsAForm};
 use super::kept_answers::{AskedIn, Question};
 use super::labels::{self, Here};
 use super::review_card::review_card;
@@ -39,23 +40,11 @@ pub struct ReviewRepoTrust(pub TrustPlace);
 
 pub struct Card {
     pub(super) file: FileKey,
-    pub(super) repo: SharedString,
-    pub(super) choice: Choice,
     question: Option<Question>,
-    pub(super) keeps_answers: bool,
-    kind: Kind,
-    focus: FocusHandle,
-    is_sending: bool,
-    save_error: Option<String>,
+    form: Form,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Choice,
-    Review,
-}
-
-pub(super) struct Placed {
+pub struct Placed {
     pub card: Div,
     pub width: f32,
     pub from_the_bottom: f32,
@@ -63,30 +52,44 @@ pub(super) struct Placed {
 
 impl EventEmitter<ReviewRepoTrust> for EditorView {}
 
-impl Kind {
-    fn for_choice(self, choice: &Choice) -> Kind {
-        match self {
-            Kind::Review if choice.only_change().is_some() => Kind::Review,
-            Kind::Review | Kind::Choice => Kind::Choice,
+impl ShowsAForm for EditorView {
+    fn form(&mut self) -> Option<&mut Form> {
+        self.language.card.as_mut().map(|card| &mut card.form)
+    }
+
+    fn send_the_choice(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+        if let Some(card) = &self.language.card {
+            self.send_answers(card.form.choice.answers(), window, cx);
         }
     }
-}
 
-impl Card {
-    pub(super) fn title(&self) -> String {
-        labels::when_may_it_run(self.choice.choices.language, &self.repo)
+    fn close_the_form(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
+        if let Some(card) = self.language.card.take() {
+            if let (Kind::Choice, Some(question)) = (card.form.kind, &card.question) {
+                self.language.kept_answers.forget(question);
+            }
+            self.focus_the_text(window, cx);
+            cx.notify();
+        }
     }
 
-    pub(super) fn has_failed_save(&self) -> bool {
-        self.save_error.is_some()
-    }
-
-    pub(super) fn why_not_saved(&self) -> Option<String> {
-        let why = self.save_error.as_ref()?;
-        Some(match self.kind {
-            Kind::Choice => labels::couldnt_save_your_choice(why),
-            Kind::Review => labels::couldnt_save_your_answer(why),
-        })
+    fn ask_an_agent_about_the_failed_save(&mut self, cx: &mut Context<EditorView>) {
+        let Some(card) = self.language.card.as_ref() else {
+            return;
+        };
+        let Some(why) = card.form.why_not_saved() else {
+            return;
+        };
+        let file = self.files.get(&card.file);
+        let failure = Failure {
+            path: &card.file.path,
+            place: file.and_then(|file| file.disk.place.as_ref()),
+            message: why.into(),
+        };
+        self.ask_an_agent_about(&failure, cx);
+        if let Some(form) = self.form() {
+            form.keeps_answers = form.kind == Kind::Choice;
+        }
     }
 }
 
@@ -184,7 +187,7 @@ impl EditorView {
 
     #[cfg(test)]
     pub fn card_title(&self) -> Option<String> {
-        self.language.card.as_ref().map(Card::title)
+        self.language.card.as_ref().map(|card| card.form.title())
     }
 
     #[cfg(test)]
@@ -297,8 +300,7 @@ impl EditorView {
         let Some(file) = self.shown_file().filter(|file| &file.key == key) else {
             return;
         };
-        let mut choice = Choice::new(choices, here(file, cx));
-        let kind = kind.for_choice(&choice);
+        let choice = Choice::new(choices, here(file, cx));
         let folder = file.disk.place.as_ref().map(|place| &place.folder);
         let repo = folder.map_or_else(String::new, |folder| match &folder.repo {
             Some(repo) => name_of_repo(repo, cx),
@@ -312,45 +314,22 @@ impl EditorView {
             language: choice.choices.language,
         });
         self.put_the_card_away();
+        let mut form = Form::new(repo.into(), choice, kind, cx.focus_handle());
         let kept = question
             .as_ref()
-            .filter(|_| kind == Kind::Choice)
+            .filter(|_| form.kind == Kind::Choice)
             .and_then(|question| self.language.kept_answers.take(question));
         if let Some(answers) = kept {
-            choice.pick(answers);
+            form = form.with_kept_answers(answers);
         }
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
+        form.focus.focus(window, cx);
         self.language.card = Some(Card {
             file: key.clone(),
-            repo: repo.into(),
             question,
-            keeps_answers: kept.is_some(),
-            kind,
-            choice,
-            focus,
-            is_sending: false,
-            save_error: None,
+            form,
         });
         self.close_hover_card(cx);
         cx.notify();
-    }
-
-    pub(super) fn change_the_choice(
-        &mut self,
-        change: impl FnOnce(&mut Choice),
-        cx: &mut Context<EditorView>,
-    ) {
-        if let Some(card) = self.language.card.as_mut().filter(|card| !card.is_sending) {
-            change(&mut card.choice);
-            cx.notify();
-        }
-    }
-
-    pub fn send_the_choice(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
-        if let Some(card) = &self.language.card {
-            self.send_answers(card.choice.answers(), window, cx);
-        }
     }
 
     pub(super) fn send_answers(
@@ -359,11 +338,11 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<EditorView>,
     ) {
-        let Some(card) = self.language.card.as_mut().filter(|card| !card.is_sending) else {
+        let card = self.language.card.as_mut();
+        let Some(card) = card.filter(|card| !card.form.is_sending) else {
             return;
         };
-        card.is_sending = true;
-        card.save_error = None;
+        card.form.starts_to_send();
         let file = card.file.clone();
         let question = card.question.clone();
         let params = LanguageServerChooseParams {
@@ -371,7 +350,7 @@ impl EditorView {
             path: file.path.clone(),
             run_in: answers.run_in,
             repo_code: answers.repo_code,
-            digest: card.choice.choices.digest.clone(),
+            digest: card.form.choice.choices.digest.clone(),
         };
         let choosing = self.connection.update(cx, |connection, cx| {
             connection.choose_language_server(params, cx)
@@ -405,14 +384,13 @@ impl EditorView {
             return;
         };
         match chosen {
-            Ok(_) => self.close_card(window, cx),
+            Ok(_) => self.close_the_form(window, cx),
             Err(CallError::Rpc(error)) if error.code == code::TRUST_CHANGED => {
                 self.load_the_card_again(window, cx);
             }
             Err(error) => {
                 tracing::warn!(%error, "can't save the choice of a language server");
-                card.is_sending = false;
-                card.save_error = Some(error.to_string());
+                card.form.wasnt_sent(error.to_string());
                 cx.notify();
             }
         }
@@ -430,14 +408,8 @@ impl EditorView {
                 let Some(card) = card.filter(|card| card.file == file) else {
                     return;
                 };
-                card.is_sending = false;
-                match choices {
-                    Ok(choices) => {
-                        card.choice = card.choice.with_new_choices(choices);
-                        card.kind = card.kind.for_choice(&card.choice);
-                    }
-                    Err(error) => card.save_error = Some(error.to_string()),
-                }
+                card.form
+                    .read_again(choices.map_err(|error| error.to_string()));
                 cx.notify();
             })
             .ok();
@@ -445,41 +417,17 @@ impl EditorView {
         .detach();
     }
 
-    pub(super) fn ask_an_agent_about_the_failed_save(&mut self, cx: &mut Context<EditorView>) {
-        let Some(card) = self.language.card.as_ref() else {
-            return;
-        };
-        let Some(why) = card.why_not_saved() else {
-            return;
-        };
-        let file = self.files.get(&card.file);
-        let failure = Failure {
-            path: &card.file.path,
-            place: file.and_then(|file| file.disk.place.as_ref()),
-            message: why.into(),
-        };
-        self.ask_an_agent_about(&failure, cx);
-        if let Some(card) = self.language.card.as_mut() {
-            card.keeps_answers = card.kind == Kind::Choice;
-        }
-    }
-
-    pub(super) fn close_card(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
-        if let Some(card) = self.language.card.take() {
-            if let (Kind::Choice, Some(question)) = (card.kind, &card.question) {
-                self.language.kept_answers.forget(question);
-            }
-            self.focus_the_text(window, cx);
-            cx.notify();
-        }
-    }
-
     fn put_the_card_away(&mut self) {
-        let Some(card) = self.language.card.take().filter(|card| card.keeps_answers) else {
+        let Some(card) = self
+            .language
+            .card
+            .take()
+            .filter(|card| card.form.keeps_answers)
+        else {
             return;
         };
         if let Some(question) = card.question {
-            let answers = card.choice.answers();
+            let answers = card.form.choice.answers();
             self.language.kept_answers.keep(question, answers);
         }
     }
@@ -528,7 +476,7 @@ impl EditorView {
         } else if self.language.hover.is_some() || self.language.card.is_some() {
             cx.stop_propagation();
             self.close_hover_card(cx);
-            self.close_card(window, cx);
+            self.close_the_form(window, cx);
         } else if self.shows_a_problem_card() {
             cx.stop_propagation();
             self.close_the_problem_card(cx);
@@ -547,26 +495,27 @@ impl EditorView {
     pub(in crate::editor) fn render_card(&self, cx: &Context<EditorView>) -> Option<AnyElement> {
         let card = self.language.card.as_ref()?;
         let file = self.shown_file().filter(|file| file.key == card.file)?;
+        let form = &card.form;
         let ask_error = self
             .ask_error_about(&card.file.path)
-            .filter(|_| card.has_failed_save());
-        let placed = match (card.kind, card.choice.only_change()) {
+            .filter(|_| form.has_failed_save());
+        let placed = match (form.kind, form.choice.only_change()) {
             (Kind::Review, Some(changed)) => {
                 let by = self.who_wrote(file, &changed.path, cx);
-                review_card(card, changed, by.as_deref(), ask_error, cx)
+                review_card(form, changed, by.as_deref(), ask_error, cx)
             }
             (Kind::Review | Kind::Choice, _) => {
-                let mut arms = card
+                let mut arms = form
                     .choice
                     .changed_files()
                     .into_iter()
                     .map(|changed| self.who_wrote(file, &changed.path, cx));
                 let first = arms.next().flatten();
                 let by = first.filter(|first| arms.all(|arm| arm.as_ref() == Some(first)));
-                match card.choice.here {
-                    Here::ScratchFolder => scratch_card(card, by.as_deref(), ask_error, cx),
-                    Here::YourFolder | Here::ArmsWorktree => {
-                        choice_card(card, by.as_deref(), ask_error, cx)
+                match form.choice.here {
+                    Here::ScratchFolder => scratch_card(form, by.as_deref(), ask_error, cx),
+                    Here::YourFolder | Here::ArmsWorktree | Here::ReposPage => {
+                        choice_card(form, by.as_deref(), ask_error, cx)
                     }
                 }
             }
@@ -580,7 +529,7 @@ impl EditorView {
         };
         let shown = placed
             .card
-            .track_focus(&card.focus)
+            .track_focus(&form.focus)
             .occlude()
             .flex()
             .flex_col()

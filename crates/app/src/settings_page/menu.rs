@@ -24,8 +24,10 @@ const KEY_CONTEXT: &str = "ChoiceMenu";
 const FIELD_CONTEXT: &str = "ChoiceMenu > Input";
 const WIDTH: f32 = 180.;
 const WIDTH_WITH_SEARCH: f32 = 218.;
+const WIDTH_WITH_DETAILS: f32 = 360.;
 const ROW_HEIGHT: f32 = 27.;
 const MARK_WIDTH: f32 = 12.;
+const DETAIL_LINE: f32 = 17.;
 const MOST_ROWS_IN_VIEW: usize = 9;
 
 pub fn bind_keys(cx: &mut App) {
@@ -54,6 +56,13 @@ pub enum MenuKind {
     LastOneApart,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub text: SharedString,
+    pub is_a_risk: bool,
+    pub can_pick: bool,
+}
+
 struct Search {
     field: Entity<InputState>,
     _changes: Subscription,
@@ -62,6 +71,7 @@ struct Search {
 pub struct ChoiceMenu {
     choices: Vec<SharedString>,
     picked: Vec<usize>,
+    details: Vec<Detail>,
     heading: Option<SharedString>,
     width: f32,
     kind: MenuKind,
@@ -98,6 +108,7 @@ impl ChoiceMenu {
             choices,
             selected: picked.first().copied().unwrap_or_default(),
             picked,
+            details: Vec::new(),
             heading: None,
             width: match kind {
                 MenuKind::Plain | MenuKind::LastOneApart => WIDTH,
@@ -115,6 +126,12 @@ impl ChoiceMenu {
 
     pub fn with_heading(mut self, heading: Option<String>) -> ChoiceMenu {
         self.heading = heading.map(SharedString::from);
+        self
+    }
+
+    pub fn with_details(mut self, details: Vec<Detail>) -> ChoiceMenu {
+        self.details = details;
+        self.width = WIDTH_WITH_DETAILS;
         self
     }
 
@@ -155,8 +172,15 @@ impl ChoiceMenu {
     }
 
     fn pick(&self, row: usize, cx: &mut Context<ChoiceMenu>) {
-        if let Some(choice) = self.found.get(row) {
-            cx.emit(MenuEvent::Picked(*choice));
+        let Some(&choice) = self.found.get(row) else {
+            return;
+        };
+        if self
+            .details
+            .get(choice)
+            .is_none_or(|detail| detail.can_pick)
+        {
+            cx.emit(MenuEvent::Picked(choice));
         }
     }
 
@@ -218,6 +242,73 @@ impl ChoiceMenu {
         } else {
             line
         })
+    }
+
+    fn row_with_details(
+        &self,
+        choice: usize,
+        detail: &Detail,
+        cx: &Context<ChoiceMenu>,
+    ) -> Option<Stateful<Div>> {
+        let label = self.choices.get(choice)?.clone();
+        let palette = cx.palette();
+        let selector = format!("choice-{label}");
+        let is_picked = self.picked.contains(&choice);
+        let (name_role, name_color) = match (is_picked, detail.can_pick) {
+            (true, _) => (TextRole::Label, palette.text),
+            (false, true) => (TextRole::Body, palette.text),
+            (false, false) => (TextRole::Body, palette.faint),
+        };
+        let detail_color = if detail.is_a_risk {
+            palette.soon
+        } else {
+            palette.muted
+        };
+        let name = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .text_role(name_role, cx)
+            .text_color(hsla(name_color))
+            .child(label.clone())
+            .children(is_picked.then(|| div().text_color(hsla(palette.tako_blue_text)).child("✓")));
+        let line = div()
+            .id(("choice", choice))
+            .debug_selector(move || selector)
+            .role(Role::ListBoxOption)
+            .aria_label(label)
+            .aria_selected(is_picked)
+            .flex()
+            .flex_none()
+            .flex_col()
+            .w_full()
+            .px_2()
+            .py(px(7.))
+            .rounded(px(6.))
+            .when(detail.can_pick, |line| line.cursor_pointer())
+            .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.select(choice, cx)))
+            .on_click(cx.listener(move |menu, _, _, cx| menu.pick(choice, cx)))
+            .child(name)
+            .child(
+                div()
+                    .text_role(TextRole::Detail, cx)
+                    .line_height(px(DETAIL_LINE))
+                    .text_color(hsla(detail_color))
+                    .child(detail.text.clone()),
+            );
+        Some(if self.selected == choice {
+            line.bg(hsla(palette.fill))
+        } else {
+            line
+        })
+    }
+
+    fn list_with_details(&self, cx: &Context<ChoiceMenu>) -> Div {
+        let rows = self.details.iter().enumerate();
+        div()
+            .flex()
+            .flex_col()
+            .children(rows.filter_map(|(choice, detail)| self.row_with_details(choice, detail, cx)))
     }
 
     fn rows_in_the_list(&self) -> usize {
@@ -340,6 +431,8 @@ impl Render for ChoiceMenu {
             )
             .child(if self.found.is_empty() {
                 self.no_match(cx).into_any_element()
+            } else if !self.details.is_empty() {
+                self.list_with_details(cx).into_any_element()
             } else {
                 self.list(cx).into_any_element()
             })

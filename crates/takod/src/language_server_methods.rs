@@ -384,7 +384,7 @@ pub async fn choices_in_a_repo(
         let looked = look(&daemon, &repo, &place, language)?;
         Ok(LanguageServerChoicesInARepo {
             choices: Some(looked.choices),
-            accepted_every_file: looked.accepted_every_file,
+            accepted_files: looked.accepted_files,
         })
     })
     .await
@@ -392,7 +392,7 @@ pub async fn choices_in_a_repo(
 
 struct Looked {
     choices: LanguageServerChoices,
-    accepted_every_file: bool,
+    accepted_files: u32,
 }
 
 fn look(
@@ -426,7 +426,7 @@ fn look(
     };
     Ok(Looked {
         choices,
-        accepted_every_file: accepted.first_not_accepted(&found).is_none(),
+        accepted_files: accepted.how_many(&found),
     })
 }
 

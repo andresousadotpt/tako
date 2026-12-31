@@ -6,6 +6,8 @@ use tako_testkit::FakeTakod;
 use super::{Harness, buttons::press};
 use crate::workspace::Selection;
 
+mod language_servers;
+
 const API: &str = "github.com/acme/api";
 const WEB: &str = "github.com/acme/web";
 const INFRA: &str = "local/9f2c4e1";

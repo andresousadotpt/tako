@@ -34,6 +34,8 @@ pub enum Language {
 }
 
 impl Language {
+    pub const ALL: [Language; 2] = [Language::Typescript, Language::Rust];
+
     pub fn of(path: &Path) -> Option<Language> {
         match path.extension()?.to_str()? {
             "rs" => Some(Language::Rust),
@@ -674,7 +676,7 @@ pub struct LanguageServerChoicesInARepoParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageServerChoicesInARepo {
     pub choices: Option<LanguageServerChoices>,
-    pub accepted_every_file: bool,
+    pub accepted_files: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

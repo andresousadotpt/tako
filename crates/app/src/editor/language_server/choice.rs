@@ -111,12 +111,16 @@ impl Choice {
 
     fn covers_this_place(&self, run_in: RunIn) -> bool {
         match self.here {
-            Here::YourFolder | Here::ScratchFolder => run_in >= RunIn::YourFolder,
+            Here::YourFolder | Here::ScratchFolder | Here::ReposPage => run_in >= RunIn::YourFolder,
             Here::ArmsWorktree => run_in == RunIn::Everywhere,
         }
     }
 
     pub fn starts_here(&self) -> bool {
+        self.here != Here::ReposPage && self.nothing_keeps_it_off()
+    }
+
+    pub fn nothing_keeps_it_off(&self) -> bool {
         let files = &self.choices.program_files;
         let can_accept_every_file = files.iter().all(|file| file.problem.is_none());
         let may_run_the_repos_code = self.choices.first_that_needs_repo_code().is_none()

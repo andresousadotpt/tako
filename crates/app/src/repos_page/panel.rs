@@ -62,6 +62,7 @@ impl ReposPage {
                     .bg(hsla(palette.border)),
             )
             .child(folders(row, cx))
+            .children(self.language_servers(&row.repo, cx))
             .children(self.business_knowledge(&row.repo, cx))
     }
 
@@ -242,7 +243,7 @@ fn header(row: &RepoRow, cx: &App) -> Div {
         )
 }
 
-fn section(title: &'static str, cx: &App) -> Div {
+pub(super) fn section(title: &'static str, cx: &App) -> Div {
     section_with(title, hsla(cx.palette().muted), None, cx)
 }
 

@@ -5,6 +5,8 @@ mod menus;
 mod nothing;
 mod own;
 mod panel;
+mod server_rows;
+mod servers;
 mod trouble;
 mod view;
 
@@ -27,6 +29,7 @@ use tako_protocol::{CallError, code};
 use self::list::{RepoRow, Sort, Wanted};
 use self::menus::OpenMenu;
 use self::own::{EveryRepo, Kind, Own};
+use self::servers::Servers;
 use crate::arms_page::default_loop::AUTO;
 use crate::connection::repo_settings::RepoDetails;
 use crate::connection::{Connection, ConnectionEvent};
@@ -74,6 +77,7 @@ pub struct ReposPage {
     asked_details: Option<AskedDetails>,
     is_open: bool,
     menu: Option<OpenMenu>,
+    servers: Servers,
     reading: Task<()>,
     reading_details: Task<()>,
     _subscriptions: [Subscription; 3],
@@ -124,6 +128,7 @@ impl ReposPage {
             asked_details: None,
             is_open: false,
             menu: None,
+            servers: Servers::default(),
             reading: Task::ready(()),
             reading_details: Task::ready(()),
             _subscriptions: subscriptions,
@@ -137,6 +142,7 @@ impl ReposPage {
         self.is_open = true;
         self.asked_list = None;
         self.asked_details = None;
+        self.load_the_card_again(cx);
         self.connection
             .update(cx, |connection, cx| connection.list_repos(cx));
         self.read(cx);
@@ -149,6 +155,7 @@ impl ReposPage {
         self.not_saved.clear();
         self.opened = false;
         self.ask_error = None;
+        self.servers.leave();
     }
 
     fn repos<'a>(&self, cx: &'a App) -> &'a [ListedRepo] {
@@ -440,6 +447,7 @@ impl ReposPage {
         let reading = self.connection.update(cx, |connection, cx| {
             connection.repo_details(repo, folder, cx)
         });
+        self.read_the_servers(cx);
         self.reading_details = cx.spawn(async move |page, cx| {
             let Ok(read) = reading.await else {
                 return;
@@ -470,6 +478,12 @@ impl ReposPage {
         window: &mut Window,
         cx: &mut Context<ReposPage>,
     ) {
+        use tako_protocol::language_server::{Language, RunIn};
+
+        use self::servers::ServerPick;
+        use crate::editor::language_server::form::ShowsAForm;
+        use crate::editor::language_server::labels::About;
+
         match does {
             "dial menu" => self.open_the_dial_menu(window, cx),
             "open a repo" => {
@@ -485,6 +499,21 @@ impl ReposPage {
                 let repo = self.rows(cx).swap_remove(0).repo;
                 self.set_the_dial(repo, LearningDial::Learn, cx);
             }
+            "code menu" => {
+                self.open_a_server_menu(Language::Rust, About::ItsOwnCode, window, cx);
+            }
+            "run rust everywhere" => {
+                let repo = self.rows(cx).swap_remove(0).repo;
+                let pick = ServerPick {
+                    repo,
+                    language: Language::Rust,
+                    about: About::WhereItRuns,
+                    answer: RunIn::Everywhere,
+                };
+                self.pick_for_a_server(pick, window, cx);
+            }
+            "program files" => self.show_the_program_files(Language::Rust, window, cx),
+            "save the card" => self.send_the_choice(window, cx),
             _ => panic!("the Repos page can't do {does}"),
         }
     }

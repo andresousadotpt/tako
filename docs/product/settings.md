@@ -2,7 +2,7 @@
 
 Settings holds your own defaults, for every repo. The ⚙ in the sidebar footer, **Settings…** in the app menu, the command palette, and ⌘, open it. A section or a row that tako can't do yet says "Soon" or doesn't show. See [TDD 0018](../tdds/0018-settings.md).
 
-Repo settings (a repo's learning dial, default loop, language servers, and business knowledge) live on the Repos page, not here. **Use my default** on that page takes a repo's own dial or loop away, so yours applies again. See [Where files live](sessions.md#where-files-live).
+Repo settings (a repo's learning dial, default loop, language servers, and business knowledge) live on the Repos page, not here. **Use my default** on that page takes a repo's own dial or loop away, so yours applies again. A language has a row there once you chose in the editor when its server runs. See [Where files live](sessions.md#where-files-live).
 
 ## One file
 

@@ -5,12 +5,13 @@ use gpui::{
 };
 use gpui_component::scroll::ScrollableElement;
 
-use super::card::{Card, Placed};
+use super::card::Placed;
 use super::choice::Answers;
 use super::choice_card::{
     BODY_LINE, FROM_THE_STATUS_LINE, INTRO_LINE, PADDING, program_files, why_it_stays_off,
 };
 use super::failed_save::{ask_about_failed_save, cant_ask, failed_save_text};
+use super::form::{Form, ShowsAForm};
 use super::labels;
 use crate::editor::view::EditorView;
 use crate::parts::button::{ButtonKind, button};
@@ -21,12 +22,12 @@ use crate::theme::type_scale::{TextRole, TextRoleExt};
 const WIDTH: f32 = 600.;
 
 pub fn scratch_card(
-    card: &Card,
+    form: &Form,
     changed_by: Option<&str>,
     ask_error: Option<SharedString>,
     cx: &Context<EditorView>,
 ) -> Placed {
-    let choice = &card.choice;
+    let choice = &form.choice;
     let language = choice.choices.language;
     let body = div()
         .flex()
@@ -55,7 +56,7 @@ pub fn scratch_card(
                 .overflow_y_scrollbar()
                 .child(body),
         )
-        .child(foot(card, ask_error, cx));
+        .child(foot(form, ask_error, cx));
     Placed {
         card: shown,
         width: WIDTH,
@@ -63,9 +64,9 @@ pub fn scratch_card(
     }
 }
 
-fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
-    let language = card.choice.choices.language;
-    let failed = card
+fn foot(form: &Form, ask_error: Option<SharedString>, cx: &Context<EditorView>) -> Div {
+    let language = form.choice.choices.language;
+    let failed = form
         .why_not_saved()
         .map(|why| failed_save_text(why, labels::still_off_but_you_can_edit(language), cx));
     div()
@@ -78,12 +79,12 @@ fn foot(card: &Card, ask_error: Option<SharedString>, cx: &Context<EditorView>) 
         .pb(px(17.))
         .text_role(TextRole::Detail, cx)
         .children(failed)
-        .child(buttons(card, cx))
+        .child(buttons(form, cx))
         .children(ask_error.map(|error| cant_ask(error, cx)))
 }
 
-fn buttons(card: &Card, cx: &Context<EditorView>) -> Div {
-    let choice = &card.choice;
+fn buttons(form: &Form, cx: &Context<EditorView>) -> Div {
+    let choice = &form.choice;
     let start: SharedString = if choice.starts_here() {
         labels::start(choice.choices.language).into()
     } else {
@@ -104,7 +105,7 @@ fn buttons(card: &Card, cx: &Context<EditorView>) -> Div {
         .flex()
         .justify_end()
         .gap(px(8.))
-        .when(card.has_failed_save(), |row| {
+        .when(form.has_failed_save(), |row| {
             row.child(ask_about_failed_save(cx))
         })
         .child(keep_it_off)

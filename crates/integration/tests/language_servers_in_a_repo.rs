@@ -73,6 +73,12 @@ impl Setup {
         self.look_in(&self.id.0).unwrap()
     }
 
+    fn accepted(&self) -> (u32, usize) {
+        let looked = self.look();
+        let files = looked.choices.unwrap().program_files.len();
+        (looked.accepted_files, files)
+    }
+
     fn choices(&self) -> LanguageServerChoices {
         self.look().choices.expect("you chose nothing yet")
     }
@@ -124,7 +130,7 @@ fn the_editor_and_the_repo_share_one_choice() {
     let setup = setup(&[(TOOLCHAIN, "one")]);
     setup.runs_in_the_editor();
     let looked = setup.look();
-    assert!(looked.accepted_every_file);
+    assert_eq!(looked.accepted_files, 1);
     assert_eq!(looked.choices, Some(setup.editor.choices(&setup.code)));
 
     setup.choose(OFF);
@@ -147,24 +153,23 @@ fn a_program_file_that_changed_needs_your_review_here_too() {
     let refused = setup.choose_with(EVERYWHERE, &old);
 
     assert_eq!(rpc_error(refused).code, code::TRUST_CHANGED);
-    let looked = setup.look();
-    assert!(!looked.accepted_every_file);
-    assert_eq!(looked.choices.unwrap().run_in, Some(RunIn::YourFolder));
+    assert_eq!(setup.accepted(), (0, 1));
+    assert_eq!(setup.choices().run_in, Some(RunIn::YourFolder));
     assert_eq!(setup.starts(), 1);
     setup.choose(EVERYWHERE);
     setup.editor.next_state(ServerState::Running);
-    assert!(setup.look().accepted_every_file);
+    assert_eq!(setup.accepted(), (1, 1));
 }
 
 #[test]
 fn an_empty_program_file_you_never_saw_isnt_accepted() {
     let setup = setup(&[]);
     setup.runs_in_the_editor();
-    assert!(setup.look().accepted_every_file);
+    assert_eq!(setup.accepted(), (0, 0));
 
     write(setup.repo.path(), ".cargo/config.toml", "");
 
-    assert!(!setup.look().accepted_every_file);
+    assert_eq!(setup.accepted(), (0, 1));
 }
 
 #[test]
@@ -224,11 +229,11 @@ fn the_folder_you_used_last_that_still_has_the_repo_is_the_one_you_review() {
     wait_until("takod lists the second folder", || {
         app.list_repos().unwrap().repos[0].folders.len() == 2
     });
-    assert!(!setup.look().accepted_every_file);
+    assert_eq!(setup.accepted(), (0, 1));
 
     let other = "https://git.example.com/acme/other.git";
     git(newer.path(), &["remote", "set-url", "origin", other]);
-    assert!(setup.look().accepted_every_file);
+    assert_eq!(setup.accepted(), (1, 1));
 
     fs::rename(setup.repo.path(), setup.repo.path().with_extension("gone")).unwrap();
     let gone = setup.look_in(&setup.id.0);

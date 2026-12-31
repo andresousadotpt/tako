@@ -1,9 +1,16 @@
+use tako_protocol::language_server::{
+    Language, LanguageServerChoices, ProgramFile, RepoProgram, RunIn,
+};
+use tako_protocol::trust::{DiffLine, LineChange};
+
 use super::*;
 use crate::pages::Page;
 use crate::repos_page::ReposPage;
 
 const REPOS: &str = "repos-and-settings/9-repos.png";
 const STATES: &str = "repos-and-settings/254-repos-states.png";
+const SERVERS: &str = "repos-and-settings/92-repos-language-servers.png";
+const SERVER_OFF: &str = "editor/183-language-server-repo-program.png";
 const NARROW_LIST: &str = "repos-and-settings/255-repos-narrow-list.png";
 const NARROW_REPO: &str = "repos-and-settings/256-repos-narrow-repo.png";
 const SYNC: &str = "github.com/acme/sync-service";
@@ -21,6 +28,7 @@ struct Look {
     settings: Option<Value>,
     rules: Value,
     set_fails: bool,
+    servers: Vec<(LanguageServerChoices, u32)>,
     change: Change,
 }
 
@@ -113,6 +121,66 @@ fn rules_you_cant_read() -> Value {
     }})
 }
 
+fn program_file(path: &str, lines: &[(LineChange, &str)], program: Option<&str>) -> ProgramFile {
+    let lines = lines.iter().map(|(change, text)| DiffLine {
+        change: *change,
+        text: text.to_string(),
+    });
+    let programs = program.into_iter().map(|name| RepoProgram {
+        name: name.to_string(),
+        is_known: true,
+    });
+    ProgramFile {
+        path: path.into(),
+        diff: lines.collect(),
+        problem: None,
+        repo_programs: programs.collect(),
+    }
+}
+
+fn toolchain() -> ProgramFile {
+    let lines = [
+        (LineChange::Same, "[toolchain]"),
+        (LineChange::Same, "channel = \"1.92.0\""),
+    ];
+    program_file("native/rust-toolchain.toml", &lines, None)
+}
+
+fn config(wrapper: LineChange, program: &str, is_the_repos: bool) -> ProgramFile {
+    let wrapper_line = format!("rustc-wrapper = \"{program}\"");
+    let lines = [
+        (LineChange::Same, "[build]"),
+        (wrapper, wrapper_line.as_str()),
+    ];
+    program_file(
+        "native/.cargo/config.toml",
+        &lines,
+        is_the_repos.then_some(program),
+    )
+}
+
+fn server(language: Language, run_in: RunIn, files: Vec<ProgramFile>) -> LanguageServerChoices {
+    LanguageServerChoices {
+        language,
+        has_repo: true,
+        run_in: Some(run_in),
+        repo_code: Some(RunIn::Off),
+        digest: "one".to_string(),
+        program_files: files,
+    }
+}
+
+fn with_rust(config: ProgramFile, accepted_files: u32) -> Vec<(LanguageServerChoices, u32)> {
+    let rust = vec![toolchain(), config];
+    vec![
+        (server(Language::Typescript, RunIn::Off, Vec::new()), 0),
+        (
+            server(Language::Rust, RunIn::Everywhere, rust),
+            accepted_files,
+        ),
+    ]
+}
+
 fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     let mut cx = headless_app();
     let takod = sample_takod();
@@ -129,6 +197,13 @@ fn render_look(mode: ThemeMode, look: &Look) -> Picture {
     if look.set_fails {
         let error = tako_protocol::RpcError::internal("No space left on device");
         takod.fail_with(method::REPO_SETTINGS_SET, error);
+    }
+    for (choices, accepted_files) in &look.servers {
+        takod.set_server_in_a_repo(choices.clone(), *accepted_files);
+    }
+    if look.set_fails {
+        let error = tako_protocol::RpcError::internal("No space left on device");
+        takod.fail_with(method::LANGUAGE_SERVER_CHOOSE_IN_A_REPO, error);
     }
     let connector = Arc::new(FakeConnector::new(takod, true));
     let window = open_workspace_of(look.size.0, look.size.1, connector, &mut cx);
@@ -160,6 +235,7 @@ fn look(name: &'static str) -> Look {
         settings: Some(settings()),
         rules: rules(),
         set_fails: false,
+        servers: Vec::new(),
         change: |_, _, _| {},
     }
 }
@@ -179,6 +255,39 @@ fn repos_page_screens() {
     preview(&Look {
         change: |page, window, cx| page.do_in_a_preview("dial menu", window, cx),
         ..look("9-repos-dial-menu")
+    });
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn repos_page_language_servers() {
+    let servers = |name, change| Look {
+        mockup: SERVERS,
+        servers: with_rust(config(LineChange::Same, "sccache", false), 2),
+        change,
+        ..look(name)
+    };
+    preview(&servers("92-repos-language-servers", |page, window, cx| {
+        page.do_in_a_preview("code menu", window, cx)
+    }));
+    preview(&servers("92-repos-program-files", |page, window, cx| {
+        page.do_in_a_preview("program files", window, cx)
+    }));
+    preview(&Look {
+        set_fails: true,
+        ..servers("92-repos-choice-not-saved", |page, window, cx| {
+            page.do_in_a_preview("program files", window, cx);
+            page.do_in_a_preview("save the card", window, cx);
+        })
+    });
+    preview(&Look {
+        mockup: SERVER_OFF,
+        servers: with_rust(config(LineChange::Same, "tools/rustc.sh", true), 2),
+        ..servers("183-repos-server-off", |_, _, _| {})
+    });
+    preview(&Look {
+        servers: with_rust(config(LineChange::Added, "sccache", false), 1),
+        ..servers("92-repos-file-changed", |_, _, _| {})
     });
 }
 

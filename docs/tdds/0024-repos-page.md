@@ -60,13 +60,13 @@ The screens:
 
 ### Messages
 
-| Message                             | What it does                                                                                                                                |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                                                |
-| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out                         |
-| `business_knowledge.list`           | A repo's rules, without their dates, the path of the file, and why it can't be read                                                         |
-| `language_server.choices_in_a_repo` | What `language_server.choices` gives, for a repo and a language, and if you accepted every program file. Nothing when you chose nothing yet |
-| `language_server.choose_in_a_repo`  | Saves what `language_server.choose` saves, for a repo and a language. It never makes the first choice                                       |
+| Message                             | What it does                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo_settings.list`                | The dial and the loop in every repo's own file, and why a file can't be read                                                                 |
+| `repo_settings.set`                 | Save one of them: a repo ID, `learning_dial` or `default_loop`, and the value. With no value, it takes the line out                          |
+| `business_knowledge.list`           | A repo's rules, without their dates, the path of the file, and why it can't be read                                                          |
+| `language_server.choices_in_a_repo` | What `language_server.choices` gives, for a repo and a language, and how many program files you accepted. Nothing when you chose nothing yet |
+| `language_server.choose_in_a_repo`  | Saves what `language_server.choose` saves, for a repo and a language. It never makes the first choice                                        |
 
 `takod` checks each message that names a repo:
 
@@ -84,6 +84,9 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 - **Which folder.** The page has no file open, so `takod` picks the folder: the one you used last that is still there and still has the same repo ID. The review shows the program files of that folder.
 - **Other folders and worktrees.** Before a server starts there, `takod` checks the program files in that place. One that differs from what you accepted keeps it off, and the editor asks.
 - **The review.** **Off** saves at once. Any other answer saves at once only when you accepted every program file before and nothing keeps the server off. Else the editor's card opens over the page, with the files.
+- **Files you didn't accept yet.** The row counts them, like "You accepted 1 of 2 program files." **Show** opens the card.
+- **A choice you can't pick** is gray in the menu and says why, like in the card.
+- **Ask an agent keeps your answers,** like in the editor. When you come back to the page, the card is open with them, until you save or cancel.
 - **A file changed while you read it:** `takod` refuses with `-32014`, and the card shows the new version.
 - **No choice yet:** the page shows nothing for that language, and `takod` looks at no file. You choose the first time in the editor, and `takod` refuses it from the page.
 - **No folder left:** when no folder of the repo is there, `takod` can't show its program files, so it refuses with `-32004`.
@@ -91,27 +94,29 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 
 ### Parts
 
-| Part                         | Where                   | Its one job                                        |
-| ---------------------------- | ----------------------- | -------------------------------------------------- |
-| `repo_settings`              | `crates/protocol/`      | The dial, the loop, and their messages             |
-| `repo_settings_methods`      | `crates/takod/src/`     | Read them for every repo, and check and save one   |
-| `business_knowledge_methods` | `crates/takod/src/`     | Gets the list                                      |
-| `ask`                        | `crates/protocol/`      | Gets the error of a repo list that can't load      |
-| `language_server_methods`    | `crates/takod/src/`     | Gets the two messages for a repo                   |
-| `repos_page`                 | `crates/app/src/`       | The list, the search, the filters, and the panel   |
-| `repo_badge`                 | `crates/app/src/parts/` | Gets two larger sizes, for a row and for the panel |
+| Part                         | Where                    | Its one job                                          |
+| ---------------------------- | ------------------------ | ---------------------------------------------------- |
+| `repo_settings`              | `crates/protocol/`       | The dial, the loop, and their messages               |
+| `repo_settings_methods`      | `crates/takod/src/`      | Read them for every repo, and check and save one     |
+| `business_knowledge_methods` | `crates/takod/src/`      | Gets the list                                        |
+| `ask`                        | `crates/protocol/`       | Gets the error of a repo list that can't load        |
+| `language_server_methods`    | `crates/takod/src/`      | Gets the two messages for a repo                     |
+| `repos_page`                 | `crates/app/src/`        | The list, the search, the filters, and the panel     |
+| `language_server/form`       | `crates/app/src/editor/` | The answers in the card, for the editor and the page |
+| `repo_badge`                 | `crates/app/src/parts/`  | Gets two larger sizes, for a row and for the panel   |
 
 ### Errors
 
-[Screen 254](../../design/previews/repos-and-settings/254-repos-states.png) shows each one. An error in a box has **Ask an agent**.
+[Screen 254](../../design/previews/repos-and-settings/254-repos-states.png) shows them, and [screen 190](../../design/previews/editor/190-language-server-choice-states.png) shows a save that fails in the card. An error in a box and in the card has **Ask an agent**.
 
-| What fails                           | What you see                                                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| The settings can't be listed         | A box in place of the list: "tako can't list your repos", the reason, and **Try again**                                  |
-| A repo's `settings.yaml` is broken   | A box over the rows: "tako can't read settings.yaml", the line, the reason, and **Open file**. You can't change its rows |
-| A value in it that tako doesn't know | "tako can't read "deep" in settings.yaml. Pick one here to fix it."                                                      |
-| A save fails                         | "tako couldn't save this:" with the reason, under the row. The row shows the file's value                                |
-| `knowledge.md` can't be read         | A box in place of the rules: "tako can't read knowledge.md", the reason, its folder, and **Open file**                   |
+| What fails                               | What you see                                                                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| The settings can't be listed             | A box in place of the list: "tako can't list your repos", the reason, and **Try again**                                  |
+| A repo's `settings.yaml` is broken       | A box over the rows: "tako can't read settings.yaml", the line, the reason, and **Open file**. You can't change its rows |
+| A value in it that tako doesn't know     | "tako can't read "deep" in settings.yaml. Pick one here to fix it."                                                      |
+| A save fails                             | "tako couldn't save this:" with the reason, under the row. The row shows the file's value                                |
+| A language server's choice can't be read | The reason, in place of its rows                                                                                         |
+| `knowledge.md` can't be read             | A box in place of the rules: "tako can't read knowledge.md", the reason, its folder, and **Open file**                   |
 
 ## Options
 
@@ -134,7 +139,7 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 ## Plan
 
 1. **The page:** the list, search, sort, filter, dial, default loop, folders, business knowledge, and the count in the sidebar. Also **Use my default**, and the states of screens 254 to 256.
-2. **Language servers:** the two messages, which are built, and the editor's card over the page. This step gets a security review of its own.
+2. **Language servers:** the two messages, the rows, and the editor's card over the page. This step gets a security review of its own.
 3. **Side-by-side check** of screens 9, 92, and 254 to 256, in light and dark, with `make previews`.
 
 ## Open

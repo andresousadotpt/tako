@@ -1,4 +1,9 @@
+use std::path::Path;
+
+use tako_protocol::language_server::Language;
 use tako_protocol::repo_settings::LearningDial;
+
+use crate::editor::language_server::labels::{name, short_path};
 
 pub const TITLE: &str = "Repos";
 pub const WHAT_IT_IS: &str = "Settings here follow the repo into every session.";
@@ -6,6 +11,8 @@ pub const ANY: &str = "Any";
 pub const LEARNING: &str = "Learning";
 pub const DEFAULT_LOOP: &str = "Default loop";
 pub const FOLDERS: &str = "Folders";
+pub const LANGUAGE_SERVERS: &str = "Language servers";
+pub const SHOW: &str = "Show";
 pub const SAME_REMOTE: &str = "same remote, same repo";
 pub const BUSINESS_KNOWLEDGE: &str = "Business knowledge";
 pub const NEVER_COMMITTED: &str = "never committed";
@@ -100,6 +107,41 @@ pub fn without_the_filter(repos: usize) -> String {
     )
 }
 
+pub fn language(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "Rust",
+        Language::Typescript => "TypeScript",
+    }
+}
+
+pub fn accepted_files(accepted: usize, files: usize) -> String {
+    if accepted == files {
+        format!("You accepted {}.", counted(files, "program file"))
+    } else {
+        format!(
+            "You accepted {accepted} of {}.",
+            counted(files, "program file")
+        )
+    }
+}
+
+pub fn off_until_it_runs_the_repos_code(
+    language: Language,
+    file: &Path,
+    names_a_program: bool,
+) -> String {
+    let why = if names_a_program {
+        "runs a program from this repo"
+    } else {
+        "can run this repo's own code"
+    };
+    format!(
+        "{} is off, because {} {why}. To turn it on, let it run the repo's own code.",
+        name(language),
+        short_path(file)
+    )
+}
+
 pub fn cant_read(file: &str) -> String {
     format!("tako can't read {file}")
 }
@@ -129,6 +171,13 @@ mod tests {
         assert_eq!(search(128), "Search 128 repos");
         let line = under_a_repo("github.com/acme/web", 1);
         assert_eq!(line, "github.com/acme/web · 1 folder");
+    }
+
+    #[test]
+    fn the_line_on_program_files_says_when_you_didnt_accept_each_one() {
+        assert_eq!(accepted_files(1, 1), "You accepted 1 program file.");
+        assert_eq!(accepted_files(2, 2), "You accepted 2 program files.");
+        assert_eq!(accepted_files(1, 2), "You accepted 1 of 2 program files.");
     }
 
     #[test]
