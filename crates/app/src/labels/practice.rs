@@ -41,6 +41,7 @@ pub const THE_CLOCK_STARTS_IN_THE_EDITOR: &str = "The clock starts in the editor
 pub const YOUR_CODE_IS_STILL_THERE: &str = "left. Your code is still there.";
 pub const BACK: &str = "‹ Practice";
 pub const BACK_TO_PRACTICE: &str = "Back to Practice";
+pub const NO_AI_DRILL: &str = "NO-AI DRILL";
 pub const LEFT_OF_5_MINUTES: &str = "left of 5 minutes";
 pub const TIME_IS_UP: &str = "Time's up";
 pub const YOUR_REPO_STAYS: &str = "Your repo stays as it is";
@@ -74,7 +75,7 @@ pub fn heading(item: &PracticeItem) -> &'static str {
         Format::MultipleChoice => "MULTIPLE CHOICE",
         Format::Coding => "CODING EXERCISE",
         Format::BreakIt => "BREAK IT",
-        Format::Drill => "NO-AI DRILL",
+        Format::Drill => NO_AI_DRILL,
     }
 }
 

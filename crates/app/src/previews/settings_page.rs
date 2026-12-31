@@ -22,6 +22,7 @@ const BY_MEANING: &str = "repos-and-settings/225-search-by-meaning.png";
 const TOKEN_USE: &str = "build-your-own/235-token-use.png";
 const PRIVACY: &str = "repos-and-settings/224-privacy-and-data-pictures.png";
 const PRIVACY_STATES: &str = "repos-and-settings/221-privacy-and-data-states.png";
+const NO_AI_DRILLS: &str = "repos-and-settings/262-no-ai-drills.png";
 const RESET: &str = "repos-and-settings/241-reset-the-learner-model.png";
 const MEGABYTE: u64 = 1_000_000;
 const WHOLE_PAGE: f32 = 1640.;
@@ -507,6 +508,12 @@ fn settings_screens() {
     preview(Look {
         change: |page, window, cx| page.pick_section(Section::LoopsAndLearning, window, cx),
         ..Look::with_pictures("223-loops-and-learning")
+    });
+    preview(Look {
+        mockup: NO_AI_DRILLS,
+        settings: json!({"no_ai_drills": "on"}),
+        change: |page, window, cx| page.pick_section(Section::LoopsAndLearning, window, cx),
+        ..Look::of("262-no-ai-drills")
     });
     preview(Look {
         width: NARROW,

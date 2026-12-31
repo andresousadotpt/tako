@@ -41,7 +41,7 @@ const YOUR_FILES: &str = "Your files";
 const WHAT_LEAVES: &str = "What leaves your Mac";
 const START_OVER: &str = "Start over";
 
-pub const ROWS: [Row; 19] = [
+pub const ROWS: [Row; 20] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
@@ -149,6 +149,15 @@ pub const ROWS: [Row; 19] = [
         detail: "After you write a line, the agent's version shows. Yours comes first.",
         words: "guess suggestion hints next line editor",
         control: Control::Pictures(Picker::GhostPrediction),
+    },
+    Row {
+        id: "setting-no-ai-drills",
+        section: Section::LoopsAndLearning,
+        group: LEARNING,
+        name: "No-AI drills",
+        detail: "Now and then, rebuild a small function of yours in 5 minutes, with no help.",
+        words: "practice test code from memory",
+        control: Control::Pictures(Picker::NoAiDrills),
     },
     Row {
         id: "setting-tako-home",

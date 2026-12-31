@@ -321,7 +321,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox. Done.
-6. **The no-AI drill,** with screens 259 and 260. Done, but for its row in Settings, on [screen 262](../../design/previews/repos-and-settings/262-no-ai-drills.png). Until then, set `no_ai_drills: on` in `settings.yaml`.
+6. **The no-AI drill,** with screens 259, 260, and 262. Done.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open

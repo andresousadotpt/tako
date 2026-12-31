@@ -33,6 +33,7 @@ use crate::labels;
 use crate::labels::practice as texts;
 use crate::link_state::LinkState;
 
+pub const DRILLS_SETTING: &str = "no_ai_drills";
 const KEY_CONTEXT: &str = "PracticeCard";
 const FIELD_CONTEXT: &str = "PracticeCardField";
 const LINE_CONTEXT: &str = "PracticeLine";

@@ -11,10 +11,12 @@ use crate::editor::language_server::completion::setting as completion;
 use crate::editor::language_server::line_details::setting as line_details;
 use crate::flash_round;
 use crate::on_off::{self, OnOff};
+use crate::practice_page::DRILLS_SETTING;
 use crate::settings_page::labels;
 use crate::settings_page::pictures::Picture;
 use crate::settings_page::pictures::editor::Example;
 use crate::settings_page::pictures::flash_round::Round;
+use crate::settings_page::pictures::no_ai_drill::Shelf;
 use crate::settings_page::pictures::window::Looks;
 use crate::theme;
 use crate::theme::fonts::{DEFAULT_MONO_FONT, DEFAULT_UI_FONT, MONO_FONT_SETTING, UI_FONT_SETTING};
@@ -61,6 +63,7 @@ pub enum Picker {
     SemanticColors,
     FlashRounds,
     GhostPrediction,
+    NoAiDrills,
     CrashReports,
 }
 
@@ -111,6 +114,7 @@ impl Picker {
             Picker::SemanticColors => "pick-semantic-colors",
             Picker::FlashRounds => "pick-flash-rounds",
             Picker::GhostPrediction => "pick-ghost-prediction",
+            Picker::NoAiDrills => "pick-no-ai-drills",
             Picker::CrashReports => "pick-crash-reports",
         }
     }
@@ -125,6 +129,7 @@ impl Picker {
             Picker::SemanticColors => key(&[line_details::SEMANTIC_COLORS]),
             Picker::FlashRounds => key(&[flash_round::SETTING]),
             Picker::GhostPrediction => key(&[ghost_prediction::SETTING]),
+            Picker::NoAiDrills => key(&[DRILLS_SETTING]),
             Picker::CrashReports => key(&[CrashReports::KEY]),
         }
     }
@@ -145,6 +150,10 @@ impl Picker {
                 Picture::FlashRound(Round::Offered),
             ),
             Picker::GhostPrediction => lines_off_and_on(Example::NoGhost, Example::Ghost),
+            Picker::NoAiDrills => off_and_on(
+                Picture::NoAiDrill(Shelf::WithoutDrills),
+                Picture::NoAiDrill(Shelf::WithADrill),
+            ),
         }
     }
 
@@ -158,7 +167,7 @@ impl Picker {
             },
             Picker::LightSyntaxTheme => syntax_theme(ThemeMode::Light, value, cx),
             Picker::DarkSyntaxTheme => syntax_theme(ThemeMode::Dark, value, cx),
-            Picker::InlayHints | Picker::SemanticColors => is_on(value, false),
+            Picker::InlayHints | Picker::SemanticColors | Picker::NoAiDrills => is_on(value, false),
             Picker::FlashRounds | Picker::GhostPrediction => is_on(value, true),
         }
     }
