@@ -11,6 +11,7 @@ use tako_protocol::storage::{FileError, RepoId};
 use super::aim::aim;
 use super::days::Known;
 use super::item::Item;
+use super::offer::{LastOffer, MOST_IN_A_ROUND};
 use super::quick::{self, Fitting};
 use super::ready::{Now, Turn};
 use super::reviews::{AskedIn, Review, ReviewLog};
@@ -20,6 +21,7 @@ use crate::repos_with::repos_with;
 pub struct Practice {
     home: PathBuf,
     logs: Mutex<Logs>,
+    last_offer: LastOffer,
 }
 
 type Logs = BTreeMap<Option<RepoId>, ReviewLog>;
@@ -52,6 +54,7 @@ impl Practice {
         Practice {
             home: home.to_path_buf(),
             logs: Mutex::default(),
+            last_offer: LastOffer::of(home),
         }
     }
 
@@ -86,6 +89,20 @@ impl Practice {
         answers.sort_by_key(|review| Reverse(review.at));
         let aim = aim(answers.into_iter().map(|review| review.rating));
         Ok(quick::closest_to(aim, fitting))
+    }
+
+    pub fn offer(&self, now: &Now, seen: &[ItemRef]) -> io::Result<usize> {
+        let mut logs = self.logs();
+        if !self.last_offer.is_long_ago(now.at)? {
+            return Ok(0);
+        }
+        let fitting = self.fitting(&mut logs, now, seen)?.len();
+        let left = now.left_today(logs.values().flat_map(ReviewLog::all));
+        let items = fitting.min(left).min(MOST_IN_A_ROUND);
+        if items > 0 {
+            self.last_offer.is_now(now.at)?;
+        }
+        Ok(items)
     }
 
     fn fitting(&self, logs: &mut Logs, now: &Now, seen: &[ItemRef]) -> io::Result<Vec<Fitting>> {
@@ -300,6 +317,24 @@ mod tests {
         assert_eq!(quick(&practice, "2027-01-07", &[]), Some(known));
         answer(&practice, "another", "2027-01-07", Rating::Good);
         assert_eq!(quick(&practice, "2027-01-07", &[]), None);
+    }
+
+    #[test]
+    fn an_offer_has_three_items_at_most_and_comes_once_an_hour() {
+        let home = tempfile::tempdir().unwrap();
+        let practice = Practice::new(home.path());
+        let offer = |day| practice.offer(&now(day), &[]).unwrap();
+        assert_eq!(offer("2027-01-07"), 0);
+        for number in 0..4 {
+            let known = put(home.path(), None, &format!("Known {number}?"));
+            answer(&practice, &known, "2027-01-01", Rating::Good);
+        }
+        assert_eq!(offer("2027-01-07"), 3);
+        assert_eq!(offer("2027-01-07"), 0);
+        for _ in 0..18 {
+            answer(&practice, "another", "2027-01-08", Rating::Good);
+        }
+        assert_eq!(offer("2027-01-08"), 2);
     }
 
     #[test]

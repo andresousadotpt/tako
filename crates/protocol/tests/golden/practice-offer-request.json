@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"practice.offer","params":{"seen":[{"name":"how-many-times","repo":"github.com/acme/sync-service"}],"session":"add-retry"}}

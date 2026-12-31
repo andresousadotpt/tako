@@ -120,10 +120,11 @@ use tako_protocol::permission::{
 };
 use tako_protocol::practice::{
     Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
-    PracticeItem, PracticeListResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
-    PracticeQuickItemParams, PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams,
-    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis,
-    RightAnswer, SetAside, ShownGap, Tried, Verdict,
+    PracticeItem, PracticeListResult, PracticeOfferParams, PracticeOfferResult,
+    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
+    PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
+    PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside,
+    ShownGap, Tried, Verdict,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
@@ -5526,6 +5527,20 @@ fn model_messages() -> Vec<(&'static str, String)> {
                 indent: "  ".to_string(),
                 comes_back_late: Some("2027-01-02".to_string()),
             }),
+        ),
+        (
+            "practice-offer-request",
+            request(
+                method::PRACTICE_OFFER,
+                Some(value(PracticeOfferParams {
+                    session: SessionId("add-retry".to_string()),
+                    seen: vec![practice_item("how-many-times")],
+                })),
+            ),
+        ),
+        (
+            "practice-offer-result",
+            result(PracticeOfferResult { items: 3 }),
         ),
         (
             "practice-quick-item-request",

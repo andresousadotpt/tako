@@ -108,6 +108,10 @@ impl LearningOfRun {
         Dose::of(found, self.dial, self.of_loop)
     }
 
+    pub fn just_ships(&self) -> bool {
+        Dose::of_every_task(self.dial, self.of_loop) == Some(Dose::JustShip)
+    }
+
     pub fn leaves_a_part(&self) -> bool {
         let you_learn = match self.of_loop {
             LoopLearning::Full => true,

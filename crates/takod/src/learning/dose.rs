@@ -21,10 +21,16 @@ impl Dose {
     }
 
     pub fn of(found: &Found, dial: LearningDial, of_loop: LoopLearning) -> Dose {
+        Dose::of_every_task(dial, of_loop).unwrap_or_else(|| Dose::on_the_grid(found))
+    }
+
+    pub fn of_every_task(dial: LearningDial, of_loop: LoopLearning) -> Option<Dose> {
         match (of_loop, dial) {
-            (LoopLearning::Full, _) | (LoopLearning::Auto, LearningDial::Learn) => Dose::Full,
-            (LoopLearning::None, _) | (LoopLearning::Auto, LearningDial::Ship) => Dose::JustShip,
-            (LoopLearning::Auto, LearningDial::Balanced) => Dose::on_the_grid(found),
+            (LoopLearning::Full, _) | (LoopLearning::Auto, LearningDial::Learn) => Some(Dose::Full),
+            (LoopLearning::None, _) | (LoopLearning::Auto, LearningDial::Ship) => {
+                Some(Dose::JustShip)
+            }
+            (LoopLearning::Auto, LearningDial::Balanced) => None,
         }
     }
 

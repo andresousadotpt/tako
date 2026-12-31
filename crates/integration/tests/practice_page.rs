@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::{Timestamp, ToSpan, ZonedDateTime};
+use serde_json::json;
 use tako_integration::arms::{params, rpc_error};
 use tako_integration::git::git;
 use tako_integration::loops::{Actor, HOME, LoopTest, turn};
@@ -11,10 +12,10 @@ use tako_integration::{WAIT, next_notification_named};
 use tako_protocol::learner::Area;
 use tako_protocol::practice::{
     Asks, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
-    PracticeListResult, PracticeQuickItemParams, PracticeReply, PracticeSetAsideParams,
-    PracticeSourceParams, Recall, RightAnswer, SetAside, ShownGap, Verdict,
+    PracticeListResult, PracticeOfferParams, PracticeQuickItemParams, PracticeReply,
+    PracticeSetAsideParams, PracticeSourceParams, Recall, RightAnswer, SetAside, ShownGap, Verdict,
 };
-use tako_protocol::storage::RepoId;
+use tako_protocol::storage::{RepoId, SettingsSetParams};
 use tako_protocol::types::SessionId;
 use tako_protocol::{code, method};
 
@@ -23,6 +24,8 @@ const SHIP: &str =
     "name: ship\nintent: feature\nstages:\n    - stage: write\n      arms: [writer]\n";
 const POLL: Duration = Duration::from_millis(20);
 const NET: &str = "function backoff(i) {\n  return 200 * 2 ** i\n}\n";
+const TRACE: &str =
+    "format: trace\nchoices: [\"200\", \"400\"]\nright: 2\ncode: backoff(1)\ncommand: node net.ts";
 const MADE: &str = "made: { at: 2026-12-01T10:00:00Z, by: scribe, from: new, session: s, task: task-1, arm: scribe-1 }";
 
 struct Setup {
@@ -103,6 +106,16 @@ impl Setup {
     fn put_a_flashcard(&self, name: &str) -> ItemRef {
         let fields = "format: flashcard\nsource: { doc: https://example.com/spec, tier: 1 }";
         self.put(None, name, fields, "It throws.")
+    }
+
+    fn was_right_six_days_ago(&self, item: &str) -> PathBuf {
+        let at = Timestamp::now() - 144.hours();
+        let review = json!({ "at": at, "item": item, "rating": "good", "seconds": 4 });
+        let log = self
+            .folder(Some(&self.repo))
+            .with_file_name("reviews.jsonl");
+        fs::write(&log, format!("{review}\n")).unwrap();
+        log
     }
 
     fn list(&self) -> PracticeListResult {
@@ -333,8 +346,7 @@ fn the_review_log_says_if_an_arm_worked_when_you_answered() {
 #[test]
 fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
     let setup = Setup::new();
-    let fields = "format: trace\nchoices: [\"200\", \"400\"]\nright: 2\ncode: backoff(1)\ncommand: node net.ts";
-    let item = setup.put_with_code("trace", fields);
+    let item = setup.put_with_code("trace", TRACE);
     let app = &setup.test.arms.app;
     let next = |seen: &[ItemRef]| {
         let seen = seen.to_vec();
@@ -342,14 +354,7 @@ fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
         next.unwrap().item
     };
     assert_eq!(next(&[]), None);
-    let last_week = Timestamp::now() - 144.hours();
-    let answered = format!(
-        "{{\"at\":\"{last_week}\",\"item\":\"trace\",\"rating\":\"good\",\"seconds\":4}}\n"
-    );
-    let log = setup
-        .folder(Some(&setup.repo))
-        .with_file_name("reviews.jsonl");
-    fs::write(&log, answered).unwrap();
+    let log = setup.was_right_six_days_ago("trace");
     let shown = next(&[]).unwrap();
     assert_eq!(shown.item, item);
     assert!(
@@ -371,4 +376,36 @@ fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
     let event = last(setup.test.learner_events());
     assert!(event.contains("\"question\":\"flash_round\""), "{event}");
     assert!(!event.contains("\"task\""), "{event}");
+}
+
+#[test]
+fn a_flash_round_comes_once_an_hour_and_never_when_you_ship() {
+    let setup = Setup::new();
+    let app = &setup.test.arms.app;
+    let offer = || {
+        let session = setup.test.arms.session.clone();
+        let params = PracticeOfferParams {
+            session,
+            seen: Vec::new(),
+        };
+        app.practice_offer(&params).unwrap().items
+    };
+    let set = |key: &str, value: &str| {
+        let shown = app.get_settings().unwrap().values[key].clone();
+        let key = vec![key.to_string()];
+        let value = json!(value);
+        app.set_setting(&SettingsSetParams { key, value, shown })
+            .unwrap();
+    };
+    assert_eq!(offer(), 0);
+    setup.put_with_code("trace", TRACE);
+    setup.was_right_six_days_ago("trace");
+    set("flash_rounds", "off");
+    assert_eq!(offer(), 0);
+    set("flash_rounds", "on");
+    set("learning_dial", "ship");
+    assert_eq!(offer(), 0);
+    set("learning_dial", "balanced");
+    assert_eq!(offer(), 1);
+    assert_eq!(offer(), 0);
 }

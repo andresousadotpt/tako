@@ -131,6 +131,17 @@ pub struct PracticeAnswerParams {
     pub flash_round: Option<SessionId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeOfferParams {
+    pub session: SessionId,
+    pub seen: Vec<ItemRef>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeOfferResult {
+    pub items: usize,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PracticeQuickItemParams {
     pub seen: Vec<ItemRef>,
@@ -278,6 +289,13 @@ impl Client {
             _ => ANSWER_TIMEOUT,
         };
         self.call_with_within(limit, method::PRACTICE_ANSWER, params)
+    }
+
+    pub fn practice_offer(
+        &self,
+        params: &PracticeOfferParams,
+    ) -> Result<PracticeOfferResult, CallError> {
+        self.call_with(method::PRACTICE_OFFER, params)
     }
 
     pub fn practice_quick_item(

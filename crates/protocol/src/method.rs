@@ -106,6 +106,7 @@ pub const LEARNER_CHANGED: &str = "learner.changed";
 
 pub const PRACTICE_LIST: &str = "practice.list";
 pub const PRACTICE_ANSWER: &str = "practice.answer";
+pub const PRACTICE_OFFER: &str = "practice.offer";
 pub const PRACTICE_QUICK_ITEM: &str = "practice.quick_item";
 pub const PRACTICE_STOP_TEST: &str = "practice.stop_test";
 pub const PRACTICE_SET_ASIDE: &str = "practice.set_aside";

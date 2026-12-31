@@ -6,10 +6,13 @@ use serde_json::Value;
 use tako_protocol::learner::Question;
 use tako_protocol::practice::{
     ItemRef, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
-    PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
-    PracticeSourceResult, PracticeStopTestParams, Recall, SetAside, ShownGap, Tried, Verdict,
+    PracticeOfferParams, PracticeOfferResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
+    PracticeQuickItemParams, PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, Recall, SetAside, ShownGap,
+    Tried, Verdict,
 };
+use tako_protocol::repo_settings::LearningDial;
+use tako_protocol::storage::RepoId;
 use tako_protocol::task::Confidence;
 use tako_protocol::types::Empty;
 use tako_protocol::{RpcError, method};
@@ -17,12 +20,15 @@ use tako_protocol::{RpcError, method};
 use crate::daemon::Daemon;
 use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
+use crate::learning::dial_of;
 use crate::params::field;
 use crate::practice::{
     AskedIn, Body, Checked, Code, Drills, Facts, Format, Item, ItemState, Mark, Marked, Named, Now,
-    ProvenTest, Rating, Review, Shelf, Source, around_the_blank, helper, mark, next_day,
-    rating_days, shown, try_it,
+    ProvenTest, Rating, Review, Shelf, Source, around_the_blank, flash_rounds_are_on, helper, mark,
+    next_day, rating_days, shown, try_it,
 };
+
+use crate::sessions::file::SessionFile;
 
 const ITEM: &str = "practice item";
 const IS_NO_DRILL: &str = "this item is no drill";
@@ -65,6 +71,38 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<PracticeListResult, RpcError> {
         })
     })
     .await
+}
+
+pub async fn offer(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<PracticeOfferResult, RpcError> {
+    let params = PracticeOfferParams {
+        session: field(params.as_ref(), "session")?,
+        seen: field(params.as_ref(), "seen")?,
+    };
+    let session = daemon.session_file(&params.session)?;
+    let is_on = flash_rounds_are_on(&daemon.settings().values);
+    if !is_on || just_ships(&daemon, &session).await? {
+        return Ok(PracticeOfferResult { items: 0 });
+    }
+    blocking(move || {
+        let clock = Clock::of(&daemon);
+        let items = daemon.practice().offer(&clock.now(), &params.seen);
+        let items = items
+            .inspect_err(|error| tracing::warn!(%error, "can't offer a flash round"))
+            .map_err(disk_error)?;
+        Ok(PracticeOfferResult { items })
+    })
+    .await
+}
+
+async fn just_ships(daemon: &Arc<Daemon>, session: &SessionFile) -> Result<bool, RpcError> {
+    if let Some(run) = daemon.runs().get(&session.session) {
+        return Ok(run.learning.just_ships());
+    }
+    let repos: Vec<RepoId> = session.repos.iter().map(|own| own.repo.clone()).collect();
+    Ok(dial_of(daemon, &repos).await? == LearningDial::Ship)
 }
 
 pub async fn quick_item(
