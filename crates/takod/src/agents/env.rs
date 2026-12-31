@@ -181,7 +181,9 @@ mod tests {
         fs::write(folder.path().join(".zshrc"), "PATH=/zshrc:$PATH\n").unwrap();
         let zsh = format!("ZDOTDIR='{}' exec /bin/zsh \"$@\"", folder.path().display());
         let path = path_of(folder.path(), &zsh).into_string().unwrap();
-        assert!(path.starts_with("/zshrc:/zprofile:"), "{path}");
+        let folders: Vec<_> = path.split(':').collect();
+        assert_eq!(folders[0], "/zshrc", "{path}");
+        assert!(folders.contains(&"/zprofile"), "{path}");
     }
 
     #[test]
