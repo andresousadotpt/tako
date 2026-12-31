@@ -29,7 +29,21 @@ Notes have their own page: a list on one side, the open note on the other.
 A note can link to an area, a repo, or nothing.
 
 - Linked notes show on that node in the [brain map](model.md#brain-map).
-- Arms can search your notes, like the [knowledge library](../product/workspace.md#knowledge-library).
+- Arms can search your notes, like the [knowledge library](../product/workspace.md#knowledge-library). [What arms see](#what-arms-see) says which ones.
+
+## What arms see
+
+An arm can search and read some of your notes while it works:
+
+- **Notes linked to a repo of its session.** It never gets a note linked to another repo.
+- **Notes with no repo.** Every arm can get these, so link a private note to its repo.
+- **Never a note that tako can't read,** like one with a mistake in its first lines. tako can't tell which repo it's about.
+
+tako removes the secrets it recognizes before an arm gets a note. It can miss one, so don't keep passwords in notes. What an arm reads goes to its agent's provider.
+
+To keep more notes from every arm, add a [rule](../product/settings.md#agents-and-models) that denies reading them, like `read(~/.tako/notes/**)`. These limits count for what tako hands out. An arm's own tools follow your permission mode and rules, as for any file.
+
+Bots get no notes yet.
 
 ## Your words first
 

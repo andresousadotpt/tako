@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, DocsSearchResult,
 };
@@ -32,22 +33,79 @@ pub fn fts_query(text: &str) -> Option<String> {
     Some(terms.join(" "))
 }
 
+pub struct ArmDoc {
+    pub hit: DocHit,
+    pub text: String,
+}
+
+struct Found {
+    doc_id: i64,
+    hit: DocHit,
+}
+
 pub fn search_docs(
     db: &Connection,
     params: &DocsSearchParams,
 ) -> Result<DocsSearchResult, StoreError> {
-    let Some(query) = fts_query(&params.query) else {
-        return Ok(DocsSearchResult::default());
+    let hits = find_docs(db, params, None)?.into_iter();
+    Ok(DocsSearchResult {
+        hits: hits.map(|found| found.hit).collect(),
+    })
+}
+
+pub fn search_docs_for_an_arm(
+    db: &Connection,
+    params: &DocsSearchParams,
+    repos: &[RepoId],
+) -> Result<Vec<ArmDoc>, StoreError> {
+    let same_moment = db.unchecked_transaction()?;
+    let mut text_of = same_moment.prepare_cached("SELECT body FROM docs WHERE id = ?1")?;
+    let mut docs = Vec::new();
+    for Found { doc_id, hit } in find_docs(&same_moment, params, Some(repos))? {
+        let text = text_of.query_row([doc_id], |row| row.get(0))?;
+        docs.push(ArmDoc { hit, text });
+    }
+    Ok(docs)
+}
+
+pub fn snippet_in(title: &str, text: &str, query: &str) -> rusqlite::Result<Option<String>> {
+    let Some(query) = fts_query(query) else {
+        return Ok(None);
     };
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(
+        "CREATE VIRTUAL TABLE one USING fts5(
+             title, body, tokenize = 'unicode61 remove_diacritics 2'
+         );",
+    )?;
+    db.execute("INSERT INTO one VALUES (?1, ?2)", [title, text])?;
+    db.query_row(
+        "SELECT snippet(one, 1, ?1, ?2, '…', ?3) FROM one WHERE one MATCH ?4",
+        params![SNIPPET_START, SNIPPET_END, SNIPPET_TOKENS, query],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn find_docs(
+    db: &Connection,
+    params: &DocsSearchParams,
+    only_notes_of: Option<&[RepoId]>,
+) -> Result<Vec<Found>, StoreError> {
+    let Some(query) = fts_query(&params.query) else {
+        return Ok(Vec::new());
+    };
+    let only_notes_of = only_notes_of.map(|repos| json!(repos).to_string());
     let kinds = kinds_json(&params.kinds);
     let mut statement = db.prepare_cached(
         "SELECT r.path, f.path, d.kind, d.title,
                 snippet(docs_fts, 1, ?1, ?2, '…', ?3),
-                d.bot, d.repo_id, d.author, d.created
+                d.bot, d.repo_id, d.author, d.created, d.id
          FROM docs_fts
          JOIN docs d ON d.id = docs_fts.rowid
          JOIN files f ON f.id = d.file_id
          JOIN roots r ON r.id = f.root_id
+         LEFT JOIN notes n ON n.doc_id = d.id
          WHERE docs_fts MATCH ?4
            AND (?5 IS NULL OR d.kind IN (SELECT value FROM json_each(?5)))
            AND (?6 IS NULL OR d.bot = ?6)
@@ -55,6 +113,10 @@ pub fn search_docs(
            AND (?8 IS NULL OR d.author = ?8)
            AND (?9 IS NULL OR d.created >= ?9)
            AND (?10 IS NULL OR d.created <= ?10)
+           AND (?14 IS NULL OR d.kind <> 'note' OR (
+                    n.doc_id IS NOT NULL AND n.error IS NULL
+                    AND (d.repo_id IS NULL OR d.repo_id IN (SELECT value FROM json_each(?14)))
+               ))
          ORDER BY bm25(docs_fts, ?11, ?12)
          LIMIT ?13",
     )?;
@@ -74,9 +136,10 @@ pub fn search_docs(
                 TITLE_WEIGHT,
                 BODY_WEIGHT,
                 limit(params.limit),
+                only_notes_of,
             ],
             |row| {
-                Ok(DocHit {
+                let hit = DocHit {
                     path: PathBuf::from(row.get::<_, String>(0)?).join(row.get::<_, String>(1)?),
                     kind: DocKind::from_name(&row.get::<_, String>(2)?).unwrap_or(DocKind::Note),
                     title: row.get(3)?,
@@ -85,11 +148,13 @@ pub fn search_docs(
                     repo: row.get::<_, Option<String>>(6)?.map(RepoId),
                     author: row.get(7)?,
                     created: row.get(8)?,
-                })
+                };
+                let doc_id = row.get(9)?;
+                Ok(Found { doc_id, hit })
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(DocsSearchResult { hits })
+    Ok(hits)
 }
 
 fn kinds_json(kinds: &[DocKind]) -> Option<String> {
@@ -168,6 +233,15 @@ mod tests {
             Some("\"retry\" \"OR\" \"x\" \"y\"*")
         );
         assert_eq!(fts_query("  -- "), None);
+    }
+
+    #[test]
+    fn one_text_is_searched_like_the_index() {
+        let snippet = |query: &str| snippet_in("Café", "Refresh the tokens.", query).unwrap();
+        assert_eq!(snippet("tok").as_deref(), Some("Refresh the **tokens**."));
+        assert_eq!(snippet("cafe").as_deref(), Some("Refresh the tokens."));
+        assert_eq!(snippet("missing"), None);
+        assert_eq!(snippet("--"), None);
     }
 
     #[test]

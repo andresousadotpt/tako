@@ -16,6 +16,7 @@ mod item_add;
 pub mod learner_get;
 pub mod list;
 pub mod loop_tools;
+mod notes;
 pub mod output;
 mod passed_tests;
 pub mod problems;
@@ -30,6 +31,7 @@ pub mod sign_in_needed;
 mod task_files;
 pub mod token;
 pub mod tools;
+mod untrusted;
 mod words;
 pub mod yours;
 

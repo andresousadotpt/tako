@@ -5,11 +5,12 @@ use rusqlite::Connection;
 use tako_protocol::index::{
     CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult,
 };
+use tako_protocol::storage::RepoId;
 
 use crate::index::code::{CodeIndex, CodeReader};
 use crate::index::database;
 use crate::index::locked;
-use crate::index::search;
+use crate::index::search::{self, ArmDoc};
 use crate::index::store::StoreError;
 
 pub const MAX_IDLE_READERS: usize = 4;
@@ -37,6 +38,14 @@ impl Live {
 
     pub fn search_docs(&self, params: &DocsSearchParams) -> Result<DocsSearchResult, StoreError> {
         self.with_reader(|reader| search::search_docs(reader, params))
+    }
+
+    pub fn search_docs_for_an_arm(
+        &self,
+        params: &DocsSearchParams,
+        repos: &[RepoId],
+    ) -> Result<Vec<ArmDoc>, StoreError> {
+        self.with_reader(|reader| search::search_docs_for_an_arm(reader, params, repos))
     }
 
     pub fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, StoreError> {

@@ -13,6 +13,7 @@ pub mod remote_mcp;
 pub mod runs_directly;
 #[cfg(target_os = "macos")]
 pub mod signed_apps;
+pub mod tako_server;
 #[cfg(debug_assertions)]
 pub mod terminals;
 #[cfg(target_os = "macos")]

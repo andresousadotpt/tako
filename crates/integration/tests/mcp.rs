@@ -8,19 +8,18 @@ use serde_json::{Value, json};
 use tako_integration::arms::{Arms, FakeAgent, script_path, write_agents};
 use tako_integration::git::repo_with_readme;
 use tako_integration::remote_mcp::RelayRun;
+use tako_integration::tako_server::{MCP_VERSION, TakoServer, mcp_call, params_sent, text_of};
 use tako_integration::{TestTakod, WAIT};
 use tako_protocol::arm::{ArmId, ArmPaused, ArmTurnEnded};
 use tako_protocol::business_knowledge::KeepRuleParams;
 use tako_protocol::learner::LearnerKnowParams;
 use tako_protocol::method;
 use tako_testkit::TempHome;
-use tako_testkit::http::{self, HttpReply};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const TAKO_CLI: &str = env!("CARGO_BIN_EXE_tako-cli");
 const POLL: Duration = Duration::from_millis(50);
 const OAUTH_NOTE: &str = "# OAuth refresh\n\nRefresh tokens expire after thirty days.\n";
-const MCP_VERSION: &str = "2025-11-25";
 const TAKES_HTTP_AND_PROMPTS: &str = "{ agentCapabilities: { loadSession: true, mcpCapabilities: { http: true }, sessionCapabilities: { systemPrompt: {} } } }";
 const ONE_TURN: &str = "    - expect: session/new\n    - expect: session/prompt\n    - end_turn\n";
 const RATE_LIMITED: &str = "    - expect: session/new\n    - expect: session/prompt\n    - error:\n          code: -32003\n          message: Rate limit reached\n          data: { resetsAt: \"2999-01-01T00:00:00Z\" }\n";
@@ -30,12 +29,6 @@ struct Running {
     arms: Arms,
     log: PathBuf,
     _repo: tempfile::TempDir,
-}
-
-struct TakoEntry {
-    url: String,
-    token: String,
-    system_prompt: Value,
 }
 
 fn script(log: &Path, initialize_reply: &str, steps: &str) -> String {
@@ -91,81 +84,22 @@ impl Running {
     }
 
     fn params_of(&self, wanted: &str) -> Value {
-        fs::read_to_string(&self.log)
-            .unwrap()
-            .lines()
-            .rev()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|request| request["method"] == wanted)
-            .unwrap_or_else(|| panic!("the fake agent got no {wanted}"))["params"]
-            .clone()
+        params_sent(&self.log, wanted)
     }
 
-    fn tako_entry(&self, wanted: &str) -> TakoEntry {
-        let params = self.params_of(wanted);
-        let entry = &params["mcpServers"][0];
-        assert_eq!(entry["type"], "http");
-        assert_eq!(entry["name"], "tako");
-        assert_eq!(entry["headers"][0]["name"], "Authorization");
-        let bearer = entry["headers"][0]["value"].as_str().unwrap();
-        TakoEntry {
-            url: entry["url"].as_str().unwrap().to_string(),
-            token: bearer.strip_prefix("Bearer ").unwrap().to_string(),
-            system_prompt: params["systemPrompt"].clone(),
-        }
+    fn tako_entry(&self, wanted: &str) -> TakoServer {
+        TakoServer::sent_to_the_agent(&self.log, wanted)
     }
 }
 
-fn prompt_text(entry: &TakoEntry) -> &str {
+fn prompt_text(entry: &TakoServer) -> &str {
     entry.system_prompt["content"][0]["text"].as_str().unwrap()
 }
 
-fn mcp_call(url: &str, headers: &[(&str, &str)], method: &str, params: Value) -> HttpReply {
-    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    let mut all = vec![
-        ("Content-Type", "application/json"),
-        ("Accept", "application/json, text/event-stream"),
-        ("MCP-Protocol-Version", MCP_VERSION),
-    ];
-    all.extend_from_slice(headers);
-    http::post(url, &all, &body.to_string()).unwrap()
-}
-
-fn search(entry: &TakoEntry, query: &str) -> HttpReply {
-    let bearer = format!("Bearer {}", entry.token);
-    let params = json!({ "name": "search", "arguments": { "query": query } });
-    mcp_call(
-        &entry.url,
-        &[("Authorization", &bearer)],
-        "tools/call",
-        params,
-    )
-}
-
-fn read(entry: &TakoEntry, path: &Path) -> HttpReply {
-    let bearer = format!("Bearer {}", entry.token);
-    let params = json!({ "name": "read", "arguments": { "path": path } });
-    mcp_call(
-        &entry.url,
-        &[("Authorization", &bearer)],
-        "tools/call",
-        params,
-    )
-}
-
-fn search_text(reply: &HttpReply) -> String {
-    assert_eq!(reply.status, 200, "{}", reply.body);
-    let result: Value = serde_json::from_str(&reply.body).unwrap();
-    result["result"]["content"][0]["text"]
-        .as_str()
-        .unwrap()
-        .to_string()
-}
-
-fn search_until_found(entry: &TakoEntry, query: &str, wanted: &str) -> String {
+fn search_until_found(entry: &TakoServer, query: &str, wanted: &str) -> String {
     let started = Instant::now();
     loop {
-        let text = search_text(&search(entry, query));
+        let text = text_of(&entry.search(query));
         if text.contains(wanted) {
             return text;
         }
@@ -188,7 +122,7 @@ fn an_arm_gets_takos_server_searches_it_and_loses_it_when_it_stops() {
     let found = search_until_found(&entry, "refresh tokens", "thirty days");
     assert!(found.contains("OAuth refresh"), "{found}");
     running.arms.app.stop_arm(&arm).unwrap();
-    assert_eq!(search(&entry, "refresh tokens").status, 401);
+    assert_eq!(entry.search("refresh tokens").status, 401);
 }
 
 #[test]
@@ -196,12 +130,7 @@ fn an_arm_can_ask_what_you_know() {
     let running = start(TAKES_HTTP_AND_PROMPTS);
     running.run_one_turn();
     let entry = running.tako_entry("session/new");
-    let ask = |arguments: Value| {
-        let bearer = format!("Bearer {}", entry.token);
-        let params = json!({ "name": "learner_get", "arguments": arguments });
-        let headers = [("Authorization", bearer.as_str())];
-        search_text(&mcp_call(&entry.url, &headers, "tools/call", params))
-    };
+    let ask = |arguments: Value| text_of(&entry.call("learner_get", &arguments));
     let new = "Level 0 of 5: it's new to the user.";
     assert_eq!(ask(json!({ "path": "README.md" })), new);
     assert_eq!(ask(json!({ "concept": "OAuth" })), new);
@@ -296,11 +225,11 @@ fn your_read_rules_count_for_takos_own_tools_too() {
     let found = search_until_found(&entry, "refresh tokens", "OAuth refresh");
     assert!(!found.contains("Private"), "{found}");
     assert!(!found.contains("Ask first"), "{found}");
-    let refused = search_text(&read(&entry, &private));
+    let refused = text_of(&entry.read(&private));
     assert!(refused.contains("keeps you out of this file"), "{refused}");
-    let asks = search_text(&read(&entry, &ask));
+    let asks = text_of(&entry.read(&ask));
     assert!(asks.contains("asks the user first"), "{asks}");
-    let allowed = search_text(&read(&entry, &notes.join("oauth.md")));
+    let allowed = text_of(&entry.read(&notes.join("oauth.md")));
     assert!(allowed.contains("thirty days"), "{allowed}");
 }
 
@@ -430,11 +359,11 @@ fn a_restored_arm_gets_the_saved_context_text_and_a_new_token() {
     assert_eq!(prompt_text(&after), prompt_text(&before));
     assert!(!prompt_text(&after).contains("api-docs"));
     assert_ne!(after.token, before.token);
-    let old_token_on_new_server = TakoEntry {
+    let old_token_on_new_server = TakoServer {
         url: after.url.clone(),
         token: before.token.clone(),
         system_prompt: Value::Null,
     };
-    assert_eq!(search(&old_token_on_new_server, "oauth").status, 401);
-    assert_eq!(search(&after, "oauth").status, 200);
+    assert_eq!(old_token_on_new_server.search("oauth").status, 401);
+    assert_eq!(after.search("oauth").status, 200);
 }

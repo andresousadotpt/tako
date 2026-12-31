@@ -5,12 +5,11 @@ use rmcp::model::{CallToolResult, ContentBlock, JsonObject, MetaObject, Tool};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
-use tako_protocol::index::{
-    CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, RootKind, RootState,
-};
+use tako_protocol::index::{CodeHit, CodeSearchParams, DocHit, DocKind, RootKind, RootState};
 
 use super::learner_get;
-use super::output::{self, Listing};
+use super::notes::{self, NotesFor};
+use super::output::{self, Around, Listing};
 use super::token::Grant;
 use super::{blank, coach_tools, concepts, evidence, history, item_add, loop_tools, scribe_tools};
 use crate::daemon::Daemon;
@@ -145,39 +144,56 @@ async fn search(daemon: Arc<Daemon>, arm: &ArmId, args: SearchArgs) -> Result<St
     let arm = arm.clone();
     let searcher = Arc::clone(&daemon);
     let (query, offset) = (args.query.clone(), args.offset);
-    let hits = tokio::task::spawn_blocking(move || run_search(&searcher, &arm, &args))
-        .await
-        .map_err(|error| error.to_string())??;
+    let Found { above, hits } =
+        tokio::task::spawn_blocking(move || run_search(&searcher, &arm, &args))
+            .await
+            .map_err(|error| error.to_string())??;
     let still_indexing = still_indexing(&indexing_roots(&daemon));
     if hits.is_empty() {
         return Ok(format!("No results for \"{query}\".{still_indexing}"));
     }
     let listing = Listing {
         tool: SEARCH,
-        above: "",
+        above: &above,
         between: "\n\n",
         below: &still_indexing,
     };
     Ok(listing.page(&hits, offset))
 }
 
-fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Vec<String>, String> {
+struct Found {
+    above: String,
+    hits: Vec<String>,
+}
+
+fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Found, String> {
     let rules = ReadRules::of(daemon, arm);
-    let index = daemon.storage().index();
     let failed = |error: index::StoreError| format!("The search failed: {error}");
     match args.kind {
         SearchKind::Docs => {
-            let params = DocsSearchParams {
-                query: args.query.clone(),
-                kinds: ARM_DOC_KINDS.to_vec(),
-                limit: args.limit,
-                ..DocsSearchParams::default()
-            };
-            let hits = index.search_docs(&params).map_err(failed)?.hits;
-            let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
-            let tako_docs = open.map(doc_hit_text).collect();
+            let blocks = notes::blocks()?;
+            let docs = NotesFor::arm(daemon, arm)
+                .search(daemon, &args.query, args.limit)
+                .map_err(failed)?;
+            let known_values = daemon.secret_values();
+            let mut above = String::new();
+            let mut tako_docs = Vec::new();
+            for doc in docs
+                .iter()
+                .filter(|doc| rules.why_not(&doc.hit.path).is_none())
+            {
+                if doc.hit.kind != DocKind::Note {
+                    tako_docs.push(doc_hit_text(&doc.hit));
+                } else if let Some(text) = notes::found(&blocks, doc, &args.query, &known_values) {
+                    above = format!("{}\n\n", blocks.first_line());
+                    tako_docs.push(text);
+                }
+            }
             let library_docs = library_docs(daemon, &rules, args).map_err(failed)?;
-            Ok(in_turns(tako_docs, library_docs, most_hits(args.limit)))
+            Ok(Found {
+                above,
+                hits: in_turns(tako_docs, library_docs, most_hits(args.limit)),
+            })
         }
         SearchKind::Code => {
             let params = CodeSearchParams {
@@ -186,9 +202,11 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Vec<Str
                 by_meaning: true,
                 ..CodeSearchParams::default()
             };
-            let hits = daemon.find_code(&params).map_err(failed)?;
-            let open = hits.iter().filter(|hit| rules.why_not(&hit.path).is_none());
-            Ok(open.map(code_hit_text).collect())
+            let hits = library_hits(daemon, &rules, &params).map_err(failed)?;
+            Ok(Found {
+                above: String::new(),
+                hits: hits.iter().map(code_hit_text).collect(),
+            })
         }
     }
 }
@@ -205,10 +223,21 @@ fn library_docs(
         by_meaning: true,
         ..CodeSearchParams::default()
     };
-    let mut hits = daemon.find_code(&params)?;
-    hits.retain(|hit| rules.why_not(&hit.path).is_none());
+    let mut hits = library_hits(daemon, rules, &params)?;
     best_line::fill(&args.query, &mut hits, &daemon.secret_values());
     Ok(hits.iter().map(library_doc_text).collect())
+}
+
+fn library_hits(
+    daemon: &Daemon,
+    rules: &ReadRules,
+    params: &CodeSearchParams,
+) -> Result<Vec<CodeHit>, index::StoreError> {
+    let home = &daemon.config().home;
+    let home = home.canonicalize().unwrap_or_else(|_| home.clone());
+    let mut hits = daemon.find_code(params)?;
+    hits.retain(|hit| !hit.path.starts_with(&home) && rules.why_not(&hit.path).is_none());
+    Ok(hits)
 }
 
 fn in_turns(first: Vec<String>, second: Vec<String>, most: usize) -> Vec<String> {
@@ -291,28 +320,48 @@ async fn read(daemon: Arc<Daemon>, arm: &ArmId, args: ReadArgs) -> Result<String
         .map(|root| root.root)
         .collect();
     tokio::task::spawn_blocking(move || {
-        ReadRules::of(&daemon, &arm)
-            .why_not(&args.path)
-            .map_or_else(|| read_file(&home, &roots, &args), Err)
+        if let Some(why) = ReadRules::of(&daemon, &arm).why_not(&args.path) {
+            return Err(why);
+        }
+        let path = readable_path(&home, &roots, &args.path)?;
+        if is_a_note(&home, &path) {
+            return read_note(&daemon, &arm, &path, &args);
+        }
+        read_file(&path, &args)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn read_file(home: &Path, roots: &[PathBuf], args: &ReadArgs) -> Result<String, String> {
-    let path = readable_path(home, roots, &args.path)?;
-    let text = std::fs::read_to_string(&path)
+fn read_file(path: &Path, args: &ReadArgs) -> Result<String, String> {
+    let text = std::fs::read_to_string(path)
         .map_err(|error| format!("Can't read {}: {error}.", args.path.display()))?;
-    Ok(output::part(&text, args.offset))
+    Ok(output::part(&text, args.offset, &Around::default()))
+}
+
+fn read_note(daemon: &Daemon, arm: &ArmId, path: &Path, args: &ReadArgs) -> Result<String, String> {
+    let text = NotesFor::arm(daemon, arm)
+        .whole_text(path, &daemon.secret_values())
+        .ok_or_else(|| not_yours_to_read(&args.path))?;
+    Ok(notes::part(&notes::blocks()?, &text, args.offset))
+}
+
+fn is_a_note(home: &Path, path: &Path) -> bool {
+    home.canonicalize()
+        .ok()
+        .and_then(|home| index::doc_kind(path.strip_prefix(home).ok()?))
+        == Some(DocKind::Note)
+}
+
+fn not_yours_to_read(asked: &Path) -> String {
+    format!(
+        "{} isn't in tako's knowledge library or notes.",
+        asked.display()
+    )
 }
 
 pub fn readable_path(home: &Path, roots: &[PathBuf], asked: &Path) -> Result<PathBuf, String> {
-    let refused = || {
-        format!(
-            "{} isn't in tako's knowledge library or notes.",
-            asked.display()
-        )
-    };
+    let refused = || not_yours_to_read(asked);
     if !asked.is_absolute() {
         return Err(refused());
     }

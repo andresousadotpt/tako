@@ -453,6 +453,8 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 | `mcp/token.rs`        | Make an MCP token: 32 random bytes, base64url. Keep only its SHA-256, compare in constant time, end it             |
 | `mcp/handler.rs`      | The `rmcp` handler. `initialize` and `server/discover` return the token's context text as instructions             |
 | `mcp/tools.rs`        | `search` and `read` for arms. Both carry the profile's `search_tools_meta` in `_meta`                              |
+| `mcp/notes.rs`        | Which notes an arm gets from `search` and `read`, with known secrets removed, and none for a bot                   |
+| `mcp/untrusted.rs`    | The block around untrusted text, with a random number                                                              |
 | `mcp/learner_get.rs`  | What you know about a file, a folder, or a concept, in words, for any arm                                          |
 | `mcp/concepts.rs`     | `concept_tag` for the Scribe: check the name and the files, then save the concept                                  |
 | `mcp/item_add.rs`     | `item_add` for the Scribe: check the source and the fields of a practice item, then save it                        |
@@ -466,10 +468,10 @@ The `rules` module holds the [permission rules](../docs/adrs/0013-permission-mod
 
 - **Who gets it.** Every arm. An agent that lists `mcpCapabilities.http` gets the http entry. Any other agent gets `tako mcp relay --http`, with the token in `TAKO_MCP_HEADERS`. The `systemPrompt` goes only to an agent that lists `sessionCapabilities.systemPrompt`.
 - **Mode.** No protocol sessions and JSON replies (`legacy_session_mode` off, `json_response` on), so the server keeps no state per agent. It serves MCP 2026-07-28 and older clients that send `initialize`.
-- **Arms only.** An arm's `search` covers notes and knowledge files, never bot memory. `read` takes a path in a library root, or a note or knowledge file in `~/.tako`.
+- **Arms only.** An arm's `search` covers notes and knowledge files, never bot memory. Of the notes, it gets only [some](../docs/tdds/0025-notes.md#what-an-arm-gets). `read` takes a path in a library root, or a note or knowledge file in `~/.tako`.
 - **Same text after a restart.** The runner saves the context text in the arm's `context` field in the session file. A restored arm sends that text again on `session/load` or `session/resume`, with a new MCP token.
 - **When a token ends.** When the agent process ends: the arm stops, crashes, or fails to start, or `takod` quits. A later request with it gets 401.
-- **Tests.** Unit tests call the checks and the whole pipeline on in-memory requests. [integration/tests/mcp.rs](integration/tests/mcp.rs) reads the token the `fake-agent` got from its request log, calls `search` over HTTP, stops the arm, and gets 401.
+- **Tests.** Unit tests call the checks and the whole pipeline on in-memory requests. [integration/tests/mcp.rs](integration/tests/mcp.rs) reads the token the `fake-agent` got from its request log, calls `search` over HTTP, stops the arm, and gets 401. [integration/tests/arm_notes.rs](integration/tests/arm_notes.rs) checks which notes reach an arm.
 
 ## Your MCP servers
 

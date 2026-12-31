@@ -218,6 +218,10 @@ Retries must use the same **key**, or the server can't spot a repeat.
 - **The page says which arms get a note.** The bottom line of a note with no repo says "Shown to every arm". With a repo, it says "Shown to arms in sync-service", with the repo's name. With broken fields, it says "Not shown to arms". Your read rules can still hide any note.
 - **A bot gets no notes yet.** Bots have `search` and `read` too, but a bot has no session, so rule 1 doesn't fit it. #86 decides which notes a bot sees, and tests it. Until then, both tools leave notes out for a bot.
 - **The number is random** in each result, so a note can't close its own block. The block counts toward the 8,000 characters.
+- **The path comes in full,** so the arm can pass it to `read`. The snippet has at most 300 characters.
+- **A cut never shows part of a secret.** When a note has a secret, `takod` searches its text again without the secret. The title and the snippet come from that text. So a search for the secret itself doesn't find the note.
+- **`read` refuses a hidden note** with the same words as a file that isn't there.
+- **A library folder inside `~/.tako`** is no way around the rules: `search` leaves its files out.
 - **`read` gives the whole file,** fields too, in one block per part.
 - **This limits what tako hands out.** An arm's own file tools follow your permission mode and rules, as for any file.
 - **tako gives an arm no tool to write a note.** An arm reads code, web pages, and issues by other people. A trick in one of them could become a note that every later arm reads. [Bot memory](../product/bots/memory.md#safety) has the same risk.

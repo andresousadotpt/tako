@@ -36,6 +36,7 @@ pub use chunks::{Chunk, ChunkId, MARKDOWN, MAX_CODE_FILE_BYTES, cut};
 pub use database::{OpenError, open_reader, open_writer};
 pub use folders::{Move, move_repo_data};
 pub use live::Live;
+pub use search::ArmDoc;
 pub use store::{StoreError, repo_key};
 
 pub const KNOWLEDGE_LIBRARY_KEY: &str = "knowledge_library";
@@ -145,6 +146,22 @@ impl Index {
         match live.as_ref() {
             Some(live) => live.search_docs(params),
             None => Ok(DocsSearchResult::default()),
+        }
+    }
+
+    pub fn search_docs_for_an_arm(
+        &self,
+        params: &DocsSearchParams,
+        repos: &[RepoId],
+    ) -> Result<Vec<ArmDoc>, StoreError> {
+        let live = self
+            .shared
+            .live
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        match live.as_ref() {
+            Some(live) => live.search_docs_for_an_arm(params, repos),
+            None => Ok(Vec::new()),
         }
     }
 

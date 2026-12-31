@@ -43,24 +43,33 @@ impl Listing<'_> {
     }
 }
 
-pub fn part(text: &str, offset: usize) -> String {
+#[derive(Default)]
+pub struct Around<'a> {
+    pub above: &'a str,
+    pub below: &'a str,
+}
+
+pub fn part(text: &str, offset: usize, around: &Around) -> String {
+    let Around { above, below } = around;
+    let most = MAX_CHARS - above.chars().count() - below.chars().count();
     let total = text.chars().count();
     if offset >= total && total > 0 {
         return format!("[The file has {total} characters. Offset {offset} is past the end.]");
     }
     let rest = total - offset;
-    if rest <= MAX_CHARS {
-        return text.chars().skip(offset).collect();
+    if rest <= most {
+        let kept: String = text.chars().skip(offset).collect();
+        return format!("{above}{kept}{below}");
     }
     let note = |end: usize| {
         format!(
             "\n\n[Characters {offset} to {end} of {total}. Call read with offset {end} for the rest.]"
         )
     };
-    let room = MAX_CHARS - note(total).chars().count();
+    let room = most - note(total).chars().count();
     let end = offset + room;
     let kept: String = text.chars().skip(offset).take(room).collect();
-    format!("{kept}{}", note(end))
+    format!("{above}{kept}{below}{}", note(end))
 }
 
 #[cfg(test)]
@@ -114,7 +123,7 @@ mod tests {
 
     #[test]
     fn a_short_file_comes_whole() {
-        assert_eq!(part("# Guide", 0), "# Guide");
+        assert_eq!(part("# Guide", 0, &Around::default()), "# Guide");
     }
 
     #[test]
@@ -125,7 +134,7 @@ mod tests {
         let mut joined = String::new();
         let mut offset = 0;
         loop {
-            let piece = part(&text, offset);
+            let piece = part(&text, offset, &Around::default());
             assert!(piece.chars().count() <= MAX_CHARS);
             match piece.rsplit_once("\n\n[Characters ") {
                 Some((kept, note)) => {
@@ -144,6 +153,6 @@ mod tests {
 
     #[test]
     fn an_offset_past_the_end_says_so() {
-        assert!(part("# Guide", 50).contains("past the end"));
+        assert!(part("# Guide", 50, &Around::default()).contains("past the end"));
     }
 }
