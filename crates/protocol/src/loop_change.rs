@@ -48,6 +48,7 @@ impl LoopChange {
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum LoopEdit {
     Change { change: LoopChange },
+    Changes { changes: Vec<LoopChange> },
     Text { text: String },
 }
 

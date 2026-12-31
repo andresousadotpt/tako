@@ -5844,6 +5844,12 @@ fn loop_messages() -> Vec<(&'static str, String)> {
         ),
         ("loop-change-set-request", loop_change(set_a_stage())),
         (
+            "loop-change-in-order-request",
+            loop_edit(LoopEdit::Changes {
+                changes: vec![set_a_stage(), LoopChange::Remove { at: 2 }],
+            }),
+        ),
+        (
             "loop-change-text-request",
             loop_edit(LoopEdit::Text {
                 text: CAREFUL.to_string(),

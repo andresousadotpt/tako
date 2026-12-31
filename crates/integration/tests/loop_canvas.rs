@@ -135,6 +135,40 @@ fn a_change_on_the_canvas_reaches_a_loop_with_its_stages_on_one_line() {
 }
 
 #[test]
+fn an_arm_moves_in_one_change_and_the_old_text_brings_it_back() {
+    let canvas = open(false);
+    let text = "name: careful\nstages:\n    - stage: write\n      arms: [writer]\n    - stage: test\n      arms: [tester] # it runs the tests\n    - stage: review\n      arms: [reviewer]\n";
+    let typed = LoopEdit::Text {
+        text: text.to_string(),
+    };
+    let before = canvas.edit(&canvas.read().hash, typed.clone()).unwrap();
+    let add = {
+        let (at, mut review) = entries(&before)
+            .iter()
+            .enumerate()
+            .filter_map(stage_with_arms)
+            .next_back()
+            .unwrap();
+        review.arms.push("tester".to_string());
+        let entry = LoopEntry::Stage(review);
+        LoopChange::Set { at, entry }
+    };
+    let changes = vec![add, LoopChange::Remove { at: 1 }];
+
+    let after = canvas
+        .edit(&before.hash, LoopEdit::Changes { changes })
+        .unwrap();
+
+    let on_disk = fs::read_to_string(after.path.as_ref().unwrap()).unwrap();
+    assert_eq!(on_disk, after.text);
+    assert_eq!(
+        after.text,
+        "name: careful\nstages:\n    - stage: write\n      arms: [writer]\n    - stage: review\n      arms: [reviewer, tester]\n"
+    );
+    assert_eq!(canvas.edit(&after.hash, typed).unwrap(), before);
+}
+
+#[test]
 fn a_change_you_made_by_hand_isnt_lost() {
     let canvas = open(false);
     let seen = canvas.read();

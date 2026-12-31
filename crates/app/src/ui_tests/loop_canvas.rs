@@ -9,6 +9,8 @@ use super::buttons::{opens_and_closes, press};
 use super::{Harness, session};
 use crate::loop_canvas::{LoopCanvas, Picked};
 
+mod moving;
+
 const API: &str = "/Users/example/repos/api";
 const PATH: &str = "/Users/example/.tako/loops/careful.yaml";
 const TEXT: &str = "name: careful
@@ -37,6 +39,8 @@ fn arms() -> Value {
         arm("writer", shipped()),
         arm("reviewer", shipped()),
         arm("migrator", yours),
+        arm("tester", shipped()),
+        arm("rollback-check", shipped()),
     ], "off": [], "not_trusted": []})
 }
 

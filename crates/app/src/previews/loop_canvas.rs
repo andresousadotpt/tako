@@ -7,6 +7,7 @@ use crate::loop_canvas::{LoopCanvas, Picked};
 use crate::pages::Page;
 
 const CANVAS: &str = "build-your-own/14-loop-canvas.png";
+const MOVE: &str = "build-your-own/247-move-an-arm.png";
 const STATES: &str = "build-your-own/232-edit-on-the-canvas.png";
 const TEXT: &str = "name: feature
 shown_name: Feature
@@ -59,6 +60,7 @@ struct Look {
     height: f32,
     is_shipped: bool,
     refusal: Option<fn() -> RpcError>,
+    saved: fn() -> Value,
     drag: Option<Drag>,
     change: Change,
 }
@@ -72,6 +74,7 @@ impl Look {
             height: SCREEN_HEIGHT,
             is_shipped: false,
             refusal: None,
+            saved: || loop_text(TEXT, content(entries())),
             drag: None,
             change,
         }
@@ -193,7 +196,7 @@ fn takod_with(look: &Look, mode: ThemeMode) -> Arc<FakeTakod> {
     takod.set_reply(method::LOOP_READ, read);
     match look.refusal {
         Some(refusal) => takod.fail_with(method::LOOP_CHANGE, refusal()),
-        None => takod.set_reply(method::LOOP_CHANGE, loop_text(TEXT, content(entries()))),
+        None => takod.set_reply(method::LOOP_CHANGE, (look.saved)()),
     }
     takod
 }
@@ -315,4 +318,57 @@ fn loop_canvas_notices() {
         height: 700.,
         ..Look::of("14-narrow", pick_the_review)
     });
+}
+
+fn with_the_rollback_check_in_test() -> Value {
+    let text = TEXT
+        .replace("[tester]", "[tester, rollback-check]")
+        .replace("          - rollback-check\n", "");
+    let mut entries = entries();
+    entries[4]["arms"] = json!(["tester", "rollback-check"]);
+    entries[5]["arms"] = json!(["reviewer"]);
+    loop_text(&text, content(entries))
+}
+
+fn move_the_rollback_check(
+    canvas: &mut LoopCanvas,
+    window: &mut Window,
+    cx: &mut Context<LoopCanvas>,
+) {
+    canvas.move_an_arm("rollback-check", 5, Some(4), window, cx);
+}
+
+#[test]
+#[ignore = "renders with Metal and macOS's fonts: run with make previews"]
+fn loop_canvas_moves() {
+    let look = |name: &'static str, change: Change| Look {
+        mockup: MOVE,
+        ..Look::of(name, change)
+    };
+    let drag = |name: &'static str, from: (f32, f32), to: (f32, f32)| Look {
+        drag: Some(Drag { from, to }),
+        ..look(name, |_, _, _| {})
+    };
+    preview(drag("247-drag", (958., 390.), (748., 375.)));
+    preview(drag("247-last-arm", (821., 374.), (870., 387.)));
+    preview(Look {
+        saved: with_the_rollback_check_in_test,
+        ..look("247-moved", move_the_rollback_check)
+    });
+    preview(look("247-last-arm-moved", |canvas, window, cx| {
+        canvas.move_an_arm("tester", 4, Some(5), window, cx);
+    }));
+    preview(look("247-stays", |canvas, window, cx| {
+        canvas.move_an_arm("writer", 3, Some(4), window, cx);
+    }));
+    preview(look("247-panel", |canvas, window, cx| {
+        pick_the_rollback_check(canvas, window, cx);
+        canvas.open_the_stages_of_the_arm(window, cx);
+    }));
+    preview(look("247-new-stage", |canvas, window, cx| {
+        canvas.move_an_arm("rollback-check", 5, None, window, cx);
+    }));
+    preview(look("247-another-model", |canvas, window, cx| {
+        canvas.move_an_arm("reviewer", 5, Some(4), window, cx);
+    }));
 }

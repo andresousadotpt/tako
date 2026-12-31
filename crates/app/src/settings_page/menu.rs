@@ -25,6 +25,7 @@ const FIELD_CONTEXT: &str = "ChoiceMenu > Input";
 const WIDTH: f32 = 180.;
 const WIDTH_WITH_SEARCH: f32 = 218.;
 const ROW_HEIGHT: f32 = 27.;
+const MARK_WIDTH: f32 = 12.;
 const MOST_ROWS_IN_VIEW: usize = 9;
 
 pub fn bind_keys(cx: &mut App) {
@@ -50,6 +51,7 @@ impl EventEmitter<MenuEvent> for ChoiceMenu {}
 pub enum MenuKind {
     Plain,
     Fonts,
+    LastOneApart,
 }
 
 struct Search {
@@ -98,7 +100,7 @@ impl ChoiceMenu {
             picked,
             heading: None,
             width: match kind {
-                MenuKind::Plain => WIDTH,
+                MenuKind::Plain | MenuKind::LastOneApart => WIDTH,
                 MenuKind::Fonts => WIDTH_WITH_SEARCH,
             },
             kind,
@@ -146,7 +148,9 @@ impl ChoiceMenu {
             return;
         }
         let row = (self.selected as isize + step).rem_euclid(self.found.len() as isize) as usize;
-        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        if row < self.rows_in_the_list() {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
         self.select(row, cx);
     }
 
@@ -163,6 +167,20 @@ impl ChoiceMenu {
         let selector = format!("choice-{label}");
         let is_picked = self.picked.contains(&choice);
         let is_in_its_own_font = self.kind == MenuKind::Fonts && can_write_its_name(&label);
+        let has_its_mark_first = self.kind == MenuKind::LastOneApart;
+        let mark = is_picked.then(|| {
+            div()
+                .flex_none()
+                .text_color(hsla(palette.tako_blue_text))
+                .child("✓")
+        });
+        let mark_first = has_its_mark_first.then(|| {
+            div()
+                .flex_none()
+                .w(px(MARK_WIDTH))
+                .text_color(hsla(palette.text))
+                .children(is_picked.then_some("✓"))
+        });
         let line = div()
             .id(("choice", choice))
             .debug_selector(move || selector)
@@ -182,20 +200,19 @@ impl ChoiceMenu {
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |menu, _, _, cx| menu.select(row, cx)))
             .on_click(cx.listener(move |menu, _, _, cx| menu.pick(row, cx)))
+            .children(mark_first)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .when(has_its_mark_first && is_picked, |name| {
+                        name.text_role(TextRole::Label, cx)
+                    })
                     .when(is_in_its_own_font, |name| name.font_family(label.clone()))
                     .child(label),
             )
-            .children(is_picked.then(|| {
-                div()
-                    .flex_none()
-                    .text_color(hsla(palette.tako_blue_text))
-                    .child("✓")
-            }));
+            .children(mark.filter(|_| !has_its_mark_first));
         Some(if self.selected == row {
             line.bg(hsla(palette.fill))
         } else {
@@ -203,11 +220,32 @@ impl ChoiceMenu {
         })
     }
 
+    fn rows_in_the_list(&self) -> usize {
+        match self.kind {
+            MenuKind::LastOneApart => self.found.len().saturating_sub(1),
+            MenuKind::Plain | MenuKind::Fonts => self.found.len(),
+        }
+    }
+
+    fn row_apart(&self, cx: &Context<ChoiceMenu>) -> Option<Div> {
+        let row = self.rows_in_the_list();
+        Some(
+            div()
+                .flex_none()
+                .mt(px(5.))
+                .pt(px(5.))
+                .border_t_1()
+                .border_color(hsla(cx.palette().border))
+                .child(self.row(row, cx)?),
+        )
+    }
+
     fn list(&self, cx: &Context<ChoiceMenu>) -> impl IntoElement {
-        let rows_in_view = self.found.len().min(MOST_ROWS_IN_VIEW);
+        let rows = self.rows_in_the_list();
+        let rows_in_view = rows.min(MOST_ROWS_IN_VIEW);
         uniform_list(
             "choices",
-            self.found.len(),
+            rows,
             cx.processor(|menu, rows: Range<usize>, _, cx| {
                 rows.filter_map(|row| menu.row(row, cx)).collect()
             }),
@@ -305,6 +343,7 @@ impl Render for ChoiceMenu {
             } else {
                 self.list(cx).into_any_element()
             })
+            .children(self.row_apart(cx))
     }
 }
 

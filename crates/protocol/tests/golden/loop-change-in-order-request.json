@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"loop.change","params":{"edit":{"changes":[{"at":0,"entry":{"arms":["reader","researcher"],"kind":"stage","model":null,"name":"read","on_fail":null,"runs":"once"},"kind":"set"},{"at":2,"kind":"remove"}],"kind":"changes"},"hash":"4b1f","name":"careful","place":{"path":"/Users/example/.tako/loops/careful.yaml","source":"yours"}}}

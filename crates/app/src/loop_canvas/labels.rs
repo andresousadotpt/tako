@@ -6,8 +6,8 @@ use tako_protocol::loop_file::StageRuns;
 use tako_protocol::model::ModelSource;
 use tako_terminal::visible;
 
-use crate::labels::home_path;
 use crate::labels::task::capitalized;
+use crate::labels::{AGENTS_DEFAULT_MODEL, home_path};
 
 pub const ARMS_AND_LOOPS: &str = "Arms and loops";
 pub const LOOPS: &str = "Loops";
@@ -21,6 +21,11 @@ pub const NAME_OF_THE_STAGE: &str = "Name of the stage";
 pub const THEN_DRAG_AN_ARM: &str = "Then drag an arm here";
 pub const A_STAGE_NEEDS_AN_ARM: &str =
     "A stage needs an arm, so tako saves it when you drop the first one.";
+pub const PRESS_ENTER_TO_MOVE: &str = "Press ⏎ to move it here";
+pub const STAGE_GOES_AWAY: &str = "Stage goes away";
+pub const STAGE: &str = "Stage";
+pub const NEW_STAGE_MENU: &str = "New stage…";
+pub const UNDO_KEYS: &str = "⌘Z";
 pub const YOU: &str = "You";
 pub const APPROVE_PLAN: &str = "approve plan";
 pub const YOU_CHECK: &str = "you check";
@@ -71,6 +76,32 @@ pub fn title_without_loop(shown_name: &str) -> String {
 
 pub fn press_enter(arm: &str) -> String {
     format!("Press ⏎ to add {arm}")
+}
+
+pub fn still_in(stage: &str) -> String {
+    let stage = capitalized(&visible(stage));
+    format!("Until you press Enter, the arm is still in {stage}. Esc takes you back.")
+}
+
+pub fn needs_an_arm(sender: &str, stage: &str) -> String {
+    let (sender, stage) = (capitalized(&visible(sender)), capitalized(&visible(stage)));
+    format!("{sender} sends work back to {stage}, so {stage} needs an arm.")
+}
+
+pub fn moved(arm: &str, stage: &str, gone: Option<&str>, model: Option<&str>) -> String {
+    let stage = capitalized(&visible(stage));
+    let place = match gone {
+        Some(gone) => format!(
+            "{arm} is in {stage}. {} is gone.",
+            capitalized(&visible(gone))
+        ),
+        None => format!("{arm} is in {stage} now."),
+    };
+    match model {
+        Some(AGENTS_DEFAULT_MODEL) => format!("{place} It runs on the agent's default model."),
+        Some(model) => format!("{place} It runs on {model}."),
+        None => place,
+    }
 }
 
 pub fn place(place: &DefinitionPlace, repo: &str) -> String {

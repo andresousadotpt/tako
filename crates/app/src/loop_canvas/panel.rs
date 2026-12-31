@@ -31,7 +31,8 @@ const WIDTH: f32 = 298.;
 const SIDE: f32 = 16.;
 const FROM_THE_EDGE: f32 = 16.;
 const STAGE_HEIGHT: f32 = 330.;
-const OTHER_HEIGHT: f32 = 210.;
+const ARM_HEIGHT: f32 = 254.;
+const GATE_HEIGHT: f32 = 210.;
 
 impl LoopCanvas {
     pub(super) fn panel(
@@ -92,12 +93,12 @@ impl LoopCanvas {
             return false;
         };
         let (width, height) = (f32::from(self.area.width), f32::from(self.area.height));
-        let is_a_stage = matches!(picked, Picked::Entry { .. })
-            && changes::stage_at(&drawing.fields, own.at).is_some();
-        let own_height = if is_a_stage {
-            STAGE_HEIGHT
-        } else {
-            OTHER_HEIGHT
+        let own_height = match picked {
+            Picked::Arm { .. } => ARM_HEIGHT,
+            Picked::Entry { at } if changes::stage_at(&drawing.fields, *at).is_some() => {
+                STAGE_HEIGHT
+            }
+            Picked::Entry { .. } => GATE_HEIGHT,
         };
         let is_low = top + own.rect.bottom() * drawing.zoom > height - own_height - FROM_THE_EDGE;
         let is_right = left + own.rect.right() * drawing.zoom > width - WIDTH - FROM_THE_EDGE;
@@ -126,6 +127,8 @@ impl LoopCanvas {
             .text_color(hsla(palette.muted))
             .child(labels::RUNS_ON)
             .child(model_cell(shown.model, shown.source, cx));
+        let stage_name = capitalized(&tako_terminal::visible(&stage.name));
+        let in_stage = self.menu_row(MenuOf::StageOfTheArm, stage_name, cx);
         let asked = model_of(None, Some(stage), fields).filter(|_| own.is_some());
         let why = asked.map(|(model, source): (_, ModelSource)| {
             div()
@@ -156,7 +159,7 @@ impl LoopCanvas {
             ))
         });
         let foot = self.foot(open.map(IntoElement::into_any_element), cx);
-        [Some(runs_on), why, foot]
+        [Some(in_stage), Some(runs_on), why, foot]
             .into_iter()
             .flatten()
             .map(IntoElement::into_any_element)
@@ -266,6 +269,7 @@ impl LoopCanvas {
             MenuOf::Runs => ("stage-runs", labels::RUNS),
             MenuOf::IfItFails => ("stage-if-it-fails", labels::IF_IT_FAILS),
             MenuOf::AtMost => ("stage-at-most", labels::AT_MOST),
+            MenuOf::StageOfTheArm => ("stage-of-the-arm", labels::STAGE),
         };
         let menu = self.menu.as_ref().filter(|menu| menu.of == of);
         let field = if self.can_change(cx) {

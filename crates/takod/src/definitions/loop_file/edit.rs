@@ -73,6 +73,17 @@ pub fn changed(path: &Path, text: &str, change: &LoopChange) -> Result<String, C
     }
 }
 
+pub fn changed_in_order(
+    path: &Path,
+    text: &str,
+    changes: &[LoopChange],
+) -> Result<String, CantChange> {
+    let mut changes = changes.iter();
+    changes.try_fold(text.to_string(), |text, change| {
+        changed(path, &text, change)
+    })
+}
+
 fn with_each_stage_in_a_block(path: &Path, text: &str, before: &LoopFields) -> Lines {
     let as_written = Lines::of(text);
     let entries: Vec<_> = before.entries.iter().map(fields_of).collect();

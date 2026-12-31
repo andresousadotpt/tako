@@ -1,12 +1,13 @@
 use gpui::{
-    AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
+    Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use tako_protocol::loop_file::LoopFields;
 
 use super::models::{known_arms, name_of};
+use super::moving::HeldArm;
 use super::strip::{Node, NodeLook, node_box};
-use super::{LoopCanvas, labels};
+use super::{LoopCanvas, changes, labels};
 use crate::parts::button::text_button;
 use crate::parts::raised::lifted;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -17,27 +18,72 @@ const CHIP: f32 = 26.;
 
 #[derive(Clone)]
 pub(super) struct DraggedArm {
-    pub name: String,
-    shown_name: String,
-    model: String,
+    pub held: HeldArm,
+    node: Node,
+    zoom: f32,
     grabbed_at: Point<Pixels>,
 }
 
 impl Render for DraggedArm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<DraggedArm>) -> impl IntoElement {
-        let node = Node {
-            name: self.shown_name.clone(),
-            model: self.model.clone(),
-        };
         let look = NodeLook {
             is_picked: true,
-            zoom: 1.,
+            zoom: self.zoom,
         };
         div()
             .pl(self.grabbed_at.x)
             .pt(self.grabbed_at.y)
-            .child(lifted(node_box(&node, look, cx).w(px(104.)), cx))
+            .child(lifted(
+                node_box(&self.node, look, cx).min_w(px(104. * self.zoom)),
+                cx,
+            ))
     }
+}
+
+pub(super) fn bar(cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .flex()
+        .flex_none()
+        .m(px(SIDE))
+        .px(px(12.))
+        .py(px(11.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(hsla(palette.border))
+        .bg(hsla(palette.background))
+}
+
+pub(super) fn can_be_dragged(
+    element: Stateful<Div>,
+    held: HeldArm,
+    node: Node,
+    zoom: f32,
+    cx: &Context<LoopCanvas>,
+) -> Stateful<Div> {
+    let canvas = cx.weak_entity();
+    let dragged = DraggedArm {
+        held,
+        node,
+        zoom,
+        grabbed_at: Point::default(),
+    };
+    element.on_drag(dragged, move |dragged, grabbed_at, window, cx| {
+        canvas
+            .update(cx, |canvas, cx| {
+                canvas.dragged = Some(dragged.held.clone());
+                canvas.moved = None;
+                if dragged.held.from.is_some() {
+                    canvas.focus.focus(window, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        cx.new(|_| DraggedArm {
+            grabbed_at,
+            ..dragged.clone()
+        })
+    })
 }
 
 impl LoopCanvas {
@@ -45,23 +91,24 @@ impl LoopCanvas {
         if self.is_shipped() || !self.shown.is_the_file {
             return None;
         }
+        if self.moved.is_some() {
+            return self.moved_bar(cx);
+        }
         let palette = cx.palette();
         let chips = self.arms_you_can_add(fields).into_iter().map(|arm| {
             let node = self.node_of(&arm, None, fields, cx);
-            let dragged = DraggedArm {
+            let held = HeldArm {
                 name: arm.clone(),
-                shown_name: node.name.clone(),
-                model: node.model,
-                grabbed_at: Point::default(),
+                from: None,
             };
-            let is_dragged = cx.has_active_drag() && self.dragged.as_ref() == Some(&arm);
+            let is_dragged = cx.has_active_drag() && self.dragged.as_ref() == Some(&held);
             let color = match is_dragged {
                 true => palette.faint,
                 false => palette.text,
             };
-            let canvas = cx.weak_entity();
             let selector = format!("add-{arm}");
-            div()
+            let name = node.name.clone();
+            let chip = div()
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector)
                 .flex()
@@ -73,16 +120,8 @@ impl LoopCanvas {
                 .bg(hsla(palette.fill))
                 .text_color(hsla(color))
                 .cursor_grab()
-                .child(node.name)
-                .on_drag(dragged, move |dragged, grabbed_at, _, cx| {
-                    canvas
-                        .update(cx, |canvas, _| canvas.dragged = Some(dragged.name.clone()))
-                        .ok();
-                    cx.new(|_| DraggedArm {
-                        grabbed_at,
-                        ..dragged.clone()
-                    })
-                })
+                .child(name);
+            can_be_dragged(chip, held, node, 1., cx)
         });
         let dashed = |id: &'static str, text: &'static str| {
             text_button(div().id(id), text, cx)
@@ -104,24 +143,20 @@ impl LoopCanvas {
         let stage = dashed("add-a-stage", labels::PLUS_STAGE)
             .text_color(hsla(palette.text_soft))
             .on_click(cx.listener(|canvas, _, window, cx| canvas.start_a_stage(None, window, cx)));
-        let hint = match &self.new_stage {
-            Some(stage) if stage.arm.is_none() => labels::A_STAGE_NEEDS_AN_ARM,
-            _ => labels::DRAG_AN_ARM,
+        let hint = match self.new_stage.as_ref().map(|stage| &stage.arm) {
+            Some(None) => labels::A_STAGE_NEEDS_AN_ARM.to_string(),
+            Some(Some(HeldArm {
+                from: Some(from), ..
+            })) => changes::stage_at(fields, *from)
+                .map(|stage| labels::still_in(&stage.name))
+                .unwrap_or_default(),
+            _ => labels::DRAG_AN_ARM.to_string(),
         };
         Some(
-            div()
+            bar(cx)
                 .debug_selector(|| "arms-you-can-add".to_string())
-                .flex()
                 .flex_col()
-                .flex_none()
                 .gap(px(9.))
-                .m(px(SIDE))
-                .px(px(12.))
-                .py(px(11.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(hsla(palette.border))
-                .bg(hsla(palette.background))
                 .text_role(TextRole::Detail, cx)
                 .child(
                     div()

@@ -9,11 +9,12 @@ use gpui_component::input::Input;
 use tako_protocol::loop_file::{LoopEntry, LoopFields, LoopStage};
 use tako_protocol::model::ModelSetting;
 
-use super::arms_bar::DraggedArm;
+use super::arms_bar::{DraggedArm, can_be_dragged};
 use super::layout::{
     ARROW, FOOT_LINE, NODE_GAP, NODE_HEIGHT, NODE_SIDE, Rect, STAGE_HEAD, Size, WayBack,
 };
 use super::models::{known_arms, model_of, name_of, short_model};
+use super::moving::HeldArm;
 use super::view::{Drawing, one_line, scaled};
 use super::{LoopCanvas, Picked, Target, labels};
 use crate::arms_page::labels::shown_model;
@@ -38,6 +39,7 @@ const HEAD: f32 = 4.;
 const LINE_START: f32 = 5.;
 const LINE_LENGTH: f32 = ARROW - 2. * LINE_START;
 
+#[derive(Clone)]
 pub(super) struct Node {
     pub name: String,
     pub model: String,
@@ -141,22 +143,41 @@ impl LoopCanvas {
         let is_lit = self.is_picked(&Picked::Entry { at }) || self.over == Some(Target::Stage(at));
         let nodes = stage.arms.iter().map(|arm| {
             let node = self.node_of(arm, Some(stage), &drawing.fields, cx);
+            if self.is_leaving(at, arm, cx) {
+                return open_place(&node.name, zoom, cx).into_any_element();
+            }
             let picked = Picked::Arm {
                 at,
                 arm: arm.clone(),
             };
             let look = NodeLook {
-                is_picked: self.is_picked(&picked),
+                is_picked: self.is_lit(&picked),
                 zoom,
             };
             let selector = format!("node-{arm}");
-            is_a_stop_for_tab(node_box(&node, look, cx).id(SharedString::from(selector.clone())))
+            let shown = node_box(&node, look, cx).id(SharedString::from(selector.clone()));
+            let shown = is_a_stop_for_tab(shown)
                 .debug_selector(move || selector)
                 .cursor_pointer()
                 .on_click(cx.listener(move |canvas, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     canvas.pick(Some(picked.clone()), window, cx);
-                }))
+                }));
+            let held = HeldArm {
+                name: arm.clone(),
+                from: Some(at),
+            };
+            match self.can_change(cx) {
+                true => can_be_dragged(shown, held, node, zoom, cx).into_any_element(),
+                false => shown.into_any_element(),
+            }
+        });
+        let goes_away = self.stage_that_goes_away(&drawing.fields, cx) == Some(at);
+        let goes_away = goes_away.then(|| {
+            scaled(one_line(labels::STAGE_GOES_AWAY), TextRole::Small, zoom, cx)
+                .debug_selector(|| "stage-goes-away".to_string())
+                .h(px(FOOT_LINE * zoom))
+                .text_color(hsla(cx.palette().soon))
         });
         let selector = format!("stage-{}", stage.name);
         let feet = self.feet(stage, cx);
@@ -182,7 +203,8 @@ impl LoopCanvas {
                         scaled(one_line(foot), TextRole::Small, zoom, cx)
                             .h(px(FOOT_LINE * zoom))
                             .text_color(hsla(palette.muted))
-                    })),
+                    }))
+                    .children(goes_away),
             )
             .map(|stage| self.takes_an_arm(stage, Target::Stage(at), cx))
             .into_any_element()
@@ -216,7 +238,8 @@ impl LoopCanvas {
         element
             .on_drag_move(
                 cx.listener(move |canvas, event: &DragMoveEvent<DraggedArm>, _, cx| {
-                    let is_over = event.bounds.contains(&event.event.position);
+                    let can_land = canvas.can_land(&event.drag(cx).held, target);
+                    let is_over = can_land && event.bounds.contains(&event.event.position);
                     let over = match (is_over, canvas.over) {
                         (true, _) => Some(target),
                         (false, over) => over.filter(|over| *over != target),
@@ -228,7 +251,7 @@ impl LoopCanvas {
                 }),
             )
             .on_drop(cx.listener(move |canvas, arm: &DraggedArm, window, cx| {
-                canvas.drop_an_arm(&arm.name, target, window, cx);
+                canvas.drop_an_arm(&arm.held, target, window, cx);
             }))
     }
 
@@ -316,9 +339,10 @@ impl LoopCanvas {
                 .into_any_element();
         };
         let under = match &stage.arm {
-            Some(arm) => {
+            Some(HeldArm { from: Some(_), .. }) => labels::PRESS_ENTER_TO_MOVE.to_string(),
+            Some(HeldArm { name, from: None }) => {
                 let known = known_arms(&self.arms, self.folder());
-                labels::press_enter(&name_of(arm, &known))
+                labels::press_enter(&name_of(name, &known))
             }
             None => labels::THEN_DRAG_AN_ARM.to_string(),
         };
@@ -424,6 +448,25 @@ pub(super) fn node_box(node: &Node, look: NodeLook, cx: &App) -> Div {
         )
         .child(
             scaled(one_line(node.model.clone()), TextRole::Small, zoom, cx).text_color(hsla(model)),
+        )
+}
+
+fn open_place(name: &str, zoom: f32, cx: &App) -> Div {
+    let palette = cx.palette();
+    div()
+        .debug_selector(|| "open-place".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(NODE_HEIGHT * zoom))
+        .px(px(NODE_PADDING * zoom))
+        .rounded(px(7. * zoom))
+        .border_1()
+        .border_dashed()
+        .border_color(hsla(palette.border_strong))
+        .child(
+            scaled(one_line(name.to_string()), TextRole::Label, zoom, cx)
+                .text_color(hsla(palette.faint)),
         )
 }
 

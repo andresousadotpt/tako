@@ -82,11 +82,15 @@ pub fn lay_out(
     fields: &LoopFields,
     width_of: impl Fn(&LoopStage) -> f32,
     last: Option<Size>,
+    goes_away: Option<usize>,
 ) -> Layout {
     let shown = fields.entries.iter().enumerate();
     let shown: Vec<(usize, Size)> = shown
         .filter(|(_, entry)| is_on_the_canvas(entry))
-        .map(|(at, entry)| (at, size(entry, &width_of)))
+        .map(|(at, entry)| {
+            let extra_feet = usize::from(goes_away == Some(at));
+            (at, size(entry, extra_feet, &width_of))
+        })
         .collect();
     let sizes = shown.iter().map(|(_, size)| *size).chain(last);
     let middle = sizes.map(|size| size.height).fold(GATE, f32::max) / 2.;
@@ -121,11 +125,11 @@ pub fn lay_out(
     }
 }
 
-fn size(entry: &LoopEntry, width_of: impl Fn(&LoopStage) -> f32) -> Size {
+fn size(entry: &LoopEntry, extra_feet: usize, width_of: impl Fn(&LoopStage) -> f32) -> Size {
     match entry {
         LoopEntry::Stage(stage) => Size {
             width: width_of(stage).clamp(STAGE_WIDTH, WIDEST_STAGE),
-            height: stage_height(stage),
+            height: stage_height(stage) + extra_feet as f32 * FOOT_LINE,
         },
         LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => Size {
             width: GATE,
@@ -235,7 +239,7 @@ mod tests {
 
     #[test]
     fn stages_stand_next_to_each_other_around_one_line() {
-        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None);
+        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None, None);
         let places: Vec<usize> = layout.placed.iter().map(|own| own.at).collect();
         assert_eq!(places, [0, 2, 3, 4]);
         for pair in layout.placed.windows(2) {
@@ -250,7 +254,7 @@ mod tests {
 
     #[test]
     fn the_way_back_goes_under_every_stage() {
-        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None);
+        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None, None);
         let [back] = layout.ways_back.as_slice() else {
             panic!("one stage sends work back");
         };
@@ -271,7 +275,7 @@ mod tests {
             width: 150.,
             height: 84.,
         };
-        let layout = lay_out(&feature(), |_| 500., Some(size));
+        let layout = lay_out(&feature(), |_| 500., Some(size), None);
         let last = layout.last.expect("the new stage has a place");
         assert_eq!(last.x, layout.placed[3].rect.right() + ARROW);
         assert_eq!(layout.width, last.right());
@@ -279,8 +283,17 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_that_goes_away_has_room_to_say_so() {
+        let stays = lay_out(&feature(), |_| STAGE_WIDTH, None, None);
+        let goes = lay_out(&feature(), |_| STAGE_WIDTH, None, Some(3));
+        let height = |layout: &Layout, index: usize| layout.placed[index].rect.height;
+        assert_eq!(height(&goes, 2), height(&stays, 2) + FOOT_LINE);
+        assert_eq!(height(&goes, 3), height(&stays, 3));
+    }
+
+    #[test]
     fn fit_makes_the_loop_smaller_and_never_bigger() {
-        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None);
+        let layout = lay_out(&feature(), |_| STAGE_WIDTH, None, None);
         assert_eq!(zoom_that_fits(&layout, 5000., 5000.), 1.);
         let zoom = zoom_that_fits(&layout, layout.width * 0.8, 5000.);
         assert!(zoom <= 0.8 && zoom > 0.7);

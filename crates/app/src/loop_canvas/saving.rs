@@ -40,6 +40,9 @@ impl LoopCanvas {
             Ok(text) => {
                 self.cant_read = None;
                 let is_new = self.text.as_ref().map(|own| &own.hash) != Some(&text.hash);
+                if is_new {
+                    self.moved = None;
+                }
                 match self.unsaved_text(cx).filter(|_| is_new) {
                     Some(typed) => self.leave_out_your_text(typed, text, window, cx),
                     None => self.take(text, window, cx),
@@ -123,6 +126,7 @@ impl LoopCanvas {
     ) {
         self.refused = None;
         self.left_out = None;
+        self.moved = None;
         self.waiting.push_back(edit);
         if self.saving.is_none() {
             self.save_the_next(window, cx);
@@ -162,12 +166,14 @@ impl LoopCanvas {
         let Some(edit) = self.waiting.pop_front() else {
             return;
         };
+        let is_the_undo = self.undo.take_if(|undo| *undo == edit).is_some();
         match saved {
             Ok(text) => {
+                self.remember_the_text_before(&edit);
                 self.take(text, window, cx);
                 self.save_the_next(window, cx);
             }
-            Err(CallError::Rpc(error)) if error.code == code::LOOP_CHANGED => {
+            Err(CallError::Rpc(error)) if error.code == code::LOOP_CHANGED && !is_the_undo => {
                 self.left_out = Some(LeftOut {
                     edit,
                     before: self.shown.fields.clone(),
@@ -186,6 +192,7 @@ impl LoopCanvas {
         self.waiting.clear();
         self.saving = None;
         self.words = None;
+        self.moved = None;
         let is_your_text = matches!(
             &self.left_out,
             Some(LeftOut {
@@ -209,8 +216,8 @@ impl LoopCanvas {
                 file_panel::show_text(&self.file, text, window, cx);
                 self.save_the_text(window, cx);
             }
-            (LoopEdit::Change { change }, true) => self.change(change.clone(), window, cx),
-            (LoopEdit::Change { .. }, false) => {}
+            (edit, true) if self.can_change(cx) => self.send(edit.clone(), window, cx),
+            _ => {}
         }
         cx.notify();
     }
@@ -218,13 +225,12 @@ impl LoopCanvas {
     pub(super) fn can_be_done_again(&self, left_out: &LeftOut) -> bool {
         match &left_out.edit {
             LoopEdit::Text { .. } => true,
-            LoopEdit::Change { change } => {
+            edit => {
                 let now = self.shown.fields.as_ref();
                 let both = left_out.before.as_ref().zip(now);
                 self.shown.is_the_file
-                    && both.is_some_and(|(before, now)| {
-                        changes::can_be_done_again(change, before, now)
-                    })
+                    && both
+                        .is_some_and(|(before, now)| changes::can_be_done_again(edit, before, now))
             }
         }
     }

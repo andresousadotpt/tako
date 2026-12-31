@@ -157,6 +157,7 @@ The **loop canvas** is a visual editor for a loop, like n8n. In **Arms and loops
 | Add an arm                 | Drag it onto a stage                                                                        |
 | Add a stage                | Press **+ Stage**, name it, then drag an arm onto it                                        |
 | Add a stop for you         | Press **+ Gate: you check**. Click the gate to write what you do there                      |
+| Move an arm                | Drag it onto another stage, or click it and pick the stage. **Undo** or ⌘Z takes it back    |
 | Change a stage             | Click it: its model, how often it runs, where the work goes when it fails, and what arms do |
 | Move or remove a part      | Click it, then **Move** or **Remove**                                                       |
 | See which model an arm has | Click the arm. The panel also says why                                                      |

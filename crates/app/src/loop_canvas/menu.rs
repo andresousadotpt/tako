@@ -1,7 +1,10 @@
 use gpui::{AppContext, Context, Focusable, SharedString, Window};
-use tako_protocol::loop_file::BackTo;
+use tako_protocol::loop_file::{BackTo, LoopFields};
+use tako_terminal::visible;
 
-use super::{LoopCanvas, MenuOf, OpenMenu, Pick, Picked, changes, labels, panel};
+use super::moving::HeldArm;
+use super::{LoopCanvas, MenuOf, OpenMenu, Pick, Picked, Target, changes, labels, panel};
+use crate::labels::task::capitalized;
 use crate::settings_page::menu::{ChoiceMenu, MenuEvent, MenuKind};
 
 impl LoopCanvas {
@@ -11,49 +14,20 @@ impl LoopCanvas {
         window: &mut Window,
         cx: &mut Context<LoopCanvas>,
     ) {
-        let (Some(fields), Some(Picked::Entry { at })) = (self.fields(), &self.picked) else {
+        let Some((choices, now)) = self.choices(of) else {
             return;
-        };
-        let Some(stage) = changes::stage_at(&fields, *at) else {
-            return;
-        };
-        let choices: Vec<(String, Pick)> = match of {
-            MenuOf::Runs => labels::RUNS_CHOICES
-                .map(|runs| (labels::runs(runs).to_string(), Pick::Runs(runs)))
-                .to_vec(),
-            MenuOf::IfItFails => {
-                let before = changes::stages_before(&fields, *at).into_iter();
-                let back = before.map(|stage| {
-                    (
-                        labels::back_to(&stage.name),
-                        Pick::BackTo(stage.name.clone()),
-                    )
-                });
-                let go_on = (labels::GO_ON.to_string(), Pick::GoOn);
-                std::iter::once(go_on).chain(back).collect()
-            }
-            MenuOf::AtMost => labels::MOST_TIMES
-                .map(|times| (labels::times(times), Pick::AtMost(times)))
-                .collect(),
-        };
-        let now = match of {
-            MenuOf::Runs => Pick::Runs(stage.runs),
-            MenuOf::IfItFails => stage
-                .on_fail
-                .as_ref()
-                .map_or(Pick::GoOn, |back| Pick::BackTo(back.stage.clone())),
-            MenuOf::AtMost => {
-                Pick::AtMost(stage.on_fail.as_ref().map_or(1, |back| back.most_times))
-            }
         };
         let picked = choices.iter().position(|(_, pick)| *pick == now);
         let (names, picks): (Vec<SharedString>, Vec<Pick>) = choices
             .into_iter()
             .map(|(name, pick)| (name.into(), pick))
             .unzip();
+        let kind = match of {
+            MenuOf::StageOfTheArm => MenuKind::LastOneApart,
+            MenuOf::Runs | MenuOf::IfItFails | MenuOf::AtMost => MenuKind::Plain,
+        };
         let view = cx.new(|cx| {
-            ChoiceMenu::new(names, picked, MenuKind::Plain, window, cx)
-                .with_width(panel::FIELD_WIDTH)
+            ChoiceMenu::new(names, picked, kind, window, cx).with_width(panel::FIELD_WIDTH)
         });
         let focus_before = window.focused(cx);
         view.focus_handle(cx).focus(window, cx);
@@ -69,6 +43,17 @@ impl LoopCanvas {
             _events: events,
         });
         cx.notify();
+    }
+
+    fn choices(&self, of: MenuOf) -> Option<(Vec<(String, Pick)>, Pick)> {
+        let fields = self.fields()?;
+        match (of, self.picked.as_ref()?) {
+            (MenuOf::StageOfTheArm, Picked::Arm { at, arm }) => {
+                Some((stages_for(arm, *at, &fields), Pick::MoveTo(*at)))
+            }
+            (MenuOf::StageOfTheArm, Picked::Entry { .. }) => None,
+            (of, picked) => choices_of_a_stage(of, picked.at(), &fields),
+        }
     }
 
     pub(super) fn close_the_menu(&mut self, window: &mut Window, cx: &mut Context<LoopCanvas>) {
@@ -89,12 +74,23 @@ impl LoopCanvas {
         let menu = self.menu.as_ref();
         let pick = menu.and_then(|menu| menu.picks.get(choice).cloned());
         self.close_the_menu(window, cx);
-        let (Some(pick), Some(fields), Some(Picked::Entry { at })) =
-            (pick, self.fields(), &self.picked)
+        let (Some(pick), Some(fields), Some(picked)) = (pick, self.fields(), self.picked.clone())
         else {
             return;
         };
-        let change = changes::in_stage(&fields, *at, |stage| match pick {
+        let at = match picked {
+            Picked::Arm { at, arm } => {
+                let held = HeldArm {
+                    name: arm,
+                    from: Some(at),
+                };
+                self.move_from_the_menu(&held, &pick, window, cx);
+                return;
+            }
+            Picked::Entry { at } => at,
+        };
+        let change = changes::in_stage(&fields, at, |stage| match pick {
+            Pick::MoveTo(_) | Pick::MoveToANewStage => {}
             Pick::Runs(runs) => stage.runs = runs,
             Pick::GoOn => stage.on_fail = None,
             Pick::BackTo(to) => {
@@ -113,5 +109,64 @@ impl LoopCanvas {
         if let Some(change) = change {
             self.change(change, window, cx);
         }
+    }
+
+    fn move_from_the_menu(
+        &mut self,
+        held: &HeldArm,
+        pick: &Pick,
+        window: &mut Window,
+        cx: &mut Context<LoopCanvas>,
+    ) {
+        let target = match pick {
+            Pick::MoveTo(at) => Target::Stage(*at),
+            _ => Target::NewStage,
+        };
+        self.drop_an_arm(held, target, window, cx);
+        if let Some(moved) = &self.moved {
+            self.picked = Some(moved.part.clone());
+            self.light_up(cx);
+        }
+    }
+}
+
+fn stages_for(arm: &str, at: usize, fields: &LoopFields) -> Vec<(String, Pick)> {
+    let stages = changes::stages_it_can_be_in(fields, arm, at).into_iter();
+    let stages = stages.map(|(at, stage)| (capitalized(&visible(&stage.name)), Pick::MoveTo(at)));
+    let new_stage = (labels::NEW_STAGE_MENU.to_string(), Pick::MoveToANewStage);
+    stages.chain([new_stage]).collect()
+}
+
+fn choices_of_a_stage(
+    of: MenuOf,
+    at: usize,
+    fields: &LoopFields,
+) -> Option<(Vec<(String, Pick)>, Pick)> {
+    let stage = changes::stage_at(fields, at)?;
+    let back = stage.on_fail.as_ref();
+    match of {
+        MenuOf::Runs => {
+            let choices = labels::RUNS_CHOICES
+                .map(|runs| (labels::runs(runs).to_string(), Pick::Runs(runs)))
+                .to_vec();
+            Some((choices, Pick::Runs(stage.runs)))
+        }
+        MenuOf::IfItFails => {
+            let before = changes::stages_before(fields, at).into_iter();
+            let before = before.map(|stage| {
+                let name = labels::back_to(&stage.name);
+                (name, Pick::BackTo(stage.name.clone()))
+            });
+            let go_on = (labels::GO_ON.to_string(), Pick::GoOn);
+            let now = back.map_or(Pick::GoOn, |back| Pick::BackTo(back.stage.clone()));
+            Some((std::iter::once(go_on).chain(before).collect(), now))
+        }
+        MenuOf::AtMost => {
+            let choices =
+                labels::MOST_TIMES.map(|times| (labels::times(times), Pick::AtMost(times)));
+            let now = back.map_or(1, |back| back.most_times);
+            Some((choices.collect(), Pick::AtMost(now)))
+        }
+        MenuOf::StageOfTheArm => None,
     }
 }

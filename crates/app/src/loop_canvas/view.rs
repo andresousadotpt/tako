@@ -1,8 +1,8 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, Render, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    Window, canvas, div, px,
+    Modifiers, ParentElement, Pixels, Render, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, px,
 };
 use tako_protocol::definition::CopyOf;
 use tako_protocol::loop_file::LoopFields;
@@ -38,7 +38,8 @@ impl LoopCanvas {
             None => is_dragging.then_some(strip::EMPTY),
         };
         let width_of = |stage: &_| self.width_of(stage, &fields, window, cx);
-        let layout = lay_out(&fields, width_of, last);
+        let goes_away = self.stage_that_goes_away(&fields, cx);
+        let layout = lay_out(&fields, width_of, last, goes_away);
         let zoom = match self.zoom {
             Zoom::At(zoom) => zoom,
             Zoom::Fit => {
@@ -365,8 +366,12 @@ impl Render for LoopCanvas {
             .debug_selector(|| "loop-canvas-page".to_string())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|canvas, event: &KeyDownEvent, window, cx| {
+                let is_undo =
+                    event.keystroke.modifiers == Modifiers::command() && event.keystroke.key == "z";
                 if event.keystroke.key == "escape" && canvas.menu.is_none() {
                     canvas.leave_what_is_open(window, cx);
+                } else if is_undo {
+                    canvas.undo_the_move(window, cx);
                 }
             }))
             .flex()
@@ -381,6 +386,13 @@ impl Render for LoopCanvas {
 
 impl LoopCanvas {
     fn leave_what_is_open(&mut self, window: &mut Window, cx: &mut Context<LoopCanvas>) {
+        if cx.stop_active_drag(window) {
+            self.dragged = None;
+            self.over = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if self.new_stage.take().is_some() || self.picked.is_some() {
             self.pick(None, window, cx);
             cx.stop_propagation();

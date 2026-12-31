@@ -86,6 +86,40 @@ fn an_arm_goes_in_and_out_of_a_stage_and_the_comments_stay() {
     );
 }
 
+fn in_order(changes: &[LoopChange]) -> Result<String, CantChange> {
+    changed_in_order(path(), CAREFUL, changes)
+}
+
+#[test]
+fn an_arm_moves_to_another_stage_and_every_other_line_stays() {
+    let mut read = stage(0);
+    read.arms.push("skeptic".to_string());
+    let mut review = stage(4);
+    review.arms.retain(|arm| arm != "skeptic");
+    let moved = with("researcher] # both", "researcher, skeptic] # both")
+        .replace("          - skeptic\n", "");
+    assert_eq!(in_order(&[set(0, read), set(4, review)]), Ok(moved));
+}
+
+#[test]
+fn the_last_arm_of_a_stage_takes_the_stage_with_it() {
+    let mut read = stage(0);
+    read.arms.push("splitter".to_string());
+    let after = in_order(&[set(0, read), LoopChange::Remove { at: 1 }]).unwrap();
+    let fields = parse(path(), &after).unwrap().fields;
+    let names: Vec<_> = fields.stages().map(|stage| stage.name.as_str()).collect();
+    assert_eq!(names, ["read", "write", "review", "keep"]);
+    assert!(after.contains("arms: [reader, researcher, splitter] # both read"));
+}
+
+#[test]
+fn a_change_that_cant_be_made_stops_the_ones_before_it() {
+    let mut read = stage(0);
+    read.arms.push("writer".to_string());
+    let refused = in_order(&[set(0, read), LoopChange::Remove { at: 3 }]);
+    assert!(matches!(refused, Err(CantChange::HasAMistake(_))));
+}
+
 #[test]
 fn a_new_field_goes_at_the_end_of_its_stage() {
     let mut read = stage(0);

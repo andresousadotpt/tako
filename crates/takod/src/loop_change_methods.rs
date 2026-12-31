@@ -123,6 +123,9 @@ fn write(
     let after = match edit {
         LoopEdit::Text { text } => text.clone(),
         LoopEdit::Change { change } => edit::changed(path, &before, change).map_err(refused)?,
+        LoopEdit::Changes { changes } => {
+            edit::changed_in_order(path, &before, changes).map_err(refused)?
+        }
     };
     if after == before {
         return Ok(());

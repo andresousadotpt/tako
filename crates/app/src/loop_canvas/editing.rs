@@ -3,6 +3,7 @@ use gpui_component::input::{InputEvent, InputState};
 use tako_protocol::loop_change::LoopChange;
 use tako_protocol::model::ModelSetting;
 
+use super::moving::HeldArm;
 use super::{LoopCanvas, NewStage, Picked, Target, changes};
 
 impl LoopCanvas {
@@ -58,7 +59,7 @@ impl LoopCanvas {
 
     pub(super) fn start_a_stage(
         &mut self,
-        arm: Option<String>,
+        arm: Option<HeldArm>,
         window: &mut Window,
         cx: &mut Context<LoopCanvas>,
     ) {
@@ -66,8 +67,9 @@ impl LoopCanvas {
             return;
         }
         self.pick(None, window, cx);
-        let name = arm.clone().unwrap_or_default();
-        let field = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        let name = arm.as_ref().map(|arm| arm.name.clone());
+        let field =
+            cx.new(|cx| InputState::new(window, cx).default_value(name.unwrap_or_default()));
         field.update(cx, |field, cx| field.focus(window, cx));
         let events = cx.subscribe_in(&field, window, |canvas, _, event, window, cx| match event {
             InputEvent::PressEnter { .. } => canvas.add_the_stage(window, cx),
@@ -93,34 +95,46 @@ impl LoopCanvas {
             return;
         };
         self.new_stage = None;
-        let change = changes::new_stage(&fields, &name, &arm);
+        if arm.from.is_some() {
+            self.move_the_arm(&arm, Target::NewStage, &name, window, cx);
+            return;
+        }
+        let change = changes::new_stage(&fields, &name, &arm.name);
         self.change(change, window, cx);
         self.focus.focus(window, cx);
     }
 
     pub(super) fn drop_an_arm(
         &mut self,
-        arm: &str,
+        held: &HeldArm,
         target: Target,
         window: &mut Window,
         cx: &mut Context<LoopCanvas>,
     ) {
         self.over = None;
+        self.dragged = None;
+        cx.notify();
+        if !self.can_land(held, target) || self.must_stay(held) {
+            return;
+        }
         match (target, &mut self.new_stage) {
+            (Target::Stage(_), _) if held.from.is_some() => {
+                self.move_the_arm(held, target, "", window, cx);
+            }
             (Target::Stage(at), _) => {
                 let fields = self.fields();
-                let change = fields.and_then(|fields| changes::add_arm(&fields, at, arm));
+                let change = fields.and_then(|fields| changes::add_arm(&fields, at, &held.name));
                 if let Some(change) = change {
                     self.change(change, window, cx);
                 }
             }
             (Target::NewStage, Some(stage)) => {
-                stage.arm = Some(arm.to_string());
+                stage.arm = Some(held.clone());
+                stage.name.update(cx, |name, cx| name.focus(window, cx));
                 self.add_the_stage(window, cx);
             }
-            (Target::NewStage, None) => self.start_a_stage(Some(arm.to_string()), window, cx),
+            (Target::NewStage, None) => self.start_a_stage(Some(held.clone()), window, cx),
         }
-        cx.notify();
     }
 
     pub(super) fn set_the_loops_model(

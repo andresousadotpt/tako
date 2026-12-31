@@ -19,6 +19,7 @@ use tako_protocol::storage::FileError;
 use self::file_panel::LitLine;
 use self::layout::zoomed;
 use self::mistake::line_of;
+use self::moving::{HeldArm, Moved};
 use crate::connection::{Connection, ConnectionEvent};
 use crate::settings_page::menu::ChoiceMenu;
 
@@ -33,6 +34,7 @@ mod layout;
 mod menu;
 mod mistake;
 mod models;
+mod moving;
 mod panel;
 mod saving;
 mod strip;
@@ -81,10 +83,13 @@ enum MenuOf {
     Runs,
     IfItFails,
     AtMost,
+    StageOfTheArm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pick {
+    MoveTo(usize),
+    MoveToANewStage,
     Runs(StageRuns),
     GoOn,
     BackTo(String),
@@ -101,7 +106,7 @@ struct OpenMenu {
 
 struct NewStage {
     name: Entity<InputState>,
-    arm: Option<String>,
+    arm: Option<HeldArm>,
     _events: Subscription,
 }
 
@@ -139,7 +144,9 @@ pub struct LoopCanvas {
     left_out: Option<LeftOut>,
     waiting: VecDeque<LoopEdit>,
     picked: Option<Picked>,
-    dragged: Option<String>,
+    dragged: Option<HeldArm>,
+    moved: Option<Moved>,
+    undo: Option<LoopEdit>,
     over: Option<Target>,
     zoom: Zoom,
     area: Size<Pixels>,
@@ -208,6 +215,8 @@ impl LoopCanvas {
             waiting: VecDeque::new(),
             picked: None,
             dragged: None,
+            moved: None,
+            undo: None,
             over: None,
             zoom: Zoom::Fit,
             area: Size::default(),
@@ -257,10 +266,7 @@ impl LoopCanvas {
 
     fn fields(&self) -> Option<LoopFields> {
         let start = self.shown.fields.clone()?;
-        let changes = self.waiting.iter().filter_map(|edit| match edit {
-            LoopEdit::Change { change } => Some(change),
-            LoopEdit::Text { .. } => None,
-        });
+        let changes = self.waiting.iter().flat_map(changes::changes_in);
         Some(changes.fold(start, |fields, change| {
             change.applied_to(&fields).unwrap_or(fields)
         }))
@@ -291,6 +297,7 @@ impl LoopCanvas {
     fn pick(&mut self, picked: Option<Picked>, window: &mut Window, cx: &mut Context<LoopCanvas>) {
         self.save_the_words(window, cx);
         self.picked = picked;
+        self.moved = None;
         self.words = None;
         self.menu = None;
         self.make_the_words(window, cx);
@@ -304,7 +311,7 @@ impl LoopCanvas {
             lit.dispose(cx);
         }
         let mistake = self.mistake.as_ref().and_then(|mistake| mistake.line);
-        let picked = self.text.as_ref().zip(self.picked.as_ref());
+        let picked = self.text.as_ref().zip(self.lit_part());
         let line = match mistake {
             Some(line) => Some(LitLine::mistake(line as usize)),
             None => picked

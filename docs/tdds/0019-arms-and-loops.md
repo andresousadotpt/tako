@@ -309,7 +309,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | `definition.create`                | Request      | `kind` (`arm` or `loop`), `name`, `place`, and `copy_of`: the name and place of the original. The result is the new file's path. A name that's taken gets `-32016`                                                       |
 | `task.go_on`                       | Request      | `session`, `task`, and `words`: what you wrote at the gate, for the arms of the next stage. **Continue** at a gate, or **Go on** after a stop                                                                            |
 | `loop.read`                        | Request      | `name` and `place`. The file's `text`, `hash`, and `path`, its fields or its error, and the first and last line of each entry                                                                                            |
-| `loop.change`                      | Request      | `name`, `place`, `hash`, and `edit`: one `change`, or the whole `text`. The result is the new `loop.read`. A file that changed gets `-32039`                                                                             |
+| `loop.change`                      | Request      | `name`, `place`, `hash`, and `edit`: one `change`, several `changes` in order, or the whole `text`. The result is the new `loop.read`. A file that changed gets `-32039`                                                 |
 | `file.check`                       | Request      | Now checks arm and loop files too                                                                                                                                                                                        |
 
 - **`Task` gets `run`** ([The run in the app](#the-run-in-the-app)). `PROTOCOL` goes up to 106.
@@ -342,6 +342,7 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 | Change on the canvas       | What changes in the file                                       |
 | -------------------------- | -------------------------------------------------------------- |
 | Add or remove an arm       | The name in `arms`, or its line when the list has one per line |
+| Move an arm                | Both `arms` lists, in one save. A stage with no arm left goes  |
 | Change a field             | Only that field. A comment after it stays                      |
 | Add a field                | New lines at the end of the entry                              |
 | Move or remove a stage     | Its whole lines, with the comments right above it              |
@@ -362,6 +363,8 @@ The run is a file of its own, so handoffs don't go to the app with each `task.ch
 
 - **Changes wait in a line.** The canvas shows each one at once, and sends the next when `takod` has answered the last. So every change has the hash of the text before it.
 - **When `takod` refuses,** the canvas shows the file again, and a notice says why.
+- **Moving an arm is one change,** like on [screen 247](../../design/previews/build-your-own/247-move-an-arm.png). You drag it, or pick the stage in its panel. The last arm of a stage takes the stage with it, unless another stage sends work back there.
+- **Undo** puts the file's whole text from before the move back, with its comments. It's there until you pick, drag, or change something else. When the file changed since, `takod` refuses, so nothing of yours gets lost.
 - **What you type in the file** is saved half a second after you stop, and when you leave the page.
 - **When the file changed somewhere else,** the canvas shows that version. **Do it again** is there when the part you changed is still the same.
 - **An arm with no file** is a mistake too. The app finds it, because `takod` reads one loop at a time. It says nothing for a repo you don't trust, because it can't see that repo's arms.
@@ -415,12 +418,16 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 5. **Loop files** (#43): the parser, the check, `/name` in a prompt, and the four levels. Built.
 6. **The runner** (#43): stages, worktrees, handoffs, gates, and steps. Then going back, stops, and restarts. Built, with **Change** and **Your default loop**.
 7. **The default loops** (#45, #46), tried on real agents (#75).
-8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, then the page. Built.
+8. **The canvas** (#44), like screens 14 and 232. First `loop.read` and `loop.change`, then the page. Built, and so is moving an arm, like screen 247 (#234).
 9. **Side-by-side check** of screens 10, 13, 14, 186, and the new ones, in light and dark, with `make previews`. Done.
 
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-29:
+
+- **[Screen 247](../../design/previews/build-your-own/247-move-an-arm.png)** is approved: an arm moves to another stage by dragging or in its panel.
 
 What @andresousadotpt decided on 2026-12-28:
 
