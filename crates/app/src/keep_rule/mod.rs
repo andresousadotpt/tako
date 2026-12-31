@@ -86,6 +86,11 @@ impl KeepRule {
         Some(&own.under)
     }
 
+    pub fn asks_in(&self, session: &SessionId) -> bool {
+        let asks = |card: &Card| card.session == *session && matches!(card.stage, Stage::Asks(_));
+        self.card.as_ref().is_some_and(asks)
+    }
+
     pub fn look_in(
         &mut self,
         session: SessionId,

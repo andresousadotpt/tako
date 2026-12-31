@@ -42,6 +42,7 @@ use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{EditorView, OpenInEditor};
 use crate::explain_card::{ExplainCard, GoesOn, how_it_ended};
+use crate::flash_round::{BackToTheComposer, FlashRound, QuietMoment};
 use crate::guess_card::GuessCard;
 use crate::keep_rule::KeepRule;
 use crate::keep_rule::selection_menu::SelectionMenu;
@@ -85,6 +86,7 @@ use self::loops::{NotStarted, controls_of};
 use self::sign_in::SigningIn;
 
 mod composer_card;
+mod flash_round;
 mod kept_rules;
 mod loops;
 mod new_arm;
@@ -163,6 +165,9 @@ pub struct SessionView {
     compare_cards: Entity<CompareCards>,
     guess_card: Entity<GuessCard>,
     explain_card: Entity<ExplainCard>,
+    flash_round: Entity<FlashRound>,
+    composer_is_drawn: bool,
+    composer_keeps_the_focus: bool,
     retro_card: Entity<RetroCard>,
     keep_rule: Entity<KeepRule>,
     rows_of_the_card: Option<Range<usize>>,
@@ -259,6 +264,7 @@ impl SessionView {
         let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
         let retro_card = cx.new(|_| RetroCard::new(connection.clone()));
         let explain_card = cx.new(|cx| ExplainCard::new(connection.clone(), cx));
+        let flash_round = cx.new(|cx| FlashRound::new(connection.clone(), cx));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
@@ -268,6 +274,17 @@ impl SessionView {
         let subscriptions = vec![
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
             cx.observe(&explain_card, |_, _, cx| cx.notify()),
+            cx.observe(&flash_round, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &flash_round,
+                window,
+                |view, _, _: &QuietMoment, window, cx| view.asks_for_a_flash_round(window, cx),
+            ),
+            cx.subscribe_in(
+                &flash_round,
+                window,
+                |view, _, _: &BackToTheComposer, window, cx| view.focus_the_composer(window, cx),
+            ),
             cx.observe(&blank_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.observe(&retro_card, |view, _, cx| view.remeasure_the_task(cx)),
             cx.subscribe(&explain_card, |view, _, goes_on: &GoesOn, cx| {
@@ -373,6 +390,9 @@ impl SessionView {
             compare_cards,
             guess_card,
             explain_card,
+            flash_round,
+            composer_is_drawn: false,
+            composer_keeps_the_focus: false,
             retro_card,
             keep_rule,
             rows_of_the_card: None,
@@ -429,6 +449,8 @@ impl SessionView {
     }
 
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
+        self.flash_round
+            .update(cx, |round, cx| round.you_look_at(None, false, cx));
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
@@ -516,6 +538,11 @@ impl SessionView {
         asked
             .map(|(_, error)| error.clone())
             .or_else(|| flow.trouble().map(str::to_string))
+    }
+
+    #[cfg(test)]
+    pub fn flash_round(&self) -> &Entity<FlashRound> {
+        &self.flash_round
     }
 
     pub fn loop_run(&self) -> &Entity<LoopRunCard> {
@@ -2093,6 +2120,7 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) {
         self.sending = false;
+        self.composer_keeps_the_focus = false;
         self.sync_unsent(window, cx);
         if self.session.as_ref() != Some(session) {
             if result.is_ok() {
@@ -2211,7 +2239,8 @@ impl SessionView {
         if !self.composer.read(cx).value().is_empty() {
             return cx.propagate();
         }
-        match self.first_answer(cx) {
+        let first_answer = self.first_answer(cx);
+        match first_answer.or_else(|| self.flash_round.read(cx).first_stop()) {
             Some(button) => button.focus(window, cx),
             None => window.focus_next(cx),
         }
@@ -2251,7 +2280,9 @@ impl SessionView {
         ]
         .into_iter()
         .any(is_in);
-        types_text && !is_in_an_empty_composer
+        let is_kept =
+            self.composer_keeps_the_focus || self.flash_round.read(cx).has_the_focus(window, cx);
+        is_kept || (types_text && !is_in_an_empty_composer)
     }
 
     fn message_card(&self, target: &Target, cx: &Context<SessionView>) -> Option<AnyElement> {
@@ -2794,14 +2825,15 @@ impl Render for SessionView {
         self.sync_mode_picker(info.as_ref(), window, cx);
         self.sync_unsent(window, cx);
         self.focus_notes(&target, window, cx);
-        self.focus_a_new_compare(window, cx);
-        self.follow_the_guess(&session, window, cx);
         let (question, notice, asks_about_an_arm) = match self.trust_stage(cx) {
             Stage::AsksAboutTheFolder(question) => (Some(question), None, false),
             Stage::AsksAboutTheArm(question) => (Some(question), None, true),
             Stage::ShowsTheThread(notice) => (None, notice, false),
         };
         let asks = question.is_some();
+        self.follow_the_flash_round(&session, asks, window, cx);
+        self.focus_a_new_compare(window, cx);
+        self.follow_the_guess(&session, window, cx);
         if asks || !self.scrolls_a_thread(info.as_ref(), &target) {
             self.strip_in_view
                 .update(cx, |strip, cx| strip.scrolled(false, cx));

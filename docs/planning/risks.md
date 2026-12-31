@@ -7,7 +7,7 @@ What can go wrong, and how tako deals with it.
 Every second of learning feels like a tax. There's no single fix, but there are rules:
 
 - **The agent never waits for you.** Arms start as soon as you send the prompt. You predict while they work; only the result is hidden. Predicting adds no delay.
-- **During delivery, learning happens in wait time.** In feature, debug, refactor, and urgent work, learning ends when the arms finish. The only exception is explain back for high-stakes changes.
+- **During delivery, learning happens in wait time.** In feature, debug, refactor, and urgent work, learning ends when the arms finish. There are two exceptions: explain back for high-stakes changes, and the open item of a [flash round](../learning/practice.md#flash-rounds), which you can still answer.
 - **Learning sessions are separate.** When you want to take your time, use a [learning session](../loops/learning.md).
     - **Use the time your estimate leaves free.** A story estimated at 1 point is about 1 day. With arms, you deliver in the morning. The rest of the day can go to learning what you shipped.
     - **Count review time.** Review uses that time too: others review your work, and you fix their comments. tako subtracts it first. A review comment that surprised you is also a wrong prediction, so it's good material for the session.

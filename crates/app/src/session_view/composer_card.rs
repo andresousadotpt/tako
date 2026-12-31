@@ -25,6 +25,7 @@ impl SessionView {
     ) -> impl IntoElement {
         let (placeholder, note, state) = self.composer_state(target, cx);
         self.show_placeholder(placeholder, window, cx);
+        self.shows_the_flash_round(window, cx);
         let message_card = self.message_card(target, cx);
         let asks = message_card.is_some();
         let prompt_cards = self.prompt_cards(target, cx);
@@ -44,6 +45,7 @@ impl SessionView {
             .children(self.guess(cx))
             .children(self.explain_back(cx))
             .children(self.review_card_of_a_push(cx))
+            .children(self.shown_flash_round(cx))
             .child(body);
         div()
             .flex()
@@ -96,6 +98,12 @@ impl SessionView {
         card.read(cx)
             .is_shown(cx)
             .then(|| card.clone().into_any_element())
+    }
+
+    fn shown_flash_round(&self, cx: &App) -> Option<AnyElement> {
+        let round = &self.flash_round;
+        let is_shown = round.read(cx).is_shown();
+        is_shown.then(|| round.clone().into_any_element())
     }
 
     fn review_card_of_a_push(&self, cx: &App) -> Option<AnyElement> {

@@ -1,22 +1,51 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{App, Div, ParentElement, Styled, div, px};
+use gpui_component::Icon;
+use gpui_kit_assets::IconName;
 
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checked {
+    Right,
+    Wrong,
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Look {
     pub is_picked: bool,
     pub is_muted: bool,
+    pub checked: Option<Checked>,
 }
 
 pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div {
     let palette = cx.palette();
-    let color = if look.is_muted {
-        palette.muted
-    } else {
-        palette.text
+    let checked = look.checked.map(|checked| match checked {
+        Checked::Right => (
+            palette.success_border,
+            palette.success_box,
+            palette.success,
+            IconName::Check,
+        ),
+        Checked::Wrong => (
+            palette.error_border,
+            palette.error_box,
+            palette.error,
+            IconName::X,
+        ),
+    });
+    let color = match checked {
+        Some((_, _, color, _)) => color,
+        None if look.is_muted => palette.muted,
+        None => palette.text,
     };
+    let sign = checked.map(|(_, _, color, icon)| {
+        Icon::new(icon)
+            .size(px(13.))
+            .flex_none()
+            .text_color(hsla(color))
+    });
     let key = div()
         .flex()
         .flex_none()
@@ -49,6 +78,9 @@ pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div 
             row.border_color(hsla(palette.ice_strong))
                 .bg(hsla(palette.background))
         })
+        .when_some(checked, |row, (border, fill, _, _)| {
+            row.border_color(hsla(border)).bg(hsla(fill))
+        })
         .child(key)
         .child(
             div()
@@ -59,4 +91,5 @@ pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div 
                 .text_color(hsla(color))
                 .child(text),
         )
+        .children(sign)
 }

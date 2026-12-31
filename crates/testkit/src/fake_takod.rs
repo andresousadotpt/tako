@@ -56,9 +56,10 @@ use tako_protocol::mode::SessionSetModeResult;
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionId, PermissionListResult};
 use tako_protocol::practice::{
-    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOpenDrillParams,
-    PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
-    PracticeStopTestParams,
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
+    PracticeOfferResult, PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
+    PracticeQuickItemResult, PracticeSetAsideParams, PracticeSkipParams, PracticeSourceParams,
+    PracticeSourceResult, PracticeStopTestParams,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::PullRequestReadResult;
@@ -638,6 +639,28 @@ impl Takod for FakeTakod {
                 &params.item.name,
             )))
         })
+    }
+
+    fn practice_offer(
+        &self,
+        params: &PracticeOfferParams,
+    ) -> Result<PracticeOfferResult, CallError> {
+        self.answer(method::PRACTICE_OFFER, json!(params), || {
+            Ok(PracticeOfferResult { items: 0 })
+        })
+    }
+
+    fn practice_quick_item(
+        &self,
+        params: &PracticeQuickItemParams,
+    ) -> Result<PracticeQuickItemResult, CallError> {
+        self.answer(method::PRACTICE_QUICK_ITEM, json!(params), || {
+            Ok(PracticeQuickItemResult { item: None })
+        })
+    }
+
+    fn practice_skip(&self, params: &PracticeSkipParams) -> Result<Empty, CallError> {
+        self.answer(method::PRACTICE_SKIP, json!(params), || Ok(Empty {}))
     }
 
     fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {

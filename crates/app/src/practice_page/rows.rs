@@ -98,6 +98,7 @@ pub fn rating_row(
         .child(div().flex_1().child(text))
         .children(day.map(|day| {
             div()
+                .ml(px(8.))
                 .text_role(TextRole::Small, cx)
                 .text_color(hsla(palette.muted))
                 .child(day)

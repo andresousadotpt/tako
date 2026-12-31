@@ -47,8 +47,9 @@ use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::PermissionId;
 use tako_protocol::practice::{
     PracticeAnswerParams, PracticeAnswerResult, PracticeChanged, PracticeListResult,
-    PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams,
-    PracticeSourceResult, PracticeStopTestParams,
+    PracticeOfferParams, PracticeOfferResult, PracticeOpenDrillParams, PracticeOpenDrillResult,
+    PracticeQuickItemParams, PracticeQuickItemResult, PracticeSetAsideParams, PracticeSkipParams,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams,
 };
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::retro::TaskRetroParams;
@@ -624,6 +625,30 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<PracticeAnswerResult, CallError>> {
         self.call(cx, move |takod| takod.practice_answer(&params))
+    }
+
+    pub fn offer_flash_round(
+        &mut self,
+        params: PracticeOfferParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeOfferResult, CallError>> {
+        self.call(cx, move |takod| takod.practice_offer(&params))
+    }
+
+    pub fn quick_practice_item(
+        &mut self,
+        params: PracticeQuickItemParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<PracticeQuickItemResult, CallError>> {
+        self.call(cx, move |takod| takod.practice_quick_item(&params))
+    }
+
+    pub fn skip_practice(
+        &mut self,
+        params: PracticeSkipParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.practice_skip(&params))
     }
 
     pub fn stop_practice_test(

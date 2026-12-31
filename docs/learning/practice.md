@@ -62,12 +62,19 @@ Learning doesn't end with the task. Items come back over days and weeks, and thi
 
 ## Flash rounds
 
-While arms run: 3 quick items in about 60 seconds, one tap each. It stops when the arms finish.
+While arms work: 3 quick items in about 60 seconds. [Screen 261](../../design/previews/practice-and-learning/261-flash-rounds.png) shows a round.
 
+- **tako offers, and you start.** After 10 quiet seconds, one line comes on top of the message box: "3 quick items while 3 arms work", with **Start** and **Not now**. It never takes the focus. Tab from the empty message box reaches it.
+- **At most one offer an hour.** When you skip a lot, it's one every 3 hours. No offer comes while you type, while a question waits for you, or in a repo you only want to ship in.
+- **One tap each.** **1** to **4** or a click picks an answer. A flashcard needs Space first, then you rate it.
+- **A right answer goes on by itself** after a second. Space or the mouse on the card holds it. With VoiceOver, the next item always waits for you.
+- **The open item stays when the arms finish.** "The arms are done. This is the last one." No new item comes.
+- **A question for you comes first.** When an arm asks you something, the item hides, and it comes back after you answer.
+- **Esc stops the round.** Nothing you skip counts against you.
 - **Review only.** Only items you've seen before. New or hard items go to a [learning session](../loops/learning.md).
 - **Aim for about 85% right.** Too easy teaches nothing. Too hard makes people quit. (Wilson et al., 2019, found that about 15% errors works best. They tested models and simple tasks, so 85% is a starting point to tune.)
 - **Difficulty adapts.** Two misses in a row: the next item is easier. Many right in a row: harder. "Too hard" moves the item to a learning session, with no penalty.
-- **A wrong answer is a short reveal.** The right answer and its source in one line, and the item comes back sooner. The explanation waits for a learning session.
+- **A wrong answer is a short reveal.** The right answer in one line, with its source, and the item comes back sooner. It waits until you press **Next** or Space. The explanation waits for a learning session.
 
 ## The Practice page
 

@@ -1,8 +1,8 @@
 use gpui::{
-    Anchor, Context, Div, InteractiveElement, IntoElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, anchored, deferred, div, px,
+    Anchor, App, Context, Div, InteractiveElement, IntoElement, MouseDownEvent, ParentElement,
+    Stateful, StatefulInteractiveElement, Styled, Window, anchored, deferred, div, px,
 };
-use tako_protocol::practice::{ItemSource, ReadThis};
+use tako_protocol::practice::{ItemSource, PracticeItem, ReadThis};
 use tako_terminal::visible;
 
 use super::rows::{code_box, small_gray};
@@ -17,36 +17,49 @@ use crate::theme::{TakoTheme, hsla};
 const GAP: f32 = 24.;
 const WINDOW_MARGIN: f32 = 8.;
 const PRIORITY: usize = 200;
-const READ_THIS_WIDTH: f32 = 330.;
-const SOURCE_WIDTH: f32 = 390.;
+pub const READ_THIS_WIDTH: f32 = 330.;
+pub const SOURCE_WIDTH: f32 = 390.;
 const TALLEST_CODE: f32 = 320.;
 
 impl PracticePage {
     pub(super) fn popover(&self, card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
         let (width, content) = match card.popover? {
             Popover::ReadThis => (READ_THIS_WIDTH, read_this(&card.item.read_this, cx)),
-            Popover::Source => (SOURCE_WIDTH, source(card, cx)?),
+            Popover::Source => {
+                let text = card.source.as_ref()?.as_deref();
+                (SOURCE_WIDTH, source(&card.item, text, cx)?)
+            }
         };
-        let shown = raised(10., cx)
-            .id("practice-popover")
-            .debug_selector(|| "practice-popover".to_string())
-            .occlude()
-            .flex_col()
-            .w(px(width))
-            .px(px(13.))
-            .py(px(12.))
-            .on_mouse_down_out(cx.listener(|page, _, _, cx| page.close_popovers(cx)))
-            .child(content);
-        let shown = anchored()
-            .anchor(Anchor::BottomLeft)
-            .snap_to_window_with_margin(px(WINDOW_MARGIN))
-            .child(shown);
-        let place = div().absolute().left(px(44.)).bottom(px(GAP));
-        Some(place.child(deferred(shown).with_priority(PRIORITY)))
+        let closes = cx.listener(|page, _, _, cx| page.close_popovers(cx));
+        Some(popover(width, content, closes, cx))
     }
 }
 
-fn read_this(pages: &[ReadThis], cx: &Context<PracticePage>) -> Div {
+pub fn popover(
+    width: f32,
+    content: Div,
+    closes: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let shown = raised(10., cx)
+        .id("practice-popover")
+        .debug_selector(|| "practice-popover".to_string())
+        .occlude()
+        .flex_col()
+        .w(px(width))
+        .px(px(13.))
+        .py(px(12.))
+        .on_mouse_down_out(closes)
+        .child(content);
+    let shown = anchored()
+        .anchor(Anchor::BottomLeft)
+        .snap_to_window_with_margin(px(WINDOW_MARGIN))
+        .child(shown);
+    let place = div().absolute().left(px(44.)).bottom(px(GAP));
+    place.child(deferred(shown).with_priority(PRIORITY))
+}
+
+pub fn read_this(pages: &[ReadThis], cx: &App) -> Div {
     let title = div()
         .text_role(TextRole::Label, cx)
         .text_color(hsla(cx.palette().text))
@@ -63,7 +76,7 @@ fn read_this(pages: &[ReadThis], cx: &Context<PracticePage>) -> Div {
         .children(pages)
 }
 
-fn link(place: usize, page: &ReadThis, cx: &Context<PracticePage>) -> Stateful<Div> {
+fn link(place: usize, page: &ReadThis, cx: &App) -> Stateful<Div> {
     let palette = cx.palette();
     let url = page.url.clone();
     let address = labels::address(&visible(&page.url));
@@ -99,17 +112,17 @@ fn link(place: usize, page: &ReadThis, cx: &Context<PracticePage>) -> Stateful<D
     )
 }
 
-fn source(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
+pub fn source(item: &PracticeItem, text: Option<&str>, cx: &App) -> Option<Div> {
     let ItemSource::Lines {
         path,
         lines,
         commit,
-    } = &card.item.source
+    } = &item.source
     else {
         return None;
     };
     let palette = cx.palette();
-    let repo = card.item.item.repo.as_ref();
+    let repo = item.item.repo.as_ref();
     let badge = repo.and_then(|repo| badge_unless_scratch(&repo.0, BadgeSize::Medium, cx));
     let head = div()
         .flex()
@@ -133,7 +146,7 @@ fn source(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
                 .child(labels::commit(commit))
         }));
     let first = lines.split('-').next().and_then(|first| first.parse().ok());
-    let text = match card.source.as_ref()? {
+    let text = match text {
         Some(text) => div()
             .id("practice-source-lines")
             .max_h(px(TALLEST_CODE))
@@ -145,7 +158,7 @@ fn source(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
     Some(div().flex().flex_col().gap(px(10.)).child(head).child(text))
 }
 
-fn numbered(text: &str, first: usize, cx: &Context<PracticePage>) -> Div {
+fn numbered(text: &str, first: usize, cx: &App) -> Div {
     let muted = hsla(cx.palette().muted);
     let rows = text.lines().enumerate().map(|(place, line)| {
         div()

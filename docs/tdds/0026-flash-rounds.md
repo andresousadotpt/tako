@@ -305,6 +305,10 @@ Each step is one pull request. Steps 2 to 6 add their parts and messages to [cra
 
 Nothing.
 
+What the build changed on 2026-12-31:
+
+- **The three ratings of a flashcard wrap** onto a second line when the message box is too narrow for them.
+
 What @andresousadotpt decided on 2026-12-31:
 
 - **Screen [261](../../design/previews/practice-and-learning/261-flash-rounds.png)** shows the flash round.

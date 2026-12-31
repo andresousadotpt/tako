@@ -103,7 +103,7 @@ Add a server once, and every arm gets it, on any agent. tako sends the list over
 | --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Your default loop           | Auto     | Used when nothing else sets a loop. See [Pick a loop](../loops/README.md#pick-a-loop)                                     |
 | Learning dial for new repos | Balanced | Each repo can change it on the Repos page                                                                                 |
-| Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds)                                                                  |
+| Flash rounds                | On       | See [Flash rounds](../learning/practice.md#flash-rounds). In `settings.yaml` it's `flash_rounds`: `on` or `off`           |
 | Ghost prediction            | On       | See [Editor](workspace.md#editor). In `settings.yaml` it's `ghost_prediction`: `on` or `off`                              |
 | Retro                       | On       | One line, once per session. See [The retro](../loops/README.md#the-retro). In `settings.yaml` it's `retro`: `on` or `off` |
 | No-AI drills                | Off      | Rare and optional. See [Formats](../learning/practice.md#formats). In `settings.yaml` it's `no_ai_drills`: `on` or `off`  |

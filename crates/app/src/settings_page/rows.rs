@@ -41,7 +41,7 @@ const YOUR_FILES: &str = "Your files";
 const WHAT_LEAVES: &str = "What leaves your Mac";
 const START_OVER: &str = "Start over";
 
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     Row {
         id: "setting-appearance",
         section: Section::General,
@@ -131,6 +131,15 @@ pub const ROWS: [Row; 18] = [
         detail: "",
         words: "terminal cli install shell attach folder session",
         control: Control::TakoCommand,
+    },
+    Row {
+        id: "setting-flash-rounds",
+        section: Section::LoopsAndLearning,
+        group: LEARNING,
+        name: "Flash rounds",
+        detail: "3 quick practice items while arms work. No new item comes when the arms finish.",
+        words: "review questions quiz wait",
+        control: Control::Pictures(Picker::FlashRounds),
     },
     Row {
         id: "setting-ghost-prediction",

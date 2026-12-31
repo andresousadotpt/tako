@@ -25,6 +25,7 @@ mod blank;
 mod compare;
 mod evidence;
 mod explain;
+mod flash_round;
 mod found;
 mod guess;
 mod loop_run;

@@ -46,9 +46,10 @@ use crate::mode::SessionSetModeResult;
 use crate::model::ModelSetting;
 use crate::permission::{PermissionId, PermissionListResult};
 use crate::practice::{
-    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOpenDrillParams,
-    PracticeOpenDrillResult, PracticeSetAsideParams, PracticeSourceParams, PracticeSourceResult,
-    PracticeStopTestParams,
+    PracticeAnswerParams, PracticeAnswerResult, PracticeListResult, PracticeOfferParams,
+    PracticeOfferResult, PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
+    PracticeQuickItemResult, PracticeSetAsideParams, PracticeSkipParams, PracticeSourceParams,
+    PracticeSourceResult, PracticeStopTestParams,
 };
 use crate::pull_request::link::PullRequestLink;
 use crate::pull_request::story::PullRequestReadResult;
@@ -116,6 +117,15 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError>;
+    fn practice_offer(
+        &self,
+        params: &PracticeOfferParams,
+    ) -> Result<PracticeOfferResult, CallError>;
+    fn practice_quick_item(
+        &self,
+        params: &PracticeQuickItemParams,
+    ) -> Result<PracticeQuickItemResult, CallError>;
+    fn practice_skip(&self, params: &PracticeSkipParams) -> Result<Empty, CallError>;
     fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError>;
     fn practice_set_aside(&self, params: &PracticeSetAsideParams) -> Result<Empty, CallError>;
     fn practice_source(
@@ -447,6 +457,24 @@ impl Takod for Client {
         params: &PracticeAnswerParams,
     ) -> Result<PracticeAnswerResult, CallError> {
         Client::practice_answer(self, params)
+    }
+
+    fn practice_offer(
+        &self,
+        params: &PracticeOfferParams,
+    ) -> Result<PracticeOfferResult, CallError> {
+        Client::practice_offer(self, params)
+    }
+
+    fn practice_quick_item(
+        &self,
+        params: &PracticeQuickItemParams,
+    ) -> Result<PracticeQuickItemResult, CallError> {
+        Client::practice_quick_item(self, params)
+    }
+
+    fn practice_skip(&self, params: &PracticeSkipParams) -> Result<Empty, CallError> {
+        Client::practice_skip(self, params)
     }
 
     fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {

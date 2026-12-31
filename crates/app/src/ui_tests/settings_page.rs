@@ -200,6 +200,10 @@ fn off_and_on_go_to_the_file(cx: &mut TestAppContext) {
     harness.click("pick-ghost-prediction-Off", cx);
     let off = written(&["ghost_prediction"], json!(false), Value::Null);
     assert_eq!(last_write(&harness), off);
+    assert!(harness.is_on_screen("pick-flash-rounds-1-picked", cx));
+    harness.click("pick-flash-rounds-Off", cx);
+    let off = written(&["flash_rounds"], json!(false), Value::Null);
+    assert_eq!(last_write(&harness), off);
     search(&harness, "inlay", cx);
     harness.click("pick-inlay-hints-On", cx);
     let on = written(&["inlay_hints"], json!(true), Value::Null);

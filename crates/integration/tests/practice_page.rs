@@ -26,6 +26,7 @@ const SHIP: &str =
     "name: ship\nintent: feature\nstages:\n    - stage: write\n      arms: [writer]\n";
 const POLL: Duration = Duration::from_millis(20);
 const NET: &str = "function backoff(i) {\n  return 200 * 2 ** i\n}\n";
+const NET_HASH: &str = "26539d5e7d8a9a8b";
 const TRACE: &str =
     "format: trace\nchoices: [\"200\", \"400\"]\nright: 2\ncode: backoff(1)\ncommand: node net.ts";
 const MADE: &str = "made: { at: 2026-12-01T10:00:00Z, by: scribe, from: new, session: s, task: task-1, arm: scribe-1 }";
@@ -95,8 +96,9 @@ impl Setup {
 
     fn put_with_code(&self, name: &str, fields: &str) -> ItemRef {
         let Setup { commit, .. } = self;
-        let source =
-            format!("source: {{ code: net.ts, lines: 1-3, hash: abc, commit: \"{commit}\" }}");
+        let source = format!(
+            "source: {{ code: net.ts, lines: 1-3, hash: {NET_HASH}, commit: \"{commit}\" }}"
+        );
         self.put(
             Some(&self.repo),
             name,
@@ -386,6 +388,52 @@ fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
     let event = last(setup.test.learner_events());
     assert!(event.contains("\"question\":\"flash_round\""), "{event}");
     assert!(!event.contains("\"task\""), "{event}");
+}
+
+#[test]
+fn a_whole_flash_round_goes_in_the_log_while_an_arm_works() {
+    let setup = Setup::new();
+    let app = &setup.test.arms.app;
+    let names = ["one", "two", "three"];
+    let log = setup
+        .folder(Some(&setup.repo))
+        .with_file_name("reviews.jsonl");
+    let mut known = String::new();
+    for name in names {
+        setup.put_with_code(name, TRACE);
+        setup.was_right_six_days_ago(name);
+        known.push_str(&fs::read_to_string(&log).unwrap());
+    }
+    fs::write(&log, known).unwrap();
+    let works = format!(
+        "    - expect: session/prompt\n    - wait_for_file: \"{HOME}/asked\"\n    - end_turn\n"
+    );
+    setup.test.set_turns("writer", &works);
+    setup.test.arms.start("writer", "Add the retry");
+    setup.test.until_prompted("writer");
+    assert_eq!(setup.offer(), 3);
+    let session = setup.test.arms.session.clone();
+    let mut seen = Vec::new();
+    for choice in [1, 0, 1] {
+        let next = PracticeQuickItemParams { seen: seen.clone() };
+        let shown = app.practice_quick_item(&next).unwrap().item.unwrap();
+        let reply = PracticeReply::Choice { choice };
+        let result = setup.answer_in(Some(session.clone()), &shown.item, reply);
+        assert_eq!(result.verdict == Verdict::Right, choice == 1);
+        assert_eq!(result.comes_back == in_days(1), choice == 0);
+        seen.push(shown.item);
+    }
+    let reviews = fs::read_to_string(&log).unwrap();
+    let in_the_round: Vec<&str> = reviews.lines().skip(3).collect();
+    assert_eq!(in_the_round.len(), 3);
+    for review in in_the_round {
+        assert!(review.contains("\"arms_worked\":true"), "{review}");
+        assert!(review.contains("\"asked_in\":\"flash_round\""), "{review}");
+    }
+    assert!(setup.list().ready.is_empty());
+    seen.sort_by(|one, other| one.name.cmp(&other.name));
+    let asked: Vec<&str> = seen.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(asked, ["one", "three", "two"]);
 }
 
 #[test]

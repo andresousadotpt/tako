@@ -158,6 +158,7 @@ impl GuessCard {
                 let look = Look {
                     is_picked: asked.choice == Some(place),
                     is_muted: place == something_else,
+                    ..Look::default()
                 };
                 self.choice(place, text, look, cx)
             });
@@ -175,6 +176,7 @@ impl GuessCard {
             let look = Look {
                 is_picked: asked.choice == Some(place),
                 is_muted: false,
+                ..Look::default()
             };
             self.choice(place, text.to_string(), look, cx)
         });

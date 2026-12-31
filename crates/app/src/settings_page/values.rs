@@ -9,10 +9,12 @@ use crate::appearance;
 use crate::editor::ghost_prediction::setting as ghost_prediction;
 use crate::editor::language_server::completion::setting as completion;
 use crate::editor::language_server::line_details::setting as line_details;
+use crate::flash_round;
 use crate::on_off::{self, OnOff};
 use crate::settings_page::labels;
 use crate::settings_page::pictures::Picture;
 use crate::settings_page::pictures::editor::Example;
+use crate::settings_page::pictures::flash_round::Round;
 use crate::settings_page::pictures::window::Looks;
 use crate::theme;
 use crate::theme::fonts::{DEFAULT_MONO_FONT, DEFAULT_UI_FONT, MONO_FONT_SETTING, UI_FONT_SETTING};
@@ -57,6 +59,7 @@ pub enum Picker {
     Completion,
     InlayHints,
     SemanticColors,
+    FlashRounds,
     GhostPrediction,
     CrashReports,
 }
@@ -106,6 +109,7 @@ impl Picker {
             Picker::Completion => "pick-completion",
             Picker::InlayHints => "pick-inlay-hints",
             Picker::SemanticColors => "pick-semantic-colors",
+            Picker::FlashRounds => "pick-flash-rounds",
             Picker::GhostPrediction => "pick-ghost-prediction",
             Picker::CrashReports => "pick-crash-reports",
         }
@@ -119,6 +123,7 @@ impl Picker {
             Picker::Completion => key(&[completion::SETTING]),
             Picker::InlayHints => key(&[line_details::INLAY_HINTS]),
             Picker::SemanticColors => key(&[line_details::SEMANTIC_COLORS]),
+            Picker::FlashRounds => key(&[flash_round::SETTING]),
             Picker::GhostPrediction => key(&[ghost_prediction::SETTING]),
             Picker::CrashReports => key(&[CrashReports::KEY]),
         }
@@ -131,11 +136,15 @@ impl Picker {
             Picker::CrashReports => named_choices(&CRASH_REPORTS),
             Picker::LightSyntaxTheme => theme_choices(ThemeMode::Light, cx),
             Picker::DarkSyntaxTheme => theme_choices(ThemeMode::Dark, cx),
-            Picker::InlayHints => off_and_on(Example::NoInlayHints, Example::InlayHints),
+            Picker::InlayHints => lines_off_and_on(Example::NoInlayHints, Example::InlayHints),
             Picker::SemanticColors => {
-                off_and_on(Example::NoSemanticColors, Example::SemanticColors)
+                lines_off_and_on(Example::NoSemanticColors, Example::SemanticColors)
             }
-            Picker::GhostPrediction => off_and_on(Example::NoGhost, Example::Ghost),
+            Picker::FlashRounds => off_and_on(
+                Picture::FlashRound(Round::Never),
+                Picture::FlashRound(Round::Offered),
+            ),
+            Picker::GhostPrediction => lines_off_and_on(Example::NoGhost, Example::Ghost),
         }
     }
 
@@ -150,7 +159,7 @@ impl Picker {
             Picker::LightSyntaxTheme => syntax_theme(ThemeMode::Light, value, cx),
             Picker::DarkSyntaxTheme => syntax_theme(ThemeMode::Dark, value, cx),
             Picker::InlayHints | Picker::SemanticColors => is_on(value, false),
-            Picker::GhostPrediction => is_on(value, true),
+            Picker::FlashRounds | Picker::GhostPrediction => is_on(value, true),
         }
     }
 }
@@ -205,13 +214,17 @@ fn named_choices(choices: &[Named]) -> Vec<Choice> {
         .collect()
 }
 
-fn off_and_on(off: Example, on: Example) -> Vec<Choice> {
+fn lines_off_and_on(off: Example, on: Example) -> Vec<Choice> {
+    off_and_on(Picture::Editor(off), Picture::Editor(on))
+}
+
+fn off_and_on(off: Picture, on: Picture) -> Vec<Choice> {
     [(labels::OFF, false, off), (labels::ON, true, on)]
         .into_iter()
-        .map(|(label, is_on, example)| Choice {
+        .map(|(label, is_on, picture)| Choice {
             label: label.into(),
             value: json!(is_on),
-            picture: Picture::Editor(example),
+            picture,
         })
         .collect()
 }

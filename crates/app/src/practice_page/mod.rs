@@ -3,10 +3,10 @@ mod drill;
 mod filter;
 mod footer;
 mod lines;
-mod popover;
+pub mod popover;
 #[cfg(test)]
 mod preview_steps;
-mod rows;
+pub mod rows;
 mod test_run;
 mod view;
 

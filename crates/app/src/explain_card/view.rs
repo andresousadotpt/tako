@@ -99,6 +99,7 @@ impl ExplainCard {
             let look = Look {
                 is_picked,
                 is_muted: picked.is_some() && !is_picked,
+                ..Look::default()
             };
             self.reason(place, visible(text), look, cx)
         });

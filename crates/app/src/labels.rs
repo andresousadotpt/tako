@@ -33,6 +33,7 @@ pub mod compare;
 pub mod evidence;
 pub mod explain;
 pub mod first_commit;
+pub mod flash_round;
 pub mod getting_an_agent;
 pub mod guess;
 pub mod keep_rule;

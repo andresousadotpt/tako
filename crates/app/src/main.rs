@@ -18,6 +18,7 @@ mod delete_session;
 mod diff_colors;
 mod editor;
 mod explain_card;
+mod flash_round;
 mod focus;
 mod folder_undo;
 mod getting_an_agent;

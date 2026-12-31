@@ -14,6 +14,7 @@ use crate::appearance::{self, Appearance};
 use crate::editor::ghost_prediction::setting as ghost_setting;
 use crate::editor::language_server::completion::setting::{self as completion, CompletionSetting};
 use crate::editor::language_server::line_details::setting as detail_setting;
+use crate::flash_round;
 use crate::menus;
 use crate::shortcut;
 use crate::theme::syntax::{self, Picked};
@@ -26,7 +27,7 @@ const YOUR_MODEL: &str = "model";
 pub const KNOWLEDGE_LIBRARY: &str = "knowledge_library";
 pub const SEARCH_BY_MEANING: &str = "search_by_meaning";
 
-const SETTINGS_THE_APP_USES: [&str; 15] = [
+const SETTINGS_THE_APP_USES: [&str; 16] = [
     "default_loop",
     "learning_dial",
     appearance::SETTING,
@@ -37,6 +38,7 @@ const SETTINGS_THE_APP_USES: [&str; 15] = [
     YOUR_MODEL,
     completion::SETTING,
     ghost_setting::SETTING,
+    flash_round::SETTING,
     detail_setting::INLAY_HINTS,
     detail_setting::SEMANTIC_COLORS,
     CrashReports::KEY,

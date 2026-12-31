@@ -48,6 +48,7 @@ mod delete_session;
 mod editor;
 mod explain;
 mod failed_arm;
+mod flash_round;
 mod getting_an_agent;
 mod guess;
 mod keep_rule;
