@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::session::SessionRepo;
-use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoId};
+use tako_protocol::storage::{ListedRepo, RepoBranchResult, RepoId, RepoListResult};
 
 use crate::daemon::Daemon;
 use crate::params::field;
@@ -55,6 +55,17 @@ pub fn folders_newest_first(daemon: &Daemon, repo: &RepoId) -> Result<Vec<PathBu
     let last_used = daemon.list_repos().last_used;
     folders.sort_by_key(|folder| Reverse(last_used.get(folder).copied()));
     Ok(folders)
+}
+
+pub fn newest_folder(daemon: &Daemon, repo: &RepoId) -> Option<PathBuf> {
+    newest_folder_in(&daemon.list_repos(), repo)
+}
+
+pub fn newest_folder_in(listed: &RepoListResult, repo: &RepoId) -> Option<PathBuf> {
+    let own = listed.repos.iter().find(|own| own.repo == *repo)?;
+    let folders = own.folders.iter().filter(|folder| folder.is_dir());
+    let newest = folders.max_by_key(|folder| listed.last_used.get(*folder).copied());
+    newest.cloned()
 }
 
 pub fn list(home: &Path, newest_first: &[SessionFile]) -> Vec<ListedRepo> {

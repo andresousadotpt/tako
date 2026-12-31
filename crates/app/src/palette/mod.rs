@@ -9,9 +9,11 @@ pub mod text_rows;
 pub mod text_search;
 pub mod view;
 
+mod areas;
 mod files;
 mod list;
 mod loop_rows;
 mod loops;
+mod newest;
 mod notes;
 mod row;

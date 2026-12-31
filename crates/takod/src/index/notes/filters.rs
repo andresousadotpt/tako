@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use tako_protocol::learner::Area;
-use tako_protocol::note::{AreaWithNotes, NoteListFiltersResult, RepoWithNotes};
+use tako_protocol::note::{AreaWithNotes, NoteListFiltersResult, RepoWithNotes, WrittenBy};
 use tako_protocol::storage::RepoId;
 
 use super::{CODE, CONCEPT, as_count};
@@ -23,13 +23,26 @@ struct ConceptLink {
 
 pub fn list(db: &Connection, concepts: &Concepts) -> StoreResult<NoteListFiltersResult> {
     let same_moment = db.unchecked_transaction()?;
-    let mut areas = code_areas(&code_links(&same_moment)?);
-    areas.extend(concept_areas(concept_links(&same_moment)?, concepts));
     Ok(NoteListFiltersResult {
         repos: repos(&same_moment)?,
         no_repo: notes_about_no_repo(&same_moment)?,
-        areas,
+        areas: areas(&same_moment, concepts, None)?,
     })
+}
+
+pub fn areas_with_your_notes(db: &Connection, concepts: &Concepts) -> StoreResult<Vec<Area>> {
+    let areas = areas(db, concepts, Some(WrittenBy::You))?;
+    Ok(areas.into_iter().map(|own| own.area).collect())
+}
+
+fn areas(
+    db: &Connection,
+    concepts: &Concepts,
+    by: Option<WrittenBy>,
+) -> StoreResult<Vec<AreaWithNotes>> {
+    let mut areas = code_areas(&code_links(db, by)?);
+    areas.extend(concept_areas(concept_links(db, by)?, concepts));
+    Ok(areas)
 }
 
 fn repos(db: &Connection) -> StoreResult<Vec<RepoWithNotes>> {
@@ -61,14 +74,14 @@ fn notes_about_no_repo(db: &Connection) -> StoreResult<u32> {
     Ok(notes)
 }
 
-fn code_links(db: &Connection) -> StoreResult<Vec<CodeLink>> {
+fn code_links(db: &Connection, by: Option<WrittenBy>) -> StoreResult<Vec<CodeLink>> {
     let links = db
         .prepare_cached(
             "SELECT a.doc_id, d.repo_id, a.key
              FROM note_areas a JOIN docs d ON d.id = a.doc_id
-             WHERE a.kind = ?1 AND d.repo_id IS NOT NULL",
+             WHERE a.kind = ?1 AND d.repo_id IS NOT NULL AND (?2 IS NULL OR d.author IS ?2)",
         )?
-        .query_map([CODE], |row| {
+        .query_map(params![CODE, by.map(WrittenBy::as_str)], |row| {
             Ok(CodeLink {
                 doc_id: row.get(0)?,
                 repo: row.get(1)?,
@@ -79,10 +92,15 @@ fn code_links(db: &Connection) -> StoreResult<Vec<CodeLink>> {
     Ok(links)
 }
 
-fn concept_links(db: &Connection) -> StoreResult<Vec<ConceptLink>> {
+fn concept_links(db: &Connection, by: Option<WrittenBy>) -> StoreResult<Vec<ConceptLink>> {
     let links = db
-        .prepare_cached("SELECT doc_id, name, key FROM note_areas WHERE kind = ?1 ORDER BY id")?
-        .query_map([CONCEPT], |row| {
+        .prepare_cached(
+            "SELECT a.doc_id, a.name, a.key
+             FROM note_areas a JOIN docs d ON d.id = a.doc_id
+             WHERE a.kind = ?1 AND (?2 IS NULL OR d.author IS ?2)
+             ORDER BY a.id",
+        )?
+        .query_map(params![CONCEPT, by.map(WrittenBy::as_str)], |row| {
             Ok(ConceptLink {
                 doc_id: row.get(0)?,
                 name: row.get(1)?,

@@ -1,3 +1,4 @@
+mod about;
 mod aim;
 pub mod answer;
 mod body;
@@ -25,6 +26,7 @@ pub mod try_it;
 mod what_changed;
 pub mod words;
 
+pub use about::items_about;
 pub use answer::{Mark, Marked, mark};
 pub use body::{Body, around_the_blank};
 pub use calls::{Calls, calls_in};

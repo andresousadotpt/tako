@@ -8,7 +8,7 @@ use tako_protocol::task::Confidence;
 
 use super::events::Happened;
 use super::level::Standing;
-use super::tags::{self, Tags};
+use super::tags::{self, Tagged};
 use super::{Learner, locked, results};
 use crate::trust::record::{create_folder, repo_folder};
 use crate::{atomic, timestamp};
@@ -17,6 +17,8 @@ pub const AREAS_FILE: &str = "areas.json";
 
 #[derive(Debug, Serialize)]
 struct Areas<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit: Option<&'a str>,
     files: BTreeMap<&'a str, FileArea<'a>>,
 }
 
@@ -67,29 +69,37 @@ impl Numbers {
 impl Learner {
     pub fn write_numbers(&self, repo: &RepoId) {
         let _one_at_a_time = locked(&self.writing);
-        let written = tags::read(&self.home, repo).and_then(|tags| self.write_areas(repo, &tags));
+        let written =
+            tags::read(&self.home, repo).and_then(|tagged| self.write_areas(repo, &tagged));
         if let Err(error) = written {
             tracing::warn!(%repo, %error, "can't write what you know in a repo");
         }
     }
 
-    pub(super) fn write_areas(&self, repo: &RepoId, tags: &Tags) -> io::Result<()> {
-        let mut logs = self.logs();
-        let log = logs.of_repo(repo);
-        if log.is_empty() && tags.is_empty() {
+    pub(super) fn write_areas(&self, repo: &RepoId, tagged: &Tagged) -> io::Result<()> {
+        if self.knows_nothing_about(repo, tagged) {
             return Ok(());
         }
+        let mut logs = self.logs();
+        let log = logs.of_repo(repo);
         let mut files: BTreeMap<&str, FileArea> = BTreeMap::new();
         for file in log.files_in("") {
             files.entry(file).or_default().numbers = Some(Numbers::of(&log.of_file(file)));
         }
-        for (file, concepts) in tags {
+        for (file, concepts) in &tagged.files {
             files.entry(file).or_default().concepts = concepts;
         }
-        let mut text = serde_json::to_string_pretty(&Areas { files })?;
+        let mut text = serde_json::to_string_pretty(&Areas {
+            commit: tagged.commit.as_deref(),
+            files,
+        })?;
         text.push('\n');
         let path = repo_folder(&self.home, repo).join(AREAS_FILE);
         path.parent().map(create_folder).transpose()?;
         atomic::replace_file(&path, text.as_bytes())
+    }
+
+    pub(super) fn knows_nothing_about(&self, repo: &RepoId, tagged: &Tagged) -> bool {
+        tagged.files.is_empty() && self.logs().of_repo(repo).is_empty()
     }
 }

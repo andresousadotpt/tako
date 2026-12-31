@@ -3,11 +3,14 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use time::OffsetDateTime;
 
+const DAYS_BEFORE_TODAY: i64 = 6;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Months {
     pub first_day: Date,
     pub now: OffsetDateTime,
     pub start: OffsetDateTime,
+    pub a_week_ago: OffsetDateTime,
     start_of_the_last: OffsetDateTime,
 }
 
@@ -19,7 +22,8 @@ pub enum Month {
 
 impl Months {
     pub fn at(now: Timestamp, zone: &TimeZone) -> Result<Months, jiff::Error> {
-        let first_day = zone.to_datetime(now).date().first_of_month();
+        let today = zone.to_datetime(now).date();
+        let first_day = today.first_of_month();
         let start = |day: Date| {
             let start = day.to_zoned_datetime(zone.clone())?;
             moment(start.timestamp())
@@ -28,6 +32,7 @@ impl Months {
             first_day,
             now: moment(now)?,
             start: start(first_day)?,
+            a_week_ago: start(today.checked_sub(DAYS_BEFORE_TODAY.days())?)?,
             start_of_the_last: start(first_day.checked_sub(1.month())?)?,
         })
     }

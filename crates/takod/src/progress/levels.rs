@@ -1,9 +1,10 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashSet;
 
 use time::OffsetDateTime;
 
 use super::month::Months;
 use crate::learner::Standing;
+use crate::learner::concept_lines::by_concept;
 use crate::learner::concepts::{Concepts, Key};
 use crate::learner::events::Happened;
 
@@ -15,22 +16,6 @@ pub struct ConceptLevel {
     pub level_before: u8,
     pub last_proven: Option<OffsetDateTime>,
     pub check_is_due: bool,
-}
-
-struct Lines<'a> {
-    name: String,
-    keys: HashSet<Key>,
-    lines: Vec<&'a Happened>,
-}
-
-impl Lines<'_> {
-    fn named(name: &str, keys: HashSet<Key>) -> Self {
-        Lines {
-            name: name.to_string(),
-            keys,
-            lines: Vec::new(),
-        }
-    }
 }
 
 impl ConceptLevel {
@@ -53,34 +38,6 @@ impl ConceptLevel {
             })
             .collect()
     }
-}
-
-fn by_concept<'a>(concepts: &Concepts, lines: &[&'a Happened]) -> Vec<Lines<'a>> {
-    let saved = concepts.concepts.iter();
-    let mut found: Vec<Lines> = saved
-        .map(|own| Lines::named(&own.name, own.keys()))
-        .collect();
-    let mut place_of: HashMap<Key, usize> = HashMap::new();
-    for (place, own) in found.iter().enumerate() {
-        for key in &own.keys {
-            place_of.entry(key.clone()).or_insert(place);
-        }
-    }
-    for happened in lines {
-        let mut places = BTreeSet::new();
-        for name in &happened.event.concepts {
-            let key = Key::of(name);
-            let place = place_of.entry(key.clone()).or_insert_with(|| {
-                found.push(Lines::named(name, HashSet::from([key])));
-                found.len() - 1
-            });
-            places.insert(*place);
-        }
-        for place in places {
-            found[place].lines.push(happened);
-        }
-    }
-    found
 }
 
 #[cfg(test)]

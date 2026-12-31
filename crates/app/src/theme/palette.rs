@@ -105,7 +105,9 @@ pub struct Palette {
     pub shadow_alpha: f32,
     pub sizes: [Color; 5],
     pub known: [Color; 4],
+    pub on_known: [Color; 4],
     pub badges: [BadgeColors; BADGE_HUES],
+    pub badge_wash: f32,
 }
 
 const fn badge(fill: u32, text: u32) -> BadgeColors {
@@ -195,6 +197,12 @@ pub const LIGHT: Palette = Palette {
         Color(0x1C4D8D),
         Color(0x0F2854),
     ],
+    on_known: [
+        Color(0x1C4D8D),
+        Color(0xFFFFFF),
+        Color(0xFFFFFF),
+        Color(0xFFFFFF),
+    ],
     badges: [
         badge(0xEDE9FE, 0x6D28D9),
         badge(0xCCFBF1, 0x0F766E),
@@ -205,6 +213,7 @@ pub const LIGHT: Palette = Palette {
         badge(0xECFCCB, 0x4D7C0F),
         badge(0xFAE8FF, 0xA21CAF),
     ],
+    badge_wash: 0.5,
 };
 
 pub const DARK: Palette = Palette {
@@ -287,6 +296,12 @@ pub const DARK: Palette = Palette {
         Color(0x4988C4),
         Color(0x8DB8EE),
     ],
+    on_known: [
+        Color(0xBFD8F5),
+        Color(0xBFD8F5),
+        Color(0x0C1624),
+        Color(0x0C1624),
+    ],
     badges: [
         badge(0x2E1065, 0xC4B5FD),
         badge(0x042F2E, 0x5EEAD4),
@@ -297,9 +312,14 @@ pub const DARK: Palette = Palette {
         badge(0x1A2E05, 0xBEF264),
         badge(0x4A044E, 0xF0ABFC),
     ],
+    badge_wash: 0.75,
 };
 
 impl Palette {
+    pub fn washed(&self, badge: BadgeColors) -> Color {
+        badge.fill.mix(self.background, self.badge_wash)
+    }
+
     pub fn terminal_colors(&self) -> [Color; 16] {
         [
             self.terminal_black,

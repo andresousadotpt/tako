@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -5,9 +6,11 @@ use tako_protocol::worktree::FileStatus;
 
 use super::fields::{self, Fields};
 use super::hooks::Hooks;
-use super::{Extra, Git, GitError};
+use super::{CHECKOUT_LIMIT, Extra, Git, GitError};
 
 pub const SUBMODULE_MODE: &str = "160000";
+const LINK_MODE: &str = "120000";
+const NO_FILES: [&str; 4] = ["hash-object", "-t", "tree", "--stdin"];
 const DIFF: [&str; 10] = [
     "diff",
     "--raw",
@@ -65,6 +68,10 @@ impl Change {
     pub fn is_submodule(&self) -> bool {
         self.modes.old == SUBMODULE_MODE || self.modes.new == SUBMODULE_MODE
     }
+
+    pub fn is_now_a_link(&self) -> bool {
+        self.modes.new == LINK_MODE
+    }
 }
 
 pub fn since(
@@ -87,6 +94,16 @@ pub fn between(
     commit: &str,
 ) -> Result<Vec<Change>, GitError> {
     read_against(git, folder, &[base, commit], &[], &[])
+}
+
+pub fn from_no_files(git: &Git, folder: &Path, commit: &str) -> Result<Vec<Change>, GitError> {
+    let empty = git.read_input(folder, &NO_FILES, Vec::new())?;
+    let empty = String::from_utf8_lossy(&empty);
+    let patient = Extra {
+        limit: Some(CHECKOUT_LIMIT),
+        ..Extra::default()
+    };
+    read_with(git, folder, &[empty.trim(), commit], &[], patient)
 }
 
 pub fn since_only(
@@ -145,11 +162,21 @@ fn read_against(
     only: &[&str],
     env: &[(&str, &OsStr)],
 ) -> Result<Vec<Change>, GitError> {
-    let args = [&DIFF[..], commits, &["--"], only].concat();
     let extra = Extra {
         env,
         ..Extra::default()
     };
+    read_with(git, folder, commits, only, extra)
+}
+
+fn read_with(
+    git: &Git,
+    folder: &Path,
+    commits: &[&str],
+    only: &[&str],
+    extra: Extra,
+) -> Result<Vec<Change>, GitError> {
+    let args = [&DIFF[..], commits, &["--"], only].concat();
     let printed = git.read_with(folder, &args, extra)?;
     parse(&printed).ok_or_else(|| fields::unreadable(&args))
 }
@@ -182,14 +209,15 @@ fn parse(printed: &[u8]) -> Option<Vec<Change>> {
     while let Some(line) = fields.next_if(|field| field.starts_with(':')) {
         changes.push(raw_change(&line, &mut fields)?);
     }
+    let mut counted = HashMap::new();
     while let Some(line) = fields.next() {
         let counts = counts(&line, &mut fields)?;
-        for change in changes
-            .iter_mut()
-            .filter(|change| change.path == counts.path)
-        {
-            change.added = counts.added;
-            change.removed = counts.removed;
+        counted.insert(counts.path, (counts.added, counts.removed));
+    }
+    for change in &mut changes {
+        if let Some((added, removed)) = counted.get(&change.path) {
+            change.added = *added;
+            change.removed = *removed;
         }
     }
     Some(changes)
@@ -344,6 +372,21 @@ mod tests {
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].path, "mod");
         assert!(changes[0].submodule_commit.is_some());
+    }
+
+    #[test]
+    fn a_whole_commit_counts_every_file() {
+        let repo = TestRepo::new();
+        repo.write("src/a.txt", TEN_LINES);
+        repo.write("b.txt", "1");
+        repo.commit("First");
+        repo.write("b.txt", "1\n2\n");
+        let changes = from_no_files(&test_repo::git(), repo.path(), "HEAD").unwrap();
+        let expected = [
+            change("b.txt", FileStatus::Added, 1, 0),
+            change("src/a.txt", FileStatus::Added, 10, 0),
+        ];
+        assert_eq!(changes, expected);
     }
 
     #[test]

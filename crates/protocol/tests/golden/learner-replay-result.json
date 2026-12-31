@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"steps":[{"at":"2026-12-28T10:04:00Z","moved":[{"after":4,"area":{"kind":"concept","name":"Retries"},"before":3}],"why":{"kind":"answered","question":"guess","was_right":true}},{"at":"2026-12-29T09:00:00Z","moved":[{"after":1,"area":{"kind":"code","path":"lib/fetch.ts","repo":"github.com/acme/web"},"before":0}],"why":{"kind":"read"}}]}}

@@ -187,7 +187,13 @@ impl Writes {
         let is_scratch = scratch::holds(&self.daemon.config().home, folder);
         if let Some(repo) = self.repo_in(folder).filter(|_| !is_scratch) {
             let by = ShippedBy::YourFolder;
-            shipped::shipped(&self.daemon, &self.session, &repo, changes, by);
+            shipped::shipped(
+                &self.daemon,
+                &self.session,
+                (&repo, Some(&self.arm)),
+                changes,
+                by,
+            );
         }
     }
 

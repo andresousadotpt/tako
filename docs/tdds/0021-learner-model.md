@@ -57,17 +57,23 @@ Everything tako learns about you is one line in a log. The levels, the ledgers, 
 
 All in `crates/takod/src/learner/`:
 
-| Module       | Job                                                                            |
-| ------------ | ------------------------------------------------------------------------------ |
-| `events`     | The log: append a line, read it at start                                       |
-| `level`      | Turn a file's or a concept's answers into its level, its dial, and its numbers |
-| `areas`      | A folder's level from its files. Reads and writes `areas.json`                 |
-| `concepts`   | The concepts and their other names. Finds the ones a prompt names              |
-| `tags`       | Which file is about which concept, and the names nearest to a task's files     |
-| `ledgers`    | Black boxes, learning debt, and the delegation ratio                           |
-| `follow_git` | Follow moved and rewritten files when `HEAD` changes                           |
-| `lines`      | Lines of code per file, kept in the cache                                      |
-| `map`        | The repo map and the graph for the app                                         |
+| Module         | Job                                                                            |
+| -------------- | ------------------------------------------------------------------------------ |
+| `events`       | The log: append a line, read it at start                                       |
+| `level`        | Turn a file's or a concept's answers into its level, its dial, and its numbers |
+| `areas`        | A folder's level from its files. Reads and writes `areas.json`                 |
+| `concepts`     | The concepts and their other names. Finds the ones a prompt names              |
+| `tags`         | Which file is about which concept, and the names nearest to a task's files     |
+| `ledgers`      | Black boxes, learning debt, and the delegation ratio                           |
+| `follow_git`   | Follow moved and rewritten files when `HEAD` changes                           |
+| `lines`        | Lines of code per file, kept in the cache                                      |
+| `counter`      | When to count lines again, one repo at a time                                  |
+| `folders`      | Each folder's level, size, and newest change, from its files                   |
+| `map`          | The repo map: the boxes and the rows of one folder                             |
+| `graph`        | The graph: the nodes, the links, and the bridges                               |
+| `imports`      | Which files on the graph import each other                                     |
+| `recent_repos` | Which repos you worked on, and which ones the graph shows                      |
+| `replay`       | What moved a level in the last 7 days                                          |
 
 ### Data
 
@@ -184,7 +190,7 @@ An area at level 4 or 5 gets a check after 90 days with no right answer. A right
 
 The check isn't a new kind of question. When it's due, the dose grid treats the area as new, so your next task there asks for a light prediction. The map keeps your level and says "Last proven in September".
 
-When someone rewrites more than half of a file, its check is due now. `takod` sees that with `git diff --numstat -M` from the last commit it read to `HEAD`. The same command finds moved files.
+When someone rewrites more than half of a file, its check is due now. `takod` sees that with `git diff --numstat -M` from the last commit it read to `HEAD`. The same command finds moved files. A repo you know nothing about gets no `areas.json`, so the first time, `takod` starts from the commit of its last line count.
 
 ### The skill dial
 
@@ -272,21 +278,23 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 
 ### Interfaces
 
-| Method             | From  | What                                                                                                                                                     |
-| ------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `learner.map`      | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes                                                               |
-| `learner.graph`    | App   | The nodes and links for a set of repos, and the totals of the header line                                                                                |
-| `learner.area`     | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid |
-| `learner.debt`     | App   | The black box ledger and the learning debt, each with its oldest first                                                                                   |
-| `learner.clear`    | App   | You explained the code of a skip ([TDD 0027](0027-progress.md#start))                                                                                    |
-| `learner.reminder` | App   | Your learning debt for one line in a session's thread, or nothing when it's not time ([TDD 0027](0027-progress.md#the-reminder))                         |
-| `learner.reminded` | App   | You saw that line, so the session never gets another one                                                                                                 |
-| `learner.know`     | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
-| `learner.read`     | App   | You read this file                                                                                                                                       |
-| `learner.wrote`    | App   | You saved this many lines of your own in this file                                                                                                       |
-| `learner.reset`    | App   | Deletes the model                                                                                                                                        |
-| `learner.state`    | App   | If tako knows anything about you. Without it, **Reset** is off                                                                                           |
-| `learner.changed`  | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
+| Method             | From  | What                                                                                                                                                                       |
+| ------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learner.map`      | App   | One folder of one repo: each child's lines, level, last change, black boxes, and high stakes. With the rows of the list, filtered and sorted, and if the lines are counted |
+| `learner.repos`    | App   | Every repo for the repo picker, the ones you worked on last first: if you worked on it this month, and how much of it you know                                             |
+| `learner.graph`    | App   | The nodes and links for a set of repos, and the totals of the header line. Takes a repo, a time, a filter, a search, and the repos you opened                              |
+| `learner.replay`   | App   | Each change of a level in the last 7 days, oldest first, with the event that moved it. At most the newest 200                                                              |
+| `learner.area`     | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid                   |
+| `learner.debt`     | App   | The black box ledger and the learning debt, each with its oldest first                                                                                                     |
+| `learner.clear`    | App   | You explained the code of a skip ([TDD 0027](0027-progress.md#start))                                                                                                      |
+| `learner.reminder` | App   | Your learning debt for one line in a session's thread, or nothing when it's not time ([TDD 0027](0027-progress.md#the-reminder))                                           |
+| `learner.reminded` | App   | You saw that line, so the session never gets another one                                                                                                                   |
+| `learner.know`     | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                                     |
+| `learner.read`     | App   | You read this file                                                                                                                                                         |
+| `learner.wrote`    | App   | You saved this many lines of your own in this file                                                                                                                         |
+| `learner.reset`    | App   | Deletes the model                                                                                                                                                          |
+| `learner.state`    | App   | If tako knows anything about you. Without it, **Reset** is off                                                                                                             |
+| `learner.changed`  | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                                         |
 
 | Method                         | From | What                                                                                    |
 | ------------------------------ | ---- | --------------------------------------------------------------------------------------- |
@@ -303,12 +311,23 @@ Inside `takod`, the gates call one function, `learner::record(event)`. It writes
 
 **Repo map.** The app lays out the boxes with a [squarified treemap](https://classes.engineering.wustl.edu/cse557/readings/squarified-treemap.pdf), about 60 lines of Rust. One folder at a time, at most 40 boxes. Smaller ones go in one box, "12 more".
 
+- **Click a box** to see its card. Click a folder again to open it.
+- **The list** under the boxes has a row for each file or folder where everything has one level, at most 100. The filter finds any file or folder below the one you're in.
+- **Any repo works.** A repo you never opened in tako has all its boxes in fog.
+
 **Graph.** `takod` picks the nodes, and the app places them.
 
-- **Which repos:** the ones with a session or an event this month. An opened repo shows its 12 files or folders with the newest events. A closed one is a card: "22% known · 31 areas · Open". The rest are names, then a count.
+- **Which repos:** the ones with a session or an event this month, 10 at most. The newest 2 are open at first, and at most 6 can be open. When you open one more, the one you opened first closes.
+- **An open repo** shows its 12 files or folders with the newest events. With only one repo in the graph, it shows 36. A folder where everything has one level is one node.
+- **A closed repo** is a card: "22% known · 31 areas · Open". The next 3 are names, then a count.
+- **Concepts:** at most 40, the ones with the most links first.
+- **Imports:** a line between two files on the graph when one names the other in an import. `takod` reads the files, 512 KB each at most, with fixed rules. You can turn the lines off.
+- **Search** finds repos, files, folders, and concepts, in repos you didn't touch this month too. It opens the first 6 repos with a match.
 - **So the graph stays small:** about 150 nodes with 128 repos, whatever their size.
-- **Layout:** `fjadra` 0.2.1 on a background thread ([ADR 0001](../adrs/0001-app-shell.md)), from a fixed start. The app keeps the positions, so a node is where you left it. New nodes start next to what they link to.
-- **Replay this week** takes the events of the last 7 days and shows the levels before and after each one.
+- **Layout:** `fjadra` 0.2.1 on a background thread ([ADR 0001](../adrs/0001-app-shell.md)), from a fixed start. Then tako moves apart the nodes and names that still touch. The app keeps the positions, so a node is where you left it. New nodes start next to what they link to.
+- **Replay this week** takes the events of the last 7 days. It starts with the levels of 7 days ago, and shows each change with what moved it.
+- **Show me** on a bridge and **Quiz me** open a new session with the prompt in the composer. You read it, and you send it.
+- **Take a 5-minute tour** does the same with the area you picked. The command palette has the same row ([TDD 0013](0013-command-palette.md#what-the-palette-lists)).
 
 ### Errors
 
@@ -318,6 +337,7 @@ Inside `takod`, the gates call one function, `learner::record(event)`. It writes
 | The log can't be written, like disk full | The task goes on. The map says "tako can't save what you learned" with **Ask an agent** |
 | A rule can't be saved                    | The reason on the card, with **Try again** and **Ask an agent**                         |
 | **Reset** can't delete a file            | The folder it's in, with **Try again** and **Ask an agent**                             |
+| `concepts.json` can't be read            | "tako can't draw your brain map", with the file, **Try again**, and **Ask an agent**    |
 | git can't read the repo                  | The levels stay. The map says that it can't count lines, with git's message             |
 | A file is gone from the repo             | It leaves the map. Its events stay, so it comes back when you go back to an old branch  |
 
@@ -349,8 +369,8 @@ How the Scribe tells tako:
 
 ## Checks
 
-- **Speed:** `takod` counts the log once at start and keeps the model in memory. 100,000 events must load in under 300 ms. `learner.map` and `learner.graph` answer in under 20 ms. Counting lines never blocks a request: the map shows the last counts, and new ones come with `learner.changed`.
-- **CPU:** line counts run one repo at a time, at low priority, and only for repos you open or that the graph shows.
+- **Speed:** `takod` counts the log once at start and keeps the model in memory. 100,000 events must load in under 300 ms. `learner.map` answers in under 20 ms, and `learner.graph` in under 50 ms. On 2026-12-31, with 128 repos of 2,000 files, a release build took 122 ms for the log, 8 ms for the map, 45 ms for a graph of 10 repos, 38 ms for a search, and 21 ms for the repo picker's numbers. Counting lines never blocks a request: the map shows the last counts, and new ones come with `learner.changed`.
+- **CPU:** line counts run one repo at a time, and only for repos you open or worked on this month. A folder with no repo is counted at most once every 10 seconds.
 - **Privacy:** nothing leaves your Mac on its own. An agent learns your level only when it calls `learner_get`, which it can do without asking you. `knowledge.md` goes to your agents, as [Learner model](../learning/model.md#business-knowledge) says.
 - **Security:** the Scribe reads code, so its tags are untrusted text. `takod` limits, redacts, and shows them as plain text. A repo's file can't write events.
 - **Tests:**

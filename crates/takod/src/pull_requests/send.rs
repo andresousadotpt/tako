@@ -396,7 +396,8 @@ impl RepoToSend {
         match changes::between(&self.git, &self.target.worktree, base, head) {
             Ok(changes) => {
                 let by = ShippedBy::PullRequest;
-                shipped::shipped(daemon, session, &self.target.repo, &changes, by);
+                let own = (&self.target.repo, self.target.arms.first());
+                shipped::shipped(daemon, session, own, &changes, by);
             }
             Err(error) => tracing::warn!(%error, "can't list the files that shipped"),
         }

@@ -30,6 +30,7 @@ use crate::actions::{
 };
 use crate::arms_page::ArmsPage;
 use crate::arms_page::not_trusted::ReviewTheRepo;
+use crate::brain_map::{BrainMap, BrainMapEvent};
 use crate::clear_card::BackToProgress;
 use crate::clear_card::place::{self, CodePlace};
 use crate::connection::Connection;
@@ -107,6 +108,7 @@ pub struct Workspace {
     settings_page: Entity<SettingsPage>,
     agent_catalog: Entity<AgentCatalogDialog>,
     arms_page: Entity<ArmsPage>,
+    brain_map: Entity<BrainMap>,
     notes_page: Entity<NotesPage>,
     practice_page: Entity<PracticePage>,
     repos_page: Entity<ReposPage>,
@@ -142,6 +144,7 @@ impl Workspace {
         let settings_page = cx.new(|cx| SettingsPage::new(connection.clone(), window, cx));
         let agent_catalog = cx.new(|cx| AgentCatalogDialog::new(connection.clone(), window, cx));
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
+        let brain_map = cx.new(|cx| BrainMap::new(connection.clone(), window, cx));
         let notes_page = cx.new(|cx| NotesPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
@@ -218,6 +221,20 @@ impl Workspace {
                 window,
                 |workspace, _, ask: &AskAnAgent, window, cx| {
                     workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &brain_map,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &brain_map,
+                window,
+                |workspace, _, event: &BrainMapEvent, window, cx| {
+                    workspace.leave_the_brain_map(event.clone(), window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -332,6 +349,7 @@ impl Workspace {
             settings_page,
             agent_catalog,
             arms_page,
+            brain_map,
             notes_page,
             practice_page,
             repos_page,
@@ -389,6 +407,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn brain_map(&self) -> &Entity<BrainMap> {
+        &self.brain_map
+    }
+
+    #[cfg(test)]
     pub fn notes_page(&self) -> &Entity<NotesPage> {
         &self.notes_page
     }
@@ -431,6 +454,10 @@ impl Workspace {
             self.settings_page.update(cx, |page, cx| page.leave(cx));
         }
         self.show_or_leave_the_arms_page(&selection, cx);
+        self.brain_map.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::BrainMap) => page.open(cx),
+            _ => page.close(),
+        });
         self.notes_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Notes) => page.open(cx),
             _ => page.close(cx),
@@ -449,6 +476,63 @@ impl Workspace {
         });
         self.selection = selection;
         cx.notify();
+    }
+
+    fn leave_the_brain_map(
+        &mut self,
+        event: BrainMapEvent,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match event {
+            BrainMapEvent::StartWith { folder, prompt } => {
+                self.go_to(Selection::Home, window, cx);
+                self.new_session_view.update(cx, |view, cx| {
+                    view.start_with(folder, prompt, window, cx);
+                });
+            }
+            BrainMapEvent::OpenInTheEditor { repo, path } => {
+                let what = ToClear {
+                    repo,
+                    path,
+                    session: None,
+                    skip: None,
+                };
+                let finding = place::find(&self.connection, &what, cx);
+                self.finding_code = cx.spawn_in(window, async move |workspace, cx| {
+                    let place = finding.await;
+                    workspace
+                        .update_in(cx, |workspace, window, cx| {
+                            workspace.open_the_file_at(place, window, cx);
+                        })
+                        .ok();
+                });
+            }
+        }
+    }
+
+    fn open_the_file_at(
+        &mut self,
+        place: CodePlace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.selection != Selection::Page(Page::BrainMap) {
+            return;
+        }
+        match place {
+            CodePlace::File { session, path } => {
+                self.go_to(Selection::Session(session), window, cx);
+                self.session_view
+                    .update(cx, |view, cx| view.open_the_file(path, window, cx));
+            }
+            CodePlace::Folder(folder) => {
+                self.go_to(Selection::Home, window, cx);
+                self.new_session_view
+                    .update(cx, |view, cx| view.use_only(folder, cx));
+            }
+            CodePlace::Change { .. } | CodePlace::Gone => {}
+        }
     }
 
     fn open_the_code_of(
@@ -820,6 +904,12 @@ impl Workspace {
             PaletteEvent::RunAction(action) => self.run_action((action.0.action)(), window, cx),
             PaletteEvent::OpenPage(page) => self.go_to(Selection::Page(*page), window, cx),
             PaletteEvent::OpenNote(note) => self.open_note(note.clone(), window, cx),
+            PaletteEvent::StartATour(area) => {
+                let tour = self.brain_map.read(cx).tour_of(&area.repo, &area.path, cx);
+                if let Some(tour) = tour {
+                    self.leave_the_brain_map(tour, window, cx);
+                }
+            }
             PaletteEvent::OpenFile(PickedFile { session, path, at }) => {
                 self.go_to(Selection::Session(session.clone()), window, cx);
                 let file = OpenInEditor {
@@ -1031,6 +1121,8 @@ impl Workspace {
         self.arms_page
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.repos_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
+        self.brain_map
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.notes_page
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
@@ -1339,6 +1431,7 @@ impl Render for Workspace {
                     new_session: &self.new_session_view,
                     settings: &self.settings_page,
                     arms: &self.arms_page,
+                    brain_map: &self.brain_map,
                     notes: &self.notes_page,
                     practice: &self.practice_page,
                     repos: &self.repos_page,

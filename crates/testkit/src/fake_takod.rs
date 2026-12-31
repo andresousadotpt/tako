@@ -51,8 +51,10 @@ use tako_protocol::language_server::{
     LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
 use tako_protocol::learner::{
-    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
+    Area, LearnerAreaResult, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
+    LearnerGraphParams, LearnerGraphResult, LearnerKnowParams, LearnerMapParams, LearnerMapResult,
+    LearnerReadParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
+    LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
@@ -506,6 +508,10 @@ fn knowledge_file(repo: &RepoId) -> PathBuf {
         .join("knowledge.md")
 }
 
+fn not_set(method: &str) -> CallError {
+    CallError::Rpc(RpcError::not_found("reply", method))
+}
+
 fn no_language_server(path: &Path) -> CallError {
     CallError::Rpc(RpcError::not_found(
         "language server",
@@ -632,6 +638,41 @@ impl Takod for FakeTakod {
     fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
         self.answer(method::LEARNER_DEBT, Value::Null, || {
             Ok(LearnerDebtResult::default())
+        })
+    }
+
+    fn learner_area(&self, area: &Area) -> Result<LearnerAreaResult, CallError> {
+        let params = json!({"area": area});
+        self.answer(method::LEARNER_AREA, params, || {
+            Err(not_set(method::LEARNER_AREA))
+        })
+    }
+
+    fn learner_know(&self, params: &LearnerKnowParams) -> Result<Empty, CallError> {
+        self.answer(method::LEARNER_KNOW, json!(params), || Ok(Empty {}))
+    }
+
+    fn learner_map(&self, params: &LearnerMapParams) -> Result<LearnerMapResult, CallError> {
+        self.answer(method::LEARNER_MAP, json!(params), || {
+            Err(not_set(method::LEARNER_MAP))
+        })
+    }
+
+    fn learner_repos(&self) -> Result<LearnerReposResult, CallError> {
+        self.answer(method::LEARNER_REPOS, Value::Null, || {
+            Ok(LearnerReposResult::default())
+        })
+    }
+
+    fn learner_graph(&self, params: &LearnerGraphParams) -> Result<LearnerGraphResult, CallError> {
+        self.answer(method::LEARNER_GRAPH, json!(params), || {
+            Ok(LearnerGraphResult::default())
+        })
+    }
+
+    fn learner_replay(&self) -> Result<LearnerReplayResult, CallError> {
+        self.answer(method::LEARNER_REPLAY, Value::Null, || {
+            Ok(LearnerReplayResult::default())
         })
     }
 

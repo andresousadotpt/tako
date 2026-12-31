@@ -233,6 +233,17 @@ mod tests {
     }
 
     #[test]
+    fn a_box_of_the_brain_map_is_readable_at_each_level() {
+        const LARGE_TEXT: f32 = 3.;
+        for (mode, palette) in MODES {
+            for (level, (fill, text)) in palette.known.iter().zip(palette.on_known).enumerate() {
+                let value = ratio(text, *fill);
+                assert!(value >= LARGE_TEXT, "{mode}: level {level} is {value:.2}");
+            }
+        }
+    }
+
+    #[test]
     fn every_terminal_color_but_black_in_dark_passes_aa() {
         for (mode, palette) in MODES {
             for (color, value) in terminal_ratios(palette).into_iter().enumerate() {

@@ -31,6 +31,7 @@ pub mod menu;
 pub mod model_cell;
 pub mod notice;
 pub mod numbered_choice;
+pub mod pick_menu;
 pub mod picture_cards;
 pub mod pin;
 pub mod pinned;

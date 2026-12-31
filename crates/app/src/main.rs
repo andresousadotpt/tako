@@ -8,6 +8,7 @@ mod arm_ending;
 mod arms_page;
 mod assets;
 mod blank_card;
+mod brain_map;
 mod bundle;
 mod clear_card;
 mod compare_card;

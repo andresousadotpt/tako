@@ -2,7 +2,6 @@ mod filters;
 mod list;
 pub mod note;
 mod nothing;
-mod pick_menu;
 mod row_menu;
 mod view;
 

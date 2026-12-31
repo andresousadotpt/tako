@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use tako_protocol::storage::RepoId;
 
 use super::LEARNER_FOLDER;
-use super::events::EVENTS_FILE;
+use super::events::{EVENTS_FILE, Happened};
 use super::log::Log;
 use crate::repos_with::repos_with;
 use crate::trust::record::repo_folder;
@@ -49,6 +49,15 @@ impl Logs {
 
     pub fn all(&self) -> impl Iterator<Item = &Log> {
         self.repos.values().chain([&self.no_repo])
+    }
+
+    pub fn about_concepts(&self) -> Vec<&Happened> {
+        let every = self.all().flat_map(Log::everything);
+        let mut events: Vec<&Happened> = every
+            .filter(|happened| !happened.event.concepts.is_empty())
+            .collect();
+        events.sort_by_key(|happened| happened.at);
+        events
     }
 }
 

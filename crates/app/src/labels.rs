@@ -29,6 +29,7 @@ use crate::story_order::Section;
 pub mod activity;
 pub mod agent_catalog;
 pub mod blank;
+pub mod brain_map;
 pub mod clear_card;
 pub mod compare;
 pub mod evidence;

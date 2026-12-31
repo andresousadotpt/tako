@@ -1,19 +1,31 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::{fs, io};
 
 use serde::Deserialize;
+use tako_protocol::learner::WhereItShowsUp;
 use tako_protocol::storage::RepoId;
 
 use super::areas::AREAS_FILE;
 use super::concepts::{Concept, Concepts, Key};
+use super::level::Standing;
 use super::{Learner, locked};
+use crate::repos_with::repos_with;
 use crate::trust::record::repo_folder;
 
 pub type Tags = BTreeMap<String, Vec<String>>;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tagged {
+    pub commit: Option<String>,
+    pub files: Tags,
+}
+
 #[derive(Debug, Deserialize)]
-struct Tagged {
+struct OnDisk {
+    #[serde(default)]
+    commit: Option<String>,
     #[serde(default)]
     files: BTreeMap<String, TaggedFile>,
 }
@@ -30,22 +42,26 @@ pub struct NewTag {
     pub files: Vec<(RepoId, String)>,
 }
 
-pub fn read(home: &Path, repo: &RepoId) -> io::Result<Tags> {
+pub fn read(home: &Path, repo: &RepoId) -> io::Result<Tagged> {
     let text = match fs::read_to_string(repo_folder(home, repo).join(AREAS_FILE)) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Tags::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Tagged::default()),
         Err(error) => return Err(error),
     };
-    let tagged: Tagged = serde_json::from_str(&text)?;
-    let files = tagged.files.into_iter();
-    Ok(files
+    let on_disk: OnDisk = serde_json::from_str(&text)?;
+    let files = on_disk.files.into_iter();
+    let files = files
         .filter(|(_, own)| !own.concepts.is_empty())
-        .map(|(file, own)| (file, own.concepts))
-        .collect())
+        .map(|(file, own)| (file, own.concepts));
+    Ok(Tagged {
+        commit: on_disk.commit,
+        files: files.collect(),
+    })
 }
 
-fn read_or_none(home: &Path, repo: &RepoId) -> Tags {
+pub fn read_or_none(home: &Path, repo: &RepoId) -> Tags {
     read(home, repo)
+        .map(|tagged| tagged.files)
         .inspect_err(|error| tracing::warn!(%repo, %error, "can't read a repo's concepts"))
         .unwrap_or_default()
 }
@@ -64,14 +80,14 @@ impl Learner {
             by_repo.entry(repo).or_default().push(file);
         }
         for (repo, files) in by_repo {
-            let mut tags = read(&self.home, repo)?;
+            let mut tagged = read(&self.home, repo)?;
             for file in files {
-                let own = tags.entry(file.clone()).or_default();
+                let own = tagged.files.entry(file.clone()).or_default();
                 if !own.iter().any(|tag| Key::of(tag) == Key::of(&name)) {
                     own.push(name.clone());
                 }
             }
-            self.write_areas(repo, &tags)?;
+            self.write_areas(repo, &tagged)?;
         }
         Ok(name)
     }
@@ -90,6 +106,25 @@ impl Learner {
         names.sort();
         names.dedup();
         names
+    }
+
+    pub fn shows_up_in(&self, concept: &str) -> Vec<WhereItShowsUp> {
+        let keys = Concepts::read_or_none(&self.home).keys_of(concept);
+        let mut places = Vec::new();
+        for repo in repos_with(AREAS_FILE, &self.home) {
+            let tags = read_or_none(&self.home, &repo).into_iter();
+            let tagged =
+                tags.filter(|(_, tags)| tags.iter().any(|tag| keys.contains(&Key::of(tag))));
+            let mut logs = self.logs();
+            let log = logs.of_repo(&repo);
+            places.extend(tagged.map(|(path, _)| WhereItShowsUp {
+                repo: repo.clone(),
+                level: Standing::of(&log.of_file(&path)).level,
+                path,
+            }));
+        }
+        places.sort_by_key(|own| Reverse(own.level));
+        places
     }
 
     pub fn nearest_concepts(&self, repos: &[RepoId], files: &[String], most: usize) -> Vec<String> {

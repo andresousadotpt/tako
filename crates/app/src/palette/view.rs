@@ -37,6 +37,7 @@ use crate::labels::palette_loops;
 use crate::labels::symbol_search::START_IT_AGAIN;
 use crate::link_state::LinkState;
 use crate::pages::Page;
+use crate::palette::areas::{AreaSearch, PickedArea};
 use crate::palette::files::{Answer, FileQuery, FileSearch};
 use crate::palette::instead::Instead;
 use crate::palette::list::RowScroll;
@@ -128,6 +129,7 @@ pub enum PaletteEvent {
     OpenSession(SessionId),
     OpenFile(PickedFile),
     OpenNote(NoteId),
+    StartATour(PickedArea),
     StartTask { session: SessionId, prompt: String },
     PickTaskFolder { text: String },
     ChangeShortcut,
@@ -206,6 +208,7 @@ pub struct PaletteView {
     asks_after_the_pause: Option<Task<()>>,
     text: TextSearch,
     notes: NoteSearch,
+    areas: AreaSearch,
     groups_shown: GroupsShown,
     instead_of_rows: Option<Instead>,
     colors: RefCell<LineColors>,
@@ -282,6 +285,7 @@ impl PaletteView {
             asks_after_the_pause: None,
             text: TextSearch::default(),
             notes: NoteSearch::default(),
+            areas: AreaSearch::default(),
             groups_shown: GroupsShown::Every,
             instead_of_rows: None,
             colors: RefCell::default(),
@@ -430,6 +434,7 @@ impl PaletteView {
             symbols: self.symbols.shown(),
             text: self.text.shown(),
             notes: self.notes.shown(),
+            areas: self.areas.found(),
         };
         let name = |folder: &Path| rows::name_in_a_sentence(folder, &lists);
         let only_group = self.groups_shown.only().map(|group| match group {
@@ -543,10 +548,12 @@ impl PaletteView {
         if self.groups_shown == GroupsShown::Every {
             if PullRequestLink::parse(&self.field.read(cx).value()).is_some() {
                 self.notes.clear();
+                self.areas.clear();
                 return self.files.clear();
             }
             self.search_files(cx);
             self.search_notes(cx);
+            self.search_areas(cx);
             self.read_the_loops(cx);
         }
         self.look_for_symbols(cx);
@@ -616,6 +623,37 @@ impl PaletteView {
                 .update(cx, |palette, cx| {
                     palette.notes.answer(found);
                     palette.find_notes(cx);
+                    palette.list_rows_again(cx);
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn search_areas(&mut self, cx: &mut Context<PaletteView>) {
+        let text = self.text_to_find(cx);
+        if text.is_empty() {
+            return self.areas.clear();
+        }
+        self.areas.want(text);
+        self.find_areas(cx);
+    }
+
+    fn find_areas(&mut self, cx: &mut Context<PaletteView>) {
+        if !self.linked(cx) {
+            return;
+        }
+        let Some(params) = self.areas.next_call() else {
+            return;
+        };
+        let connection = self.connection.clone();
+        let finding = connection.update(cx, |connection, cx| connection.learner_graph(params, cx));
+        cx.spawn(async move |palette, cx| {
+            let found = finding.await;
+            palette
+                .update(cx, |palette, cx| {
+                    palette.areas.answer(found);
+                    palette.find_areas(cx);
                     palette.list_rows_again(cx);
                 })
                 .ok();
@@ -847,6 +885,7 @@ impl PaletteView {
             Pick::NewSession(task) | Pick::Urgent(task) => self.start_task(task, cx),
             Pick::Loop(picked) => self.pick_a_loop(&picked, window, cx),
             Pick::Note(note) => cx.emit(PaletteEvent::OpenNote(note)),
+            Pick::Area(area) => cx.emit(PaletteEvent::StartATour(area)),
             Pick::PullRequest(link) => self.read_pull_request(link, cx),
             Pick::FilesLater => {}
         }
@@ -1329,7 +1368,7 @@ fn render_shortcut_note(note: String, cx: &Context<PaletteView>) -> impl IntoEle
 
 fn enter_hint(pick: &Pick) -> &'static str {
     match pick {
-        Pick::NewSession(_) | Pick::Urgent(_) => labels::START_HINT,
+        Pick::NewSession(_) | Pick::Urgent(_) | Pick::Area(_) => labels::START_HINT,
         Pick::Loop(_) | Pick::NoFolder | Pick::Folder(_) => labels::PICK_HINT,
         Pick::Action(_) => labels::RUN_HINT,
         Pick::Page(_)

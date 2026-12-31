@@ -27,6 +27,7 @@ use tako_protocol::index::{
     CodeSearchParams, CodeSearchResult, DocKind, DocsSearchParams, DocsSearchResult, IndexProgress,
     IndexStatusResult, RootStatus,
 };
+use tako_protocol::learner::Area;
 use tako_protocol::note::{Note, NoteListFiltersResult, NoteListParams, NoteListResult};
 use tako_protocol::storage::RepoId;
 
@@ -174,6 +175,12 @@ impl Index {
         concepts: &Concepts,
     ) -> Result<NoteListFiltersResult, StoreError> {
         self.read(|live| live.with_reader(|reader| notes::filters::list(reader, concepts)))
+    }
+
+    pub fn areas_with_your_notes(&self, concepts: &Concepts) -> Result<Vec<Area>, StoreError> {
+        self.read(|live| {
+            live.with_reader(|reader| notes::filters::areas_with_your_notes(reader, concepts))
+        })
     }
 
     fn read<T: Default>(

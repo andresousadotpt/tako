@@ -6,7 +6,7 @@ pub mod choice;
 pub mod for_task;
 pub mod handoff;
 pub mod prompt;
-mod read_prompt;
+pub mod read_prompt;
 pub mod record;
 pub mod run;
 pub mod runner;

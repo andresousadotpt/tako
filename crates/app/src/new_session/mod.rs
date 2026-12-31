@@ -30,7 +30,7 @@ use crate::model_picker::{self, ModelPicks, Picker};
 use crate::parts::dropdown::CHEVRON;
 use crate::session_header::folders::{BarFolder, folder_badge};
 use crate::session_header::{self, fit::FolderForm};
-use crate::session_view::{agent_for_new_arm, is_narrow};
+use crate::session_view::{add_paragraph, agent_for_new_arm, is_narrow};
 use crate::sessions::folder_name;
 use crate::theme::{TakoTheme, hsla};
 
@@ -143,6 +143,21 @@ impl NewSessionView {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<NewSessionView>) {
         self.composer
             .update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    pub fn start_with(
+        &mut self,
+        folder: PathBuf,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<NewSessionView>,
+    ) {
+        self.use_only(folder, cx);
+        self.composer.update(cx, |composer, cx| {
+            let text = add_paragraph(composer.value().to_string(), prompt);
+            composer.set_value(text, window, cx);
+        });
+        self.focus(window, cx);
     }
 
     #[cfg(test)]

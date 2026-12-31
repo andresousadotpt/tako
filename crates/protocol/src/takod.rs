@@ -40,8 +40,10 @@ use crate::language_server::{
     LanguageServerSymbolsParams,
 };
 use crate::learner::{
-    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
+    Area, LearnerAreaResult, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
+    LearnerGraphParams, LearnerGraphResult, LearnerKnowParams, LearnerMapParams, LearnerMapResult,
+    LearnerReadParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
+    LearnerStateResult, LearnerWroteParams,
 };
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
@@ -122,6 +124,12 @@ pub trait Takod: Send + Sync {
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
     fn learner_clear(&self, params: &LearnerClearParams) -> Result<LearnerClearResult, CallError>;
     fn learner_debt(&self) -> Result<LearnerDebtResult, CallError>;
+    fn learner_area(&self, area: &Area) -> Result<LearnerAreaResult, CallError>;
+    fn learner_know(&self, params: &LearnerKnowParams) -> Result<Empty, CallError>;
+    fn learner_map(&self, params: &LearnerMapParams) -> Result<LearnerMapResult, CallError>;
+    fn learner_repos(&self) -> Result<LearnerReposResult, CallError>;
+    fn learner_graph(&self, params: &LearnerGraphParams) -> Result<LearnerGraphResult, CallError>;
+    fn learner_replay(&self) -> Result<LearnerReplayResult, CallError>;
     fn learner_reminder(&self, session: &SessionId) -> Result<LearnerReminderResult, CallError>;
     fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError>;
     fn list_notes(&self, params: &NoteListParams) -> Result<NoteListResult, CallError>;
@@ -474,6 +482,30 @@ impl Takod for Client {
 
     fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
         Client::learner_debt(self)
+    }
+
+    fn learner_area(&self, area: &Area) -> Result<LearnerAreaResult, CallError> {
+        Client::learner_area(self, area)
+    }
+
+    fn learner_know(&self, params: &LearnerKnowParams) -> Result<Empty, CallError> {
+        Client::learner_know(self, params)
+    }
+
+    fn learner_map(&self, params: &LearnerMapParams) -> Result<LearnerMapResult, CallError> {
+        Client::learner_map(self, params)
+    }
+
+    fn learner_repos(&self) -> Result<LearnerReposResult, CallError> {
+        Client::learner_repos(self)
+    }
+
+    fn learner_graph(&self, params: &LearnerGraphParams) -> Result<LearnerGraphResult, CallError> {
+        Client::learner_graph(self, params)
+    }
+
+    fn learner_replay(&self) -> Result<LearnerReplayResult, CallError> {
+        Client::learner_replay(self)
     }
 
     fn progress_month(&self) -> Result<ProgressMonthResult, CallError> {

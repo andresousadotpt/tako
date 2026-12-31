@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"repos":[{"known_percent":58,"repo":"github.com/acme/sync-service","this_month":true},{"known_percent":null,"repo":"github.com/acme/docs-site","this_month":false}]}}

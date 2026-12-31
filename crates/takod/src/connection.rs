@@ -610,7 +610,24 @@ impl Connection {
                 attach_methods::detach(Arc::clone(&self.daemon), self.id, params.cloned()),
             ),
             method::ACTIVITY_LIST => self.reply(id, activity_methods::list(&self.daemon, params)),
-            method::LEARNER_AREA => self.reply(id, learner_methods::area(&self.daemon, params)),
+            method::LEARNER_AREA => self.reply_later(
+                id,
+                learner_methods::area(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LEARNER_REPOS => {
+                self.reply_later(id, learner_methods::repos(Arc::clone(&self.daemon)));
+            }
+            method::LEARNER_GRAPH => self.reply_later(
+                id,
+                learner_methods::graph(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LEARNER_REPLAY => {
+                self.reply_later(id, learner_methods::replay(Arc::clone(&self.daemon)));
+            }
+            method::LEARNER_MAP => self.reply_later(
+                id,
+                learner_methods::map(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::LEARNER_KNOW => self.reply_later(
                 id,
                 learner_methods::know(Arc::clone(&self.daemon), params.cloned()),

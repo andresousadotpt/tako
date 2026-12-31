@@ -44,6 +44,7 @@ use crate::ghost_prediction::GhostPredictions;
 use crate::git::Git;
 use crate::language_servers::LanguageServers;
 use crate::learner::Learner;
+use crate::learner::counter::Counter;
 use crate::learner::debt::SessionsMadeAt;
 use crate::loops::record::TaskRun;
 use crate::loops::store::Runs;
@@ -159,6 +160,7 @@ pub struct Daemon {
     usage: Usage,
     activity: Activity,
     learner: Learner,
+    line_counter: Counter,
     practice: Practice,
     practice_words: Arc<KeptAgent>,
     practice_tries: Tries,
@@ -195,6 +197,7 @@ impl Daemon {
             usage: Usage::new(&config.home, &config.cache),
             activity: Activity::new(&config.home),
             learner: Learner::new(&config.home),
+            line_counter: Counter::default(),
             practice: Practice::new(&config.home),
             practice_words: KeptAgent::new(SideJob::PracticeWords),
             practice_tries: Tries::default(),
@@ -290,6 +293,10 @@ impl Daemon {
 
     pub fn learner(&self) -> &Learner {
         &self.learner
+    }
+
+    pub fn line_counter(&self) -> &Counter {
+        &self.line_counter
     }
 
     pub fn rule_offers(&self) -> &Offers {

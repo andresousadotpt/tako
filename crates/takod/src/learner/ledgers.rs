@@ -126,6 +126,7 @@ mod tests {
             lines: 12,
             by,
             learning_off: false,
+            arm: None,
         }
     }
 

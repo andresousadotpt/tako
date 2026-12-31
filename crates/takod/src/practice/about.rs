@@ -1,0 +1,42 @@
+use std::path::Path;
+
+use tako_protocol::learner::Area;
+use tako_protocol::storage::RepoId;
+
+use super::item::Item;
+use super::shelf::{PRACTICE, Shelf};
+use crate::learner::concepts::{Concepts, Key};
+use crate::repos_with::repos_with;
+
+pub fn items_about(home: &Path, area: &Area) -> u32 {
+    let items = match area {
+        Area::Code { repo, path } => {
+            let path = path.trim_end_matches('/');
+            let is_about = |item: &Item| {
+                let lines = item.head.source.lines();
+                lines.is_some_and(|own| Path::new(&own.path).starts_with(path))
+            };
+            active(home, Some(repo)).filter(is_about).count()
+        }
+        Area::Concept { name } => {
+            let keys = Concepts::read_or_none(home).keys_of(name);
+            let is_about = |item: &Item| {
+                let mut concepts = item.head.concepts.iter();
+                concepts.any(|own| keys.contains(&Key::of(own)))
+            };
+            let repos = repos_with(PRACTICE, home);
+            let repos = repos.iter().map(Some).chain([None]);
+            repos
+                .flat_map(|repo| active(home, repo))
+                .filter(is_about)
+                .count()
+        }
+    };
+    u32::try_from(items).unwrap_or(u32::MAX)
+}
+
+fn active(home: &Path, repo: Option<&RepoId>) -> impl Iterator<Item = Item> {
+    let items = Shelf::of(home, repo).all().unwrap_or_default();
+    let items = items.into_iter().filter_map(|own| own.item.ok());
+    items.filter(Item::is_active)
+}

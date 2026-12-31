@@ -39,7 +39,7 @@ Right-click a note and pick **Delete note**, or press ⌫ on it. tako doesn't as
 
 A note can link to an area, a repo, or nothing. Press **+ Link** to add a link. A note has at most one repo. When you make a note from a session, tako links it to the session's first repo.
 
-- Linked notes show on that node in the [brain map](model.md#brain-map).
+- The [brain map](model.md#brain-map) can show only the areas with your own notes.
 - Arms can search your notes, like the [knowledge library](../product/workspace.md#knowledge-library). [What arms see](#what-arms-see) says which ones.
 
 ## What arms see
@@ -61,4 +61,4 @@ Bots get no notes yet.
 Notes in your own words help you remember more (the generation effect). So tako keeps them apart:
 
 - The UI marks notes that tako or a bot wrote.
-- The brain map can hide them and show only yours.
+- The brain map counts only yours when you pick **Only your own notes**.

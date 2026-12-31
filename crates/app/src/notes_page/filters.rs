@@ -6,13 +6,13 @@ use gpui::{
 use tako_protocol::learner::Area;
 use tako_protocol::note::{NoteAbout, NoteListFiltersResult, WrittenBy};
 
-use super::pick_menu::{Line, PickEvent, PickMenu, PickRow};
 use super::{Filters, NotesPage};
 use crate::labels::notes as labels;
 use crate::labels::thousands;
 use crate::parts::button::{NamedButton, is_a_stop_for_tab};
 use crate::parts::dropdown::CHEVRON;
 use crate::parts::menu::under_the_control;
+use crate::parts::pick_menu::{Line, PickEvent, PickMenu, PickRow};
 use crate::parts::repo_badge::{BadgeSize, name_of_repo, repo_badge};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};

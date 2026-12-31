@@ -7,6 +7,7 @@ use gpui::{
 use gpui_component::ActiveTheme;
 
 use crate::arms_page::ArmsPage;
+use crate::brain_map::BrainMap;
 use crate::link_state::{Banner, BannerAction};
 use crate::new_session::NewSessionView;
 use crate::notes_page::NotesPage;
@@ -33,6 +34,7 @@ pub struct Views<'a> {
     pub new_session: &'a Entity<NewSessionView>,
     pub settings: &'a Entity<SettingsPage>,
     pub arms: &'a Entity<ArmsPage>,
+    pub brain_map: &'a Entity<BrainMap>,
     pub notes: &'a Entity<NotesPage>,
     pub practice: &'a Entity<PracticePage>,
     pub repos: &'a Entity<ReposPage>,
@@ -60,14 +62,13 @@ pub fn render(
 fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpui::AnyElement {
     match selection {
         Selection::Home => views.new_session.clone().into_any_element(),
+        Selection::Page(Page::BrainMap) => views.brain_map.clone().into_any_element(),
         Selection::Page(Page::Notes) => views.notes.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
         Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
         Selection::Page(Page::Progress) => views.progress.clone().into_any_element(),
         Selection::Page(page) => match page.empty_state() {
-            Some(EmptyState { title, body }) => {
-                empty_state(title, body.to_string(), cx).into_any_element()
-            }
+            Some(empty) => empty_state(&empty, cx).into_any_element(),
             None => views.arms.clone().into_any_element(),
         },
         Selection::Settings => views.settings.clone().into_any_element(),
@@ -105,7 +106,7 @@ pub fn hero(title: &'static str, subtitle: String, cx: &App) -> gpui::Div {
         )
 }
 
-fn empty_state(title: &'static str, body: String, cx: &Context<Workspace>) -> gpui::Div {
+pub fn empty_state(empty: &EmptyState, cx: &App) -> gpui::Div {
     div()
         .debug_selector(|| "empty-state".to_string())
         .flex()
@@ -115,14 +116,14 @@ fn empty_state(title: &'static str, body: String, cx: &Context<Workspace>) -> gp
         .justify_center()
         .gap_2()
         .p_8()
-        .child(div().text_role(TextRole::Title, cx).child(title))
+        .child(div().text_role(TextRole::Title, cx).child(empty.title))
         .child(
             div()
                 .max_w(px(420.))
                 .text_role(TextRole::Body, cx)
                 .text_center()
                 .text_color(cx.theme().muted_foreground)
-                .child(body),
+                .child(empty.body),
         )
 }
 

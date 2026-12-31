@@ -58,8 +58,12 @@ impl Concept {
 }
 
 impl Concepts {
+    pub fn file(home: &Path) -> PathBuf {
+        home.join(LEARNER_FOLDER).join(CONCEPTS_FILE)
+    }
+
     pub fn read(home: &Path) -> io::Result<Concepts> {
-        match fs::read_to_string(file(home)) {
+        match fs::read_to_string(Concepts::file(home)) {
             Ok(text) => Ok(serde_json::from_str(&text)?),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Concepts::default()),
             Err(error) => Err(error),
@@ -73,7 +77,7 @@ impl Concepts {
     }
 
     pub fn write(&self, home: &Path) -> io::Result<()> {
-        let file = file(home);
+        let file = Concepts::file(home);
         file.parent().map(create_folder).transpose()?;
         let mut text = serde_json::to_string_pretty(self)?;
         text.push('\n');
@@ -99,6 +103,11 @@ impl Concepts {
         name.to_string()
     }
 
+    pub fn about(&self, name: &str) -> Option<String> {
+        let about = self.find(name)?.about.trim();
+        (!about.is_empty()).then(|| about.to_string())
+    }
+
     pub fn keys_of(&self, name: &str) -> HashSet<Key> {
         self.find(name)
             .map_or_else(|| HashSet::from([Key::of(name)]), Concept::keys)
@@ -115,10 +124,6 @@ impl Concepts {
         };
         self.concepts.iter().filter(is_named).collect()
     }
-}
-
-fn file(home: &Path) -> PathBuf {
-    home.join(LEARNER_FOLDER).join(CONCEPTS_FILE)
 }
 
 fn is_in(name: &str, words: &[&str]) -> bool {
@@ -179,7 +184,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         concepts().write(home.path()).unwrap();
         assert_eq!(Concepts::read(home.path()).unwrap(), concepts());
-        fs::write(file(home.path()), "{ concepts:").unwrap();
+        fs::write(Concepts::file(home.path()), "{ concepts:").unwrap();
         assert!(Concepts::read(home.path()).is_err());
         assert_eq!(Concepts::read_or_none(home.path()), Concepts::default());
     }

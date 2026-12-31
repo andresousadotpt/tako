@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -6,14 +6,16 @@ use super::changes::IndexOfACommit;
 use super::fields::{self, Fields};
 use super::{Extra, Git, GitError};
 
-const GENERATED: [&str; 3] = ["-z", "--stdin", "linguist-generated"];
+const GENERATED: &str = "linguist-generated";
+const VENDORED: &str = "linguist-vendored";
 
 pub fn marked_generated<'a>(
     git: &Git,
     worktree: &Path,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
-    marked(git, worktree, &["check-attr"], &[], paths)
+    let read = read(git, worktree, &["check-attr"], &[], &[GENERATED], paths)?;
+    Ok(by_path(read))
 }
 
 pub fn marked_generated_in<'a>(
@@ -22,40 +24,66 @@ pub fn marked_generated_in<'a>(
     commit: &str,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, bool>, GitError> {
-    let index = IndexOfACommit::read(git, folder, commit)?;
-    marked(
-        git,
-        folder,
-        &["check-attr", "--cached"],
-        &index.env(),
-        paths,
-    )
+    let read = read_in(git, folder, commit, &[GENERATED], paths)?;
+    Ok(by_path(read))
 }
 
-fn marked<'a>(
+pub fn not_written_here_in<'a>(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<BTreeSet<String>, GitError> {
+    let read = read_in(git, folder, commit, &[GENERATED, VENDORED], paths)?;
+    let marked = read.into_iter().filter(|(_, is_marked)| *is_marked);
+    Ok(marked.map(|(path, _)| path).collect())
+}
+
+fn by_path(read: Vec<(String, bool)>) -> BTreeMap<String, bool> {
+    read.into_iter().collect()
+}
+
+fn read_in<'a>(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    attributes: &[&str],
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<(String, bool)>, GitError> {
+    let index = IndexOfACommit::read(git, folder, commit)?;
+    let command = ["check-attr", "--cached"];
+    read(git, folder, &command, &index.env(), attributes, paths)
+}
+
+fn read<'a>(
     git: &Git,
     folder: &Path,
     command: &[&str],
     env: &[(&str, &OsStr)],
+    attributes: &[&str],
     paths: impl IntoIterator<Item = &'a str>,
-) -> Result<BTreeMap<String, bool>, GitError> {
+) -> Result<Vec<(String, bool)>, GitError> {
     let extra = Extra {
         env,
         input: Some(fields::joined(paths)),
         ..Extra::default()
     };
-    let printed = git.read_with(folder, &[command, &GENERATED].concat(), extra)?;
+    let printed = git.read_with(
+        folder,
+        &[command, &["-z", "--stdin"], attributes].concat(),
+        extra,
+    )?;
     let mut fields = Fields::new(&printed);
-    let mut marked = BTreeMap::new();
+    let mut marked = Vec::new();
     while let (Some(path), Some(_), Some(value)) = (fields.next(), fields.next(), fields.next()) {
-        if let Some(is_generated) = is_generated(&value) {
-            marked.insert(path, is_generated);
+        if let Some(is_marked) = is_marked(&value) {
+            marked.push((path, is_marked));
         }
     }
     Ok(marked)
 }
 
-fn is_generated(value: &str) -> Option<bool> {
+fn is_marked(value: &str) -> Option<bool> {
     match value {
         "set" | "true" => Some(true),
         "unset" | "false" => Some(false),

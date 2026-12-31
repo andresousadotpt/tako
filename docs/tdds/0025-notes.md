@@ -44,7 +44,7 @@ The screens:
 ## Non-goals
 
 - **Dictation.** It isn't built yet (#17). The page leaves out its hint until then.
-- **Notes on the brain map,** and concepts that the Scribe adds to a note. They come with #60.
+- **Your notes on an area's card** in the brain map, and concepts that the Scribe adds to a note (#303). The graph can already show only the areas with your own notes.
 - **Bots that write notes.** The file and the page are ready for them. The tool comes with the bots (#86).
 - **Search by meaning.** It's for the knowledge library ([TDD 0018](0018-settings.md#search-by-meaning)).
 - **Pictures in a note.** Their links stay text, as in a message.

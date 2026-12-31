@@ -40,6 +40,7 @@ mod arms_page;
 mod ask_an_agent;
 mod attach;
 mod blank;
+mod brain_map;
 mod buttons;
 mod compare;
 mod copy_text;

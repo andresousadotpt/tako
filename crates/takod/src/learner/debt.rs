@@ -189,6 +189,7 @@ mod tests {
             lines: 9,
             by: ShippedBy::PullRequest,
             learning_off,
+            arm: None,
         }
     }
 

@@ -74,6 +74,8 @@ pub enum What {
         by: ShippedBy,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         learning_off: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arm: Option<String>,
     },
     YouKnow {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]

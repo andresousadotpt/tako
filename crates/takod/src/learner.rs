@@ -1,13 +1,23 @@
 mod areas;
 pub mod clear;
+pub mod concept_lines;
 pub mod concepts;
+pub mod counter;
 pub mod debt;
 pub mod events;
+mod folders;
+pub mod follow_git;
+pub mod graph;
+mod imports;
 mod ledgers;
 mod level;
+pub mod lines;
 mod log;
 mod logs;
+pub mod map;
+pub mod recent_repos;
 pub mod reminder;
+mod replay;
 mod reset;
 pub mod results;
 pub mod shipped;
@@ -16,13 +26,16 @@ pub mod tags;
 pub mod test_events;
 
 use std::collections::{BTreeSet, HashSet};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::{env, io};
 
 use tako_protocol::RpcError;
-use tako_protocol::learner::{Area, LearnerAreaResult, LearnerChanged, SkillDial};
+use tako_protocol::learner::{
+    Area, LearnerAreaResult, LearnerChanged, LearnerReplayResult, SkillDial,
+};
 use tako_protocol::method;
+use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
 use time::{Duration, OffsetDateTime};
 
@@ -45,6 +58,7 @@ pub struct Learner {
     home: PathBuf,
     logs: OnceLock<Mutex<Logs>>,
     writing: Mutex<()>,
+    cant_save: Mutex<Option<String>>,
 }
 
 impl Learner {
@@ -53,6 +67,7 @@ impl Learner {
             home: home.to_path_buf(),
             logs: OnceLock::new(),
             writing: Mutex::new(()),
+            cant_save: Mutex::default(),
         }
     }
 
@@ -68,10 +83,16 @@ impl Learner {
     fn append(&self, repo: Option<&RepoId>, event: Event) -> io::Result<()> {
         let happened = Happened::read(event).ok_or(io::ErrorKind::InvalidInput)?;
         let mut logs = self.logs();
-        match repo {
+        let saved = match repo {
             Some(repo) => logs.of_repo(repo).append(happened),
             None => logs.no_repo.append(happened),
-        }
+        };
+        *locked(&self.cant_save) = saved.as_ref().err().map(without_code);
+        saved
+    }
+
+    fn cant_save(&self) -> Option<String> {
+        locked(&self.cant_save).clone()
     }
 
     pub fn area(&self, area: &Area, now: OffsetDateTime) -> LearnerAreaResult {
@@ -215,6 +236,9 @@ fn shown(
         tasks_you_took_part_in: ledgers::tasks_you_took_part_in(together, now),
         black_boxes: count(each.iter().filter(|own| ledgers::unseen(own).is_some())),
         debts: count(debts.iter()),
+        practice_items: 0,
+        about: None,
+        shows_up: Vec::new(),
     }
 }
 
@@ -279,6 +303,19 @@ pub fn tag(daemon: &Daemon, new: NewTag) -> io::Result<String> {
     };
     daemon.notify_apps(method::LEARNER_CHANGED, changed);
     Ok(name)
+}
+
+fn cant_read_concepts(daemon: &Daemon, error: &io::Error) -> RpcError {
+    let path = Concepts::file(&daemon.config().home);
+    let path = with_a_tilde(&path, env::home_dir().as_deref());
+    RpcError::internal(format!("can't read {path}: {}", without_code(error)))
+}
+
+pub fn replay(daemon: &Daemon) -> Result<LearnerReplayResult, RpcError> {
+    let months = recent_repos::months_now()?;
+    let steps = daemon.learner().replay(months.a_week_ago);
+    let steps = steps.map_err(|error| cant_read_concepts(daemon, &error))?;
+    Ok(LearnerReplayResult { steps })
 }
 
 pub fn files_changed(daemon: &Daemon) {

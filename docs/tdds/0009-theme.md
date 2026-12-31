@@ -134,6 +134,7 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 | `active`         | The selected arm chip's border and dot, the focus ring, your row in the folder menu                         | `#4988C4`                                  | `#6A9FDA`                                  |
 | `ice`            | The guess card, the tour's "Try it" box, the text you compose in a terminal, the picked row of a radio list | `#F3F9FC`                                  | `#15202B`                                  |
 | `known`          | The brain map, from level 2 to level 5. An area you don't know is `subtle`                                  | `#BDE8F5`, `#4988C4`, `#1C4D8D`, `#0F2854` | `#1F3D57`, `#2F64B0`, `#4988C4`, `#8DB8EE` |
+| `on_known`       | Text on `known`, from level 2 to level 5                                                                    | `#1C4D8D`, then `#FFFFFF`                  | `#BFD8F5` twice, then `#0C1624` twice      |
 | `ice_strong`     | The guess card's border, the "Reader suggests it" tag, and the highlight behind text you select             | `#BDE8F5`                                  | `#1F3D57`                                  |
 
 **Status**
@@ -183,6 +184,8 @@ A **color role** names one use of a color, like `muted` or `error_box`. Parts as
 The rest of the terminal uses roles from above: `background` behind it, `text` for its text and its cursor, and `ice_strong` behind selected text, which is `text` too. A link you point at with ⌘ is in `terminal_bright_blue`, underlined.
 
 **Repo badges.** Each pair is a fill and its text. The first four are in the mockups. The last four are new. All come from Tailwind's color scales. In light, the fill is step 100 and the text step 700. In dark, they're 950 and 300. Gray follows the mockups instead: 200 and 600 in light, 700 and 200 in dark.
+
+In the graph, a repo's area is its badge's fill mixed with `background`: half of it in light, a quarter in dark.
 
 | Hue     | Light fill | Light text | Dark fill | Dark text | In the mockups    |
 | ------- | ---------- | ---------- | --------- | --------- | ----------------- |

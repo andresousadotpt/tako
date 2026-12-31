@@ -85,6 +85,22 @@ impl Log {
             .collect()
     }
 
+    pub fn has_file(&self, file: &str) -> bool {
+        self.by_file.contains_key(file)
+    }
+
+    pub fn saw_a_rewrite_since(&self, file: &str, start: OffsetDateTime) -> bool {
+        let events = self.of_file(file);
+        let mut rewrites = events.iter().filter(|own| own.event.what == What::Changed);
+        rewrites
+            .next_back()
+            .is_some_and(|newest| newest.at >= start)
+    }
+
+    pub fn newest(&self) -> Option<OffsetDateTime> {
+        self.events.iter().map(|happened| happened.at).max()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }

@@ -29,12 +29,12 @@ Build the app in **Rust with [GPUI](https://gpui.rs)** and **[gpui-component](ht
 
 GPUI has no ready-made widget for these:
 
-| View           | How                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Graph          | Layout in Rust (`petgraph`, and `fjadra` for the force layout) on a background thread. Drawn on a GPUI canvas. Shows repo clusters first; you open one to see its nodes |
-| Repo map       | Treemap layout in Rust, drawn on a canvas                                                                                                                               |
-| Loop canvas    | Nodes and edges on a GPUI canvas, saved as the loop's YAML                                                                                                              |
-| Practice items | Plain GPUI views                                                                                                                                                        |
+| View           | How                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Graph          | Layout in Rust (`fjadra` for the force layout) on a background thread. Drawn on a GPUI canvas. Shows repo clusters first; you open one to see its nodes |
+| Repo map       | Treemap layout in Rust, drawn on a canvas                                                                                                               |
+| Loop canvas    | Nodes and edges on a GPUI canvas, saved as the loop's YAML                                                                                              |
+| Practice items | Plain GPUI views                                                                                                                                        |
 
 ## Options
 

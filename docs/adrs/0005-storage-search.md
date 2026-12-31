@@ -42,7 +42,7 @@ It also schedules [practice items](../learning/practice.md#scheduling) with FSRS
 | Markdown                | `pulldown-cmark` and `comrak` to parse notes for the index. You edit notes in the editor from [0004](0004-code-views.md)                              |
 | Frontmatter             | Split on the `---` lines ourselves. Parse YAML with `serde-saphyr`                                                                                    |
 | FSRS                    | `fsrs` 7 (fsrs-rs). Review logs in JSONL files. `takod` reads them into memory when it starts                                                         |
-| Graph data              | `petgraph`, clustered in Rust. Layout and drawing in [0001](0001-app-shell.md)                                                                        |
+| Graph data              | Clustered in Rust, with no graph library. Layout and drawing in [0001](0001-app-shell.md)                                                             |
 
 ### Grep first, embeddings second
 

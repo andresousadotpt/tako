@@ -85,11 +85,14 @@ use tako_protocol::language_server::{
     TextSpan,
 };
 use tako_protocol::learner::{
-    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, DebtReminder, HowSkipped,
-    LearnerAreaParams, LearnerAreaResult, LearnerChanged, LearnerClearParams, LearnerClearResult,
-    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerReminderParams,
-    LearnerReminderResult, LearnerStateResult, LearnerWroteParams, Question, Share, SkillDial,
-    SkippedLearning, TaskShare, WhyNotChecked,
+    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, CountedLines, DebtReminder, GraphLink,
+    GraphNode, GraphShow, HowSkipped, LastChange, LearnerAreaParams, LearnerAreaResult,
+    LearnerChanged, LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerGraphParams,
+    LearnerGraphResult, LearnerKnowParams, LearnerMapParams, LearnerMapResult, LearnerReadParams,
+    LearnerReminderParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
+    LearnerStateResult, LearnerWroteParams, LevelChange, LinkIs, MapArea, MapSort, Question,
+    ReplayStep, RepoOnTheMap, Share, ShownAreas, SkillDial, SkippedLearning, TaskShare,
+    WhereItShowsUp, WhyItMoved, WhyNotChecked, WorkedOn,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -4548,6 +4551,83 @@ fn a_done_turn() -> EndedTurn {
     }
 }
 
+fn what_the_map_shows() -> LearnerMapResult {
+    let area = MapArea {
+        path: "src/auth/".to_string(),
+        files: 9,
+        lines: 640,
+        level: 0,
+        you_wrote_most: false,
+        you_opened_one: false,
+        black_boxes: 9,
+        is_high_stakes: true,
+        last_change: Some(LastChange {
+            at: "2026-12-21T10:04:00Z".to_string(),
+            by_arm: Some("Writer".to_string()),
+            by_you: false,
+        }),
+    };
+    LearnerMapResult {
+        counted: CountedLines::Counted,
+        known_percent: 58,
+        unread_percent: 31,
+        cant_save: None,
+        boxes: vec![area.clone()],
+        smaller_boxes: 12,
+        smaller_lines: 96,
+        rows: vec![area],
+        files_and_folders: 214,
+    }
+}
+
+fn what_the_graph_shows() -> LearnerGraphResult {
+    let repo = |name: &str| RepoId(format!("github.com/acme/{name}"));
+    LearnerGraphResult {
+        repos: 128,
+        worked_on: 4,
+        known_percent: 40,
+        concepts: 31,
+        open: vec![repo("sync-service"), repo("web")],
+        other_repos: vec![repo("billing")],
+        more_repos: 121,
+        nodes: vec![
+            GraphNode::Concept {
+                name: "Retries".to_string(),
+                level: 4,
+            },
+            GraphNode::Code {
+                repo: repo("web"),
+                path: "lib/fetch.ts".to_string(),
+                level: 0,
+            },
+            GraphNode::ClosedRepo {
+                repo: repo("api"),
+                known_percent: 22,
+                areas: 31,
+            },
+        ],
+        links: vec![
+            GraphLink {
+                from: 0,
+                to: 1,
+                is: LinkIs::Bridge {
+                    known_in: repo("sync-service"),
+                },
+            },
+            GraphLink {
+                from: 0,
+                to: 2,
+                is: LinkIs::Tag,
+            },
+        ],
+        shown: ShownAreas {
+            changed_this_week: 12,
+            you_know: 31,
+            with_your_notes: 96,
+        },
+    }
+}
+
 fn what_you_know() -> LearnerAreaResult {
     let share = |answers, percent| Share { answers, percent };
     let right = |ability, right| AbilityShare { ability, right };
@@ -4573,6 +4653,13 @@ fn what_you_know() -> LearnerAreaResult {
         },
         black_boxes: 1,
         debts: 2,
+        practice_items: 2,
+        about: Some("Try again when a call fails, and wait longer each time.".to_string()),
+        shows_up: vec![WhereItShowsUp {
+            repo: RepoId("github.com/acme/web".to_string()),
+            path: "lib/fetch.ts".to_string(),
+            level: 0,
+        }],
     }
 }
 
@@ -5457,6 +5544,101 @@ fn model_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("learner-area-result", result(what_you_know())),
+        (
+            "learner-map-request",
+            request(
+                method::LEARNER_MAP,
+                Some(value(LearnerMapParams {
+                    repo: RepoId("github.com/acme/sync-service".to_string()),
+                    folder: "src/".to_string(),
+                    filter: String::new(),
+                    sort: MapSort::KnownLeast,
+                })),
+            ),
+        ),
+        ("learner-map-result", result(what_the_map_shows())),
+        (
+            "learner-map-cant-count-result",
+            result(LearnerMapResult {
+                counted: CountedLines::CantCount {
+                    why: "detected dubious ownership in repository".to_string(),
+                },
+                cant_save: Some("No space left on device".to_string()),
+                ..what_the_map_shows()
+            }),
+        ),
+        (
+            "learner-repos-request",
+            request(method::LEARNER_REPOS, None),
+        ),
+        (
+            "learner-repos-result",
+            result(LearnerReposResult {
+                repos: vec![
+                    RepoOnTheMap {
+                        repo: RepoId("github.com/acme/sync-service".to_string()),
+                        this_month: true,
+                        known_percent: Some(58),
+                    },
+                    RepoOnTheMap {
+                        repo: RepoId("github.com/acme/docs-site".to_string()),
+                        this_month: false,
+                        known_percent: None,
+                    },
+                ],
+            }),
+        ),
+        (
+            "learner-graph-request",
+            request(
+                method::LEARNER_GRAPH,
+                Some(value(LearnerGraphParams {
+                    repo: None,
+                    worked_on: WorkedOn::ThisWeek,
+                    show: GraphShow::AreasYouKnow,
+                    search: "sync".to_string(),
+                    open: Some(vec![RepoId("github.com/acme/web".to_string())]),
+                })),
+            ),
+        ),
+        ("learner-graph-result", result(what_the_graph_shows())),
+        (
+            "learner-replay-request",
+            request(method::LEARNER_REPLAY, None),
+        ),
+        (
+            "learner-replay-result",
+            result(LearnerReplayResult {
+                steps: vec![
+                    ReplayStep {
+                        at: "2026-12-28T10:04:00Z".to_string(),
+                        why: WhyItMoved::Answered {
+                            question: Question::Guess,
+                            was_right: true,
+                        },
+                        moved: vec![LevelChange {
+                            area: Area::Concept {
+                                name: "Retries".to_string(),
+                            },
+                            before: 3,
+                            after: 4,
+                        }],
+                    },
+                    ReplayStep {
+                        at: "2026-12-29T09:00:00Z".to_string(),
+                        why: WhyItMoved::Read,
+                        moved: vec![LevelChange {
+                            area: Area::Code {
+                                repo: RepoId("github.com/acme/web".to_string()),
+                                path: "lib/fetch.ts".to_string(),
+                            },
+                            before: 0,
+                            after: 1,
+                        }],
+                    },
+                ],
+            }),
+        ),
         (
             "learner-know-request",
             request(

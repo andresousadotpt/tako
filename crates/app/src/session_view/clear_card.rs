@@ -35,6 +35,10 @@ impl SessionView {
     ) {
         self.clear_card
             .update(cx, |card, _| card.waits_for_the_editor());
+        self.open_the_file(path, window, cx);
+    }
+
+    pub fn open_the_file(&mut self, path: PathBuf, window: &Window, cx: &mut Context<SessionView>) {
         self.open_file_once_loaded(OpenInEditor { path, at: None }, window, cx);
     }
 

@@ -1,13 +1,14 @@
 use std::env;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::learner::{
-    LearnerAreaParams, LearnerAreaResult, LearnerClearParams, LearnerClearResult,
-    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerReminderResult,
-    LearnerStateResult, LearnerWroteParams,
+    Area, LearnerAreaParams, LearnerAreaResult, LearnerClearParams, LearnerClearResult,
+    LearnerDebtResult, LearnerGraphParams, LearnerGraphResult, LearnerKnowParams, LearnerMapParams,
+    LearnerMapResult, LearnerReadParams, LearnerReminderResult, LearnerReplayResult,
+    LearnerReposResult, LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
@@ -16,19 +17,97 @@ use time::OffsetDateTime;
 
 use crate::daemon::Daemon;
 use crate::error::without_code;
+use crate::learner::concepts::Concepts;
+use crate::learner::counter::last_count;
 use crate::learner::events::{Event, What};
+use crate::learner::map::ReadyToDraw;
+use crate::learner::recent_repos;
+use crate::loops::stakes;
 use crate::params::field;
-use crate::{learner, scratch};
+use crate::{learner, practice, repo_methods, scratch};
 
 const LONGEST_PATH: usize = 4096;
 
-pub fn area(daemon: &Daemon, params: Option<&Value>) -> Result<LearnerAreaResult, RpcError> {
+pub async fn area(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LearnerAreaResult, RpcError> {
     let params = LearnerAreaParams {
-        area: field(params, "area")?,
+        area: field(params.as_ref(), "area")?,
     };
-    Ok(daemon
-        .learner()
-        .area(&params.area, OffsetDateTime::now_utc()))
+    in_the_background(move || {
+        let home = &daemon.config().home;
+        let known = daemon
+            .learner()
+            .area(&params.area, OffsetDateTime::now_utc());
+        let practice_items = practice::items_about(home, &params.area);
+        Ok(match &params.area {
+            Area::Code { .. } => LearnerAreaResult {
+                practice_items,
+                ..known
+            },
+            Area::Concept { name } => LearnerAreaResult {
+                practice_items,
+                about: Concepts::read_or_none(home).about(name),
+                shows_up: daemon.learner().shows_up_in(name),
+                ..known
+            },
+        })
+    })
+    .await
+}
+
+pub async fn map(daemon: Arc<Daemon>, params: Option<Value>) -> Result<LearnerMapResult, RpcError> {
+    let params = LearnerMapParams {
+        repo: field(params.as_ref(), "repo")?,
+        folder: field(params.as_ref(), "folder")?,
+        filter: field(params.as_ref(), "filter")?,
+        sort: field(params.as_ref(), "sort")?,
+    };
+    if repo_methods::newest_folder(&daemon, &params.repo).is_none() {
+        return Err(RpcError::not_found("repo", &params.repo.0));
+    }
+    let high_stakes = stakes::your_paths(&daemon, vec![params.repo.clone()]).await?;
+    let (lines, counted) = last_count(&daemon, &params.repo);
+    in_the_background(move || {
+        let ready = ReadyToDraw {
+            lines: &lines,
+            counted,
+            high_stakes: &high_stakes,
+        };
+        Ok(daemon.learner().map(&params, ready))
+    })
+    .await
+}
+
+pub async fn repos(daemon: Arc<Daemon>) -> Result<LearnerReposResult, RpcError> {
+    in_the_background(move || recent_repos::list(&daemon)).await
+}
+
+pub async fn graph(
+    daemon: Arc<Daemon>,
+    params: Option<Value>,
+) -> Result<LearnerGraphResult, RpcError> {
+    let params = LearnerGraphParams {
+        repo: field(params.as_ref(), "repo")?,
+        worked_on: field(params.as_ref(), "worked_on")?,
+        show: field(params.as_ref(), "show")?,
+        search: field(params.as_ref(), "search")?,
+        open: field(params.as_ref(), "open")?,
+    };
+    in_the_background(move || recent_repos::graph(&daemon, &params)).await
+}
+
+pub async fn replay(daemon: Arc<Daemon>) -> Result<LearnerReplayResult, RpcError> {
+    in_the_background(move || learner::replay(&daemon)).await
+}
+
+async fn in_the_background<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, RpcError> + Send + 'static,
+) -> Result<T, RpcError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| RpcError::internal(error.to_string()))?
 }
 
 pub async fn know(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
@@ -160,16 +239,30 @@ fn in_this_task(daemon: &Daemon, session: &SessionId, what: What, path: &str) ->
         .in_task(session, task)
 }
 
-async fn files_in(daemon: &Daemon, repo: &RepoId, path: &str) -> Result<Vec<String>, RpcError> {
-    let folder = folder_of(daemon, repo).ok_or_else(|| RpcError::not_found("repo", &repo.0))?;
+async fn files_in(
+    daemon: &Arc<Daemon>,
+    repo: &RepoId,
+    path: &str,
+) -> Result<Vec<String>, RpcError> {
+    let folder = repo_methods::newest_folder(daemon, repo);
+    let folder = folder.ok_or_else(|| RpcError::not_found("repo", &repo.0))?;
+    let path = path.trim_end_matches('/');
+    let inside = format!("{path}/");
+    let is_in_it = |file: &str| path.is_empty() || file == path || file.starts_with(&inside);
+    let (counted, _) = last_count(daemon, repo);
+    let on_the_map = counted.on_the_map().map(|(file, _)| file);
+    let on_the_map: Vec<String> = on_the_map
+        .filter(|file| is_in_it(file))
+        .map(str::to_string)
+        .collect();
+    if !on_the_map.is_empty() {
+        return Ok(on_the_map);
+    }
     let listed = daemon
         .file_lists()
         .files(&folder)
         .await
         .map_err(|error| RpcError::internal(without_code(&error)))?;
-    let path = path.trim_end_matches('/');
-    let inside = format!("{path}/");
-    let is_in_it = |file: &str| path.is_empty() || file == path || file.starts_with(&inside);
     let files = listed.paths.iter().map(AsRef::as_ref);
     let files: Vec<String> = files
         .filter(|file| is_in_it(file))
@@ -179,10 +272,4 @@ async fn files_in(daemon: &Daemon, repo: &RepoId, path: &str) -> Result<Vec<Stri
         return Err(RpcError::not_found("path", path));
     }
     Ok(files)
-}
-
-fn folder_of(daemon: &Daemon, repo: &RepoId) -> Option<PathBuf> {
-    let repos = daemon.list_repos().repos;
-    let own = repos.into_iter().find(|listed| listed.repo == *repo)?;
-    own.folders.into_iter().find(|folder| folder.is_dir())
 }

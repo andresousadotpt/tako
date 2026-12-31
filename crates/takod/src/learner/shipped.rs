@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use tako_protocol::arm::ArmId;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use tako_protocol::worktree::FileStatus;
@@ -11,7 +12,7 @@ use crate::git::changes::Change;
 pub fn shipped(
     daemon: &Arc<Daemon>,
     session: &SessionId,
-    repo: &RepoId,
+    (repo, arm): (&RepoId, Option<&ArmId>),
     changes: &[Change],
     by: ShippedBy,
 ) {
@@ -29,10 +30,15 @@ pub fn shipped(
     let task = daemon.task(session).map(|task| task.task);
     let run = daemon.runs().get(session);
     let run = run.filter(|run| Some(&run.task) == task.as_ref());
+    let shown_name = |arm: &ArmId| {
+        let in_the_loop = run.as_ref().and_then(|run| run.shown_name_of(arm));
+        in_the_loop.unwrap_or(&arm.0).to_string()
+    };
     let what = What::Shipped {
         lines,
         by,
-        learning_off: run.is_some_and(|run| run.learning.just_ships()),
+        learning_off: run.as_ref().is_some_and(|run| run.learning.just_ships()),
+        arm: arm.map(shown_name),
     };
     let event = Event::now(what).about(files).in_task(session, task);
     if let Err(error) = super::record(daemon, Some(repo), event) {

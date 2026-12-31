@@ -2978,7 +2978,7 @@ pub fn is_narrow(window: &Window) -> bool {
     window.viewport_size().width < px(NARROW_WINDOW)
 }
 
-fn add_paragraph(text: String, added: String) -> String {
+pub fn add_paragraph(text: String, added: String) -> String {
     if text.trim().is_empty() {
         added
     } else {

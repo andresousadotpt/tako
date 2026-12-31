@@ -4,8 +4,10 @@ use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
 };
 use tako_protocol::learner::{
-    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
+    Area, LearnerAreaResult, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
+    LearnerGraphParams, LearnerGraphResult, LearnerKnowParams, LearnerMapParams, LearnerMapResult,
+    LearnerReadParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
+    LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::progress::ProgressMonthResult;
 use tako_protocol::types::{Empty, SessionId};
@@ -28,6 +30,52 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LearnerStateResult, CallError>> {
         self.call(cx, |takod| takod.learner_state())
+    }
+
+    pub fn learner_area(
+        &self,
+        area: Area,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerAreaResult, CallError>> {
+        self.call(cx, move |takod| takod.learner_area(&area))
+    }
+
+    pub fn learner_know(
+        &self,
+        params: LearnerKnowParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<Empty, CallError>> {
+        self.call(cx, move |takod| takod.learner_know(&params))
+    }
+
+    pub fn learner_map(
+        &self,
+        params: LearnerMapParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerMapResult, CallError>> {
+        self.call(cx, move |takod| takod.learner_map(&params))
+    }
+
+    pub fn learner_repos(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerReposResult, CallError>> {
+        self.call(cx, |takod| takod.learner_repos())
+    }
+
+    pub fn learner_graph(
+        &self,
+        params: LearnerGraphParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerGraphResult, CallError>> {
+        self.call(cx, move |takod| takod.learner_graph(&params))
+    }
+
+    pub fn learner_replay(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerReplayResult, CallError>> {
+        self.call(cx, |takod| takod.learner_replay())
     }
 
     pub fn progress_month(

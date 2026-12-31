@@ -103,8 +103,18 @@ A **bridge** in the graph links a concept you know in one repo to the same conce
 In both views:
 
 - **Color** shows how well you know each area: the darker the blue, the better. A pale dashed box is code you never read.
-- **Click a node** to see its [notes](notes.md), practice items, last proven date, and learning debt.
-- **Filter** by repo, by level, or to show only what changed this week.
+- **Click an area** to see how well you know it and when you last proved it. A concept's card also shows where it shows up in your code, and how many practice items it has.
+- **Not in your head yet?** **Take a 5-minute tour** of a code area, or let tako **quiz you**. Both open a new session with the prompt in the composer, and you send it.
+- **I already know this** says that you knew an area before tako. You can undo it. tako asks you one question there later, to check.
+
+In the graph:
+
+- **Filter** by repo, by when you worked on it, or by what you want to see: everything, what changed this week, areas you know, or only areas with your own [notes](notes.md).
+- **Click a concept with a bridge,** then **Show me.** A new session opens with a prompt that asks what's the same in the code you never read, and what's different. You send it.
+- **Drag** to move, and **zoom** with a pinch or the buttons. Esc goes one step back.
+- **Replay this week** shows the last 7 days, one step per change, and what moved it: "Retries went up to 'You know it', after a right guess."
+
+In the repo map, click a folder to pick it, and click it again to open it. The list below has the same files and folders, and you can filter and sort it.
 
 ### Hundreds of repos
 
@@ -112,7 +122,3 @@ In both views:
 - The repo picker lists recent repos first, and you can search it.
 - Search finds any repo, folder, or concept.
 - The header line follows where you are: "all repos · you know 40%" in the graph, the repo name in the repo map.
-
-### Open
-
-- **UI, for the designer.** How zoom, fading, and the switch between the two views look.

@@ -75,6 +75,15 @@ pub fn fill(
             versions: versions(None),
             ..empty
         }),
+        ErrorSource::BrainMap { repo } => Ok(ErrorReport {
+            headline: "The brain map has a problem.".to_string(),
+            what: match repo {
+                Some(repo) => format!("the brain map of {}", repo.0),
+                None => "the brain map".to_string(),
+            },
+            versions: versions(None),
+            ..empty
+        }),
         ErrorSource::RepoSettings => Ok(ErrorReport {
             headline: "tako can't list your repos.".to_string(),
             what: "the list of repos on the Repos page".to_string(),

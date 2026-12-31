@@ -18,6 +18,7 @@ use crate::labels::scratch::{
     JUST_ASK, NO_FOLDER, SCRATCH_FOLDER, THE_SCRATCH_FOLDER, THE_SCRATCH_FOLDER_AT_THE_START,
 };
 use crate::pages::Page;
+use crate::palette::areas::{self, PickedArea};
 use crate::palette::files::ShownFiles;
 use crate::palette::loop_rows::{self, LoopPick};
 use crate::palette::loops::{LoopOfTask, ShownLoops, with_the_name};
@@ -48,6 +49,7 @@ pub struct Lists<'a> {
     pub symbols: &'a ShownSymbols,
     pub text: &'a ShownText,
     pub notes: &'a ShownNotes,
+    pub areas: &'a [PickedArea],
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +106,7 @@ pub enum Pick {
     Symbol(PickedSymbol),
     Text(TextLine),
     Note(NoteId),
+    Area(PickedArea),
     PullRequest(PullRequestLink),
     FilesLater,
 }
@@ -223,6 +226,7 @@ pub fn groups(query: &str, lists: &Lists) -> Vec<Group> {
     }
     let mut groups = matching(query, lists);
     groups.extend(notes::group(query, lists.notes));
+    groups.extend(areas::group(query, lists.areas, lists.repos));
     groups.extend(files_group(lists));
     groups.extend(symbol_rows::first_symbols(lists.symbols));
     groups.extend(text_rows::first_lines(lists.text));
@@ -733,7 +737,12 @@ pub fn only_new_session_matches(groups: &[Group]) -> bool {
 fn comes_from_takod(pick: &Pick) -> bool {
     matches!(
         pick,
-        Pick::File(_) | Pick::FilesLater | Pick::Symbol(_) | Pick::Text(_) | Pick::Note(_)
+        Pick::File(_)
+            | Pick::FilesLater
+            | Pick::Symbol(_)
+            | Pick::Text(_)
+            | Pick::Note(_)
+            | Pick::Area(_)
     )
 }
 
@@ -815,6 +824,7 @@ mod tests {
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             notes: &ShownNotes::Nothing,
+            areas: &[],
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -1021,6 +1031,7 @@ mod tests {
                 symbols: &ShownSymbols::Nothing,
                 text: &ShownText::Nothing,
                 notes: &ShownNotes::Nothing,
+                areas: &[],
                 files: &ShownFiles::Nothing,
             };
             names_only_a_blocked_action(query, &lists)
@@ -1077,6 +1088,7 @@ mod tests {
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             notes: &ShownNotes::Nothing,
+            areas: &[],
             files: &ShownFiles::Nothing,
         };
         groups(query, &lists)
@@ -1121,6 +1133,7 @@ mod tests {
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             notes: &ShownNotes::Nothing,
+            areas: &[],
             files: &ShownFiles::Nothing,
         };
         folders(query, TASK, &lists)
@@ -1302,6 +1315,7 @@ mod tests {
             symbols: &ShownSymbols::Nothing,
             text: &ShownText::Nothing,
             notes: &ShownNotes::Nothing,
+            areas: &[],
             now: &Now::default(),
             sessions: &[],
             asking: &BTreeMap::new(),

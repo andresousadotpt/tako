@@ -39,6 +39,7 @@ use crate::workspace::{Selection, Workspace};
 
 mod agent_catalog;
 mod arms_page;
+mod brain_map;
 mod buttons;
 mod copy_text;
 mod delete_session;

@@ -47,6 +47,9 @@ pub enum ErrorSource {
         repo: RepoId,
     },
     Learner,
+    BrainMap {
+        repo: Option<RepoId>,
+    },
     RepoSettings,
 }
 
@@ -64,6 +67,7 @@ impl ErrorSource {
             ErrorSource::Index => "index",
             ErrorSource::BusinessKnowledge { .. } => "business_knowledge",
             ErrorSource::Learner => "learner",
+            ErrorSource::BrainMap { .. } => "brain_map",
             ErrorSource::RepoSettings => "repo_settings",
         }
     }

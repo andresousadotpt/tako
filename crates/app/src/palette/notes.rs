@@ -4,6 +4,7 @@ use tako_protocol::index::{DocHit, DocKind, DocsSearchParams, DocsSearchResult};
 use tako_protocol::note::NoteId;
 
 use crate::labels::notes as texts;
+use crate::palette::newest::NewestText;
 use crate::palette::rows::{Group, Mark, Note, Pick, ROWS_PER_GROUP, Row, has_every_word};
 
 const NOTES_TO_LOOK_AT: u32 = 50;
@@ -18,9 +19,7 @@ pub enum ShownNotes {
 
 #[derive(Default)]
 pub struct NoteSearch {
-    wanted: Option<String>,
-    asked: Option<String>,
-    answered: Option<String>,
+    text: NewestText,
     shown: ShownNotes,
 }
 
@@ -30,21 +29,16 @@ impl NoteSearch {
     }
 
     pub fn clear(&mut self) {
-        self.wanted = None;
-        self.answered = None;
+        self.text.clear();
         self.shown = ShownNotes::Nothing;
     }
 
     pub fn want(&mut self, text: String) {
-        self.wanted = Some(text);
+        self.text.want(text);
     }
 
     pub fn next_call(&mut self) -> Option<DocsSearchParams> {
-        if self.asked.is_some() || self.wanted == self.answered {
-            return None;
-        }
-        self.asked = self.wanted.clone();
-        self.asked.clone().map(|query| DocsSearchParams {
+        self.text.next_to_ask().map(|query| DocsSearchParams {
             query,
             kinds: vec![DocKind::Note],
             limit: Some(NOTES_TO_LOOK_AT),
@@ -53,16 +47,15 @@ impl NoteSearch {
     }
 
     pub fn answer(&mut self, answer: Result<DocsSearchResult, CallError>) {
-        let asked = self.asked.take();
-        if asked != self.wanted {
+        let Some(asked) = self.text.take_asked() else {
             return;
-        }
+        };
         self.shown = match answer {
             Ok(found) => ShownNotes::Found(found.hits),
             Err(CallError::Closed) => return,
             Err(error) => ShownNotes::Failed(error.to_string()),
         };
-        self.answered = asked;
+        self.text.is_answered(asked);
     }
 }
 
