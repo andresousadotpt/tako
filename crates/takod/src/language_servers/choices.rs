@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde_json::Value;
 use tako_protocol::language_server::{Language, OffReason, RunIn};
-use tako_protocol::storage::{FileError, RepoId};
+use tako_protocol::storage::{FileError, KeyPath, RepoId};
 
 use crate::repo_settings;
 use crate::settings::SetError;
@@ -96,10 +96,13 @@ fn covers(chosen: RunIn, folder: FolderKind) -> bool {
 
 pub fn read(home: &Path, repo: &RepoId, language: Language) -> Result<Option<Choice>, FileError> {
     let (path, values) = repo_settings::read(home, repo)?;
+    chosen_in(&values, language).ok_or_else(|| yaml::file_error(&path, PROBLEM))
+}
+
+fn chosen_in(values: &Value, language: Language) -> Option<Option<Choice>> {
     let chosen = &values[LANGUAGE_SERVERS][key(language)];
-    let scope = |name: &str| scope(&chosen[name]).ok_or_else(|| yaml::file_error(&path, PROBLEM));
-    let (run_in, repo_code) = (scope(RUN_IN)?, scope(REPO_CODE)?);
-    Ok(run_in.map(|run_in| Choice {
+    let (run_in, repo_code) = (scope(&chosen[RUN_IN])?, scope(&chosen[REPO_CODE])?);
+    Some(run_in.map(|run_in| Choice {
         run_in,
         repo_code: repo_code.unwrap_or_default().min(run_in),
     }))
@@ -118,17 +121,38 @@ pub fn write(
     language: Language,
     choice: Choice,
 ) -> Result<(), SetError> {
+    repo_settings::write(home, repo, &changes_to(language, choice)?)
+}
+
+pub fn write_over(
+    home: &Path,
+    repo: &RepoId,
+    language: Language,
+    shown: Choice,
+    choice: Choice,
+) -> Result<(), SetError> {
+    let changes = changes_to(language, choice)?;
+    repo_settings::write_when(home, repo, &changes, |values| {
+        if chosen_in(values, language) == Some(Some(shown)) {
+            return Ok(());
+        }
+        Err(SetError::Conflict {
+            file_value: values[LANGUAGE_SERVERS][key(language)].clone(),
+        })
+    })
+}
+
+fn changes_to(language: Language, choice: Choice) -> Result<[(KeyPath, Value); 2], SetError> {
     let change = |name: &str, chosen: RunIn| {
         let key = [LANGUAGE_SERVERS, key(language), name].map(str::to_string);
         serde_json::to_value(chosen)
             .map(|value: Value| (key.to_vec(), value))
             .map_err(|error| SetError::Write(io::Error::other(error)))
     };
-    let changes = [
+    Ok([
         change(RUN_IN, choice.run_in)?,
         change(REPO_CODE, choice.repo_code)?,
-    ];
-    repo_settings::write(home, repo, &changes)
+    ])
 }
 
 fn key(language: Language) -> &'static str {

@@ -1,5 +1,6 @@
 pub mod arm_records;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::iter;
@@ -879,6 +880,14 @@ impl Daemon {
         SessionListResult {
             sessions: shared.sessions.list(&states),
         }
+    }
+
+    pub fn folders_used_with(&self, folder: &Path) -> Vec<PathBuf> {
+        let shared = self.shared();
+        let sessions = shared.sessions.newest_first().iter();
+        let with_it = sessions.filter(|file| file.folders.iter().any(|one| one == folder));
+        let folders: BTreeSet<&PathBuf> = with_it.flat_map(|file| &file.folders).collect();
+        folders.into_iter().cloned().collect()
     }
 
     pub fn list_repos(&self) -> RepoListResult {

@@ -480,7 +480,6 @@ impl ReposPage {
     ) {
         use tako_protocol::language_server::{Language, RunIn};
 
-        use self::servers::ServerPick;
         use crate::editor::language_server::form::ShowsAForm;
         use crate::editor::language_server::labels::About;
 
@@ -502,15 +501,10 @@ impl ReposPage {
             "code menu" => {
                 self.open_a_server_menu(Language::Rust, About::ItsOwnCode, window, cx);
             }
-            "run rust everywhere" => {
-                let repo = self.rows(cx).swap_remove(0).repo;
-                let pick = ServerPick {
-                    repo,
-                    language: Language::Rust,
-                    about: About::WhereItRuns,
-                    answer: RunIn::Everywhere,
-                };
-                self.pick_for_a_server(pick, window, cx);
+            "run rust everywhere" => self.run_rust(RunIn::Everywhere, window, cx),
+            "turn rust off" => self.run_rust(RunIn::Off, window, cx),
+            "typescript's files" => {
+                self.show_the_program_files(Language::Typescript, window, cx);
             }
             "program files" => self.show_the_program_files(Language::Rust, window, cx),
             "save the card" => self.send_the_choice(window, cx),

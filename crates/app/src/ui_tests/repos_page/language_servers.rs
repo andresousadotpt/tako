@@ -77,7 +77,7 @@ fn chosen(harness: &Harness) -> Vec<Value> {
 fn answer(run_in: &str, repo_code: &str) -> Value {
     json!({
         "repo": API, "language": "rust", "run_in": run_in, "repo_code": repo_code,
-        "digest": "one",
+        "digest": "one", "shown_run_in": "your_folder", "shown_repo_code": "off",
     })
 }
 
@@ -289,4 +289,67 @@ fn a_refused_save_opens_no_card_after_you_leave_the_page(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(chosen(&harness), [answer("everywhere", "off")]);
     assert!(!harness.is_on_screen(CARD, cx));
+}
+
+#[gpui::test]
+fn you_cant_pick_again_until_the_last_pick_is_saved(cx: &mut TestAppContext) {
+    let harness = runs_in_your_folder(cx);
+    let window = harness.window(cx);
+    window
+        .update(cx, |workspace, window, cx| {
+            let page = workspace.repos_page().clone();
+            page.update(cx, |page, cx| {
+                page.do_in_a_preview("run rust everywhere", window, cx);
+                page.do_in_a_preview("turn rust off", window, cx);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(chosen(&harness), [answer("everywhere", "off")]);
+    pick(&harness, "where-rust-runs", "choice-Off", cx);
+    assert_eq!(chosen(&harness).len(), 2);
+}
+
+#[gpui::test]
+fn a_choice_that_changed_in_the_file_shows_and_isnt_an_error(cx: &mut TestAppContext) {
+    let harness = runs_in_your_folder(cx);
+    let key = vec!["language_servers".to_string()];
+    cant_save(&harness, RpcError::settings_conflict(key, Value::Null));
+    let off = rust(RunIn::Off, RunIn::Off, &[accepted()]);
+    harness.takod.set_server_in_a_repo(off, 1);
+    pick(&harness, "where-rust-runs", EVERYWHERE, cx);
+    assert!(!harness.is_on_screen(NOT_SAVED, cx));
+    assert!(!harness.is_on_screen(CARD, cx));
+    assert!(!harness.is_on_screen("repo-code-of-rust", cx));
+}
+
+#[gpui::test]
+fn a_late_refusal_keeps_the_card_you_have_open(cx: &mut TestAppContext) {
+    let takod = takod_with(rust(RunIn::YourFolder, RunIn::Off, &[accepted()]), 1);
+    let typescript = LanguageServerChoices {
+        language: Language::Typescript,
+        ..rust(RunIn::YourFolder, RunIn::Off, &[changed()])
+    };
+    takod.set_server_in_a_repo(typescript, 0);
+    let harness = open_with(takod, cx);
+    let api = Path::new("/Users/example/work/api-fix");
+    cant_save(&harness, RpcError::trust_changed(api, None, "two"));
+    let window = harness.window(cx);
+    window
+        .update(cx, |workspace, window, cx| {
+            let page = workspace.repos_page().clone();
+            page.update(cx, |page, cx| {
+                page.do_in_a_preview("run rust everywhere", window, cx);
+                page.do_in_a_preview("typescript's files", window, cx);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let shown = window
+        .update(cx, |workspace, _, cx| {
+            workspace.repos_page().read(cx).card_title()
+        })
+        .unwrap();
+    assert_eq!(shown.unwrap(), "When may TypeScript run in api?");
+    assert!(harness.is_on_screen(NOT_SAVED, cx));
 }

@@ -73,7 +73,7 @@ The screens:
 - **The repo ID** must be one that `repo.list` gives, and not a plain folder. So an ID can't lead to another path.
 - **The dial** must be `learn`, `balanced`, or `ship`.
 - **The loop** must be `auto`, or a loop that runs in that repo and that tako can read.
-- **What the app showed** goes along, like in `settings.set`. If the file says something else by now, `takod` saves nothing, and the page shows the file's value.
+- **What the app showed** goes along, like in `settings.set`, also for a language server's choice. If the file says something else by now, `takod` saves nothing, and the page shows the file's value.
 
 `takod` already watches `repos/`. After a change there, it sends `arm_file.changed`, and the page reads again.
 
@@ -81,9 +81,10 @@ The screens:
 
 The choice decides which programs of a repo run on your Mac. So both ways to choose share one code path in `takod`: the same review of the program files, the same digest, and the same check before each start.
 
-- **Which folder.** The page has no file open, so `takod` picks the folder: the one you used last that is still there and still has the same repo ID. The review shows the program files of that folder.
+- **Which folder.** The page has no file open, so `takod` picks the folder: the one you used last that is still there, still has the same repo ID, and isn't an arm's worktree. The review shows the program files of that folder.
 - **Other folders and worktrees.** Before a server starts there, `takod` checks the program files in that place. One that differs from what you accepted keeps it off, and the editor asks.
 - **The review.** **Off** saves at once. Any other answer saves at once only when you accepted every program file before and nothing keeps the server off. Else the editor's card opens over the page, with the files.
+- **One save at a time.** You can't pick again for a language until its last answer is saved. So **Off** never loses to an earlier answer.
 - **Files you didn't accept yet.** The row counts them, like "You accepted 1 of 2 program files." **Show** opens the card.
 - **A choice you can't pick** is gray in the menu and says why, like in the card.
 - **Ask an agent keeps your answers,** like in the editor. When you come back to the page, the card is open with them, until you save or cancel.

@@ -1206,6 +1206,8 @@ fn language_server_messages() -> Vec<(&'static str, String)> {
                     run_in: RunIn::Everywhere,
                     repo_code: RunIn::YourFolder,
                     digest: trust_digest(),
+                    shown_run_in: RunIn::YourFolder,
+                    shown_repo_code: RunIn::Off,
                 })),
             ),
         ),

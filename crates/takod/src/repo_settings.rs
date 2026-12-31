@@ -33,32 +33,42 @@ pub fn read(home: &Path, repo: &RepoId) -> Result<(PathBuf, Value), FileError> {
 }
 
 pub fn write(home: &Path, repo: &RepoId, changes: &[(KeyPath, Value)]) -> Result<(), SetError> {
+    write_when(home, repo, changes, |_| Ok(()))
+}
+
+pub fn write_when(
+    home: &Path,
+    repo: &RepoId,
+    changes: &[(KeyPath, Value)],
+    check: impl FnOnce(&Value) -> Result<(), SetError>,
+) -> Result<(), SetError> {
     if changes.is_empty() {
         return Ok(());
     }
     change(home, repo, |values| {
+        check(values)?;
         let changes = changes.iter();
-        changes
+        Ok(changes
             .map(|(key, value)| change_from(values, key, value))
-            .collect()
+            .collect())
     })
 }
 
 pub fn set(home: &Path, repo: &RepoId, setting: &SettingsSetParams) -> Result<(), SetError> {
-    change(home, repo, |_| vec![setting.clone()])
+    change(home, repo, |_| Ok(vec![setting.clone()]))
 }
 
 fn change(
     home: &Path,
     repo: &RepoId,
-    changes: impl FnOnce(&Value) -> Vec<SettingsSetParams>,
+    changes: impl FnOnce(&Value) -> Result<Vec<SettingsSetParams>, SetError>,
 ) -> Result<(), SetError> {
     let _one_write = ONE_WRITE_AT_A_TIME
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     create_folder(&repo_folder(home, repo)).map_err(SetError::Write)?;
     let mut store = load(&settings_path(home, repo)).map_err(SetError::Broken)?;
-    let changes = changes(&store.snapshot().values);
+    let changes = changes(&store.snapshot().values)?;
     store.write_together(&changes).map(drop)
 }
 

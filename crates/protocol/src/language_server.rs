@@ -686,6 +686,8 @@ pub struct LanguageServerChooseInARepoParams {
     pub run_in: RunIn,
     pub repo_code: RunIn,
     pub digest: String,
+    pub shown_run_in: RunIn,
+    pub shown_repo_code: RunIn,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

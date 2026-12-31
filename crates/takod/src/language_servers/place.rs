@@ -30,13 +30,20 @@ impl Place {
         (!is_another_arms_worktree).then_some((place, path))
     }
 
-    pub fn of_your_repo(folder: PathBuf, repo: &RepoId) -> Option<Place> {
-        Some(Place {
-            real_folder: fs::canonicalize(&folder).ok()?,
+    pub fn of_your_repo(
+        home: &Path,
+        folder: PathBuf,
+        repo: &RepoId,
+        session_folders: Vec<PathBuf>,
+    ) -> Option<Place> {
+        let real_folder = fs::canonicalize(&folder).ok()?;
+        let is_an_arms_worktree = real_folder.starts_with(real_or_same(&home.join(WORKTREES)));
+        (!is_an_arms_worktree).then(|| Place {
+            real_folder,
             kind: FolderKind::YourFolder,
             repo: Some(repo.clone()),
             trusted_as: folder.clone(),
-            session_folders: vec![folder.clone()],
+            session_folders,
             folder,
         })
     }

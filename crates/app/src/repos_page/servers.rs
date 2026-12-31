@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::{Context, FocusHandle, Task, Window};
 use jiff::Timestamp;
@@ -53,6 +53,7 @@ pub(super) struct Servers {
     card: Option<Card>,
     not_saved: BTreeMap<Of, String>,
     saves: u64,
+    saving: BTreeSet<Of>,
     reading: Option<Task<()>>,
 }
 
@@ -99,6 +100,10 @@ impl Servers {
 
     pub fn why_not_saved(&self, repo: &RepoId, language: Language) -> Option<&String> {
         self.not_saved.get(&(repo.clone(), language))
+    }
+
+    pub fn is_saving(&self, repo: &RepoId, language: Language) -> bool {
+        self.saving.contains(&(repo.clone(), language))
     }
 
     pub fn form(&self) -> Option<&Form> {
@@ -148,6 +153,9 @@ impl ReposPage {
         cx: &mut Context<ReposPage>,
     ) {
         let of = (pick.repo, pick.language);
+        if self.servers.saving.contains(&of) {
+            return;
+        }
         let Some(server) = self.servers.server_mut(&of) else {
             return;
         };
@@ -176,14 +184,18 @@ impl ReposPage {
         cx: &mut Context<ReposPage>,
     ) {
         self.servers.not_saved.remove(&of);
+        self.servers.saving.insert(of.clone());
         let choosing = self.choose(&of, &picked, cx);
         cx.spawn_in(window, async move |page, cx| {
             let chosen = choosing.await;
             page.update_in(cx, |page, window, cx| {
+                page.servers.saving.remove(&of);
+                let shows_a_card = page.servers.card.is_some();
                 match chosen {
                     Ok(_) => {}
                     Err(_) if !page.is_open => {}
-                    Err(error) if is_changed(&error) => {
+                    Err(error) if has_code(&error, code::SETTINGS_CONFLICT) => {}
+                    Err(error) if has_code(&error, code::TRUST_CHANGED) && !shows_a_card => {
                         page.open_the_card(&of.0, picked, window, cx);
                         page.load_the_card_again(cx);
                     }
@@ -213,6 +225,8 @@ impl ReposPage {
             run_in,
             repo_code,
             digest: picked.choices.digest.clone(),
+            shown_run_in: picked.choices.run_in.unwrap_or_default(),
+            shown_repo_code: picked.choices.repo_code.unwrap_or_default(),
         };
         self.connection.update(cx, |connection, cx| {
             connection.choose_language_server_in_a_repo(params, cx)
@@ -311,7 +325,12 @@ impl ReposPage {
                 self.servers.not_saved.remove(of);
                 self.close_the_form(window, cx);
             }
-            Err(error) if is_changed(&error) => self.load_the_card_again(cx),
+            Err(error)
+                if has_code(&error, code::TRUST_CHANGED)
+                    || has_code(&error, code::SETTINGS_CONFLICT) =>
+            {
+                self.load_the_card_again(cx);
+            }
             Err(error) => {
                 card.form.wasnt_sent(error.to_string());
                 cx.notify();
@@ -324,6 +343,28 @@ impl ReposPage {
         let (source, why) = self.ask_error.as_ref()?;
         let is_ours = *source == ErrorSource::RepoSettings && form.has_failed_save();
         is_ours.then(|| why.clone())
+    }
+
+    #[cfg(test)]
+    pub(super) fn run_rust(
+        &mut self,
+        answer: RunIn,
+        window: &mut Window,
+        cx: &mut Context<ReposPage>,
+    ) {
+        let repo = self.rows(cx).swap_remove(0).repo;
+        let pick = ServerPick {
+            repo,
+            language: Language::Rust,
+            about: About::WhereItRuns,
+            answer,
+        };
+        self.pick_for_a_server(pick, window, cx);
+    }
+
+    #[cfg(test)]
+    pub fn card_title(&self) -> Option<String> {
+        self.servers.form().map(Form::title)
     }
 }
 
@@ -402,6 +443,6 @@ impl Shown {
     }
 }
 
-fn is_changed(error: &CallError) -> bool {
-    matches!(error, CallError::Rpc(error) if error.code == code::TRUST_CHANGED)
+fn has_code(error: &CallError, code: i32) -> bool {
+    matches!(error, CallError::Rpc(error) if error.code == code)
 }

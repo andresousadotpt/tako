@@ -90,6 +90,21 @@ impl Setup {
     fn choose_in(
         &self,
         repo: &str,
+        answers: (RunIn, RunIn),
+        digest: &str,
+    ) -> Result<Empty, CallError> {
+        let shown = self.editor.choices(&self.code);
+        let shown = (
+            shown.run_in.unwrap_or_default(),
+            shown.repo_code.unwrap_or_default(),
+        );
+        self.choose_over(shown, repo, answers, digest)
+    }
+
+    fn choose_over(
+        &self,
+        (shown_run_in, shown_repo_code): (RunIn, RunIn),
+        repo: &str,
         (run_in, repo_code): (RunIn, RunIn),
         digest: &str,
     ) -> Result<Empty, CallError> {
@@ -99,6 +114,8 @@ impl Setup {
             run_in,
             repo_code,
             digest: digest.to_string(),
+            shown_run_in,
+            shown_repo_code,
         };
         self.editor.app().choose_language_server_in_a_repo(&params)
     }
@@ -239,4 +256,51 @@ fn the_folder_you_used_last_that_still_has_the_repo_is_the_one_you_review() {
     let gone = setup.look_in(&setup.id.0);
     fs::rename(setup.repo.path().with_extension("gone"), setup.repo.path()).unwrap();
     assert_eq!(rpc_error(gone).code, code::NOT_FOUND);
+}
+
+#[test]
+fn an_answer_to_an_old_choice_is_refused() {
+    let setup = setup(&[(TOOLCHAIN, "one")]);
+    setup.runs_in_the_editor();
+    let digest = setup.choices().digest;
+    setup.choose(OFF);
+    setup.editor.next_state(ServerState::Off);
+
+    let refused = setup.choose_over(YOUR_FOLDER, &setup.id.0, EVERYWHERE, &digest);
+
+    assert_eq!(rpc_error(refused).code, code::SETTINGS_CONFLICT);
+    assert_eq!(setup.choices().run_in, Some(RunIn::Off));
+    assert_eq!(setup.starts(), 1);
+}
+
+#[test]
+fn an_arms_worktree_is_never_the_folder_you_review() {
+    let setup = setup(&[]);
+    setup.runs_in_the_editor();
+    let worktree = setup.editor.worktree_of_a_new_arm();
+    write(&worktree, TOOLCHAIN, "from an arm");
+    let app = setup.editor.app();
+    app.open_session(vec![worktree.clone()]).unwrap();
+    wait_until("takod lists the worktree", || {
+        let repos = app.list_repos().unwrap().repos;
+        repos
+            .iter()
+            .any(|listed| listed.folders.contains(&worktree))
+    });
+    assert_eq!(setup.accepted(), (0, 0));
+}
+
+#[test]
+fn a_program_from_a_folder_of_the_same_session_is_named() {
+    let setup = setup(&[]);
+    setup.runs_in_the_editor();
+    let tools = repo_with_readme("# tools\n");
+    let wrapper = tools.path().join("wrapper");
+    let config = format!("[build]\nrustc-wrapper = \"{}\"\n", wrapper.display());
+    write(setup.repo.path(), ".cargo/config.toml", &config);
+    assert!(setup.choices().program_files[0].repo_programs.is_empty());
+    let app = setup.editor.app();
+    let folders = vec![setup.repo.path().to_path_buf(), tools.path().to_path_buf()];
+    app.open_session(folders).unwrap();
+    assert_eq!(setup.choices().program_files[0].repo_programs.len(), 1);
 }

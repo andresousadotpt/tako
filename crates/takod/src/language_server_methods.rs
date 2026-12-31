@@ -448,7 +448,10 @@ fn place_in_your_repo(
     newest_first
         .into_iter()
         .filter(has_the_repo)
-        .find_map(|folder| Place::of_your_repo(folder, repo))
+        .find_map(|folder| {
+            let used_with = daemon.folders_used_with(&folder);
+            Place::of_your_repo(&daemon.config().home, folder, repo, used_with)
+        })
         .ok_or_else(|| RpcError::not_found("folder of the repo", &repo.0))
 }
 
@@ -515,6 +518,8 @@ pub async fn choose_in_a_repo(
         run_in: field(params.as_ref(), "run_in")?,
         repo_code: field(params.as_ref(), "repo_code")?,
         digest: field(params.as_ref(), "digest")?,
+        shown_run_in: field(params.as_ref(), "shown_run_in")?,
+        shown_repo_code: field(params.as_ref(), "shown_repo_code")?,
     };
     let folders = repo_methods::folders_newest_first(&daemon, &params.repo)?;
     let writer = Arc::clone(&daemon);
@@ -527,9 +532,17 @@ pub async fn choose_in_a_repo(
             run_in: params.run_in,
             repo_code: params.repo_code,
         };
+        let shown = Choice {
+            run_in: params.shown_run_in,
+            repo_code: params.shown_repo_code,
+        };
         let place = place_in_your_repo(&writer, repo, folders)?;
         check_the_choice(choice, repo, &place)?;
-        write_choice(&writer, repo, &place, language, choice, &params.digest)
+        let new_versions =
+            versions_to_accept(&writer, repo, &place, language, choice, &params.digest)?;
+        choices::write_over(&writer.config().home, repo, language, shown, choice)
+            .map_err(cant_write)?;
+        accept(new_versions)
     })
     .await?;
     daemon.language_servers().check_all();
@@ -555,13 +568,28 @@ fn write_choice(
     choice: Choice,
     shown_digest: &str,
 ) -> Result<(), RpcError> {
-    let new_versions = match choice.run_in {
-        RunIn::Off => NewVersions::default(),
-        RunIn::YourFolder | RunIn::Everywhere => {
-            prepare_shown_versions(daemon, repo, place, language, shown_digest)?
-        }
-    };
+    let new_versions = versions_to_accept(daemon, repo, place, language, choice, shown_digest)?;
     choices::write(&daemon.config().home, repo, language, choice).map_err(cant_write)?;
+    accept(new_versions)
+}
+
+fn versions_to_accept(
+    daemon: &Daemon,
+    repo: &RepoId,
+    place: &Place,
+    language: Language,
+    choice: Choice,
+    shown_digest: &str,
+) -> Result<NewVersions, RpcError> {
+    match choice.run_in {
+        RunIn::Off => Ok(NewVersions::default()),
+        RunIn::YourFolder | RunIn::Everywhere => {
+            prepare_shown_versions(daemon, repo, place, language, shown_digest)
+        }
+    }
+}
+
+fn accept(new_versions: NewVersions) -> Result<(), RpcError> {
     new_versions
         .accept()
         .map_err(|error| cant_write(SetError::Write(error)))

@@ -79,9 +79,9 @@ impl ReposPage {
             .flex()
             .flex_col()
             .gap(px(ROW_GAP))
-            .child(self.question(language, About::WhereItRuns, choice, cx))
+            .child(self.question(repo, language, About::WhereItRuns, choice, cx))
             .children(runs.then(|| accepted_files(language, server, cx)).flatten())
-            .children(runs.then(|| self.question(language, About::ItsOwnCode, choice, cx)))
+            .children(runs.then(|| self.question(repo, language, About::ItsOwnCode, choice, cx)))
             .children(why_it_stays_off(choice).map(|why| {
                 div()
                     .debug_selector(|| "why-the-server-stays-off".to_string())
@@ -95,6 +95,7 @@ impl ReposPage {
 
     fn question(
         &self,
+        repo: &RepoId,
         language: Language,
         about: About,
         choice: &Choice,
@@ -105,6 +106,7 @@ impl ReposPage {
             About::ItsOwnCode => (run_its_own_code(choice.own()), choice.repo_code),
         };
         let now = option_name(about, picked, choice.own());
+        let can_open = !self.servers.is_saving(repo, language);
         div()
             .flex()
             .items_center()
@@ -117,7 +119,7 @@ impl ReposPage {
                     .text_color(hsla(cx.palette().text_soft))
                     .child(title),
             )
-            .child(self.opens_a_menu(MenuOf::Server(language, about), now, true, cx))
+            .child(self.opens_a_menu(MenuOf::Server(language, about), now, can_open, cx))
     }
 
     pub(super) fn card_over_the_page(&self, cx: &Context<ReposPage>) -> Option<AnyElement> {
