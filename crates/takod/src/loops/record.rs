@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use tako_protocol::arm::ArmId;
-use tako_protocol::loop_file::LoopEntry;
+use tako_protocol::loop_file::{LoopEntry, LoopStage};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::{StepId, TaskId};
@@ -14,6 +14,8 @@ use super::handoff::Handoff;
 use super::run::{Next, Run, RunState, StageEnd, Stopped};
 use crate::arms::place::Place;
 use crate::learning::LearningOfRun;
+
+const MOST_STEPS_AT_ONCE: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRun {
@@ -36,6 +38,14 @@ pub struct TaskRun {
     pub beside: BTreeMap<ArmId, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<WordsAtAGate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<WaitingArm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingArm {
+    pub name: String,
+    pub step: StepId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +79,7 @@ pub struct RunArm {
 pub enum RunArmState {
     Working,
     RunsAgain,
+    SentBack,
     Done,
     Failed,
     Stopped,
@@ -271,19 +282,55 @@ impl TaskRun {
             .is_some_and(|at| at < self.run.at)
     }
 
-    pub fn stage_has_ended(&self) -> bool {
-        self.stage_end().is_some()
+    pub fn can_go_on(&self) -> bool {
+        self.stage_end().is_some() || self.stage_with_room().is_some()
+    }
+
+    pub fn stage_with_room(&self) -> Option<&LoopStage> {
+        let can_start = !self.is_starting && !self.waiting.is_empty() && self.has_room();
+        self.run.stage().filter(|_| can_start)
+    }
+
+    pub fn takes_room(&mut self, own: &WaitingArm) -> bool {
+        let takes_it = self.has_room() && self.waiting.contains(own);
+        if takes_it {
+            self.waiting.retain(|waiting| waiting != own);
+        }
+        takes_it
+    }
+
+    fn has_room(&self) -> bool {
+        let working = self
+            .arms
+            .iter()
+            .filter(|arm| arm.own_step.is_some() && arm.state == RunArmState::Working);
+        working.count() < MOST_STEPS_AT_ONCE
+    }
+
+    pub fn sends_back_to_steps(&mut self, stage: &str) {
+        for arm in self.arms.iter_mut().filter(|arm| arm.stage == stage) {
+            let Some(step) = arm.own_step.clone() else {
+                continue;
+            };
+            arm.state = RunArmState::SentBack;
+            arm.result = None;
+            let name = arm.name.clone();
+            self.waiting.push(WaitingArm { name, step });
+        }
     }
 
     pub fn stage_end(&self) -> Option<StageEnd> {
         let stage = &self.run.stage()?.name;
-        if self.is_starting {
+        if self.is_starting || !self.waiting.is_empty() {
             return None;
         }
-        if self
-            .arms_of(stage)
-            .any(|arm| matches!(arm.state, RunArmState::Working | RunArmState::RunsAgain))
-        {
+        let still_has_work = |arm: &RunArm| {
+            matches!(
+                arm.state,
+                RunArmState::Working | RunArmState::RunsAgain | RunArmState::SentBack
+            )
+        };
+        if self.arms_of(stage).any(still_has_work) {
             return None;
         }
         let first = |state| self.arms_of(stage).find(|arm| arm.state == state);
@@ -394,8 +441,16 @@ impl TaskRun {
     }
 
     pub fn leave_out_who_plays_no_more(&mut self, stage: &str) {
-        self.arms
-            .retain(|arm| arm.stage != stage || arm.state != RunArmState::RunsAgain);
+        let waiting = &self.waiting;
+        let waits = |arm: &RunArm| {
+            waiting
+                .iter()
+                .any(|own| own.name == arm.name && Some(&own.step) == arm.own_step.as_ref())
+        };
+        self.arms.retain(|arm| {
+            let was_to_run = matches!(arm.state, RunArmState::RunsAgain | RunArmState::SentBack);
+            arm.stage != stage || !was_to_run || waits(arm)
+        });
     }
 
     fn place_of_stage(&self, name: &str) -> Option<usize> {
@@ -467,5 +522,58 @@ mod tests {
             let state = after_a_crash(arms, true);
             assert!(matches!(state, RunState::Stopped { .. }), "{arms:?}");
         }
+    }
+
+    fn with_steps(arm_states: &[&str], waiting: usize) -> TaskRun {
+        let mut run = run_with(arm_states);
+        for (number, arm) in run.arms.iter_mut().enumerate() {
+            arm.own_step = Some(StepId(format!("step-{number}")));
+        }
+        run.waiting = (0..waiting)
+            .map(|number| WaitingArm {
+                name: "maker".to_string(),
+                step: StepId(format!("step-{}", arm_states.len() + number)),
+            })
+            .collect();
+        run
+    }
+
+    #[test]
+    fn a_waiting_step_starts_when_fewer_than_four_work() {
+        let has_room =
+            |arms: &[&str], waiting| with_steps(arms, waiting).stage_with_room().is_some();
+        assert!(!has_room(&["working"; 4], 1));
+        assert!(has_room(&["working", "working", "working", "done"], 1));
+        assert!(has_room(&["working", "working", "working", "failed"], 1));
+        assert!(!has_room(&["working"], 0));
+    }
+
+    #[test]
+    fn a_step_that_waits_no_more_takes_no_room() {
+        let mut run = with_steps(&["working"], 2);
+        let own = run.waiting[0].clone();
+
+        assert!(run.takes_room(&own));
+        assert!(!run.takes_room(&own));
+        assert_eq!(run.waiting.len(), 1);
+    }
+
+    #[test]
+    fn a_stage_ends_only_when_no_step_waits() {
+        assert_eq!(with_steps(&["done"], 1).stage_end(), None);
+        assert_eq!(with_steps(&["done"], 0).stage_end(), Some(StageEnd::Passed));
+    }
+
+    #[test]
+    fn steps_that_get_work_back_wait_for_room_too() {
+        let mut run = with_steps(&["done"; 5], 0);
+
+        run.sends_back_to_steps("write");
+
+        assert_eq!(run.waiting.len(), 5);
+        assert_eq!(run.stage_end(), None);
+        run.waiting.truncate(1);
+        run.leave_out_who_plays_no_more("write");
+        assert_eq!(run.arms.len(), 1);
     }
 }

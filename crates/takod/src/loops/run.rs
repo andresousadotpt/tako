@@ -52,6 +52,7 @@ pub enum StageEnd {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
     Start(LoopStage),
+    StartWaiting(LoopStage),
     SendBack { to: LoopStage, why: String },
     Wait,
 }

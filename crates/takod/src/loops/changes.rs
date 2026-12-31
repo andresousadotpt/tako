@@ -7,16 +7,18 @@ use globset::Glob;
 use tako_protocol::arm::ArmId;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::storage::RepoId;
+use tako_protocol::task::StepId;
 use tako_redact::redact;
 
-use super::record::TaskRun;
+use super::prompt::StepChanged;
+use super::record::{RunArm, TaskRun};
 use crate::arms::place::Place;
 use crate::copies::listing::often_holds_secrets;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::git::changes::Change;
 use crate::rule_methods::agent_may_read;
-use crate::worktrees::handoffs;
+use crate::worktrees::handoffs::{self, CHANGES_FILE_NAME, INSIDE_THE_FOLDER};
 use crate::worktrees::live;
 use crate::worktrees::target::{Target, target_in};
 
@@ -33,6 +35,93 @@ pub struct Diff {
     repo: RepoId,
     place: Place,
     text: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Diffs {
+    pub of_the_task: Vec<Diff>,
+    of_the_steps: Vec<StepDiff>,
+}
+
+#[derive(Debug)]
+struct StepDiff {
+    step: String,
+    repo: RepoId,
+    worktree: PathBuf,
+    file: String,
+}
+
+impl Diffs {
+    pub fn of_each_step(&self, works_in: Option<&RepoId>) -> Vec<StepChanged<'_>> {
+        let named = |diff: &StepDiff| {
+            if works_in == Some(&diff.repo) {
+                diff.file.clone()
+            } else {
+                shown(&diff.worktree.join(&diff.file))
+            }
+        };
+        self.of_the_steps
+            .iter()
+            .map(|diff| StepChanged {
+                step: &diff.step,
+                file: named(diff),
+            })
+            .collect()
+    }
+}
+
+pub async fn diffs_for(daemon: &Arc<Daemon>, run: &TaskRun, stage: &str) -> Diffs {
+    Diffs {
+        of_the_task: diffs(daemon, run).await,
+        of_the_steps: diffs_of_the_steps(daemon, run, stage).await,
+    }
+}
+
+async fn diffs_of_the_steps(daemon: &Arc<Daemon>, run: &TaskRun, stage: &str) -> Vec<StepDiff> {
+    let Some(before) = run.last_stage_with_arms_before(stage) else {
+        return Vec::new();
+    };
+    let mut diffs = Vec::new();
+    for arm in run.arms_of(before) {
+        if let Some(step) = &arm.own_step
+            && let Some(diff) = diff_of_a_step(daemon, run, arm, step).await
+        {
+            diffs.push(diff);
+        }
+    }
+    diffs
+}
+
+async fn diff_of_a_step(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    arm: &RunArm,
+    step: &StepId,
+) -> Option<StepDiff> {
+    let shared = &run.place_in(&arm.repo)?.worktree()?.worktree;
+    let session = daemon.session_file(&run.session).ok()?;
+    let own = &session.arm(&arm.arm)?.worktree()?.worktree;
+    if own == shared {
+        return None;
+    }
+    let target = target_in(&session, own)?;
+    let files = files_in(daemon, &target).await;
+    if files.is_empty() {
+        return None;
+    }
+    let text = diff_of(daemon, &target, files).await;
+    let name = format!("{}.diff", arm.arm.0);
+    handoffs::save_changes(shared, &name, &text)
+        .inspect_err(|error| tracing::warn!(%error, "can't save the diff of a step"))
+        .ok()?;
+    let plan = daemon.task(&run.session)?.plan?;
+    let step = plan.steps.into_iter().find(|own| own.step == *step)?;
+    Some(StepDiff {
+        step: step.text,
+        repo: arm.repo.clone(),
+        worktree: shared.clone(),
+        file: format!("{INSIDE_THE_FOLDER}{name}"),
+    })
 }
 
 pub async fn changed_files(daemon: &Daemon, run: &TaskRun) -> ChangedFiles {
@@ -80,7 +169,7 @@ pub async fn diffs(daemon: &Arc<Daemon>, run: &TaskRun) -> Vec<Diff> {
         }
         let text = diff_of(daemon, &target, files).await;
         if let Some(worktree) = place.worktree()
-            && let Err(error) = handoffs::save_changes(&worktree.worktree, &text)
+            && let Err(error) = handoffs::save_changes(&worktree.worktree, CHANGES_FILE_NAME, &text)
         {
             tracing::warn!(%error, repo = repo.0, "can't save the diff for the next arms");
             continue;

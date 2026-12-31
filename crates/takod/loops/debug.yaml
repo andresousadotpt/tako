@@ -20,15 +20,15 @@ stages:
 
           - Call tako's `evidence_add` tool for each thing that you find, as soon as you find it. The user reads it there.
           - Only a test that proves the idea makes it the cause. A log line that fits only supports it.
-          - When the idea is right, put the test that shows the bug in your handoff.
-          - Take out what you added to the code, so the next arm starts clean.
+          - When the idea is right, leave the test that shows the bug in the code, and name it in your handoff. The next arm gets your diff.
+          - Take out everything else that you added, like log lines.
     - stage: compare
     - gate: check
       text: Read what the arms found, then press Continue.
     - stage: write
       arms: [writer]
       prompt: |
-          Read the evidence of each idea first. Fix only the cause that it proves, and add the test that shows the bug.
+          Read the evidence of each idea first. Fix only the cause that it proves, and take over the test that shows the bug from that idea's diff.
 
           When no idea is proven, change nothing, and say what to test next.
     - stage: test

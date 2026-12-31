@@ -489,6 +489,7 @@ pub async fn stop_session(
 }
 
 pub async fn stop_arms_of(daemon: &Daemon, session: &SessionId) -> Vec<ArmId> {
+    daemon.change_run(session, |run| run.waiting.clear());
     let arms = daemon.arms().of_session(session);
     stop_all_of(daemon, &arms, StopKind::Arm).await;
     arms

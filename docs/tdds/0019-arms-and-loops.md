@@ -168,12 +168,15 @@ An arm can use only what its `tools` list names. tako holds that in three places
 
 - **Only one arm writes at a time** ([TDD 0005](0005-agents.md#worktrees)). An arm with `edit` or `run` waits for its turn. Arms that have neither take no write lock, so they run at the same time.
 - **`per: step`** gives each arm its own worktree, so arms can test several ideas at once.
+- **At most 4 arms of such a stage work at once.** The others wait, and their steps show as waiting. One starts each time an arm ends, also when it fails or you stop it. When you stop the session, the waiting ones don't start. Work that comes back to the stage waits for room in the same way.
 - **With no repo,** arms work in the folder or the scratch folder, and take turns there ([TDD 0017](0017-no-repo.md#where-an-arm-works)). With `per: step`, they take turns too.
 - **Once you add a folder of yours,** a loop works there, not in the scratch folder.
 
 **Steps.** An arm with `edit` takes the next waiting step, does it in one turn, and takes the next. With `per: repo`, it takes the steps of its repo. A step for every repo is done when each repo's arm has done it. With no step waiting, the arm gets the whole task in one turn. With `per: step`, each arm keeps its own step.
 
 **Handoffs.** An arm gets the full handoffs of the stage before it. From earlier stages, it gets only Decisions and Files. So the choices stay, and the prompt stays short. After a stage that writes, tako also saves the diff to `.tako/handoffs/changes.diff` and names it, because a Reviewer with only `read` can't run `git diff`.
+
+**What each step changed.** After a stage with `per: step`, tako saves the diff of each arm's own worktree in the loop's worktree, like `.tako/handoffs/tester-2.diff`. The arms of the next stage get each file's name with its step. So the Writer can take over the test that shows the bug. Nothing merges by itself. Like in every diff that tako hands over, secrets and files that a rule hides are left out.
 
 **No decisions.** `takod` marks an arm in `task.changed` when it's done, a later stage comes after it, and its Decisions are empty or say "None". Its chip then says "No decisions", and its card says "It handed over no decisions.", like [screen 233](../../design/previews/build-your-own/233-no-decisions.png).
 
@@ -424,6 +427,11 @@ Each step ships on its own and leaves tako working. Steps 2, 3, 5, and 6 also up
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **At most 4 arms at once** in a stage with `per: step`. The rest wait and start as one ends (#235).
+- **The next stage gets each arm's diff.** The Writer takes over the test that it needs, and nothing merges by itself (#235).
 
 What @andresousadotpt decided on 2026-12-29:
 

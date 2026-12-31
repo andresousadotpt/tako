@@ -11,11 +11,11 @@ use tako_protocol::types::SessionId;
 
 use super::cache_warm::{self, CacheWarm, SameStart};
 use super::cast::{Cast, Part};
-use super::changes::{self, Diff, names_for};
+use super::changes::{self, Diffs, names_for};
 use super::for_task::ForThisTask;
 use super::handoff::Handoff;
 use super::prompt::{self, ArmPrompt, Given};
-use super::record::{RunArm, RunArmState, TaskRun};
+use super::record::{RunArm, RunArmState, TaskRun, WaitingArm};
 use super::run::{Next, RunState, StageEnd, Stopped};
 use super::stakes;
 use crate::arm_methods::{self, Joined, NewArm};
@@ -257,6 +257,11 @@ fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<
             if run.run.state != RunState::Running {
                 return None;
             }
+            if let Some(stage) = run.stage_with_room().cloned() {
+                let next = Next::StartWaiting(stage);
+                run.goes_to(&next);
+                return Some(next);
+            }
             let end = run.stage_end()?;
             let next = if run.learning.a_part_is_yours && end == StageEnd::Passed {
                 run.run.wait_for_your_part()
@@ -282,7 +287,8 @@ async fn advance(
         let started = match next {
             Next::Wait => return wait_for_you(daemon, session),
             Next::Start(stage) => start_stage(daemon, session, cast, &stage).await,
-            Next::SendBack { to, why } => send_back(daemon, session, &to, &why).await,
+            Next::StartWaiting(stage) => start_waiting(daemon, session, cast, &stage).await,
+            Next::SendBack { to, why } => send_back(daemon, session, cast, &to, &why).await,
         };
         daemon.change_run(session, |run| {
             run.is_starting = false;
@@ -294,7 +300,7 @@ async fn advance(
             }
         });
         started.map_err(|failed| *failed.error)?;
-        let Some(run) = daemon.runs().get(session).filter(TaskRun::stage_has_ended) else {
+        let Some(run) = daemon.runs().get(session).filter(TaskRun::can_go_on) else {
             return Ok(());
         };
         let cast = newer_cast.insert(cast_of(daemon, &run).await?);
@@ -336,9 +342,47 @@ async fn start_stage(
     if stage.runs == StageRuns::PerStep {
         learning::your_idea_is_a_step(daemon, session);
     }
-    let diffs = changes::diffs(daemon, &run).await;
+    let roles = roles(daemon, &run, stage, cast.parts(stage));
+    let waiting = roles.iter().filter_map(Role::waits).collect();
+    daemon.change_run(session, |run| run.waiting = waiting);
+    start_roles(daemon, session, stage, roles).await
+}
+
+async fn start_waiting(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    cast: &Cast,
+    stage: &LoopStage,
+) -> Result<(), CantStart> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    let mut roles = roles(daemon, &run, stage, cast.parts(stage));
+    roles.retain(|role| role.waits().is_some_and(|own| run.waiting.contains(&own)));
+    let still_there: Vec<_> = roles.iter().filter_map(Role::waits).collect();
+    daemon.change_run(session, |run| {
+        run.waiting.retain(|own| still_there.contains(own));
+    });
+    start_roles(daemon, session, stage, roles).await
+}
+
+async fn start_roles(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    stage: &LoopStage,
+    roles: Vec<Role>,
+) -> Result<(), CantStart> {
+    let Some(run) = daemon.runs().get(session) else {
+        return Ok(());
+    };
+    let diffs = changes::diffs_for(daemon, &run, &stage.name).await;
     let mut warm = CacheWarm::default();
-    for role in roles(daemon, &run, stage, cast.parts(stage)) {
+    for role in roles {
+        if let Some(own) = role.waits()
+            && !takes_room(daemon, session, &own)
+        {
+            break;
+        }
         let name = role.arm.shown();
         let start = same_start(&role.arm, stage, &run);
         if cache_warm::result_is_hidden(daemon, session) {
@@ -356,9 +400,16 @@ async fn start_stage(
     }
     daemon.change_run(session, |run| {
         run.leave_out_who_plays_no_more(&stage.name);
-        run.words_are_read(&stage.name);
+        if run.waiting.is_empty() {
+            run.words_are_read(&stage.name);
+        }
     });
     Ok(())
+}
+
+fn takes_room(daemon: &Daemon, session: &SessionId, own: &WaitingArm) -> bool {
+    let taken = daemon.change_run(session, |run| run.takes_room(own));
+    taken == Some(true)
 }
 
 struct Role {
@@ -413,7 +464,7 @@ async fn start_role(
     session: &SessionId,
     stage: &LoopStage,
     role: Role,
-    diffs: &[Diff],
+    diffs: &Diffs,
 ) -> Result<Option<ArmId>, RpcError> {
     let Some(run) = daemon.runs().get(session) else {
         return Ok(None);
@@ -434,10 +485,16 @@ async fn start_role(
                 handoffs: given(&handoffs),
                 words_at_the_gate: words.as_deref(),
                 says_if_it_passed: stage.on_fail.is_some(),
-                changes_files: names_for(daemon, diffs, &arm, role.works_in(&run)),
+                changes_files: names_for(daemon, &diffs.of_the_task, &arm, role.works_in(&run)),
+                steps_changed: diffs.of_each_step(role.works_in(&run)),
                 ..ArmPrompt::default()
             });
             tell(daemon, session, &arm, text).await?;
+            Ok(None)
+        }
+        Some((arm, RunArmState::SentBack)) => {
+            let why = run.run.last_no.as_ref().map_or("", |no| no.why.as_str());
+            tell(daemon, session, &arm, prompt::sent_back(why)).await?;
             Ok(None)
         }
         Some((arm, RunArmState::Failed | RunArmState::Stopped)) => {
@@ -454,7 +511,7 @@ pub async fn start_beside_the_loop(
     name: &str,
     stage: &str,
     this_stage: &str,
-    diffs: &[Diff],
+    diffs: &[changes::Diff],
     started: impl FnOnce(&ArmId, &str),
 ) -> Result<(), RpcError> {
     let cast = cast_with_every_file(daemon, run).await?;
@@ -528,7 +585,7 @@ async fn start_new(
     run: &TaskRun,
     stage: &LoopStage,
     role: Role,
-    diffs: &[Diff],
+    diffs: &Diffs,
 ) -> Result<ArmId, RpcError> {
     let joins = role.works_in(run).and_then(|repo| joined(run, repo));
     let works_in = role.works_in(run).cloned();
@@ -562,6 +619,7 @@ async fn start_new(
         step: step.as_ref().map(|step| step.text.as_str()),
         handoffs: given(&handoffs),
         changes_files: Vec::new(),
+        steps_changed: diffs.of_each_step(works_in.as_ref()),
         writes_the_plan: arm.writes_the_plan(),
         leaves_a_part: learning::part_for_you(daemon, run, &repo, arm.may_edit()),
         tells_the_story: arm.may_edit() && shares_a_worktree && stage.on_fail.is_none(),
@@ -580,7 +638,7 @@ async fn start_new(
     };
     arm_methods::start_arm(daemon, new, |id| {
         let text = ArmPrompt {
-            changes_files: names_for(daemon, diffs, id, works_in.as_ref()),
+            changes_files: names_for(daemon, &diffs.of_the_task, id, works_in.as_ref()),
             ..prompt
         }
         .text();
@@ -608,6 +666,13 @@ async fn start_new(
 }
 
 impl Role {
+    fn waits(&self) -> Option<WaitingArm> {
+        Some(WaitingArm {
+            name: self.arm.name.clone(),
+            step: self.own_step.as_ref()?.step.clone(),
+        })
+    }
+
     fn works_in(&self, run: &TaskRun) -> Option<&RepoId> {
         let place = run.place_in(&self.repo)?;
         let is_apart = self.own_step.is_some() && place.worktree().is_some();
@@ -657,13 +722,18 @@ fn agent_of(arm: &Arm, stage: &LoopStage, run: &TaskRun) -> String {
 async fn send_back(
     daemon: &Arc<Daemon>,
     session: &SessionId,
+    cast: &Cast,
     to: &LoopStage,
     why: &str,
 ) -> Result<(), CantStart> {
-    let Some(run) = daemon.runs().get(session) else {
+    let run = daemon.change_run(session, |run| {
+        run.sends_back_to_steps(&to.name);
+        run.clone()
+    });
+    let Some(run) = run else {
         return Ok(());
     };
-    for arm in run.arms_of(&to.name) {
+    for arm in run.arms_of(&to.name).filter(|arm| arm.own_step.is_none()) {
         tell(daemon, session, &arm.arm, prompt::sent_back(why))
             .await
             .map_err(|error| CantStart {
@@ -671,7 +741,10 @@ async fn send_back(
                 error: Box::new(error),
             })?;
     }
-    Ok(())
+    if run.waiting.is_empty() {
+        return Ok(());
+    }
+    start_waiting(daemon, session, cast, to).await
 }
 
 async fn tell(

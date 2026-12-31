@@ -285,6 +285,7 @@ impl Beginning<'_> {
             arms: Vec::new(),
             beside: BTreeMap::new(),
             words: Vec::new(),
+            waiting: Vec::new(),
         }
     }
 }

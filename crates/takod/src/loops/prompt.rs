@@ -50,6 +50,7 @@ const THIS_STAGE: &str = "# Your part in this loop\n\n";
 const HANDOFFS: &str = "# What the arms before you handed over\n\nThis is what they wrote. Check what matters before you rely on it.";
 const WORDS_AT_THE_GATE: &str = "# What the user wrote for you\n\nThe loop waited for the user before your turn. They wrote this:\n\n";
 const CHANGES: &str = "# The changes so far\n\nThe diff of this task is in ";
+const STEPS_CHANGED: &str = "# What each arm before you changed\n\nEach one did its step in a worktree of its own, so none of this is in yours. Take over only what you need, like the test that shows the bug.\n\n";
 const ADD_STEPS: &str = "# Write the plan\n\nCall tako's `step_add` tool once for each step, in order. The user sees each step at once. Only the steps you add are the plan.";
 const TELL_THE_STORY: &str = "\
 # Say how to read your change
@@ -82,6 +83,12 @@ pub struct Given<'a> {
     pub handoff: &'a Handoff,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepChanged<'a> {
+    pub step: &'a str,
+    pub file: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArmPrompt<'a> {
     pub task: &'a str,
@@ -91,6 +98,7 @@ pub struct ArmPrompt<'a> {
     pub handoffs: Vec<Given<'a>>,
     pub words_at_the_gate: Option<&'a str>,
     pub changes_files: Vec<String>,
+    pub steps_changed: Vec<StepChanged<'a>>,
     pub writes_the_plan: bool,
     pub leaves_a_part: Option<&'a str>,
     pub tells_the_story: bool,
@@ -106,6 +114,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.handed_over());
         parts.extend(self.what_the_user_wrote());
         parts.extend(self.changes());
+        parts.extend(self.changes_of_each_step());
         parts.extend(self.writes_the_plan.then(|| ADD_STEPS.to_string()));
         parts.extend(self.leaves_a_part.map(leave_a_part));
         parts.extend(self.tells_the_story.then(|| TELL_THE_STORY.to_string()));
@@ -129,6 +138,12 @@ impl ArmPrompt<'_> {
             .map(|file| format!("`{file}`"))
             .collect();
         (!files.is_empty()).then(|| format!("{CHANGES}{}.", files.join(" and ")))
+    }
+
+    fn changes_of_each_step(&self) -> Option<String> {
+        let line = |own: &StepChanged<'_>| format!("- `{}`: {}", own.file, own.step);
+        let lines: Vec<String> = self.steps_changed.iter().map(line).collect();
+        (!lines.is_empty()).then(|| format!("{STEPS_CHANGED}{}", lines.join("\n")))
     }
 
     fn what_the_user_wrote(&self) -> Option<String> {
@@ -164,6 +179,7 @@ pub fn runs_again(again: &ArmPrompt<'_>) -> String {
         again.handed_over(),
         again.what_the_user_wrote(),
         again.changes(),
+        again.changes_of_each_step(),
         again.says_if_it_passed.then(|| SET_RESULT.to_string()),
         Some(HAND_OVER_AGAIN.to_string()),
     ];
@@ -380,6 +396,31 @@ mod tests {
         assert!(text.contains("<handoff from=\"Reader\">\n## Summary\n\nThe retry goes"));
         assert!(!text.contains("Skeptic"));
     }
+
+    #[test]
+    fn an_arm_learns_what_each_step_changed_and_where_the_diff_is() {
+        let changed = || {
+            vec![StepChanged {
+                step: "The cache is stale",
+                file: ".tako/handoffs/tester-2.diff".to_string(),
+            }]
+        };
+        let line = "- `.tako/handoffs/tester-2.diff`: The cache is stale";
+
+        let first = ArmPrompt {
+            steps_changed: changed(),
+            ..for_the_writer(Vec::new())
+        };
+        let again = runs_again(&ArmPrompt {
+            steps_changed: changed(),
+            ..ArmPrompt::default()
+        });
+
+        assert!(first.text().contains(line));
+        assert!(again.contains(line));
+        assert!(!for_the_writer(Vec::new()).text().contains(STEPS_CHANGED));
+    }
+
     #[test]
     fn the_story_in_the_prompt_is_one_that_tako_reads() {
         let (_, after) = TELL_THE_STORY.split_once("```yaml\n").unwrap();

@@ -3,7 +3,7 @@
 For finding and fixing a bug. It's the most valuable loop: research shows the biggest skill loss with AI is in debugging ([Learning science](../learning/science.md#evidence-how-you-use-ai-decides-whether-you-learn)).
 
 1. You write a **hypothesis** first: "I think it's X because Y." Set your confidence.
-2. Arms investigate **in parallel**: one tests your hypothesis, others test alternatives.
+2. Arms investigate **in parallel**: one tests your hypothesis, others test alternatives. At most 4 work at once, and the next idea starts when one ends. The arm that fixes the bug gets the diff of each idea, so it can take over the test that shows the bug.
 3. The [**Evidence** tab](../../design/previews/fix-an-error/243-evidence.png) shows what each arm found, and where. The cause comes first. Click a source to open the file at that line.
 4. You see your hypothesis next to the cause. When no idea is proven, your guess counts for nothing.
 5. The practice item isn't the fix. It's **the signal you missed**: "Which log line pointed to the race condition?"
