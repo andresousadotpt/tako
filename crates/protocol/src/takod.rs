@@ -39,7 +39,7 @@ use crate::language_server::{
 };
 use crate::learner::{
     LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerStateResult, LearnerWroteParams,
+    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
 };
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
@@ -116,6 +116,8 @@ pub trait Takod: Send + Sync {
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
     fn learner_clear(&self, params: &LearnerClearParams) -> Result<LearnerClearResult, CallError>;
     fn learner_debt(&self) -> Result<LearnerDebtResult, CallError>;
+    fn learner_reminder(&self, session: &SessionId) -> Result<LearnerReminderResult, CallError>;
+    fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError>;
     fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
     fn progress_month(&self) -> Result<ProgressMonthResult, CallError>;
     fn learner_reset(&self) -> Result<Empty, CallError>;
@@ -457,6 +459,14 @@ impl Takod for Client {
 
     fn progress_month(&self) -> Result<ProgressMonthResult, CallError> {
         Client::progress_month(self)
+    }
+
+    fn learner_reminder(&self, session: &SessionId) -> Result<LearnerReminderResult, CallError> {
+        Client::learner_reminder(self, session)
+    }
+
+    fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError> {
+        Client::learner_reminded(self, session)
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

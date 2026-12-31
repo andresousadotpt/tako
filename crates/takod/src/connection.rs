@@ -635,6 +635,12 @@ impl Connection {
                 practice_methods::open_drill(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::LEARNER_DEBT => self.reply(id, Ok(learner_methods::debt(&self.daemon))),
+            method::LEARNER_REMINDER => {
+                self.reply(id, learner_methods::reminder(&self.daemon, params))
+            }
+            method::LEARNER_REMINDED => {
+                self.reply(id, learner_methods::reminded(&self.daemon, params))
+            }
             method::LEARNER_STATE => self.reply(id, Ok(learner_methods::state(&self.daemon))),
             method::LEARNER_RESET => self.reply(id, learner_methods::reset(&self.daemon)),
             method::BUSINESS_KNOWLEDGE_LIST => {

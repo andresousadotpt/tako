@@ -174,6 +174,22 @@ pub enum WhyNotChecked {
     NoAnswer,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerReminderParams {
+    pub session: SessionId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearnerReminderResult {
+    pub reminder: Option<DebtReminder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DebtReminder {
+    pub items: u32,
+    pub oldest: SkippedLearning,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearnerStateResult {
     pub knows_you: bool,
@@ -212,6 +228,19 @@ impl Client {
 
     pub fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
         self.call(method::LEARNER_DEBT, None)
+    }
+
+    pub fn learner_reminder(
+        &self,
+        session: &SessionId,
+    ) -> Result<LearnerReminderResult, CallError> {
+        let session = session.clone();
+        self.call_with(method::LEARNER_REMINDER, &LearnerReminderParams { session })
+    }
+
+    pub fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError> {
+        let session = session.clone();
+        self.call_with(method::LEARNER_REMINDED, &LearnerReminderParams { session })
     }
 
     pub fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

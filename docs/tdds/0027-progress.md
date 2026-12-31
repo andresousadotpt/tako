@@ -175,11 +175,11 @@ At most one per session, at the end of the task in the thread. It's under the li
 
 The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for the oldest skip with a file. When no skip has one, there's no reminder. Black boxes don't count, because they aren't [learning debt](../../GLOSSARY.md).
 
-- **Who decides:** `takod` knows the ledger, the dial, and the session, so it sends the reminder with the task. The app shows it once no card is open.
+- **Who decides:** `takod` knows the ledger, the dial, and the session. The app knows which cards are open. So the app asks `learner.reminder` when the task is over and no card is open. `takod` counts at that moment, so the number is never old.
 - **When:** the task's loop is done, no arm of the session works, and no question, blank, or pull request card is open.
 - **Never** with the dial on Ship or a loop with `learning: none`, and never about a skip from the same session.
 - **What counts as shown:** the line was on your screen, in the window in front. A line you didn't scroll to, or one behind another window, doesn't count.
-- **After that,** the app calls `learner.reminded`, and `takod` saves it in the session's file. The line goes away with your next prompt, or when you leave the session. It never comes back there, also after a restart.
+- **After that,** the app calls `learner.reminded`, and `takod` saves it in the session's file. The line goes away with your next prompt, after **Start**, or when you leave the session. It never comes back there, also after a restart.
 
 ### The pet
 
@@ -214,6 +214,7 @@ The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for 
 | `progress_methods`          | `crates/takod/src/`    | Answer `progress.month`                                                                   |
 | `learner/ledgers`, `events` | `crates/takod/src/`    | Exist. They get the order, the session, `how`, and `cleared`                              |
 | `learner/clear`             | `crates/takod/src/`    | Check your words, and write `cleared`. The learning session writes it here too            |
+| `learner/reminder`          | `crates/takod/src/`    | If it's time for a reminder in a session, and what it says                                |
 | `practice/helper`           | `crates/takod/src/`    | Exists. It also checks words that belong to no practice item                              |
 | `progress`                  | `crates/protocol/src/` | The types of `progress.month`                                                             |
 | `progress_page`             | `crates/app/src/`      | `mod` asks and keeps the state. `numbers`, `ledger`, and `pet` draw one part each         |
@@ -229,7 +230,7 @@ A click on "You" in the sidebar's footer opens the page, and so does its row in 
 | `progress.month`   | New. The numbers of this month, what they were in the last one, the learning time, and the pet                                          |
 | `learner.debt`     | Exists. A black box gets its newest `session`, and `learning_off` when it shipped that way. A skip gets `how`                           |
 | `learner.clear`    | New. The skip's `debt`, your words, and the try. Gives the verdict, or `why` nobody checked it. Only a right one writes `cleared`, once |
-| `task.changed`     | Exists. It gets `debt_reminder`, with the count and the oldest skip, when it's time                                                     |
+| `learner.reminder` | New. `session`. Gives the count and the oldest skip with a file, or nothing when it's not time for a reminder                           |
 | `learner.reminded` | New. `session`: the reminder was shown                                                                                                  |
 
 The open page asks again on `learner.changed`, `practice.changed`, and `pull_request.changed`.
@@ -243,7 +244,7 @@ The open page asks again on `learner.changed`, `practice.changed`, and `pull_req
 | `learner.clear` can't write              | The card keeps your words, with the reason and **Try again**. The skip stays        |
 | Nobody can check your words              | "Not checked" on the card, with **Try again**. The skip stays                       |
 | `merged.jsonl` can't be written          | Nothing. `takod` logs it, and adds the PR at its next start if the session is there |
-| **Start** finds no file                  | "The code is gone", as in [Practice](0023-practice.md#errors). The row stays        |
+| **Start** finds no file                  | "The code is gone" on the Progress page, as in [Practice](0023-practice.md#errors)  |
 | `learner.reminded` can't be saved        | Nothing. The app remembers it until it quits                                        |
 
 ### Drawings
@@ -295,8 +296,8 @@ Steps 1 to 4 need no drawing. Step 1 comes first, because each deleted session l
 5. **The drawings:** screens 263 and 264. Done.
 6. **The page:** the numbers, the ledger, **Start**, and the card. Done.
 7. **The pet.** Done.
-8. **The reminder.**
-9. **Side-by-side check** of screens 20, 263, and 264, in light and dark, with `make previews`.
+8. **The reminder.** Done.
+9. **Side-by-side check** of screens 20, 263, and 264, in light and dark, with `make previews`. Done.
 
 Each step updates the docs it touches, like the file list in [TDD 0003](0003-storage.md#tako) and the events in [TDD 0021](0021-learner-model.md#data).
 

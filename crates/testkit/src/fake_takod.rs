@@ -50,7 +50,7 @@ use tako_protocol::language_server::{
 };
 use tako_protocol::learner::{
     LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerStateResult, LearnerWroteParams,
+    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
@@ -633,6 +633,18 @@ impl Takod for FakeTakod {
         self.answer(method::PROGRESS_MONTH, Value::Null, || {
             Ok(ProgressMonthResult::default())
         })
+    }
+
+    fn learner_reminder(&self, session: &SessionId) -> Result<LearnerReminderResult, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::LEARNER_REMINDER, params, || {
+            Ok(LearnerReminderResult::default())
+        })
+    }
+
+    fn learner_reminded(&self, session: &SessionId) -> Result<Empty, CallError> {
+        let params = json!({"session": session});
+        self.answer(method::LEARNER_REMINDED, params, || Ok(Empty {}))
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

@@ -44,6 +44,11 @@ pub fn so_far(first_day: Date) -> String {
     format!("{} so far · all repos", month(first_day))
 }
 
+pub fn you_have_debt(items: u32) -> String {
+    let items = counted(items, "item", "items");
+    format!("You have {items} of learning debt. Clear one in 5 minutes?")
+}
+
 pub fn pull_requests(count: u32) -> String {
     counted(count, "PR", "PRs")
 }
@@ -242,6 +247,14 @@ mod tests {
 
     fn share(answers: u32, percent: Option<u8>) -> Share {
         Share { answers, percent }
+    }
+
+    #[test]
+    fn the_reminder_counts_your_learning_debt() {
+        let says = "You have 1 item of learning debt. Clear one in 5 minutes?";
+        assert_eq!(you_have_debt(1), says);
+        let says = "You have 3 items of learning debt. Clear one in 5 minutes?";
+        assert_eq!(you_have_debt(3), says);
     }
 
     #[test]

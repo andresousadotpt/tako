@@ -70,7 +70,7 @@ impl OpenSkip {
         still_there(session, sessions)
     }
 
-    fn shown(self, sessions: &SessionsMadeAt) -> Option<SkippedLearning> {
+    pub(super) fn shown(self, sessions: &SessionsMadeAt) -> Option<SkippedLearning> {
         let session = self.session(sessions);
         let first = self.parts.into_iter().next()?;
         Some(SkippedLearning {

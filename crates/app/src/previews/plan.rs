@@ -23,6 +23,7 @@ use crate::task_controls::TaskControls;
 mod activity;
 mod blank;
 mod compare;
+mod debt_reminder;
 mod evidence;
 mod explain;
 mod flash_round;

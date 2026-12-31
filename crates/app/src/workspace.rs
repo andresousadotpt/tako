@@ -144,6 +144,7 @@ impl Workspace {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
         let clear_card = session_view.read(cx).clear_card().clone();
+        let debt_reminder = session_view.read(cx).debt_reminder().clone();
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
             cx.observe(&practice_page, |_, _, cx| cx.notify()),
@@ -201,6 +202,13 @@ impl Workspace {
             ),
             cx.subscribe_in(
                 &progress_page,
+                window,
+                |workspace, _, start: &Start, window, cx| {
+                    workspace.open_the_code_of(start.0.clone(), window, cx)
+                },
+            ),
+            cx.subscribe_in(
+                &debt_reminder,
                 window,
                 |workspace, _, start: &Start, window, cx| {
                     workspace.open_the_code_of(start.0.clone(), window, cx)
@@ -446,9 +454,14 @@ impl Workspace {
                 self.new_session_view
                     .update(cx, |view, cx| view.use_only(folder, cx));
             }
-            CodePlace::Gone => self
-                .progress_page
-                .update(cx, |page, cx| page.the_code_is_gone(what, cx)),
+            CodePlace::Gone => {
+                let progress = Selection::Page(Page::Progress);
+                if self.selection != progress {
+                    self.go_to(progress, window, cx);
+                }
+                self.progress_page
+                    .update(cx, |page, cx| page.the_code_is_gone(what, cx));
+            }
         }
     }
 

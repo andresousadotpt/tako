@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"reminder":{"items":3,"oldest":{"at":"2026-12-28T10:04:00Z","concepts":["OAuth"],"debt":"debt-4","files":["src/auth/login.ts"],"how":"skipped","question":"explain_back","repo":"github.com/acme/sync-service","session":"api"}}}}

@@ -24,6 +24,7 @@ pub enum TaskRow {
     SavedAsANote,
     Explained,
     LearningTook(String),
+    DebtReminder,
     NoPracticeItem,
     Summary,
     AfterMerge,
@@ -89,6 +90,16 @@ impl TaskRows {
     pub fn with_only_reads(mut self, why: Option<String>) -> TaskRows {
         if let Some(why) = why {
             self.first.insert(0, TaskRow::OnlyReads(why));
+        }
+        self
+    }
+
+    pub fn with_the_debt_reminder(mut self, is_shown: bool) -> TaskRows {
+        if is_shown {
+            let comes_after = |row: &TaskRow| *row == TaskRow::NoPracticeItem;
+            let place = self.last.iter().position(comes_after);
+            let place = place.unwrap_or(self.last.len());
+            self.last.insert(place, TaskRow::DebtReminder);
         }
         self
     }
@@ -240,6 +251,22 @@ mod tests {
         assert!(takes(0).is_empty());
         let line = "Learning took 40 seconds of this 12-minute task.".to_string();
         assert_eq!(takes(40), [TaskRow::LearningTook(line)]);
+    }
+
+    #[test]
+    fn the_debt_reminder_comes_right_under_how_long_learning_took() {
+        let mut task = sample_loop(LoopMoment::Running);
+        let run = task.run.as_mut().unwrap();
+        (run.took_seconds, run.flash_round_seconds) = (Some(720), 40);
+        run.no_practice_item = true;
+        let rows = TaskRows::of(Some(&task)).with_the_debt_reminder(true);
+        let rows = rows.with_the_summary(true).last;
+        let after_learning_took = [
+            TaskRow::DebtReminder,
+            TaskRow::NoPracticeItem,
+            TaskRow::Summary,
+        ];
+        assert_eq!(rows[1..], after_learning_took);
     }
 
     #[test]

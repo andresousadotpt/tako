@@ -27,6 +27,17 @@ pub struct ToClear {
     pub skip: Option<String>,
 }
 
+impl ToClear {
+    pub fn of_a_skip(skip: &SkippedLearning) -> Option<ToClear> {
+        Some(ToClear {
+            repo: skip.repo.clone()?,
+            path: skip.files.first()?.clone(),
+            session: skip.session.clone(),
+            skip: Some(skip.debt.clone()),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShownRow {
     pub row: LedgerRow,
@@ -82,13 +93,6 @@ impl LedgerRow {
         }
     }
 
-    pub fn file(&self) -> Option<&str> {
-        match self {
-            LedgerRow::BlackBox(black_box) => Some(&black_box.path),
-            LedgerRow::Skipped(skips) => skips.file(),
-        }
-    }
-
     pub fn items(&self) -> usize {
         match self {
             LedgerRow::BlackBox(_) => 1,
@@ -97,16 +101,15 @@ impl LedgerRow {
     }
 
     pub fn to_clear(&self) -> Option<ToClear> {
-        let (session, skip) = match self {
-            LedgerRow::BlackBox(black_box) => (&black_box.session, None),
-            LedgerRow::Skipped(skips) => (&skips.oldest.session, Some(skips.oldest.debt.clone())),
-        };
-        Some(ToClear {
-            repo: self.repo()?.clone(),
-            path: self.file()?.to_string(),
-            session: session.clone(),
-            skip,
-        })
+        match self {
+            LedgerRow::BlackBox(black_box) => Some(ToClear {
+                repo: black_box.repo.clone(),
+                path: black_box.path.clone(),
+                session: black_box.session.clone(),
+                skip: None,
+            }),
+            LedgerRow::Skipped(skips) => ToClear::of_a_skip(&skips.oldest),
+        }
     }
 
     fn since(&self) -> Timestamp {
@@ -194,10 +197,17 @@ mod tests {
         }
     }
 
+    fn file(row: &LedgerRow) -> &str {
+        match row {
+            LedgerRow::BlackBox(black_box) => &black_box.path,
+            LedgerRow::Skipped(skips) => skips.file().unwrap(),
+        }
+    }
+
     fn files(rows: &[ShownRow]) -> Vec<(&str, bool)> {
         let shown = rows.iter();
         shown
-            .map(|shown| (shown.row.file().unwrap(), shown.is_cleared))
+            .map(|shown| (file(&shown.row), shown.is_cleared))
             .collect()
     }
 
@@ -210,12 +220,8 @@ mod tests {
             skip("cache", Question::Guess, 12, None),
         ];
         let rows = rows_of(&debt(vec![black_box("merge.ts", 10)], skipped));
-        let shown: Vec<_> = rows.iter().map(|row| (row.file(), row.items())).collect();
-        let expected = [
-            (Some("src/early.ts"), 2),
-            (Some("merge.ts"), 1),
-            (Some("src/cache.ts"), 1),
-        ];
+        let shown: Vec<_> = rows.iter().map(|row| (file(row), row.items())).collect();
+        let expected = [("src/early.ts", 2), ("merge.ts", 1), ("src/cache.ts", 1)];
         assert_eq!(shown, expected);
         let to_clear = rows[0].to_clear().unwrap();
         assert_eq!(to_clear.skip.as_deref(), Some("early"));

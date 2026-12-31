@@ -6,8 +6,8 @@ use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::learner::{
     LearnerAreaParams, LearnerAreaResult, LearnerClearParams, LearnerClearResult,
-    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerStateResult,
-    LearnerWroteParams,
+    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerReminderResult,
+    LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
@@ -109,6 +109,21 @@ pub fn state(daemon: &Daemon) -> LearnerStateResult {
     LearnerStateResult {
         knows_you: daemon.learner().knows_you(),
     }
+}
+
+pub fn reminder(
+    daemon: &Daemon,
+    params: Option<&Value>,
+) -> Result<LearnerReminderResult, RpcError> {
+    let session: SessionId = field(params, "session")?;
+    let reminder = learner::reminder::for_session(daemon, &session)?;
+    Ok(LearnerReminderResult { reminder })
+}
+
+pub fn reminded(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, RpcError> {
+    let session: SessionId = field(params, "session")?;
+    learner::reminder::shown(daemon, &session)?;
+    Ok(Empty {})
 }
 
 pub fn reset(daemon: &Arc<Daemon>) -> Result<Empty, RpcError> {

@@ -83,6 +83,7 @@ impl ThreadRows {
             )),
             TaskRow::Explained => view.read(cx).how_the_explain_ended(cx),
             TaskRow::LearningTook(text) => Some(named_line("learning-took", text.clone(), cx)),
+            TaskRow::DebtReminder => Some(view.read(cx).debt_reminder().clone().into_any_element()),
             TaskRow::NoPracticeItem => Some(named_line(
                 "no-practice-item",
                 crate::labels::practice::NO_ITEM.to_string(),

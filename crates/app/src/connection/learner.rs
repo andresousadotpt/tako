@@ -5,10 +5,10 @@ use tako_protocol::business_knowledge::{
 };
 use tako_protocol::learner::{
     LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
-    LearnerStateResult, LearnerWroteParams,
+    LearnerReminderResult, LearnerStateResult, LearnerWroteParams,
 };
 use tako_protocol::progress::ProgressMonthResult;
-use tako_protocol::types::Empty;
+use tako_protocol::types::{Empty, SessionId};
 
 use super::Connection;
 
@@ -50,6 +50,19 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LearnerDebtResult, CallError>> {
         self.call(cx, |takod| takod.learner_debt())
+    }
+
+    pub fn debt_reminder(
+        &self,
+        session: SessionId,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerReminderResult, CallError>> {
+        self.call(cx, move |takod| takod.learner_reminder(&session))
+    }
+
+    pub fn you_were_reminded(&self, session: SessionId, cx: &mut Context<Connection>) {
+        self.call(cx, move |takod| takod.learner_reminded(&session))
+            .detach();
     }
 
     pub fn reset_the_learner(

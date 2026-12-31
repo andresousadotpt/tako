@@ -25,7 +25,11 @@ impl SessionView {
         }
     }
 
-    fn asks_you_something(&self, session: &SessionId, cx: &Context<SessionView>) -> bool {
+    pub(super) fn asks_you_something(
+        &self,
+        session: &SessionId,
+        cx: &Context<SessionView>,
+    ) -> bool {
         let sessions = self.connection.read(cx).live_sessions();
         sessions
             .session(session)

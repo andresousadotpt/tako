@@ -39,6 +39,7 @@ use crate::clear_card::ClearCard;
 use crate::compare_card::{AskedTheArm, CompareCards};
 use crate::composer;
 use crate::connection::{Connection, ConnectionEvent, note_changed_agent};
+use crate::debt_reminder::DebtReminder;
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
 use crate::editor::view::{CameToTheFront, EditorView, OpenInEditor};
@@ -88,6 +89,7 @@ use self::sign_in::SigningIn;
 
 mod clear_card;
 mod composer_card;
+mod debt_reminder;
 mod flash_round;
 mod kept_rules;
 mod loops;
@@ -169,6 +171,7 @@ pub struct SessionView {
     explain_card: Entity<ExplainCard>,
     flash_round: Entity<FlashRound>,
     clear_card: Entity<ClearCard>,
+    debt_reminder: Entity<DebtReminder>,
     composer_is_drawn: bool,
     composer_keeps_the_focus: bool,
     retro_card: Entity<RetroCard>,
@@ -269,6 +272,7 @@ impl SessionView {
         let explain_card = cx.new(|cx| ExplainCard::new(connection.clone(), cx));
         let flash_round = cx.new(|cx| FlashRound::new(connection.clone(), cx));
         let clear_card = cx.new(|_| ClearCard::new(connection.clone()));
+        let debt_reminder = cx.new(|_| DebtReminder::new(connection.clone()));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
@@ -280,6 +284,10 @@ impl SessionView {
             cx.observe(&explain_card, |_, _, cx| cx.notify()),
             cx.observe(&flash_round, |_, _, cx| cx.notify()),
             cx.observe(&clear_card, |_, _, cx| cx.notify()),
+            cx.observe(&debt_reminder, |view, _, cx| {
+                view.sync_scroller(cx);
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &editor,
                 window,
@@ -405,6 +413,7 @@ impl SessionView {
             explain_card,
             flash_round,
             clear_card,
+            debt_reminder,
             composer_is_drawn: false,
             composer_keeps_the_focus: false,
             retro_card,
@@ -466,6 +475,8 @@ impl SessionView {
         self.flash_round
             .update(cx, |round, cx| round.you_look_at(None, false, cx));
         self.clear_card.update(cx, |card, cx| card.show(None, cx));
+        self.debt_reminder
+            .update(cx, |reminder, cx| reminder.show(None, cx));
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
@@ -529,6 +540,7 @@ impl SessionView {
     fn task_rows(&self, cx: &App) -> TaskRows {
         TaskRows::of(self.task(cx))
             .with_only_reads(self.why_arms_only_read(cx))
+            .with_the_debt_reminder(self.reminds_you_of_debt(cx))
             .with_the_summary(self.summary.read(cx).is_shown(cx))
             .with_a_merge(!self.after_merge.read(cx).shown(cx).is_empty())
     }
@@ -723,6 +735,8 @@ impl SessionView {
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
         self.clear_card
             .update(cx, |card, cx| card.show(Some(&session), cx));
+        self.debt_reminder
+            .update(cx, |reminder, cx| reminder.show(Some(&session), cx));
         self.side_pane
             .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
         self.editor
@@ -1800,9 +1814,10 @@ impl SessionView {
                 let before = shown.rows;
                 let last = shown.task_rows.last.len();
                 let moved_tail = (shown.tail != tail).then_some(first + shown.tail.entries..before);
-                let has_a_new_task = shown.task != task;
+                let has_new_task_rows =
+                    shown.task != task || shown.task_rows.last != task_rows.last;
                 self.scroller.update(cx, |scroller, cx| {
-                    if has_a_new_task {
+                    if has_new_task_rows {
                         scroller.remeasure_items(0..first, cx);
                         scroller.remeasure_items(before - last..before, cx);
                     }
@@ -1951,6 +1966,8 @@ impl SessionView {
         let Some(session) = self.session.clone() else {
             return;
         };
+        self.debt_reminder
+            .update(cx, |reminder, cx| reminder.goes_away(cx));
         match target {
             Target::Arm(arm) => self.prompt_arm(session, arm, prompt, window, cx),
             Target::NewArm => self.start_arm(session, prompt, window, cx),
@@ -2849,6 +2866,7 @@ impl Render for SessionView {
         };
         let asks = question.is_some();
         self.follow_the_flash_round(&session, asks, window, cx);
+        self.follow_the_debt(&session, asks, cx);
         self.focus_a_new_compare(window, cx);
         self.follow_the_guess(&session, window, cx);
         if asks || !self.scrolls_a_thread(info.as_ref(), &target) {

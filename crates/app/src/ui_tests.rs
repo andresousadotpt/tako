@@ -44,6 +44,7 @@ mod buttons;
 mod compare;
 mod copy_text;
 mod crash_question;
+mod debt_reminder;
 mod delete_session;
 mod editor;
 mod explain;

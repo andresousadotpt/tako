@@ -272,19 +272,21 @@ The repo map draws each file by its lines. `git diff --numstat` from the empty t
 
 ### Interfaces
 
-| Method            | From  | What                                                                                                                                                     |
-| ----------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `learner.map`     | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes                                                               |
-| `learner.graph`   | App   | The nodes and links for a set of repos, and the totals of the header line                                                                                |
-| `learner.area`    | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid |
-| `learner.debt`    | App   | The black box ledger and the learning debt, each with its oldest first                                                                                   |
-| `learner.clear`   | App   | You explained the code of a skip ([TDD 0027](0027-progress.md#start))                                                                                    |
-| `learner.know`    | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
-| `learner.read`    | App   | You read this file                                                                                                                                       |
-| `learner.wrote`   | App   | You saved this many lines of your own in this file                                                                                                       |
-| `learner.reset`   | App   | Deletes the model                                                                                                                                        |
-| `learner.state`   | App   | If tako knows anything about you. Without it, **Reset** is off                                                                                           |
-| `learner.changed` | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
+| Method             | From  | What                                                                                                                                                     |
+| ------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learner.map`      | App   | One folder of one repo: each child's lines, level, last change, black box, and high stakes                                                               |
+| `learner.graph`    | App   | The nodes and links for a set of repos, and the totals of the header line                                                                                |
+| `learner.area`     | App   | One file, folder, or concept for the card: level, abilities, last proven, where it shows up, and debt. A folder's level is the average for the dose grid |
+| `learner.debt`     | App   | The black box ledger and the learning debt, each with its oldest first                                                                                   |
+| `learner.clear`    | App   | You explained the code of a skip ([TDD 0027](0027-progress.md#start))                                                                                    |
+| `learner.reminder` | App   | Your learning debt for one line in a session's thread, or nothing when it's not time ([TDD 0027](0027-progress.md#the-reminder))                         |
+| `learner.reminded` | App   | You saw that line, so the session never gets another one                                                                                                 |
+| `learner.know`     | App   | **I already know this**, for a file or a folder's files. With `undo`, it adds an event that cancels it                                                   |
+| `learner.read`     | App   | You read this file                                                                                                                                       |
+| `learner.wrote`    | App   | You saved this many lines of your own in this file                                                                                                       |
+| `learner.reset`    | App   | Deletes the model                                                                                                                                        |
+| `learner.state`    | App   | If tako knows anything about you. Without it, **Reset** is off                                                                                           |
+| `learner.changed`  | takod | The repos and concepts whose numbers changed. The app asks again for what it shows                                                                       |
 
 | Method                         | From | What                                                                                    |
 | ------------------------------ | ---- | --------------------------------------------------------------------------------------- |

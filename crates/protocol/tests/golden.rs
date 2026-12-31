@@ -85,10 +85,11 @@ use tako_protocol::language_server::{
     TextSpan,
 };
 use tako_protocol::learner::{
-    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, HowSkipped, LearnerAreaParams,
-    LearnerAreaResult, LearnerChanged, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
-    LearnerKnowParams, LearnerReadParams, LearnerStateResult, LearnerWroteParams, Question, Share,
-    SkillDial, SkippedLearning, TaskShare, WhyNotChecked,
+    Ability, AbilityShare, Area, BlackBox, ConfidenceShare, DebtReminder, HowSkipped,
+    LearnerAreaParams, LearnerAreaResult, LearnerChanged, LearnerClearParams, LearnerClearResult,
+    LearnerDebtResult, LearnerKnowParams, LearnerReadParams, LearnerReminderParams,
+    LearnerReminderResult, LearnerStateResult, LearnerWroteParams, Question, Share, SkillDial,
+    SkippedLearning, TaskShare, WhyNotChecked,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -5427,6 +5428,29 @@ fn model_messages() -> Vec<(&'static str, String)> {
             result(LearnerClearResult::NotChecked {
                 why: WhyNotChecked::NoAgentIsReady,
             }),
+        ),
+        (
+            "learner-reminder-request",
+            request(
+                method::LEARNER_REMINDER,
+                Some(value(LearnerReminderParams { session: session() })),
+            ),
+        ),
+        (
+            "learner-reminder-result",
+            result(LearnerReminderResult {
+                reminder: Some(DebtReminder {
+                    items: 3,
+                    oldest: what_waits_for_you().skipped.remove(0),
+                }),
+            }),
+        ),
+        (
+            "learner-reminded-request",
+            request(
+                method::LEARNER_REMINDED,
+                Some(value(LearnerReminderParams { session: session() })),
+            ),
         ),
         (
             "progress-month-request",

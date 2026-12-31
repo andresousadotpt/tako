@@ -15,6 +15,7 @@ mod composer;
 mod connection;
 mod connector;
 mod crash_question;
+mod debt_reminder;
 mod delete_session;
 mod diff_colors;
 mod editor;
