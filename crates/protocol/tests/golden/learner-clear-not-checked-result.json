@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"kind":"not_checked"}}
+{"id":1,"jsonrpc":"2.0","result":{"kind":"not_checked","why":"no_agent_is_ready"}}

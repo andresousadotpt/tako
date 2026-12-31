@@ -267,6 +267,11 @@ impl NewSessionView {
         }
     }
 
+    pub fn use_only(&mut self, folder: PathBuf, cx: &mut Context<NewSessionView>) {
+        self.folders.clear();
+        self.add_folder(folder, cx);
+    }
+
     pub fn use_no_folder(&mut self, cx: &mut Context<NewSessionView>) {
         self.folders.clear();
         self.has_picks = true;

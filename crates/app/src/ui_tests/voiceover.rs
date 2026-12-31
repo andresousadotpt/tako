@@ -57,11 +57,12 @@ fn home_with_a_session(cx: &mut TestAppContext) -> Harness {
 fn voiceover_reaches_every_page_and_session(cx: &mut TestAppContext) {
     let harness = home_with_a_session(cx);
     let names = names_of(&tree(&harness, cx), "Button");
-    let pages = Page::ALL.map(|page| page.label().to_string());
+    let pages = Page::IN_THE_NAV.map(|page| page.label().to_string());
     let others = [
         labels::NEW_SESSION,
         labels::COMMAND_PALETTE,
         "Settings",
+        "You: Progress",
         "Fix the login",
     ];
     for wanted in pages.into_iter().chain(others.map(str::to_string)) {

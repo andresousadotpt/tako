@@ -12,6 +12,7 @@ use crate::new_session::NewSessionView;
 use crate::pages::{EmptyState, Page};
 use crate::parts::button::NamedButton;
 use crate::practice_page::PracticePage;
+use crate::progress_page::ProgressPage;
 use crate::repos_page::ReposPage;
 use crate::session_view::SessionView;
 use crate::settings_page::SettingsPage;
@@ -33,6 +34,7 @@ pub struct Views<'a> {
     pub arms: &'a Entity<ArmsPage>,
     pub practice: &'a Entity<PracticePage>,
     pub repos: &'a Entity<ReposPage>,
+    pub progress: &'a Entity<ProgressPage>,
 }
 
 pub fn render(
@@ -58,6 +60,7 @@ fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpu
         Selection::Home => views.new_session.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
         Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
+        Selection::Page(Page::Progress) => views.progress.clone().into_any_element(),
         Selection::Page(page) => match page.empty_state() {
             Some(EmptyState { title, body }) => {
                 empty_state(title, body.to_string(), cx).into_any_element()

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tako_protocol::arm::ArmId;
+use tako_protocol::learner::WhyNotChecked;
 use tako_protocol::model::ModelSource;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
@@ -36,7 +37,8 @@ pub async fn check(
     if lines.is_some_and(|lines| !is_sent(&lines.path)) {
         return None;
     }
-    verdict_on(daemon, |sealed| words::prompt(facts, text, sealed)).await
+    let verdict = verdict_on(daemon, |sealed| words::prompt(facts, text, sealed)).await;
+    verdict.ok()
 }
 
 pub async fn check_what_you_explain(
@@ -44,9 +46,9 @@ pub async fn check_what_you_explain(
     folder: &Path,
     explains: &ToExplain<'_>,
     text: &str,
-) -> Option<Checked> {
+) -> Result<Checked, WhyNotChecked> {
     if !may_be_sent(daemon, folder, Path::new(explains.path)) {
-        return None;
+        return Err(WhyNotChecked::AgentsCantReadTheFile);
     }
     verdict_on(daemon, |sealed| {
         words::prompt_to_explain(explains, text, sealed)
@@ -57,20 +59,24 @@ pub async fn check_what_you_explain(
 async fn verdict_on(
     daemon: &Arc<Daemon>,
     prompt: impl FnOnce(&Sealed) -> String,
-) -> Option<Checked> {
+) -> Result<Checked, WhyNotChecked> {
     if daemon.refuse_new_work().is_err() {
-        return None;
+        return Err(WhyNotChecked::NoAgentIsReady);
     }
-    let answered = ask(daemon, prompt).await;
-    let known_values = daemon.secret_values();
-    match answered {
-        Ok(answer) => words::read_verdict(&answer?, &known_values),
-        Err(reason) => {
-            let reason = tako_redact::redact(&reason, &known_values);
-            tracing::warn!(reason, "nobody checks what you wrote");
-            None
-        }
-    }
+    let (agent, model) = agent(daemon).ok_or(WhyNotChecked::NoAgentIsReady)?;
+    let spec = spec(daemon, &agent, model).await;
+    let spec = spec.map_err(|reason| nobody_checks(daemon, &reason, WhyNotChecked::NoAgentIsReady));
+    let answer = ask(daemon, spec?, prompt).await;
+    let answer =
+        answer.map_err(|reason| nobody_checks(daemon, &reason, WhyNotChecked::NoAnswer))?;
+    let verdict = answer.and_then(|answer| words::read_verdict(&answer, &daemon.secret_values()));
+    verdict.ok_or(WhyNotChecked::NoAnswer)
+}
+
+fn nobody_checks(daemon: &Daemon, reason: &str, why: WhyNotChecked) -> WhyNotChecked {
+    let reason = tako_redact::redact(reason, &daemon.secret_values());
+    tracing::warn!(reason, "nobody checks what you wrote");
+    why
 }
 
 fn may_be_sent(daemon: &Daemon, folder: &Path, file: &Path) -> bool {
@@ -92,17 +98,14 @@ fn real_path(folder: &Path, file: &Path) -> PathBuf {
 
 async fn ask(
     daemon: &Arc<Daemon>,
+    spec: ArmSpec,
     prompt: impl FnOnce(&Sealed) -> String,
 ) -> Result<Option<String>, String> {
-    let Some((agent, model)) = agent(daemon) else {
-        return Ok(None);
-    };
     let marker = marker::random().map_err(|error| error.to_string())?;
     let prompt = prompt(&Sealed {
         marker: &marker,
         known_values: &daemon.secret_values(),
     });
-    let spec = spec(daemon, &agent, model).await?;
     let waits = daemon.config().practice_words;
     let helper = daemon.practice_words();
     helper.ask(daemon, spec, &prompt, waits, || true).await

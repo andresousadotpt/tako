@@ -163,7 +163,15 @@ pub struct LearnerClearParams {
 pub enum LearnerClearResult {
     Right { why: Option<String> },
     Gap { gap: Option<String> },
-    NotChecked,
+    NotChecked { why: WhyNotChecked },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNotChecked {
+    NoAgentIsReady,
+    AgentsCantReadTheFile,
+    NoAnswer,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

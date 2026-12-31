@@ -170,5 +170,5 @@ fn loops_that_cant_load_say_why(cx: &mut TestAppContext) {
 #[gpui::test]
 fn enter_or_space_on_the_button_closes_the_menu(cx: &mut TestAppContext) {
     let harness = open_with_loops(Some(&sample_task("plan-waiting")), cx);
-    closes_with_the_keyboard(&harness, "change-loop", "choice-menu", 5, cx);
+    closes_with_the_keyboard(&harness, "change-loop", "choice-menu", 6, cx);
 }

@@ -48,7 +48,10 @@ use tako_protocol::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams, PlaceKind, Signature, SpanEdit, TextSpan,
 };
-use tako_protocol::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
+use tako_protocol::learner::{
+    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
+    LearnerStateResult, LearnerWroteParams,
+};
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
@@ -61,6 +64,7 @@ use tako_protocol::practice::{
     PracticeQuickItemResult, PracticeSetAsideParams, PracticeSkipParams, PracticeSourceParams,
     PracticeSourceResult, PracticeStopTestParams,
 };
+use tako_protocol::progress::ProgressMonthResult;
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::PullRequestReadResult;
 use tako_protocol::pull_request::{
@@ -611,6 +615,24 @@ impl Takod for FakeTakod {
 
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
         self.answer(method::LEARNER_WROTE, json!(params), || Ok(Empty {}))
+    }
+
+    fn learner_clear(&self, params: &LearnerClearParams) -> Result<LearnerClearResult, CallError> {
+        self.answer(method::LEARNER_CLEAR, json!(params), || {
+            Ok(LearnerClearResult::Right { why: None })
+        })
+    }
+
+    fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
+        self.answer(method::LEARNER_DEBT, Value::Null, || {
+            Ok(LearnerDebtResult::default())
+        })
+    }
+
+    fn progress_month(&self) -> Result<ProgressMonthResult, CallError> {
+        self.answer(method::PROGRESS_MONTH, Value::Null, || {
+            Ok(ProgressMonthResult::default())
+        })
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

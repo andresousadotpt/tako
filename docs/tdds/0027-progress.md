@@ -162,6 +162,8 @@ A black box is done once you've read the file. For a skip, a card also asks "Wha
 The answer's event names no session and no task, like an answer on the Practice page. So it never counts as taking part in the old task.
 
 - **Esc** closes the card, and makes no new debt.
+- **In a narrow window** the card is under the code, because the thread isn't next to it.
+- **The keyboard goes to the card,** also after the editor has opened the file.
 - **One file stands for the whole skip,** also when the guess was about 10. The explain back before a pull request is about one file too.
 - **A skip with no file,** like a question in the Explore loop, waits for the learning session.
 
@@ -203,34 +205,34 @@ The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for 
 
 ### Parts
 
-| Part                        | Where                  | Its one job                                                                       |
-| --------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `pull_requests/merged_log`  | `crates/takod/src/`    | Add a merged PR, and read them all                                                |
-| `progress/month`            | `crates/takod/src/`    | The start of this month and of the last one, in a time zone                       |
-| `progress/numbers`          | `crates/takod/src/`    | Count the numbers from the three logs                                             |
-| `progress/pet`              | `crates/takod/src/`    | The mastered concepts, and the next one                                           |
-| `progress_methods`          | `crates/takod/src/`    | Answer `progress.month`                                                           |
-| `learner/ledgers`, `events` | `crates/takod/src/`    | Exist. They get the order, the session, `how`, and `cleared`                      |
-| `learner/clear`             | `crates/takod/src/`    | Check your words, and write `cleared`. The learning session writes it here too    |
-| `practice/helper`           | `crates/takod/src/`    | Exists. It also checks words that belong to no practice item                      |
-| `progress`                  | `crates/protocol/src/` | The types of `progress.month`                                                     |
-| `progress_page`             | `crates/app/src/`      | `mod` asks and keeps the state. `numbers`, `ledger`, and `pet` draw one part each |
-| `clear_card`                | `crates/app/src/`      | The question after **Start**, your words, and what the check says                 |
-| `debt_reminder`             | `crates/app/src/`      | The line in the thread, and when it was shown                                     |
+| Part                        | Where                  | Its one job                                                                               |
+| --------------------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| `pull_requests/merged_log`  | `crates/takod/src/`    | Add a merged PR, and read them all                                                        |
+| `progress/month`            | `crates/takod/src/`    | The start of this month and of the last one, in a time zone                               |
+| `progress/numbers`          | `crates/takod/src/`    | Count the numbers from the three logs                                                     |
+| `progress/pet`              | `crates/takod/src/`    | The mastered concepts, and the next one                                                   |
+| `progress_methods`          | `crates/takod/src/`    | Answer `progress.month`                                                                   |
+| `learner/ledgers`, `events` | `crates/takod/src/`    | Exist. They get the order, the session, `how`, and `cleared`                              |
+| `learner/clear`             | `crates/takod/src/`    | Check your words, and write `cleared`. The learning session writes it here too            |
+| `practice/helper`           | `crates/takod/src/`    | Exists. It also checks words that belong to no practice item                              |
+| `progress`                  | `crates/protocol/src/` | The types of `progress.month`                                                             |
+| `progress_page`             | `crates/app/src/`      | `mod` asks and keeps the state. `numbers`, `ledger`, and `pet` draw one part each         |
+| `clear_card`                | `crates/app/src/`      | The question after **Start**, your words, and what the check says. `place` finds the code |
+| `debt_reminder`             | `crates/app/src/`      | The line in the thread, and when it was shown                                             |
 
-A click on "You" in the sidebar's footer opens the page, and so does its row in the command palette. `Page::ALL` fills both the nav and the palette today, so the nav gets its own list without this page.
+A click on "You" in the sidebar's footer opens the page, and so does its row in the command palette. `Page::ALL` fills the palette, and `Page::IN_THE_NAV` the nav, without this page.
 
 ### Messages
 
-| Message            | What it does                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `progress.month`   | New. The numbers of this month, what they were in the last one, the learning time, and the pet                |
-| `learner.debt`     | Exists. A black box gets its newest `session`, and `learning_off` when it shipped that way. A skip gets `how` |
-| `learner.clear`    | New. The skip's `debt`, your words, and the try. Gives the verdict. Only a right one writes `cleared`, once   |
-| `task.changed`     | Exists. It gets `debt_reminder`, with the count and the oldest skip, when it's time                           |
-| `learner.reminded` | New. `session`: the reminder was shown                                                                        |
+| Message            | What it does                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `progress.month`   | New. The numbers of this month, what they were in the last one, the learning time, and the pet                                          |
+| `learner.debt`     | Exists. A black box gets its newest `session`, and `learning_off` when it shipped that way. A skip gets `how`                           |
+| `learner.clear`    | New. The skip's `debt`, your words, and the try. Gives the verdict, or `why` nobody checked it. Only a right one writes `cleared`, once |
+| `task.changed`     | Exists. It gets `debt_reminder`, with the count and the oldest skip, when it's time                                                     |
+| `learner.reminded` | New. `session`: the reminder was shown                                                                                                  |
 
-The open page asks again on `learner.changed`, `practice.changed`, and `pull_request.changed`. The app doesn't listen to `learner.changed` yet.
+The open page asks again on `learner.changed`, `practice.changed`, and `pull_request.changed`.
 
 ### Errors
 
@@ -291,8 +293,8 @@ Steps 1 to 4 need no drawing. Step 1 comes first, because each deleted session l
 3. **Clear a skip:** `learner.clear` with its check, and the order and sessions of `learner.debt`.
 4. **Count the month:** `progress.month`, with the pet.
 5. **The drawings:** screens 263 and 264. Done.
-6. **The page:** the numbers, the ledger, **Start**, and the card.
-7. **The pet.**
+6. **The page:** the numbers, the ledger, **Start**, and the card. Done.
+7. **The pet.** Done.
 8. **The reminder.**
 9. **Side-by-side check** of screens 20, 263, and 264, in light and dark, with `make previews`.
 

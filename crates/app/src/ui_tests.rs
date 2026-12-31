@@ -67,6 +67,7 @@ mod plain_folder;
 mod plan;
 mod practice_page;
 mod privacy;
+mod progress_page;
 mod pull_request_story;
 mod pull_requests;
 #[cfg(debug_assertions)]

@@ -4,7 +4,7 @@ use crate::client::{CallError, Client};
 use crate::learner::Share;
 use crate::method;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgressMonthResult {
     pub first_day: String,
     pub shipped: Shipped,

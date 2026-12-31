@@ -112,7 +112,7 @@ pub fn render(data: SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .child(new_session(cx))
         .child(nav(&data, cx))
         .children(sessions(&data, cx))
-        .child(footer(data.arms, data.selection, cx))
+        .child(footer(&data, cx))
 }
 
 fn traffic_lights_space() -> impl IntoElement {
@@ -196,7 +196,7 @@ fn nav(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
         .flex_col()
         .flex_none()
         .mt(px(7.))
-        .children(Page::ALL.map(|page| nav_item(page, data, cx)))
+        .children(Page::IN_THE_NAV.map(|page| nav_item(page, data, cx)))
 }
 
 fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyElement {
@@ -590,9 +590,9 @@ fn empty_line(text: &'static str, cx: &App) -> impl IntoElement {
         .child(text)
 }
 
-fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
+fn footer(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
     let palette = cx.palette();
-    let gear = if selection == &Selection::Settings {
+    let gear = if data.selection == &Selection::Settings {
         palette.text
     } else {
         palette.muted
@@ -607,13 +607,36 @@ fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
                 .size(px(12.))
                 .text_color(hsla(gear)),
         );
+    let shows_progress = data.selection == &Selection::Page(Page::Progress);
     div()
         .flex()
         .flex_none()
         .items_center()
         .gap_2()
-        .h(px(32.))
+        .h(px(36.))
         .px_2()
+        .rounded(px(6.))
+        .when(shows_progress, |footer| {
+            footer.bg(hsla(palette.nav_highlight))
+        })
+        .child(your_progress(data.arms, cx))
+        .child(text_button(settings, settings_page::labels::SETTINGS, cx))
+}
+
+fn your_progress(arms: u32, cx: &Context<Workspace>) -> Stateful<Div> {
+    let palette = cx.palette();
+    let opens = Page::Progress;
+    let you = div().id(opens.id()).cursor_pointer();
+    text_button(you, labels::your(opens.label()), cx)
+        .debug_selector(move || opens.id().to_string())
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_2()
+        .on_click(
+            cx.listener(move |workspace, _, _, cx| workspace.select(Selection::Page(opens), cx)),
+        )
         .child(
             div()
                 .flex_none()
@@ -635,7 +658,6 @@ fn footer(arms: u32, selection: &Selection, cx: &App) -> impl IntoElement {
                 .text_color(hsla(palette.muted))
                 .child(arms_working(arms)),
         )
-        .child(text_button(settings, settings_page::labels::SETTINGS, cx))
 }
 
 #[cfg(test)]

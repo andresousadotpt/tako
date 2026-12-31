@@ -8,6 +8,7 @@ use tako_integration::one_agent::OneAgent;
 use tako_integration::terminals::wait_until;
 use tako_protocol::learner::{
     Area, HowSkipped, LearnerChanged, LearnerClearParams, LearnerClearResult, SkippedLearning,
+    WhyNotChecked,
 };
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
@@ -222,7 +223,8 @@ fn nobody_can_check_it_so_nothing_counts() {
     let setup = Setup::new(HANGS);
     setup.owe_the_net("one");
     let result = setup.explain("one", "It sends", true);
-    assert_eq!(result, LearnerClearResult::NotChecked);
+    let why = WhyNotChecked::NoAnswer;
+    assert_eq!(result, LearnerClearResult::NotChecked { why });
     assert_eq!(setup.events(&setup.repo.0).len(), 1);
 }
 
@@ -233,7 +235,8 @@ fn a_file_that_agents_cant_read_is_never_sent() {
         setup.write_file(file, "const PRICE = 12\n");
         setup.owe(&setup.repo.0, file, &[file], &json!({}));
         let result = setup.explain(file, "It holds a price", false);
-        assert_eq!(result, LearnerClearResult::NotChecked, "{file}");
+        let why = WhyNotChecked::AgentsCantReadTheFile;
+        assert_eq!(result, LearnerClearResult::NotChecked { why }, "{file}");
     }
     assert!(setup.agent.prompts_sent().is_empty());
 }

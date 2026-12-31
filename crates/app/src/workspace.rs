@@ -6,7 +6,7 @@ use gpui::prelude::FluentBuilder;
 
 use gpui::{
     Action, AppContext, ClipboardItem, Context, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, div,
+    IntoElement, ParentElement, Pixels, Point, Render, Styled, Subscription, Task, Window, div,
 };
 use gpui_base::{TextSelection, TextSelectionLayer};
 use gpui_component::ActiveTheme;
@@ -26,6 +26,8 @@ use crate::actions::{
 };
 use crate::arms_page::ArmsPage;
 use crate::arms_page::not_trusted::ReviewTheRepo;
+use crate::clear_card::BackToProgress;
+use crate::clear_card::place::{self, CodePlace};
 use crate::connection::Connection;
 use crate::connection::folder_saves::Saved;
 use crate::crash_question::CrashQuestion;
@@ -46,6 +48,7 @@ use crate::palette::registry::{PaletteAction, When};
 use crate::palette::rows::PickedFile;
 use crate::palette::view::{OnScreen, OnlyGroup, PaletteEvent, PaletteView, Place};
 use crate::practice_page::PracticePage;
+use crate::progress_page::{ProgressPage, Start, ToClear};
 use crate::rename_session::RenameSession;
 use crate::repos_page::{ReposPage, StartASession};
 use crate::restart_question::RestartQuestion;
@@ -89,6 +92,7 @@ pub struct Workspace {
     arms_page: Entity<ArmsPage>,
     practice_page: Entity<PracticePage>,
     repos_page: Entity<ReposPage>,
+    progress_page: Entity<ProgressPage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
     delete_session: Entity<DeleteSession>,
@@ -98,6 +102,7 @@ pub struct Workspace {
     search: Entity<InputState>,
     focus_handle: FocusHandle,
     asking: bool,
+    finding_code: Task<()>,
     left_for_a_delete: Option<SessionId>,
     palette: Option<OpenPalette>,
     _subscriptions: Vec<Subscription>,
@@ -120,6 +125,7 @@ impl Workspace {
         let arms_page = cx.new(|cx| ArmsPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
+        let progress_page = cx.new(|cx| ProgressPage::new(connection.clone(), cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
         let delete_session = cx.new(|cx| DeleteSession::new(connection.clone(), window, cx));
@@ -137,6 +143,7 @@ impl Workspace {
         });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(labels::SEARCH_SESSIONS));
         focus_handle.focus(window, cx);
+        let clear_card = session_view.read(cx).clear_card().clone();
         let subscriptions = vec![
             cx.observe(&connection, |_, _, cx| cx.notify()),
             cx.observe(&practice_page, |_, _, cx| cx.notify()),
@@ -192,6 +199,16 @@ impl Workspace {
                     workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
+            cx.subscribe_in(
+                &progress_page,
+                window,
+                |workspace, _, start: &Start, window, cx| {
+                    workspace.open_the_code_of(start.0.clone(), window, cx)
+                },
+            ),
+            cx.subscribe(&clear_card, |workspace, _, _: &BackToProgress, cx| {
+                workspace.select(Selection::Page(Page::Progress), cx)
+            }),
             cx.subscribe(&repos_page, |workspace, _, _: &StartASession, cx| {
                 workspace.select(Selection::Home, cx)
             }),
@@ -275,6 +292,7 @@ impl Workspace {
             arms_page,
             practice_page,
             repos_page,
+            progress_page,
             session_menu,
             rename_session,
             delete_session,
@@ -284,6 +302,7 @@ impl Workspace {
             search,
             focus_handle,
             asking: false,
+            finding_code: Task::ready(()),
             left_for_a_delete: None,
             palette: None,
             _subscriptions: subscriptions,
@@ -331,6 +350,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn progress_page(&self) -> &Entity<ProgressPage> {
+        &self.progress_page
+    }
+
+    #[cfg(test)]
     pub fn repos_page(&self) -> &Entity<ReposPage> {
         &self.repos_page
     }
@@ -366,8 +390,66 @@ impl Workspace {
             Selection::Page(Page::Repos) => page.open(cx),
             _ => page.close(),
         });
+        self.progress_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Progress) => page.open(cx),
+            _ => page.close(),
+        });
         self.selection = selection;
         cx.notify();
+    }
+
+    fn open_the_code_of(
+        &mut self,
+        what: ToClear,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let came_from = self.selection.clone();
+        let finding = place::find(&self.connection, &what, cx);
+        self.finding_code = cx.spawn_in(window, async move |workspace, cx| {
+            let place = finding.await;
+            workspace
+                .update_in(cx, |workspace, window, cx| {
+                    if workspace.selection == came_from {
+                        workspace.show_the_code(what, place, window, cx);
+                    }
+                })
+                .ok();
+        });
+    }
+
+    fn show_the_code(
+        &mut self,
+        what: ToClear,
+        place: CodePlace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match place {
+            CodePlace::Change { session, worktree } => {
+                let path = what.path.clone();
+                self.go_to(Selection::Session(session.clone()), window, cx);
+                self.session_view.update(cx, |view, cx| {
+                    view.ask_what_it_does(session, what, window, cx);
+                    view.show_the_change(worktree, path, cx);
+                });
+            }
+            CodePlace::File { session, path } => {
+                self.go_to(Selection::Session(session.clone()), window, cx);
+                self.session_view.update(cx, |view, cx| {
+                    view.ask_what_it_does(session, what, window, cx);
+                    view.open_the_file_to_clear(path, window, cx);
+                });
+            }
+            CodePlace::Folder(folder) => {
+                self.go_to(Selection::Home, window, cx);
+                self.new_session_view
+                    .update(cx, |view, cx| view.use_only(folder, cx));
+            }
+            CodePlace::Gone => self
+                .progress_page
+                .update(cx, |page, cx| page.the_code_is_gone(what, cx)),
+        }
     }
 
     fn review_the_repo(&mut self, review: &ReviewTheRepo, cx: &mut Context<Workspace>) {
@@ -1111,6 +1193,7 @@ impl Render for Workspace {
                     arms: &self.arms_page,
                     practice: &self.practice_page,
                     repos: &self.repos_page,
+                    progress: &self.progress_page,
                 },
                 banner,
                 cx,

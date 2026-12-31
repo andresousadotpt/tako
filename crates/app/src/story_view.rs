@@ -87,6 +87,7 @@ pub struct StoryView {
     reading_time: ReadingTime,
     width: Rc<Cell<Pixels>>,
     scrolling_to: Option<Reading>,
+    wanted_file: Option<(PathBuf, String)>,
     listing: Option<Listing>,
     older: Option<OlderChanges>,
     output_scroll: ScrollHandle,
@@ -197,6 +198,7 @@ impl StoryView {
             reading_time: ReadingTime::default(),
             width: Rc::default(),
             scrolling_to: None,
+            wanted_file: None,
             listing: None,
             older: None,
             output_scroll: ScrollHandle::new(),
@@ -234,6 +236,7 @@ impl StoryView {
 
     pub fn show(&mut self, session: Option<SessionId>, cx: &mut Context<StoryView>) {
         self.session = session;
+        self.wanted_file = None;
         self.listing = None;
         self.older = None;
         self.forget_the_undo();
@@ -543,6 +546,27 @@ impl StoryView {
         }
         self.sync_merge_order(cx);
         self.read_story(cx);
+        self.go_to_the_wanted_file(cx);
+    }
+
+    pub fn go_to_file_once_listed(
+        &mut self,
+        worktree: PathBuf,
+        path: String,
+        cx: &mut Context<StoryView>,
+    ) {
+        self.wanted_file = Some((worktree, path));
+        self.go_to_the_wanted_file(cx);
+    }
+
+    fn go_to_the_wanted_file(&mut self, cx: &mut Context<StoryView>) {
+        let is_listed = |(worktree, path): &mut (PathBuf, String)| {
+            let key = story_list::key_of(worktree, path);
+            self.order.row_that_holds(&key).is_some()
+        };
+        if let Some((worktree, path)) = self.wanted_file.take_if(is_listed) {
+            self.scroll_to(&worktree, &path, None, cx);
+        }
     }
 
     fn sync_pins(&mut self, cx: &mut Context<StoryView>) {

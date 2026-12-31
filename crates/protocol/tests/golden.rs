@@ -88,7 +88,7 @@ use tako_protocol::learner::{
     Ability, AbilityShare, Area, BlackBox, ConfidenceShare, HowSkipped, LearnerAreaParams,
     LearnerAreaResult, LearnerChanged, LearnerClearParams, LearnerClearResult, LearnerDebtResult,
     LearnerKnowParams, LearnerReadParams, LearnerStateResult, LearnerWroteParams, Question, Share,
-    SkillDial, SkippedLearning, TaskShare,
+    SkillDial, SkippedLearning, TaskShare, WhyNotChecked,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -5424,7 +5424,9 @@ fn model_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "learner-clear-not-checked-result",
-            result(LearnerClearResult::NotChecked),
+            result(LearnerClearResult::NotChecked {
+                why: WhyNotChecked::NoAgentIsReady,
+            }),
         ),
         (
             "progress-month-request",

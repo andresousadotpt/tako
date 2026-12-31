@@ -3,7 +3,6 @@ mod offer;
 #[cfg(test)]
 mod preview_steps;
 mod quiet;
-mod stopwatch;
 mod view;
 
 use std::collections::BTreeSet;
@@ -28,10 +27,10 @@ use self::at_work::{AtWork, who_works};
 use self::offer::Offer;
 use self::quiet::Quiet;
 pub use self::quiet::QuietMoment;
-use self::stopwatch::Stopwatch;
 use crate::connection::Connection;
 use crate::labels::flash_round as labels;
 use crate::link_state::LinkState;
+use crate::stopwatch::Stopwatch;
 
 pub const SETTING: &str = "flash_rounds";
 const KEY_CONTEXT: &str = "FlashRound";

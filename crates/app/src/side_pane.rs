@@ -299,6 +299,18 @@ impl SidePane {
         self.pick(Tab::Story, cx);
     }
 
+    pub fn show_file_once_listed(
+        &mut self,
+        worktree: PathBuf,
+        path: String,
+        cx: &mut Context<SidePane>,
+    ) {
+        self.story.update(cx, |story, cx| {
+            story.go_to_file_once_listed(worktree, path, cx)
+        });
+        self.pick(Tab::Story, cx);
+    }
+
     pub fn show_changes_in(&mut self, worktree: &Path, cx: &mut Context<SidePane>) {
         if let Some(path) = self.first_change_in(worktree, cx) {
             self.story

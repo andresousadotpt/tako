@@ -37,7 +37,10 @@ use crate::language_server::{
     LanguageServerSignatureParams, LanguageServerStartParams, LanguageServerSymbols,
     LanguageServerSymbolsParams,
 };
-use crate::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
+use crate::learner::{
+    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
+    LearnerStateResult, LearnerWroteParams,
+};
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
@@ -51,6 +54,7 @@ use crate::practice::{
     PracticeQuickItemResult, PracticeSetAsideParams, PracticeSkipParams, PracticeSourceParams,
     PracticeSourceResult, PracticeStopTestParams,
 };
+use crate::progress::ProgressMonthResult;
 use crate::pull_request::link::PullRequestLink;
 use crate::pull_request::story::PullRequestReadResult;
 use crate::pull_request::{
@@ -110,7 +114,10 @@ pub trait Takod: Send + Sync {
     fn list_activity(&self, session: &SessionId) -> Result<ActivityListResult, CallError>;
     fn learner_read(&self, params: &LearnerReadParams) -> Result<Empty, CallError>;
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError>;
+    fn learner_clear(&self, params: &LearnerClearParams) -> Result<LearnerClearResult, CallError>;
+    fn learner_debt(&self) -> Result<LearnerDebtResult, CallError>;
     fn learner_state(&self) -> Result<LearnerStateResult, CallError>;
+    fn progress_month(&self) -> Result<ProgressMonthResult, CallError>;
     fn learner_reset(&self) -> Result<Empty, CallError>;
     fn practice_list(&self) -> Result<PracticeListResult, CallError>;
     fn practice_answer(
@@ -438,6 +445,18 @@ impl Takod for Client {
 
     fn learner_wrote(&self, params: &LearnerWroteParams) -> Result<Empty, CallError> {
         Client::learner_wrote(self, params)
+    }
+
+    fn learner_clear(&self, params: &LearnerClearParams) -> Result<LearnerClearResult, CallError> {
+        Client::learner_clear(self, params)
+    }
+
+    fn learner_debt(&self) -> Result<LearnerDebtResult, CallError> {
+        Client::learner_debt(self)
+    }
+
+    fn progress_month(&self) -> Result<ProgressMonthResult, CallError> {
+        Client::progress_month(self)
     }
 
     fn learner_state(&self) -> Result<LearnerStateResult, CallError> {

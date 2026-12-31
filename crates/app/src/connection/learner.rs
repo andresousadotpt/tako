@@ -3,7 +3,11 @@ use tako_protocol::CallError;
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, RuleInAPromptParams, RuleInAPromptResult,
 };
-use tako_protocol::learner::{LearnerReadParams, LearnerStateResult, LearnerWroteParams};
+use tako_protocol::learner::{
+    LearnerClearParams, LearnerClearResult, LearnerDebtResult, LearnerReadParams,
+    LearnerStateResult, LearnerWroteParams,
+};
+use tako_protocol::progress::ProgressMonthResult;
 use tako_protocol::types::Empty;
 
 use super::Connection;
@@ -24,6 +28,28 @@ impl Connection {
         cx: &mut Context<Connection>,
     ) -> Task<Result<LearnerStateResult, CallError>> {
         self.call(cx, |takod| takod.learner_state())
+    }
+
+    pub fn progress_month(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<ProgressMonthResult, CallError>> {
+        self.call(cx, |takod| takod.progress_month())
+    }
+
+    pub fn clear_a_skip(
+        &self,
+        params: LearnerClearParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerClearResult, CallError>> {
+        self.call(cx, move |takod| takod.learner_clear(&params))
+    }
+
+    pub fn learner_debt(
+        &self,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<LearnerDebtResult, CallError>> {
+        self.call(cx, |takod| takod.learner_debt())
     }
 
     pub fn reset_the_learner(

@@ -35,12 +35,13 @@ use tako_terminal::visible_lines;
 use crate::activity::{self, ActionsCount, FreeRoom, ShowTurn};
 use crate::arm_card::{self, CardState};
 use crate::arm_chip::{self, ChipState};
+use crate::clear_card::ClearCard;
 use crate::compare_card::{AskedTheArm, CompareCards};
 use crate::composer;
 use crate::connection::{Connection, ConnectionEvent, note_changed_agent};
 use crate::editor::language_server::card::ReviewRepoTrust;
 use crate::editor::open_files::OpenFile;
-use crate::editor::view::{EditorView, OpenInEditor};
+use crate::editor::view::{CameToTheFront, EditorView, OpenInEditor};
 use crate::explain_card::{ExplainCard, GoesOn, how_it_ended};
 use crate::flash_round::{BackToTheComposer, FlashRound, QuietMoment};
 use crate::guess_card::GuessCard;
@@ -85,6 +86,7 @@ use crate::{editor, loop_line, terminal_tab};
 use self::loops::{NotStarted, controls_of};
 use self::sign_in::SigningIn;
 
+mod clear_card;
 mod composer_card;
 mod flash_round;
 mod kept_rules;
@@ -166,6 +168,7 @@ pub struct SessionView {
     guess_card: Entity<GuessCard>,
     explain_card: Entity<ExplainCard>,
     flash_round: Entity<FlashRound>,
+    clear_card: Entity<ClearCard>,
     composer_is_drawn: bool,
     composer_keeps_the_focus: bool,
     retro_card: Entity<RetroCard>,
@@ -265,6 +268,7 @@ impl SessionView {
         let retro_card = cx.new(|_| RetroCard::new(connection.clone()));
         let explain_card = cx.new(|cx| ExplainCard::new(connection.clone(), cx));
         let flash_round = cx.new(|cx| FlashRound::new(connection.clone(), cx));
+        let clear_card = cx.new(|_| ClearCard::new(connection.clone()));
         let keep_rule = cx.new(|_| KeepRule::new(connection.clone()));
         let selection_menu = cx.new(|_| SelectionMenu::default());
         let summary = cx.new(|cx| SummaryView::new(connection.clone(), window, cx));
@@ -275,6 +279,15 @@ impl SessionView {
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
             cx.observe(&explain_card, |_, _, cx| cx.notify()),
             cx.observe(&flash_round, |_, _, cx| cx.notify()),
+            cx.observe(&clear_card, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &editor,
+                window,
+                |view, _, _: &CameToTheFront, window, cx| {
+                    view.clear_card
+                        .update(cx, |card, cx| card.takes_the_focus_back(window, cx))
+                },
+            ),
             cx.subscribe_in(
                 &flash_round,
                 window,
@@ -391,6 +404,7 @@ impl SessionView {
             guess_card,
             explain_card,
             flash_round,
+            clear_card,
             composer_is_drawn: false,
             composer_keeps_the_focus: false,
             retro_card,
@@ -451,6 +465,7 @@ impl SessionView {
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
         self.flash_round
             .update(cx, |round, cx| round.you_look_at(None, false, cx));
+        self.clear_card.update(cx, |card, cx| card.show(None, cx));
         self.side_pane.update(cx, |pane, cx| pane.show(None, cx));
         self.editor.update(cx, |editor, cx| editor.show(None, cx));
         self.plan_card.update(cx, |card, cx| card.show(None, cx));
@@ -706,6 +721,8 @@ impl SessionView {
     }
 
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
+        self.clear_card
+            .update(cx, |card, cx| card.show(Some(&session), cx));
         self.side_pane
             .update(cx, |pane, cx| pane.show(Some(session.clone()), cx));
         self.editor
@@ -2660,10 +2677,8 @@ impl SessionView {
             return self.under_the_editor_tabs(thread, cx);
         }
         if self.editor.read(cx).is_expanded() {
-            return div()
-                .flex_1()
-                .min_h_0()
-                .child(self.editor.clone())
+            return self
+                .over_the_clear_card(self.editor.clone(), cx)
                 .into_any_element();
         }
         next_to(self.under_the_strip(thread), self.editor.clone(), cx)
@@ -2697,7 +2712,7 @@ impl SessionView {
                 .min_h_0()
                 .child(self.under_the_strip(in_the_middle(thread).into_any_element()))
         } else {
-            div().flex_1().min_h_0().child(self.editor.clone())
+            self.over_the_clear_card(self.editor.clone(), cx)
         };
         div()
             .flex()
@@ -2734,7 +2749,9 @@ impl SessionView {
     fn under_the_tabs(&self, thread: AnyElement, cx: &Context<SessionView>) -> AnyElement {
         let column = div().flex().flex_col().flex_1().min_h_0();
         if !self.side_pane.read(cx).shows_the_thread() {
-            return column.child(self.side_pane.clone()).into_any_element();
+            return column
+                .child(self.over_the_clear_card(self.side_pane.clone(), cx))
+                .into_any_element();
         }
         column
             .child(div().flex_none().child(self.side_pane.clone()))

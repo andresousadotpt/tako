@@ -168,6 +168,10 @@ impl Writing {
 
 impl EventEmitter<AskAnAgent> for EditorView {}
 
+pub struct CameToTheFront;
+
+impl EventEmitter<CameToTheFront> for EditorView {}
+
 impl EditorView {
     pub fn new(
         connection: Entity<Connection>,
@@ -256,6 +260,7 @@ impl EditorView {
     pub fn come_to_the_front(&mut self, window: &mut Window, cx: &mut Context<EditorView>) {
         self.is_behind_the_thread = false;
         self.focus_the_text(window, cx);
+        cx.emit(CameToTheFront);
         cx.notify();
     }
 

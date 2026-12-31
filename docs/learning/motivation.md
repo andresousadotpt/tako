@@ -41,3 +41,27 @@ Learning feels slower step by step, even when it works better. People also misju
 - **Cost**: the time learning took. See [Friction](model.md#friction).
 
 > "You shipped 3 features this week, and your predictions in `auth` went from 40% to 75% right."
+
+### The Progress page
+
+Click **You** at the bottom of the sidebar. [The page](../../design/previews/progress/263-progress-states.png) counts this month, over all your repos.
+
+| Number                | What it counts                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| **Shipped**           | PRs that tako opened and that got merged                                                |
+| **Predictions right** | How many of your guesses were right, next to last month. It shows after 5 guesses       |
+| **Concepts proven**   | Concepts you've shown you know, and how many are new this month                         |
+| **Practice**          | Practice items you answered, and if you did most of them while arms worked              |
+| **Learning took**     | The time that learning added to your tasks. Practice counts apart, as it delays no task |
+
+Under the numbers is your pet, and your [ledger](model.md#ledgers): black boxes and skipped questions, the oldest first.
+
+### Clear one from your ledger
+
+**Start** opens the code of the oldest item: the change in its session, or the file as it is now. With no session for that repo, tako starts a new one there.
+
+- **A black box** is done once you've read the file.
+- **A skipped question** asks what the code does, and why. Write one or two sentences. An agent checks them: right on the first or the second try clears it.
+- **When no agent can check it,** nothing counts, and it stays.
+
+A row you cleared stays on the page with a check until you leave.

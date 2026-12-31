@@ -33,6 +33,7 @@ impl SessionView {
             || sessions.prompts(session).next().is_some()
             || self.keep_rule.read(cx).asks_in(session)
             || self.review_card.read(cx).card(cx).is_some()
+            || self.clear_card.read(cx).asks()
     }
 
     pub(super) fn shows_the_flash_round(&mut self, window: &Window, cx: &mut Context<SessionView>) {

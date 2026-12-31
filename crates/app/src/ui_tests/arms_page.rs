@@ -450,5 +450,5 @@ fn a_second_click_closes_each_menu(cx: &mut TestAppContext) {
 #[gpui::test]
 fn enter_or_space_on_the_switch_closes_its_menu(cx: &mut TestAppContext) {
     let harness = open_from_the_session(cx);
-    closes_with_the_keyboard(&harness, "turn-writer-off", "choice-menu", 11, cx);
+    closes_with_the_keyboard(&harness, "turn-writer-off", "choice-menu", 12, cx);
 }

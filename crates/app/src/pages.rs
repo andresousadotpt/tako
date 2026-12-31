@@ -9,6 +9,7 @@ pub enum Page {
     Notes,
     Practice,
     Repos,
+    Progress,
 }
 
 pub struct EmptyState {
@@ -22,7 +23,18 @@ pub const NO_SESSIONS_YET: EmptyState = EmptyState {
 };
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
+        Page::ArmsAndLoops,
+        Page::Bots,
+        Page::Schedules,
+        Page::BrainMap,
+        Page::Notes,
+        Page::Practice,
+        Page::Repos,
+        Page::Progress,
+    ];
+
+    pub const IN_THE_NAV: [Page; 7] = [
         Page::ArmsAndLoops,
         Page::Bots,
         Page::Schedules,
@@ -41,6 +53,7 @@ impl Page {
             Page::Notes => "Notes",
             Page::Practice => "Practice",
             Page::Repos => "Repos",
+            Page::Progress => "Progress",
         }
     }
 
@@ -53,6 +66,7 @@ impl Page {
             Page::Notes => "page-notes",
             Page::Practice => "page-practice",
             Page::Repos => "page-repos",
+            Page::Progress => "page-progress",
         }
     }
 
@@ -65,12 +79,13 @@ impl Page {
             Page::Notes => IconName::FileText,
             Page::Practice => IconName::Star,
             Page::Repos => IconName::Folder,
+            Page::Progress => IconName::ChartPie,
         }
     }
 
     pub fn empty_state(self) -> Option<EmptyState> {
         let empty_state = match self {
-            Page::ArmsAndLoops | Page::Repos => return None,
+            Page::ArmsAndLoops | Page::Repos | Page::Progress => return None,
             Page::Bots => EmptyState {
                 title: "No bots yet",
                 body: "Give a bot a goal, and it works until it's done.",
@@ -113,6 +128,6 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), Page::ALL.len());
         assert_eq!(labels.len(), Page::ALL.len());
-        assert_eq!(titles.len(), Page::ALL.len() - 2);
+        assert_eq!(titles.len(), Page::ALL.len() - 3);
     }
 }

@@ -45,6 +45,7 @@ impl SessionView {
             .children(self.guess(cx))
             .children(self.explain_back(cx))
             .children(self.review_card_of_a_push(cx))
+            .children(self.asked_to_clear_one(cx))
             .children(self.shown_flash_round(cx))
             .child(body);
         div()
@@ -53,6 +54,7 @@ impl SessionView {
             .gap_1()
             .w_full()
             .when(can_shrink, |composer| composer.min_h_0())
+            .children(self.how_clearing_ended(cx))
             .children(self.loop_cant_start(cx))
             .child(card)
             .children(self.composer_errors(cx))

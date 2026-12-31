@@ -29,6 +29,7 @@ use crate::story_order::Section;
 pub mod activity;
 pub mod agent_catalog;
 pub mod blank;
+pub mod clear_card;
 pub mod compare;
 pub mod evidence;
 pub mod explain;
@@ -41,6 +42,7 @@ pub mod loop_run;
 pub mod palette_loops;
 pub mod plain_folder;
 pub mod practice;
+pub mod progress;
 pub mod pull_request_story;
 pub mod push;
 pub mod retro;
@@ -646,6 +648,10 @@ pub fn how_long_ago(then: Timestamp, now: Timestamp, zone: &TimeZone) -> String 
         365..730 => "last year".to_string(),
         _ => format!("{} years ago", days / 365),
     }
+}
+
+pub fn your(page: &str) -> String {
+    format!("{YOU}: {page}")
 }
 
 pub fn in_folder(folder: &str) -> String {

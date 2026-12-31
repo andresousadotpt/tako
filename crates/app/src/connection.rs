@@ -102,6 +102,8 @@ pub enum ConnectionEvent {
     IndexProgress(IndexProgress),
     DefinitionsChanged,
     PracticeChanged(PracticeChanged),
+    LearnerChanged,
+    PullRequestsChanged,
 }
 
 enum Attempt {
@@ -166,6 +168,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::LANGUAGE_SERVER_PROBLEMS
             | method::LANGUAGE_SERVER_HINTS_CHANGED
             | method::LANGUAGE_SERVER_COLORS_CHANGED
+            | method::LEARNER_CHANGED
             | method::LOOP_CHANGED
             | method::NOTE_CHANGED
             | method::PRACTICE_CHANGED
@@ -1343,9 +1346,11 @@ impl Connection {
                     cx.emit(ConnectionEvent::PracticeChanged(changed));
                 }
             }
+            method::LEARNER_CHANGED => cx.emit(ConnectionEvent::LearnerChanged),
             method::PULL_REQUEST_CHANGED => {
                 if let Some(changed) = read_params::<PullRequests>(notification.params) {
                     self.pull_requests_changed(changed, cx);
+                    cx.emit(ConnectionEvent::PullRequestsChanged);
                 }
             }
             method::LANGUAGE_SERVER_CHANGED => {

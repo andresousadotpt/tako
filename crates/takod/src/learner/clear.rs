@@ -37,8 +37,9 @@ pub async fn explain(
     };
     let checked =
         helper::check_what_you_explain(daemon, &code.folder, &explains, &params.text).await;
-    let Some(checked) = checked else {
-        return Ok(LearnerClearResult::NotChecked);
+    let checked = match checked {
+        Ok(checked) => checked,
+        Err(why) => return Ok(LearnerClearResult::NotChecked { why }),
     };
     let is_right = checked.mark == Mark::Right;
     if let Some(outcome) = outcome_of(is_right, params.is_second) {

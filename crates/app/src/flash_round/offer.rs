@@ -4,8 +4,8 @@ use gpui::{Context, Window};
 use tako_protocol::practice::PracticeOfferParams;
 use tako_protocol::types::SessionId;
 
-use super::stopwatch::Stopwatch;
 use super::{FlashRound, Place};
+use crate::stopwatch::Stopwatch;
 
 const IGNORED_AFTER: Duration = Duration::from_secs(30);
 
