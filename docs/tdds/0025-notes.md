@@ -263,7 +263,7 @@ Retries must use the same **key**, or the server can't spot a repeat.
 - **`area`** is the learner model's `Area`: a code path in a repo, or a concept. A concept also finds the notes that use its [other names](0021-learner-model.md). `note.list_filters` counts a note once per area, and leaves out a code path in a note with no `repo`.
 - **`about`** is one repo, or the notes with no repo. **`links`** is `repo`, `code`, and `concepts`, all three each time: what isn't in it goes away.
 - **`note.changed`** comes after the index has the change, also after a rebuild. While `takod` reads many notes, it comes once per 200 files.
-- **A change that `takod` makes** goes to the index at once. It doesn't wait for the watcher, which can miss the old place of a file that moves twice within 250 ms.
+- **A change that `takod` makes** goes to the index at once. It doesn't wait 250 ms for the watcher.
 - **`version`** is the `blake3` hash of the file, as the editor's file store has it.
 - **`limit`** is 100 at first, and 200 at most.
 - **`note.create` sends text,** like the retro's answer does. It's the start of one note, at most 1 MiB. After that, the app writes the file itself.

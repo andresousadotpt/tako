@@ -1,12 +1,12 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use notify_debouncer_full::notify::{self, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{
-    Config, DebounceEventResult, Debouncer, NoCache, RecommendedCache, new_debouncer,
-    new_debouncer_opt,
-};
+use notify_debouncer_full::notify::{self, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify_debouncer_full::{Config, DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
 use tako_protocol::syntax_themes;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -38,7 +38,7 @@ pub const SKIPPED: [&str; 8] = [
     TRIES,
 ];
 
-pub type HomeWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
+pub type HomeWatcher = RecommendedWatcher;
 pub type CodeWatcher = Debouncer<RecommendedWatcher, NoCache>;
 
 pub fn watch_code(
@@ -83,8 +83,8 @@ pub fn watch_home(
     let repos = home.join(REPOS_FOLDER);
     let learner = home.join(LEARNER_FOLDER);
     let skipped: Vec<PathBuf> = SKIPPED.iter().map(|folder| home.join(folder)).collect();
-    let mut watcher = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
-        let change = without_skipped(change_of(&result), &skipped);
+    let route = move |change: Change| {
+        let change = without_skipped(change, &skipped);
         if change == Change::Paths(Vec::new()) {
             return;
         }
@@ -116,22 +116,41 @@ pub fn watch_home(
             let _ = changed.practice.send(());
         }
         files_changed(change);
-    })?;
+    };
+    let (heard, events) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(heard)?;
     watcher.watch(&home, RecursiveMode::Recursive)?;
+    thread::Builder::new()
+        .name("home-watcher".into())
+        .spawn(move || {
+            while let Some(change) = next_change(&events) {
+                route(change);
+            }
+        })
+        .map_err(notify::Error::io)?;
     Ok(watcher)
 }
 
-fn change_of(result: &DebounceEventResult) -> Change {
-    match result {
-        Err(_) => Change::Rescan,
-        Ok(events) if events.iter().any(|event| event.need_rescan()) => Change::Rescan,
-        Ok(events) => Change::Paths(
-            events
-                .iter()
-                .flat_map(|event| event.paths.iter().cloned())
-                .collect(),
-        ),
+fn next_change(events: &Receiver<notify::Result<Event>>) -> Option<Change> {
+    let mut heard = vec![events.recv().ok()?];
+    let until = Instant::now() + DEBOUNCE;
+    while let Some(left) = until.checked_duration_since(Instant::now())
+        && let Ok(event) = events.recv_timeout(left)
+    {
+        heard.push(event);
     }
+    Some(change_of(heard))
+}
+
+fn change_of(heard: Vec<notify::Result<Event>>) -> Change {
+    let mut paths = BTreeSet::new();
+    for event in heard {
+        match event {
+            Ok(event) if !event.need_rescan() => paths.extend(event.paths),
+            _ => return Change::Rescan,
+        }
+    }
+    Change::Paths(paths.into_iter().collect())
 }
 
 fn without_skipped(change: Change, skipped: &[PathBuf]) -> Change {
@@ -171,6 +190,9 @@ fn touches_folder(change: &Change, folder: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use notify::event::{CreateKind, Flag, ModifyKind, RenameMode};
+    use notify_debouncer_full::notify::EventKind;
+
     use super::*;
 
     #[test]
@@ -188,6 +210,41 @@ mod tests {
             note.clone(),
         ]);
         assert_eq!(without_skipped(change, &skipped), Change::Paths(vec![note]));
+    }
+
+    #[test]
+    fn keeps_both_names_of_a_file_that_moves_right_after_you_made_it() {
+        let created = || Event::new(EventKind::Create(CreateKind::File));
+        let moved = || Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Any)));
+        let (heard, events) = mpsc::channel();
+        for event in [
+            created().add_path("notes/old.md".into()),
+            created().add_path("notes/old.md".into()),
+            moved().add_path("notes/old.md".into()),
+            moved().add_path("notes/new.md".into()),
+        ] {
+            heard.send(Ok(event)).unwrap();
+        }
+        assert_eq!(
+            next_change(&events),
+            Some(Change::Paths(vec![
+                "notes/new.md".into(),
+                "notes/old.md".into()
+            ]))
+        );
+        drop(heard);
+        assert_eq!(next_change(&events), None);
+    }
+
+    #[test]
+    fn rescans_after_a_missed_event() {
+        let one = || Ok(Event::new(EventKind::Any).add_path("notes/a.md".into()));
+        let missed = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        assert_eq!(change_of(vec![one(), Ok(missed)]), Change::Rescan);
+        assert_eq!(
+            change_of(vec![one(), Err(notify::Error::generic("gone"))]),
+            Change::Rescan
+        );
     }
 
     #[test]

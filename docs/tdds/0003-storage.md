@@ -307,7 +307,7 @@ This keeps your comments, your order, and every other line. A new list or block 
 
 ### Watcher
 
-- **One watcher.** `notify` with the FSEvents backend, wrapped in `notify-debouncer-full`. It joins a rename's two events and drops repeats. Debounce: 250 ms.
+- **One watcher.** `notify` with the FSEvents backend. `takod` gathers every path it hears for 250 ms, drops repeats, and handles them together. It has its own debounce, because `notify-debouncer-full` loses the old name of a file that moves right after a change.
 - **Roots.** `~/.tako`, each [knowledge library](../product/workspace.md#knowledge-library) root, and the `.tako/` and `.agents/` folders of each repo in an open session, for repo trust.
 - **Root limit.** `notify` allows at most a twelfth of the soft open-file limit in FSEvents roots per process: 21 at the macOS default of 256. `takod` raises its soft limit to the hard limit on start. When roots share a parent, it watches the parent once.
 - **Missed events.** On a `Rescan` flag, or an error from the watcher, `takod` walks that root again. It also walks every root on start, since nothing watched while it was off.

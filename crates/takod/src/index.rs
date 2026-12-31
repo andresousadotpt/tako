@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 
-use notify_debouncer_full::notify::RecursiveMode;
+use notify_debouncer_full::notify::{RecursiveMode, Watcher};
 use tako_protocol::index::{
     CodeSearchParams, CodeSearchResult, DocKind, DocsSearchParams, DocsSearchResult, IndexProgress,
     IndexStatusResult, RootStatus,
