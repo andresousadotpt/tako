@@ -912,7 +912,9 @@ fn new_work_goes_to_the_same_pull_request() {
 
 fn black_boxes(setup: &Setup) -> Vec<(String, u32)> {
     let boxes = setup.viewer.learner_debt().unwrap().black_boxes;
-    boxes.into_iter().map(|own| (own.path, own.times)).collect()
+    let mut rows: Vec<_> = boxes.into_iter().map(|own| (own.path, own.times)).collect();
+    rows.sort();
+    rows
 }
 
 #[test]
@@ -923,7 +925,7 @@ fn code_you_ship_and_never_read_is_a_black_box() {
     fs::write(setup.api.worktree.join("later.rs"), "later\n").unwrap();
     setup.write_a_commit_message(&setup.api);
     setup.open();
-    let seen = [row("client.rs"), row("later.rs"), row("client.rs")];
+    let seen = [row("client.rs"), row("client.rs"), row("later.rs")];
     assert_eq!(black_boxes(&setup), seen);
     let read = LearnerReadParams {
         session: setup.session().clone(),
