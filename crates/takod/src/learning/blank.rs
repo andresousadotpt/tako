@@ -207,7 +207,7 @@ async fn is_handed_back(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcEr
         changes_to(BlankState::HandedBack, BlankState::Open).ok();
         return Err(error);
     }
-    let debt = format!("{}-{}-blank", run.session, run.task.0);
+    let debt = Some(format!("{}-{}-blank", run.session, run.task.0));
     let question = Question::Blank;
     save(daemon, run, &blank, What::Skipped { question, debt });
     Ok(())

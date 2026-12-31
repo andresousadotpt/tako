@@ -22,6 +22,7 @@ pub fn shown(run: &TaskRun, plan: Option<&Plan>) -> LoopRun {
         your_words: your_words(run),
         shows_evidence: run.learning.shows_evidence(),
         took_seconds: run.learning.took_seconds,
+        flash_round_seconds: run.learning.flash_round_seconds,
         no_practice_item: run.learning.scribe_failed && run.learning.items_made == 0,
         stages: shown.into_iter().map(|(_, stage)| stage).collect(),
     }

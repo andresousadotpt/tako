@@ -103,7 +103,7 @@ All in `crates/takod/src/learner/`:
 | ----------- | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `answered`  | You answered a question                                                         | `question`, `ability`, `outcome`, `confidence`, `seconds` |
 | `gap`       | You pressed **Don't know**, or the time ran out                                 | `question`, `ability`, `seconds`                          |
-| `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`: an ID                                 |
+| `skipped`   | You skipped a question, a review, or a blank                                    | `question`, `debt`: an ID, but none for a flash round     |
 | `cleared`   | You did it later                                                                | `debt`                                                    |
 | `not_asked` | tako didn't ask you a question. See [Friction](0022-learning-gates.md#friction) | `question`                                                |
 | `read`      | You read a file's diff, or the file                                             |                                                           |

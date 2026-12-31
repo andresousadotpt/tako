@@ -217,7 +217,7 @@ mod tests {
         let handed_back = |story: Story| {
             story.then(What::Skipped {
                 question: Question::Blank,
-                debt: "debt-1".to_string(),
+                debt: Some("debt-1".to_string()),
             })
         };
         let dial = |level, story: &Story| skill_dial(level, &all(story));

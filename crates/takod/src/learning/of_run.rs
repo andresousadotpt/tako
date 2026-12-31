@@ -42,6 +42,8 @@ pub struct LearningOfRun {
     pub a_part_is_yours: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_kept: bool,
+    #[serde(default)]
+    pub flash_round_seconds: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scribe: Option<Scribe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +82,7 @@ impl LearningOfRun {
             stub: None,
             a_part_is_yours: false,
             has_kept: false,
+            flash_round_seconds: 0,
             scribe: None,
             fixed: None,
             scribe_failed: false,

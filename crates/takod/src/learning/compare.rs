@@ -65,7 +65,10 @@ pub async fn make_when_both_are_there(daemon: &Arc<Daemon>, session: &SessionId)
                 let files = files_about(&run, &task.evidence, &changed);
                 save(daemon, &run, &left_out, files);
             }
-            What::Skipped { question, debt }
+            What::Skipped {
+                question,
+                debt: Some(debt),
+            }
         }
         Ended::Asked { guess, by } => {
             if guess.answer_with != AnswerWith::Files {

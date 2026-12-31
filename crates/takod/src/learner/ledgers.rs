@@ -61,7 +61,11 @@ pub fn debts(repo: Option<&RepoId>, events: &[&Happened]) -> Vec<SkippedLearning
         })
         .collect();
     let skipped = events.iter().filter_map(|happened| {
-        let What::Skipped { question, debt } = &happened.event.what else {
+        let What::Skipped {
+            question,
+            debt: Some(debt),
+        } = &happened.event.what
+        else {
             return None;
         };
         let is_open = !cleared.contains(debt.as_str());

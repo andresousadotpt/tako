@@ -122,9 +122,9 @@ use tako_protocol::practice::{
     Asks, Format, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
     PracticeItem, PracticeListResult, PracticeOfferParams, PracticeOfferResult,
     PracticeOpenDrillParams, PracticeOpenDrillResult, PracticeQuickItemParams,
-    PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams, PracticeSourceParams,
-    PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis, RightAnswer, SetAside,
-    ShownGap, Tried, Verdict,
+    PracticeQuickItemResult, PracticeReply, PracticeSetAsideParams, PracticeSkipParams,
+    PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis,
+    RightAnswer, SetAside, ShownGap, Tried, Verdict,
 };
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
@@ -3567,6 +3567,7 @@ fn loop_run() -> LoopRun {
         state: LoopRunState::Running,
         shows_evidence: false,
         took_seconds: None,
+        flash_round_seconds: 0,
         no_practice_item: false,
         stages: vec![
             stage(RunStageKind::You, "You", RunStageState::Done, Vec::new()),
@@ -5541,6 +5542,15 @@ fn model_messages() -> Vec<(&'static str, String)> {
         (
             "practice-offer-result",
             result(PracticeOfferResult { items: 3 }),
+        ),
+        (
+            "practice-skip-request",
+            request(
+                method::PRACTICE_SKIP,
+                Some(value(PracticeSkipParams {
+                    session: SessionId("add-retry".to_string()),
+                })),
+            ),
         ),
         (
             "practice-quick-item-request",

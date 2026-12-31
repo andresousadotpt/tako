@@ -408,7 +408,7 @@ fn answered(outcome: Outcome, seconds: u32) -> What {
 fn is_owed(daemon: &Arc<Daemon>, run: &TaskRun, explain: &ExplainBack) {
     let skipped = What::Skipped {
         question: Question::ExplainBack,
-        debt: format!("{}-{}-explain", run.session, run.task.0),
+        debt: Some(format!("{}-{}-explain", run.session, run.task.0)),
     };
     save(daemon, run, explain, skipped);
 }

@@ -13,9 +13,11 @@ use tako_protocol::learner::Area;
 use tako_protocol::practice::{
     Asks, ItemRef, ItemSource, PracticeAnswerParams, PracticeAnswerResult, PracticeChanged,
     PracticeListResult, PracticeOfferParams, PracticeQuickItemParams, PracticeReply,
-    PracticeSetAsideParams, PracticeSourceParams, Recall, RightAnswer, SetAside, ShownGap, Verdict,
+    PracticeSetAsideParams, PracticeSkipParams, PracticeSourceParams, Recall, RightAnswer,
+    SetAside, ShownGap, Verdict,
 };
 use tako_protocol::storage::{RepoId, SettingsSetParams};
+use tako_protocol::task::Task;
 use tako_protocol::types::SessionId;
 use tako_protocol::{code, method};
 
@@ -116,6 +118,14 @@ impl Setup {
             .with_file_name("reviews.jsonl");
         fs::write(&log, format!("{review}\n")).unwrap();
         log
+    }
+
+    fn offer(&self) -> usize {
+        let params = PracticeOfferParams {
+            session: self.test.arms.session.clone(),
+            seen: Vec::new(),
+        };
+        self.test.arms.app.practice_offer(&params).unwrap().items
     }
 
     fn list(&self) -> PracticeListResult {
@@ -382,14 +392,7 @@ fn a_flash_round_asks_an_item_you_know_and_its_answer_says_so() {
 fn a_flash_round_comes_once_an_hour_and_never_when_you_ship() {
     let setup = Setup::new();
     let app = &setup.test.arms.app;
-    let offer = || {
-        let session = setup.test.arms.session.clone();
-        let params = PracticeOfferParams {
-            session,
-            seen: Vec::new(),
-        };
-        app.practice_offer(&params).unwrap().items
-    };
+    let offer = || setup.offer();
     let set = |key: &str, value: &str| {
         let shown = app.get_settings().unwrap().values[key].clone();
         let key = vec![key.to_string()];
@@ -408,4 +411,47 @@ fn a_flash_round_comes_once_an_hour_and_never_when_you_ship() {
     set("learning_dial", "balanced");
     assert_eq!(offer(), 1);
     assert_eq!(offer(), 0);
+}
+
+#[test]
+fn six_skips_make_flash_rounds_rare_and_are_no_debt() {
+    let setup = Setup::new();
+    let app = &setup.test.arms.app;
+    setup.put_with_code("trace", TRACE);
+    setup.was_right_six_days_ago("trace");
+    let last_offer = setup.folder(None).join("flash-round.json");
+    let an_hour_later = || {
+        fs::remove_file(&last_offer).unwrap();
+        setup.offer()
+    };
+    assert_eq!(setup.offer(), 1);
+    let session = setup.test.arms.session.clone();
+    let skip = PracticeSkipParams { session };
+    for _ in 0..5 {
+        app.practice_skip(&skip).unwrap();
+    }
+    assert_eq!(an_hour_later(), 1);
+    app.practice_skip(&skip).unwrap();
+    assert_eq!(an_hour_later(), 0);
+    assert_eq!(setup.offer(), 0);
+    assert_eq!(an_hour_later(), 0);
+    assert_eq!(an_hour_later(), 1);
+    assert_eq!(app.learner_debt().unwrap().skipped, []);
+    let session = SessionId("no-such-session".to_string());
+    let error = app.practice_skip(&PracticeSkipParams { session });
+    assert_eq!(rpc_error(error).code, code::NOT_FOUND);
+}
+
+#[test]
+fn the_seconds_of_a_flash_round_count_in_the_task() {
+    let setup = Setup::new();
+    let item = setup.put_a_flashcard("retry");
+    setup.test.arms.start("writer", "/ship Add a retry");
+    let session = setup.test.arms.session.clone();
+    let forgot = PracticeReply::Rated {
+        recall: Recall::Forgot,
+    };
+    setup.answer_in(Some(session), &item, forgot);
+    let seconds = |task: &Task| task.run.as_ref().map(|run| run.flash_round_seconds);
+    setup.test.until_task(|task| seconds(task) == Some(5));
 }

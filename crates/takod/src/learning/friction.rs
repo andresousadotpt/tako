@@ -29,6 +29,12 @@ pub fn of_the_next(daemon: &Daemon, run: &TaskRun, question: Question) -> Form {
     })
 }
 
+pub fn leaves_out_this_flash_round(daemon: &Daemon) -> bool {
+    daemon.learner().every_line(|lines| {
+        form_of(Question::FlashRound, lines.iter().copied()) == Form::NotThisTime
+    })
+}
+
 fn form_of<'a>(question: Question, lines: impl Iterator<Item = &'a Happened>) -> Form {
     let mut friction = Friction::default();
     for turn in turns(question, lines) {
@@ -155,12 +161,18 @@ impl Friction {
         let skips = self.seen.iter().filter(|own| own.is_none()).count();
         let skips_a_lot = skips >= TOO_MANY_SKIPS;
         match self.asks {
+            Asks::AsUsual if question == Question::FlashRound => {
+                skips_a_lot.then_some(Asks::EveryThird)
+            }
             Asks::AsUsual => skips_a_lot.then_some(Asks::Easier),
             Asks::Easier if answers_again => Some(Asks::AsUsual),
             Asks::Easier => {
                 let helps_less = question != Question::ExplainBack
                     && !self.share_right().went_up_from(self.share_before);
                 (skips_a_lot && helps_less).then_some(Asks::EveryThird)
+            }
+            Asks::EveryThird if question == Question::FlashRound => {
+                answers_again.then_some(Asks::AsUsual)
             }
             Asks::EveryThird => answers_again.then_some(Asks::Easier),
         }
@@ -215,7 +227,7 @@ mod tests {
     }
 
     fn skipped(question: Question) -> What {
-        let debt = "debt".to_string();
+        let debt = Some("debt".to_string());
         What::Skipped { question, debt }
     }
 
@@ -327,6 +339,22 @@ mod tests {
         let question = Question::ExplainBack;
         let many = times(story(), &skipped(question), 40);
         assert_eq!(form_of(question, many.events.iter()), Form::Easier);
+    }
+
+    #[test]
+    fn a_flash_round_has_no_easier_form() {
+        let question = Question::FlashRound;
+        let form = |story: &Story| form_of(question, story.events.iter());
+        let five = times(story(), &skipped(question), 5);
+        assert_eq!(form(&five), Form::Usual);
+        let rarely = times(five, &skipped(question), 1);
+        assert_eq!(form(&rarely), Form::NotThisTime);
+        let left_out = times(rarely.clone(), &What::NotAsked { question }, 2);
+        assert_ne!(form(&left_out), Form::NotThisTime);
+        let miss = answered(question, Outcome::Wrong);
+        let two = times(rarely, &miss, 2);
+        assert_eq!(form(&two), Form::NotThisTime);
+        assert_eq!(form(&times(two, &miss, 1)), Form::Usual);
     }
 
     #[test]

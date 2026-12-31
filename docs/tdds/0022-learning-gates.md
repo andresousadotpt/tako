@@ -316,7 +316,7 @@ The line also goes to the [Scribe](#keep). When no item asks about it yet, it ma
 
 ### Friction
 
-Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. The guess is the question about a feature or a refactor. The hypothesis is a loop's own question, like in the debug loop. It looks at the last 10 tasks since the form last changed:
+Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. A [flash round](0026-flash-rounds.md#friction) counts the same way, with no easier form. The guess is the question about a feature or a refactor. The hypothesis is a loop's own question, like in the debug loop. It looks at the last 10 tasks since the form last changed:
 
 1. **You skipped 6 or more:** tako asks the easier form, like [screen 244](../../design/previews/ship-a-feature/244-easier-question.png). A gap counts as a skip here.
 2. **You skipped 6 or more of those too, and your share right didn't go up:** tako asks every third time.
@@ -353,7 +353,7 @@ How it's built:
 - **One pure function,** in `learning/friction.rs`. It reads the lines of the log and returns the form. It stores nothing of its own, so the log stays the one source.
 - **A question that tako left out** gets its own line in the log, `not_asked`. Without it, tako can't count to three. A question owed because the dial is on Ship gets one too, so it isn't counted as your skip.
 
-At the end of a task, once no question is open, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. Nothing shows when there was no question.
+At the end of a task, once no question is open, the thread says "Learning took 40 seconds of this 12-minute task." It counts the time a question was open in front of you. The answers of a [flash round](0026-flash-rounds.md#friction) count too. Nothing shows when there was no question.
 
 ### Cache warm
 

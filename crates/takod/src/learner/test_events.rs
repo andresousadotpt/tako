@@ -77,7 +77,7 @@ impl Story {
     pub fn skip(self, debt: &str) -> Story {
         self.then(What::Skipped {
             question: Question::Guess,
-            debt: debt.to_string(),
+            debt: Some(debt.to_string()),
         })
     }
 }

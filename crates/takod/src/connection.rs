@@ -607,6 +607,10 @@ impl Connection {
                 id,
                 practice_methods::quick_item(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::PRACTICE_SKIP => self.reply_later(
+                id,
+                practice_methods::skip(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::PRACTICE_STOP_TEST => {
                 self.reply(id, practice_methods::stop_test(&self.daemon, params));
             }

@@ -28,6 +28,7 @@ pub use compare::{PinAt, Verdict};
 pub use dial::{LEARNING_DIAL, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back, line_of_code};
+pub use friction::leaves_out_this_flash_round;
 pub use guess::answer;
 pub use items_follow::items_follow_the_code;
 pub use keep::{

@@ -38,7 +38,8 @@ pub enum What {
     },
     Skipped {
         question: Question,
-        debt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        debt: Option<String>,
     },
     NotAsked {
         question: Question,

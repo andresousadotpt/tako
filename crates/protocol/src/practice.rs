@@ -142,6 +142,11 @@ pub struct PracticeOfferResult {
     pub items: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PracticeSkipParams {
+    pub session: SessionId,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PracticeQuickItemParams {
     pub seen: Vec<ItemRef>,
@@ -303,6 +308,10 @@ impl Client {
         params: &PracticeQuickItemParams,
     ) -> Result<PracticeQuickItemResult, CallError> {
         self.call_with(method::PRACTICE_QUICK_ITEM, params)
+    }
+
+    pub fn practice_skip(&self, params: &PracticeSkipParams) -> Result<Empty, CallError> {
+        self.call_with(method::PRACTICE_SKIP, params)
     }
 
     pub fn practice_stop_test(&self, params: &PracticeStopTestParams) -> Result<Empty, CallError> {

@@ -14,13 +14,13 @@ use tako_protocol::practice::{
 use tako_protocol::repo_settings::LearningDial;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::Confidence;
-use tako_protocol::types::Empty;
+use tako_protocol::types::{Empty, SessionId};
 use tako_protocol::{RpcError, method};
 
 use crate::daemon::Daemon;
 use crate::learner;
 use crate::learner::events::{Answer, Event, Outcome, What};
-use crate::learning::dial_of;
+use crate::learning::{dial_of, leaves_out_this_flash_round};
 use crate::params::field;
 use crate::practice::{
     AskedIn, Body, Checked, Code, Drills, Facts, Format, Item, ItemState, Mark, Marked, Named, Now,
@@ -92,9 +92,30 @@ pub async fn offer(
         let items = items
             .inspect_err(|error| tracing::warn!(%error, "can't offer a flash round"))
             .map_err(disk_error)?;
+        if items > 0 && leaves_out_this_flash_round(&daemon) {
+            let question = Question::FlashRound;
+            of_a_flash_round(&daemon, &params.session, What::NotAsked { question })?;
+            return Ok(PracticeOfferResult { items: 0 });
+        }
         Ok(PracticeOfferResult { items })
     })
     .await
+}
+
+pub async fn skip(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let session: SessionId = field(params.as_ref(), "session")?;
+    daemon.session_file(&session)?;
+    let skipped = What::Skipped {
+        question: Question::FlashRound,
+        debt: None,
+    };
+    blocking(move || of_a_flash_round(&daemon, &session, skipped)).await?;
+    Ok(Empty {})
+}
+
+fn of_a_flash_round(daemon: &Arc<Daemon>, session: &SessionId, what: What) -> Result<(), RpcError> {
+    let event = Event::now(what).in_task(session, None);
+    learner::record(daemon, None, event).map_err(disk_error)
 }
 
 async fn just_ships(daemon: &Arc<Daemon>, session: &SessionFile) -> Result<bool, RpcError> {
@@ -292,6 +313,11 @@ fn save(
         return Ok(result);
     };
     let is_quick = params.flash_round.is_some();
+    if let Some(session) = &params.flash_round {
+        daemon.change_run(session, |run| {
+            run.learning.flash_round_seconds += params.seconds;
+        });
+    }
     let review = Review {
         at: now.at,
         item: own.name.clone(),

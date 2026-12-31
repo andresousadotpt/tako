@@ -121,12 +121,13 @@ impl TaskRows {
 }
 
 fn how_long_learning_took(task: &Task) -> Option<String> {
-    let took = task.run.as_ref()?.took_seconds?;
+    let run = task.run.as_ref()?;
+    let took = run.took_seconds?;
     let answered = |seconds: u32| (seconds > 0).then_some(seconds);
     let waits = task.guess_to_wait_for().is_some() || task.explain_to_wait_for().is_some();
     let guess = task.guess.as_ref().map_or(0, |guess| guess.seconds);
     let explain = task.explain.as_ref().map_or(0, |explain| explain.seconds);
-    let learning = answered(guess + explain).filter(|_| !waits)?;
+    let learning = answered(guess + explain + run.flash_round_seconds).filter(|_| !waits)?;
     Some(learning_took(learning, took))
 }
 
@@ -226,6 +227,19 @@ mod tests {
             let prompt = TaskRow::Prompt(task.prompt.clone());
             assert_eq!(TaskRows::of(Some(&task)).first, [prompt, TaskRow::Plan]);
         }
+    }
+
+    #[test]
+    fn a_flash_round_counts_in_how_long_learning_took() {
+        let mut task = sample_loop(LoopMoment::Running);
+        let mut takes = |seconds: u32| {
+            let run = task.run.as_mut().unwrap();
+            (run.took_seconds, run.flash_round_seconds) = (Some(720), seconds);
+            TaskRows::of(Some(&task)).last
+        };
+        assert!(takes(0).is_empty());
+        let line = "Learning took 40 seconds of this 12-minute task.".to_string();
+        assert_eq!(takes(40), [TaskRow::LearningTook(line)]);
     }
 
     #[test]
