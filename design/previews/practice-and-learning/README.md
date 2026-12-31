@@ -14,3 +14,7 @@ Exports of the page "5 Practice and learning sessions" in [mockups.figcraft](../
 10. [260-no-ai-drill-states-dark.png](260-no-ai-drill-states-dark.png): the same in dark
 11. [261-flash-rounds.png](261-flash-rounds.png): a flash round while arms work, and its row in Settings
 12. [261-flash-rounds-dark.png](261-flash-rounds-dark.png): the same in dark
+13. [269-learning-session.png](269-learning-session.png): a learning session: the pick, the pretest, and the time
+14. [269-learning-session-dark.png](269-learning-session-dark.png): the same in dark
+15. [270-do-it-and-close.png](270-do-it-and-close.png): a learning session: doing it, explaining it, due items, and the close
+16. [270-do-it-and-close-dark.png](270-do-it-and-close-dark.png): the same in dark

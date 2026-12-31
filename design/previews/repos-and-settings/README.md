@@ -43,5 +43,7 @@ Exports of the page "9 Repos and settings" in [mockups.figcraft](../../mockups.f
 39. [257-add-agent-dark.png](257-add-agent-dark.png): the same in dark
 40. [258-getting-an-agent.png](258-getting-an-agent.png): from your first message until an agent answers, and what goes wrong
 41. [258-getting-an-agent-dark.png](258-getting-an-agent-dark.png): the same in dark
+42. [262-no-ai-drills.png](262-no-ai-drills.png): the **No-AI drills** row of Loops and learning, off and on
+43. [262-no-ai-drills-dark.png](262-no-ai-drills-dark.png): the same in dark
 
 Screens 252 and 253 are in [252-loops-and-learning.figcraft](../../waiting/252-loops-and-learning.figcraft) until they move to the page "9 Repos and settings". See [fixes.md](../../fixes.md#repos-and-settings).

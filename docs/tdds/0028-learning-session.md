@@ -11,7 +11,7 @@ It builds on the runner ([TDD 0019](0019-arms-and-loops.md)), the gates ([TDD 00
 - [#281](https://github.com/andresousadotpt/tako/pull/281): questions with three reasons, where `takod` knows the right one.
 - [#282](https://github.com/andresousadotpt/tako/pull/282): the repo's test for a coding exercise.
 
-**The screen:** [screen 16](../../design/previews/practice-and-learning/16-learning.png) shows a session in the [Explore loop](../loops/explore.md), at step 3 of 6. You trace a write through the code, on a map. It doesn't show the Learning loop. [No drawing yet](#no-drawing-yet) lists what's missing.
+**The screen:** [screen 16](../../design/previews/practice-and-learning/16-learning.png) shows a session in the [Explore loop](../loops/explore.md), at step 3 of 6. You trace a write through the code, on a map. It doesn't show the Learning loop. [Drawings](#drawings) lists the screens that do.
 
 The Progress page ([TDD 0027](0027-progress.md)) shows your learning debt. Its **Start** is the short way to clear one skip. A learning session is the long way, with the same [rule](#what-clears-learning-debt).
 
@@ -289,20 +289,12 @@ The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explai
 | `unclear.json` can't be read                        | No row for it. The next close writes a new file                     |
 | No agent is ready                                   | The session can't start, as with any loop                           |
 
-### No drawing yet
+### Drawings
 
-Each needs an approved mockup, in light and dark, before its view is built:
+Screen 16 shows step 3 of a session in the Explore loop. Two more screens show the rest, in light and dark:
 
-1. **The pick:** where it opens, the rows, your last line, naming a topic, the minutes, and the pick with no rows.
-2. **The pretest:** a question, the answers, and no pretest.
-3. **The three forms:** the plan with **Go**, the worked example with its blank, both versions next to each other, and the review of your own code.
-4. **Explain back** in this loop, and **Not checked.**
-5. **Due items** inside a session.
-6. **The close,** and its line at the next start.
-7. **The time limit:** running, standing still, over, and **Keep going.**
-8. **No folder,** in each step that shows code or a repo.
-9. **A narrow window,** for all of them.
-10. **The errors** above, and the session's row in the sidebar, with its words for each step.
+- **[Screen 269](../../design/previews/practice-and-learning/269-learning-session.png):** the pick, the pretest, the time in each state, the row in the sidebar, and a narrow window.
+- **[Screen 270](../../design/previews/practice-and-learning/270-do-it-and-close.png):** the plan with **Go**, the three forms, explain back, due items, and the close.
 
 ## Options
 
@@ -353,15 +345,19 @@ Steps 1 to 5 change no screen.
 3. **The stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
-6. **The mockups** in [No drawing yet](#no-drawing-yet). Each one needs approval before step 7 builds it.
+6. **The drawings:** screens 269 and 270. Done.
 7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.
 8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. TDDs 0021 and 0022 still say what's built today: a blank you hand back always goes to learning debt. Each change goes with the step that makes it.
 9. **The Explore loop** in a learning session, with screen 16. It needs #60.
-10. **Side-by-side check** of the new screens and screen 16, in light and dark, with `make previews`.
+10. **Side-by-side check** of screens 16, 269, and 270, in light and dark, with `make previews`.
 
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screens [269](../../design/previews/practice-and-learning/269-learning-session.png) and [270](../../design/previews/practice-and-learning/270-do-it-and-close.png)** show a learning session from the pick to the close.
 
 What @andresousadotpt decided on 2026-12-29:
 

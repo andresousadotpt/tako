@@ -12,6 +12,7 @@ The screens it feeds:
 
 - [Screen 3](../../design/previews/learn-a-new-codebase/3-graph.png): the graph.
 - [Screen 4](../../design/previews/learn-a-new-codebase/4-repo-map.png): the repo map.
+- [Screens 267](../../design/previews/learn-a-new-codebase/267-repo-map-states.png) and [268](../../design/previews/learn-a-new-codebase/268-graph-states.png): both in dark, in a narrow window, with a new repo, and with errors.
 - [Screen 240](../../design/previews/ship-a-feature/240-keep-a-rule.png): **Keep this rule?**, and the menu on a line you select.
 - [Screen 241](../../design/previews/repos-and-settings/241-reset-the-learner-model.png): **Reset** in Settings.
 - [Screen 20](../../design/previews/progress/20-progress.png): the ledger on the Progress page.
@@ -365,11 +366,15 @@ How the Scribe tells tako:
 4. **Concepts:** `concept_tag` and `learner_get` (#52). The Scribe uses it once #53 starts it.
 5. **The repo map:** `follow_git`, `lines`, `learner.map`, and screen 4 (#60).
 6. **The graph:** `learner.graph` and screen 3 (#60).
-7. **Side-by-side check** of screens 3 and 4 in light and dark, with `make previews`. Before 5 and 6, draw what those screens leave out: the fog of a new repo, dark mode, a narrow window, and the errors above.
+7. **Side-by-side check** of screens 3, 4, 267, and 268, in light and dark, with `make previews`.
 
 ## Open
 
 - **The numbers** in Levels, Knowledge fades, and Read are starting points `[AI INFERRED]`. The log keeps every answer, so they can change after real use without losing anything.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screens [267](../../design/previews/learn-a-new-codebase/267-repo-map-states.png) and [268](../../design/previews/learn-a-new-codebase/268-graph-states.png)** show the states that screens 3 and 4 leave out.
 
 What @andresousadotpt decided on 2026-12-28:
 

@@ -46,7 +46,7 @@ Read on `main` at `14d69857`.
 
 - Every number comes from a file in `~/.tako` that you can open.
 - Deleting a session changes no number.
-- Clearing an item takes it off the ledger at once.
+- Clearing an item takes it out of the count at once. Its row says "Cleared" until you leave the page.
 - The page opens in under 100 ms with a year of events.
 - A month with no work costs you nothing.
 
@@ -181,12 +181,12 @@ The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for 
 
 ### The pet
 
-| What you see                | When                                                                                                      |
-| --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| A tentacle, and a name      | A concept at level 5: "You do it alone"                                                                   |
-| The same, but paler         | Its [check](0021-learner-model.md#knowledge-fades) is due: after a long break, or right after a gap       |
-| It's gone                   | A wrong answer took the concept below level 5                                                             |
-| The name with a dashed edge | The concept nearest to level 5, at level 3 or 4, with a practice item. "2 items to go" is the levels left |
+| What you see                | When                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| A tentacle, and a name      | A concept at level 5: "You do it alone"                                                                    |
+| The same, but paler         | Its [check](0021-learner-model.md#knowledge-fades) is due: after a long break, or right after a gap        |
+| It's gone                   | A wrong answer took the concept below level 5                                                              |
+| The name with a dashed edge | The concept nearest to level 5, at level 3 or 4, with a practice item. "2 levels to go" is the levels left |
 
 - **8 tentacles at most.** With more concepts at level 5, the pet stays at 8. It names the 8 you proved last, and how many more there are.
 - **Time alone takes nothing away.** The levels don't drop with time today: only a check comes due.
@@ -244,23 +244,14 @@ The open page asks again on `learner.changed`, `practice.changed`, and `pull_req
 | **Start** finds no file                  | "The code is gone", as in [Practice](0023-practice.md#errors). The row stays        |
 | `learner.reminded` can't be saved        | Nothing. The app remembers it until it quits                                        |
 
-### Still to draw
+### Drawings
 
-Screen 20 shows one full month in light. No drawing shows these:
+Screen 20 shows one full month in light. Two more screens show the rest, in light and dark, and win where they differ:
 
-1. **The first month, empty,** and one with fewer than 5 guesses.
-2. **Dark mode.**
-3. **A narrow window.**
-4. **The errors** above.
-5. **A long ledger,** and an empty one. Also whether "Black boxes · Skipped" is a label or a filter. In the file, it's one gray text.
-6. **The time learning took.** The issue asks for it, and screen 20 has no place for it.
-7. **"Down from",** no change, and a last month with no number. Also Practice when most answers came with no arm working.
-8. **The pet** with 0 to 8 tentacles, with a pale one, with more than 8 names, and with no next concept.
-9. **The page without the team card,** since sharing isn't built.
-10. **The reminder** in the thread, under "Learning took" and without that line.
-11. **After Start:** the card with its question, a gap, and **Not checked.** Also how you see that an item is cleared, and the row that **Start** can't open.
-12. **A row for each way to skip,** and an old row that doesn't know how. The words about Esc on screen 20 need new ones, and "the cache fix" turns into a file's name.
-13. **The words for concepts:** "Concepts proven", and "It grows one for each concept you master." SyncBanner and queue are code, so the pet needs other names.
+- **[Screen 263](../../design/previews/progress/263-progress-states.png):** the page in a full month, in the first month, in a narrow window, and with errors. **Learning took** is the fifth number. There's no team card, because sharing isn't built.
+- **[Screen 264](../../design/previews/progress/264-ledger-and-pet.png):** the pet from 0 to 8 tentacles, and with pale ones. The other texts of a number. A long ledger shows the 4 oldest rows and **Show all**. **Clear one**, the card after **Start**, and the reminder.
+
+"2 black boxes · 3 skipped" over the ledger is a label, not a filter.
 
 ## Options
 
@@ -299,17 +290,21 @@ Steps 1 to 4 need no drawing. Step 1 comes first, because each deleted session l
 2. **Say more in the log:** `session_made_at`, `learning_off`, `how` and `seconds` of a skip, and the concepts of a guess, an explain back, and a blank.
 3. **Clear a skip:** `learner.clear` with its check, and the order and sessions of `learner.debt`.
 4. **Count the month:** `progress.month`, with the pet.
-5. **Draw** what's under [Still to draw](#still-to-draw). @andresousadotpt approves it.
+5. **The drawings:** screens 263 and 264. Done.
 6. **The page:** the numbers, the ledger, **Start**, and the card.
 7. **The pet.**
 8. **The reminder.**
-9. **Side-by-side check** of screen 20 and the new screens, in light and dark, with `make previews`.
+9. **Side-by-side check** of screens 20, 263, and 264, in light and dark, with `make previews`.
 
 Each step updates the docs it touches, like the file list in [TDD 0003](0003-storage.md#tako) and the events in [TDD 0021](0021-learner-model.md#data).
 
 ## Open
 
 Nothing.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screens [263](../../design/previews/progress/263-progress-states.png) and [264](../../design/previews/progress/264-ledger-and-pet.png)** show the page, the ledger, the pet, **Clear one**, and the reminder.
 
 What @andresousadotpt decided on 2026-12-29:
 

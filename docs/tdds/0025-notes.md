@@ -24,7 +24,7 @@ The screens:
 | [250](../../design/previews/notes/250-narrow-list.png) | The list in a narrow window             | Yes      |
 | [251](../../design/previews/notes/251-narrow-note.png) | An open note in a narrow window         | Yes      |
 
-@andresousadotpt approved screens 248 to 251 on 2026-12-30. [Still to draw](#still-to-draw) lists what no screen shows.
+@andresousadotpt approved screens 248 to 251 on 2026-12-30. [Drawings](#drawings) lists the rest.
 
 ### What exists today
 
@@ -278,23 +278,19 @@ Retries must use the same **key**, or the server can't spot a repeat.
 | The index is being built               | The notes found so far, and "Indexing…"                                                                          |
 | A link, a delete, or an undo           | "tako can't change this note." with the reason. Nothing changed                                                  |
 
-### Still to draw
+### Drawings
 
-Nobody builds these before @andresousadotpt approves a drawing:
+Screens 248 to 251 show the list. Two more show the rest, in light and dark:
 
-1. **The note while you edit,** with its marks. It's the biggest one.
-2. **The menus** of **Repo**, **Area**, and **+ Link**, also with nothing in them.
-3. **Delete:** a **Delete note** row in the menu of a right-click on a note in the list, ⌫ on the picked row, and the line with **Undo**.
-4. **"Saved as a note."** under an arm's answer, and "There's no answer to save yet."
-5. **What went wrong:** a note with broken fields in the list and open, a note that can't open, a failed save, a list that can't load, and "Indexing…".
-6. **The banners of screen 77** on the Notes page, and **Compare** for a note.
+- **[Screen 265](../../design/previews/notes/265-write-a-note.png):** a note while you read it and while you write, a new note, **+ Link**, and the menus of **Repo** and **Area**.
+- **[Screen 266](../../design/previews/notes/266-delete-and-errors.png):** **Delete note** and **Undo**, "Saved as a note.", the errors above, the banners of a note that changed or was deleted, and **Compare**.
 
-These texts on screen 19 change when it's drawn again:
+They replace these texts of screen 19:
 
-- **The last line of the page** says "Capture from anywhere: ⌥⌘N" and shows how to dictate. ⌥⌘N works in tako only, and dictation isn't built yet, so the line names only ⌥⌘N, and "note" in ⌘K, as ways to make a note in tako.
-- **The file name** at the bottom of the note gets its day, like `2026-12-28-idempotency-keys.md`.
+- **The last line of the page** says "Capture from anywhere: ⌥⌘N" and shows how to dictate. ⌥⌘N works in tako only, and dictation isn't built yet. So the line names only ⌥⌘N, and "note" in ⌘K, as ways to make a note in tako.
+- **The file name** at the bottom of the note has its day, like `2026-12-28-idempotency-keys.md`.
 - **The bottom line** also says which arms get the note, like "Shown to every arm".
-- **"Retro:"** goes away from the title. A note starts with your words.
+- **"Retro:"** is gone from the title. A note starts with your words.
 
 ## Options
 
@@ -339,19 +335,23 @@ Each step is one pull request, and leaves tako working.
 1. **The file and the index.** `notes/file`, the two tables, the fields that the index reads, broken files, and `session` in the retro's note.
 2. **What an arm gets.** The four rules, for `search` and `read`. Update [TDD 0007](0007-mcp.md) and [Notes](../learning/notes.md).
 3. **List and search.** `note.list`, `note.get`, `note.list_filters`, `note.changed`, and the speed check.
-4. **The drawings** in [Still to draw](#still-to-draw), in light and dark. Steps 5 to 9 wait for their own drawings only.
+4. **The drawings:** screens 265 and 266. Done.
 5. **The page, to read.** The list, the search, the filters, the open note, and screens 248 to 251. Notes in the palette.
 6. **Write.** `note.create`, the editor in the page, saving, a file that changed, the buttons, ⌥⌘N, and **New note**. Update [TDD 0003](0003-storage.md), [TDD 0009](0009-theme.md), and [TDD 0013](0013-command-palette.md) with the exception for a note's text.
 7. **Links.** `note.find_links`, `note.link`, and the menu.
 8. **Delete and undo.** `.trash`, `note.delete`, and `note.restore`.
 9. **Save this.** `note.save_answer`, and the line in the thread.
-10. **Side-by-side check** of screens 19 and 248 to 251, and the new ones, in light and dark, with `make previews`.
+10. **Side-by-side check** of screens 19, 248 to 251, 265, and 266, in light and dark, with `make previews`.
 
 #59 is done after step 10. "Bots can write notes" moves to #86.
 
 ## Open
 
 The numbers with no source are first guesses `[AI INFERRED]`: the times between saves, 100 rows, 80 characters, 1 MiB, and 10,000 notes.
+
+What @andresousadotpt decided on 2026-12-31:
+
+- **Screens [265](../../design/previews/notes/265-write-a-note.png) and [266](../../design/previews/notes/266-delete-and-errors.png)** show how you write and delete a note, and what fails.
 
 What @andresousadotpt decided on 2026-12-29:
 

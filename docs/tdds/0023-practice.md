@@ -321,7 +321,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 3. **The page** (#55, #54): every format but the drill, **Read this**, **Too hard**, **Flag**, and the count in the sidebar. You rate your own words, and a blank that differs from the source. Done.
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox. Done.
-6. **The no-AI drill,** with screens 259 and 260. Done, but for its row in Settings: that needs a picture of its own first. Until then, set `no_ai_drills: on` in `settings.yaml`.
+6. **The no-AI drill,** with screens 259 and 260. Done, but for its row in Settings, on [screen 262](../../design/previews/repos-and-settings/262-no-ai-drills.png). Until then, set `no_ai_drills: on` in `settings.yaml`.
 7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
 
 ## Open
@@ -332,6 +332,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 What @andresousadotpt decided on 2026-12-31:
 
 - **Screens [259](../../design/previews/practice-and-learning/259-no-ai-drill.png) and [260](../../design/previews/practice-and-learning/260-no-ai-drill-states.png)** show the no-AI drill.
+- **Screen [262](../../design/previews/repos-and-settings/262-no-ai-drills.png)** shows the **No-AI drills** row in Settings. It starts off.
 - **The clock of a drill stops** while a test runs, and when you leave the editor.
 - **You can finish after the 5 minutes.** A pass then counts as Hard.
 - **Show the code ends the drill,** and it comes back tomorrow.
