@@ -113,6 +113,8 @@ The watcher sees a new, changed, or deleted file after 250 ms. `takod` indexes i
 | Not `.md`, or its path has a dot name | tako ignores it, like `.trash/a.md`                                                                                 |
 | A link to another file or folder      | The walk doesn't follow it, and tako never writes through it                                                        |
 
+A value that tako can't use breaks the fields too: a `by` that isn't one of the three, an `at` that isn't a day or a time, or an empty `repo`.
+
 tako never repairs a file. A note with broken fields gets no filter and no **+ Link** until you fix them, and no arm sees it: tako can't tell which repo it's about.
 
 ### Find
@@ -129,11 +131,11 @@ The list shows all notes, the last changed one first. That's the time of the fil
 
 **The index.** A migration adds two tables, and takes the notes out of `files`, so the next walk reads them all again:
 
-| Table        | Holds                                                                                |
-| ------------ | ------------------------------------------------------------------------------------ |
-| `docs`       | As today. For a note, `author` is `by`, `created` is `at`, and `repo_id` is `repo`   |
-| `notes`      | Per note: `name`, `session`, the first words for the list, and why it can't be read  |
-| `note_areas` | One row per link to an area: the note, `code` or `concept`, and the path or the name |
+| Table        | Holds                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `docs`       | As today. For a note, `author` is `by`, `created` is `at`, and `repo_id` is `repo`                             |
+| `notes`      | Per note: `name`, `session`, the first words for the list, and why it can't be read                            |
+| `note_areas` | One row per link to an area: the note, `code` or `concept`, the path or the name, and a key to compare them by |
 
 The command palette finds notes with `docs.search`, as [TDD 0013](0013-command-palette.md) plans. It gets the action **New note** too.
 

@@ -1,6 +1,6 @@
 pub mod arm;
 pub mod check;
-mod fields;
+pub mod fields;
 mod folder;
 pub mod loop_file;
 pub mod name;

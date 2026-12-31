@@ -435,18 +435,39 @@ CREATE TABLE chunks (
     symbol     TEXT,
     lang       TEXT
 );
+
+CREATE TABLE notes (
+    doc_id       INTEGER PRIMARY KEY REFERENCES docs(id) ON DELETE CASCADE,
+    name         TEXT,
+    session      TEXT,
+    first_words  TEXT NOT NULL,
+    error        TEXT,
+    error_line   INTEGER,
+    error_column INTEGER
+);
+
+CREATE TABLE note_areas (
+    id      INTEGER PRIMARY KEY,
+    doc_id  INTEGER NOT NULL REFERENCES notes(doc_id) ON DELETE CASCADE,
+    kind    TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    key     TEXT NOT NULL
+);
 ```
 
-| Table      | Holds                                                                                                                                         |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repos`    | Each repo ID, and the remote it came from                                                                                                     |
-| `folders`  | Each folder tako has seen, and its repo ID                                                                                                    |
-| `roots`    | What tako indexes: `tako` for `~/.tako`, `library` for a library repo or folder. Its state: `ready`, `indexing`, or `stopped`, with the error |
-| `files`    | Every indexed file, with its size, modified time, and `blake3` hash                                                                           |
-| `docs`     | One row per note, fact, episode, `MEMORY.md`, or `knowledge.md`. `kind` says which. `bot` and `repo_id` scope bot memory                      |
-| `docs_fts` | FTS5 over `docs`, as an external content table                                                                                                |
-| `chunks`   | One row per code chunk: where it is now. tantivy holds the text                                                                               |
+| Table        | Holds                                                                                                                                         |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repos`      | Each repo ID, and the remote it came from                                                                                                     |
+| `folders`    | Each folder tako has seen, and its repo ID                                                                                                    |
+| `roots`      | What tako indexes: `tako` for `~/.tako`, `library` for a library repo or folder. Its state: `ready`, `indexing`, or `stopped`, with the error |
+| `files`      | Every indexed file, with its size, modified time, and `blake3` hash                                                                           |
+| `docs`       | One row per note, fact, episode, `MEMORY.md`, or `knowledge.md`. `kind` says which. `bot` and `repo_id` scope bot memory                      |
+| `docs_fts`   | FTS5 over `docs`, as an external content table                                                                                                |
+| `chunks`     | One row per code chunk: where it is now. tantivy holds the text                                                                               |
+| `notes`      | What only a note has: `name`, `session`, its first words, and why tako can't read it                                                          |
+| `note_areas` | One row per link from a note to a code area or a concept                                                                                      |
 
+- **Notes** have two more tables ([TDD 0025](0025-notes.md#find)). In `docs`, a note's `author` is its field `by`, `created` is `at`, and `repo_id` is `repo`.
 - **Why `docs` holds the body.** An external content table reads its text from `docs`, so `snippet()` and `highlight()` work for search results. Notes and memory are small, so the copy costs little.
 - **Keep FTS5 in step** with triggers on `docs`, as the FTS5 docs show: insert after insert, `'delete'` then insert after update, `'delete'` after delete.
 - **Ranking.** `ORDER BY bm25(docs_fts, 5.0, 1.0)`, so a hit in the title counts 5 times a hit in the body `[AI INFERRED]` weights.
@@ -512,6 +533,7 @@ update files, commit SQLite, commit tantivy
 - **Commit order.** tantivy first, then SQLite. A crash between the two leaves the old hash in `files`, so the next start indexes the file again. Each add deletes its `chunk_id` first, so adding a chunk twice is safe.
 - A deleted file deletes its `files` row. The cascade removes its `docs` and `chunks` rows. The indexer deletes its chunks from tantivy. A deleted folder deletes every row under it.
 - Notes and memory files skip the chunk step: one file is one `docs` row.
+- A changed path that goes through a link inside `notes/`, `memory/`, or `repos/` leaves the index, as the walk skips it too.
 - **Order.** `~/.tako` first, since it's small and you search it most. Library roots after, at utility priority `[AI INFERRED]`, so indexing doesn't slow your work.
 
 ### Full rebuild

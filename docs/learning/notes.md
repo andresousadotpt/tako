@@ -14,7 +14,7 @@ Notes are only notes. [Business knowledge](model.md#business-knowledge) and the 
 
 A note is a full Markdown page: headings, lists, links, code blocks. Write a short line or a long page.
 
-The first lines of the file say who wrote it, when, and for which repo. tako writes them for you. Everything below them is yours.
+The first lines of the file say who wrote it, when, for which repo, and in which session. tako writes them for you. Everything below them is yours.
 
 ## Find your notes
 

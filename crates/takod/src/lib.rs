@@ -121,4 +121,3 @@ pub use peer::{is_same_user, own_user_id};
 pub use practice::try_it::{TestFolders, test_command, test_policy};
 pub use serve::{run, run_until, serve};
 pub use watcher::DEBOUNCE;
-pub use yaml::{Frontmatter, UnclosedFrontmatter, split_frontmatter};

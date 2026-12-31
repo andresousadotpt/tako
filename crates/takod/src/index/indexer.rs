@@ -3,12 +3,13 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use tako_protocol::index::RootKind;
+use tako_protocol::index::{DocKind, RootKind};
 
 use crate::index::chunks::{self, MAX_CODE_FILE_BYTES};
 use crate::index::code::ChunkPlace;
-use crate::index::docs;
 use crate::index::store::{FileStamp, Root, Store, StoreResult};
+use crate::index::{docs, notes, walk};
+use crate::notes::file::first_bytes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -50,8 +51,11 @@ fn index_file(
         RootKind::Tako => docs::place(Path::new(relative)),
         RootKind::Library => None,
     };
+    let is_note = doc_place
+        .as_ref()
+        .is_some_and(|place| place.kind == DocKind::Note);
     let indexable = match root.kind {
-        RootKind::Tako => doc_place.is_some(),
+        RootKind::Tako => doc_place.is_some() && !walk::goes_through_a_link(&root.path, path),
         RootKind::Library => metadata.len() <= MAX_CODE_FILE_BYTES,
     };
     if !indexable {
@@ -63,7 +67,11 @@ fn index_file(
     if known.as_ref().is_some_and(|known| known.stamp == stamp) {
         return Ok(Outcome::Unchanged);
     }
-    let bytes = fs::read(path)?;
+    let bytes = if is_note {
+        first_bytes(path)?
+    } else {
+        fs::read(path)?
+    };
     let hash = blake3::hash(&bytes);
     if let Some(known) = known.filter(|known| known.hash == hash.as_bytes()) {
         store.update_stamp(known.id, stamp)?;
@@ -76,6 +84,7 @@ fn index_file(
     let text = String::from_utf8_lossy(&bytes);
     let file_id = store.save_file(root, relative, stamp, hash.as_bytes())?;
     match doc_place {
+        Some(place) if is_note => store.save_doc(file_id, &notes::read(place, path, &bytes))?,
         Some(place) => store.save_doc(file_id, &docs::read(place, path, &text))?,
         None => save_code(store, root, relative, file_id, &text)?,
     }

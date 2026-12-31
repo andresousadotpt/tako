@@ -11,6 +11,7 @@ use crate::index::chunks::{Chunk, ChunkId, chunk_id_text};
 use crate::index::code::{ChunkPlace, CodeIndex, CodeWriter};
 use crate::index::database::{self, OpenError};
 use crate::index::docs::Doc;
+use crate::index::notes;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Root {
@@ -282,13 +283,14 @@ impl Store {
     }
 
     pub fn save_doc(&self, file_id: i64, doc: &Doc) -> StoreResult<()> {
-        self.db.execute(
+        let doc_id = self.db.query_row(
             "INSERT INTO docs (file_id, kind, bot, repo_id, author, created, title, body)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (file_id) DO UPDATE
              SET kind = excluded.kind, bot = excluded.bot, repo_id = excluded.repo_id,
                  author = excluded.author, created = excluded.created,
-                 title = excluded.title, body = excluded.body",
+                 title = excluded.title, body = excluded.body
+             RETURNING id",
             params![
                 file_id,
                 doc.place.kind.as_str(),
@@ -299,8 +301,11 @@ impl Store {
                 doc.title,
                 doc.body
             ],
+            |row| row.get(0),
         )?;
-        Ok(())
+        doc.note
+            .as_ref()
+            .map_or(Ok(()), |note| notes::save(&self.db, doc_id, note))
     }
 
     pub fn save_chunks(

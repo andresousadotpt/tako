@@ -1,5 +1,5 @@
 mod areas;
-mod concepts;
+pub mod concepts;
 pub mod events;
 mod ledgers;
 mod level;

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
+use tako_protocol::note::WrittenBy;
 use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
 use tako_protocol::task::TaskCloseCompareParams;
 use tako_protocol::types::Empty;
@@ -10,7 +11,7 @@ use time::OffsetDateTime;
 
 use super::keep;
 use crate::daemon::Daemon;
-use crate::notes::{self, NewNote, WrittenBy};
+use crate::notes::{self, NewNote};
 use crate::params::field;
 use crate::tasks;
 
@@ -66,6 +67,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         let note = NewNote {
             by: WrittenBy::You,
             repo: repo.as_ref(),
+            session: Some(&params.session),
             text,
         };
         notes::save(home, &note, OffsetDateTime::now_utc())

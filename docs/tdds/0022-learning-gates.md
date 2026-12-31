@@ -304,6 +304,7 @@ The note is a new file in `~/.tako/notes`, named after its day and its first wor
 by: you
 at: 2026-12-28T19:04:05Z
 repo: github.com/example/sync-service
+session: add-retry
 ---
 
 That a retry can save a write twice.

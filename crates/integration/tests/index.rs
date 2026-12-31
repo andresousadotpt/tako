@@ -18,7 +18,7 @@ use tako_testkit::{TempHome, sample};
 use tempfile::TempDir;
 
 const POLL: Duration = Duration::from_millis(20);
-const OAUTH_NOTE: &str = "---\nauthor: you\ncreated: 2026-12-15\n---\n# OAuth refresh\n\nRefresh tokens expire after thirty days.\n";
+const OAUTH_NOTE: &str = "---\nby: you\nat: 2026-12-15T09:00:00Z\n---\n# OAuth refresh\n\nRefresh tokens expire after thirty days.\n";
 const EMAIL_FACT: &str =
     "---\ntype: preference\ncreated: 2026-12-15\n---\n\nOnly emails from people need an answer.\n";
 const USER_CODE: &str = "pub fn getUserName(id: u32) -> String {\n    format!(\"user {id}\")\n}\n";

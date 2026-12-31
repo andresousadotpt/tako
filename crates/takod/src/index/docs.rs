@@ -3,9 +3,10 @@ use std::path::{Component, Path};
 use serde::Deserialize;
 use tako_protocol::index::DocKind;
 
+use crate::index::notes::NoteRow;
+use crate::notes::NOTES;
 use crate::yaml;
 
-const NOTES: &str = "notes";
 const MEMORY: &str = "memory";
 const REPOS: &str = "repos";
 const CORE_MEMORY_FILE: &str = "MEMORY.md";
@@ -30,6 +31,7 @@ pub struct Doc {
     pub body: String,
     pub author: Option<String>,
     pub created: Option<String>,
+    pub note: Option<NoteRow>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -53,11 +55,7 @@ pub fn place(relative: &Path) -> Option<DocPlace> {
     }
     let parts = normal_parts(relative)?;
     match parts.first()?.as_str() {
-        NOTES if parts.len() > 1 => Some(DocPlace {
-            kind: DocKind::Note,
-            bot: None,
-            repo: None,
-        }),
+        NOTES => note_place(&parts[1..]),
         MEMORY => memory_place(&parts[1..]),
         REPOS => knowledge_place(&parts[1..]),
         _ => None,
@@ -71,6 +69,15 @@ fn normal_parts(path: &Path) -> Option<Vec<String>> {
             _ => None,
         })
         .collect()
+}
+
+fn note_place(parts: &[String]) -> Option<DocPlace> {
+    let is_hidden = parts.iter().any(|part| part.starts_with('.'));
+    (!parts.is_empty() && !is_hidden).then_some(DocPlace {
+        kind: DocKind::Note,
+        bot: None,
+        repo: None,
+    })
 }
 
 fn memory_place(parts: &[String]) -> Option<DocPlace> {
@@ -123,6 +130,7 @@ pub fn read(place: DocPlace, path: &Path, text: &str) -> Doc {
         body: body.to_string(),
         author: fields.author,
         created: fields.created.as_ref().and_then(scalar_text),
+        note: None,
         place,
     }
 }
@@ -180,7 +188,13 @@ mod tests {
             place_of("notes/2026/retry.md"),
             expected(DocKind::Note, None, None)
         );
-        assert_eq!(place_of("notes/picture.png"), None);
+        for path in [
+            "notes/picture.png",
+            "notes/.trash/2026-12-29/a.md",
+            "notes/.draft.md",
+        ] {
+            assert_eq!(place_of(path), None, "{path}");
+        }
     }
 
     #[test]
@@ -242,24 +256,21 @@ mod tests {
 
     #[test]
     fn reads_the_title_and_fields() {
-        let place = place_of("notes/oauth.md").unwrap();
+        let path = "memory/inbox/facts/oauth.md";
         let text =
-            "---\nauthor: tako\ncreated: 2026-12-15\n---\n# OAuth refresh\n\nTokens expire.\n";
-        let doc = read(place, Path::new("notes/oauth.md"), text);
+            "---\nauthor: inbox\ncreated: 2026-12-15\n---\n# OAuth refresh\n\nTokens expire.\n";
+        let doc = read(place_of(path).unwrap(), Path::new(path), text);
         assert_eq!(doc.title, "OAuth refresh");
-        assert_eq!(doc.author.as_deref(), Some("tako"));
+        assert_eq!(doc.author.as_deref(), Some("inbox"));
         assert_eq!(doc.created.as_deref(), Some("2026-12-15"));
         assert_eq!(doc.body, "# OAuth refresh\n\nTokens expire.\n");
     }
 
     #[test]
     fn with_no_heading_the_title_is_the_file_name() {
-        let place = place_of("notes/retry.md").unwrap();
-        let doc = read(
-            place,
-            Path::new("notes/retry.md"),
-            "Back off and try again.\n",
-        );
+        let path = "memory/inbox/facts/retry.md";
+        let text = "Back off and try again.\n";
+        let doc = read(place_of(path).unwrap(), Path::new(path), text);
         assert_eq!(doc.title, "retry");
     }
 }

@@ -34,6 +34,7 @@ pub mod method;
 pub mod mode;
 pub mod model;
 pub mod name_match;
+pub mod note;
 pub mod permission;
 pub mod practice;
 pub mod pull_request;

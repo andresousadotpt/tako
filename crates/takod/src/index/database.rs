@@ -7,7 +7,10 @@ use rusqlite_migration::{M, Migrations};
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("migrations/0001-indexes.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("migrations/0001-indexes.sql")),
+        M::up(include_str!("migrations/0002-notes.sql")),
+    ])
 }
 
 #[derive(Debug)]
@@ -81,6 +84,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 1);
+    }
+
+    #[test]
+    fn an_old_database_forgets_its_notes_so_the_next_walk_reads_them_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("tako.db");
+        let mut old = Connection::open(&path).unwrap();
+        migrations().to_version(&mut old, 1).unwrap();
+        old.execute_batch(
+            "INSERT INTO roots (id, path, kind, state) VALUES (1, '/home', 'tako', 'ready');
+             INSERT INTO files (id, root_id, path, size, mtime_ns, hash)
+             VALUES (1, 1, 'notes/keys.md', 1, 1, x'00'), (2, 1, 'memory/inbox/MEMORY.md', 1, 1, x'00');
+             INSERT INTO docs (file_id, kind, title, body)
+             VALUES (1, 'note', 'Keys', 'retry'), (2, 'memory', 'Inbox', 'retry');",
+        )
+        .unwrap();
+        drop(old);
+        let writer = open_writer(&path, &migrations()).unwrap();
+        let count = |sql: &str| -> i64 { writer.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT count(*) FROM files"), 1);
+        assert_eq!(count("SELECT count(*) FROM docs WHERE kind = 'note'"), 0);
+        let found = "SELECT count(*) FROM docs_fts WHERE docs_fts MATCH 'retry'";
+        assert_eq!(count(found), 1);
+        assert_eq!(count("SELECT count(*) FROM notes"), 0);
     }
 
     #[test]

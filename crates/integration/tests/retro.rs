@@ -100,6 +100,7 @@ fn your_line_is_a_note_with_the_repo() {
     assert_eq!(notes.len(), 1);
     assert!(notes[0].contains("by: you\n"), "{}", notes[0]);
     assert!(notes[0].contains("repo: github.com/example/sync-service\n"));
+    assert!(notes[0].contains("session: retry\n"), "{}", notes[0]);
     assert!(notes[0].ends_with(&format!("\n{LINE}\n")));
 }
 

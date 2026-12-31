@@ -7,6 +7,7 @@ mod docs;
 mod folders;
 mod indexer;
 mod live;
+mod notes;
 mod report;
 pub mod search;
 mod store;
