@@ -113,7 +113,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 | `sessions/<session>.yaml`             | `debt_reminded`: the reminder was shown                                                                                  |
 
 - **`merged.jsonl`** gets its line where tako notes that a PR ended. When `takod` starts, it also adds the merged PRs that your sessions still have. It never adds the same `url` twice.
-- **What's lost stays lost:** PRs of sessions you deleted before this ships, and PRs that merge after you delete their session.
+- **What's lost stays lost:** PRs of sessions you deleted before this ships, PRs that merge after you delete their session, and old merges that tako saved without a time.
 - **`learning_off`** means that the dial was on Ship, or the loop has `learning: none`. A black box takes it from its newest `shipped` event, never from a skip. Ship mode doesn't always leave a skip: in an area you know, Balanced wouldn't ask for a guess either.
 - **`session_made_at`** tells two sessions with the same name apart. A task is the session's name, this time, and the task's number, everywhere `takod` counts per task or per session, and where **Start** looks for the session. The ID of a new skip holds the time too, so clearing one skip never clears another.
 - **A question that tako leaves out** after many skips is no skip and no debt. Easier questions (#53) log it as a `not_asked` event of its own, and this page doesn't count it.

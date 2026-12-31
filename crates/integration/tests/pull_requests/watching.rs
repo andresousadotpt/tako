@@ -8,7 +8,7 @@ use super::*;
 
 const OFTEN: Duration = Duration::from_millis(100);
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
-const MERGED_AT: &str = "2026-12-21T10:00:00Z";
+pub const MERGED_AT: &str = "2026-12-21T10:00:00Z";
 const HEADERS: &str = "headers:\n";
 pub const GH_ETAG: &str = r#"\"5b1f0c2e\""#;
 const GLAB_ETAG: &str = r#"W/\"5b1f0c2e\""#;

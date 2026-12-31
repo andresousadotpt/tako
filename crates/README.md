@@ -365,6 +365,7 @@ The `pull_requests` module pushes and opens what you approve ([TDD 0011](../docs
 | `poll.rs`              | Do that every 60 seconds for each open pull request, with its ETag. After an error, wait longer each time                                   |
 | `send.rs`              | The steps: commit, push, open, and link, each for every repo before the next                                                                |
 | `clean_up.rs`          | Remove a worktree after its merge, if nobody uses it and nothing is lost ([TDD 0011](../docs/tdds/0011-git.md#after-a-pull-request-merges)) |
+| `merged_log.rs`        | Add each merged pull request once to its repo's `merged.jsonl`, which stays when you delete the session                                     |
 | `merged_with_no_pr.rs` | Find a branch you merged in a repo that can't have a pull request, when you open its session and every 60 seconds after                     |
 | `go_on.rs`             | A new worktree from the newest base branch, when you write to an arm after a merge                                                          |
 | `body.rs`              | A pull request's text: your summary, then the repo's part of the story                                                                      |

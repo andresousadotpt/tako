@@ -10,6 +10,7 @@ use tako_protocol::pull_request::{
 use tako_protocol::types::{PullRequestsEnded, SessionId};
 
 use super::check::SavedCheck;
+use super::merged_log::{Line, Merged};
 use super::merged_with_no_pr::Merge;
 use crate::atomic;
 use crate::git_hosts::PullRequest;
@@ -104,6 +105,21 @@ impl SavedRepo {
         self.ended.as_ref().map(|ended| ended.how)
     }
 
+    fn merged(&self) -> Option<Merged> {
+        let ended = self
+            .ended
+            .as_ref()
+            .filter(|ended| ended.how == PullRequestEnd::Merged)?;
+        let opened = self.pull_request.as_ref()?;
+        Some(Merged {
+            repo: opened.repo.clone(),
+            line: Line {
+                at: ended.at.as_deref()?.parse().ok()?,
+                url: opened.url.clone(),
+            },
+        })
+    }
+
     pub fn opens_later(&self) -> bool {
         self.added_later && self.pull_request.is_none()
     }
@@ -135,6 +151,10 @@ impl SavedRepo {
 }
 
 impl Saved {
+    pub fn merged(&self) -> Vec<Merged> {
+        self.repos.iter().filter_map(SavedRepo::merged).collect()
+    }
+
     pub fn how_all_ended(&self) -> Option<PullRequestsEnded> {
         if self.has_other_work {
             return None;

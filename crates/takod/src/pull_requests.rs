@@ -8,6 +8,7 @@ pub mod go_on;
 mod host_checks;
 mod lfs;
 mod links;
+mod merged_log;
 mod merged_with_no_pr;
 pub mod open;
 mod order;

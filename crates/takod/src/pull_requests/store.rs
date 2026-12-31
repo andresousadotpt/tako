@@ -13,6 +13,7 @@ use tokio::sync::Mutex as Turn;
 use super::check::{Facts, Running, SavedCheck};
 use super::clean_up::is_merged;
 use super::file::{self, Saved, SavedRepo};
+use super::merged_log;
 use super::scan::IdKey;
 use crate::sessions::SESSIONS;
 use crate::worktrees::snapshot::milliseconds_now;
@@ -42,6 +43,7 @@ struct State {
 }
 
 pub struct PullRequestStore {
+    home: PathBuf,
     sessions: PathBuf,
     state: Mutex<State>,
 }
@@ -49,6 +51,7 @@ pub struct PullRequestStore {
 impl PullRequestStore {
     pub fn new(home: &Path) -> PullRequestStore {
         PullRequestStore {
+            home: home.to_path_buf(),
             sessions: home.join(SESSIONS),
             state: Mutex::default(),
         }
@@ -72,6 +75,10 @@ impl PullRequestStore {
             if let Err(error) = file::write(&self.sessions, session, &known.saved) {
                 tracing::warn!(%error, %session, "can't write a pull requests file");
             }
+            let mut merged = known.saved.merged();
+            let known_before = before.merged();
+            merged.retain(|one| !known_before.contains(one));
+            merged_log::add(&self.home, &merged);
         });
     }
 
@@ -151,7 +158,9 @@ impl PullRequestStore {
 
     pub fn load(&self, sessions: &[SessionId]) {
         for session in sessions {
-            self.with(session, |_| {});
+            self.with(session, |known| {
+                merged_log::add(&self.home, &known.saved.merged());
+            });
         }
     }
 
@@ -409,9 +418,15 @@ mod tests {
                 at: Some("2026-12-21T10:00:00Z".to_string()),
             });
         });
+        let log = home.path().join("repos/github.com/acme/api/merged.jsonl");
+        let line =
+            "{\"at\":\"2026-12-21T10:00:00Z\",\"url\":\"https://github.com/acme/api/pull/12\"}\n";
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), line);
+        std::fs::remove_file(&log).unwrap();
         let restarted = PullRequestStore::new(home.path());
         assert_eq!(restarted.ended(), []);
         restarted.load(&[retry()]);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), line);
         let (session, ended) = restarted.ended().remove(0);
         assert_eq!((session, ended.how), (retry(), PullRequestEnd::Merged));
         assert_eq!(ended.at.as_deref(), Some("2026-12-21T10:00:00Z"));

@@ -18,6 +18,8 @@ pub struct Review {
     pub item: String,
     pub rating: Rating,
     pub seconds: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arms_worked: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +116,7 @@ mod tests {
             item: "why-a-key".to_string(),
             rating,
             seconds: 12,
+            arms_worked: Some(true),
         }
     }
 
@@ -126,7 +129,7 @@ mod tests {
         let path = home.path().join("repos/github.com/acme/api/reviews.jsonl");
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "{\"at\":\"2026-12-28T10:00:00Z\",\"item\":\"why-a-key\",\"rating\":\"good\",\"seconds\":12}\n"
+            "{\"at\":\"2026-12-28T10:00:00Z\",\"item\":\"why-a-key\",\"rating\":\"good\",\"seconds\":12,\"arms_worked\":true}\n"
         );
         fs::write(&path, "broken\n").unwrap();
         log.append(review("2026-12-30", Rating::Again)).unwrap();

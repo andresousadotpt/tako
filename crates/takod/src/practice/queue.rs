@@ -168,6 +168,7 @@ mod tests {
             item: item.to_string(),
             rating: Rating::Good,
             seconds: 4,
+            arms_worked: None,
         }
     }
 

@@ -1,10 +1,10 @@
 use tako_protocol::arm::{ArmId, NewWorktreeUpdate};
-use tako_protocol::pull_request::{DeleteWorktreeParams, KeepWorktreeParams};
+use tako_protocol::pull_request::{DeleteWorktreeParams, KeepWorktreeParams, OpenedPullRequest};
 use tako_protocol::session::{ConfirmedWorktree, SessionDeleteParams, UncommittedWorktree};
 use tako_protocol::terminal::{GridSize, TerminalOpenParams, TerminalStart};
 use tako_protocol::worktree::{Watching, Worktree};
 
-use super::watching::{GH_ETAG, both_are_watched, is_merged_on_the_host, wait_until};
+use super::watching::{GH_ETAG, MERGED_AT, both_are_watched, is_merged_on_the_host, wait_until};
 use super::*;
 
 const NEXT_TURN: &str = "steps:\n    - expect:\n          method: initialize\n          reply: { agentCapabilities: { loadSession: true } }\n    - expect: session/load\n    - expect: session/prompt\n    - write: { path: later.rs, text: \"two\\n\" }\n    - end_turn\n";
@@ -262,4 +262,24 @@ fn deleting_the_session_forgets_the_merged_commits() {
     deleted.unwrap();
     assert_eq!(hidden_references(&setup.api), 0);
     assert!(!setup.api.worktree.exists());
+}
+
+#[test]
+fn a_merged_pull_request_stays_in_its_repos_log_when_you_delete_the_session() {
+    let setup = both_are_watched();
+    api_is_merged(&setup);
+    wait_until_removed(&setup.api);
+    let opened = setup.get().pull_requests;
+    let is_api = |one: &&OpenedPullRequest| one.worktree == setup.api.worktree;
+    let merged = opened.iter().find(is_api).unwrap();
+    let deleted = setup.viewer.delete_session(&SessionDeleteParams {
+        session: setup.session().clone(),
+        discard: Vec::new(),
+        delete_anyway: Vec::new(),
+        end_terminals: Vec::new(),
+    });
+    deleted.unwrap();
+    let repo = setup.arms.takod.home().join("repos").join(&merged.repo.0);
+    let line = format!("{{\"at\":\"{MERGED_AT}\",\"url\":\"{}\"}}\n", merged.url);
+    assert_eq!(fs::read_to_string(repo.join("merged.jsonl")).unwrap(), line);
 }

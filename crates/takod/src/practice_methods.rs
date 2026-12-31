@@ -76,6 +76,7 @@ pub async fn answer(
         reply: field(params.as_ref(), "reply")?,
         seconds: field(params.as_ref(), "seconds")?,
     };
+    let arms_worked = !daemon.arms().working().is_empty();
     let own = named(&daemon, &params.item)?;
     let test = match &params.reply {
         PracticeReply::Gap { shown, .. } | PracticeReply::Drill { shown, .. } => {
@@ -101,6 +102,7 @@ pub async fn answer(
             marked,
             tried: None,
             diff,
+            arms_worked,
         })
     });
     let mut answered = read.await?;
@@ -119,6 +121,7 @@ struct Answered {
     marked: Marked,
     tried: Option<Tried>,
     diff: Option<String>,
+    arms_worked: bool,
 }
 
 fn test_you_saw(
@@ -190,6 +193,7 @@ fn save(
         marked,
         tried,
         diff,
+        arms_worked,
         ..
     } = answered;
     let (mark, gap) = match (checked, &tried) {
@@ -234,6 +238,7 @@ fn save(
         item: own.name.clone(),
         rating,
         seconds: params.seconds,
+        arms_worked: Some(arms_worked),
     };
     daemon.practice().review(repo, review).map_err(disk_error)?;
     if is_over {

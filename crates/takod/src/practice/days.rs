@@ -144,6 +144,7 @@ mod tests {
             item: "why".to_string(),
             rating,
             seconds: 5,
+            arms_worked: None,
         }
     }
 

@@ -86,11 +86,13 @@ The middle and the last button match Anki's own words for Good and Easy.
     "at": "2026-12-28T10:04:00Z",
     "item": "why-does-the-retry-send-a",
     "rating": "good",
-    "seconds": 12
+    "seconds": 12,
+    "arms_worked": true
 }
 ```
 
 - **`item`** is the name of its file, without `.md`. A line from before the item was made belongs to an older file with the same name, and doesn't count.
+- **`arms_worked`** says if an arm worked when you answered. The [Progress page](0027-progress.md#the-numbers) needs it. An old line doesn't have it.
 - **What FSRS knows isn't saved.** `takod` counts it from the log when it starts, and keeps it in memory. So a new version of FSRS needs no migration.
 - **No copy in SQLite.** 20 answers a day are 7,300 lines a year, and memory holds them all.
 - **You change the file by hand?** `takod` reads it again. It skips a line it can't read, and says so in its own log.

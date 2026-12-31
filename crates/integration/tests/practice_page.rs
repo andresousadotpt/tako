@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use jiff::{ToSpan, ZonedDateTime};
 use tako_integration::arms::{params, rpc_error};
 use tako_integration::git::git;
-use tako_integration::loops::{Actor, LoopTest, turn};
+use tako_integration::loops::{Actor, HOME, LoopTest, turn};
 use tako_integration::{WAIT, next_notification_named};
 use tako_protocol::learner::Area;
 use tako_protocol::practice::{
@@ -293,4 +293,28 @@ fn an_item_that_isnt_there_is_not_found() {
     let source = PracticeSourceParams { item };
     let error = setup.test.arms.app.practice_source(&source);
     assert_eq!(rpc_error(error).code, code::NOT_FOUND);
+}
+
+#[test]
+fn the_review_log_says_if_an_arm_worked_when_you_answered() {
+    let setup = Setup::new();
+    let item = setup.put_a_flashcard("retry");
+    let forgot = PracticeReply::Rated {
+        recall: Recall::Forgot,
+    };
+    setup.answer(&item, forgot.clone());
+    let waits = format!(
+        "    - expect: session/prompt\n    - wait_for_file: \"{HOME}/asked\"\n    - end_turn\n"
+    );
+    setup.test.set_turns("writer", &waits);
+    setup.test.arms.start("writer", "Add the retry");
+    setup.test.until_prompted("writer");
+    setup.answer(&item, forgot);
+    let log = setup.test.home.path().join("practice/reviews.jsonl");
+    let log = fs::read_to_string(log).unwrap();
+    let worked: Vec<&str> = log
+        .lines()
+        .map(|line| line.rsplit_once(',').unwrap().1)
+        .collect();
+    assert_eq!(worked, ["\"arms_worked\":false}", "\"arms_worked\":true}"]);
 }
