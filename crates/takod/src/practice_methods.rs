@@ -278,7 +278,7 @@ fn save(
         ..
     } = answered;
     let (mark, gap) = match (checked, &tried) {
-        (Some(Checked { mark, gap }), _) => (mark, gap),
+        (Some(Checked { mark, gap, .. }), _) => (mark, gap),
         (None, Some(tried)) => (Mark::of_a_test(&params.reply, tried), None),
         (None, None) => (marked.mark, None),
     };

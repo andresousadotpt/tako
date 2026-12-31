@@ -48,6 +48,7 @@ use crate::only_holder::close_unless_only_holder;
 use crate::params::field;
 use crate::peer;
 use crate::practice_methods;
+use crate::progress_methods;
 use crate::pull_request_methods;
 use crate::pull_request_story;
 use crate::repo_methods;
@@ -596,6 +597,9 @@ impl Connection {
             ),
             method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
             method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
+            method::PROGRESS_MONTH => {
+                self.reply_later(id, progress_methods::month(Arc::clone(&self.daemon)));
+            }
             method::PRACTICE_LIST => {
                 self.reply_later(id, practice_methods::list(Arc::clone(&self.daemon)));
             }

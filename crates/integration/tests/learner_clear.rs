@@ -20,7 +20,7 @@ const MODES: &str = "modes:\n    option: mode\n    read_only: { value: plan }\n 
 const OPTIONS: &str = "configOptions: [{ id: mode, name: Mode, type: select, currentValue: write, options: [{ value: plan, name: Plan }, { value: write, name: Write }] }]";
 const HANGS: &str = "    - expect: session/prompt\n    - wait_for_cancel\n";
 const RULES: &str = "permissions:\n    deny:\n        - read(prices.ts)\n";
-const RIGHT: &str = r#"{"verdict": "right"}"#;
+const RIGHT: &str = r#"{"verdict": "right", "why": "It sends each change once."}"#;
 const GAP: &str = r#"{"verdict": "close", "gap": "It also waits."}"#;
 const WEB: &str = "www.example.com/acme/web";
 
@@ -156,7 +156,8 @@ fn a_right_one_clears_the_skip_in_every_repo() {
 
     let token = sample::github_token();
     let result = setup.explain("one", &format!("It sends the change, {token}"), false);
-    assert_eq!(result, LearnerClearResult::Right);
+    let why = Some("It sends each change once.".to_string());
+    assert_eq!(result, LearnerClearResult::Right { why });
     assert!(setup.owed().is_empty());
     assert_eq!(owed_on_the_web(), 0);
     let of_the_repo = [setup.repo.clone()];

@@ -127,6 +127,10 @@ use tako_protocol::practice::{
     PracticeSourceParams, PracticeSourceResult, PracticeStopTestParams, RatingDays, ReadThis,
     RightAnswer, SetAside, ShownGap, Tried, Verdict,
 };
+use tako_protocol::progress::{
+    LearningTime, MostAnswers, NextTentacle, Pet, PracticedItems, Predictions, ProgressMonthResult,
+    ProvenConcepts, Shipped, Tentacle,
+};
 use tako_protocol::pull_request::link::PullRequestLink;
 use tako_protocol::pull_request::story::{
     PullRequestReadAgainParams, PullRequestReadParams, PullRequestReadResult, PullRequestReading,
@@ -5230,6 +5234,46 @@ fn what_waits_for_you() -> LearnerDebtResult {
     }
 }
 
+fn a_month() -> ProgressMonthResult {
+    ProgressMonthResult {
+        first_day: "2026-12-01".to_string(),
+        shipped: Shipped {
+            pull_requests: 14,
+            repos: 4,
+        },
+        predictions: Predictions {
+            this_month: Share {
+                answers: 21,
+                percent: Some(62),
+            },
+            last_month: Share {
+                answers: 3,
+                percent: None,
+            },
+        },
+        concepts: ProvenConcepts { proven: 9, new: 3 },
+        practice: PracticedItems {
+            items: 41,
+            most: Some(MostAnswers::WhileArmsWorked),
+        },
+        learning_took: LearningTime {
+            seconds_in_tasks: 6000,
+            seconds_in_practice: 7800,
+        },
+        pet: Pet {
+            mastered: 1,
+            tentacles: vec![Tentacle {
+                concept: "retries".to_string(),
+                check_is_due: true,
+            }],
+            next: Some(NextTentacle {
+                concept: "dead letters".to_string(),
+                levels_to_go: 2,
+            }),
+        },
+    }
+}
+
 fn arm_usage() -> ArmUsage {
     ArmUsage {
         context: Some(ContextUse {
@@ -5368,7 +5412,9 @@ fn model_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "learner-clear-right-result",
-            result(LearnerClearResult::Right),
+            result(LearnerClearResult::Right {
+                why: Some("It gets a new token before the old one ends.".to_string()),
+            }),
         ),
         (
             "learner-clear-gap-result",
@@ -5380,6 +5426,11 @@ fn model_messages() -> Vec<(&'static str, String)> {
             "learner-clear-not-checked-result",
             result(LearnerClearResult::NotChecked),
         ),
+        (
+            "progress-month-request",
+            request(method::PROGRESS_MONTH, None),
+        ),
+        ("progress-month-result", result(a_month())),
         (
             "learner-state-request",
             request(method::LEARNER_STATE, None),

@@ -8,7 +8,7 @@ mod level;
 mod log;
 mod logs;
 mod reset;
-mod results;
+pub mod results;
 pub mod shipped;
 pub mod tags;
 #[cfg(test)]
@@ -33,8 +33,7 @@ pub use reset::reset;
 
 use concepts::{Concepts, Key};
 use events::{Event, Happened, OneSession, What};
-pub use level::KNOWN_FROM;
-use level::Standing;
+pub use level::{HIGHEST, KNOWN_FROM, Standing};
 use logs::Logs;
 use tags::NewTag;
 

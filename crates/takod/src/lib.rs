@@ -69,6 +69,8 @@ mod peer;
 mod plain_folders;
 mod practice;
 mod practice_methods;
+mod progress;
+mod progress_methods;
 mod pull_request_methods;
 mod pull_request_story;
 mod pull_requests;

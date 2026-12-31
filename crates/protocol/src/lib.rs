@@ -37,6 +37,7 @@ pub mod name_match;
 pub mod note;
 pub mod permission;
 pub mod practice;
+pub mod progress;
 pub mod pull_request;
 pub mod repo_or_folder;
 pub mod repo_settings;

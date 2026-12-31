@@ -42,14 +42,9 @@ pub fn weakest(abilities: &[AbilityShare]) -> Ability {
 pub fn calibration(events: &[&Happened]) -> Vec<ConfidenceShare> {
     let share = |confidence| {
         let own = |answer: &&Answer| answer.confidence == Some(confidence);
-        let right = share_right(events, own, ANSWERS_PER_CONFIDENCE);
-        let is_enough = right.answers >= ENOUGH_FOR_CALIBRATION;
         ConfidenceShare {
             confidence,
-            right: Share {
-                percent: right.percent.filter(|_| is_enough),
-                ..right
-            },
+            right: with_enough_answers(share_right(events, own, ANSWERS_PER_CONFIDENCE)),
         }
     };
     CONFIDENCES.into_iter().map(share).collect()
@@ -57,10 +52,27 @@ pub fn calibration(events: &[&Happened]) -> Vec<ConfidenceShare> {
 
 fn share_right(events: &[&Happened], own: impl Fn(&&Answer) -> bool, newest: usize) -> Share {
     let answers = events.iter().rev().filter_map(|happened| happened.answer());
+    share_of(
+        answers
+            .filter(own)
+            .take(newest)
+            .map(|answer| answer.outcome),
+    )
+}
+
+pub fn with_enough_answers(share: Share) -> Share {
+    let is_enough = share.answers >= ENOUGH_FOR_CALIBRATION;
+    Share {
+        percent: share.percent.filter(|_| is_enough),
+        ..share
+    }
+}
+
+pub fn share_of(outcomes: impl Iterator<Item = Outcome>) -> Share {
     let (mut count, mut halves) = (0_u32, 0_u32);
-    for answer in answers.filter(own).take(newest) {
+    for outcome in outcomes {
         count += 1;
-        halves += match answer.outcome {
+        halves += match outcome {
             Outcome::Right => 2,
             Outcome::Close => 1,
             Outcome::Wrong => 0,

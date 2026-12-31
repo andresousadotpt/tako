@@ -1,11 +1,15 @@
+use std::env;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use tako_protocol::session::with_a_tilde;
 use tako_protocol::storage::RepoId;
 
+use crate::error::without_code;
 use crate::json_lines;
+use crate::repos_with::repos_with;
 use crate::trust::record::{create_folder, repo_folder};
 
 const MERGED_FILE: &str = "merged.jsonl";
@@ -38,6 +42,25 @@ fn add_once(home: &Path, repo: &RepoId, line: &Line) -> io::Result<()> {
     }
     create_folder(&folder)?;
     json_lines::append(&path, line)
+}
+
+pub fn every(home: &Path) -> io::Result<Vec<Merged>> {
+    let mut merged = Vec::new();
+    for repo in repos_with(MERGED_FILE, home) {
+        let path = repo_folder(home, &repo).join(MERGED_FILE);
+        let lines = read(&path).map_err(|error| cant_read(&path, &error))?;
+        merged.extend(lines.into_iter().map(|line| Merged {
+            repo: repo.clone(),
+            line,
+        }));
+    }
+    Ok(merged)
+}
+
+fn cant_read(path: &Path, error: &io::Error) -> io::Error {
+    let path = with_a_tilde(path, env::home_dir().as_deref());
+    let reason = without_code(error);
+    io::Error::new(error.kind(), format!("can't read {path}: {reason}"))
 }
 
 fn read(path: &Path) -> io::Result<Vec<Line>> {

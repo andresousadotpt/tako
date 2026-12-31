@@ -32,10 +32,15 @@ const ANSWER: &str = r#"Answer with only this JSON, and nothing before or after 
 
 {"verdict": "right, close, or wrong", "gap": "The one thing, or an empty text when it's right"}"#;
 
+const ANSWER_WITH_WHY: &str = r#"Answer with only this JSON, and nothing before or after it:
+
+{"verdict": "right, close, or wrong", "gap": "The one thing, or an empty text when it's right", "why": "When it's right: what the code does, in one short, simple sentence. Else an empty text"}"#;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checked {
     pub mark: Mark,
     pub gap: Option<String>,
+    pub why: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -43,6 +48,8 @@ struct Raw {
     verdict: RawVerdict,
     #[serde(default)]
     gap: String,
+    #[serde(default)]
+    why: String,
 }
 
 #[derive(Deserialize)]
@@ -88,7 +95,10 @@ pub fn prompt_to_explain(explains: &ToExplain, words: &str, sealed: &Sealed) -> 
         sealed.part("code", &code, LONGEST_CODE),
         sealed.part("their-answer", words, LONGEST_WORDS),
     ];
-    format!("{TASK}\n\n{ONLY_THE_CODE}{}\n\n{ANSWER}\n", parts.concat())
+    format!(
+        "{TASK}\n\n{ONLY_THE_CODE}{}\n\n{ANSWER_WITH_WHY}\n",
+        parts.concat()
+    )
 }
 
 pub fn prompt(facts: &Facts, words: &str, sealed: &Sealed) -> String {
@@ -123,15 +133,23 @@ pub fn read_verdict(text: &str, known_values: &[String]) -> Option<Checked> {
         let mut values = serde_json::Deserializer::from_str(&text[start..]).into_iter::<Raw>();
         values.next()?.ok()
     })?;
-    let gap = raw.gap.split_whitespace().collect::<Vec<&str>>().join(" ");
-    let gap = why::plain_text(&gap, LONGEST_GAP, known_values);
+    let one_line = |text: &str| {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        why::plain_text(&words.join(" "), LONGEST_GAP, known_values)
+    };
+    let gap = one_line(&raw.gap);
     let (mark, gap) = match (raw.verdict, gap) {
         (RawVerdict::Right, _) => (Mark::Right, None),
         (RawVerdict::Close, None) => return None,
         (RawVerdict::Close, gap) => (Mark::Close, gap),
         (RawVerdict::Wrong, gap) => (Mark::Wrong, gap),
     };
-    Some(Checked { mark, gap })
+    let is_right = mark == Mark::Right;
+    Some(Checked {
+        mark,
+        gap,
+        why: one_line(&raw.why).filter(|_| is_right),
+    })
 }
 
 #[cfg(test)]
@@ -211,11 +229,19 @@ mod tests {
             close,
             Some(Checked {
                 mark: Mark::Close,
-                gap
+                gap,
+                why: None,
             })
         );
         let right = read("{\"verdict\": \"right\", \"gap\": \"Nothing\"}").unwrap();
         assert_eq!((right.mark, right.gap), (Mark::Right, None));
+        let why = |verdict: &str| {
+            let text =
+                format!(r#"{{"verdict": "{verdict}", "gap": "x", "why": "It saves once."}}"#);
+            read(&text).unwrap().why
+        };
+        assert_eq!(why("right").as_deref(), Some("It saves once."));
+        assert_eq!(why("wrong"), None);
         assert_eq!(read("{\"verdict\": \"close\"}"), None);
         assert_eq!(read("{\"verdict\": \"maybe\"}"), None);
         assert_eq!(read("I can't say."), None);

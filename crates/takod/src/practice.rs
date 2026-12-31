@@ -39,7 +39,7 @@ pub use offer::flash_rounds_are_on;
 pub use proven::{Passed, ProvenTest, runs_a_test};
 pub use queue::Practice;
 pub use ready::{Drills, Now};
-pub use reviews::{AskedIn, REVIEWS_FILE, Rating, Review};
+pub use reviews::{AskedIn, REVIEWS_FILE, Rating, Review, ReviewLog};
 pub use shelf::{Named, PRACTICE, Shelf, name_of};
 pub use shown::{next_day, rating_days, shown};
 pub use source_lines::{Lines, SourceLines};

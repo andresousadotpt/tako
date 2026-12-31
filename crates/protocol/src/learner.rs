@@ -161,7 +161,7 @@ pub struct LearnerClearParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum LearnerClearResult {
-    Right,
+    Right { why: Option<String> },
     Gap { gap: Option<String> },
     NotChecked,
 }

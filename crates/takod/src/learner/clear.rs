@@ -49,7 +49,7 @@ pub async fn explain(
         return Ok(LearnerClearResult::Gap { gap: checked.gap });
     }
     clear(daemon, &skip.debt, &[file])?;
-    Ok(LearnerClearResult::Right)
+    Ok(LearnerClearResult::Right { why: checked.why })
 }
 
 pub fn clear(daemon: &Arc<Daemon>, picked: &str, explained: &[RepoFile]) -> Result<(), RpcError> {

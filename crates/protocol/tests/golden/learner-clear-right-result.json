@@ -1,1 +1,1 @@
-{"id":1,"jsonrpc":"2.0","result":{"kind":"right"}}
+{"id":1,"jsonrpc":"2.0","result":{"kind":"right","why":"It gets a new token before the old one ends."}}

@@ -91,7 +91,7 @@ The files with no repo, `learner/events.jsonl` and `practice/reviews.jsonl`, cou
 - **Fewer than 5 guesses** give no percentage. [Calibration](0021-learner-model.md#calibration) uses the same limit.
 - **A push isn't a shipped PR.** Each push writes a `shipped` event, so those would count one PR several times.
 - **A branch you merge with no PR** doesn't count: the number says "PRs".
-- **"Most while arms worked"** shows when it's true for more than half of this month's answers that know it.
+- **"Most while arms worked"** shows when it's true for more than half of this month's answers that know it, and "most with no arm working" when it's false for more than half.
 
 **The page says "concept", not "area".** In the [glossary](../../GLOSSARY.md), an area is a concept or a code area, and only concepts count here.
 
@@ -155,7 +155,7 @@ A black box is done once you've read the file. For a skip, a card also asks "Wha
 
 1. **You write** one or two sentences, with the code in view.
 2. **The [helper agent](0023-practice.md#how-each-format-is-checked) of the Practice page checks them.** It needs no session and has no tools. It gets the question, your words, and the code: the change when the session still has it, else the file.
-3. **Right:** `takod` writes an `answered` event with `question: explain_back`, and a `cleared` one.
+3. **Right:** `takod` writes an `answered` event with `question: explain_back`, and a `cleared` one. The card says in one sentence what the code does.
 4. **A gap:** the card shows it, and you can try once more. After a second gap, the answer counts as wrong, and the skip stays.
 5. **Nobody can check it:** no agent is ready, it takes over 20 seconds, or it's a file that agents can't read. Nothing counts, and the skip stays.
 
@@ -188,7 +188,7 @@ The words are from the [urgent loop](../loops/urgent.md). It has **Start**, for 
 | It's gone                   | A wrong answer took the concept below level 5                                                             |
 | The name with a dashed edge | The concept nearest to level 5, at level 3 or 4, with a practice item. "2 items to go" is the levels left |
 
-- **8 tentacles at most.** With more concepts at level 5, the pet stays at 8.
+- **8 tentacles at most.** With more concepts at level 5, the pet stays at 8. It names the 8 you proved last, and how many more there are.
 - **Time alone takes nothing away.** The levels don't drop with time today: only a check comes due.
 - **A skip changes nothing.** A gap, like "I don't know", makes the check due now. So the tentacle gets paler at once, but it stays.
 - **Proven and mastered differ.** Level 4 is proven, and level 5 is mastered. So the page can show 9 proven concepts and 5 tentacles, the numbers of screen 20.
