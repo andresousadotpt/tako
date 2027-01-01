@@ -36,3 +36,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0026](0026-flash-rounds.md)      | Flash rounds: when tako offers 3 quick items while arms work, which items fit, how it aims for 85% right, and how a round ends                     | Accepted |
 | [0027](0027-progress.md)          | The Progress page: the month's numbers, the ledger with Start, the pet, and one learning-debt reminder per session                                 | Accepted |
 | [0028](0028-learning-session.md)  | The learning session: the Learning loop, the pick, the time limit, the pretest, a form for your level, and how learning debt gets cleared          | Accepted |
+| [0029](0029-trace.md)             | The trace in the Explore loop: the Reader's map, how you find each hop, and what counts                                                            | Accepted |

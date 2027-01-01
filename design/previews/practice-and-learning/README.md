@@ -18,3 +18,5 @@ Exports of the page "5 Practice and learning sessions" in [mockups.figcraft](../
 14. [269-learning-session-dark.png](269-learning-session-dark.png): the same in dark
 15. [270-do-it-and-close.png](270-do-it-and-close.png): a learning session: doing it, explaining it, due items, and the close
 16. [270-do-it-and-close-dark.png](270-do-it-and-close-dark.png): the same in dark
+17. [272-trace.png](272-trace.png): the trace in the Explore loop: the map, the hops, and each answer
+18. [272-trace-dark.png](272-trace-dark.png): the same in dark

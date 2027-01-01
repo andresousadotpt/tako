@@ -329,6 +329,15 @@ A coding exercise's card has a `command` only when that command can run. The ans
 - **Other files in your home folder.** A test can still read what isn't a known login file, like the `.env` of another repo. It has no network, but the card shows the last lines of its output.
 - **What FSRS learns from you.** The default numbers come from many people. Your own need a few hundred reviews first.
 
+What @andresousadotpt decided on 2027-01-01, for parts of the page that no screen shows:
+
+- **The filter** has a "No repo" row.
+- **Check** is under the lines to put in order.
+- **A flashcard's question** is above the blue box, as in screens 245 and 246, not inside it.
+- **A wrong answer in your own words** says "Not yet." in red, with what's missing.
+- **Read this** shows the address of a page, because an item has no title for its links.
+- **A long file name** is cut in the footer.
+
 What @andresousadotpt decided on 2026-12-31:
 
 - **Screens [259](../../design/previews/practice-and-learning/259-no-ai-drill.png) and [260](../../design/previews/practice-and-learning/260-no-ai-drill-states.png)** show the no-AI drill.
