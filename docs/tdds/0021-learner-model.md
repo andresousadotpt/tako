@@ -180,7 +180,7 @@ The people are made up `[AI INFERRED]`. The simulation shows only that the rule 
 - **For the dose grid,** only files with an event count, and each file counts the same. If every file counted, a folder with 200 files would stay "new" for months, even when you know the part you work in.
 - **You know it** when that average is 4 or more, and no check is due. Everything else is new. No events: new.
 - **No area in the prompt:** the files with an event in the last 30 days.
-- **No repo:** the concepts whose names are in the prompt. None: new.
+- **No repo and no folder of yours:** the concepts whose names are in the prompt. None: new.
 
 `Found.known` in the plan already has a place for the answer. Today it's always "new" ([TDD 0001](0001-token-use.md)).
 
@@ -253,7 +253,7 @@ The Scribe tags files with concepts. It gets one tool on tako's MCP server ([TDD
 - **You can fix it.** `concepts.json` has a list of other names. Move one there, and the two become one.
 - **A concept's level** comes from the answers that name it, in all repos.
 - **A bridge** goes from a concept at level 4 or 5 to a file with the same concept at level 0. The graph shows at most 3: the ones in repos you worked on last.
-- **It's a proposal, not a write.** `takod` checks the name's length, redacts it, and drops files that aren't in the repo. In a task with two repos, it looks in the arm's own repo first. A concept with no file is fine, like a topic with no repo.
+- **It's a proposal, not a write.** `takod` checks the name's length, redacts it, and drops files that aren't in the repo. In a task with two repos, it looks in the arm's own repo first. A concept with no file is fine, like a topic with no repo. It also drops files in the session's [scratch folder](0017-no-repo.md#a-session-with-no-folder), because they go away with the session.
 - **A file you broke by hand stays as it is.** `takod` can't count `concepts.json` or a tag again, so it never writes over a file it can't read.
 
 `learner_get` ([TDD 0007](0007-mcp.md)) takes a path or a concept. It returns the level in words, the weakest ability, the last proven date, and a file's concepts. Every arm can call it, so the Coach asks at your level.

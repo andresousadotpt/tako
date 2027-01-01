@@ -20,6 +20,7 @@ mod a_folder_of_yours;
 mod delete;
 mod in_a_repo;
 mod language_servers;
+mod learning;
 mod loops;
 #[cfg(all(target_os = "macos", debug_assertions))]
 mod save_as;

@@ -176,6 +176,7 @@ One Markdown file per item. You own it, and can change it.
 
 - **With a repo:** `~/.tako/repos/<repo ID>/practice/<slug>.md`
 - **With no repo:** `~/.tako/practice/<slug>.md`
+- **With no folder:** the same place. The source is a page, never code in the [scratch folder](0017-no-repo.md#a-session-with-no-folder), which goes away with the session.
 
 ```markdown
 ---
@@ -310,7 +311,7 @@ session: add-retry
 That a retry can save a write twice.
 ```
 
-`repo` is the session's first one. A session with no repo has none.
+`repo` is the session's first one. A session with no folder has none.
 
 The line also goes to the [Scribe](#keep). When no item asks about it yet, it makes one. It counts toward the task's limit.
 

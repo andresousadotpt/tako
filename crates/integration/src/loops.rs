@@ -28,10 +28,22 @@ pub struct Actor<'a> {
     pub turns: &'a str,
 }
 
+#[derive(Clone, Copy)]
+enum WorksIn {
+    TheRepo,
+    NoFolder,
+}
+
 pub struct LoopTest {
     pub arms: Arms,
     pub home: Arc<TempHome>,
     pub repo: tempfile::TempDir,
+    setup: Setup,
+}
+
+#[derive(Clone, Copy)]
+struct Setup {
+    works_in: WorksIn,
     coach: CoachTimes,
     change: fn(&mut Config),
 }
@@ -65,13 +77,16 @@ fn script(home: &Path, agent: &str, opens: &str, turns: &str) -> String {
     format!("log: {log}\nsteps:\n{OPENS}{opens}\n{turns}")
 }
 
-fn open(home: &Arc<TempHome>, repo: &Path, coach: CoachTimes, change: fn(&mut Config)) -> Arms {
+fn open(home: &Arc<TempHome>, repo: &Path, setup: Setup) -> Arms {
     let takod = TestTakod::start_shared(Arc::clone(home), |config| {
-        config.coach = coach;
+        config.coach = setup.coach;
         config.shipped_agents = Vec::new();
-        change(config);
+        (setup.change)(config);
     });
-    Arms::open(takod, &[repo])
+    match setup.works_in {
+        WorksIn::TheRepo => Arms::open(takod, &[repo]),
+        WorksIn::NoFolder => Arms::open(takod, &[]),
+    }
 }
 
 impl LoopTest {
@@ -113,6 +128,31 @@ impl LoopTest {
         loop_file: &str,
         actors: &[Actor],
     ) -> LoopTest {
+        let setup = Setup {
+            works_in: WorksIn::TheRepo,
+            coach,
+            change,
+        };
+        LoopTest::set_up(repo, setup, fake_agent, loop_file, actors)
+    }
+
+    pub fn prepare_with_no_folder(fake_agent: &str, loop_file: &str, actors: &[Actor]) -> LoopTest {
+        let setup = Setup {
+            works_in: WorksIn::NoFolder,
+            coach: CoachTimes::default(),
+            change: |_| {},
+        };
+        let repo = repo_with_readme("# api\n");
+        LoopTest::set_up(repo, setup, fake_agent, loop_file, actors)
+    }
+
+    fn set_up(
+        repo: tempfile::TempDir,
+        setup: Setup,
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
         let home = Arc::new(TempHome::new());
         let scripts: Vec<String> = actors
             .iter()
@@ -139,11 +179,10 @@ impl LoopTest {
         }
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
         LoopTest {
-            arms: open(&home, repo.path(), coach, change),
+            arms: open(&home, repo.path(), setup),
             home,
             repo,
-            coach,
-            change,
+            setup,
         }
     }
 
@@ -153,16 +192,14 @@ impl LoopTest {
             arms,
             home,
             repo,
-            coach,
-            change,
+            setup,
         } = self;
         drop(arms);
         LoopTest {
-            arms: open(&home, repo.path(), coach, change),
+            arms: open(&home, repo.path(), setup),
             home,
             repo,
-            coach,
-            change,
+            setup,
         }
     }
 

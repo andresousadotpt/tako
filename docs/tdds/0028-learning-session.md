@@ -175,7 +175,7 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 
 "What's still unclear?" is the retro with another question. Your line is saved as a [note](../learning/notes.md) by you, as the retro's is today. The Scribe can make an item of it.
 
-**Who sees the note:** arms in a session with the same repo can find it. A note with no repo is shown to every arm ([TDD 0025](0025-notes.md#what-an-arm-gets)). With no folder, the note must get no `repo`. Today it gets the ID of the scratch folder.
+**Who sees the note:** arms in a session with the same repo can find it. A note with no repo is shown to every arm ([TDD 0025](0025-notes.md#what-an-arm-gets)). With no folder, the note gets no `repo`.
 
 `takod` also writes a pointer to the note in `~/.tako/learner/unclear.json`. It holds no text of yours:
 
@@ -210,7 +210,7 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 
 **The black box ledger** needs no new event. A file leaves it with your first answer about it, or when you read it or write in it ([TDD 0021](0021-learner-model.md#ledgers)).
 
-**With no folder,** events and items go to the ID of the scratch folder today, which goes away with the session. They must go to `learner/events.jsonl` and `~/.tako/practice/`, with the concepts of the topic. The Coach names 1 to 3 concepts with the pretest. `takod` first matches them to the ones you have.
+**With no folder,** events and items go to `learner/events.jsonl` and `~/.tako/practice/`, with the concepts of the topic. The scratch folder goes away with the session, so nothing names a file in it. The Coach names 1 to 3 concepts with the pretest. `takod` first matches them to the ones you have.
 
 **Practice items** from this session need a source that stays: code in `HEAD`, or a page. Never the exercise.
 
@@ -340,7 +340,7 @@ Screen 16 shows step 3 of a session in the Explore loop. Two more screens show t
 
 Steps 1 to 5 change no screen.
 
-1. **No folder:** events and items with no repo go to their own files. `debt` becomes optional in `skipped`, as [TDD 0026](0026-flash-rounds.md#friction) also plans. The note of the close gets no scratch folder as its repo.
+1. **No folder:** events and items with no repo go to their own files. `debt` is optional in `skipped`, as in [TDD 0026](0026-flash-rounds.md#friction). A note gets no scratch folder as its repo. Done.
 2. **The pick:** `learning.suggest` and the topic.
 3. **The stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.

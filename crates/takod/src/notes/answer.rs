@@ -24,10 +24,11 @@ pub fn save_the_last(daemon: &Daemon, params: &NoteSaveAnswerParams) -> Result<P
     }
     let run = daemon.runs().get(session);
     let shown_name = run.as_ref().and_then(|run| run.shown_name_of(arm));
+    let repo = daemon.repo_that_stays(session, &record.repo);
     let note = NewNote {
         by: WrittenBy::Tako,
         name: Some(shown_name.unwrap_or(&arm.0)),
-        repo: Some(&record.repo),
+        repo: repo.as_ref(),
         session: Some(session),
         text: &text,
     };

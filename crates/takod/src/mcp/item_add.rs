@@ -44,6 +44,7 @@ const HAS_A_SECRET: &str = "No item: its answer has a secret in it. Go on withou
 const ASKED_ALREADY: &str = "No item: another one already asks about this. Go on without it.";
 const ONLY_FOR_AN_ERROR: &str =
     "Use the source error for a line about an error that an arm fixed, and only for that one.";
+const GOES_AWAY: &str = "No item: this code goes away with the session. Use a page that an arm read, or go on without it.";
 const SAVED: &str = "Saved.";
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +119,14 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
         Some(fixed) => error_source(&args.source, fixed)?,
         None => check_source(daemon, &run, &proof, &words, &args.source).await?,
     };
+    let stays = |repo: &RepoId| daemon.repo_that_stays(&run.session, repo);
+    if checked
+        .repo
+        .as_ref()
+        .is_some_and(|repo| stays(repo).is_none())
+    {
+        return Ok(GOES_AWAY.to_string());
+    }
     let typed_command = args.command.clone();
     let item = item(
         args,
@@ -129,7 +138,7 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     )?;
     fits_its_format(&item, checked.text.as_deref())?;
     let checked_repo = checked.repo;
-    let repo = checked_repo.clone().or_else(|| first_repo(&run));
+    let repo = checked_repo.clone().or_else(|| stays(first_repo(&run)?));
     let shelf = Shelf::of(&daemon.config().home, repo.as_ref());
     let like_it = shelf.active_like(&item);
     if like_it.map_err(|error| not_saved(&error))?.is_some() {
@@ -189,8 +198,8 @@ fn not_saved(error: &std::io::Error) -> String {
     format!("tako can't save the item: {error}.")
 }
 
-fn first_repo(run: &TaskRun) -> Option<RepoId> {
-    run.places.first().map(|(repo, _)| repo.clone())
+fn first_repo(run: &TaskRun) -> Option<&RepoId> {
+    run.places.first().map(|(repo, _)| repo)
 }
 
 fn made(run: &TaskRun, arm: &ArmId) -> Made {

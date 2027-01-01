@@ -254,6 +254,16 @@ pub fn record(daemon: &Arc<Daemon>, repo: Option<&RepoId>, event: Event) -> io::
         ..event
     };
     let event = event.without_secrets(&daemon.secret_values());
+    let stays = match (repo, &event.session) {
+        (Some(repo), Some(session)) => daemon.repo_that_stays(session, repo),
+        _ => repo.cloned(),
+    };
+    let event = if stays.is_none() && repo.is_some() {
+        event.about(Vec::new())
+    } else {
+        event
+    };
+    let repo = stays.as_ref();
     let changed = LearnerChanged {
         repos: repo.cloned().into_iter().collect(),
         concepts: event.concepts.clone(),

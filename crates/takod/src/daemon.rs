@@ -602,6 +602,13 @@ impl Daemon {
         self.send_session_states(&mut shared);
     }
 
+    pub fn repo_that_stays(&self, session: &SessionId, repo: &RepoId) -> Option<RepoId> {
+        let file = self.session_file(session).ok();
+        let goes_away =
+            file.is_some_and(|file| scratch::is_the_repo_of(&self.config.home, &file, repo));
+        (!goes_away).then(|| repo.clone())
+    }
+
     pub fn forget_scratch_folder_of(&self, file: &SessionFile) {
         if let Some(folder) = scratch::own_folder(&self.config.home, file) {
             self.trust.forget(&folder);

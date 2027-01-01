@@ -79,13 +79,16 @@ pub async fn tag(daemon: Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<S
         return Err(format!("Not in the repo: {left_out}."));
     }
     let known_values = daemon.secret_values();
-    let count = sorted.found.len();
-    let files = sorted.found.into_iter();
-    let files = files.map(|(repo, file)| (repo, redact(&file, &known_values)));
+    let files = sorted.found.into_iter().filter_map(|(repo, file)| {
+        let repo = daemon.repo_that_stays(&run.session, &repo)?;
+        Some((repo, redact(&file, &known_values)))
+    });
+    let files: Vec<(RepoId, String)> = files.collect();
+    let count = files.len();
     let new = NewTag {
         name: redact(&name, &known_values),
         about: redact(&about, &known_values),
-        files: files.collect(),
+        files,
     };
     let saved = learner::tag(&daemon, new)
         .map_err(|error| format!("tako can't save the concept: {error}."))?;

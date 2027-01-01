@@ -54,7 +54,8 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         RetroReply::Save { text } => Some(one_line(daemon, text)?),
     };
     let repos = daemon.session_file(&params.session)?.repos;
-    let repo = repos.first().map(|own| own.repo.clone());
+    let mut repos = repos.iter();
+    let repo = repos.find_map(|own| daemon.repo_that_stays(&params.session, &own.repo));
     let home = &daemon.config().home;
     tasks::change_retro(daemon, &params.session, &params.task, |retro| {
         if *retro != Some(Retro::Open) {

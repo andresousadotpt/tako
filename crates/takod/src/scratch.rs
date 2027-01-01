@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use tako_protocol::RpcError;
 use tako_protocol::session::THE_SCRATCH_FOLDER;
+use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
 use crate::layout::FOLDER_MODE;
@@ -25,6 +26,11 @@ pub fn folder_of(home: &Path, session: &SessionId) -> PathBuf {
 pub fn own_folder(home: &Path, file: &SessionFile) -> Option<PathBuf> {
     let folder = folder_of(home, &file.session);
     (file.has_scratch_folder && file.folders.contains(&folder)).then_some(folder)
+}
+
+pub fn is_the_repo_of(home: &Path, file: &SessionFile, repo: &RepoId) -> bool {
+    let own = own_folder(home, file);
+    own.is_some() && file.folder_of(repo) == own.as_deref()
 }
 
 pub fn is_taken(home: &Path, session: &SessionId) -> bool {

@@ -94,10 +94,13 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let mut reading = reading(daemon, params, &choice.prompt, &folders).await?;
     let area = reading.found.area.as_deref();
     let now = OffsetDateTime::now_utc();
-    reading.found.known = if repos.is_empty() {
-        daemon.learner().knows_the_concepts_in(&choice.prompt, now)
-    } else {
+    let has_a_folder_of_yours = folders
+        .iter()
+        .any(|(folder, _)| Some(folder) != own_scratch.as_ref());
+    reading.found.known = if has_a_folder_of_yours {
         daemon.learner().knows(&repos, area, now)
+    } else {
+        daemon.learner().knows_the_concepts_in(&choice.prompt, now)
     };
     let choice = if choice.is_auto() && has_words {
         let from = &daemon.config().auto_picks_from;
