@@ -24,6 +24,7 @@ pub trait GitHost {
     fn open(&self, request: &NewPullRequest) -> Result<PullRequest, HostError>;
     fn find(&self, repo: &HostRepo, head: &HeadBranch) -> Result<Option<PullRequest>, HostError>;
     fn read(&self, pull_request: &PullRequestId, etag: Option<&str>) -> Result<Polled, HostError>;
+    fn your_open_ones(&self, repo: &HostRepo) -> Result<Vec<YourPullRequest>, HostError>;
     fn set_body(&self, pull_request: &PullRequestId, body: &str) -> Result<(), HostError>;
     fn comments(&self, pull_request: &PullRequestId) -> Result<Vec<ReviewComment>, HostError>;
     fn checks(&self, pull_request: &PullRequestId) -> Result<Vec<Check>, HostError>;
@@ -163,6 +164,18 @@ impl PullRequest {
             commit: request.commit.clone(),
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YourPullRequest {
+    pub id: PullRequestId,
+    pub url: String,
+    pub title: String,
+    pub branch: String,
+    pub commit: String,
+    pub checks: Vec<Check>,
+    pub reviews: usize,
+    pub comments: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

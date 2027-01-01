@@ -862,7 +862,7 @@ Each step ships on its own and leaves tako working.
 
 - Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, the scripts the agent's settings name, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
 - Built with the runner: `check` when `takod` starts, `sandbox.check`, both wraps, the second start after a fallback, the diff in the run, the bot scope with `run(git commit *)`, and `takod`'s commit.
-- Left: the pause after a changed value. It comes with the triggers, since only they start a bot without you.
+- Built with the triggers: the pause after a changed value.
 - The runner passes real paths, made with `canonicalize`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
 - An MCP relay inside a bot can't call `mcp_server.report_sign_in`, since it can't reach `takod`. It ignores that. So a relayed server that needs a sign-in only fails its calls.
 - The runner stops every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.

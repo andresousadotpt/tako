@@ -40,6 +40,10 @@ fn line_of(bot: &Bot) -> String {
     match &bot.content {
         BotContent::Error(error) => format!("{name}: {}", problem(error, "error")),
         BotContent::Fields(_) if !bot.on => format!("{name}: off"),
+        BotContent::Fields(_) if let Some(why) = &bot.paused => format!("{name}: paused. {why}"),
+        BotContent::Fields(_) if let Some(cant) = &bot.cant_check => {
+            format!("{name}: can't check. {}", cant.why)
+        }
         BotContent::Fields(fields) if bot.waits_in_line => {
             format!("{name}: waits for its turn, {}", starts(&fields.trigger))
         }
@@ -107,7 +111,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::agent::PermissionMode;
-    use tako_protocol::bot::{BotFields, BotId, Face};
+    use tako_protocol::bot::{BotFields, BotId, CantCheck, Face};
     use tako_protocol::storage::{FileError, RepoId};
 
     use super::*;
@@ -131,6 +135,8 @@ mod tests {
             }),
             on,
             waits_in_line: false,
+            paused: None,
+            cant_check: None,
         }
     }
 
@@ -141,6 +147,28 @@ mod tests {
         assert_eq!(
             line_of(&waits),
             "pr-watcher (global): waits for its turn, starts when you ask it"
+        );
+    }
+
+    #[test]
+    fn a_bot_that_cant_start_by_itself_says_why() {
+        let mut stuck = bot(
+            None,
+            BotTrigger::YourPullRequests { every_ms: 60_000 },
+            true,
+        );
+        stuck.cant_check = Some(CantCheck {
+            why: "You aren't signed in.".to_string(),
+            last: None,
+        });
+        assert_eq!(
+            line_of(&stuck),
+            "pr-watcher (global): can't check. You aren't signed in."
+        );
+        stuck.paused = Some("It started too often.".to_string());
+        assert_eq!(
+            line_of(&stuck),
+            "pr-watcher (global): paused. It started too often."
         );
     }
 

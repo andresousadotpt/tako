@@ -1,6 +1,7 @@
 pub mod confine;
 pub mod fallback;
 pub mod found;
+pub mod heartbeat;
 pub mod line;
 pub mod memory;
 pub mod paths;
@@ -23,6 +24,7 @@ use tako_protocol::method;
 use tako_protocol::types::{Empty, SessionId};
 use tokio::sync::{Notify, OnceCell};
 
+use self::heartbeat::Heartbeats;
 use self::memory::Memory;
 use self::watch::{WatchedFile, WatchedValue};
 use crate::daemon::Daemon;
@@ -34,6 +36,7 @@ pub struct Bots {
     checked_sandbox: OnceCell<SandboxState>,
     memory: Mutex<()>,
     look_now: Arc<Notify>,
+    pub heartbeats: Heartbeats,
 }
 
 struct Live {

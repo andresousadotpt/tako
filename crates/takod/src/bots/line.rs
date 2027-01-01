@@ -4,10 +4,12 @@ use jiff::SignedDuration;
 use tako_protocol::bot::StartedBy;
 
 use super::found::{self, Found};
-use super::{changed, run};
+use super::{changed, heartbeat, run};
 use crate::daemon::Daemon;
 use crate::definitions::bot::Trigger;
 use crate::timer::{self, Kind, Watched, key_of, next_due};
+
+const TOO_OFTEN: &str = "It started 12 times in an hour, so tako paused it. Look at its last runs, then start it again.";
 
 pub fn start(daemon: &Arc<Daemon>) {
     let look_now = Arc::clone(&daemon.bots().look_now);
@@ -20,10 +22,13 @@ async fn look(daemon: Arc<Daemon>) -> Option<SignedDuration> {
     let before = daemon.timer().in_line();
     put_the_due_ones_in_line(&daemon, &watched);
     start_those_with_room(&daemon, &bots).await;
+    heartbeat::forget_those_of_no_bot(&daemon, &bots).await;
+    let next_look = heartbeat::look_where_due(&daemon, &bots);
     if daemon.timer().in_line() != before {
         changed(&daemon);
     }
-    next_due(&watched, &daemon.config().clock.now())
+    let next_time = next_due(&watched, &daemon.config().clock.now());
+    next_time.into_iter().chain(next_look).min()
 }
 
 fn put_the_due_ones_in_line(daemon: &Daemon, watched: &[Watched]) {
@@ -56,12 +61,21 @@ async fn start_next_run(daemon: &Arc<Daemon>, bot: &Found, key: &str) {
     let Some(started_by) = daemon.timer().leave_line(key) else {
         return;
     };
+    let now = daemon.config().clock.now().timestamp();
+    if comes_from_outside(&started_by) && !daemon.timer().may_start_again(key, now) {
+        daemon.timer().pause(key, TOO_OFTEN.to_string());
+        return;
+    }
     let started = run::start_from_the_line(daemon, bot, started_by.clone()).await;
     if let Err(error) = started {
         tracing::warn!(bot = %key, error = %error.message, "a bot can't start yet");
         let now = daemon.config().clock.now().timestamp();
         daemon.timer().put_in_line(key, started_by, now);
     }
+}
+
+fn comes_from_outside(started_by: &StartedBy) -> bool {
+    !matches!(started_by, StartedBy::You | StartedBy::Timer { .. })
 }
 
 fn watched(found: &Found) -> Watched {

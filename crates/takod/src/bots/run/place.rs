@@ -1,11 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tako_protocol::RpcError;
+use tako_protocol::bot::{PullRequestHead, StartedBy};
 
 use crate::bots::found::Found;
 use crate::daemon::Daemon;
 use crate::definitions::bot::Bot;
+use crate::git_host_methods::in_background;
+use crate::repo_folder::RepoFolder;
 use crate::session_methods::identify_folders;
 use crate::sessions;
 use crate::switches::check_trust;
@@ -36,6 +39,32 @@ pub async fn find(
         return Err(RpcError::invalid_request(message));
     }
     Ok(Some(folder))
+}
+
+pub async fn start_at(
+    daemon: &Arc<Daemon>,
+    folder: Option<&Path>,
+    started_by: &StartedBy,
+) -> Result<Option<PullRequestHead>, RpcError> {
+    let StartedBy::PullRequests { changes } = started_by else {
+        return Ok(None);
+    };
+    let first = changes
+        .iter()
+        .find_map(|change| Some((change.number, change.head.clone()?)));
+    let (Some((number, head)), Some(folder)) = (first, folder) else {
+        return Ok(None);
+    };
+    let folder = RepoFolder::open(Arc::clone(daemon), folder.to_path_buf()).await;
+    let commit = head.commit.clone();
+    let fetched = in_background(move || folder.fetch_head(number, &commit)).await;
+    fetched.map_err(|error| {
+        let message = error.message;
+        RpcError::invalid_request(format!(
+            "tako can't get the newest commit of pull request {number}: {message}"
+        ))
+    })?;
+    Ok(Some(head))
 }
 
 fn in_your_home(daemon: &Daemon, repo: &str) -> PathBuf {

@@ -94,6 +94,7 @@ mod save_as_methods;
 mod schedule_methods;
 mod schedules;
 mod scratch;
+mod script;
 pub mod secrets;
 mod serve;
 mod session_delete;

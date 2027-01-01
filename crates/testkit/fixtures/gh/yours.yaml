@@ -1,0 +1,91 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "pr"
+    - "list"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--author"
+    - "@me"
+    - "--state"
+    - "open"
+    - "--limit"
+    - "50"
+    - "--json"
+    - "number,url,title,headRefName,headRefOid,statusCheckRollup,reviews,comments"
+stdout: |
+    [
+      {
+        "comments": [
+          {
+            "id": "IC_1",
+            "author": { "login": "kim" },
+            "authorAssociation": "MEMBER",
+            "body": "Does this retry forever?",
+            "createdAt": "2026-12-20T10:00:00Z",
+            "includesCreatedEdit": false,
+            "isMinimized": false,
+            "minimizedReason": "",
+            "reactionGroups": [],
+            "url": "https://github.com/acme/api/pull/12#issuecomment-1",
+            "viewerDidAuthor": false
+          }
+        ],
+        "headRefName": "retry-uploads",
+        "headRefOid": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e",
+        "number": 12,
+        "reviews": [
+          {
+            "id": "PRR_1",
+            "author": { "login": "kim" },
+            "authorAssociation": "MEMBER",
+            "body": "",
+            "submittedAt": "2026-12-20T10:05:00Z",
+            "includesCreatedEdit": false,
+            "reactionGroups": [],
+            "state": "APPROVED",
+            "commit": { "oid": "9f2c4e1b7a3d5c6e8f0a1b2c3d4e5f6a7b8c9d0e" }
+          }
+        ],
+        "statusCheckRollup": [
+          {
+            "__typename": "CheckRun",
+            "completedAt": "2026-12-20T10:03:00Z",
+            "conclusion": "FAILURE",
+            "detailsUrl": "https://github.com/acme/api/actions/runs/1/job/11",
+            "name": "build",
+            "startedAt": "2026-12-20T10:01:00Z",
+            "status": "COMPLETED",
+            "workflowName": "check"
+          },
+          {
+            "__typename": "CheckRun",
+            "completedAt": "2026-12-20T10:08:00Z",
+            "conclusion": "SUCCESS",
+            "detailsUrl": "https://github.com/acme/api/actions/runs/2/job/21",
+            "name": "build",
+            "startedAt": "2026-12-20T10:06:00Z",
+            "status": "COMPLETED",
+            "workflowName": "check"
+          },
+          {
+            "__typename": "CheckRun",
+            "completedAt": "0001-01-01T00:00:00Z",
+            "conclusion": "",
+            "detailsUrl": "https://github.com/acme/api/actions/runs/2/job/22",
+            "name": "lint",
+            "startedAt": "2026-12-20T10:06:00Z",
+            "status": "IN_PROGRESS",
+            "workflowName": "check"
+          },
+          {
+            "__typename": "StatusContext",
+            "context": "preview",
+            "startedAt": "2026-12-20T10:01:00Z",
+            "state": "SUCCESS",
+            "targetUrl": "https://preview.example.com/12"
+          }
+        ],
+        "title": "Retry failed uploads",
+        "url": "https://github.com/acme/api/pull/12"
+      }
+    ]

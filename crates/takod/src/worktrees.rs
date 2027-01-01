@@ -87,6 +87,8 @@ impl NewWorktree {
         match bot {
             Some(bot) => NewWorktree {
                 branch: bot.branch(),
+                base: bot.starts_at.as_ref().map(|head| head.commit.clone()),
+                base_branch: bot.starts_at.as_ref().map(|head| head.branch.clone()),
                 ..self
             },
             None => self,

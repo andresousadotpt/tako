@@ -28,5 +28,6 @@ What `fake-cli` answers when it stands in for `glab`. All data is sample data. T
 | [checks.yaml](checks.yaml)                         | One check in each state                                                   |
 | [no-checks.yaml](no-checks.yaml)                   | A pull request with no checks                                             |
 | [check-log.yaml](check-log.yaml)                   | The log of a failed job, with colors and a section mark                   |
+| [yours.yaml](yours.yaml)                           | Your open pull requests                                                   |
 | [issues.yaml](issues.yaml)                         | A search in the open issues                                               |
 | [issue.yaml](issue.yaml)                           | One closed issue                                                          |

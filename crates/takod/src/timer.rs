@@ -1,3 +1,5 @@
+mod of_a_bot;
+
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io;
@@ -7,12 +9,13 @@ use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
-use tako_protocol::bot::StartedBy;
 use tako_protocol::schedule::Late;
 use tako_protocol::storage::RepoId;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
+use self::of_a_bot::OfABot;
+pub use self::of_a_bot::{Look, Seen};
 use crate::atomic;
 use crate::cron::Cron;
 use crate::daemon::Daemon;
@@ -58,14 +61,8 @@ struct Trigger {
     since: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "is_false")]
     off: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    in_line: Option<InLine>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct InLine {
-    since: Timestamp,
-    started_by: StartedBy,
+    #[serde(flatten)]
+    bot: OfABot,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -121,7 +118,7 @@ impl Timer {
         let trigger = all.entry(key.to_string()).or_default();
         trigger.off = off;
         trigger.since = None;
-        trigger.in_line = None;
+        trigger.bot.starts_over();
         self.save().inspect_err(|_| self.triggers = before)
     }
 
@@ -129,38 +126,6 @@ impl Timer {
         if self.triggers.of_mut(kind).remove(key).is_some() {
             self.save_or_log();
         }
-    }
-
-    pub fn put_in_line(&mut self, key: &str, started_by: StartedBy, now: Timestamp) {
-        let trigger = self.triggers.bots.entry(key.to_string()).or_default();
-        if trigger.in_line.is_none() {
-            trigger.in_line = Some(InLine {
-                since: now,
-                started_by,
-            });
-            self.save_or_log();
-        }
-    }
-
-    pub fn in_line(&self) -> Vec<String> {
-        let bots = self.triggers.bots.iter();
-        let mut waiting: Vec<(Timestamp, &String)> = bots
-            .filter_map(|(key, trigger)| Some((trigger.in_line.as_ref()?.since, key)))
-            .collect();
-        waiting.sort();
-        waiting.into_iter().map(|(_, key)| key.clone()).collect()
-    }
-
-    pub fn waits_in_line(&self, key: &str) -> bool {
-        let trigger = self.triggers.bots.get(key);
-        trigger.is_some_and(|trigger| trigger.in_line.is_some())
-    }
-
-    pub fn leave_line(&mut self, key: &str) -> Option<StartedBy> {
-        let trigger = self.triggers.bots.get_mut(key)?;
-        let waited = trigger.in_line.take()?;
-        self.save_or_log();
-        Some(waited.started_by)
     }
 
     pub fn tick(&mut self, kind: Kind, watched: &[Watched], now: &ZonedDateTime) -> Vec<Due> {
@@ -183,7 +148,7 @@ impl Timer {
             if !is_there {
                 trigger.since = None;
             }
-            is_there || trigger.off
+            is_there || trigger.off || trigger.bot.is_paused()
         });
     }
 
@@ -335,46 +300,6 @@ mod tests {
             let due = self.timer.tick(Kind::Schedules, &watched(line), &at(now));
             due.into_iter().map(|due| (due.at, due.late)).collect()
         }
-    }
-
-    fn due_at(text: &str) -> StartedBy {
-        StartedBy::Timer {
-            due: text.to_string(),
-            late: None,
-        }
-    }
-
-    impl Setup {
-        fn put_in_line(&mut self, key: &str, text: &str) {
-            let now = at(text).timestamp();
-            self.timer.put_in_line(key, due_at(text), now);
-        }
-    }
-
-    #[test]
-    fn the_line_goes_by_arrival_and_each_bot_is_in_it_once() {
-        let mut setup = Setup::started("2026-12-14T08:00:00+00:00");
-        let (first, second) = ("2026-12-14T09:00:00+00:00", "2026-12-14T10:00:00+00:00");
-        setup.put_in_line("triage", first);
-        setup.put_in_line(KEY, second);
-        setup.put_in_line("triage", second);
-        setup.start_again("2026-12-14T11:00:00+00:00");
-        assert_eq!(setup.timer.in_line(), ["triage", KEY]);
-        assert_eq!(setup.timer.leave_line("triage"), Some(due_at(first)));
-        assert_eq!(setup.timer.leave_line("triage"), None);
-        assert!(setup.timer.waits_in_line(KEY));
-    }
-
-    #[test]
-    fn a_bot_that_is_off_or_gone_isnt_in_line() {
-        let mut setup = Setup::started("2026-12-14T08:00:00+00:00");
-        let now = "2026-12-14T09:00:00+00:00";
-        setup.put_in_line(KEY, now);
-        setup.timer.set_off(Kind::Bots, KEY, true).unwrap();
-        assert!(setup.timer.in_line().is_empty());
-        setup.put_in_line("triage", now);
-        setup.timer.tick(Kind::Bots, &[], &at(now));
-        assert!(setup.timer.in_line().is_empty());
     }
 
     const DAILY: &str = "0 3 * * *";

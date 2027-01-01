@@ -1,3 +1,5 @@
+mod yours;
+
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -5,12 +7,14 @@ use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use self::yours::Yours;
 use super::check_log::{self, number_in};
 use super::cli::{CliSetup, Fetched, HostCli, HostError};
 use super::response::ended_at;
 use super::{
     Check, CheckState, CommentPlace, GitHost, HeadBranch, HostRepo, Issue, IssueQuery, IssueState,
     NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState, ReviewComment, SignIn,
+    YourPullRequest,
 };
 
 const NAME: &str = "gh";
@@ -21,6 +25,9 @@ const ENV: [(&str, &str); 4] = [
     ("GH_SPINNER_DISABLED", "1"),
 ];
 const LISTED_FIELDS: &str = "number,url,title,body,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner";
+const YOURS_FIELDS: &str =
+    "number,url,title,headRefName,headRefOid,statusCheckRollup,reviews,comments";
+const MOST_OF_YOURS: &str = "50";
 const ISSUE_FIELDS: &str = "number,title,body,state,author,labels,url";
 const NO_REFRESH: &str = "--no-refresh";
 const PLAIN_TEXT_FILE: &str = "hosts.yml";
@@ -166,6 +173,27 @@ impl GitHost for Github {
                 etag,
             },
         })
+    }
+
+    fn your_open_ones(&self, repo: &HostRepo) -> Result<Vec<YourPullRequest>, HostError> {
+        let listed: Vec<Yours> = self.cli.json(&[
+            "pr",
+            "list",
+            "--repo",
+            &repo.to_string(),
+            "--author",
+            "@me",
+            "--state",
+            "open",
+            "--limit",
+            MOST_OF_YOURS,
+            "--json",
+            YOURS_FIELDS,
+        ])?;
+        Ok(listed
+            .into_iter()
+            .map(|yours| yours.into_yours(&self.cli, repo))
+            .collect())
     }
 
     fn set_body(&self, pull_request: &PullRequestId, body: &str) -> Result<(), HostError> {

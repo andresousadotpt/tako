@@ -63,7 +63,22 @@ While a bot or an arm works, tako keeps the Mac from going to sleep on its own. 
 
 tako keeps the last 50 runs of each bot, and every run that waits for your answer or has an open pull request. An older run goes with its worktree and what it didn't commit. Its commits stay on their branch, and its log stays in the bot's memory.
 
-Heartbeats and webhooks come next.
+A bot with a heartbeat looks again and again, every minute if its file doesn't say otherwise. It starts when something changed:
+
+- **Your pull requests.** New commits, a failed check, all checks done, a review, a comment, a merge, or a close. The bot works from the newest commit of that pull request. Its own pull requests don't start it.
+- **A command.** tako runs it in the bot's sandbox, and starts the bot when its output is different. Keep times and other things that always change out of the output.
+
+The first look only remembers what's there. `tako bot list` says when tako can't look, like when you aren't signed in to GitHub. It tries again on its own.
+
+tako pauses a bot when:
+
+- it started 12 times in an hour,
+- its command failed 3 times in a row,
+- or your agent's settings changed while it worked, like a new MCP server.
+
+`tako bot list` shows why. Start the bot yourself to end the pause.
+
+Webhooks come next.
 
 ## Where bots live
 

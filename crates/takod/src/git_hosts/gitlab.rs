@@ -6,6 +6,7 @@ use super::response::ended_at;
 use super::{
     Check, CheckState, CommentPlace, GitHost, HeadBranch, HostRepo, Issue, IssueQuery, IssueState,
     NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState, ReviewComment, SignIn,
+    YourPullRequest,
 };
 use crate::plain_output::plain;
 
@@ -22,6 +23,7 @@ const NO_TOKEN: &str = "none";
 const CONFIG_FILE: &str = "config_file";
 const NO_PIPELINE: &str = "no pipeline found";
 const MAX_PAGE: u8 = 100;
+const YOURS: &str = "state=opened&scope=created_by_me&per_page=50";
 const JOB_PLACE: [&str; 2] = ["-", "jobs"];
 
 pub struct Gitlab {
@@ -133,6 +135,27 @@ impl GitHost for Gitlab {
                 etag,
             },
         })
+    }
+
+    fn your_open_ones(&self, repo: &HostRepo) -> Result<Vec<YourPullRequest>, HostError> {
+        let path = format!("{}/merge_requests?{YOURS}", project_path(repo));
+        let listed: Vec<Yours> = self.cli.json(&["api", "--hostname", &repo.host, &path])?;
+        listed
+            .into_iter()
+            .map(|Yours { request, comments }| {
+                let pull_request = request.into_pull_request(&self.cli, repo);
+                Ok(YourPullRequest {
+                    checks: self.checks(&pull_request.id)?,
+                    id: pull_request.id,
+                    url: pull_request.url,
+                    title: pull_request.title,
+                    branch: pull_request.branch,
+                    commit: pull_request.commit,
+                    reviews: 0,
+                    comments,
+                })
+            })
+            .collect()
     }
 
     fn set_body(&self, pull_request: &PullRequestId, body: &str) -> Result<(), HostError> {
@@ -331,6 +354,14 @@ struct MergeRequest {
     merged_at: Option<String>,
     #[serde(default)]
     closed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Yours {
+    #[serde(flatten)]
+    request: MergeRequest,
+    #[serde(default, rename = "user_notes_count")]
+    comments: usize,
 }
 
 impl MergeRequest {

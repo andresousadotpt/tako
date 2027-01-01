@@ -1,5 +1,3 @@
-mod script;
-
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,10 +11,10 @@ use tako_protocol::schedule::{
 use tako_protocol::{RpcError, code, method};
 use tokio::sync::watch;
 
-use self::script::{Ended, Script};
 use super::found::Found;
 use super::output::{KeptEnd, Output};
 use crate::daemon::Daemon;
+use crate::script::{self, Ended, Script};
 use crate::switches::check_trust;
 
 const TELL_APPS_EVERY: Duration = Duration::from_millis(500);
@@ -191,8 +189,9 @@ impl Running {
             };
         }
         let path = self.daemon.agents().env().await.path;
+        let command = script::in_a_shell(&self.run.command);
         let script = Script {
-            command: &self.run.command,
+            command: &command,
             folder: &self.run.folder,
             path: &path,
         };

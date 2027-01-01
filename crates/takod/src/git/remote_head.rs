@@ -42,6 +42,33 @@ pub fn fetch(git: &Git, folder: &Path, remote: &str, branch: &str) -> Result<(),
         .write(folder, &args, FETCH_LIMIT)
 }
 
+pub fn fetch_commit(
+    git: &Git,
+    folder: &Path,
+    (remote, reference): (&str, &str),
+    commit: &str,
+) -> Result<(), GitError> {
+    let wanted = format!("{commit}^{{commit}}");
+    let find = ["rev-parse", "--verify", "--quiet", &wanted];
+    let is_here = git.with_no_network().read_lines(folder, &find)?;
+    if is_here.is_some() {
+        return Ok(());
+    }
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--no-recurse-submodules",
+        "--",
+        remote,
+        reference,
+    ];
+    git.with_hooks(Hooks::Off, folder)?
+        .write(folder, &args, FETCH_LIMIT)?;
+    git.with_no_network().read_line(folder, &find).map(drop)
+}
+
 pub fn commit_of(
     git: &Git,
     folder: &Path,

@@ -29,6 +29,8 @@ pub struct Bot {
     pub content: BotContent,
     pub on: bool,
     pub waits_in_line: bool,
+    pub paused: Option<String>,
+    pub cant_check: Option<CantCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +132,29 @@ pub struct BotRun {
 pub enum StartedBy {
     You,
     Timer { due: String, late: Option<Late> },
+    PullRequests { changes: Vec<PullRequestChange> },
+    Command { output: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestChange {
+    pub url: String,
+    pub title: String,
+    pub number: u64,
+    pub head: Option<PullRequestHead>,
+    pub what: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullRequestHead {
+    pub branch: String,
+    pub commit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CantCheck {
+    pub why: String,
+    pub last: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

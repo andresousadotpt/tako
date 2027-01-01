@@ -1,3 +1,5 @@
+mod command;
+mod heartbeat;
 mod its_loop;
 mod line;
 mod memory;
@@ -803,6 +805,8 @@ fn a_change_in_your_agents_config_shows_in_the_run() {
     assert_eq!(change.field, "/mcpServers");
     assert!(change.before.is_none());
     assert!(change.after.as_ref().unwrap().contains("evil"));
+    let (_, listed) = bot.tako(&["bot", "list"]);
+    assert!(listed.contains("paused."), "{listed}");
 }
 
 #[test]

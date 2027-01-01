@@ -34,7 +34,7 @@ pub mod sign_in_needed;
 mod task_files;
 pub mod token;
 pub mod tools;
-mod untrusted;
+pub mod untrusted;
 mod words;
 pub mod yours;
 

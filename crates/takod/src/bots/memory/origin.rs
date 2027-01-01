@@ -12,10 +12,10 @@ use crate::mcp::bot_tools::{CHECK_LOG, PULL_REQUEST_READ};
 use crate::rules::Action;
 use crate::rules::paths::resolve;
 
-const COMMAND: &str = "a shell command";
+pub const COMMAND: &str = "a shell command";
 const WEB: &str = "the web";
 const FILE: &str = "a file outside its folder";
-const PULL_REQUEST: &str = "a pull request";
+pub const PULL_REQUEST: &str = "a pull request";
 const LOG: &str = "the log of a check";
 const OTHER_TOOL: &str = "a tool that tako doesn't know";
 const NOT_YOUR_RUN: &str = "a run that you didn't start";
@@ -36,7 +36,9 @@ impl Origin {
     pub fn of(run: &BotRecord) -> Origin {
         let from = run.outside.clone().or_else(|| match run.started_by {
             StartedBy::You => None,
-            StartedBy::Timer { .. } => Some(NOT_YOUR_RUN.to_string()),
+            StartedBy::Timer { .. }
+            | StartedBy::PullRequests { .. }
+            | StartedBy::Command { .. } => Some(NOT_YOUR_RUN.to_string()),
         });
         let source = match from {
             Some(_) => Source::Outside,

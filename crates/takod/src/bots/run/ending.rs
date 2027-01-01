@@ -15,11 +15,13 @@ use crate::git::hooks::Hooks;
 use crate::git::{GitError, commit};
 use crate::pull_requests::of_a_bot;
 use crate::sessions::file::SessionFile;
+use crate::timer::key_of;
 use crate::worktrees::Worktree;
 
 const LONGEST_TITLE: usize = 72;
 const STILL_RUNS: &str = "A program that the bot started still runs.";
 const OTHER_BRANCH: &str = "The worktree isn't on the bot's branch.";
+const CHANGED_ITS_AGENT: &str = "It changed the config of your agent, so tako paused it. Look at the change in its last run, then start it again.";
 const TAKO_STOPPED: &str = "tako stopped while it worked.";
 
 pub struct Ending {
@@ -76,6 +78,9 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         Some(watched) => config_changes(daemon, watched).await,
         None => Vec::new(),
     };
+    if !config_changes.is_empty() {
+        pause(daemon, session);
+    }
     let kept = match ending.state {
         BotRunState::Done => keep(daemon, session).await,
         _ => Kept::default(),
@@ -99,10 +104,19 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         }
     });
     memory::save_the_run(daemon, session).await;
+    let record = daemon.session_file(session).ok().and_then(|file| file.bot);
     daemon.bot_run_ended();
     bots::changed(daemon);
-    if let Some(record) = daemon.session_file(session).ok().and_then(|file| file.bot) {
+    if let Some(record) = record {
         delete_old_runs(daemon, &record.bot).await;
+    }
+}
+
+fn pause(daemon: &Daemon, session: &SessionId) {
+    let record = daemon.session_file(session).ok().and_then(|file| file.bot);
+    if let Some(BotRecord { bot, .. }) = record {
+        let key = key_of(bot.repo.as_ref(), &bot.name);
+        daemon.timer().pause(&key, CHANGED_ITS_AGENT.to_string());
     }
 }
 

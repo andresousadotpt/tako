@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tako_protocol::arm::ArmId;
 use tako_protocol::bot::{
-    BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, Refusal, StartedBy,
+    BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, PullRequestHead, Refusal,
+    StartedBy,
 };
 
 use crate::definitions::bot::Bot;
@@ -16,6 +17,8 @@ pub struct BotRecord {
     pub bot: BotId,
     pub run: String,
     pub setup: Setup,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<PullRequestHead>,
     pub started_by: StartedBy,
     pub started: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +192,7 @@ pub mod tests {
                 notes: false,
                 loop_name: None,
             },
+            starts_at: None,
             started_by: StartedBy::You,
             started: "2026-12-31T09:00:00Z".to_string(),
             ended: None,

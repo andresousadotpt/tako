@@ -2,10 +2,11 @@ use std::ffi::OsStr;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use tako_platform::sandbox::Command as Confinable;
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe::{self, Receiver};
 use tokio::process::{Child, Command};
@@ -25,7 +26,7 @@ const ENDED_BY_A_SIGNAL: i32 = 128;
 const READ_AT_ONCE: usize = 16 * 1024;
 
 pub struct Script<'a> {
-    pub command: &'a str,
+    pub command: &'a Confinable,
     pub folder: &'a Path,
     pub path: &'a OsStr,
 }
@@ -34,6 +35,14 @@ pub struct Script<'a> {
 pub enum Ended {
     Exited(i32),
     Stopped,
+}
+
+pub fn in_a_shell(text: &str) -> Confinable {
+    Confinable {
+        program: PathBuf::from(SHELL),
+        args: vec!["-c".to_string(), text.to_string()],
+        env: Vec::new(),
+    }
 }
 
 impl Script<'_> {
@@ -93,13 +102,13 @@ impl Script<'_> {
     fn start(&self) -> io::Result<(Child, Receiver)> {
         let (sender, receiver) = pipe::pipe()?;
         let output: OwnedFd = sender.into_blocking_fd()?;
-        let mut command = Command::new(SHELL);
+        let mut command = Command::new(&self.command.program);
         ignore_inherited_repo(command.as_std_mut());
         keep_only_the_streams(&mut command);
         let child = command
-            .arg("-c")
-            .arg(self.command)
+            .args(&self.command.args)
             .env("PATH", self.path)
+            .envs(self.command.env.iter().map(|(name, value)| (name, value)))
             .current_dir(self.folder)
             .stdin(Stdio::null())
             .stdout(Stdio::from(output.try_clone()?))
@@ -132,8 +141,9 @@ mod tests {
     async fn run(command: &str, stop_after: Option<Duration>) -> Ran {
         let folder = tempfile::tempdir().unwrap();
         let path = OsString::from("/usr/bin:/bin");
+        let command = in_a_shell(command);
         let script = Script {
-            command,
+            command: &command,
             folder: folder.path(),
             path: &path,
         };

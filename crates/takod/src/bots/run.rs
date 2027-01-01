@@ -12,15 +12,17 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, ArmPromptParams};
-use tako_protocol::bot::{BotId, BotQuestion, BotRunState, Refusal, StartedBy};
+use tako_protocol::bot::{BotId, BotQuestion, BotRunState, PullRequestHead, Refusal, StartedBy};
 use tako_protocol::types::SessionId;
 
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
 pub use self::its_loop::{ITS_LOOP_WORKS, loop_moved, run_its_loop};
 pub use self::memory::uses;
+pub use self::place::find as folder_of;
 use super::Stretch;
 use super::found::{self, Found};
+use super::memory::origin::{COMMAND, PULL_REQUEST};
 use super::record::{self, BotRecord, Part, PullRequestText, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
@@ -47,7 +49,7 @@ pub async fn start(
     daemon.refuse_new_work()?;
     let found = found::one(daemon, id).await?;
     let bot = ready_to_run(&found)?;
-    let needs = find_what_it_needs(daemon, &found, bot).await?;
+    let needs = find_what_it_needs(daemon, &found, bot, &started_by).await?;
     open_and_begin(daemon, (id, bot), Ok(needs), started_by).await
 }
 
@@ -59,13 +61,14 @@ pub async fn start_from_the_line(
     let Ok(bot) = ready_to_run(found) else {
         return Ok(());
     };
-    let needs = find_what_it_needs(daemon, found, bot).await;
+    let needs = find_what_it_needs(daemon, found, bot, &started_by).await;
     open_and_begin(daemon, (&found.id, bot), needs, started_by).await?;
     Ok(())
 }
 
 struct Needs {
     folder: Option<PathBuf>,
+    starts_at: Option<PullRequestHead>,
     agent: String,
 }
 
@@ -73,13 +76,19 @@ async fn find_what_it_needs(
     daemon: &Arc<Daemon>,
     found: &Found,
     bot: &Bot,
+    started_by: &StartedBy,
 ) -> Result<Needs, RpcError> {
     let folder = place::find(daemon, found, bot).await?;
+    let starts_at = place::start_at(daemon, folder.as_deref(), started_by).await?;
     if let Some(name) = &bot.loop_name {
         of_a_bot::find(daemon, folder.as_deref(), name).await?;
     }
     let agent = agent(daemon).ok_or_else(|| RpcError::invalid_request(NO_AGENT))?;
-    Ok(Needs { folder, agent })
+    Ok(Needs {
+        folder,
+        starts_at,
+        agent,
+    })
 }
 
 async fn open_and_begin(
@@ -88,13 +97,17 @@ async fn open_and_begin(
     needs: Result<Needs, RpcError>,
     started_by: StartedBy,
 ) -> Result<SessionId, RpcError> {
-    let (folder, agent) = match needs {
-        Ok(Needs { folder, agent }) => (folder, Ok(agent)),
-        Err(error) => (None, Err(error)),
+    let (folder, starts_at, agent) = match needs {
+        Ok(needs) => (needs.folder, needs.starts_at, Ok(needs.agent)),
+        Err(error) => (None, None, Err(error)),
     };
-    let why_it_starts = prompt::why_it_starts(&started_by, &daemon.config().clock.now());
+    let why_it_starts = prompt::why_it_starts(&started_by, &daemon.config().clock.now())
+        .map_err(RpcError::internal)?;
     let stretch = daemon.open_bot_run(NewBotRun {
-        record: new_record(daemon, id, bot, started_by),
+        record: BotRecord {
+            starts_at,
+            ..new_record(daemon, id, bot, started_by)
+        },
         mode: bot.mode,
         folder,
     })?;
@@ -136,6 +149,8 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         bot: id.clone(),
         run: now.strftime(RUN_NAME).to_string(),
         setup: Setup::of(bot),
+        outside: brings_from_outside(&started_by),
+        starts_at: None,
         started_by,
         started: now.timestamp().to_string(),
         ended: None,
@@ -150,9 +165,16 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         commit: None,
         asked_for: None,
         pull_request: None,
-        outside: None,
         turns: 0,
         turns_with_no_tool: 0,
+    }
+}
+
+fn brings_from_outside(started_by: &StartedBy) -> Option<String> {
+    match started_by {
+        StartedBy::You | StartedBy::Timer { .. } => None,
+        StartedBy::PullRequests { .. } => Some(PULL_REQUEST.to_string()),
+        StartedBy::Command { .. } => Some(COMMAND.to_string()),
     }
 }
 

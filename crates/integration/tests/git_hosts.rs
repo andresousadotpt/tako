@@ -7,7 +7,7 @@ use tako_testkit::sample;
 use takod::git_hosts::{
     Check, CheckState, CliSetup, CommentPlace, GitHost, HeadBranch, HostError, HostRepo, Issue,
     IssueQuery, IssueState, NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState,
-    ReviewComment, SignIn, driver,
+    ReviewComment, SignIn, YourPullRequest, driver,
 };
 
 const FAKE_CLI: &str = env!("CARGO_BIN_EXE_fake-cli");
@@ -455,6 +455,47 @@ fn assert_expected_issue(host: &Host, issue: &Issue, state: IssueState) {
         url: url.clone(),
     };
     assert_eq!(*issue, expected);
+}
+
+#[test]
+fn your_open_pull_requests_have_what_a_bot_watches() {
+    let of_github = [
+        ("preview", CheckState::Passed),
+        ("build", CheckState::Passed),
+        ("lint", CheckState::Pending),
+    ];
+    let of_gitlab = [
+        ("build", CheckState::Passed),
+        ("lint", CheckState::Failed),
+        ("test", CheckState::Pending),
+        ("deploy", CheckState::Skipped),
+        ("docs", CheckState::Canceled),
+    ];
+    let expected: [(usize, &[(&str, CheckState)]); 2] = [(1, &of_github), (0, &of_gitlab)];
+    for (host, (reviews, checks)) in HOSTS.iter().zip(expected) {
+        let run = host.run(&["yours", "checks"]);
+        let yours = run.driver.your_open_ones(&host.repo("acme/api")).unwrap();
+        let [one] = yours.as_slice() else {
+            panic!("{yours:?}");
+        };
+        let states: Vec<(&str, CheckState)> = one
+            .checks
+            .iter()
+            .map(|check| (check.name.as_str(), check.state))
+            .collect();
+        assert_eq!(states, checks);
+        let expected = YourPullRequest {
+            id: host.id(),
+            url: host.pull_request_url.to_string(),
+            title: TITLE.to_string(),
+            branch: "retry-uploads".to_string(),
+            commit: COMMIT.to_string(),
+            checks: one.checks.clone(),
+            reviews,
+            comments: 1,
+        };
+        assert_eq!(*one, expected);
+    }
 }
 
 #[test]

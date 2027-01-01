@@ -30,8 +30,9 @@ use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, N
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
     Bot, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotParams, BotQuestion, BotRun,
-    BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger, BotWork, BotsToReview,
-    ConfigChange, Face, Refusal, Reports, SandboxCheck, StartedBy,
+    BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger, BotWork, BotsToReview, CantCheck,
+    ConfigChange, Face, PullRequestChange, PullRequestHead, Refusal, Reports, SandboxCheck,
+    StartedBy,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7208,8 +7209,34 @@ fn bot_runs() -> BotRuns {
         work: None,
         ..done.clone()
     };
+    let stopped = BotRun {
+        run: SessionId("fix-ci-2026-12-16-0900".to_string()),
+        started_by: StartedBy::PullRequests {
+            changes: vec![PullRequestChange {
+                url: "https://github.com/acme/api/pull/12".to_string(),
+                title: "Retry failed uploads".to_string(),
+                number: 12,
+                head: Some(PullRequestHead {
+                    branch: "retry-uploads".to_string(),
+                    commit: "9f2c4e1b".to_string(),
+                }),
+                what: vec!["It has 1 new comment.".to_string()],
+            }],
+        },
+        state: BotRunState::Stopped,
+        question: None,
+        ..stuck.clone()
+    };
+    let failed = BotRun {
+        run: SessionId("fix-ci-2026-12-15-0900".to_string()),
+        started_by: StartedBy::Command {
+            output: "api: down".to_string(),
+        },
+        state: BotRunState::Failed,
+        ..stopped.clone()
+    };
     BotRuns {
-        runs: vec![done, stuck],
+        runs: vec![done, stuck, stopped, failed],
     }
 }
 
@@ -7260,6 +7287,11 @@ fn bot_list() -> BotList {
         }),
         on: repo.is_none(),
         waits_in_line: name == "inbox-triage",
+        paused: (name == "deploy-status").then(|| "It started too often.".to_string()),
+        cant_check: (name == "pr-watcher").then(|| CantCheck {
+            why: "You aren't signed in to github.com.".to_string(),
+            last: Some("2026-12-18T10:00:00Z".to_string()),
+        }),
     });
     let broken = Bot {
         id: BotId {
@@ -7275,6 +7307,8 @@ fn bot_list() -> BotList {
         }),
         on: true,
         waits_in_line: false,
+        paused: None,
+        cant_check: None,
     };
     BotList {
         bots: bots.chain([broken]).collect(),

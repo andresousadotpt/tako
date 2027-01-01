@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::McpServer;
-use tako_platform::sandbox::{Confined, SandboxState};
+use tako_platform::sandbox::{Command, Confined, SandboxState};
 
 use super::fallback::{self, BotSandbox};
 use super::paths::Slots;
@@ -14,10 +14,10 @@ use crate::acp::process::AgentProcess;
 use crate::agents::adapter::ADAPTERS_FOLDER;
 use crate::agents::download::INSTALLED_AGENTS;
 use crate::agents::node::NODE_FOLDER;
-use crate::agents::profile::Sandbox;
+use crate::agents::profile::{BotNeeds, Sandbox};
 use crate::agents::start::StartPlan;
 use crate::arms::runner::ArmSpec;
-use crate::arms::temp;
+use crate::arms::temp::create;
 use crate::confined_processes;
 use crate::daemon::Daemon;
 
@@ -87,6 +87,18 @@ pub fn confine(
     wrap::fit(choice, plan, sandbox.as_ref(), backend, &policy)
 }
 
+pub fn confine_a_command(
+    daemon: &Daemon,
+    folder: &Path,
+    temp: &Path,
+    command: Command,
+) -> Result<Command, String> {
+    let folders = folders_in(daemon, temp, folder)?;
+    let policy = bot_policy(&BotNeeds::default(), &folders, &[])?;
+    let wrapped = daemon.config().sandbox.wrap(command, &policy);
+    wrapped.map_err(|error| error.to_string())
+}
+
 pub async fn end_what_left_the_group(folder: &Path) -> bool {
     let confined = match folder.parent() {
         Some(around) => Confined::to(folder, around),
@@ -125,9 +137,13 @@ fn sandbox_of(daemon: &Daemon, agent: &str) -> Option<Sandbox> {
 }
 
 fn folders_of(daemon: &Daemon, spec: &ArmSpec, worktree: &Path) -> Result<BotFolders, String> {
+    folders_in(daemon, &spec.temp, worktree)
+}
+
+fn folders_in(daemon: &Daemon, temp: &Path, worktree: &Path) -> Result<BotFolders, String> {
     let config = daemon.config();
     let home = config.user_home().ok_or(NO_HOME)?;
-    temp::create(&spec.temp.join(crate::sandbox_rules::TMP_FOLDER)).map_err(said(&spec.temp))?;
+    create(&temp.join(crate::sandbox_rules::TMP_FOLDER)).map_err(said(temp))?;
     let tako_home = real(&config.home)?;
     Ok(BotFolders {
         home: real(&home)?,
@@ -136,7 +152,7 @@ fn folders_of(daemon: &Daemon, spec: &ArmSpec, worktree: &Path) -> Result<BotFol
             .iter()
             .map(|folder| tako_home.join(folder))
             .collect(),
-        arm_temp: real(&spec.temp)?,
+        arm_temp: real(temp)?,
         tako_home,
     })
 }

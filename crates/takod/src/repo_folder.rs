@@ -7,7 +7,7 @@ use tako_protocol::storage::RepoId;
 
 use crate::agents::env::AgentEnv;
 use crate::daemon::Daemon;
-use crate::git::{Git, GitError};
+use crate::git::{Git, GitError, remote_head};
 use crate::git_hosts::repo_host::{self, Remotes, SSH};
 use crate::git_hosts::{self, CliSetup, GitHost, HostRepo, SignIn};
 use crate::repo_id;
@@ -15,6 +15,8 @@ use crate::repo_settings::{self, GitSettings};
 use crate::worktree_methods::{git_failed, git_failed_in};
 
 const GITHUB_PATH_PARTS: usize = 2;
+
+pub type Driver = Box<dyn GitHost + Send + Sync>;
 
 pub struct RepoFolder {
     pub daemon: Arc<Daemon>,
@@ -88,6 +90,32 @@ impl RepoFolder {
         let remotes = self.remotes(&settings)?;
         self.sign_in(remotes, settings.host)
             .map_err(|problem| RpcError::host_not_ready(*problem))
+    }
+
+    pub fn host_to_read(&self) -> Result<(HostRepo, Driver), RpcError> {
+        let settings = self.git_settings()?;
+        let remotes = self.remotes(&settings)?;
+        let host_type = remotes.host_type(settings.host);
+        let driver = host_type.and_then(|host_type| self.driver(host_type));
+        if let (Some(repo), Some(driver)) = (&remotes.repo, driver) {
+            return Ok((repo.clone(), driver));
+        }
+        let ready = self
+            .sign_in(remotes, settings.host)
+            .map_err(|problem| RpcError::host_not_ready(*problem))?;
+        Ok((ready.repo, ready.driver))
+    }
+
+    pub fn fetch_head(&self, number: u64, commit: &str) -> Result<(), RpcError> {
+        let settings = self.git_settings()?;
+        let remotes = self.remotes(&settings)?;
+        let reference = match remotes.host_type(settings.host) {
+            Some(HostType::Gitlab) => format!("refs/merge-requests/{number}/head"),
+            _ => format!("refs/pull/{number}/head"),
+        };
+        let remote = remotes.base.unwrap_or_default();
+        remote_head::fetch_commit(&self.git, &self.folder, (&remote, &reference), commit)
+            .map_err(|error| self.git_failed(error))
     }
 
     pub fn sign_in(

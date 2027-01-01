@@ -42,7 +42,7 @@ fn timed(trigger: &str, steps: &str) -> Timed {
     Timed { bot, clock }
 }
 
-fn until(why_not: &str, mut is_so: impl FnMut() -> bool) {
+pub fn until(why_not: &str, mut is_so: impl FnMut() -> bool) {
     let started = Instant::now();
     while !is_so() {
         assert!(started.elapsed() < WAIT, "{why_not}");
@@ -53,7 +53,7 @@ fn until(why_not: &str, mut is_so: impl FnMut() -> bool) {
 fn due(run: &BotRun) -> (&str, Option<Late>) {
     match &run.started_by {
         StartedBy::Timer { due, late } => (due, *late),
-        StartedBy::You => panic!("you started {}", run.run),
+        other => panic!("{other:?}"),
     }
 }
 

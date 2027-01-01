@@ -19,7 +19,7 @@ use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
 use crate::params::field;
 use crate::session_methods::in_background;
 use crate::switches;
-use crate::timer::Kind;
+use crate::timer::{Kind, key_of};
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
@@ -28,10 +28,7 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
         bots: all
             .bots
             .into_iter()
-            .map(|found| {
-                let waits = daemon.timer().waits_in_line(&line::key_of_bot(&found));
-                shown(found, waits, &now)
-            })
+            .map(|found| shown(&daemon, found, &now))
             .collect(),
         not_trusted: all.to_review,
     })
@@ -40,6 +37,8 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
 pub async fn run(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotStarted, RpcError> {
     let bot: BotId = field(params.as_ref(), "bot")?;
     let run = run::start(&daemon, &bot, StartedBy::You).await?;
+    let key = key_of(bot.repo.as_ref(), &bot.name);
+    daemon.timer().resume(&key);
     Ok(BotStarted { run })
 }
 
@@ -75,7 +74,9 @@ fn turn(daemon: &Daemon, found: &Found, on: bool) -> Result<(), RpcError> {
         None => switches::turn_yours(daemon, Kind::Bots, name, on),
         Some(repo) => {
             let folder = found.folder.as_deref().filter(|_| on);
-            switches::turn_in_a_repo::<file::Bot>(daemon, repo, name, folder)
+            switches::turn_in_a_repo::<file::Bot>(daemon, repo, name, folder)?;
+            daemon.timer().starts_over(&line::key_of_bot(found));
+            Ok(())
         }
     }
 }
@@ -94,7 +95,10 @@ pub async fn check_sandbox(daemon: Arc<Daemon>) -> Result<SandboxCheck, RpcError
     })
 }
 
-fn shown(found: Found, waits_in_line: bool, now: &ZonedDateTime) -> Bot {
+fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
+    let key = line::key_of_bot(&found);
+    let waits_in_line = daemon.timer().waits_in_line(&key);
+    let paused = daemon.timer().paused(&key);
     Bot {
         content: match found.read {
             Ok(read) => BotContent::Fields(fields_of(read, &found.path, found.on, now)),
@@ -104,6 +108,8 @@ fn shown(found: Found, waits_in_line: bool, now: &ZonedDateTime) -> Bot {
         path: found.path,
         on: found.on,
         waits_in_line,
+        paused,
+        cant_check: daemon.bots().heartbeats.cant_check(&key),
     }
 }
 
