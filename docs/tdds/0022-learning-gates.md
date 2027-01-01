@@ -457,7 +457,7 @@ When blanks show:
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
 5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. **Friction** (#53). Done. **The smaller blank** (#53). Done.
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54). Done. **Flag** comes with the Practice page (#55), and the pill on the compare with the days (#56).
-7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`.
+7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`. Done.
 
 ## Open
 

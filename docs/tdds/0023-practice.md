@@ -322,7 +322,7 @@ A coding exercise's card has a `command` only when that command can run. The ans
 4. **Your words:** the helper agent checks them, for explain back and items whose code changed. Done.
 5. **The coding exercise,** with the sandbox. Done.
 6. **The no-AI drill,** with screens 259, 260, and 262. Done.
-7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`.
+7. **Side-by-side check** of screen 17 and the new ones, in light and dark, with `make previews`. Done.
 
 ## Open
 
