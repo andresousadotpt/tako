@@ -170,6 +170,7 @@ pub struct BotWork {
     pub folder: PathBuf,
     pub branch: Option<String>,
     pub commit: Option<String>,
+    pub pull_request: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

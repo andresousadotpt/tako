@@ -1,11 +1,13 @@
 use serde::Deserialize;
 
+use super::check_log::number_in;
 use super::cli::{CliSetup, Fetched, HostCli, HostError};
 use super::response::ended_at;
 use super::{
     Check, CheckState, CommentPlace, GitHost, HeadBranch, HostRepo, Issue, IssueQuery, IssueState,
     NewPullRequest, Polled, PullRequest, PullRequestId, PullRequestState, ReviewComment, SignIn,
 };
+use crate::plain_output::plain;
 
 const NAME: &str = "glab";
 const ENV: [(&str, &str); 5] = [
@@ -20,6 +22,7 @@ const NO_TOKEN: &str = "none";
 const CONFIG_FILE: &str = "config_file";
 const NO_PIPELINE: &str = "no pipeline found";
 const MAX_PAGE: u8 = 100;
+const JOB_PLACE: [&str; 2] = ["-", "jobs"];
 
 pub struct Gitlab {
     cli: HostCli,
@@ -61,13 +64,14 @@ impl GitHost for Gitlab {
     }
 
     fn open(&self, request: &NewPullRequest) -> Result<PullRequest, HostError> {
-        let args = [
+        let (repo, head) = (web_url(&request.repo), web_url(&request.head.repo));
+        let mut args = vec![
             "mr",
             "create",
             "--repo",
-            &web_url(&request.repo),
+            &repo,
             "--head",
-            &web_url(&request.head.repo),
+            &head,
             "--source-branch",
             &request.head.branch,
             "--target-branch",
@@ -78,6 +82,9 @@ impl GitHost for Gitlab {
             "-",
             "--yes",
         ];
+        if request.draft {
+            args.push("--draft");
+        }
         let printed = self.cli.succeed(&args, Some(&request.body))?;
         PullRequest::just_opened(&self.cli, request, &printed)
             .ok_or_else(|| self.cli.unexpected(&args))
@@ -196,6 +203,17 @@ impl GitHost for Gitlab {
         } else {
             Err(self.cli.failed(&args, &printed))
         }
+    }
+
+    fn check_log(&self, repo: &HostRepo, check_url: &str) -> Result<Option<String>, HostError> {
+        let Some(job) = number_in(check_url, repo, &JOB_PLACE) else {
+            return Ok(None);
+        };
+        let path = format!("{}/jobs/{job}/trace", project_path(repo));
+        let printed = self
+            .cli
+            .succeed(&["api", "--hostname", &repo.host, &path], None)?;
+        Ok(Some(self.cli.redact(&plain(&printed))))
     }
 
     fn issues(&self, repo: &HostRepo, query: &IssueQuery) -> Result<Vec<Issue>, HostError> {

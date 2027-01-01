@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, FakeAgent, params, rpc_error, write_agents};
-use tako_integration::git::git;
+use tako_integration::git::{add_remote, branches, git};
 use tako_protocol::arm::{ArmStarted, ArmTurnEnded};
 use tako_protocol::ask::{ErrorAskParams, ErrorSource, ShownError};
 use tako_protocol::git_host::{GitHostSetParams, HostNotReadyData, HostType, NotReadyReason};
@@ -51,8 +51,6 @@ struct Repo {
 
 impl Repo {
     fn new(name: &str, url: &str) -> Repo {
-        let remote = tempfile::tempdir().unwrap();
-        git(remote.path(), &["init", "-q", "--bare"]);
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(name);
         fs::create_dir(&path).unwrap();
@@ -67,15 +65,7 @@ impl Repo {
         fs::write(path.join("README.md"), format!("# {name}\n")).unwrap();
         git(&path, &["add", "--all"]);
         git(&path, &["commit", "-q", "-m", "First"]);
-        git(&path, &["remote", "add", "origin", url]);
-        let remote_path = remote.path().to_string_lossy().into_owned();
-        git(&path, &["push", "-q", &remote_path, "main"]);
-        let ssh = ssh_to(remote.path());
-        git(&path, &["config", "core.sshCommand", &ssh]);
-        git(&path, &["config", "ssh.variant", "simple"]);
-        git(&path, &["update-ref", "refs/remotes/origin/main", "main"]);
-        let head = "refs/remotes/origin/HEAD";
-        git(&path, &["symbolic-ref", head, "refs/remotes/origin/main"]);
+        let remote = add_remote(&path, url);
         Repo {
             folder,
             remote,
@@ -94,9 +84,7 @@ impl Repo {
     }
 
     fn remote_branches(&self) -> Vec<String> {
-        let args = ["for-each-ref", "--format=%(refname:short)"];
-        let printed = git(self.remote.path(), &args);
-        printed.lines().map(str::to_string).collect()
+        branches(self.remote.path())
     }
 
     fn is_pushed(&self) -> bool {
@@ -117,11 +105,6 @@ impl Repo {
         let refspec = format!("HEAD:refs/heads/{}", self.branch);
         git(other.path(), &["push", "-q", "origin", &refspec]);
     }
-}
-
-fn ssh_to(remote: &Path) -> String {
-    let git = "for command; do :; done; set -- $command; exec /usr/bin/git ${1#git-}";
-    format!("/bin/sh -c '{git} \"$0\"' {}", remote.display())
 }
 
 struct TestGit {

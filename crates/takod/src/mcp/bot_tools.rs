@@ -1,3 +1,5 @@
+mod git_host;
+
 use std::sync::Arc;
 
 use rmcp::model::Tool;
@@ -9,11 +11,12 @@ use tako_protocol::types::SessionId;
 
 use super::tools::{READ, SEARCH, schema_object};
 use crate::bots;
-use crate::bots::record::Setup;
+use crate::bots::record::{PullRequestText, Setup};
 use crate::daemon::Daemon;
 
 pub const DONE: &str = "done";
 pub const ASK: &str = "ask";
+pub use git_host::{CHECK_LOG, PULL_REQUEST_READ, check_log, pull_request_read};
 pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user.";
 
 const DONE_ABOUT: &str = "End your run. Call it when your goal is met, or when nothing is left to do. The user reads your report later.";
@@ -22,6 +25,8 @@ const MOST_CHOICES: usize = 4;
 const LONGEST_QUESTION: usize = 600;
 const LONGEST_CHOICE: usize = 120;
 const NO_REPORT: &str = "Write a report first: what you found, what you changed, and what is left.";
+const LONGEST_TITLE: usize = 255;
+const LONGEST_TEXT: usize = 60_000;
 const NO_RUN: &str = "You have no run to end.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +61,7 @@ impl Reach {
 #[serde(deny_unknown_fields)]
 struct DoneArgs {
     report: String,
+    pull_request: Option<PullRequestText>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,14 +111,19 @@ pub fn setup_of(daemon: &Daemon, arm: &ArmId) -> Option<Setup> {
 
 pub fn may_call(setup: &Setup, tool: &str) -> bool {
     match tool {
-        DONE | ASK => true,
+        DONE | ASK | PULL_REQUEST_READ | CHECK_LOG => true,
         SEARCH | READ => Reach::of_a_bot(setup).has_something(),
         _ => false,
     }
 }
 
-pub fn own() -> [Tool; 2] {
-    [done_tool(), ask_tool()]
+pub fn own() -> [Tool; 4] {
+    [
+        done_tool(),
+        ask_tool(),
+        git_host::pull_request_read_tool(),
+        git_host::check_log_tool(),
+    ]
 }
 
 fn ask_tool() -> Tool {
@@ -131,7 +142,16 @@ fn done_tool() -> Tool {
     let schema = json!({
         "type": "object",
         "properties": {
-            "report": { "type": "string", "description": "Short Markdown: what you found, what you changed, and what is left for the user" }
+            "report": { "type": "string", "description": "Short Markdown: what you found, what you changed, and what is left for the user" },
+            "pull_request": {
+                "type": "object",
+                "description": "Only when your goal asks for a pull request. tako commits what you changed, pushes it, and opens a draft",
+                "properties": {
+                    "title": { "type": "string", "maxLength": LONGEST_TITLE, "description": "What the change does, on one line" },
+                    "text": { "type": "string", "description": "Markdown for the reviewer: what changed, why, and how you checked it" }
+                },
+                "required": ["title", "text"]
+            }
         },
         "required": ["report"]
     });
@@ -145,10 +165,30 @@ pub fn done(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Strin
     if report.is_empty() {
         return Err(NO_REPORT.to_string());
     }
+    let known_values = daemon.secret_values();
+    let pull_request = args.pull_request.as_ref();
+    let pull_request = pull_request
+        .map(|text| checked(text, &known_values))
+        .transpose()?;
     let session = own_run(daemon, arm)?;
-    let report = tako_redact::redact(report, &daemon.secret_values());
-    bots::run::reported(daemon, &session, report);
+    if pull_request.is_some() {
+        git_host::worktree_of(daemon, arm)?;
+    }
+    let report = tako_redact::redact(report, &known_values);
+    bots::run::reported(daemon, &session, report, pull_request);
     Ok("tako has your report. Stop now.".to_string())
+}
+
+fn checked(text: &PullRequestText, known_values: &[String]) -> Result<PullRequestText, String> {
+    let title = fits("pull request's title", &text.title, LONGEST_TITLE)?;
+    if title.contains('\n') {
+        return Err("Write the pull request's title on one line.".to_string());
+    }
+    let text = fits("pull request's text", &text.text, LONGEST_TEXT)?;
+    Ok(PullRequestText {
+        title: tako_redact::redact(title, known_values),
+        text: tako_redact::redact(text, known_values),
+    })
 }
 
 pub fn ask(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String, String> {
@@ -183,7 +223,7 @@ mod tests {
     #[test]
     fn a_bot_calls_only_its_own_tools() {
         let both = setup(true, true);
-        for tool in [DONE, ASK, SEARCH, READ] {
+        for tool in [DONE, ASK, SEARCH, READ, PULL_REQUEST_READ, CHECK_LOG] {
             assert!(may_call(&both, tool), "{tool}");
         }
         for tool in ["history", "learner_get", "item_add", "result_set"] {
@@ -207,6 +247,23 @@ mod tests {
         assert!(question("Which branch?", 5).is_err());
         assert!(question(" ", 0).is_err());
         assert!(question(&"a".repeat(LONGEST_QUESTION + 1), 0).is_err());
+    }
+
+    #[test]
+    fn a_pull_request_has_a_title_on_one_line_and_a_text() {
+        let text = |title: &str, text: &str| {
+            let text = PullRequestText {
+                title: title.to_string(),
+                text: text.to_string(),
+            };
+            checked(&text, &["blue-door".to_string()])
+        };
+        let good = text(" Retry uploads ", "Tries blue-door three times.\n").unwrap();
+        assert_eq!(good.title, "Retry uploads");
+        assert_eq!(good.text, "Tries [REDACTED] three times.");
+        assert!(text("Retry\nuploads", "Three times.").is_err());
+        assert!(text("Retry uploads", " ").is_err());
+        assert!(text(&"a".repeat(LONGEST_TITLE + 1), "Three times.").is_err());
     }
 
     #[test]

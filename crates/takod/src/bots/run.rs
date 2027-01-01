@@ -15,7 +15,7 @@ use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
 use super::Stretch;
 use super::found::{self, Found};
-use super::record::{BotRecord, Setup};
+use super::record::{BotRecord, PullRequestText, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
 use crate::arms;
@@ -94,6 +94,8 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         only_the_agents_sandbox: None,
         config_changes: Vec::new(),
         commit: None,
+        asked_for: None,
+        pull_request: None,
         turns: 0,
         turns_with_no_tool: 0,
     }
@@ -223,8 +225,16 @@ fn said_it_ends(record: &BotRecord) -> Option<Ending> {
     }
 }
 
-pub fn reported(daemon: &Arc<Daemon>, session: &SessionId, report: String) {
-    daemon.change_bot_run(session, |record| record.report = Some(report));
+pub fn reported(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+    report: String,
+    pull_request: Option<PullRequestText>,
+) {
+    daemon.change_bot_run(session, |record| {
+        record.report = Some(report);
+        record.asked_for = pull_request;
+    });
     end_after_its_last_words(daemon, session, Ending::done());
 }
 

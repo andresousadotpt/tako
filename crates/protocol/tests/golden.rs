@@ -7172,6 +7172,7 @@ fn bot_runs() -> BotRuns {
             folder: PathBuf::from("/Users/example/.tako/worktrees/r1/fix-ci/claude-1"),
             branch: Some("tako/fix-ci/2026-12-18-0900".to_string()),
             commit: Some("1a2b3c4d".to_string()),
+            pull_request: Some("https://github.com/acme/api/pull/12".to_string()),
         }),
     };
     let stuck = BotRun {

@@ -1,3 +1,5 @@
+mod pull_requests;
+
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -19,7 +21,7 @@ use tako_protocol::bot::{BotAnswerParams, BotId, BotRun, BotRunState, SandboxChe
 use tako_protocol::types::ClientKind;
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::FakeAgentProfile;
-use takod::BotTimes;
+use takod::{BotTimes, Clock, SystemClock};
 use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
@@ -101,6 +103,8 @@ struct Setup<'a> {
     sandbox: Arc<dyn Sandbox>,
     runs_first: &'a str,
     times: BotTimes,
+    gh: Option<PathBuf>,
+    clock: Arc<dyn Clock>,
 }
 
 impl Default for Setup<'_> {
@@ -113,6 +117,8 @@ impl Default for Setup<'_> {
             sandbox: Arc::new(NoLimits),
             runs_first: "",
             times: BotTimes::default(),
+            gh: None,
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -194,6 +200,8 @@ impl ABot {
             config.sandbox = setup.sandbox;
             config.agent_env.user_home = Some(own_home);
             config.bots = setup.times;
+            config.clock = setup.clock;
+            config.gh = setup.gh.unwrap_or(config.gh.clone());
         });
         let app = takod.connect_as(ClientKind::App);
         ABot {

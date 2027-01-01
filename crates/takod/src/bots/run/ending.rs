@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -6,14 +5,19 @@ use tako_protocol::bot::{BotRunState, ConfigChange};
 use tako_protocol::types::SessionId;
 
 use crate::arm_methods;
+use crate::bots::record::BotRecord;
 use crate::bots::watch::{self, Change, Seen};
 use crate::bots::{self, Stretch, Watched, confine, record};
 use crate::daemon::Daemon;
-use crate::git::commit::commit_all;
 use crate::git::hooks::Hooks;
+use crate::git::{GitError, commit};
+use crate::pull_requests::of_a_bot;
+use crate::sessions::file::SessionFile;
+use crate::worktrees::Worktree;
 
 const LONGEST_TITLE: usize = 72;
 const STILL_RUNS: &str = "A program that the bot started still runs.";
+const OTHER_BRANCH: &str = "The worktree isn't on the bot's branch.";
 const TAKO_STOPPED: &str = "tako stopped while it worked.";
 
 pub struct Ending {
@@ -69,9 +73,9 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         Some(watched) => config_changes(daemon, watched).await,
         None => Vec::new(),
     };
-    let committed = match ending.state {
-        BotRunState::Done => commit(daemon, session).await,
-        _ => Ok(None),
+    let kept = match ending.state {
+        BotRunState::Done => keep(daemon, session).await,
+        _ => Kept::default(),
     };
     let now = daemon.config().clock.now().timestamp().to_string();
     let known_values = daemon.secret_values();
@@ -85,9 +89,10 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         if !left_nothing_running {
             record.add_problem(STILL_RUNS.to_string());
         }
-        match committed {
-            Ok(commit) => record.commit = commit,
-            Err(why) => record.add_problem(format!("tako can't commit the changes: {why}")),
+        record.commit = kept.commit;
+        record.pull_request = kept.pull_request;
+        if let Some(problem) = kept.problem {
+            record.add_problem(problem);
         }
     });
     daemon.bot_run_ended();
@@ -132,26 +137,60 @@ fn shown(change: Change, known_values: &[String]) -> ConfigChange {
     }
 }
 
-async fn commit(daemon: &Arc<Daemon>, session: &SessionId) -> Result<Option<String>, String> {
-    let file = daemon
-        .session_file(session)
-        .map_err(|error| error.message)?;
-    let worktree = file.arms.last().and_then(|arm| arm.worktree().cloned());
-    let (Some(record), Some(worktree)) = (file.bot, worktree) else {
-        return Ok(None);
+#[derive(Default)]
+struct Kept {
+    commit: Option<String>,
+    pull_request: Option<String>,
+    problem: Option<String>,
+}
+
+async fn keep(daemon: &Arc<Daemon>, session: &SessionId) -> Kept {
+    let mut kept = Kept::default();
+    let file = daemon.session_file(session).ok();
+    let Some((record, worktree)) = file.and_then(what_it_worked_on) else {
+        return kept;
     };
+    match commit(daemon, &record, &worktree).await {
+        Ok(commit) => kept.commit = commit,
+        Err(why) => {
+            kept.problem = Some(format!("tako can't commit the changes: {why}"));
+            return kept;
+        }
+    }
+    if let Some(text) = &record.asked_for {
+        match of_a_bot::open(daemon, session, &worktree.worktree, text).await {
+            Ok(url) => kept.pull_request = Some(url),
+            Err(why) => kept.problem = Some(format!("tako can't open the pull request: {why}")),
+        }
+    }
+    kept
+}
+
+fn what_it_worked_on(file: SessionFile) -> Option<(BotRecord, Worktree)> {
+    let worktree = file.arms.last()?.worktree()?.clone();
+    Some((file.bot?, worktree))
+}
+
+async fn commit(
+    daemon: &Arc<Daemon>,
+    record: &BotRecord,
+    worktree: &Worktree,
+) -> Result<Option<String>, String> {
     let message = commit_message(
         &record.bot.name,
         record.report.as_deref().unwrap_or_default(),
     );
     let git = daemon.git().await;
     let base = worktree.base.clone();
-    let folder: PathBuf = worktree.worktree;
-    let committed =
-        tokio::task::spawn_blocking(move || commit_all(&git, &folder, &message, Hooks::Off)).await;
-    let head = committed
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
+    let (folder, branch) = (worktree.worktree.clone(), worktree.branch.clone());
+    let committed = tokio::task::spawn_blocking(move || {
+        let said = |error: GitError| error.to_string();
+        if commit::branch(&git, &folder).map_err(said)? != Some(branch) {
+            return Err(OTHER_BRANCH.to_string());
+        }
+        commit::commit_all(&git, &folder, &message, Hooks::Off).map_err(said)
+    });
+    let head = committed.await.map_err(|error| error.to_string())??;
     Ok((head != base).then_some(head))
 }
 

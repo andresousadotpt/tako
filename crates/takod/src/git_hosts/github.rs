@@ -5,6 +5,7 @@ use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use super::check_log::{self, number_in};
 use super::cli::{CliSetup, Fetched, HostCli, HostError};
 use super::response::ended_at;
 use super::{
@@ -24,6 +25,7 @@ const ISSUE_FIELDS: &str = "number,title,body,state,author,labels,url";
 const NO_REFRESH: &str = "--no-refresh";
 const PLAIN_TEXT_FILE: &str = "hosts.yml";
 const NO_CHECKS: &str = "no checks reported";
+const JOB_PLACE: [&str; 4] = ["actions", "runs", "", "job"];
 
 pub struct Github {
     cli: HostCli,
@@ -44,6 +46,9 @@ impl Github {
             "base": request.base,
             "head": format!("{owner}:{}", request.head.branch),
         });
+        if request.draft {
+            fields["draft"] = json!(true);
+        }
         if owner.eq_ignore_ascii_case(owner_and_name(&request.repo).0) {
             fields["head_repo"] = json!(name);
         }
@@ -103,7 +108,7 @@ impl GitHost for Github {
             return self.open_from_a_fork(request);
         }
         let repo = request.repo.to_string();
-        let args = [
+        let mut args = vec![
             "pr",
             "create",
             "--repo",
@@ -117,6 +122,9 @@ impl GitHost for Github {
             "--body-file",
             "-",
         ];
+        if request.draft {
+            args.push("--draft");
+        }
         let printed = self.cli.succeed(&args, Some(&request.body))?;
         PullRequest::just_opened(&self.cli, request, &printed)
             .ok_or_else(|| self.cli.unexpected(&args))
@@ -226,6 +234,17 @@ impl GitHost for Github {
             .into_iter()
             .map(|check| check.into_check(&self.cli))
             .collect())
+    }
+
+    fn check_log(&self, repo: &HostRepo, check_url: &str) -> Result<Option<String>, HostError> {
+        let Some(job) = number_in(check_url, repo, &JOB_PLACE) else {
+            return Ok(None);
+        };
+        let repo = repo.to_string();
+        let args = ["run", "view", "--job", job, "--repo", &repo, "--log-failed"];
+        let printed = self.cli.succeed(&args, None)?;
+        let log = check_log::of_github_actions(&printed);
+        Ok(Some(self.cli.redact(&log)))
     }
 
     fn issues(&self, repo: &HostRepo, query: &IssueQuery) -> Result<Vec<Issue>, HostError> {

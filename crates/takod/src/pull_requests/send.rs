@@ -54,6 +54,7 @@ pub struct RepoToSend {
     pub head: HeadBranch,
     pub base: String,
     pub base_repo: HostRepo,
+    pub draft: bool,
     pub host_type: HostType,
     pub driver: Box<dyn GitHost + Send + Sync>,
 }
@@ -281,6 +282,7 @@ impl Sending {
             commit: committed.head.clone(),
             title: repo.title.clone(),
             body: body::text(&self.summary, story.as_ref(), &repo.target.worktree),
+            draft: repo.draft,
         };
         let store = self.daemon.pull_requests();
         let worktree = repo.target.worktree.as_path();

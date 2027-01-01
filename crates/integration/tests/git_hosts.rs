@@ -92,6 +92,7 @@ impl Host {
             commit: COMMIT.to_string(),
             title: TITLE.to_string(),
             body: BODY.to_string(),
+            draft: false,
         }
     }
 
@@ -179,6 +180,27 @@ fn open_sends_the_text_on_stdin_and_returns_the_new_pull_request() {
         host.assert_expected(&run.driver.open(&host.request("acme/api")).unwrap());
         assert_eq!(only_call(&run).stdin, BODY);
     }
+}
+
+#[test]
+fn a_draft_opens_as_a_draft() {
+    for host in &HOSTS {
+        let run = host.run(&["open-draft"]);
+        let request = NewPullRequest {
+            draft: true,
+            ..host.request("acme/api")
+        };
+        assert!(run.driver.open(&request).unwrap().draft);
+        assert_eq!(only_call(&run).stdin, BODY);
+    }
+    let run = HOSTS[0].run(&["open-fork"]);
+    let from_a_fork = NewPullRequest {
+        draft: true,
+        ..HOSTS[0].request("sam/api")
+    };
+    run.driver.open(&from_a_fork).unwrap();
+    let sent: serde_json::Value = serde_json::from_str(&only_call(&run).stdin).unwrap();
+    assert_eq!(sent["draft"], true);
 }
 
 #[test]
@@ -395,6 +417,28 @@ fn a_pull_request_with_no_checks_has_an_empty_list() {
     for host in &HOSTS {
         let checks = host.run(&["no-checks"]).driver.checks(&host.id());
         assert_eq!(checks.unwrap(), []);
+    }
+}
+
+#[test]
+fn a_failed_job_has_a_log_that_anyone_can_read() {
+    let logs = [
+        (
+            "https://github.com/acme/api/actions/runs/2/job/21",
+            "##[group]Run npm run lint\nupload.ts:12: unused variable\n##[error]Process completed with exit code 1.",
+        ),
+        (
+            "https://gitlab.com/acme/api/-/jobs/21",
+            "$ npm run lint\nupload.ts:12: unused variable\nERROR: Job failed: exit code 1\n",
+        ),
+    ];
+    for (host, (link, log)) in HOSTS.iter().zip(logs) {
+        let run = host.run(&["check-log"]);
+        let read = run.driver.check_log(&host.repo("acme/api"), link);
+        assert_eq!(read.unwrap().as_deref(), Some(log));
+        let elsewhere = run.driver.check_log(&host.repo("acme/web"), link);
+        assert_eq!(elsewhere.unwrap(), None);
+        assert_eq!(run.fake.calls().len(), 1);
     }
 }
 

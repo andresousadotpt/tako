@@ -36,10 +36,21 @@ pub struct BotRecord {
     pub config_changes: Vec<ConfigChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_for: Option<PullRequestText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_request: Option<String>,
     #[serde(default)]
     pub turns: u32,
     #[serde(default)]
     pub turns_with_no_tool: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PullRequestText {
+    pub title: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +113,8 @@ impl BotRecord {
 
 pub fn shown(file: &SessionFile) -> Option<BotRun> {
     let record = file.bot.clone()?;
-    let work = file.arms.last().and_then(|arm| work_of(arm, record.commit));
+    let left = (record.commit, record.pull_request);
+    let work = file.arms.last().and_then(|arm| work_of(arm, left));
     Some(BotRun {
         run: file.session.clone(),
         started_by: record.started_by,
@@ -120,10 +132,14 @@ pub fn shown(file: &SessionFile) -> Option<BotRun> {
     })
 }
 
-fn work_of(arm: &ArmRecord, commit: Option<String>) -> Option<BotWork> {
+fn work_of(
+    arm: &ArmRecord,
+    (commit, pull_request): (Option<String>, Option<String>),
+) -> Option<BotWork> {
     Some(BotWork {
         folder: arm.place.as_ref()?.folder().to_path_buf(),
         branch: arm.branch().map(str::to_string),
         commit,
+        pull_request,
     })
 }

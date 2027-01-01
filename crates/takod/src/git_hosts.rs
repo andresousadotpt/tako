@@ -1,3 +1,4 @@
+mod check_log;
 mod cli;
 mod github;
 mod gitlab;
@@ -26,6 +27,7 @@ pub trait GitHost {
     fn set_body(&self, pull_request: &PullRequestId, body: &str) -> Result<(), HostError>;
     fn comments(&self, pull_request: &PullRequestId) -> Result<Vec<ReviewComment>, HostError>;
     fn checks(&self, pull_request: &PullRequestId) -> Result<Vec<Check>, HostError>;
+    fn check_log(&self, repo: &HostRepo, check_url: &str) -> Result<Option<String>, HostError>;
     fn issues(&self, repo: &HostRepo, query: &IssueQuery) -> Result<Vec<Issue>, HostError>;
     fn issue(&self, repo: &HostRepo, number: u64) -> Result<Issue, HostError>;
 }
@@ -112,6 +114,7 @@ pub struct NewPullRequest {
     pub commit: String,
     pub title: String,
     pub body: String,
+    pub draft: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,7 +155,7 @@ impl PullRequest {
             body: cli.text(&request.body),
             state: PullRequestState::Open,
             ended_at: None,
-            draft: false,
+            draft: request.draft,
             author: None,
             base: request.base.clone(),
             base_commit: None,

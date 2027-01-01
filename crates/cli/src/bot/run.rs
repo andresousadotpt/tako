@@ -122,6 +122,7 @@ fn report(name: &str, run: &BotRun) -> String {
         run.report.as_ref().map(|report| format!("{report}\n")),
         run.question.as_ref().map(asked),
         run.work.as_ref().and_then(left_in),
+        run.work.as_ref().and_then(opened),
         list("Problems", run.problems.iter().cloned()),
         list("tako refused", run.refusals.iter().map(refused)),
         list(
@@ -149,6 +150,11 @@ fn left_in(work: &BotWork) -> Option<String> {
     let commit: String = work.commit.as_ref()?.chars().take(COMMIT_LETTERS).collect();
     let branch = work.branch.as_deref()?;
     Some(format!("Changes: {commit} on {branch}\n"))
+}
+
+fn opened(work: &BotWork) -> Option<String> {
+    let url = work.pull_request.as_ref()?;
+    Some(format!("Draft pull request: {url}\n"))
 }
 
 fn list(title: &str, lines: impl Iterator<Item = String>) -> Option<String> {
@@ -272,6 +278,7 @@ mod tests {
                 folder: PathBuf::from("/home/example/api"),
                 branch: Some("tako/triage/2026-12-31-0900".to_string()),
                 commit: Some("1a2b3c4d5e6f".to_string()),
+                pull_request: Some("https://github.com/acme/api/pull/12".to_string()),
             }),
             refusals: vec![
                 Refusal {
@@ -287,7 +294,7 @@ mod tests {
         };
         assert_eq!(
             report("triage", &run),
-            "\nSorted 3 issues.\n\nChanges: 1a2b3c4 on tako/triage/2026-12-31-0900\n\ntako refused:\n- git push\n- npm test (to allow it: run(npm test *))\n"
+            "\nSorted 3 issues.\n\nChanges: 1a2b3c4 on tako/triage/2026-12-31-0900\n\nDraft pull request: https://github.com/acme/api/pull/12\n\ntako refused:\n- git push\n- npm test (to allow it: run(npm test *))\n"
         );
         assert_eq!(report("triage", &ended(BotRunState::Done)), "");
     }

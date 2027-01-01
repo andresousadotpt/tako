@@ -1,0 +1,10 @@
+source: gh 2.108.0, the shape of its output for a public repo, with sample data
+args:
+    - "run"
+    - "view"
+    - "--job"
+    - "21"
+    - "--repo"
+    - "github.com/acme/api"
+    - "--log-failed"
+stdout: "lint\tUNKNOWN STEP\t\uFEFF2026-12-20T10:00:00.1234567Z ##[group]Run npm run lint\nlint\tUNKNOWN STEP\t2026-12-20T10:00:01.1234567Z \e[31mupload.ts:12: unused variable\e[0m\nlint\tUNKNOWN STEP\t2026-12-20T10:00:02.1234567Z ##[error]Process completed with exit code 1.\nlint\tUNKNOWN STEP\t2026-12-20T10:00:03.1234567Z Cleaning up orphan processes\n"

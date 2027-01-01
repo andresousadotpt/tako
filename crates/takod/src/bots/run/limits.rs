@@ -68,6 +68,8 @@ mod tests {
             only_the_agents_sandbox: None,
             config_changes: Vec::new(),
             commit: None,
+            asked_for: None,
+            pull_request: None,
             turns: 0,
             turns_with_no_tool: 0,
         }

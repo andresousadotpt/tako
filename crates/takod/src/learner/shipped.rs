@@ -16,6 +16,9 @@ pub fn shipped(
     changes: &[Change],
     by: ShippedBy,
 ) {
+    if daemon.is_a_bots(session) {
+        return;
+    }
     let has_text_to_know = |change: &&Change| {
         change.status != FileStatus::Deleted && change.submodule_commit.is_none()
     };

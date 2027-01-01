@@ -14,9 +14,10 @@ use super::draft::{self, RepoRead};
 use super::ended;
 use super::file::{Saved, SavedRepo};
 use super::scan::{Scan, keep_the_first};
-use super::send::{self, RepoToSend};
+use super::send::{self, RepoToSend, Sending};
 use super::store::PullRequestStore;
 use crate::daemon::Daemon;
+use crate::git::hooks::Hooks;
 use crate::git_host_methods::in_background;
 use crate::git_hosts::HeadBranch;
 use crate::git_hosts::repo_host::PushTo;
@@ -28,41 +29,52 @@ pub async fn open(
     daemon: Arc<Daemon>,
     params: PullRequestOpenParams,
 ) -> Result<PullRequests, RpcError> {
+    let session = params.session.clone();
+    let Some((sending, repos)) = start(&daemon, params).await? else {
+        return Ok(daemon.pull_requests().last_told(&session));
+    };
+    let state = send::tell_apps(&daemon, &session).await;
+    tokio::spawn(send::send(daemon, sending, repos));
+    Ok(state)
+}
+
+pub async fn start(
+    daemon: &Arc<Daemon>,
+    params: PullRequestOpenParams,
+) -> Result<Option<(Sending, Vec<Arc<RepoToSend>>)>, RpcError> {
     let session = params.session;
     daemon.refuse_new_work()?;
     daemon.session_file(&session)?;
     let store = daemon.pull_requests();
     let Some(turn) = turn_to_send(store, &session).await else {
-        return Ok(store.last_told(&session));
+        return Ok(None);
     };
-    let read = draft::read(&daemon, &session).await?;
+    let read = draft::read(daemon, &session).await?;
     let revision = read.state.draft.revision;
     if revision != params.revision {
         return Err(refused(CantOpenReason::Revision, None));
     }
     let saved = store.saved(&session);
     let to_send = to_send(read.repos, &saved);
-    refuse_an_unfinished_draft(&daemon, &read.state, &to_send, &saved)?;
+    refuse_an_unfinished_draft(daemon, &read.state, &to_send, &saved)?;
     let ready = futures::future::try_join_all(
         to_send
             .into_iter()
-            .map(|repo| ready_to_send(Arc::clone(&daemon), &saved, repo)),
+            .map(|repo| ready_to_send(Arc::clone(daemon), &saved, repo)),
     )
     .await?;
     store.pass_secrets(&session, params.passed_secrets);
-    refuse_secrets(&daemon, &session, &ready).await?;
+    refuse_secrets(daemon, &session, &ready).await?;
     let worktrees = ready.iter().map(|repo| repo.target.worktree.clone());
-    ended::look(&daemon, &session, worktrees).await;
-    let read_again = draft::read(&daemon, &session).await?;
+    ended::look(daemon, &session, worktrees).await;
+    let read_again = draft::read(daemon, &session).await?;
     if read_again.state.draft.revision != revision {
         return Err(refused(CantOpenReason::Revision, None));
     }
-    refuse_an_arm_in_a_turn(&daemon, &session)?;
+    refuse_an_arm_in_a_turn(daemon, &session)?;
     daemon.refuse_new_work()?;
-    let sending = send::start(&daemon, &session, turn, &ready);
-    let state = send::tell_apps(&daemon, &session).await;
-    tokio::spawn(send::send(daemon, sending, ready));
-    Ok(state)
+    let sending = send::start(daemon, &session, turn, &ready);
+    Ok(Some((sending, ready)))
 }
 
 async fn turn_to_send(
@@ -171,6 +183,7 @@ async fn ready_to_send(
     } else {
         title.clone()
     };
+    let by_a_bot = daemon.is_a_bots(&target.session);
     let folder =
         RepoFolder::of_worktree(daemon, target.repo.clone(), target.worktree.clone()).await;
     in_background(move || {
@@ -193,7 +206,7 @@ async fn ready_to_send(
             goes_into,
             follows_an_ended_one: row.ended.is_some(),
             worktree_revision: row.worktree_revision,
-            hooks: facts.hooks,
+            hooks: if by_a_bot { Hooks::Off } else { facts.hooks },
             head_before: facts.head,
             head: HeadBranch {
                 repo: push_to.repo.clone(),
@@ -204,6 +217,7 @@ async fn ready_to_send(
             base,
             host_type: host.host_type,
             base_repo: host.repo,
+            draft: by_a_bot,
             driver: host.driver,
             target,
         }))

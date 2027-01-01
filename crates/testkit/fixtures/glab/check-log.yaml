@@ -1,0 +1,7 @@
+source: glab 1.141.0, from its docs and the GitLab docs on job logs, with sample data
+args:
+    - "api"
+    - "--hostname"
+    - "gitlab.com"
+    - "projects/acme%2Fapi/jobs/21/trace"
+stdout: "section_start:1766224800:step_script\r\e[0K\e[0;m$ npm run lint\nupload.ts:12: unused variable\n\e[31;1mERROR: Job failed: exit code 1\e[0;m\n"

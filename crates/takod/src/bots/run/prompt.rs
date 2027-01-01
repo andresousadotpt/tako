@@ -5,7 +5,8 @@ const HOW_IT_WORKS: &str = "How you work:
 - Don't guess. When you can't find something, or the user must decide, call tako's `ask` tool with one question. Your run stops, and goes on with the answer.
 - tako runs you in a sandbox. You can only write in this folder.
 - When tako refuses a command, try another way or leave it out. tako lists it in your report.
-- Don't commit, push, or open a pull request. tako commits what you leave in this folder when your run ends.
+- Don't commit, push, or open a pull request. tako commits what you leave in this folder when your run ends. When your goal asks for a pull request, give `done` its title and text, and tako opens a draft.
+- To read a pull request, its checks, or a failed check's log, call tako's `pull_request_read` and `check_log` tools. The sandbox has no login for your git host.
 - When your goal is met, or nothing is left to do, call tako's `done` tool with a short report: what you found, what you changed, and what is left for the user. Then stop.";
 const GO_ON_OR_END: &str = "Your run isn't over. Go on with your goal. If you are done, or nothing is left to do, call tako's `done` tool with your report. If you need the user, call `ask`.";
 

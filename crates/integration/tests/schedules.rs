@@ -2,12 +2,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jiff::{SignedDuration, ZonedDateTime};
+use jiff::SignedDuration;
 use tako_integration::arms::rpc_error;
+use tako_integration::clock::FakeClock;
 use tako_integration::git::{git, new_repo};
 use tako_integration::{TestTakod, WAIT, next_notification_named};
 use tako_platform::secrets::SecretStore;
@@ -21,37 +22,14 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::{ClientKind, InvalidParamsData};
 use tako_protocol::{Client, code, method};
 use tako_testkit::{MemorySecretStore, TempHome};
+use takod::Config;
 use takod::app_check::AppRule;
-use takod::{Clock, Config};
 
 const REPO: &str = "github.com/acme/api";
 const POLL: Duration = Duration::from_millis(20);
 const LOOKS_EVERY: Duration = Duration::from_millis(30);
 const DAILY: &str = "0 3 * * *";
 const EVENING: &str = "2026-12-14T20:00:00+00:00[Europe/Lisbon]";
-
-#[derive(Debug)]
-struct FakeClock(Mutex<ZonedDateTime>);
-
-impl Clock for FakeClock {
-    fn now(&self) -> ZonedDateTime {
-        self.0.lock().unwrap().clone()
-    }
-}
-
-impl FakeClock {
-    fn at(text: &str) -> Arc<FakeClock> {
-        Arc::new(FakeClock(Mutex::new(time(text))))
-    }
-
-    fn set(&self, text: &str) {
-        *self.0.lock().unwrap() = time(text);
-    }
-}
-
-fn time(text: &str) -> ZonedDateTime {
-    text.parse().unwrap()
-}
 
 struct Setup {
     takod: TestTakod,

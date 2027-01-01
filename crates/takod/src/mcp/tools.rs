@@ -128,6 +128,8 @@ pub async fn call(
         _ if bot.is_some_and(|bot| !bot_tools::may_call(&bot, name)) => Err(no_such_tool(name)),
         bot_tools::DONE => bot_tools::done(&daemon, arm, arguments),
         bot_tools::ASK => bot_tools::ask(&daemon, arm, arguments),
+        bot_tools::PULL_REQUEST_READ => bot_tools::pull_request_read(&daemon, arm, arguments).await,
+        bot_tools::CHECK_LOG => bot_tools::check_log(&daemon, arm, arguments).await,
         SEARCH => match serde_json::from_value(arguments) {
             Ok(args) => search(daemon, arm, args).await,
             Err(error) => Err(format!("The search arguments are wrong: {error}.")),

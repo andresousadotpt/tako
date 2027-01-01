@@ -46,7 +46,9 @@ tako bot stop inbox-triage
 
 A bot that is stuck stops and shows its question. Answer it now or days later, also after a restart. A bot also stops after 30 turns or 2 hours, and goes on when you tell it to.
 
-Triggers, memory, loops, and pull requests come next. For now, a bot starts only when you start it.
+A bot can open a pull request when its goal asks for one. It's always a draft, from a branch with the bot's name, and its link is in the report. tako opens none when the changes may have a secret. A bot can also read a pull request with its checks and comments.
+
+Triggers, memory, and loops come next. For now, a bot starts only when you start it.
 
 ## Where bots live
 

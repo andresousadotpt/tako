@@ -350,6 +350,7 @@ The `first_commit` module turns a plain folder into a repo ([TDD 0017](../docs/t
 | File           | Job                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `git_hosts.rs` | The `GitHost` trait and its types                                                                                                    |
+| `check_log.rs` | Find a job's number in a check's link, and keep the part of its log that matters                                                     |
 | `cli.rs`       | `HostCli`: run a CLI with a time limit, outside any repo, with prompts off. Redact its errors                                        |
 | `github.rs`    | The `gh` driver                                                                                                                      |
 | `gitlab.rs`    | The `glab` driver                                                                                                                    |
@@ -546,7 +547,7 @@ A repo's config runs only after you trust it ([TDD 0006](../docs/tdds/0006-gates
 
 ## Bot sandbox
 
-tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/0006-gates.md#sandbox)). The bot runner doesn't exist yet, so only language servers and the [test of a coding exercise](#the-test-of-a-coding-exercise) run in it so far.
+tako's sandbox runs a bot's agent under `sandbox-exec` ([TDD 0006](../docs/tdds/0006-gates.md#sandbox)). Language servers and the [test of a coding exercise](#the-test-of-a-coding-exercise) run in it too.
 
 | File                               | Job                                                                                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |

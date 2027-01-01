@@ -10,6 +10,7 @@ mod lfs;
 mod links;
 pub mod merged_log;
 mod merged_with_no_pr;
+pub mod of_a_bot;
 pub mod open;
 mod order;
 pub mod poll;

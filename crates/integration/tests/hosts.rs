@@ -218,6 +218,7 @@ fn writes_a_pull_request_and_closes_it() {
             commit: branch.commit.clone(),
             title: TITLE.to_string(),
             body: BODY.to_string(),
+            draft: false,
         })
         .unwrap();
     branch.opened = Some(opened.id.number);

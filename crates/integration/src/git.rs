@@ -44,3 +44,28 @@ pub fn repo_with_readme(text: &str) -> tempfile::TempDir {
     git(repo.path(), &["commit", "--quiet", "-m", text]);
     repo
 }
+
+pub fn add_remote(repo: &Path, url: &str) -> tempfile::TempDir {
+    let remote = tempfile::tempdir().unwrap();
+    git(remote.path(), &["init", "-q", "--bare"]);
+    git(repo, &["remote", "add", "origin", url]);
+    let remote_path = remote.path().to_string_lossy().into_owned();
+    git(repo, &["push", "-q", &remote_path, "main"]);
+    git(repo, &["config", "core.sshCommand", &ssh_to(remote.path())]);
+    git(repo, &["config", "ssh.variant", "simple"]);
+    git(repo, &["update-ref", "refs/remotes/origin/main", "main"]);
+    let head = "refs/remotes/origin/HEAD";
+    git(repo, &["symbolic-ref", head, "refs/remotes/origin/main"]);
+    remote
+}
+
+pub fn branches(repo: &Path) -> Vec<String> {
+    let args = ["for-each-ref", "--format=%(refname:short)"];
+    let printed = git(repo, &args);
+    printed.lines().map(str::to_string).collect()
+}
+
+fn ssh_to(remote: &Path) -> String {
+    let git = "for command; do :; done; set -- $command; exec /usr/bin/git ${1#git-}";
+    format!("/bin/sh -c '{git} \"$0\"' {}", remote.display())
+}
