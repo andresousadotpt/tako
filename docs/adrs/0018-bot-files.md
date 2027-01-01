@@ -52,7 +52,7 @@ face: robot
 trigger:
     heartbeat:
         prs: mine
-loop: debug
+loop: feature
 knowledge: [library, docs/runbooks]
 mcp: [sentry]
 mode: ask

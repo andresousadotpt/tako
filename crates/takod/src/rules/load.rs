@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tako_protocol::rule::{RuleList, RuleScope};
 
 use super::paths::PathBases;
@@ -16,18 +16,19 @@ use crate::daemon::Daemon;
 use crate::layout;
 
 pub const PERMISSIONS_KEY: &str = "permissions";
+const DENY: &str = "deny";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Own<'a> {
     Nothing,
     Arm(&'a Limits),
-    Bot(&'a Setup),
+    Bot(&'a Setup, Option<&'a Limits>),
 }
 
 impl<'a> Own<'a> {
     pub fn of(limits: Option<&'a Limits>, bot: Option<&'a Setup>) -> Own<'a> {
         match (bot, limits) {
-            (Some(bot), _) => Own::Bot(bot),
+            (Some(bot), limits) => Own::Bot(bot, limits),
             (None, Some(limits)) => Own::Arm(limits),
             (None, None) => Own::Nothing,
         }
@@ -42,17 +43,23 @@ impl<'a> Own<'a> {
         match self {
             Own::Nothing => Vec::new(),
             Own::Arm(limits) => vec![source(RuleScope::Repo, &limits.permissions)],
-            Own::Bot(bot) => vec![
-                scope::shipped_for_bots(),
-                source(RuleScope::Bot, &bot.permissions),
-            ],
+            Own::Bot(bot, limits) => {
+                let denied = limits.map(|limits| json!({ DENY: limits.permissions[DENY] }));
+                let denied = denied.filter(|lists| !lists[DENY].is_null());
+                let of_the_arm = denied.map(|lists| source(RuleScope::Repo, &lists));
+                let of_the_bot = [
+                    scope::shipped_for_bots(),
+                    source(RuleScope::Bot, &bot.permissions),
+                ];
+                of_the_bot.into_iter().chain(of_the_arm).collect()
+            }
         }
     }
 
     fn denied(self) -> BTreeSet<RuleType> {
         match self {
-            Own::Arm(limits) => limits.denied(),
-            Own::Nothing | Own::Bot(_) => BTreeSet::new(),
+            Own::Arm(limits) | Own::Bot(_, Some(limits)) => limits.denied(),
+            Own::Nothing | Own::Bot(_, None) => BTreeSet::new(),
         }
     }
 }
@@ -158,4 +165,55 @@ fn global_lists(daemon: &Daemon) -> Value {
         .get(PERMISSIONS_KEY)
         .cloned()
         .unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use tako_protocol::arm_file::ArmTool;
+
+    use super::*;
+
+    fn setup() -> Setup {
+        Setup {
+            permissions: json!({ "allow": ["run(npm test)"] }),
+            mcp: Vec::new(),
+            library: true,
+            notes: false,
+            loop_name: Some("ship".to_string()),
+        }
+    }
+
+    fn limits(permissions: Value) -> Limits {
+        Limits {
+            arm_file: "reader".to_string(),
+            tools: BTreeSet::from([ArmTool::Read]),
+            permissions,
+        }
+    }
+
+    #[test]
+    fn an_arm_of_a_bot_takes_away_and_allows_nothing_more() {
+        let setup = setup();
+        let limits = limits(json!({ "allow": ["run(curl *)"], "deny": ["read(docs/**)"] }));
+        let own = Own::of(Some(&limits), Some(&setup));
+
+        let sources = own.sources();
+
+        assert_eq!(
+            sources.last().unwrap().lists,
+            json!({ "deny": ["read(docs/**)"] })
+        );
+        assert_eq!(sources.len(), 3);
+        assert!(own.denied().contains(&RuleType::Edit));
+    }
+
+    #[test]
+    fn a_bot_and_an_arm_with_no_deny_rules_add_none() {
+        let setup = setup();
+        let limits = limits(Value::Null);
+        assert_eq!(Own::of(Some(&limits), Some(&setup)).sources().len(), 2);
+        let alone = Own::of(None, Some(&setup));
+        assert_eq!(alone.sources().len(), 2);
+        assert!(alone.denied().is_empty());
+    }
 }

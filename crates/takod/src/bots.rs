@@ -33,6 +33,7 @@ pub struct Bots {
 struct Live {
     stretch: u64,
     used_a_tool: bool,
+    its_loop_works: bool,
     watched: Option<Watched>,
 }
 
@@ -53,6 +54,7 @@ impl Bots {
         let live = Live {
             stretch: number,
             used_a_tool: false,
+            its_loop_works: false,
             watched: None,
         };
         self.live().insert(run.clone(), live);
@@ -96,6 +98,22 @@ impl Bots {
             .is_some_and(|live| mem::take(&mut live.used_a_tool))
     }
 
+    fn starts_its_loop(&self, run: &SessionId) -> bool {
+        let mut live = self.live();
+        live.get_mut(run)
+            .is_some_and(|live| !mem::replace(&mut live.its_loop_works, true))
+    }
+
+    pub fn its_loop_works(&self, run: &SessionId) -> bool {
+        self.live().get(run).is_some_and(|live| live.its_loop_works)
+    }
+
+    fn ends_its_loop(&self, run: &SessionId) -> bool {
+        let mut live = self.live();
+        live.get_mut(run)
+            .is_some_and(|live| mem::take(&mut live.its_loop_works))
+    }
+
     fn ends(&self, stretch: &Stretch) -> Option<Option<Watched>> {
         let mut live = self.live();
         let is_this_one = live.get(&stretch.run)?.stretch == stretch.number;
@@ -127,6 +145,20 @@ mod tests {
         assert_eq!(bots.now(&run), Some(second.clone()));
         assert!(bots.ends(&second).is_some());
         assert!(!bots.is_live(&run));
+    }
+
+    #[test]
+    fn a_run_has_one_loop_at_a_time_and_its_end_counts_once() {
+        let bots = Bots::default();
+        let run = SessionId("fix-ci-2026-12-31-0900".to_string());
+        assert!(!bots.starts_its_loop(&run));
+        bots.begins(&run);
+        assert!(bots.starts_its_loop(&run));
+        assert!(!bots.starts_its_loop(&run));
+        assert!(bots.its_loop_works(&run));
+        assert!(bots.ends_its_loop(&run));
+        assert!(!bots.ends_its_loop(&run));
+        assert!(bots.starts_its_loop(&run));
     }
 
     #[test]

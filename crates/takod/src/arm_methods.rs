@@ -32,6 +32,7 @@ use crate::arms::runner::{self, ArmSpec, BotSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
+use crate::bots;
 use crate::comeback_methods::{self, Revived, place_of};
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
@@ -169,6 +170,7 @@ pub async fn start_arm(
     })?;
     let plan = plan_or_fetch(daemon, &new.agent).await?;
     daemon.session_file(&new.session)?.refuse_during_a_save()?;
+    bots::run::refuse_outside_a_run(daemon, &file)?;
     let (arm, commands) = daemon.arms().add(&new.session, &target.repo, &new.agent);
     let workplace = match target.joins {
         Some(place) => Workplace::Join(place),

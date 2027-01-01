@@ -37,6 +37,9 @@ impl Runs {
             let Some(mut run) = self.read(&session, &task) else {
                 continue;
             };
+            if run.for_a_bot {
+                continue;
+            }
             if run.stop_after_a_crash(&goes_on) {
                 self.write(&run);
             }

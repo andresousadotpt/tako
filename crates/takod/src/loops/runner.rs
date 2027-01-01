@@ -219,7 +219,9 @@ pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
         if takes_another && give_next_step(&daemon, &session, &arm).await {
             return;
         }
-        if let Err(error) = after_an_arm(&daemon, &session).await {
+        let went_on = after_an_arm(&daemon, &session).await;
+        bots::run::loop_moved(&daemon, &session, went_on.as_ref().err());
+        if let Err(error) = went_on {
             tracing::warn!(error = error.message, %session, "a loop can't go on");
         }
     });
@@ -678,9 +680,11 @@ async fn start_new(
         tells_the_story: arm.may_edit()
             && shares_a_worktree
             && stage.on_fail.is_none()
-            && run.learns.is_none(),
+            && run.learns.is_none()
+            && !run.for_a_bot,
         says_if_it_passed: stage.on_fail.is_some(),
         works_beside_the_loop: false,
+        works_for_a_bot: run.for_a_bot,
     };
     let new = NewArm {
         session: run.session.clone(),
@@ -731,7 +735,8 @@ impl Role {
 
     fn works_in(&self, run: &TaskRun) -> Option<&RepoId> {
         let place = run.place_in(&self.repo)?;
-        let is_apart = self.own_step.is_some() && place.worktree().is_some();
+        let has_its_own = place.worktree().is_some() && !run.for_a_bot;
+        let is_apart = self.own_step.is_some() && has_its_own;
         (!is_apart).then_some(&self.repo)
     }
 }

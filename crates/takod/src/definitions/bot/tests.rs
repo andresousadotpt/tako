@@ -11,7 +11,7 @@ face: robot
 trigger:
     heartbeat:
         prs: mine
-loop: debug
+loop: feature
 knowledge: [library, docs/runbooks]
 mcp: [sentry]
 mode: ask
@@ -54,7 +54,7 @@ fn reads_the_example_of_adr_0018() {
                 every: Duration::from_mins(1),
             }),
             repos: Vec::new(),
-            loop_name: Some("debug".to_string()),
+            loop_name: Some("feature".to_string()),
             knowledge: Knowledge {
                 library: true,
                 notes: false,
@@ -274,7 +274,8 @@ fn a_bot_names_a_loop_that_runs_where_it_works() {
         &bot("a", "careful"),
     );
     write(&home.path().join("bots"), "a.md", &bot("a", "careful"));
-    write(&home.path().join("bots"), "b.md", &bot("b", "debug"));
+    write(&home.path().join("bots"), "b.md", &bot("b", "feature"));
+    write(&home.path().join("bots"), "c.md", &bot("c", "debug"));
 
     let in_the_repo = in_a_repo(home.path(), repo.path(), RepoOrFolder::Repo);
     assert!(in_the_repo[0].read.is_ok());
@@ -283,4 +284,10 @@ fn a_bot_names_a_loop_that_runs_where_it_works() {
     assert_eq!(error.message, "No loop is named careful.");
     assert_eq!(error.line, Some(3));
     assert!(yours[1].read.is_ok());
+    let error = yours[2].read.as_ref().unwrap_err();
+    assert_eq!(
+        error.message,
+        "The debug loop has a check that only you can pass, so a bot can't run it."
+    );
+    assert_eq!(error.line, Some(3));
 }

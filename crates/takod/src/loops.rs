@@ -5,6 +5,7 @@ pub mod changes;
 pub mod choice;
 pub mod for_task;
 pub mod handoff;
+pub mod of_a_bot;
 pub mod prompt;
 pub mod read_prompt;
 pub mod record;

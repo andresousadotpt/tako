@@ -72,6 +72,10 @@ Pick code with a real decision in it, like what to do when a call fails. If noth
 
 Write everything else first. In place of the user's part, put a stub that builds. Then call tako's `blank_leave` tool once. Don't write or say anywhere how you would do it. Name the part in your handoff, so the next arm knows that the user writes it.";
 const SET_RESULT: &str = "# Say if the work passed\n\nBefore you end, call tako's `result_set` tool once. Set `passed` to false only when something must be fixed first, and say in `why` what is wrong and where.";
+const FOR_A_BOT: &str = "\
+# A bot started this loop
+
+The user isn't there and answers nothing, so don't ask. When you can't decide something, say so in your handoff. tako runs you in a sandbox, where you can only write in this folder. Don't commit, push, or open a pull request.";
 pub const HAND_OVER_AGAIN: &str = "End with your handoff again, under the same three headings.";
 const WORK_CHANGED: &str = "The work changed since your last turn. Do your part of the task again.";
 const DIDNT_END: &str = "Your last turn stopped before it ended. Look at what is already done, and go on with your part of the task.";
@@ -105,6 +109,7 @@ pub struct ArmPrompt<'a> {
     pub tells_the_story: bool,
     pub says_if_it_passed: bool,
     pub works_beside_the_loop: bool,
+    pub works_for_a_bot: bool,
 }
 
 impl ArmPrompt<'_> {
@@ -113,7 +118,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.this_stage.map(|part| format!("{THIS_STAGE}{part}")));
         parts.extend(self.learning_session.clone());
         parts.extend(self.step.map(|step| format!("{STEP}{step}")));
-        parts.extend(self.handed_over());
+        parts.extend(handed_over(&self.handoffs));
         parts.extend(self.what_the_user_wrote());
         parts.extend(self.changes());
         parts.extend(self.changes_of_each_step());
@@ -121,6 +126,7 @@ impl ArmPrompt<'_> {
         parts.extend(self.leaves_a_part.map(leave_a_part));
         parts.extend(self.tells_the_story.then(|| TELL_THE_STORY.to_string()));
         parts.extend(self.says_if_it_passed.then(|| SET_RESULT.to_string()));
+        parts.extend(self.works_for_a_bot.then(|| FOR_A_BOT.to_string()));
         let rules = self.rules();
         format!("{rules}{TASK}{}{ROLE}{}", self.task, parts.join("\n\n"))
     }
@@ -152,19 +158,18 @@ impl ArmPrompt<'_> {
         self.words_at_the_gate
             .map(|words| format!("{WORDS_AT_THE_GATE}{words}"))
     }
+}
 
-    fn handed_over(&self) -> Option<String> {
-        let given: Vec<String> = self
-            .handoffs
-            .iter()
-            .filter(|given| !given.handoff.is_empty())
-            .map(|given| {
-                let Given { from, handoff } = given;
-                format!("<handoff from=\"{from}\">\n{}\n</handoff>", handoff.text())
-            })
-            .collect();
-        (!given.is_empty()).then(|| format!("{HANDOFFS}\n\n{}", given.join("\n\n")))
-    }
+pub fn handed_over(handoffs: &[Given<'_>]) -> Option<String> {
+    let given: Vec<String> = handoffs
+        .iter()
+        .filter(|given| !given.handoff.is_empty())
+        .map(|given| {
+            let Given { from, handoff } = given;
+            format!("<handoff from=\"{from}\">\n{}\n</handoff>", handoff.text())
+        })
+        .collect();
+    (!given.is_empty()).then(|| format!("{HANDOFFS}\n\n{}", given.join("\n\n")))
 }
 
 fn leave_a_part(size: &str) -> String {
@@ -178,7 +183,7 @@ pub fn next_step(step: &str) -> String {
 pub fn runs_again(again: &ArmPrompt<'_>) -> String {
     let parts = [
         Some(WORK_CHANGED.to_string()),
-        again.handed_over(),
+        handed_over(&again.handoffs),
         again.what_the_user_wrote(),
         again.changes(),
         again.changes_of_each_step(),
@@ -279,6 +284,17 @@ mod tests {
             above_the_role(&tester),
             above_the_role(&for_the_writer(Vec::new()))
         );
+    }
+
+    #[test]
+    fn only_an_arm_of_a_bot_hears_that_nobody_is_there() {
+        let yours = for_the_writer(Vec::new());
+        let of_a_bot = ArmPrompt {
+            works_for_a_bot: true,
+            ..yours.clone()
+        };
+        assert!(!yours.text().contains(FOR_A_BOT));
+        assert!(of_a_bot.text().ends_with(FOR_A_BOT));
     }
 
     #[test]

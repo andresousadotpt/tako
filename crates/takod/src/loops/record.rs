@@ -43,6 +43,8 @@ pub struct TaskRun {
     pub words: Vec<WordsAtAGate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<WaitingArm>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_a_bot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,11 +410,19 @@ impl TaskRun {
 
     pub fn handoffs_before(&self, stage: &str) -> Vec<(String, Handoff)> {
         let here = self.place_of_stage(stage);
+        self.handoffs_of(|at| Some(at) < here)
+    }
+
+    pub fn handoffs(&self) -> Vec<(String, Handoff)> {
+        self.handoffs_of(|_| true)
+    }
+
+    fn handoffs_of(&self, counts: impl Fn(usize) -> bool) -> Vec<(String, Handoff)> {
         let mut earlier: Vec<(usize, &RunArm, &Handoff)> = self
             .arms
             .iter()
             .filter_map(|arm| Some((self.place_of_stage(&arm.stage)?, arm, arm.handoff.as_ref()?)))
-            .filter(|(at, ..)| Some(*at) < here)
+            .filter(|(at, ..)| counts(*at))
             .collect();
         earlier.sort_by_key(|(at, ..)| *at);
         let last = earlier.last().map(|(at, ..)| *at);

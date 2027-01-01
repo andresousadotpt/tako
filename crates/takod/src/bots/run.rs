@@ -1,4 +1,5 @@
 mod ending;
+mod its_loop;
 mod limits;
 mod place;
 mod prompt;
@@ -13,15 +14,17 @@ use tako_protocol::types::SessionId;
 
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
+pub use self::its_loop::{ITS_LOOP_WORKS, loop_moved, run_its_loop};
 use super::Stretch;
 use super::found::{self, Found};
-use super::record::{BotRecord, PullRequestText, Setup};
+use super::record::{self, BotRecord, Part, PullRequestText, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
 use crate::arms;
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::bot::Bot;
+use crate::loops::of_a_bot;
 use crate::loops::record::RunArmState;
 use crate::model_settings::{Levels, your_default};
 use crate::sessions::NewBotRun;
@@ -30,7 +33,6 @@ use crate::sessions::file::SessionFile;
 const TOOL_CALL: &str = "tool_call";
 const NO_ANSWER: &str = "Write an answer first.";
 const NO_AGENT: &str = "Pick your default model and agent in Settings first. A bot uses them.";
-const NO_LOOPS_YET: &str = "tako can't run a bot with a loop yet.";
 const RUN_NAME: &str = "%Y-%m-%d-%H%M";
 
 pub async fn start(
@@ -42,6 +44,9 @@ pub async fn start(
     let found = found::one(daemon, id).await?;
     let bot = ready_to_run(&found)?;
     let folder = place::find(daemon, &found, bot).await?;
+    if let Some(name) = &bot.loop_name {
+        of_a_bot::find(daemon, folder.as_deref(), name).await?;
+    }
     let agent = agent(daemon).ok_or_else(|| RpcError::invalid_request(NO_AGENT))?;
     let stretch = daemon.open_bot_run(NewBotRun {
         record: new_record(daemon, id, bot, started_by),
@@ -64,9 +69,6 @@ fn ready_to_run(found: &Found) -> Result<&Bot, RpcError> {
     if !found.on {
         let message = format!("Turn {} on first.", bot.name);
         return Err(RpcError::invalid_request(message));
-    }
-    if bot.loop_name.is_some() {
-        return Err(RpcError::invalid_request(NO_LOOPS_YET));
     }
     Ok(bot)
 }
@@ -131,8 +133,9 @@ pub async fn answer(daemon: &Arc<Daemon>, run: &SessionId, answer: &str) -> Resu
     if answer.is_empty() {
         return Err(RpcError::invalid_request(NO_ANSWER));
     }
-    let arm = daemon.session_file(run)?.arms.pop();
-    let arm = arm.ok_or_else(|| RpcError::not_found("run", &run.0))?.arm;
+    let file = daemon.session_file(run)?;
+    let arm = record::own_arm(&file).map(|own| own.arm.clone());
+    let arm = arm.ok_or_else(|| RpcError::not_found("run", &run.0))?;
     let stretch = daemon.go_on_with_bot_run(run)?;
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
@@ -172,6 +175,9 @@ pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
     let Some(stretch) = daemon.bots().now(&session) else {
         return true;
     };
+    if is_in_its_loop(daemon, &session, arm) {
+        return false;
+    }
     match how {
         RunArmState::Done => turn_ended(daemon, stretch, arm),
         RunArmState::Stopped => finish_later(daemon, stretch, Ending::stopped()),
@@ -189,7 +195,13 @@ pub fn refuse_outside_a_run(daemon: &Daemon, file: &SessionFile) -> Result<(), R
 
 fn live_run_of(daemon: &Daemon, arm: &ArmId) -> Option<Stretch> {
     let session = daemon.session_of(arm)?;
-    daemon.bots().now(&session)
+    let stretch = daemon.bots().now(&session)?;
+    (!is_in_its_loop(daemon, &session, arm)).then_some(stretch)
+}
+
+fn is_in_its_loop(daemon: &Daemon, session: &SessionId, arm: &ArmId) -> bool {
+    let file = daemon.session_file(session);
+    file.is_ok_and(|file| record::part_of(&file, arm) == Part::InItsLoop)
 }
 
 pub fn heard(daemon: &Daemon, session: &SessionId, update: &Value) {
@@ -199,13 +211,18 @@ pub fn heard(daemon: &Daemon, session: &SessionId, update: &Value) {
 }
 
 fn turn_ended(daemon: &Arc<Daemon>, stretch: Stretch, arm: &ArmId) {
-    let used_a_tool = daemon.bots().take_used_a_tool(&stretch.run);
+    let gets_more_to_do =
+        daemon.bots().its_loop_works(&stretch.run) || daemon.arms().has_a_prompt(arm);
+    let used_a_tool = daemon.bots().take_used_a_tool(&stretch.run) || gets_more_to_do;
     let mut ending = None;
     daemon.change_bot_run(&stretch.run, |record| {
         record.count_a_turn(used_a_tool);
         ending = said_it_ends(record).or_else(|| limits::reached(record));
     });
     let ending = ending.or_else(|| {
+        if gets_more_to_do {
+            return None;
+        }
         let text = prompt::go_on_or_end().to_string();
         let told = arms::submit_takos(daemon, arm, text.clone(), text);
         told.err().map(|error| Ending::failed(error.message))

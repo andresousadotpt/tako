@@ -69,6 +69,10 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
 }
 
 pub fn follow(daemon: &Arc<Daemon>, session: &SessionId) {
+    let run = daemon.runs().get(session);
+    if run.is_some_and(|run| run.for_a_bot) {
+        return;
+    }
     match guess::ask_when_it_is_time(daemon, session) {
         Some(WhoAsks::TheCoach) => {
             tokio::spawn(coach::asks(Arc::clone(daemon), session.clone()));

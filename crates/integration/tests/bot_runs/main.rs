@@ -1,3 +1,4 @@
+mod its_loop;
 mod pull_requests;
 
 use std::ffi::OsString;
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tako::{Cli, EXIT_FAILED, EXIT_OK};
-use tako_integration::arms::rpc_error;
+use tako_integration::arms::{FakeAgent, rpc_error, write_agents};
 use tako_integration::git::{git, repo_with_readme};
 use tako_integration::{TestTakod, WAIT};
 use tako_platform::sandbox::{
@@ -117,6 +118,12 @@ impl Sandbox for FailsToStart {
     }
 }
 
+struct InTheLoop<'a> {
+    name: &'a str,
+    fields: &'a str,
+    steps: &'a str,
+}
+
 struct Setup<'a> {
     steps: &'a str,
     agent: &'a str,
@@ -127,6 +134,8 @@ struct Setup<'a> {
     times: BotTimes,
     gh: Option<PathBuf>,
     clock: Arc<dyn Clock>,
+    loop_file: &'a str,
+    in_the_loop: &'a [InTheLoop<'a>],
 }
 
 impl Default for Setup<'_> {
@@ -141,6 +150,8 @@ impl Default for Setup<'_> {
             times: BotTimes::default(),
             gh: None,
             clock: Arc::new(SystemClock),
+            loop_file: "",
+            in_the_loop: &[],
         }
     }
 }
@@ -188,6 +199,41 @@ fn write_agent(home: &Path, folder: &Path, setup: &Setup) {
     fs::write(&profile.path, yaml).unwrap();
 }
 
+fn write_loop(home: &Path, setup: &Setup) {
+    for folder in ["arms", "loops"] {
+        fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    for InTheLoop {
+        name,
+        fields,
+        steps,
+    } in setup.in_the_loop
+    {
+        let log = json!(home.join(format!("{name}.jsonl")));
+        let agent = FakeAgent {
+            name,
+            script: &format!("log: {log}\nsteps:\n{steps}"),
+            extra: REQUESTS,
+        };
+        write_agents(home, Path::new(FAKE_AGENT), &[agent]);
+        let arm = format!(
+            "name: {name}\n{fields}\nmodel: {{ agent: {name} }}\nprompt: You are {name}.\n"
+        );
+        fs::write(home.join(format!("arms/{name}.yaml")), arm).unwrap();
+    }
+    if !setup.loop_file.is_empty() {
+        fs::write(home.join("loops/ship.yaml"), setup.loop_file).unwrap();
+    }
+}
+
+fn requests_in(log: &Path, method: &str) -> Vec<Value> {
+    let log = fs::read_to_string(log).unwrap_or_default();
+    let requests = log.lines().map(|line| serde_json::from_str(line).unwrap());
+    requests
+        .filter(|request: &Value| request["method"] == method)
+        .collect()
+}
+
 impl ABot {
     fn with(setup: Setup) -> ABot {
         let home = TempHome::new();
@@ -201,6 +247,7 @@ impl ABot {
             git(repo.path(), &["config", key, value]);
         }
         let agent_folder = tempfile::tempdir().unwrap();
+        write_loop(home.path(), &setup);
         write_agent(home.path(), agent_folder.path(), &setup);
         let settings = "model:\n    agent: fake\n";
         fs::write(home.path().join("settings.yaml"), settings).unwrap();
@@ -292,12 +339,7 @@ impl ABot {
     }
 
     fn requests(&self, method: &str) -> Vec<Value> {
-        let log = fs::read_to_string(self.agent_folder.path().join(LOG));
-        let log = log.unwrap_or_default();
-        let requests = log.lines().map(|line| serde_json::from_str(line).unwrap());
-        requests
-            .filter(|request: &Value| request["method"] == method)
-            .collect()
+        requests_in(&self.agent_folder.path().join(LOG), method)
     }
 
     fn until_it_has_a_prompt(&self) {

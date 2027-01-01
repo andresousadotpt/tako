@@ -55,6 +55,7 @@ mod tests {
                 mcp: Vec::new(),
                 library: true,
                 notes: false,
+                loop_name: None,
             },
             started_by: StartedBy::You,
             started: "2026-12-31T09:00:00Z".to_string(),

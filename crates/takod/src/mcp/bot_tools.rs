@@ -1,4 +1,5 @@
 mod git_host;
+mod loop_run;
 
 use std::sync::Arc;
 
@@ -9,14 +10,20 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::bot::BotQuestion;
 use tako_protocol::types::SessionId;
 
+use super::loop_tools::{RESULT_SET, STEP_ADD};
 use super::tools::{READ, SEARCH, schema_object};
 use crate::bots;
-use crate::bots::record::{PullRequestText, Setup};
+use crate::bots::record::{self, Part, PullRequestText, Setup};
+use crate::bots::run::ITS_LOOP_WORKS;
 use crate::daemon::Daemon;
+
+pub use loop_run::{LOOP_RUN, loop_run};
 
 pub const DONE: &str = "done";
 pub const ASK: &str = "ask";
 pub use git_host::{CHECK_LOG, PULL_REQUEST_READ, check_log, pull_request_read};
+pub const KEY_LINE_IN_ITS_LOOP: &str =
+    "You work in a loop that a bot started. End your last message with your handoff.";
 pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user.";
 
 const DONE_ABOUT: &str = "End your run. Call it when your goal is met, or when nothing is left to do. The user reads your report later.";
@@ -42,7 +49,7 @@ impl Reach {
     };
 
     pub fn of(daemon: &Daemon, arm: &ArmId) -> Reach {
-        setup_of(daemon, arm).map_or(Reach::EVERYTHING, |setup| Reach::of_a_bot(&setup))
+        caller(daemon, arm).map_or(Reach::EVERYTHING, |bot| Reach::of_a_bot(&bot.setup))
     }
 
     pub fn of_a_bot(setup: &Setup) -> Reach {
@@ -103,24 +110,36 @@ fn fits<'a>(what: &str, text: &'a str, most: usize) -> Result<&'a str, String> {
     Ok(text)
 }
 
-pub fn setup_of(daemon: &Daemon, arm: &ArmId) -> Option<Setup> {
-    let session = daemon.session_of(arm)?;
-    let record = daemon.session_file(&session).ok()?.bot?;
-    Some(record.setup)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    pub setup: Setup,
+    pub part: Part,
 }
 
-pub fn may_call(setup: &Setup, tool: &str) -> bool {
+pub fn caller(daemon: &Daemon, arm: &ArmId) -> Option<Caller> {
+    let session = daemon.session_of(arm)?;
+    let file = daemon.session_file(&session).ok()?;
+    let part = record::part_of(&file, arm);
+    let setup = file.bot?.setup;
+    Some(Caller { setup, part })
+}
+
+pub fn may_call(Caller { setup, part }: &Caller, tool: &str) -> bool {
     match tool {
-        DONE | ASK | PULL_REQUEST_READ | CHECK_LOG => true,
+        DONE | ASK => *part == Part::TheBot,
+        LOOP_RUN => *part == Part::TheBot && setup.loop_name.is_some(),
+        STEP_ADD | RESULT_SET => *part == Part::InItsLoop,
+        PULL_REQUEST_READ | CHECK_LOG => true,
         SEARCH | READ => Reach::of_a_bot(setup).has_something(),
         _ => false,
     }
 }
 
-pub fn own() -> [Tool; 4] {
+pub fn own() -> [Tool; 5] {
     [
         done_tool(),
         ask_tool(),
+        loop_run::tool(),
         git_host::pull_request_read_tool(),
         git_host::check_log_tool(),
     ]
@@ -170,7 +189,7 @@ pub fn done(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Strin
     let pull_request = pull_request
         .map(|text| checked(text, &known_values))
         .transpose()?;
-    let session = own_run(daemon, arm)?;
+    let session = run_to_end(daemon, arm)?;
     if pull_request.is_some() {
         git_host::worktree_of(daemon, arm)?;
     }
@@ -195,9 +214,17 @@ pub fn ask(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String
     let args: AskArgs = serde_json::from_value(arguments)
         .map_err(|error| format!("The ask arguments are wrong: {error}."))?;
     let question = args.checked(&daemon.secret_values())?;
-    let session = own_run(daemon, arm)?;
+    let session = run_to_end(daemon, arm)?;
     bots::run::asked(daemon, &session, question);
     Ok("tako asks the user. Stop now.".to_string())
+}
+
+fn run_to_end(daemon: &Daemon, arm: &ArmId) -> Result<SessionId, String> {
+    let session = own_run(daemon, arm)?;
+    if daemon.bots().its_loop_works(&session) {
+        return Err(ITS_LOOP_WORKS.to_string());
+    }
+    Ok(session)
 }
 
 fn own_run(daemon: &Daemon, arm: &ArmId) -> Result<SessionId, String> {
@@ -213,6 +240,7 @@ mod tests {
 
     fn setup(library: bool, notes: bool) -> Setup {
         Setup {
+            loop_name: None,
             permissions: Value::Null,
             mcp: Vec::new(),
             library,
@@ -220,9 +248,39 @@ mod tests {
         }
     }
 
+    fn bot(setup: Setup) -> Caller {
+        Caller {
+            setup,
+            part: Part::TheBot,
+        }
+    }
+
+    #[test]
+    fn only_a_bot_with_a_loop_runs_it_and_its_arms_end_nothing() {
+        let with_a_loop = Setup {
+            loop_name: Some("feature".to_string()),
+            ..setup(true, false)
+        };
+        let own = bot(with_a_loop.clone());
+        let in_its_loop = Caller {
+            setup: with_a_loop,
+            part: Part::InItsLoop,
+        };
+        for tool in [DONE, ASK, LOOP_RUN] {
+            assert!(may_call(&own, tool), "{tool}");
+            assert!(!may_call(&in_its_loop, tool), "{tool}");
+        }
+        for tool in [STEP_ADD, RESULT_SET] {
+            assert!(!may_call(&own, tool), "{tool}");
+            assert!(may_call(&in_its_loop, tool), "{tool}");
+        }
+        assert!(may_call(&in_its_loop, SEARCH));
+        assert!(!may_call(&bot(setup(true, true)), LOOP_RUN));
+    }
+
     #[test]
     fn a_bot_calls_only_its_own_tools() {
-        let both = setup(true, true);
+        let both = bot(setup(true, true));
         for tool in [DONE, ASK, SEARCH, READ, PULL_REQUEST_READ, CHECK_LOG] {
             assert!(may_call(&both, tool), "{tool}");
         }
@@ -268,10 +326,10 @@ mod tests {
 
     #[test]
     fn a_bot_with_no_knowledge_cant_search() {
-        let nothing = setup(false, false);
+        let nothing = bot(setup(false, false));
         assert!(may_call(&nothing, DONE));
         assert!(!may_call(&nothing, SEARCH));
-        assert!(may_call(&setup(false, true), READ));
-        assert!(may_call(&setup(true, false), READ));
+        assert!(may_call(&bot(setup(false, true)), READ));
+        assert!(may_call(&bot(setup(true, false)), READ));
     }
 }

@@ -104,7 +104,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         PickedBy::You
     };
     let has_words = !choice.prompt.is_empty() || !choice.is_for_this_task();
-    let mut reading = reading(daemon, params, &choice.prompt, &folders).await?;
+    let mut reading = reading(daemon, &choice.prompt, params.open_file.clone(), &folders).await?;
     let area = reading.found.area.as_deref();
     let now = OffsetDateTime::now_utc();
     let has_a_folder_of_yours = folders
@@ -245,16 +245,16 @@ pub(super) fn learns(
     }
 }
 
-async fn reading(
+pub(super) async fn reading(
     daemon: &Arc<Daemon>,
-    params: &ArmStartParams,
     prompt: &str,
+    open_file: Option<PathBuf>,
     folders: &[(PathBuf, RepoId)],
 ) -> Result<Reading, RpcError> {
     let repos: Vec<RepoId> = folders.iter().map(|(_, repo)| repo.clone()).collect();
     let your_high_stakes = stakes::your_paths(daemon, repos).await?;
     let folders: Vec<PathBuf> = folders.iter().map(|(folder, _)| folder.clone()).collect();
-    let (prompt, open_file) = (prompt.to_string(), params.open_file.clone());
+    let prompt = prompt.to_string();
     let read = move || {
         read_prompt::read(
             &prompt,
@@ -386,6 +386,7 @@ impl Beginning<'_> {
             beside: BTreeMap::new(),
             words: Vec::new(),
             waiting: Vec::new(),
+            for_a_bot: false,
         }
     }
 }

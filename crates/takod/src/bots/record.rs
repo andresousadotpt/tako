@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tako_protocol::arm::ArmId;
 use tako_protocol::bot::{
     BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, Refusal, StartedBy,
 };
@@ -61,6 +62,14 @@ pub struct Setup {
     pub mcp: Vec<String>,
     pub library: bool,
     pub notes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    TheBot,
+    InItsLoop,
 }
 
 impl Setup {
@@ -70,6 +79,7 @@ impl Setup {
             mcp: bot.mcp.clone(),
             library: bot.knowledge.library,
             notes: bot.knowledge.notes,
+            loop_name: bot.loop_name.clone(),
         }
     }
 }
@@ -111,10 +121,21 @@ impl BotRecord {
     }
 }
 
+pub fn own_arm(file: &SessionFile) -> Option<&ArmRecord> {
+    file.arms.first()
+}
+
+pub fn part_of(file: &SessionFile, arm: &ArmId) -> Part {
+    match own_arm(file) {
+        Some(own) if own.arm != *arm => Part::InItsLoop,
+        _ => Part::TheBot,
+    }
+}
+
 pub fn shown(file: &SessionFile) -> Option<BotRun> {
     let record = file.bot.clone()?;
     let left = (record.commit, record.pull_request);
-    let work = file.arms.last().and_then(|arm| work_of(arm, left));
+    let work = own_arm(file).and_then(|arm| work_of(arm, left));
     Some(BotRun {
         run: file.session.clone(),
         started_by: record.started_by,

@@ -61,8 +61,9 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
         .into_iter()
         .map(|tool| with_the_profiles_meta(tool, grant))
         .collect();
-    if let Some(bot) = bot_tools::setup_of(daemon, &grant.arm) {
+    if let Some(bot) = bot_tools::caller(daemon, &grant.arm) {
         tools.extend(bot_tools::own());
+        tools.extend(loop_tools::list(daemon, &grant.arm));
         tools.retain(|tool| bot_tools::may_call(&bot, &tool.name));
         return tools;
     }
@@ -123,11 +124,12 @@ pub async fn call(
     arguments: Option<JsonObject>,
 ) -> CallToolResult {
     let arguments = Value::Object(arguments.unwrap_or_default());
-    let bot = bot_tools::setup_of(&daemon, arm);
+    let bot = bot_tools::caller(&daemon, arm);
     let outcome = match name {
         _ if bot.is_some_and(|bot| !bot_tools::may_call(&bot, name)) => Err(no_such_tool(name)),
         bot_tools::DONE => bot_tools::done(&daemon, arm, arguments),
         bot_tools::ASK => bot_tools::ask(&daemon, arm, arguments),
+        bot_tools::LOOP_RUN => bot_tools::loop_run(&daemon, arm, arguments).await,
         bot_tools::PULL_REQUEST_READ => bot_tools::pull_request_read(&daemon, arm, arguments).await,
         bot_tools::CHECK_LOG => bot_tools::check_log(&daemon, arm, arguments).await,
         SEARCH => match serde_json::from_value(arguments) {

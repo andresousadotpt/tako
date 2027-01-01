@@ -67,6 +67,7 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
         return;
     };
     let session = &stretch.run;
+    daemon.runs().forget(session);
     arm_methods::end_arms_of_a_bot(daemon, session).await;
     let left_nothing_running = end_what_it_left_running(daemon, session).await;
     let config_changes = match watched {
@@ -167,7 +168,7 @@ async fn keep(daemon: &Arc<Daemon>, session: &SessionId) -> Kept {
 }
 
 fn what_it_worked_on(file: SessionFile) -> Option<(BotRecord, Worktree)> {
-    let worktree = file.arms.last()?.worktree()?.clone();
+    let worktree = record::own_arm(&file)?.worktree()?.clone();
     Some((file.bot?, worktree))
 }
 

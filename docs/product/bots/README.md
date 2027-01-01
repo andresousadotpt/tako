@@ -21,7 +21,7 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 
 ## How a bot works
 
-- **A goal or a task.** You write it in plain words. The bot loops: it works, checks if it's done, and goes again until it is. It works alone, unless its file names a [loop](../../loops/README.md).
+- **A goal or a task.** You write it in plain words. The bot loops: it works, checks if it's done, and goes again until it is. It works alone. When its file names a [loop](../../loops/README.md), it can give a task to that loop.
 - **Triggers.** You chat with it (manual), or a cron, a heartbeat, or a webhook starts it. A heartbeat checks something until it changes, like a PR or a deploy. A bot that reads text from other people, like issues or email, can't use Auto review or Full access. See [Triggers](../../adrs/0018-bot-files.md#triggers).
 - **Knowledge.** It uses the [knowledge library](../workspace.md#knowledge-library), its own knowledge, or both. It sees your notes only when its file asks for them.
 - **Model.** A bot sets no model. Its arms and loops use their own, or your default. See [ADR 0016](../../adrs/0016-model-settings.md).
@@ -50,7 +50,9 @@ A bot can open a pull request when its goal asks for one. It's always a draft, f
 
 A bot that comes with a repo starts off, also after you trust the repo. You turn it on from the Bots page, so for now only your global bots run.
 
-Triggers, memory, and loops come next. For now, a bot starts only when you start it.
+A bot whose file names a loop decides when a task needs it. The loop's arms work in the bot's folder, and the bot checks what they did. A plan goes ahead without your OK. So name a loop that has no check only you can pass, like Feature or Urgent. tako refuses the others.
+
+Triggers and memory come next. For now, a bot starts only when you start it.
 
 ## Where bots live
 

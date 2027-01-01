@@ -1,20 +1,20 @@
 mod trigger;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::bot::{Face, Reports};
+use tako_protocol::loop_file::{LoopEntry, LoopFields};
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::rule::RuleScope;
 use tako_protocol::storage::FileError;
 
 use super::fields::{Fields, one_of};
 use super::folder::{DefinitionFile, Kind};
-use super::loop_file::LOOPS;
-use super::places::names;
+use super::loop_file::{LOOPS, Loop};
 use super::shipped::shipped_loops;
 use super::{arm, name, permissions};
 use crate::file_methods::error_at;
@@ -277,7 +277,7 @@ fn check_full_path(path: &str) -> Result<(), String> {
 
 pub fn yours(home: &Path) -> Vec<DefinitionFile<Bot>> {
     let mut files = super::your_files(home, &BOTS);
-    refuse_unknown_loops(&mut files, &everywhere(home));
+    refuse_loops_it_cant_run(&mut files, &everywhere(home));
     refuse_where(&mut files, "knowledge:", |bot| {
         let mut paths = bot.knowledge.paths.iter();
         paths.find_map(|path| check_full_path(path).err())
@@ -291,8 +291,8 @@ pub fn in_a_repo(home: &Path, repo: &Path, own: RepoOrFolder) -> Vec<DefinitionF
         return files;
     }
     let mut loops = everywhere(home);
-    loops.extend(names(&super::repo_files(repo, own, &LOOPS)));
-    refuse_unknown_loops(&mut files, &loops);
+    come_first(&mut loops, super::repo_files(repo, own, &LOOPS));
+    refuse_loops_it_cant_run(&mut files, &loops);
     refuse_where(&mut files, "repos:", |bot| {
         let why = "A repo bot works in its own repo. Remove repos.";
         (!bot.repos.is_empty()).then(|| why.to_string())
@@ -307,20 +307,44 @@ pub fn in_a_repo(home: &Path, repo: &Path, own: RepoOrFolder) -> Vec<DefinitionF
     files
 }
 
-fn everywhere(home: &Path) -> BTreeSet<String> {
-    let shipped = shipped_loops().into_iter().map(|shipped| shipped.name);
-    shipped
-        .chain(names(&super::your_files(home, &LOOPS)))
-        .collect()
+pub fn why_no_bot_can_run(name: &str, fields: &LoopFields) -> Option<String> {
+    let waits_for_you = |entry: &LoopEntry| matches!(entry, LoopEntry::CheckGate { .. });
+    let waits = fields.entries.iter().any(waits_for_you);
+    waits.then(|| {
+        format!("The {name} loop has a check that only you can pass, so a bot can't run it.")
+    })
 }
 
-fn refuse_unknown_loops(files: &mut [DefinitionFile<Bot>], loops: &BTreeSet<String>) {
+type Loops = BTreeMap<String, Option<LoopFields>>;
+
+fn everywhere(home: &Path) -> Loops {
+    let shipped = shipped_loops().into_iter();
+    let mut loops = shipped.map(|own| (own.name, Some(own.fields))).collect();
+    come_first(&mut loops, super::your_files(home, &LOOPS));
+    loops
+}
+
+fn come_first(loops: &mut Loops, files: Vec<DefinitionFile<Loop>>) {
+    for file in files {
+        match file.read {
+            Ok(read) => {
+                loops.insert(file.name, Some(read.fields));
+            }
+            Err(_) => {
+                loops.entry(file.name).or_insert(None);
+            }
+        }
+    }
+}
+
+fn refuse_loops_it_cant_run(files: &mut [DefinitionFile<Bot>], loops: &Loops) {
     refuse_where(files, "loop:", |bot| {
-        let unknown = bot
-            .loop_name
-            .as_ref()
-            .filter(|name| !loops.contains(*name))?;
-        Some(format!("No loop is named {unknown}."))
+        let name = bot.loop_name.as_ref()?;
+        match loops.get(name) {
+            Some(Some(fields)) => why_no_bot_can_run(name, fields),
+            Some(None) => None,
+            None => Some(format!("No loop is named {name}.")),
+        }
     });
 }
 
