@@ -140,6 +140,31 @@ impl BlankCard {
         .detach();
     }
 
+    fn what_is_yours(&self, blank: &Blank, cx: &Context<BlankCard>) -> Div {
+        let palette = cx.palette();
+        let name = div().min_w_0().truncate();
+        let row = div()
+            .min_w_0()
+            .flex()
+            .gap(px(7.))
+            .text_role(TextRole::Mono, cx)
+            .text_color(hsla(palette.text));
+        let Some(left_at) = blank.only_line else {
+            return row.child(name.child(visible(&blank.name)));
+        };
+        let line = self.write_at.as_ref().map_or(left_at, |at| at.line);
+        row.child(
+            div()
+                .flex_none()
+                .debug_selector(|| "blank-only-line".to_string())
+                .child(texts::line_number(line)),
+        )
+        .child(
+            name.text_color(hsla(palette.muted))
+                .child(texts::in_the_function(&blank.name)),
+        )
+    }
+
     fn buttons(&self, cx: &Context<BlankCard>) -> Div {
         let answering = self.answering();
         let is_sending = answering.is_some_and(|answering| answering.is_sending);
@@ -191,18 +216,12 @@ impl Render for BlankCard {
         let trouble = self.answering().and_then(|now| now.trouble.clone());
         let trouble = trouble
             .map(|text| question_trouble(text, cx).debug_selector(|| "blank-trouble".to_string()));
-        let name = div()
-            .min_w_0()
-            .truncate()
-            .text_role(TextRole::Mono, cx)
-            .text_color(hsla(palette.text))
-            .child(visible(&part.blank.name));
         let head = div()
             .flex()
             .items_center()
             .gap(px(18.))
             .child(question_title(texts::YOURS_TO_WRITE, cx).flex_none())
-            .child(name);
+            .child(self.what_is_yours(&part.blank, cx));
         div()
             .debug_selector(|| "blank-card".to_string())
             .flex()

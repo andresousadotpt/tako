@@ -69,6 +69,7 @@ mod tests {
             line,
             name: name.to_string(),
             decide: "When does the client stop trying?".to_string(),
+            only_line: None,
             state: BlankState::Open,
             versions: None,
         }

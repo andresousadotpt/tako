@@ -18,6 +18,7 @@ The screens:
 - [Screen 238](../../design/previews/ship-a-feature/238-guess.png): every state of the guess card, and the cover.
 - [Screen 239](../../design/previews/ship-a-feature/239-explain-back.png): explain back, blanks, and the end of a task.
 - [Screen 244](../../design/previews/ship-a-feature/244-easier-question.png): the easier form of the explain back and of the guess.
+- [Screen 271](../../design/previews/ship-a-feature/271-smaller-part.png): one line to write, after many skips.
 
 ## Goals
 
@@ -146,6 +147,8 @@ The Writer leaves code for you, as big as your [skill dial](0021-learner-model.m
 In a [learning session](0028-learning-session.md#learn-by-doing), your level sets the size, the loop waits until you go on, and a blank you hand back makes no debt.
 
 **Open PR** waits while a blank is open. A line in the thread says so, and a click on it shows the card. The blank is still yours after a restart.
+
+**One line.** After many [skips](#friction), the Writer writes the function too, except one line. It names that line in `only_line`. `takod` refuses one that isn't inside the function. The card says "line 48 in giveUp(error, tries)", the diff marks the line, and **Write it** opens the file there. The line moves with its function.
 
 **Where it ends.** The card, and the rule for ⌃Space, find the function by its name, near the line the Writer gave. It ends where the indentation does. A language server isn't needed.
 
@@ -324,9 +327,9 @@ The line also goes to the [Scribe](#keep). When no item asks about it yet, it ma
 
 ### Friction
 
-Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, and the explain back. A [flash round](0026-flash-rounds.md#friction) counts the same way, with no easier form. The guess is the question about a feature or a refactor. The hypothesis is a loop's own question, like in the debug loop. It looks at the last 10 tasks since the form last changed:
+Each question's time and skips are in the learner model's log. tako counts per question type, over all your repos: the guess, the hypothesis, the explain back, and the blank. A [flash round](0026-flash-rounds.md#friction) counts the same way, with no easier form. The guess is the question about a feature or a refactor. The hypothesis is a loop's own question, like in the debug loop. It looks at the last 10 tasks since the form last changed:
 
-1. **You skipped 6 or more:** tako asks the easier form, like [screen 244](../../design/previews/ship-a-feature/244-easier-question.png). A gap counts as a skip here.
+1. **You skipped 6 or more:** tako asks the easier form, like screens [244](../../design/previews/ship-a-feature/244-easier-question.png) and [271](../../design/previews/ship-a-feature/271-smaller-part.png). A gap counts as a skip here.
 2. **You skipped 6 or more of those too, and your share right didn't go up:** tako asks every third time.
 3. **You answered three in a row:** back to the form before.
 
@@ -341,9 +344,9 @@ How it counts:
 | Your own words | Pick one of 3 from the Coach           |
 | Pick one of 3  | Yes or no: "Will this change the API?" |
 | Explain back   | Pick the right reason out of 3         |
-| A blank        | A smaller one                          |
+| A blank        | One line inside a function             |
 
-The explain back for high stakes never gets rarer, only easier. A blank has no smaller form yet.
+The explain back for high stakes never gets rarer, only easier. A blank gets rarer: every third time, the Writer leaves one line. In a learning session, your level sets the size, not your skips.
 
 **The hypothesis.** The Coach writes 3 causes for the loop's own question. **Something else** still takes your words. When the Coach is late, off, or fails, or `takod` restarts, tako asks the question in your own words. In the debug loop, the cause you pick is tested like one you wrote.
 
@@ -371,16 +374,16 @@ While a guess is open, arms that share an agent, a model, an effort, and permiss
 
 All on tako's MCP server. An arm sees only the ones for its part. None asks for permission, and a wrong call gets an error that says what to fix.
 
-| Tool           | Who                                                    | Fields                                                                                     |
-| -------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `question_ask` | Coach                                                  | `text`, `choices` (3) or `reasons` (3), both left out for one sentence, `ability`          |
-| `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                     |
-| `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
-| `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
-| `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`, and in a learning session maybe `own`                    |
-| `pretest_ask`  | Coach, in a learning session                           | See [TDD 0028](0028-learning-session.md#messages)                                          |
-| `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
-| `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item      |
+| Tool           | Who                                                    | Fields                                                                                                |
+| -------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `question_ask` | Coach                                                  | `text`, `choices` (3) or `reasons` (3), both left out for one sentence, `ability`                     |
+| `guess_judge`  | Coach                                                  | `guess` and `result` parts, `why`, `follow_up`, `pins`                                                |
+| `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it            |
+| `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                                  |
+| `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`, after many skips `only_line`, and in a learning session maybe `own` |
+| `pretest_ask`  | Coach, in a learning session                           | See [TDD 0028](0028-learning-session.md#messages)                                                     |
+| `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                            |
+| `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item                 |
 
 ### Parts
 
@@ -452,14 +455,13 @@ When blanks show:
 2. **The dose and the dial,** with the question about files, the timer, the cover, and Compare by rule. No model yet (#53). Done.
 3. **The Coach's question and verdict,** and cache warm (#53). Done.
 4. **The debug loop:** the hypothesis, the evidence tab, and sessions from **Ask an agent** (#53). Also the questions of the explore, research, and socratic loops. Done.
-5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. **Friction,** except the smaller blank (#53). Done.
+5. **Explain back,** and how long learning took (#53). Done. **The retro** (#53). Done. **Blanks** (#53). Done. **Friction** (#53). Done. **The smaller blank** (#53). Done.
 6. **Practice items:** the format, the checks, the Scribe, items whose code changed, and errors that an arm fixed (#54). Done. **Flag** comes with the Practice page (#55), and the pill on the compare with the days (#56).
 7. **Side-by-side check** of screens 1, 2, 18, 149, 238, 239, 242, and 243, in light and dark, with `make previews`.
 
 ## Open
 
 - **The times** (20 seconds for the Coach, 60 for its verdict) and the friction limits are starting points `[AI INFERRED]`. Real runs with both agents set them.
-- **A smaller blank** after many skips. tako doesn't count blanks yet, and no mockup shows a smaller one.
 
 What @andresousadotpt decided on 2026-12-28:
 
@@ -471,6 +473,7 @@ What @andresousadotpt decided on 2026-12-28:
 - **Screen [242](../../design/previews/ship-a-feature/242-not-checked.png)** is the compare card when the Coach gave no verdict.
 - **Screen [243](../../design/previews/fix-an-error/243-evidence.png)** shows the evidence in the debug loop.
 - **Screen [244](../../design/previews/ship-a-feature/244-easier-question.png)** shows the easier form of a question.
+- **Screen [271](../../design/previews/ship-a-feature/271-smaller-part.png)** shows the smaller blank: one line, not the whole function. @andresousadotpt approved it on 2027-01-01.
 
 ## Sources
 

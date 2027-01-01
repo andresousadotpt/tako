@@ -5003,6 +5003,7 @@ fn blank_messages() -> Vec<(&'static str, String)> {
             line: 46,
             name: "giveUp(error, tries)".to_string(),
             decide: "When does the client stop trying? You decide.".to_string(),
+            only_line: Some(48),
             versions: has_both(&state).then(both_versions),
             state,
         });

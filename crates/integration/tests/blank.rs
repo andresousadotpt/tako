@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tako_integration::WAIT;
 use tako_integration::arms::rpc_error;
 use tako_integration::loops::{Actor, LoopTest, call, turn};
@@ -25,9 +25,15 @@ fn leaves(line: u32) -> String {
 }
 
 fn leaves_or_fails(line: u32, error: Option<&str>) -> String {
+    calls_blank_leave(&json!({ "line": line }), error)
+}
+
+fn calls_blank_leave(own: &Value, error: Option<&str>) -> String {
     let text = "send(batch)\\nfunction giveUp(error, tries) {\\n  return false\\n}\\n";
     let write = format!("    - write: {{ path: {FILE}, text: \"{text}\" }}\n");
-    let blank = json!({ "file": FILE, "line": line, "name": NAME, "decide": DECIDE });
+    let mut blank = json!({ "file": FILE, "line": 2, "name": NAME, "decide": DECIDE });
+    let own = own.as_object().unwrap().clone();
+    blank.as_object_mut().unwrap().extend(own);
     let mut leave = json!({ "name": "blank_leave", "arguments": blank });
     if let Some(error) = error {
         leave["says"] = json!(error);
@@ -48,6 +54,26 @@ fn said(summary: &str) -> String {
 }
 
 fn start(learning: &str, writer: &str, coach: &str) -> LoopTest {
+    start_after("", learning, writer, coach)
+}
+
+fn of_an_earlier_task(at: usize, kind: &str) -> String {
+    let event = json!({
+        "at": format!("2020-01-01T10:00:{at:02}Z"),
+        "kind": kind,
+        "question": "blank",
+        "session": "earlier",
+        "task": format!("task-{at}"),
+    });
+    format!("{event}\n")
+}
+
+fn skipped(times: usize) -> String {
+    let skip = |at| of_an_earlier_task(at, "skipped");
+    (1..=times).map(skip).collect()
+}
+
+fn start_after(log: &str, learning: &str, writer: &str, coach: &str) -> LoopTest {
     let actor = |name, fields, turns| Actor {
         name,
         fields,
@@ -61,6 +87,16 @@ fn start(learning: &str, writer: &str, coach: &str) -> LoopTest {
         actor("coach", "tools: [read]", &coach),
     ];
     let test = LoopTest::prepare(FAKE_AGENT, &format!("{SHIP}{learning}"), &actors);
+    let test = if log.is_empty() {
+        test
+    } else {
+        let folder = test.home.path().join("learner");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("events.jsonl"), log).unwrap();
+        let test = test.restart_takod("writer", "");
+        test.set_turns("writer", writer);
+        test
+    };
     you_read_the_file(&test);
     test.arms.start("writer", "/ship Add retry.");
     test
@@ -195,4 +231,55 @@ fn your_part_is_still_yours_after_a_restart() {
     until_the_loop(&test, LoopRunState::WaitsForYourPart);
     reply(&test, BlankReply::HandBack).unwrap();
     test.until_prompted("tester");
+}
+
+#[test]
+fn after_many_skips_the_writer_leaves_you_one_line() {
+    let writer = calls_blank_leave(&json!({ "only_line": 3 }), None) + &said("I wrote it.");
+    let coach = answers(true, "It's real.");
+    let test = start_after(&skipped(6), "learning: full\n", &writer, &coach);
+    until_the_loop(&test, LoopRunState::WaitsForYourPart);
+    let blank = until_blank(&test, |state| *state == BlankState::Open);
+    assert_eq!((blank.line, blank.only_line), (2, Some(3)));
+    let told = &test.prompts("writer")[0];
+    assert!(told.contains("one line inside a function"), "{told}");
+
+    reply(&test, BlankReply::HandBack).unwrap();
+
+    test.until_prompted("tester");
+    let told = &test.prompts("writer")[1];
+    assert!(told.contains("handed line 3 of `giveUp("), "{told}");
+}
+
+#[test]
+fn one_line_is_inside_the_function_and_only_after_many_skips() {
+    for (skips, only_line, error) in [
+        (6, json!({}), "Name it in only_line."),
+        (6, json!({ "only_line": 1 }), "Line 1 isn't inside"),
+        (6, json!({ "only_line": 2 }), "Line 2 isn't inside"),
+        (0, json!({ "only_line": 3 }), "Leave out only_line."),
+    ] {
+        let writer = calls_blank_leave(&only_line, Some(error));
+        let test = start_after(&skipped(skips), "learning: full\n", &writer, "");
+        test.until_prompted("tester");
+        assert_eq!(test.task().blank, None, "{error}");
+    }
+}
+
+#[test]
+fn after_more_skips_the_writer_leaves_a_part_every_third_time() {
+    let refused = leaves_or_fails(2, Some("This tool isn't for your part of the loop."));
+    let test = start_after(&skipped(12), "learning: full\n", &refused, "");
+    test.until_prompted("tester");
+    assert_eq!(test.task().blank, None);
+    assert!(!test.prompts("writer")[0].contains("Leave one part"));
+    let events = test.learner_events();
+    assert_eq!(events.matches("not_asked").count(), 1, "{events}");
+
+    let twice = of_an_earlier_task(13, "not_asked") + &of_an_earlier_task(14, "not_asked");
+    let writer = calls_blank_leave(&json!({ "only_line": 3 }), None);
+    let coach = answers(true, "It's real.");
+    let log = skipped(12) + &twice;
+    let test = start_after(&log, "learning: full\n", &writer, &coach);
+    until_blank(&test, |state| *state == BlankState::Open);
 }

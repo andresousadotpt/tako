@@ -42,7 +42,7 @@ pub fn how_it_ended(blank: &Blank, link: Option<AnyElement>, cx: &App) -> Option
     let (is_right, text, detail) = match &blank.state {
         BlankState::HandedBack => (
             false,
-            texts::writes_it(&blank.by.name, blank.identifier()),
+            texts::writes_it(blank),
             Some(explain::IT_WAITS.into_any_element()),
         ),
         BlankState::Done { check: Some(check) } => {

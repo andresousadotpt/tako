@@ -18,7 +18,8 @@ mod side_arm;
 
 pub use blank::{
     Left, NOT_OPEN, answer as answer_blank, coach_checks, goes_back_to_the_writer, is_changed,
-    leave as leave_a_part, may_leave_a_part, part_for_you,
+    leave as leave_a_part, leaves_only_a_line, may_leave_a_part, part_for_you,
+    saves_that_no_part_was_left,
 };
 pub use coach::{
     CoachPart, ThenAsks, Wanted, answered, ask, ask_with_reasons, coach_of, ended as coach_ended,

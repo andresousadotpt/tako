@@ -33,7 +33,7 @@ use tako_terminal::visible;
 use crate::blank_card::in_thread::is_in_the_lesson;
 use crate::blank_card::{BlankCard, WhereToWrite, YourPart};
 use crate::connection::Connection;
-use crate::diff_colors::{Marks, id_at, line_color, word_colors};
+use crate::diff_colors::{Marks, color_of_your_line, id_at, line_color, word_colors};
 use crate::editor::view::OpenInEditor;
 use crate::folder_undo::{FolderUndo, an_arm_can_write, width_of_undo};
 use crate::labels;
@@ -137,6 +137,7 @@ struct Pins {
 struct PlacedPart {
     file: SharedString,
     under: Option<DiffLinePosition>,
+    only_line: Option<DiffLinePosition>,
     write_at: WhereToWrite,
 }
 
@@ -646,15 +647,18 @@ impl StoryView {
             let side = story_files::view_side(ChangeSide::New);
             DiffLinePosition::new(file.key.clone(), side, line)
         };
-        let first = lines
-            .as_ref()
-            .and_then(|lines| u32::try_from(*lines.start()).ok());
+        let first = lines.as_ref().map(|lines| *lines.start());
+        let only_line = first.and_then(|first| blank.only_line_in(first));
+        let write_at = only_line
+            .or(first)
+            .and_then(|line| u32::try_from(line).ok());
         Some(PlacedPart {
             file: file.key.clone(),
             under: lines.map(|lines| position(*lines.end())),
+            only_line: only_line.map(position),
             write_at: WhereToWrite {
                 path: file.worktree.join(&blank.path),
-                line: first.unwrap_or(blank.line),
+                line: write_at.unwrap_or_else(|| blank.only_line.unwrap_or(blank.line)),
             },
         })
     }
@@ -665,7 +669,7 @@ impl StoryView {
         let folder = arm.work_folder().or_else(|| info.folder_of(&blank.repo))?;
         Some(WhereToWrite {
             path: folder.join(&blank.path),
-            line: blank.line,
+            line: blank.only_line.unwrap_or(blank.line),
         })
     }
 
@@ -695,6 +699,12 @@ impl StoryView {
     pub fn line_above_your_part(&self) -> Option<usize> {
         let under = self.placed_part.as_ref()?.under.as_ref()?;
         Some(under.line())
+    }
+
+    #[cfg(test)]
+    pub fn your_only_line(&self) -> Option<usize> {
+        let line = self.placed_part.as_ref()?.only_line.as_ref()?;
+        Some(line.line())
     }
 
     fn part_under_the_header(&self, file: &SharedString, shows_lines: bool) -> Option<Div> {
@@ -1423,6 +1433,9 @@ impl Render for StoryView {
         let tops = [DiffSide::Original, DiffSide::Modified]
             .map(|side| self.diff.read(cx).top_visible_line(side));
         let near = self.rows.near(tops.iter().flatten());
+        let only_line = self.placed_part.as_ref();
+        let only_line = only_line.and_then(|part| part.only_line.as_ref());
+        let your_line = only_line.map(|line| color_of_your_line(line, cx));
         let view = cx.entity();
         let with_rows = view.clone();
         let rows_under_lines = self.rows_under_lines();
@@ -1433,7 +1446,7 @@ impl Render for StoryView {
                 .header_visible(false)
                 .hunk_separator(DiffHunkSeparator::LineInfo)
                 .change_background(false)
-                .decorations(near.iter().map(|row| line_color(row, cx)))
+                .decorations(near.iter().map(|row| line_color(row, cx)).chain(your_line))
                 .span_highlights(near.iter().flat_map(|row| word_colors(row, cx)))
                 .annotations(rows_under_lines)
                 .render_annotation(move |annotation, window, cx| {

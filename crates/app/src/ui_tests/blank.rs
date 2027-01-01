@@ -85,6 +85,30 @@ fn the_part_is_under_your_function(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn after_many_skips_one_line_is_yours(cx: &mut TestAppContext) {
+    let mut task = sample_task_with_a_blank(BlankState::Open);
+    if let Some(blank) = &mut task.blank {
+        (blank.line, blank.only_line) = (45, Some(46));
+    }
+    let harness = shown(&task, CLIENT, cx);
+    assert!(harness.is_on_screen("blank-only-line", cx));
+    let your_line = harness.window(cx).update(cx, |workspace, _, cx| {
+        let pane = workspace.session_view().read(cx).side_pane().read(cx);
+        let story = pane.story().read(cx);
+        (story.your_only_line(), story.line_above_your_part())
+    });
+    assert_eq!(your_line.unwrap(), (Some(47), Some(48)));
+
+    harness.click("blank-write", cx);
+    harness.click("close-editor", cx);
+    harness.click("blank-done", cx);
+    assert_eq!(replies(&harness), [json!("done")]);
+
+    send_task(&harness, &sample_task_with_a_blank(BlankState::Open), cx);
+    assert!(!harness.is_on_screen("blank-only-line", cx));
+}
+
+#[gpui::test]
 fn a_change_is_in_the_newest_worktree_of_its_repo(cx: &mut TestAppContext) {
     let repo = RepoId("github.com/example/sync-service".to_string());
     let harness = shown(&sample_task_with_a_blank(checked(false)), CLIENT, cx);

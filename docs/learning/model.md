@@ -42,6 +42,7 @@ Per area, not global. It sets how much of the code the Writer leaves for you, an
 - You write the blank in the editor, or hand it back to the Writer. Handing it back is a skip: it goes to learning debt, except in a learning session.
 - In a blank, the editor's completion opens only with ⌃Space, so you try to recall the name first. See [TDD 0015](../tdds/0015-code-intelligence.md#completion).
 - The loop waits for the blank, and so does **Open PR**. When you're done, the loop goes on, and the Coach checks what you decided.
+- If you hand back more than half of your last 10 blanks, the next one is [one line](../../design/previews/ship-a-feature/271-smaller-part.png), and the Writer writes the rest of the function. Write three in a row, and you get a whole function again.
 - A blank you fill moves the dial up. One you hand back or get wrong moves it down.
 
 ## Things you already know
@@ -67,7 +68,7 @@ They go to the repo's knowledge file in `~/.tako`. You practice from it, and age
 
 ## Friction
 
-tako measures what learning costs you, like a performance bug ([Risks](../planning/risks.md#friction)). Per question type (a prediction, a flash round item, explain back), it stores:
+tako measures what learning costs you, like a performance bug ([Risks](../planning/risks.md#friction)). Per question type (a prediction, a flash round item, explain back, a blank), it stores:
 
 - the time you took to answer,
 - how often you skipped it.

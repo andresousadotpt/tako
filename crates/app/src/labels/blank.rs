@@ -1,3 +1,4 @@
+use tako_protocol::blank::Blank;
 use tako_terminal::visible;
 
 use super::explain::ONE_GAP;
@@ -29,8 +30,20 @@ pub fn still_yours(waits: WhatWaits) -> String {
     format!("{IN_THE_SIDEBAR}. Write it or hand it back{then}.")
 }
 
-pub fn writes_it(arm: &str, function: &str) -> String {
-    format!("The {} writes {}().", visible(arm), visible(function))
+pub fn writes_it(blank: &Blank) -> String {
+    let line = blank
+        .only_line
+        .map_or(String::new(), |line| format!("{} of ", line_number(line)));
+    let (arm, function) = (visible(&blank.by.name), visible(blank.identifier()));
+    format!("The {arm} writes {line}{function}().")
+}
+
+pub fn line_number(line: u32) -> String {
+    format!("line {line}")
+}
+
+pub fn in_the_function(name: &str) -> String {
+    format!("in {}", visible(name))
 }
 
 pub fn almost(gap: &str) -> String {
@@ -39,6 +52,8 @@ pub fn almost(gap: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tako_testkit::sample_blank;
+
     use super::*;
 
     #[test]
@@ -59,6 +74,12 @@ mod tests {
 
     #[test]
     fn the_arm_writes_what_you_hand_back() {
-        assert_eq!(writes_it("Writer", "giveUp"), "The Writer writes giveUp().");
+        let whole = sample_blank();
+        assert_eq!(writes_it(&whole), "The Writer writes giveUp().");
+        let line = Blank {
+            only_line: Some(48),
+            ..whole
+        };
+        assert_eq!(writes_it(&line), "The Writer writes line 48 of giveUp().");
     }
 }

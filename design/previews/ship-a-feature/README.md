@@ -165,3 +165,5 @@ Exports of the page "2 Ship a feature across repos" in [mockups.figcraft](../../
 161. [242-not-checked-dark.png](242-not-checked-dark.png): the same in dark
 162. [244-easier-question.png](244-easier-question.png): the easier explain back and the easier guess, after many skips
 163. [244-easier-question-dark.png](244-easier-question-dark.png): the same in dark
+164. [271-smaller-part.png](271-smaller-part.png): one line to write, after you hand back many parts
+165. [271-smaller-part-dark.png](271-smaller-part-dark.png): the same in dark

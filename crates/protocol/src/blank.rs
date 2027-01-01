@@ -19,6 +19,8 @@ pub struct Blank {
     pub line: u32,
     pub name: String,
     pub decide: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_line: Option<u32>,
     pub state: BlankState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<Versions>,
@@ -74,6 +76,11 @@ impl Blank {
     pub fn identifier(&self) -> &str {
         identifier_in(&self.name)
     }
+
+    pub fn only_line_in(&self, function_starts_at: usize) -> Option<usize> {
+        let below_the_start = self.only_line?.checked_sub(self.line)?;
+        Some(function_starts_at + below_the_start as usize)
+    }
 }
 
 pub fn identifier_in(name: &str) -> &str {
@@ -101,7 +108,25 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
+
+    #[test]
+    fn your_line_moves_with_its_function() {
+        let blank = |only_line: Value| -> Blank {
+            serde_json::from_value(json!({
+                "by": { "name": "Writer", "arm": "writer-1" },
+                "repo": "github.com/example/api", "path": "retry.ts", "line": 46,
+                "name": "giveUp(error, tries)", "decide": "When does it stop?",
+                "only_line": only_line, "state": { "is": "open" },
+            }))
+            .unwrap()
+        };
+        assert_eq!(blank(json!(48)).only_line_in(50), Some(52));
+        assert_eq!(blank(json!(40)).only_line_in(50), None);
+        assert_eq!(blank(Value::Null).only_line_in(50), None);
+    }
 
     #[test]
     fn the_identifier_is_the_last_word_before_the_arguments() {

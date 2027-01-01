@@ -10,6 +10,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Author, Step, StepId, StepSize, StepState};
 use tako_redact::redact;
 
+use super::blank::Leaves;
 use super::tools::schema_object;
 use super::{blank, evidence};
 use crate::daemon::Daemon;
@@ -74,8 +75,12 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
     };
     let evidence_add = learning::adds_evidence(&run, &own).then(evidence::tool);
     let blank_leave = learning::may_leave_a_part(daemon, &run, &own).then(|| {
-        let form = learning_session::form_for(&run, own.may_edit);
-        blank::tool(form)
+        let leaves = match learning_session::form_for(&run, own.may_edit) {
+            Some(form) => Leaves::APartOfALesson(form),
+            None if learning::leaves_only_a_line(daemon, &run) => Leaves::OneLine,
+            None => Leaves::AWholePart,
+        };
+        blank::tool(leaves)
     });
     let tools = step_add.into_iter().chain(result_set);
     tools.chain(evidence_add).chain(blank_leave).collect()

@@ -635,6 +635,9 @@ async fn start_new(
         .and_then(|repo| run.place_in(repo))
         .is_some_and(|place| place.worktree().is_some());
     let part_for_you = learning::part_for_you(daemon, run, &repo, arm.may_edit());
+    if part_for_you.is_none() {
+        learning::saves_that_no_part_was_left(daemon, run, &repo, arm.may_edit());
+    }
     let prompt = ArmPrompt {
         task: &run.prompt,
         words_at_the_gate: words.as_deref(),

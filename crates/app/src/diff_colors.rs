@@ -72,6 +72,12 @@ pub fn id_at(row: &str, line: &DiffLinePosition) -> SharedString {
     format!("{row}-{side}-{}-{}", line.line(), line.path()).into()
 }
 
+pub fn color_of_your_line(line: &DiffLinePosition, cx: &App) -> DiffDecoration {
+    let (path, number) = (line.path().clone(), line.line());
+    let line = DiffLineRange::new(path, line.side(), number, number);
+    DiffDecoration::new(line).with_background(hsla(cx.palette().ice))
+}
+
 pub fn line_color(row: &ChangedRow, cx: &App) -> DiffDecoration {
     let palette = cx.palette();
     let color = if row.is_removed() {

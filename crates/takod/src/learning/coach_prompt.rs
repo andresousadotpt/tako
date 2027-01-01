@@ -147,28 +147,35 @@ pub fn check_the_part(blank: &Blank, diffs: &[String]) -> String {
 }
 
 pub fn write_it_yourself(blank: &Blank, why: &str) -> String {
-    let Blank { name, path, .. } = blank;
+    let part = named(blank);
     format!(
-        "Write `{name}` in `{path}` yourself. The user gets no part in this task, because this one needs no decision: {why}\n\n{HAND_OVER_AGAIN}"
+        "Write {part} yourself. The user gets no part in this task, because this one needs no decision: {why}\n\n{HAND_OVER_AGAIN}"
     )
 }
 
 pub fn write_the_users_part(blank: &Blank) -> String {
-    let Blank {
-        name, path, decide, ..
-    } = blank;
+    let (part, decide) = (named(blank), &blank.decide);
     format!(
-        "The user handed `{name}` in `{path}` back to you. Write it now. Decide this yourself, and say in one sentence why: {decide}\n\n{HAND_OVER_AGAIN}"
+        "The user handed {part} back to you. Write it now. Decide this yourself, and say in one sentence why: {decide}\n\n{HAND_OVER_AGAIN}"
     )
 }
 
-fn about_the_part(what_to_do: &str, blank: &Blank, diffs: &[String]) -> String {
+fn named(blank: &Blank) -> String {
     let Blank {
-        name, path, decide, ..
+        name,
+        path,
+        only_line,
+        ..
     } = blank;
+    let line = only_line.map_or(String::new(), |line| format!("line {line} of "));
+    format!("{line}`{name}` in `{path}`")
+}
+
+fn about_the_part(what_to_do: &str, blank: &Blank, diffs: &[String]) -> String {
+    let (part, decide) = (named(blank), &blank.decide);
     let mut parts = vec![
         what_to_do.to_string(),
-        format!("# The part\n\n`{name}` in `{path}`"),
+        format!("# The part\n\n{part}"),
         format!("# What the user decides\n\n{decide}"),
     ];
     parts.extend(blank.versions.as_ref().map(|versions| {

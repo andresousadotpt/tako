@@ -24,6 +24,8 @@ struct Args {
     name: String,
     decide: String,
     #[serde(default)]
+    only_line: Option<u32>,
+    #[serde(default)]
     own: Option<String>,
 }
 
@@ -38,6 +40,7 @@ pub fn leave(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Stri
         line: args.line,
         name: words.one_line("name", &args.name, LONGEST_NAME)?,
         decide: words.one_line("decide", &args.decide, LONGEST_DECISION)?,
+        only_line: args.only_line,
         own: args
             .own
             .map(|own| words.code("own", &own, LONGEST_OWN))
@@ -47,7 +50,14 @@ pub fn leave(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Stri
     Ok("The user writes this part. Don't write it. End your turn with your handoff.".to_string())
 }
 
-pub fn tool(form: Option<Form>) -> Tool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaves {
+    AWholePart,
+    OneLine,
+    APartOfALesson(Form),
+}
+
+pub fn tool(leaves: Leaves) -> Tool {
     let mut schema = json!({
         "type": "object",
         "properties": {
@@ -58,7 +68,11 @@ pub fn tool(form: Option<Form>) -> Tool {
         },
         "required": ["file", "line", "name", "decide"]
     });
-    if form == Some(Form::TryFirst) {
+    if leaves == Leaves::OneLine {
+        schema["properties"]["only_line"] = json!({ "type": "integer", "minimum": 1, "description": "The one line that the user writes, inside that function. You write all the other lines. In place of this one, put a line that builds" });
+        schema["required"] = json!(["file", "line", "name", "decide", "only_line"]);
+    }
+    if leaves == Leaves::APartOfALesson(Form::TryFirst) {
         schema["properties"]["own"] = json!({ "type": "string", "description": "Your own version of the part, as code, from the line with its name. The user sees it after they wrote theirs" });
         schema["required"] = json!(["file", "line", "name", "decide", "own"]);
     }

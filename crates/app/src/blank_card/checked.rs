@@ -83,7 +83,7 @@ impl BlankCard {
                 Some(shown.into_any_element())
             }
             BlankState::HandedBack if blank.versions.is_none() => {
-                let text = writes_it(&blank.by.name, blank.identifier());
+                let text = writes_it(blank);
                 Some(says(text, cx).into_any_element())
             }
             BlankState::HandedBack if part.waits => {

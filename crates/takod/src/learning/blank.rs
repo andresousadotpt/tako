@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use tako_protocol::RpcError;
-use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams};
+use tako_protocol::blank::{
+    Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, lines_of_your_part,
+};
 use tako_protocol::learner::{Ability, HowSkipped, Question, SkillDial};
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::Author;
@@ -14,6 +16,7 @@ use time::OffsetDateTime;
 use super::coach::{self, CoachPart};
 use super::coach_prompt;
 use super::explain::{Checked, line_of_code};
+use super::friction::{self, Form};
 use crate::daemon::Daemon;
 use crate::learner::debt_of;
 use crate::learner::events::{Answer, Event, Outcome, What};
@@ -26,6 +29,8 @@ pub const NOT_OPEN: &str = "This part isn't yours to write now.";
 const NOT_CHANGED: &str = "You didn't change this part yet. Write it and save the file.";
 const ONE_IS_ENOUGH: &str = "The user got one part of this task already. Write this one yourself.";
 const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
+const NAME_THE_LINE: &str = "The user writes only one line this time. Name it in only_line.";
+const THE_WHOLE_PART: &str = "The user writes the whole part. Leave out only_line.";
 const STUB_CONTEXT: &str = "tako 2026-12-28 the file of a blank";
 
 #[derive(Debug)]
@@ -34,6 +39,7 @@ pub struct Left {
     pub line: u32,
     pub name: String,
     pub decide: String,
+    pub only_line: Option<u32>,
     pub own: Option<String>,
 }
 
@@ -41,12 +47,55 @@ pub fn size_for_you(daemon: &Daemon, run: &TaskRun, repo: &RepoId, may_edit: boo
     if run.learns.is_some() {
         return learning_session::size_for(daemon, run, may_edit);
     }
+    if form_for(daemon, run) == Form::NotThisTime {
+        return SkillDial::None;
+    }
+    size_by_area(daemon, run, repo, may_edit)
+}
+
+fn size_by_area(daemon: &Daemon, run: &TaskRun, repo: &RepoId, may_edit: bool) -> SkillDial {
     if !may_edit || !run.learning.leaves_a_part() {
         return SkillDial::None;
     }
     let area = run.for_task.found.area.as_deref();
     let now = OffsetDateTime::now_utc();
     daemon.learner().smallest_part(repo, area, now)
+}
+
+fn form_for(daemon: &Daemon, run: &TaskRun) -> Form {
+    if run.learns.is_some() {
+        Form::Usual
+    } else {
+        friction::of_the_next(daemon, run, Question::Blank)
+    }
+}
+
+pub fn leaves_only_a_line(daemon: &Daemon, run: &TaskRun) -> bool {
+    form_for(daemon, run) == Form::Easier
+}
+
+pub fn saves_that_no_part_was_left(
+    daemon: &Arc<Daemon>,
+    run: &TaskRun,
+    repo: &RepoId,
+    may_edit: bool,
+) {
+    let fits = size_by_area(daemon, run, repo, may_edit) != SkillDial::None;
+    if run.learns.is_some() || !fits || form_for(daemon, run) != Form::NotThisTime {
+        return;
+    }
+    let is_first = daemon.change_run(&run.session, |run| {
+        !std::mem::replace(&mut run.learning.your_part_is_left_out, true)
+    });
+    if is_first != Some(true) {
+        return;
+    }
+    let question = Question::Blank;
+    let event =
+        Event::now(What::NotAsked { question }).in_task(&run.session, Some(run.task.clone()));
+    if let Err(error) = learner::record(daemon, Some(repo), event) {
+        tracing::warn!(%error, "can't save that the Writer left no part");
+    }
 }
 
 pub fn part_for_you(
@@ -57,6 +106,9 @@ pub fn part_for_you(
 ) -> Option<&'static str> {
     match size_for_you(daemon, run, repo, may_edit) {
         SkillDial::None => None,
+        _ if leaves_only_a_line(daemon, run) => {
+            Some("one line inside a function that you write, like the condition that decides")
+        }
         SkillDial::Small => Some("one function or one test"),
         SkillDial::Medium => Some("two or three functions, or a test file"),
         SkillDial::Large if run.learns.is_some() => Some("the whole part, except its tests"),
@@ -69,6 +121,11 @@ pub fn may_leave_a_part(daemon: &Daemon, run: &TaskRun, arm: &RunArm) -> bool {
 }
 
 pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> Result<(), String> {
+    match (leaves_only_a_line(daemon, run), left.only_line) {
+        (true, None) => return Err(NAME_THE_LINE.to_string()),
+        (false, Some(_)) => return Err(THE_WHOLE_PART.to_string()),
+        _ => {}
+    }
     let writers_version = learning_session::has_its_own_version(run, arm, left.own)?;
     let stub = file_as_it_is(run, &arm.repo, &left.path)
         .ok_or_else(|| format!("This repo has no file {}.", left.path))?;
@@ -82,6 +139,7 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
         line: left.line,
         name: left.name,
         decide: left.decide,
+        only_line: left.only_line,
         state: BlankState::New,
         versions: None,
     };
@@ -91,6 +149,11 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
         let Blank { path, line, .. } = &blank;
         let name = &blank.name;
         return Err(format!("Line {line} of {path} doesn't have {name}."));
+    }
+    if let Some(line) = blank.only_line
+        && !is_inside(daemon, run, &blank, line)
+    {
+        return Err(format!("Line {line} isn't inside {}.", blank.name));
     }
     let new = blank.clone();
     let left = tasks::change_blank(daemon, &run.session, &run.task, |own| {
@@ -108,6 +171,16 @@ pub fn leave(daemon: &Arc<Daemon>, run: &TaskRun, arm: &RunArm, left: Left) -> R
     });
     tokio::spawn(coach_reads(Arc::clone(daemon), run.clone(), blank));
     Ok(())
+}
+
+fn is_inside(daemon: &Daemon, run: &TaskRun, blank: &Blank, line: u32) -> bool {
+    let Some(text) = changes::text_of(daemon, run, &blank.repo, &blank.path) else {
+        return false;
+    };
+    let lines = text.lines().enumerate().map(|(at, line)| (at + 1, line));
+    let line = line as usize;
+    lines_of_your_part(blank, lines)
+        .is_some_and(|function| function.contains(&line) && line != *function.start())
 }
 
 fn may_be_replaced(run: &TaskRun, blank: &Blank) -> bool {

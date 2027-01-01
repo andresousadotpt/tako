@@ -29,6 +29,8 @@ pub struct LearningOfRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_left_out: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub your_part_is_left_out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub why_is_a_pick: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasons: Option<Reasons>,
@@ -75,6 +77,7 @@ impl LearningOfRun {
             coach: None,
             has_an_explain_back: false,
             is_left_out: false,
+            your_part_is_left_out: false,
             why_is_a_pick: false,
             reasons: None,
             started_at: Some(timestamp::now()),

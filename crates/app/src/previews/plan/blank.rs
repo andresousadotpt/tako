@@ -5,6 +5,7 @@ use tako_testkit::sample_task_with_a_blank;
 use super::*;
 
 const MOCKUP: &str = "ship-a-feature/239-explain-back.png";
+const ONE_LINE: &str = "ship-a-feature/271-smaller-part.png";
 const SAID: &str = "push() tries again now. I left giveUp() for you.";
 
 fn part(state: BlankState) -> Scene {
@@ -36,6 +37,14 @@ fn checked(is_right: bool, why: &str) -> Scene {
     })
 }
 
+fn one_line(state: BlankState) -> Scene {
+    let mut scene = part(state);
+    if let Some(blank) = &mut scene.task.blank {
+        blank.only_line = Some(45);
+    }
+    scene
+}
+
 #[test]
 #[ignore = "renders with Metal and macOS's fonts: run with make previews"]
 fn blank_screens() {
@@ -51,4 +60,10 @@ fn blank_screens() {
         ..part(BlankState::Open)
     };
     show("239-blank-smallest-window", &smallest);
+    let show = |name: &str, scene: &Scene| preview_next_to(name, ONE_LINE, scene);
+    show("271-one-line", &one_line(BlankState::Open));
+    show(
+        "271-one-line-handed-back",
+        &one_line(BlankState::HandedBack),
+    );
 }
