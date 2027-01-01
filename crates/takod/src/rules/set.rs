@@ -11,6 +11,7 @@ use super::scope::Merged;
 use super::shell::{self, Split, program_name};
 use super::{git, nested};
 use crate::mcp::SERVER_NAME;
+use crate::mcp::bot_tools::BOT_TOOLS;
 use crate::mcp::loop_tools::LOOP_TOOLS;
 use crate::mcp::tools::READING_TOOLS;
 
@@ -181,7 +182,9 @@ impl RuleSet {
 }
 
 pub fn only_uses_takos_own_tools(actions: &[Action]) -> bool {
-    let never_asks = |tool: &str| LOOP_TOOLS.contains(&tool) || READING_TOOLS.contains(&tool);
+    let never_asks = |tool: &str| {
+        LOOP_TOOLS.contains(&tool) || READING_TOOLS.contains(&tool) || BOT_TOOLS.contains(&tool)
+    };
     let is_takos_own = |action: &Action| {
         matches!(action, Action::Mcp { server, tool }
             if server == SERVER_NAME && never_asks(tool))
@@ -438,7 +441,7 @@ mod tests {
     #[test]
     fn takos_own_tools_never_ask_but_your_rules_win() {
         let no_rules = set_of(json!({}));
-        for tool in LOOP_TOOLS.into_iter().chain(READING_TOOLS) {
+        for tool in LOOP_TOOLS.into_iter().chain(READING_TOOLS).chain(BOT_TOOLS) {
             assert_eq!(no_rules.verdict(&[tako_tool(tool)], false), Verdict::Allow);
             assert_eq!(no_rules.verdict(&[tako_tool(tool)], true), Verdict::Allow);
         }
@@ -450,7 +453,7 @@ mod tests {
         assert_eq!(no_rules.verdict(&[elsewhere], false), Verdict::NotCovered);
         assert_eq!(no_rules.verdict(&more, false), Verdict::NotCovered);
         assert_eq!(
-            no_rules.verdict(&[tako_tool("memory_forget")], false),
+            no_rules.verdict(&[tako_tool("agent_add")], false),
             Verdict::NotCovered
         );
         let denied = set_of(json!({"deny": ["mcp(tako/step_add)"]}));

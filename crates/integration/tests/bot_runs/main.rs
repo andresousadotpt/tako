@@ -431,6 +431,29 @@ fn a_bot_works_alone_and_tako_commits_what_it_leaves() {
 }
 
 #[test]
+fn the_gate_lets_a_bot_call_takos_tools_and_no_other_server() {
+    let asks = |server: &str, tool: &str, expect: &str| {
+        format!(
+            "    - ask_permission:\n          tool_call: {{ toolCallId: {tool}, title: {tool}, kind: other, rawInput: {{ server: {server}, tool: {tool} }} }}\n          expect: {expect}\n"
+        )
+    };
+    let own = ["ask", "loop_run", "pull_request_read", "check_log", "done"];
+    let own: String = own.map(|tool| asks("tako", tool, "allow_once")).concat();
+    let other = asks("linear", "create_issue", "reject_once");
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{other}{own}{DONE}"),
+        agent: "requests:\n    mcp:\n        server: /rawInput/server\n        tool: /rawInput/tool\n",
+        ..Setup::default()
+    });
+
+    let run = bot.run_to_its_end();
+
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    let refused: Vec<&str> = run.refusals.iter().map(|own| own.what.as_str()).collect();
+    assert_eq!(refused, ["create_issue"]);
+}
+
+#[test]
 fn a_run_isnt_one_of_your_sessions() {
     let bot = ABot::with(Setup {
         steps: &format!("{START}{WAITS}"),

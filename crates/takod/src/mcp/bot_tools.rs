@@ -26,6 +26,8 @@ pub const KEY_LINE_IN_ITS_LOOP: &str =
     "You work in a loop that a bot started. End your last message with your handoff.";
 pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user.";
 
+pub const BOT_TOOLS: [&str; 5] = [DONE, ASK, LOOP_RUN, PULL_REQUEST_READ, CHECK_LOG];
+
 const DONE_ABOUT: &str = "End your run. Call it when your goal is met, or when nothing is left to do. The user reads your report later.";
 const ASK_ABOUT: &str = "Ask the user one question, when you can't find something or the user must decide. Your run stops, and goes on with the answer. That can take days.";
 const MOST_CHOICES: usize = 4;
@@ -276,6 +278,12 @@ mod tests {
         }
         assert!(may_call(&in_its_loop, SEARCH));
         assert!(!may_call(&bot(setup(true, true)), LOOP_RUN));
+    }
+
+    #[test]
+    fn every_own_tool_is_on_the_list_of_tools_that_never_ask() {
+        let names = own().map(|tool| tool.name.to_string());
+        assert_eq!(names, BOT_TOOLS);
     }
 
     #[test]
