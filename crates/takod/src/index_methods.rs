@@ -29,6 +29,14 @@ impl Daemon {
         self.index_status()
     }
 
+    pub fn index_now(&self, paths_in_home: &[PathBuf]) {
+        if let Ok(home) = self.config().home.canonicalize() {
+            let changed = paths_in_home.iter().map(|path| home.join(path));
+            let changed = Job::Changed(changed.collect());
+            self.storage().index().send(changed);
+        }
+    }
+
     pub fn rebuild_index(&self) -> Empty {
         self.storage().index().rebuild();
         Empty {}

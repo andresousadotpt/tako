@@ -4,6 +4,7 @@ use serde_json::Value;
 use tako_protocol::bot::{BotRunState, ConfigChange};
 use tako_protocol::types::SessionId;
 
+use super::memory;
 use crate::arm_methods;
 use crate::bots::record::BotRecord;
 use crate::bots::watch::{self, Change, Seen};
@@ -96,6 +97,7 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
             record.add_problem(problem);
         }
     });
+    memory::save_the_run(daemon, session).await;
     daemon.bot_run_ended();
     bots::changed(daemon);
 }

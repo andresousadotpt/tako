@@ -37,6 +37,7 @@ pub struct Doc {
 #[derive(Debug, Default, Deserialize)]
 struct DocFields {
     title: Option<String>,
+    description: Option<String>,
     author: Option<String>,
     created: Option<serde_json::Value>,
 }
@@ -125,6 +126,7 @@ pub fn read(place: DocPlace, path: &Path, text: &str) -> Doc {
     Doc {
         title: fields
             .title
+            .or(fields.description)
             .or_else(|| first_heading(body))
             .unwrap_or_else(|| file_stem(path)),
         body: body.to_string(),
@@ -264,6 +266,14 @@ mod tests {
         assert_eq!(doc.author.as_deref(), Some("inbox"));
         assert_eq!(doc.created.as_deref(), Some("2026-12-15"));
         assert_eq!(doc.body, "# OAuth refresh\n\nTokens expire.\n");
+    }
+
+    #[test]
+    fn a_fact_is_named_by_its_description() {
+        let path = "memory/inbox/facts/emails.md";
+        let text = "---\ndescription: Which emails need an answer\n---\n\nOnly some.\n";
+        let doc = read(place_of(path).unwrap(), Path::new(path), text);
+        assert_eq!(doc.title, "Which emails need an answer");
     }
 
     #[test]

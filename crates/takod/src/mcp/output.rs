@@ -45,12 +45,13 @@ impl Listing<'_> {
 
 #[derive(Default)]
 pub struct Around<'a> {
+    pub tool: &'a str,
     pub above: &'a str,
     pub below: &'a str,
 }
 
 pub fn part(text: &str, offset: usize, around: &Around) -> String {
-    let Around { above, below } = around;
+    let Around { tool, above, below } = around;
     let most = MAX_CHARS - above.chars().count() - below.chars().count();
     let total = text.chars().count();
     if offset >= total && total > 0 {
@@ -63,7 +64,7 @@ pub fn part(text: &str, offset: usize, around: &Around) -> String {
     }
     let note = |end: usize| {
         format!(
-            "\n\n[Characters {offset} to {end} of {total}. Call read with offset {end} for the rest.]"
+            "\n\n[Characters {offset} to {end} of {total}. Call {tool} with offset {end} for the rest.]"
         )
     };
     let room = most - note(total).chars().count();

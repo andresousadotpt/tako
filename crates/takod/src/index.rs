@@ -23,9 +23,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 
 use notify_debouncer_full::notify::{RecursiveMode, Watcher};
+use tako_protocol::bot::BotId;
 use tako_protocol::index::{
-    CodeSearchParams, CodeSearchResult, DocKind, DocsSearchParams, DocsSearchResult, IndexProgress,
-    IndexStatusResult, RootStatus,
+    CodeSearchParams, CodeSearchResult, DocHit, DocKind, DocsSearchParams, DocsSearchResult,
+    IndexProgress, IndexStatusResult, RootStatus,
 };
 use tako_protocol::learner::Area;
 use tako_protocol::note::{Note, NoteListFiltersResult, NoteListParams, NoteListResult};
@@ -152,6 +153,14 @@ impl Index {
         repos: &[RepoId],
     ) -> Result<Vec<ArmDoc>, StoreError> {
         self.read(|live| live.search_docs_for_an_arm(params, repos))
+    }
+
+    pub fn search_docs_of_a_bot(
+        &self,
+        params: &DocsSearchParams,
+        bot: &BotId,
+    ) -> Result<Vec<DocHit>, StoreError> {
+        self.read(|live| live.search_docs_of_a_bot(params, bot))
     }
 
     pub fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, StoreError> {

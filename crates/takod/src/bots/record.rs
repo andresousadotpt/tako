@@ -41,6 +41,8 @@ pub struct BotRecord {
     pub asked_for: Option<PullRequestText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<String>,
     #[serde(default)]
     pub turns: u32,
     #[serde(default)]
@@ -107,6 +109,10 @@ impl BotRecord {
         self.turns_with_no_tool = 0;
     }
 
+    pub fn used_from_outside(&mut self, what: String) {
+        self.outside.get_or_insert(what);
+    }
+
     pub fn add_problem(&mut self, problem: String) {
         if !self.problems.contains(&problem) {
             self.problems.push(problem);
@@ -163,4 +169,51 @@ fn work_of(
         commit,
         pull_request,
     })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn record() -> BotRecord {
+        BotRecord {
+            bot: BotId {
+                repo: None,
+                name: "fix-ci".to_string(),
+            },
+            run: "2026-12-31-0900".to_string(),
+            setup: Setup {
+                permissions: serde_json::Value::Null,
+                mcp: Vec::new(),
+                library: true,
+                notes: false,
+                loop_name: None,
+            },
+            started_by: StartedBy::You,
+            started: "2026-12-31T09:00:00Z".to_string(),
+            ended: None,
+            state: BotRunState::Working,
+            report: None,
+            why: None,
+            question: None,
+            problems: Vec::new(),
+            refusals: Vec::new(),
+            only_the_agents_sandbox: None,
+            config_changes: Vec::new(),
+            commit: None,
+            asked_for: None,
+            pull_request: None,
+            outside: None,
+            turns: 0,
+            turns_with_no_tool: 0,
+        }
+    }
+
+    #[test]
+    fn the_first_thing_from_outside_stays() {
+        let mut run = record();
+        run.used_from_outside("the web".to_string());
+        run.used_from_outside("a shell command".to_string());
+        assert_eq!(run.outside.as_deref(), Some("the web"));
+    }
 }

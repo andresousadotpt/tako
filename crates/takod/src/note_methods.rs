@@ -1,6 +1,6 @@
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::{fs, io};
 
 use serde_json::Value;
 use tako_protocol::RpcError;
@@ -14,7 +14,7 @@ use tako_redact::redact;
 use time::OffsetDateTime;
 
 use crate::daemon::Daemon;
-use crate::index::{Job, StoreError};
+use crate::index::StoreError;
 use crate::learner::concepts::Concepts;
 use crate::notes::file::MAX_NOTE_BYTES;
 use crate::notes::links::{self, CantLink};
@@ -190,10 +190,7 @@ pub async fn save_answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<N
 }
 
 fn index_now(daemon: &Daemon, path_in_home: &str) {
-    if let Ok(home) = fs::canonicalize(&daemon.config().home) {
-        let changed = Job::Changed(vec![home.join(path_in_home)]);
-        daemon.storage().index().send(changed);
-    }
+    daemon.index_now(&[PathBuf::from(path_in_home)]);
 }
 
 fn row_of(daemon: &Daemon, path: &Path) -> Result<Note, RpcError> {

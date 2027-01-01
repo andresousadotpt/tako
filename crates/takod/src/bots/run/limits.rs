@@ -38,43 +38,8 @@ fn not_done_after(limit: &str) -> Ending {
 
 #[cfg(test)]
 mod tests {
-    use tako_protocol::bot::{BotId, BotRunState, StartedBy};
-
     use super::*;
-    use crate::bots::record::Setup;
-
-    fn record() -> BotRecord {
-        BotRecord {
-            bot: BotId {
-                repo: None,
-                name: "fix-ci".to_string(),
-            },
-            run: "2026-12-31-0900".to_string(),
-            setup: Setup {
-                permissions: serde_json::Value::Null,
-                mcp: Vec::new(),
-                library: true,
-                notes: false,
-                loop_name: None,
-            },
-            started_by: StartedBy::You,
-            started: "2026-12-31T09:00:00Z".to_string(),
-            ended: None,
-            state: BotRunState::Working,
-            report: None,
-            why: None,
-            question: None,
-            problems: Vec::new(),
-            refusals: Vec::new(),
-            only_the_agents_sandbox: None,
-            config_changes: Vec::new(),
-            commit: None,
-            asked_for: None,
-            pull_request: None,
-            turns: 0,
-            turns_with_no_tool: 0,
-        }
-    }
+    use crate::bots::record::tests::record;
 
     #[test]
     fn three_turns_in_a_row_with_no_tool_are_too_many() {

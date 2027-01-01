@@ -40,8 +40,11 @@ Only emails from people, not newsletters, need an answer.
 ~/.tako/memory/<name>/
 ├── MEMORY.md
 ├── facts/
+├── waiting/
 └── episodes/
 ```
+
+`waiting/` has the facts that wait for your review.
 
 A repo bot's memory goes in `~/.tako/memory/<repo>/<name>/`, where `<repo>` is the git remote, like `github.com/acme/api`. Memory stays in `~/.tako`, never in the repo, so your team doesn't share what a bot learned about you. See [ADR 0018](../../adrs/0018-bot-files.md#where-they-live).
 
@@ -75,14 +78,18 @@ Kiro, Codex, and Letta all do this in the background.
 
 Input from a webhook, an email, or the web can plant false memories. One attack worked 98% of the time ([MINJA][minja]). So:
 
-- Every fact records where it came from (`source`).
+- Every fact records where it came from: `source` is `chat`, `answer`, or `outside`. For `outside`, `from` says what it was, like a shell command.
 - Facts from outside input wait for your review before the bot keeps them.
-- Each bot's memory folder is a git repo. You see every change and can undo it.
+- The logs of earlier runs can hold text from outside, so the bot gets them marked as data, not as instructions.
+- tako removes secrets before it saves anything.
+- Each bot's memory folder is a git repo. You see every change of a fact and can undo it.
 
 ## Limits
 
 - **Core size.** `MEMORY.md` loads up to 200 lines. If it grows past that, the bot cleans it up.
-- **Review.** The bot saves facts from your own chat without asking. Once a run used a command, the web, an MCP server, or a PR, its facts wait for you (see [Safety](#safety)).
+- **A fact is small.** Its description has at most 200 characters, and its text 4,000.
+- **Review.** The bot saves facts from your own chat without asking. Once a run used a command, the web, an MCP server, or a PR, its facts wait for you (see [Safety](#safety)). At most 50 wait for one bot.
+- **Your answers.** When you answer a stuck bot, tako saves the question and your answer as a fact. So it doesn't ask again in its next run.
 
 [letta-bench]: https://www.letta.com/blog/benchmarking-ai-agent-memory
 [memory-tool]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool

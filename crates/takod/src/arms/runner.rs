@@ -1267,6 +1267,9 @@ impl Runner {
     fn handle_update(&mut self, update: Value) {
         if self.spec.bot.is_some() {
             bots::run::heard(&self.daemon, &self.spec.session, &update);
+            if let Some(call) = self.known_calls.with(&update) {
+                bots::run::uses(&self.daemon, &self.spec, &call);
+            }
         }
         if let Some(turn) = self.turn.as_mut() {
             turn.sent_update = true;

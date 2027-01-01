@@ -1,6 +1,7 @@
 mod ending;
 mod its_loop;
 mod limits;
+mod memory;
 mod place;
 mod prompt;
 
@@ -15,6 +16,7 @@ use tako_protocol::types::SessionId;
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
 pub use self::its_loop::{ITS_LOOP_WORKS, loop_moved, run_its_loop};
+pub use self::memory::uses;
 use super::Stretch;
 use super::found::{self, Found};
 use super::record::{self, BotRecord, Part, PullRequestText, Setup};
@@ -55,7 +57,7 @@ pub async fn start(
     })?;
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
-    if let Err(error) = begin(daemon, &stretch.run, bot, agent).await {
+    if let Err(error) = begin(daemon, &stretch.run, (id, bot), agent).await {
         finish(daemon, &stretch, Ending::failed(error.message)).await;
     }
     Ok(stretch.run)
@@ -98,6 +100,7 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         commit: None,
         asked_for: None,
         pull_request: None,
+        outside: None,
         turns: 0,
         turns_with_no_tool: 0,
     }
@@ -106,7 +109,7 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
 async fn begin(
     daemon: &Arc<Daemon>,
     session: &SessionId,
-    bot: &Bot,
+    (id, bot): (&BotId, &Bot),
     agent: String,
 ) -> Result<(), RpcError> {
     if let Some(missing) = servers::first_missing(daemon, session, &bot.mcp).await {
@@ -122,7 +125,7 @@ async fn begin(
         models: Levels::default(),
         rules: None,
     };
-    let prompt = prompt::first(bot);
+    let prompt = prompt::first(bot, &memory::at_the_start(daemon, id));
     arm_methods::start_arm(daemon, new, |_| prompt).await?;
     Ok(())
 }
@@ -136,9 +139,15 @@ pub async fn answer(daemon: &Arc<Daemon>, run: &SessionId, answer: &str) -> Resu
     let file = daemon.session_file(run)?;
     let arm = record::own_arm(&file).map(|own| own.arm.clone());
     let arm = arm.ok_or_else(|| RpcError::not_found("run", &run.0))?;
+    let asked = file
+        .bot
+        .and_then(|record| Some((record.bot, record.question?)));
     let stretch = daemon.go_on_with_bot_run(run)?;
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
+    if let Some((bot, question)) = asked {
+        memory::save_your_answer(daemon, bot, &question.text, answer).await;
+    }
     let prompt = ArmPromptParams {
         arm,
         prompt: answer.to_string(),

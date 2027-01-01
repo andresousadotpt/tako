@@ -32,6 +32,18 @@ impl KnownCalls {
         }
     }
 
+    pub fn with(&self, update: &Value) -> Option<Value> {
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        let id = update[ID].as_str().filter(|_| TOOL_CALL.contains(&kind))?;
+        let mut call = self.open.get(id).cloned().unwrap_or_default();
+        let news = update.as_object()?.iter();
+        call.extend(
+            news.filter(|(_, value)| !value.is_null())
+                .map(|(field, value)| (field.clone(), value.clone())),
+        );
+        Some(Value::Object(call))
+    }
+
     pub fn forget(&mut self) {
         self.open.clear();
     }
@@ -111,6 +123,18 @@ mod tests {
         let whole = asked(&heard(&[search(), update]), json!({"toolCallId": "call-1"}));
         assert_eq!(whole["rawInput"], input);
         assert_eq!(whole["title"], "tako: search");
+    }
+
+    #[test]
+    fn the_end_of_a_call_still_says_what_it_did() {
+        let known = heard(&[search()]);
+        let ended = json!({"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "title": null});
+        let whole = known.with(&ended).unwrap();
+        assert_eq!(whole["title"], "tako: search");
+        assert_eq!(whole["rawInput"]["tool"], "search");
+        assert_eq!(whole["status"], "completed");
+        let said = json!({"sessionUpdate": "agent_message_chunk", "content": {}});
+        assert_eq!(known.with(&said), None);
     }
 
     #[test]

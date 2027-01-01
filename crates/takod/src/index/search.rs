@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
+use tako_protocol::bot::BotId;
 use tako_protocol::index::{
     CodeHit, CodeSearchParams, DocHit, DocKind, DocsSearchParams, DocsSearchResult,
 };
@@ -39,6 +40,13 @@ pub struct ArmDoc {
     pub text: String,
 }
 
+#[derive(Clone, Copy)]
+enum Reader<'a> {
+    Anyone,
+    Arm { repos: &'a [RepoId] },
+    OneBot,
+}
+
 struct Found {
     doc_id: i64,
     hit: DocHit,
@@ -48,7 +56,7 @@ pub fn search_docs(
     db: &Connection,
     params: &DocsSearchParams,
 ) -> Result<DocsSearchResult, StoreError> {
-    let hits = find_docs(db, params, None)?.into_iter();
+    let hits = find_docs(db, params, Reader::Anyone)?.into_iter();
     Ok(DocsSearchResult {
         hits: hits.map(|found| found.hit).collect(),
     })
@@ -62,11 +70,25 @@ pub fn search_docs_for_an_arm(
     let same_moment = db.unchecked_transaction()?;
     let mut text_of = same_moment.prepare_cached("SELECT body FROM docs WHERE id = ?1")?;
     let mut docs = Vec::new();
-    for Found { doc_id, hit } in find_docs(&same_moment, params, Some(repos))? {
+    for Found { doc_id, hit } in find_docs(&same_moment, params, Reader::Arm { repos })? {
         let text = text_of.query_row([doc_id], |row| row.get(0))?;
         docs.push(ArmDoc { hit, text });
     }
     Ok(docs)
+}
+
+pub fn search_docs_of_a_bot(
+    db: &Connection,
+    params: &DocsSearchParams,
+    bot: &BotId,
+) -> Result<Vec<DocHit>, StoreError> {
+    let params = DocsSearchParams {
+        bot: Some(bot.name.clone()),
+        repo: bot.repo.clone(),
+        ..params.clone()
+    };
+    let found = find_docs(db, &params, Reader::OneBot)?.into_iter();
+    Ok(found.map(|found| found.hit).collect())
 }
 
 pub fn snippet_in(title: &str, text: &str, query: &str) -> rusqlite::Result<Option<String>> {
@@ -91,12 +113,16 @@ pub fn snippet_in(title: &str, text: &str, query: &str) -> rusqlite::Result<Opti
 fn find_docs(
     db: &Connection,
     params: &DocsSearchParams,
-    only_notes_of: Option<&[RepoId]>,
+    reader: Reader,
 ) -> Result<Vec<Found>, StoreError> {
     let Some(query) = fts_query(&params.query) else {
         return Ok(Vec::new());
     };
-    let only_notes_of = only_notes_of.map(|repos| json!(repos).to_string());
+    let only_notes_of = match reader {
+        Reader::Arm { repos } => Some(json!(repos).to_string()),
+        Reader::Anyone | Reader::OneBot => None,
+    };
+    let only_this_bot = matches!(reader, Reader::OneBot);
     let kinds = kinds_json(&params.kinds);
     let mut statement = db.prepare_cached(
         "SELECT r.path, f.path, d.kind, d.title,
@@ -110,7 +136,7 @@ fn find_docs(
          WHERE docs_fts MATCH ?4
            AND (?5 IS NULL OR d.kind IN (SELECT value FROM json_each(?5)))
            AND (?6 IS NULL OR d.bot = ?6)
-           AND (?7 IS NULL OR d.repo_id = ?7)
+           AND ((?7 IS NULL AND NOT ?15) OR d.repo_id IS ?7)
            AND (?8 IS NULL OR d.author = ?8)
            AND (?9 IS NULL OR d.created >= ?9)
            AND (?10 IS NULL OR d.created <= ?10)
@@ -138,6 +164,7 @@ fn find_docs(
                 BODY_WEIGHT,
                 limit(params.limit),
                 only_notes_of,
+                only_this_bot,
             ],
             |row| {
                 let path_in_home: String = row.get(1)?;
@@ -221,6 +248,7 @@ fn code_hit(db: &Connection, chunk_id: &str) -> Result<Option<CodeHit>, StoreErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::index::database;
 
     #[test]
     fn quotes_each_word_and_matches_the_last_as_a_prefix() {
@@ -246,6 +274,48 @@ mod tests {
         assert_eq!(snippet("cafe").as_deref(), Some("Refresh the tokens."));
         assert_eq!(snippet("missing"), None);
         assert_eq!(snippet("--"), None);
+    }
+
+    #[test]
+    fn a_bot_finds_only_its_own_memory() {
+        let mut db = Connection::open_in_memory().unwrap();
+        database::migrations().to_latest(&mut db).unwrap();
+        db.execute_batch(
+            "INSERT INTO roots (id, path, kind, state) VALUES (1, '/home', 'home', 'ready');",
+        )
+        .unwrap();
+        for (id, bot, repo) in [
+            (1, "inbox", None),
+            (2, "inbox", Some("github.com/acme/api")),
+            (3, "triage", None),
+        ] {
+            db.execute(
+                "INSERT INTO files (id, root_id, path, size, mtime_ns, hash) VALUES (?1, 1, ?2, 1, 1, x'00')",
+                params![id, format!("{id}.md")],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO docs (file_id, kind, title, body, bot, repo_id) VALUES (?1, 'fact', 'Emails', 'newsletters', ?2, ?3)",
+                params![id, bot, repo],
+            )
+            .unwrap();
+        }
+        let found = |repo: Option<&str>| {
+            let bot = BotId {
+                repo: repo.map(|id| RepoId(id.to_string())),
+                name: "inbox".to_string(),
+            };
+            let params = DocsSearchParams {
+                query: "newsletters".to_string(),
+                ..DocsSearchParams::default()
+            };
+            let hits = search_docs_of_a_bot(&db, &params, &bot).unwrap();
+            let paths = hits.iter().map(|hit| hit.path.display().to_string());
+            paths.collect::<Vec<_>>()
+        };
+        assert_eq!(found(None), ["/home/1.md"]);
+        assert_eq!(found(Some("github.com/acme/api")), ["/home/2.md"]);
+        assert!(found(Some("github.com/acme/web")).is_empty());
     }
 
     #[test]

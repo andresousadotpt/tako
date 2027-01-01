@@ -584,6 +584,23 @@ When your line in a coding exercise differs from the source, `takod` runs the re
 
 - **Tests.** [integration/tests/practice_try_it.rs](integration/tests/practice_try_it.rs) answers through `takod` with no real sandbox, and checks each case where nothing may run. [integration/tests/mac_practice_try_it.rs](integration/tests/mac_practice_try_it.rs) checks the sandbox on a real Mac: see `make test-coding-exercise`. `try_it/real_sandbox.rs` checks there that every process ends, and that `takod` finds no process of another test.
 
+## Bot memory
+
+Each bot's facts and the logs of its runs, in `~/.tako/memory/` ([TDD 0030](../docs/tdds/0030-bots.md#memory)).
+
+| File                                | Job                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `takod/src/bots/memory/fact.rs`     | Read and write one fact file                                                     |
+| `takod/src/bots/memory/store.rs`    | The folder of one bot: its facts, `MEMORY.md`, what waits, and its episodes      |
+| `takod/src/bots/memory/origin.rs`   | Say if a tool call brings something from outside, so the next facts wait for you |
+| `takod/src/bots/memory/change.rs`   | Save, change, or forget a fact, or let it wait. The only way to change a memory  |
+| `takod/src/bots/memory/history.rs`  | One git commit per change, with hooks off and none of your settings              |
+| `takod/src/bots/memory/episode.rs`  | The log of one run                                                               |
+| `takod/src/bots/run/memory.rs`      | What a run does with it: the first message, your answer, and the log at the end  |
+| `takod/src/mcp/bot_tools/memory.rs` | The six `memory_*` tools                                                         |
+
+- **Don't ignore `episodes/` in git.** The index skips what git ignores, so `memory_recall` wouldn't find a run.
+
 ## Secrets
 
 Only `takod` uses the secret store ([ADR 0006](../docs/adrs/0006-system.md)). Its config holds an `Arc<dyn SecretStore>`.

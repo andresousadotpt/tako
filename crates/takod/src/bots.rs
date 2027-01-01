@@ -1,6 +1,7 @@
 pub mod confine;
 pub mod fallback;
 pub mod found;
+pub mod memory;
 pub mod paths;
 pub mod record;
 pub mod run;
@@ -15,11 +16,13 @@ use std::mem;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use jiff::civil::Date;
 use tako_platform::sandbox::SandboxState;
 use tako_protocol::method;
 use tako_protocol::types::{Empty, SessionId};
 use tokio::sync::OnceCell;
 
+use self::memory::Memory;
 use self::watch::{WatchedFile, WatchedValue};
 use crate::daemon::Daemon;
 
@@ -28,6 +31,7 @@ pub struct Bots {
     live: Mutex<HashMap<SessionId, Live>>,
     stretches: AtomicU64,
     checked_sandbox: OnceCell<SandboxState>,
+    memory: Mutex<()>,
 }
 
 struct Live {
@@ -119,6 +123,17 @@ impl Bots {
         let is_this_one = live.get(&stretch.run)?.stretch == stretch.number;
         let ended = is_this_one.then(|| live.remove(&stretch.run))??;
         Some(ended.watched)
+    }
+
+    pub fn changes_memory(&self) -> MutexGuard<'_, ()> {
+        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn uses_fact(&self, memory: &Memory, name: &str, today: Date) {
+        let _one_at_a_time = self.changes_memory();
+        if let Err(error) = memory.use_fact(name, today) {
+            tracing::warn!(%error, "can't save when a bot used a fact");
+        }
     }
 
     fn live(&self) -> MutexGuard<'_, HashMap<SessionId, Live>> {

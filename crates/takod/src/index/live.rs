@@ -2,8 +2,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use rusqlite::Connection;
+use tako_protocol::bot::BotId;
 use tako_protocol::index::{
-    CodeSearchParams, CodeSearchResult, DocsSearchParams, DocsSearchResult,
+    CodeSearchParams, CodeSearchResult, DocHit, DocsSearchParams, DocsSearchResult,
 };
 use tako_protocol::storage::RepoId;
 
@@ -46,6 +47,14 @@ impl Live {
         repos: &[RepoId],
     ) -> Result<Vec<ArmDoc>, StoreError> {
         self.with_reader(|reader| search::search_docs_for_an_arm(reader, params, repos))
+    }
+
+    pub fn search_docs_of_a_bot(
+        &self,
+        params: &DocsSearchParams,
+        bot: &BotId,
+    ) -> Result<Vec<DocHit>, StoreError> {
+        self.with_reader(|reader| search::search_docs_of_a_bot(reader, params, bot))
     }
 
     pub fn search_code(&self, params: &CodeSearchParams) -> Result<CodeSearchResult, StoreError> {

@@ -10,14 +10,15 @@ const HOW_IT_WORKS: &str = "How you work:
 - Don't commit, push, or open a pull request. tako commits what you leave in this folder when your run ends. When your goal asks for a pull request, give `done` its title and text, and tako opens a draft.
 - To read a pull request, its checks, or a failed check's log, call tako's `pull_request_read` and `check_log` tools. The sandbox has no login for your git host.
 - When your goal is met, or nothing is left to do, call tako's `done` tool with a short report: what you found, what you changed, and what is left for the user. Then stop.";
+const HOW_MEMORY_WORKS: &str = "Your memory has what you saved in earlier runs, one line per fact: its name, and what it's about. Call tako's `memory_read` tool with a name for the whole fact, and `memory_recall` to search your facts and the logs of your earlier runs. When you learn something that a later run needs and can't find in the files, like what the user wants, save it with `memory_remember`. When a fact changed or is wrong, use `memory_update` or `memory_forget`.";
 const GO_ON_OR_END: &str = "Your run isn't over. Go on with your goal. If you are done, or nothing is left to do, call tako's `done` tool with your report. If you need the user, call `ask`.";
 
 const AFTER_ITS_LOOP: &str = "Its changes are in your folder. Check them, and go on with your goal. If nothing is left to do, call tako's `done` tool with your report.";
 
-pub fn first(bot: &Bot) -> String {
+pub fn first(bot: &Bot, memory: &str) -> String {
     let goal = &bot.goal;
     let mut text = format!(
-        "You are {}, a bot that works for the user.\n\nYour goal:\n{goal}\n\nThe user started you.\n\n{HOW_IT_WORKS}",
+        "You are {}, a bot that works for the user.\n\nYour goal:\n{goal}\n\nThe user started you.\n\n{HOW_IT_WORKS}\n\n{HOW_MEMORY_WORKS}\n\n{memory}",
         bot.name
     );
     if let Some(name) = &bot.loop_name {
@@ -60,6 +61,8 @@ mod tests {
     use super::*;
     use crate::definitions::bot::BOTS;
 
+    const NOTHING: &str = "Your memory is empty.";
+
     fn bot(fields: &str) -> Bot {
         let text = format!("---\nname: triage\n{fields}---\n\nSort the new issues.\n");
         (BOTS.parse)(Path::new("/bots/triage.md"), &text).unwrap()
@@ -67,16 +70,23 @@ mod tests {
 
     #[test]
     fn the_first_message_has_the_goal_and_says_how_to_end() {
-        let text = first(&bot(""));
+        let text = first(&bot(""), NOTHING);
         assert!(text.contains("Your goal:\nSort the new issues.\n"));
         assert!(text.contains("`done`") && text.contains("`ask`"));
         assert!(!text.contains("Read these files"));
     }
 
     #[test]
+    fn the_first_message_has_the_memory() {
+        let text = first(&bot(""), "- emails: Which emails need an answer");
+        assert!(text.ends_with("\n\n- emails: Which emails need an answer"));
+        assert!(text.contains("`memory_remember`"));
+    }
+
+    #[test]
     fn only_a_bot_with_a_loop_hears_about_it() {
-        assert!(!first(&bot("")).contains("loop_run"));
-        let text = first(&bot("loop: feature\n"));
+        assert!(!first(&bot(""), NOTHING).contains("loop_run"));
+        let text = first(&bot("loop: feature\n"), NOTHING);
         assert!(text.contains("You have the feature loop."));
         assert!(text.contains("`loop_run`"));
     }
@@ -101,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_first_message_lists_the_knowledge_files() {
-        let text = first(&bot("knowledge: [library, docs/labels.md]\n"));
+        let text = first(&bot("knowledge: [library, docs/labels.md]\n"), NOTHING);
         assert!(text.ends_with("Read these files for your goal:\n- docs/labels.md"));
     }
 }

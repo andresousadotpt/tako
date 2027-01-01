@@ -62,7 +62,8 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
         .map(|tool| with_the_profiles_meta(tool, grant))
         .collect();
     if let Some(bot) = bot_tools::caller(daemon, &grant.arm) {
-        tools.extend(bot_tools::own());
+        let own = bot_tools::own().into_iter();
+        tools.extend(own.map(|tool| with_the_profiles_meta(tool, grant)));
         tools.extend(loop_tools::list(daemon, &grant.arm));
         tools.retain(|tool| bot_tools::may_call(&bot, &tool.name));
         return tools;
@@ -131,6 +132,9 @@ pub async fn call(
         bot_tools::ASK => bot_tools::ask(&daemon, arm, arguments),
         bot_tools::LOOP_RUN => bot_tools::loop_run(&daemon, arm, arguments).await,
         bot_tools::PULL_REQUEST_READ => bot_tools::pull_request_read(&daemon, arm, arguments).await,
+        name if bot_tools::MEMORY_TOOLS.contains(&name) => {
+            bot_tools::memory(&daemon, arm, name, arguments).await
+        }
         bot_tools::CHECK_LOG => bot_tools::check_log(&daemon, arm, arguments).await,
         SEARCH => match serde_json::from_value(arguments) {
             Ok(args) => search(daemon, arm, args).await,
@@ -370,7 +374,11 @@ async fn read(daemon: Arc<Daemon>, arm: &ArmId, args: ReadArgs) -> Result<String
 fn read_file(path: &Path, args: &ReadArgs) -> Result<String, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| format!("Can't read {}: {error}.", args.path.display()))?;
-    Ok(output::part(&text, args.offset, &Around::default()))
+    let whole = Around {
+        tool: READ,
+        ..Around::default()
+    };
+    Ok(output::part(&text, args.offset, &whole))
 }
 
 fn read_note(daemon: &Daemon, arm: &ArmId, path: &Path, args: &ReadArgs) -> Result<String, String> {

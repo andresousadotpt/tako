@@ -307,7 +307,7 @@ mod tests {
         ] {
             assert_eq!(decide(tool), answer("yes"), "{tool}");
         }
-        assert_eq!(decide("memory_forget"), answer("no"));
+        assert_eq!(decide("made_up"), answer("no"));
     }
 
     #[test]

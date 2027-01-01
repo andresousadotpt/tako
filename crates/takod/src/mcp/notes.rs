@@ -7,6 +7,7 @@ use tako_redact::{redact, redact_counted};
 
 use super::bot_tools::Reach;
 use super::output::{self, Around};
+use super::tools::READ;
 use super::untrusted::Blocks;
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
@@ -77,6 +78,7 @@ pub fn blocks() -> Result<Blocks, String> {
 
 pub fn part(blocks: &Blocks, text: &str, offset: usize) -> String {
     let around = Around {
+        tool: READ,
         above: &format!("{}\n\n{}", blocks.first_line(), blocks.open()),
         below: &blocks.close(),
     };

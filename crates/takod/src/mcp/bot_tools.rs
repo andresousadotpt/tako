@@ -1,5 +1,6 @@
 mod git_host;
 mod loop_run;
+mod memory;
 
 use std::sync::Arc;
 
@@ -18,14 +19,23 @@ use crate::bots::run::ITS_LOOP_WORKS;
 use crate::daemon::Daemon;
 
 pub use loop_run::{LOOP_RUN, loop_run};
+pub use memory::call as memory;
 
 pub const DONE: &str = "done";
 pub const ASK: &str = "ask";
 pub use git_host::{CHECK_LOG, PULL_REQUEST_READ, check_log, pull_request_read};
 pub const KEY_LINE_IN_ITS_LOOP: &str =
     "You work in a loop that a bot started. End your last message with your handoff.";
-pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user.";
+pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user. Call memory_recall to search what you learned in earlier runs.";
 
+pub const MEMORY_TOOLS: [&str; 6] = [
+    memory::MEMORY_REMEMBER,
+    memory::MEMORY_RECALL,
+    memory::MEMORY_READ,
+    memory::MEMORY_UPDATE,
+    memory::MEMORY_FORGET,
+    memory::MEMORY_LIST,
+];
 pub const BOT_TOOLS: [&str; 5] = [DONE, ASK, LOOP_RUN, PULL_REQUEST_READ, CHECK_LOG];
 
 const DONE_ABOUT: &str = "End your run. Call it when your goal is met, or when nothing is left to do. The user reads your report later.";
@@ -132,19 +142,22 @@ pub fn may_call(Caller { setup, part }: &Caller, tool: &str) -> bool {
         LOOP_RUN => *part == Part::TheBot && setup.loop_name.is_some(),
         STEP_ADD | RESULT_SET => *part == Part::InItsLoop,
         PULL_REQUEST_READ | CHECK_LOG => true,
+        name if MEMORY_TOOLS.contains(&name) => *part == Part::TheBot,
         SEARCH | READ => Reach::of_a_bot(setup).has_something(),
         _ => false,
     }
 }
 
-pub fn own() -> [Tool; 5] {
-    [
+pub fn own() -> Vec<Tool> {
+    let mut tools = vec![
         done_tool(),
         ask_tool(),
         loop_run::tool(),
         git_host::pull_request_read_tool(),
         git_host::check_log_tool(),
-    ]
+    ];
+    tools.extend(memory::tools());
+    tools
 }
 
 fn ask_tool() -> Tool {
@@ -268,7 +281,7 @@ mod tests {
             setup: with_a_loop,
             part: Part::InItsLoop,
         };
-        for tool in [DONE, ASK, LOOP_RUN] {
+        for tool in [DONE, ASK, LOOP_RUN].into_iter().chain(MEMORY_TOOLS) {
             assert!(may_call(&own, tool), "{tool}");
             assert!(!may_call(&in_its_loop, tool), "{tool}");
         }
@@ -282,8 +295,8 @@ mod tests {
 
     #[test]
     fn every_own_tool_is_on_the_list_of_tools_that_never_ask() {
-        let names = own().map(|tool| tool.name.to_string());
-        assert_eq!(names, BOT_TOOLS);
+        let names: Vec<String> = own().iter().map(|tool| tool.name.to_string()).collect();
+        assert_eq!(names, [&BOT_TOOLS[..], &MEMORY_TOOLS[..]].concat());
     }
 
     #[test]
