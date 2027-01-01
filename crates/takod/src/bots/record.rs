@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tako_protocol::bot::{BotId, BotRun, BotRunState, BotWork, ConfigChange, Refusal, StartedBy};
+use tako_protocol::bot::{
+    BotId, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, Refusal, StartedBy,
+};
 
 use crate::definitions::bot::Bot;
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -22,6 +24,8 @@ pub struct BotRecord {
     pub report: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<BotQuestion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,7 +37,9 @@ pub struct BotRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
     #[serde(default)]
-    pub turns_with_no_end: u32,
+    pub turns: u32,
+    #[serde(default)]
+    pub turns_with_no_tool: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +68,24 @@ impl BotRecord {
         format!("{BRANCH_PREFIX}/{}/{}", self.bot.name, self.run)
     }
 
+    pub fn count_a_turn(&mut self, used_a_tool: bool) {
+        self.turns += 1;
+        self.turns_with_no_tool = if used_a_tool {
+            0
+        } else {
+            self.turns_with_no_tool + 1
+        };
+    }
+
+    pub fn goes_on(&mut self) {
+        self.state = BotRunState::Working;
+        self.ended = None;
+        self.why = None;
+        self.question = None;
+        self.turns = 0;
+        self.turns_with_no_tool = 0;
+    }
+
     pub fn add_problem(&mut self, problem: String) {
         if !self.problems.contains(&problem) {
             self.problems.push(problem);
@@ -87,6 +111,7 @@ pub fn shown(file: &SessionFile) -> Option<BotRun> {
         state: record.state,
         report: record.report,
         why: record.why,
+        question: record.question,
         problems: record.problems,
         refusals: record.refusals,
         only_the_agents_sandbox: record.only_the_agents_sandbox,

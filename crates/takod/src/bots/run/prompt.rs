@@ -1,12 +1,13 @@
 use crate::definitions::bot::Bot;
 
 const HOW_IT_WORKS: &str = "How you work:
-- Nobody reads along. Don't ask questions in your text. When you don't know something, pick the safe way and say so in your report.
+- Nobody reads along, so a question in your text gets no answer.
+- Don't guess. When you can't find something, or the user must decide, call tako's `ask` tool with one question. Your run stops, and goes on with the answer.
 - tako runs you in a sandbox. You can only write in this folder.
 - When tako refuses a command, try another way or leave it out. tako lists it in your report.
 - Don't commit, push, or open a pull request. tako commits what you leave in this folder when your run ends.
 - When your goal is met, or nothing is left to do, call tako's `done` tool with a short report: what you found, what you changed, and what is left for the user. Then stop.";
-const GO_ON_OR_END: &str = "Your run isn't over. Go on with your goal. If you are done, or nothing is left to do, call tako's `done` tool with your report.";
+const GO_ON_OR_END: &str = "Your run isn't over. Go on with your goal. If you are done, or nothing is left to do, call tako's `done` tool with your report. If you need the user, call `ask`.";
 
 pub fn first(bot: &Bot) -> String {
     let goal = &bot.goal;
@@ -41,7 +42,7 @@ mod tests {
     fn the_first_message_has_the_goal_and_says_how_to_end() {
         let text = first(&bot(""));
         assert!(text.contains("Your goal:\nSort the new issues.\n"));
-        assert!(text.contains("`done`"));
+        assert!(text.contains("`done`") && text.contains("`ask`"));
         assert!(!text.contains("Read these files"));
     }
 

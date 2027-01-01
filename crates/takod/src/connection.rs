@@ -399,6 +399,10 @@ impl Connection {
                 id,
                 bot_methods::run(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::BOT_ANSWER => self.reply_later(
+                id,
+                bot_methods::answer(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::BOT_STOP => self.reply_later(
                 id,
                 bot_methods::stop(Arc::clone(&self.daemon), params.cloned()),

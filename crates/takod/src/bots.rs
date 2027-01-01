@@ -11,6 +11,8 @@ pub mod watch;
 pub mod wrap;
 
 use std::collections::HashMap;
+use std::mem;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tako_platform::sandbox::SandboxState;
@@ -23,8 +25,21 @@ use crate::daemon::Daemon;
 
 #[derive(Default)]
 pub struct Bots {
-    live: Mutex<HashMap<SessionId, Option<Watched>>>,
+    live: Mutex<HashMap<SessionId, Live>>,
+    stretches: AtomicU64,
     checked_sandbox: OnceCell<SandboxState>,
+}
+
+struct Live {
+    stretch: u64,
+    used_a_tool: bool,
+    watched: Option<Watched>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stretch {
+    run: SessionId,
+    number: u64,
 }
 
 pub struct Watched {
@@ -33,32 +48,94 @@ pub struct Watched {
 }
 
 impl Bots {
-    pub fn begins(&self, run: &SessionId) {
-        self.live().insert(run.clone(), None);
+    pub fn begins(&self, run: &SessionId) -> Stretch {
+        let number = self.stretches.fetch_add(1, Ordering::Relaxed);
+        let live = Live {
+            stretch: number,
+            used_a_tool: false,
+            watched: None,
+        };
+        self.live().insert(run.clone(), live);
+        Stretch {
+            run: run.clone(),
+            number,
+        }
     }
 
     fn watch_from_now(&self, run: &SessionId, files: Vec<WatchedFile>) {
-        if let Some(watched @ None) = self.live().get_mut(run) {
-            *watched = Some(Watched {
-                before: watch::read(&files),
-                files,
-            });
-        }
+        let mut live = self.live();
+        let Some(live) = live.get_mut(run).filter(|live| live.watched.is_none()) else {
+            return;
+        };
+        live.watched = Some(Watched {
+            before: watch::read(&files),
+            files,
+        });
     }
 
     fn is_live(&self, run: &SessionId) -> bool {
         self.live().contains_key(run)
     }
 
-    fn ends(&self, run: &SessionId) -> Option<Option<Watched>> {
-        self.live().remove(run)
+    fn now(&self, run: &SessionId) -> Option<Stretch> {
+        self.live().get(run).map(|live| Stretch {
+            run: run.clone(),
+            number: live.stretch,
+        })
     }
 
-    fn live(&self) -> MutexGuard<'_, HashMap<SessionId, Option<Watched>>> {
+    fn uses_a_tool(&self, run: &SessionId) {
+        if let Some(live) = self.live().get_mut(run) {
+            live.used_a_tool = true;
+        }
+    }
+
+    fn take_used_a_tool(&self, run: &SessionId) -> bool {
+        let mut live = self.live();
+        live.get_mut(run)
+            .is_some_and(|live| mem::take(&mut live.used_a_tool))
+    }
+
+    fn ends(&self, stretch: &Stretch) -> Option<Option<Watched>> {
+        let mut live = self.live();
+        let is_this_one = live.get(&stretch.run)?.stretch == stretch.number;
+        let ended = is_this_one.then(|| live.remove(&stretch.run))??;
+        Some(ended.watched)
+    }
+
+    fn live(&self) -> MutexGuard<'_, HashMap<SessionId, Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 pub fn changed(daemon: &Daemon) {
     daemon.notify_apps(method::BOT_CHANGED, Empty {});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_end_of_an_old_stretch_ends_nothing() {
+        let bots = Bots::default();
+        let run = SessionId("fix-ci-2026-12-31-0900".to_string());
+        let first = bots.begins(&run);
+        assert!(bots.ends(&first).is_some());
+        let second = bots.begins(&run);
+        assert!(bots.ends(&first).is_none());
+        assert_eq!(bots.now(&run), Some(second.clone()));
+        assert!(bots.ends(&second).is_some());
+        assert!(!bots.is_live(&run));
+    }
+
+    #[test]
+    fn a_used_tool_counts_for_one_turn() {
+        let bots = Bots::default();
+        let run = SessionId("fix-ci-2026-12-31-0900".to_string());
+        bots.begins(&run);
+        bots.uses_a_tool(&run);
+        assert!(bots.take_used_a_tool(&run));
+        assert!(!bots.take_used_a_tool(&run));
+    }
 }

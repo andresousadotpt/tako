@@ -130,6 +130,7 @@ pub const PRACTICE_SOURCE: &str = "practice.source";
 pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
 pub const BOT_LIST: &str = "bot.list";
+pub const BOT_ANSWER: &str = "bot.answer";
 pub const BOT_RUN: &str = "bot.run";
 pub const BOT_STOP: &str = "bot.stop";
 pub const BOT_RUNS: &str = "bot.runs";

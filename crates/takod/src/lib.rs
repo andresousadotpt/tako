@@ -124,7 +124,7 @@ mod worktrees;
 mod yaml;
 
 pub use clock::{Clock, SystemClock};
-pub use config::{CoachTimes, Config, ReadsTheWorktree};
+pub use config::{BotTimes, CoachTimes, Config, ReadsTheWorktree};
 pub use error::ServeError;
 pub use filevault::DiskEncryption;
 pub use git::ignore_inherited_repo;

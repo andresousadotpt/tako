@@ -43,6 +43,21 @@ pub enum ReadsTheWorktree {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotTimes {
+    pub at_work: Duration,
+    pub for_last_words: Duration,
+}
+
+impl Default for BotTimes {
+    fn default() -> BotTimes {
+        BotTimes {
+            at_work: Duration::from_secs(2 * 60 * 60),
+            for_last_words: Duration::from_secs(30),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct CoachTimes {
     pub for_a_question: Duration,
     pub for_a_verdict: Duration,
@@ -91,6 +106,7 @@ pub struct Config {
     pub poll_pull_requests_every: Duration,
     pub reads_the_worktree: ReadsTheWorktree,
     pub coach: CoachTimes,
+    pub bots: BotTimes,
     pub practice_words: Waits,
     pub practice_test: Duration,
     pub clock: Arc<dyn Clock>,
@@ -130,6 +146,7 @@ impl Config {
             poll_pull_requests_every: POLL_PULL_REQUESTS_EVERY,
             reads_the_worktree: ReadsTheWorktree::WhileTheAgentStarts,
             coach: CoachTimes::default(),
+            bots: BotTimes::default(),
             practice_words: Waits {
                 answer: WORDS_TIMEOUT,
                 unused: KEEPS_THE_HELPER,

@@ -7,13 +7,12 @@ use tako_protocol::types::SessionId;
 
 use crate::arm_methods;
 use crate::bots::watch::{self, Change, Seen};
-use crate::bots::{self, Watched, confine, record};
+use crate::bots::{self, Stretch, Watched, confine, record};
 use crate::daemon::Daemon;
 use crate::git::commit::commit_all;
 use crate::git::hooks::Hooks;
 
 const LONGEST_TITLE: usize = 72;
-const STOPPED_MAKING_PROGRESS: &str = "I stopped making progress.";
 const STILL_RUNS: &str = "A program that the bot started still runs.";
 const TAKO_STOPPED: &str = "tako stopped while it worked.";
 
@@ -37,10 +36,17 @@ impl Ending {
         }
     }
 
-    pub fn stuck() -> Ending {
+    pub fn asked() -> Ending {
         Ending {
             state: BotRunState::Stuck,
-            why: Some(STOPPED_MAKING_PROGRESS.to_string()),
+            why: None,
+        }
+    }
+
+    pub fn stuck(why: String) -> Ending {
+        Ending {
+            state: BotRunState::Stuck,
+            why: Some(why),
         }
     }
 
@@ -52,10 +58,11 @@ impl Ending {
     }
 }
 
-pub async fn finish(daemon: &Arc<Daemon>, session: &SessionId, ending: Ending) {
-    let Some(watched) = daemon.bots().ends(session) else {
+pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
+    let Some(watched) = daemon.bots().ends(stretch) else {
         return;
     };
+    let session = &stretch.run;
     arm_methods::end_arms_of_a_bot(daemon, session).await;
     let left_nothing_running = end_what_it_left_running(daemon, session).await;
     let config_changes = match watched {
@@ -74,7 +81,7 @@ pub async fn finish(daemon: &Arc<Daemon>, session: &SessionId, ending: Ending) {
             .why
             .map(|why| tako_redact::redact(&why, &known_values));
         record.ended = Some(now);
-        record.config_changes = config_changes;
+        record.config_changes.extend(config_changes);
         if !left_nothing_running {
             record.add_problem(STILL_RUNS.to_string());
         }

@@ -115,6 +115,7 @@ pub struct BotRun {
     pub state: BotRunState,
     pub report: Option<String>,
     pub why: Option<String>,
+    pub question: Option<BotQuestion>,
     pub problems: Vec<String>,
     pub refusals: Vec<Refusal>,
     pub only_the_agents_sandbox: Option<String>,
@@ -136,6 +137,18 @@ pub enum BotRunState {
     Done,
     Failed,
     Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotQuestion {
+    pub text: String,
+    pub choices: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotAnswerParams {
+    pub run: SessionId,
+    pub answer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +186,10 @@ impl Client {
 
     pub fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError> {
         self.call(method::BOT_RUN, params(bot))
+    }
+
+    pub fn answer_bot(&self, answer: &BotAnswerParams) -> Result<Empty, CallError> {
+        self.call(method::BOT_ANSWER, serde_json::to_value(answer).ok())
     }
 
     pub fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {

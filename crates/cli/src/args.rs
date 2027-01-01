@@ -14,6 +14,8 @@ Usage:
   tako bot list      List your bots, and those of your repos
   tako bot run <name>
                      Start a bot, wait for its end, and print its report
+  tako bot answer <name> <answer>
+                     Answer a bot's question. The bot goes on with it
   tako bot stop <name>
                      Stop a bot that works
   tako check [folder]...
@@ -28,7 +30,7 @@ Usage:
 To open a folder named attach, bot, check, mcp, or restart, write ./attach,
 ./bot, ./check, ./mcp, or ./restart.";
 
-const BOT_TAKES: &str = "takes list, run <name>, or stop <name>";
+const BOT_TAKES: &str = "takes list, run <name>, answer <name> <answer>, or stop <name>";
 const NO_FOLDER: &str = "--no-folder";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +42,10 @@ pub enum Command {
     },
     BotList,
     BotRun(OsString),
+    BotAnswer {
+        name: OsString,
+        answer: OsString,
+    },
     BotStop(OsString),
     Check(Vec<OsString>),
     Restart,
@@ -101,6 +107,10 @@ fn bot(args: &[OsString]) -> Result<Command, Failure> {
     match args {
         [_, word] if word == "list" => Ok(Command::BotList),
         [_, word, name] if word == "run" => Ok(Command::BotRun(name.clone())),
+        [_, word, name, answer] if word == "answer" => Ok(Command::BotAnswer {
+            name: name.clone(),
+            answer: answer.clone(),
+        }),
         [_, word, name] if word == "stop" => Ok(Command::BotStop(name.clone())),
         _ => Err(usage_failure(BOT_TAKES, &args[0])),
     }
@@ -259,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn bot_takes_list_run_and_stop() {
+    fn bot_takes_list_run_answer_and_stop() {
         assert_eq!(parse_words(&["bot", "list"]).unwrap(), Command::BotList);
         let name = OsString::from("triage");
         assert_eq!(
@@ -267,10 +277,22 @@ mod tests {
             Command::BotRun(name.clone())
         );
         assert_eq!(
+            parse_words(&["bot", "answer", "triage", "Use main"]).unwrap(),
+            Command::BotAnswer {
+                name: name.clone(),
+                answer: OsString::from("Use main"),
+            }
+        );
+        assert_eq!(
             parse_words(&["bot", "stop", "triage"]).unwrap(),
             Command::BotStop(name)
         );
-        for words in [&["bot"][..], &["bot", "run"], &["bot", "list", "api"]] {
+        for words in [
+            &["bot"][..],
+            &["bot", "run"],
+            &["bot", "answer", "triage"],
+            &["bot", "list", "api"],
+        ] {
             let failure = parse_words(words).unwrap_err();
             assert!(failure.message.starts_with("bot takes list, run"));
         }

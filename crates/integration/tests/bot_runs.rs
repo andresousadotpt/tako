@@ -15,15 +15,17 @@ use tako_platform::sandbox::{
     Command, Sandbox, SandboxError, SandboxPolicy, SandboxState, Seatbelt,
 };
 use tako_protocol::Client;
-use tako_protocol::bot::{BotId, BotRun, BotRunState, SandboxCheck};
+use tako_protocol::bot::{BotAnswerParams, BotId, BotRun, BotRunState, SandboxCheck};
 use tako_protocol::types::ClientKind;
 use tako_testkit::TempHome;
 use tako_testkit::fake_agent::FakeAgentProfile;
+use takod::BotTimes;
 use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const POLL: Duration = Duration::from_millis(20);
-const START: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { mcpCapabilities: { http: true } } } }\n    - expect: session/new\n    - expect: session/prompt\n";
+const START: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { mcpCapabilities: { http: true }, loadSession: true } } }\n    - expect: session/new\n    - expect: session/prompt\n";
+const LOADS: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } } }\n    - expect: session/load\n    - expect: session/prompt\n";
 const DONE: &str = "    - call_tool: { name: done, arguments: { report: \"Fixed the flaky test.\" } }\n    - end_turn\n";
 const WAITS: &str = "    - wait_for_cancel\n";
 const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
@@ -98,6 +100,7 @@ struct Setup<'a> {
     servers: Value,
     sandbox: Arc<dyn Sandbox>,
     runs_first: &'a str,
+    times: BotTimes,
 }
 
 impl Default for Setup<'_> {
@@ -109,6 +112,7 @@ impl Default for Setup<'_> {
             servers: json!({}),
             sandbox: Arc::new(NoLimits),
             runs_first: "",
+            times: BotTimes::default(),
         }
     }
 }
@@ -188,6 +192,42 @@ impl ABot {
         let takod = TestTakod::start_in(home, |config| {
             config.shipped_agents = Vec::new();
             config.sandbox = setup.sandbox;
+            config.agent_env.user_home = Some(own_home);
+            config.bots = setup.times;
+        });
+        let app = takod.connect_as(ClientKind::App);
+        ABot {
+            takod,
+            app,
+            repo,
+            user_home,
+            agent_folder,
+        }
+    }
+
+    fn says(&self, steps: &str) {
+        let script = Setup {
+            steps,
+            ..Setup::default()
+        };
+        write_agent(self.takod.home(), self.agent_folder.path(), &script);
+    }
+
+    fn restarted(self, steps: &str) -> ABot {
+        self.says(steps);
+        let ABot {
+            takod,
+            app,
+            repo,
+            user_home,
+            agent_folder,
+        } = self;
+        let home = takod.shared_home();
+        drop((app, takod));
+        let own_home = user_home.path().to_path_buf();
+        let takod = TestTakod::start_shared(home, |config| {
+            config.shipped_agents = Vec::new();
+            config.sandbox = Arc::new(NoLimits);
             config.agent_env.user_home = Some(own_home);
         });
         let app = takod.connect_as(ClientKind::App);
@@ -357,7 +397,7 @@ fn a_bot_that_never_ends_its_run_is_stuck_after_three_turns() {
 
     assert_eq!(code, EXIT_FAILED);
     assert!(
-        printed.ends_with("fix-ci is stuck: I stopped making progress.\n"),
+        printed.contains("fix-ci is stuck: I stopped making progress. To go on,"),
         "{printed}"
     );
     let prompts = bot.requests("session/prompt");
@@ -366,6 +406,96 @@ fn a_bot_that_never_ends_its_run_is_stuck_after_three_turns() {
     assert!(first.contains("Fix the flaky test."), "{first}");
     let second = prompts[1]["params"].to_string();
     assert!(second.contains("Your run isn't over."), "{second}");
+}
+
+#[test]
+fn a_stuck_bot_asks_and_goes_on_with_your_answer_after_a_restart() {
+    let asks = "    - write: { path: fix.txt, text: half }\n    - call_tool: { name: ask, arguments: { question: Which branch?, choices: [main, release] } }\n    - end_turn\n";
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{asks}"),
+        ..Setup::default()
+    });
+
+    let (code, printed) = bot.tako(&["bot", "run", "fix-ci"]);
+
+    assert_eq!(code, EXIT_FAILED);
+    assert!(
+        printed.contains("\nWhich branch?\n- main\n- release\nfix-ci is stuck: It needs"),
+        "{printed}"
+    );
+    let stuck = bot.runs().remove(0);
+    assert_eq!(stuck.state, BotRunState::Stuck);
+    assert!(stuck.work.unwrap().commit.is_none());
+    assert_eq!(bot.app.status().unwrap().bots, 0);
+
+    let goes_on = "    - write: { path: fix.txt, text: fixed }\n";
+    let bot = bot.restarted(&format!("{LOADS}{goes_on}{DONE}"));
+    let (code, printed) = bot.tako(&["bot", "answer", "fix-ci", "Use main"]);
+
+    assert_eq!(code, EXIT_OK, "{printed}");
+    let run = bot.runs().remove(0);
+    assert_eq!(run.run, stuck.run);
+    assert_eq!(run.state, BotRunState::Done);
+    assert!(run.question.is_none());
+    let prompt = bot.requests("session/prompt").pop().unwrap();
+    assert_eq!(prompt["params"]["prompt"][0]["text"], "Use main");
+    let work = run.work.unwrap();
+    let file = format!("{}:fix.txt", work.branch.unwrap());
+    assert_eq!(git(bot.repo.path(), &["show", &file]), "fixed");
+    let (code, printed) = bot.tako(&["bot", "answer", "fix-ci", "Use main"]);
+    assert_eq!(code, EXIT_FAILED);
+    assert!(printed.contains("doesn't wait for an answer"), "{printed}");
+}
+
+#[test]
+fn a_late_end_of_the_first_half_doesnt_end_the_second() {
+    let asks =
+        "    - call_tool: { name: ask, arguments: { question: Which branch? } }\n    - end_turn\n";
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{asks}"),
+        times: BotTimes {
+            for_last_words: Duration::from_millis(1_500),
+            ..BotTimes::default()
+        },
+        ..Setup::default()
+    });
+    let stuck = bot.run_to_its_end();
+    bot.says(&format!("{LOADS}{WAITS}"));
+    let answer = BotAnswerParams {
+        run: stuck.run,
+        answer: "Use main".to_string(),
+    };
+    bot.app.answer_bot(&answer).unwrap();
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(bot.runs()[0].state, BotRunState::Working);
+    bot.app.stop_bot(&id()).unwrap();
+}
+
+#[test]
+fn a_bot_that_works_too_long_is_stuck() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{WAITS}"),
+        times: BotTimes {
+            at_work: Duration::from_secs(1),
+            ..BotTimes::default()
+        },
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Stuck);
+    assert!(run.why.unwrap().ends_with("and I'm not done."));
+}
+
+#[test]
+fn a_turn_that_uses_a_tool_is_progress() {
+    let reads = "    - send: { sessionUpdate: tool_call, toolCallId: one, title: Read, kind: read, status: completed }\n    - end_turn\n    - expect: session/prompt\n";
+    let steps = format!("{START}{}{DONE}", reads.repeat(4));
+    let bot = ABot::with(Setup {
+        steps: &steps,
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
 }
 
 #[test]

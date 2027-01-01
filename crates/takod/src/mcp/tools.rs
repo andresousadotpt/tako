@@ -62,7 +62,7 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
         .map(|tool| with_the_profiles_meta(tool, grant))
         .collect();
     if let Some(bot) = bot_tools::setup_of(daemon, &grant.arm) {
-        tools.push(bot_tools::done_tool());
+        tools.extend(bot_tools::own());
         tools.retain(|tool| bot_tools::may_call(&bot, &tool.name));
         return tools;
     }
@@ -127,6 +127,7 @@ pub async fn call(
     let outcome = match name {
         _ if bot.is_some_and(|bot| !bot_tools::may_call(&bot, name)) => Err(no_such_tool(name)),
         bot_tools::DONE => bot_tools::done(&daemon, arm, arguments),
+        bot_tools::ASK => bot_tools::ask(&daemon, arm, arguments),
         SEARCH => match serde_json::from_value(arguments) {
             Ok(args) => search(daemon, arm, args).await,
             Err(error) => Err(format!("The search arguments are wrong: {error}.")),

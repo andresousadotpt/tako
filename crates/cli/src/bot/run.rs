@@ -4,7 +4,9 @@ use std::thread;
 use std::time::Duration;
 
 use tako_protocol::Client;
-use tako_protocol::bot::{Bot, BotRun, BotRunState, BotWork, ConfigChange, Refusal};
+use tako_protocol::bot::{
+    Bot, BotAnswerParams, BotQuestion, BotRun, BotRunState, BotWork, ConfigChange, Refusal,
+};
 use tako_protocol::types::SessionId;
 
 use super::repo_folder;
@@ -14,6 +16,7 @@ use crate::connect::{connect, say_hello};
 use crate::failure::Failure;
 
 const POLL: Duration = Duration::from_millis(500);
+const NOT_TEXT: &str = "Your answer isn't text that tako can read.";
 const COMMIT_LETTERS: usize = 7;
 
 pub fn run(cli: &mut Cli, name: &OsStr) -> Result<(), Failure> {
@@ -23,7 +26,33 @@ pub fn run(cli: &mut Cli, name: &OsStr) -> Result<(), Failure> {
     let bot = pick(&listed, name, &cli.current_folder)?;
     let run = client.run_bot(&bot.id)?.run;
     say(cli, &works(&bot.id.name))?;
-    let ended = until_it_ends(&client, bot, &run)?;
+    follow(cli, &client, bot, &run)
+}
+
+pub fn answer(cli: &mut Cli, name: &OsStr, answer: &OsStr) -> Result<(), Failure> {
+    let client = connect(cli)?;
+    say_hello(&client)?;
+    let listed = client.list_bots()?.bots;
+    let bot = pick(&listed, name, &cli.current_folder)?;
+    let runs = client.bot_runs(&bot.id)?.runs.into_iter();
+    let run = runs
+        .map(|run| (run.run, run.state))
+        .find(|(_, state)| *state == BotRunState::Stuck);
+    let Some((run, _)) = run else {
+        let message = format!("{} doesn't wait for an answer.", bot.id.name);
+        return Err(Failure::new(message));
+    };
+    let answer = answer.to_str().ok_or_else(|| Failure::new(NOT_TEXT))?;
+    client.answer_bot(&BotAnswerParams {
+        run: run.clone(),
+        answer: answer.to_string(),
+    })?;
+    say(cli, &works(&bot.id.name))?;
+    follow(cli, &client, bot, &run)
+}
+
+fn follow(cli: &mut Cli, client: &Client, bot: &Bot, run: &SessionId) -> Result<(), Failure> {
+    let ended = until_it_ends(client, bot, run)?;
     say(cli, &report(&bot.id.name, &ended))?;
     match ended.state {
         BotRunState::Done => Ok(()),
@@ -91,6 +120,7 @@ fn until_it_ends(client: &Client, bot: &Bot, run: &SessionId) -> Result<BotRun, 
 fn report(name: &str, run: &BotRun) -> String {
     let parts = [
         run.report.as_ref().map(|report| format!("{report}\n")),
+        run.question.as_ref().map(asked),
         run.work.as_ref().and_then(left_in),
         list("Problems", run.problems.iter().cloned()),
         list("tako refused", run.refusals.iter().map(refused)),
@@ -107,6 +137,12 @@ fn report(name: &str, run: &BotRun) -> String {
         return String::new();
     }
     format!("\n{}", parts.join("\n"))
+}
+
+fn asked(question: &BotQuestion) -> String {
+    let choices = question.choices.iter();
+    let choices: Vec<String> = choices.map(|choice| format!("- {choice}\n")).collect();
+    format!("{}\n{}", question.text, choices.concat())
 }
 
 fn left_in(work: &BotWork) -> Option<String> {
@@ -140,10 +176,17 @@ fn changed(change: &ConfigChange) -> String {
 
 fn why_not_done(name: &str, run: &BotRun) -> String {
     let state = match run.state {
-        BotRunState::Stuck => "is stuck",
         BotRunState::Stopped => "was stopped",
-        BotRunState::Failed | BotRunState::Working | BotRunState::Done => "failed",
+        BotRunState::Failed | BotRunState::Working | BotRunState::Stuck | BotRunState::Done => {
+            "failed"
+        }
     };
+    if run.state == BotRunState::Stuck {
+        let why = run.why.as_deref().unwrap_or("It needs your answer.");
+        return without_control_codes(&format!(
+            "{name} is stuck: {why} To go on, run `tako bot answer {name} \"your answer\"`."
+        ));
+    }
     match &run.why {
         Some(why) => without_control_codes(&format!("{name} {state}: {why}")),
         None => format!("{name} {state}."),
@@ -212,6 +255,7 @@ mod tests {
             state,
             report: None,
             why: None,
+            question: None,
             problems: Vec::new(),
             refusals: Vec::new(),
             only_the_agents_sandbox: None,
@@ -256,7 +300,21 @@ mod tests {
         };
         assert_eq!(
             why_not_done("triage", &stuck),
-            "triage is stuck: I stopped making progress."
+            "triage is stuck: I stopped making progress. To go on, run `tako bot answer triage \"your answer\"`."
+        );
+        let asks = BotRun {
+            question: Some(BotQuestion {
+                text: "Which branch?".to_string(),
+                choices: vec!["main".to_string(), "release".to_string()],
+            }),
+            ..ended(BotRunState::Stuck)
+        };
+        assert_eq!(
+            report("triage", &asks),
+            "\nWhich branch?\n- main\n- release\n"
+        );
+        assert!(
+            why_not_done("triage", &asks).starts_with("triage is stuck: It needs your answer.")
         );
         let stopped = ended(BotRunState::Stopped);
         assert_eq!(why_not_done("triage", &stopped), "triage was stopped.");

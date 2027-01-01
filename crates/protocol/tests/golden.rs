@@ -29,9 +29,9 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessa
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
-    Bot, BotContent, BotFields, BotId, BotList, BotParams, BotRun, BotRunState, BotRuns,
-    BotStarted, BotTrigger, BotWork, BotsToReview, ConfigChange, Face, Refusal, Reports,
-    SandboxCheck, StartedBy,
+    Bot, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotParams, BotQuestion, BotRun,
+    BotRunState, BotRuns, BotStarted, BotTrigger, BotWork, BotsToReview, ConfigChange, Face,
+    Refusal, Reports, SandboxCheck, StartedBy,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7105,6 +7105,16 @@ fn bot_messages() -> Vec<(&'static str, String)> {
         ("bot-list-result", result(bot_list())),
         ("bot-run-request", request(method::BOT_RUN, Some(bot()))),
         ("bot-run-result", result(BotStarted { run: bot_run_id() })),
+        (
+            "bot-answer-request",
+            request(
+                method::BOT_ANSWER,
+                Some(value(BotAnswerParams {
+                    run: bot_run_id(),
+                    answer: "main".to_string(),
+                })),
+            ),
+        ),
         ("bot-stop-request", request(method::BOT_STOP, Some(bot()))),
         ("bot-runs-request", request(method::BOT_RUNS, Some(bot()))),
         ("bot-runs-result", result(bot_runs())),
@@ -7145,6 +7155,7 @@ fn bot_runs() -> BotRuns {
         state: BotRunState::Done,
         report: Some("Fixed the flaky upload test.".to_string()),
         why: None,
+        question: None,
         problems: vec!["Sign in to linear in a session first.".to_string()],
         refusals: vec![Refusal {
             what: "npm publish".to_string(),
@@ -7167,7 +7178,11 @@ fn bot_runs() -> BotRuns {
         run: SessionId("fix-ci-2026-12-17-0900".to_string()),
         state: BotRunState::Stuck,
         report: None,
-        why: Some("I stopped making progress.".to_string()),
+        why: None,
+        question: Some(BotQuestion {
+            text: "Which branch do I fix?".to_string(),
+            choices: vec!["main".to_string(), "release".to_string()],
+        }),
         problems: Vec::new(),
         refusals: Vec::new(),
         only_the_agents_sandbox: None,

@@ -1,22 +1,25 @@
 mod ending;
+mod limits;
 mod place;
 mod prompt;
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use tako_protocol::arm::ArmId;
-use tako_protocol::bot::{BotId, BotRunState, Refusal, StartedBy};
+use serde_json::Value;
+use tako_protocol::RpcError;
+use tako_protocol::arm::{ArmId, ArmPromptParams};
+use tako_protocol::bot::{BotId, BotQuestion, BotRunState, Refusal, StartedBy};
 use tako_protocol::types::SessionId;
-use tako_protocol::{RpcError, code};
 
 use self::ending::Ending;
 pub use self::ending::{finish, left_by_a_stopped_takod};
+use super::Stretch;
 use super::found::{self, Found};
 use super::record::{BotRecord, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
 use crate::arms;
+use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::bot::Bot;
 use crate::loops::record::RunArmState;
@@ -24,8 +27,8 @@ use crate::model_settings::{Levels, your_default};
 use crate::sessions::NewBotRun;
 use crate::sessions::file::SessionFile;
 
-const TURNS_WITH_NO_END: u32 = 3;
-const LAST_WORDS: Duration = Duration::from_secs(30);
+const TOOL_CALL: &str = "tool_call";
+const NO_ANSWER: &str = "Write an answer first.";
 const NO_AGENT: &str = "Pick your default model and agent in Settings first. A bot uses them.";
 const NO_LOOPS_YET: &str = "tako can't run a bot with a loop yet.";
 const RUN_NAME: &str = "%Y-%m-%d-%H%M";
@@ -40,16 +43,17 @@ pub async fn start(
     let bot = ready_to_run(&found)?;
     let folder = place::find(daemon, &found, bot).await?;
     let agent = agent(daemon).ok_or_else(|| RpcError::invalid_request(NO_AGENT))?;
-    let session = daemon.open_bot_run(NewBotRun {
+    let stretch = daemon.open_bot_run(NewBotRun {
         record: new_record(daemon, id, bot, started_by),
         mode: bot.mode,
         folder,
     })?;
     super::changed(daemon);
-    if let Err(error) = begin(daemon, &session, bot, agent).await {
-        finish(daemon, &session, Ending::failed(error.message)).await;
+    limits::end_after_its_time(daemon, &stretch);
+    if let Err(error) = begin(daemon, &stretch.run, bot, agent).await {
+        finish(daemon, &stretch, Ending::failed(error.message)).await;
     }
-    Ok(session)
+    Ok(stretch.run)
 }
 
 fn ready_to_run(found: &Found) -> Result<&Bot, RpcError> {
@@ -84,12 +88,14 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
         state: BotRunState::Working,
         report: None,
         why: None,
+        question: None,
         problems: Vec::new(),
         refusals: Vec::new(),
         only_the_agents_sandbox: None,
         config_changes: Vec::new(),
         commit: None,
-        turns_with_no_end: 0,
+        turns: 0,
+        turns_with_no_tool: 0,
     }
 }
 
@@ -117,12 +123,33 @@ async fn begin(
     Ok(())
 }
 
+pub async fn answer(daemon: &Arc<Daemon>, run: &SessionId, answer: &str) -> Result<(), RpcError> {
+    daemon.refuse_new_work()?;
+    let answer = answer.trim();
+    if answer.is_empty() {
+        return Err(RpcError::invalid_request(NO_ANSWER));
+    }
+    let arm = daemon.session_file(run)?.arms.pop();
+    let arm = arm.ok_or_else(|| RpcError::not_found("run", &run.0))?.arm;
+    let stretch = daemon.go_on_with_bot_run(run)?;
+    super::changed(daemon);
+    limits::end_after_its_time(daemon, &stretch);
+    let prompt = ArmPromptParams {
+        arm,
+        prompt: answer.to_string(),
+    };
+    if let Err(error) = comeback_methods::prompt_an_ended_arm(daemon, &prompt).await {
+        finish(daemon, &stretch, Ending::failed(error.message)).await;
+    }
+    Ok(())
+}
+
 pub async fn stop(daemon: &Arc<Daemon>, id: &BotId) -> Result<(), RpcError> {
     let working = daemon.working_bot_run(id);
-    let session = working.ok_or_else(|| {
-        RpcError::new(code::INVALID_REQUEST, format!("{} isn't working.", id.name))
-    })?;
-    finish(daemon, &session, Ending::stopped()).await;
+    let stretch = working.and_then(|run| daemon.bots().now(&run));
+    let stretch =
+        stretch.ok_or_else(|| RpcError::invalid_request(format!("{} isn't working.", id.name)))?;
+    finish(daemon, &stretch, Ending::stopped()).await;
     Ok(())
 }
 
@@ -131,8 +158,8 @@ pub fn refused(daemon: &Daemon, session: &SessionId, refusal: Refusal) {
 }
 
 pub fn failed(daemon: &Arc<Daemon>, arm: &ArmId, message: &str) {
-    if let Some(session) = live_run_of(daemon, arm) {
-        finish_later(daemon, session, Ending::failed(message.to_string()));
+    if let Some(stretch) = live_run_of(daemon, arm) {
+        finish_later(daemon, stretch, Ending::failed(message.to_string()));
     }
 }
 
@@ -140,12 +167,12 @@ pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
     let Some(session) = daemon.session_of(arm).filter(|own| daemon.is_a_bots(own)) else {
         return false;
     };
-    if !daemon.bots().is_live(&session) {
+    let Some(stretch) = daemon.bots().now(&session) else {
         return true;
-    }
+    };
     match how {
-        RunArmState::Done => turn_ended(daemon, session, arm),
-        RunArmState::Stopped => finish_later(daemon, session, Ending::stopped()),
+        RunArmState::Done => turn_ended(daemon, stretch, arm),
+        RunArmState::Stopped => finish_later(daemon, stretch, Ending::stopped()),
         _ => {}
     }
     true
@@ -158,20 +185,23 @@ pub fn refuse_outside_a_run(daemon: &Daemon, file: &SessionFile) -> Result<(), R
     Err(RpcError::invalid_request("This run of the bot is over."))
 }
 
-fn live_run_of(daemon: &Daemon, arm: &ArmId) -> Option<SessionId> {
+fn live_run_of(daemon: &Daemon, arm: &ArmId) -> Option<Stretch> {
     let session = daemon.session_of(arm)?;
-    daemon.bots().is_live(&session).then_some(session)
+    daemon.bots().now(&session)
 }
 
-fn turn_ended(daemon: &Arc<Daemon>, session: SessionId, arm: &ArmId) {
+pub fn heard(daemon: &Daemon, session: &SessionId, update: &Value) {
+    if update["sessionUpdate"] == TOOL_CALL {
+        daemon.bots().uses_a_tool(session);
+    }
+}
+
+fn turn_ended(daemon: &Arc<Daemon>, stretch: Stretch, arm: &ArmId) {
+    let used_a_tool = daemon.bots().take_used_a_tool(&stretch.run);
     let mut ending = None;
-    daemon.change_bot_run(&session, |record| {
-        record.turns_with_no_end += 1;
-        if record.report.is_some() {
-            ending = Some(Ending::done());
-        } else if record.turns_with_no_end >= TURNS_WITH_NO_END {
-            ending = Some(Ending::stuck());
-        }
+    daemon.change_bot_run(&stretch.run, |record| {
+        record.count_a_turn(used_a_tool);
+        ending = said_it_ends(record).or_else(|| limits::reached(record));
     });
     let ending = ending.or_else(|| {
         let text = prompt::go_on_or_end().to_string();
@@ -179,20 +209,42 @@ fn turn_ended(daemon: &Arc<Daemon>, session: SessionId, arm: &ArmId) {
         told.err().map(|error| Ending::failed(error.message))
     });
     if let Some(ending) = ending {
-        finish_later(daemon, session, ending);
+        finish_later(daemon, stretch, ending);
+    }
+}
+
+fn said_it_ends(record: &BotRecord) -> Option<Ending> {
+    if record.report.is_some() {
+        Some(Ending::done())
+    } else if record.question.is_some() {
+        Some(Ending::asked())
+    } else {
+        None
     }
 }
 
 pub fn reported(daemon: &Arc<Daemon>, session: &SessionId, report: String) {
     daemon.change_bot_run(session, |record| record.report = Some(report));
-    let (daemon, session) = (Arc::clone(daemon), session.clone());
+    end_after_its_last_words(daemon, session, Ending::done());
+}
+
+pub fn asked(daemon: &Arc<Daemon>, session: &SessionId, question: BotQuestion) {
+    daemon.change_bot_run(session, |record| record.question = Some(question));
+    end_after_its_last_words(daemon, session, Ending::asked());
+}
+
+fn end_after_its_last_words(daemon: &Arc<Daemon>, session: &SessionId, ending: Ending) {
+    let Some(stretch) = daemon.bots().now(session) else {
+        return;
+    };
+    let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
-        tokio::time::sleep(LAST_WORDS).await;
-        finish(&daemon, &session, Ending::done()).await;
+        tokio::time::sleep(daemon.config().bots.for_last_words).await;
+        finish(&daemon, &stretch, ending).await;
     });
 }
 
-fn finish_later(daemon: &Arc<Daemon>, session: SessionId, ending: Ending) {
+fn finish_later(daemon: &Arc<Daemon>, stretch: Stretch, ending: Ending) {
     let daemon = Arc::clone(daemon);
-    tokio::spawn(async move { finish(&daemon, &session, ending).await });
+    tokio::spawn(async move { finish(&daemon, &stretch, ending).await });
 }

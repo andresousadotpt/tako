@@ -4,6 +4,8 @@ use rmcp::model::Tool;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
+use tako_protocol::bot::BotQuestion;
+use tako_protocol::types::SessionId;
 
 use super::tools::{READ, SEARCH, schema_object};
 use crate::bots;
@@ -11,9 +13,14 @@ use crate::bots::record::Setup;
 use crate::daemon::Daemon;
 
 pub const DONE: &str = "done";
-pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run.";
+pub const ASK: &str = "ask";
+pub const KEY_LINE: &str = "You are a bot. Call tako's done tool with your report to end your run, or its ask tool when you need the user.";
 
 const DONE_ABOUT: &str = "End your run. Call it when your goal is met, or when nothing is left to do. The user reads your report later.";
+const ASK_ABOUT: &str = "Ask the user one question, when you can't find something or the user must decide. Your run stops, and goes on with the answer. That can take days.";
+const MOST_CHOICES: usize = 4;
+const LONGEST_QUESTION: usize = 600;
+const LONGEST_CHOICE: usize = 120;
 const NO_REPORT: &str = "Write a report first: what you found, what you changed, and what is left.";
 const NO_RUN: &str = "You have no run to end.";
 
@@ -51,6 +58,45 @@ struct DoneArgs {
     report: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AskArgs {
+    question: String,
+    #[serde(default)]
+    choices: Vec<String>,
+}
+
+impl AskArgs {
+    fn checked(self, known_values: &[String]) -> Result<BotQuestion, String> {
+        let text = fits("question", &self.question, LONGEST_QUESTION)?;
+        if self.choices.len() > MOST_CHOICES {
+            return Err(format!("Give at most {MOST_CHOICES} choices."));
+        }
+        let choices = self.choices.iter();
+        let choices: Result<Vec<&str>, String> = choices
+            .map(|choice| fits("choice", choice, LONGEST_CHOICE))
+            .collect();
+        let safe = |text: &str| tako_redact::redact(text, known_values);
+        Ok(BotQuestion {
+            text: safe(text),
+            choices: choices?.into_iter().map(safe).collect(),
+        })
+    }
+}
+
+fn fits<'a>(what: &str, text: &'a str, most: usize) -> Result<&'a str, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(format!("Your {what} is empty."));
+    }
+    if text.chars().count() > most {
+        return Err(format!(
+            "Your {what} is too long. Use at most {most} characters."
+        ));
+    }
+    Ok(text)
+}
+
 pub fn setup_of(daemon: &Daemon, arm: &ArmId) -> Option<Setup> {
     let session = daemon.session_of(arm)?;
     let record = daemon.session_file(&session).ok()?.bot?;
@@ -59,13 +105,29 @@ pub fn setup_of(daemon: &Daemon, arm: &ArmId) -> Option<Setup> {
 
 pub fn may_call(setup: &Setup, tool: &str) -> bool {
     match tool {
-        DONE => true,
+        DONE | ASK => true,
         SEARCH | READ => Reach::of_a_bot(setup).has_something(),
         _ => false,
     }
 }
 
-pub fn done_tool() -> Tool {
+pub fn own() -> [Tool; 2] {
+    [done_tool(), ask_tool()]
+}
+
+fn ask_tool() -> Tool {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "question": { "type": "string", "maxLength": LONGEST_QUESTION, "description": "One question, with what the user must know to answer it" },
+            "choices": { "type": "array", "maxItems": MOST_CHOICES, "items": { "type": "string", "maxLength": LONGEST_CHOICE }, "description": "Answers to pick from, if there are any. The user can also write another one" }
+        },
+        "required": ["question"]
+    });
+    Tool::new(ASK, ASK_ABOUT, schema_object(schema))
+}
+
+fn done_tool() -> Tool {
     let schema = json!({
         "type": "object",
         "properties": {
@@ -83,11 +145,26 @@ pub fn done(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Strin
     if report.is_empty() {
         return Err(NO_REPORT.to_string());
     }
-    let is_bots = |session: &_| daemon.is_a_bots(session);
-    let session = daemon.session_of(arm).filter(is_bots).ok_or(NO_RUN)?;
+    let session = own_run(daemon, arm)?;
     let report = tako_redact::redact(report, &daemon.secret_values());
     bots::run::reported(daemon, &session, report);
     Ok("tako has your report. Stop now.".to_string())
+}
+
+pub fn ask(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String, String> {
+    let args: AskArgs = serde_json::from_value(arguments)
+        .map_err(|error| format!("The ask arguments are wrong: {error}."))?;
+    let question = args.checked(&daemon.secret_values())?;
+    let session = own_run(daemon, arm)?;
+    bots::run::asked(daemon, &session, question);
+    Ok("tako asks the user. Stop now.".to_string())
+}
+
+fn own_run(daemon: &Daemon, arm: &ArmId) -> Result<SessionId, String> {
+    let session = daemon.session_of(arm);
+    session
+        .filter(|session| daemon.is_a_bots(session))
+        .ok_or_else(|| NO_RUN.to_string())
 }
 
 #[cfg(test)]
@@ -106,12 +183,30 @@ mod tests {
     #[test]
     fn a_bot_calls_only_its_own_tools() {
         let both = setup(true, true);
-        for tool in [DONE, SEARCH, READ] {
+        for tool in [DONE, ASK, SEARCH, READ] {
             assert!(may_call(&both, tool), "{tool}");
         }
         for tool in ["history", "learner_get", "item_add", "result_set"] {
             assert!(!may_call(&both, tool), "{tool}");
         }
+    }
+
+    fn question(question: &str, choices: usize) -> Result<BotQuestion, String> {
+        let args = AskArgs {
+            question: question.to_string(),
+            choices: vec![" main ".to_string(); choices],
+        };
+        args.checked(&[])
+    }
+
+    #[test]
+    fn a_question_has_words_and_at_most_four_choices() {
+        let asked = question(" Which branch? ", 4).unwrap();
+        assert_eq!(asked.text, "Which branch?");
+        assert_eq!(asked.choices, ["main"; 4]);
+        assert!(question("Which branch?", 5).is_err());
+        assert!(question(" ", 0).is_err());
+        assert!(question(&"a".repeat(LONGEST_QUESTION + 1), 0).is_err());
     }
 
     #[test]

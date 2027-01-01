@@ -38,10 +38,13 @@ The Bots page isn't there yet. Until then, start a bot from a terminal:
 ```sh
 tako bot list
 tako bot run inbox-triage
+tako bot answer inbox-triage "Skip the newsletters"
 tako bot stop inbox-triage
 ```
 
 `tako bot run` waits for the bot and prints its report: what it did, its commit, and what tako refused. Each refused command comes with the rule that allows it. Add that rule to the bot's `permissions`, and start it again. The bot goes on when you close the terminal.
+
+A bot that is stuck stops and shows its question. Answer it now or days later, also after a restart. A bot also stops after 30 turns or 2 hours, and goes on when you tell it to.
 
 Triggers, memory, loops, and pull requests come next. For now, a bot starts only when you start it.
 

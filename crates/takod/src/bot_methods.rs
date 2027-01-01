@@ -10,7 +10,7 @@ use tako_protocol::bot::{
     Bot, BotContent, BotFields, BotId, BotList, BotRuns, BotStarted, BotTrigger, Face,
     SandboxCheck, StartedBy,
 };
-use tako_protocol::types::Empty;
+use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
 use crate::bots::{confine, run};
@@ -35,6 +35,13 @@ pub async fn run(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotStarte
     let bot: BotId = field(params.as_ref(), "bot")?;
     let run = run::start(&daemon, &bot, StartedBy::You).await?;
     Ok(BotStarted { run })
+}
+
+pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let run: SessionId = field(params.as_ref(), "run")?;
+    let answer: String = field(params.as_ref(), "answer")?;
+    run::answer(&daemon, &run, &answer).await?;
+    Ok(Empty {})
 }
 
 pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
