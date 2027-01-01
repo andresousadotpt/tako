@@ -136,6 +136,10 @@ pub const BOT_RUN: &str = "bot.run";
 pub const BOT_STOP: &str = "bot.stop";
 pub const BOT_RUNS: &str = "bot.runs";
 pub const BOT_CHANGED: &str = "bot.changed";
+pub const BOT_MEMORY_LIST: &str = "bot_memory.list";
+pub const BOT_MEMORY_KEEP: &str = "bot_memory.keep";
+pub const BOT_MEMORY_DROP: &str = "bot_memory.drop";
+pub const BOT_MEMORY_UNDO: &str = "bot_memory.undo";
 pub const SANDBOX_CHECK: &str = "sandbox.check";
 pub const SCHEDULE_LIST: &str = "schedule.list";
 pub const SCHEDULE_RUNS: &str = "schedule.runs";
@@ -290,6 +294,9 @@ pub fn is_only_for_the_app(method: &str) -> bool {
                 | PULL_REQUEST_KEEP_WORKTREE
                 | PULL_REQUEST_DELETE_WORKTREE
                 | BOT_SET_ON
+                | BOT_MEMORY_KEEP
+                | BOT_MEMORY_DROP
+                | BOT_MEMORY_UNDO
                 | SCHEDULE_RUN_NOW
                 | SCHEDULE_SAW_RUN
                 | SCHEDULE_SET_ON
@@ -347,6 +354,10 @@ mod tests {
     #[test]
     fn only_the_app_turns_a_bot_on() {
         assert!(is_only_for_the_app(BOT_SET_ON));
+        assert!(is_only_for_the_app(BOT_MEMORY_KEEP));
+        assert!(is_only_for_the_app(BOT_MEMORY_DROP));
+        assert!(is_only_for_the_app(BOT_MEMORY_UNDO));
+        assert!(!is_only_for_the_app(BOT_MEMORY_LIST));
         assert!(!is_only_for_the_app(BOT_RUN));
     }
 

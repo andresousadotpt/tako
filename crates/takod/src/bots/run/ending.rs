@@ -7,6 +7,7 @@ use tako_protocol::types::SessionId;
 use super::memory;
 use super::old::delete_old_runs;
 use crate::arm_methods;
+use crate::bots::memory::cleanup::clean_up_when_due;
 use crate::bots::record::BotRecord;
 use crate::bots::watch::{self, Change, Seen};
 use crate::bots::{self, Stretch, Watched, confine, record};
@@ -109,6 +110,8 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
     bots::changed(daemon);
     if let Some(record) = record {
         delete_old_runs(daemon, &record.bot).await;
+        let daemon = Arc::clone(daemon);
+        tokio::spawn(async move { clean_up_when_due(&daemon, &record.bot).await });
     }
 }
 

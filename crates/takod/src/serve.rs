@@ -95,6 +95,7 @@ pub async fn serve(
         daemon.language_servers().stop_all(),
         daemon.ghost_predictions().stop_all(),
         daemon.practice_words().stop(),
+        daemon.memory_cleanup().stop(),
         daemon.practice_tries().stop_all(),
         schedules::run::stop_all(&daemon),
     );

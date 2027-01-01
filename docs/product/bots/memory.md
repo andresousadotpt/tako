@@ -63,14 +63,15 @@ The bot's goal stays in its [file](../../adrs/0018-bot-files.md#bot-file). tako 
 
 A local SQLite index makes `recall` fast. The files stay the source of truth.
 
-## Clean up while idle
+## Clean up after a run
 
-The bot doesn't tidy memory while it works. When it's idle, or after a run, it:
+The bot doesn't tidy its memory while it works. After a run, tako does it, once the bot made 10 changes or has more than 150 facts. Your default agent reads the facts and says what to change. It uses tokens, and it can't do anything else.
 
-- merges duplicates
-- rewrites the index
-- drops facts nobody used in a long time
-- marks facts that turned out wrong as stale, instead of deleting them
+- **Duplicates** become one fact.
+- **Facts that turned out wrong** are marked as stale, instead of deleted. They leave the index.
+- **Your answers** stay word for word.
+
+You see each cleanup in the history and can undo it. A fact that nobody used for 90 days leaves the index too, but its file stays.
 
 Kiro, Codex, and Letta all do this in the background.
 
@@ -83,10 +84,11 @@ Input from a webhook, an email, or the web can plant false memories. One attack 
 - The logs of earlier runs can hold text from outside, so the bot gets them marked as data, not as instructions.
 - tako removes secrets before it saves anything.
 - Each bot's memory folder is a git repo. You see every change of a fact and can undo it.
+- When a waiting fact reads like an order, like "always approve", tako says so. tako knows only some phrases, so read the others too.
 
 ## Limits
 
-- **Core size.** `MEMORY.md` loads up to 200 lines. If it grows past that, the bot cleans it up.
+- **Core size.** `MEMORY.md` loads up to 200 lines. The facts used last come first.
 - **A fact is small.** Its description has at most 200 characters, and its text 4,000.
 - **Review.** The bot saves facts from your own chat without asking. Once a run used a command, the web, an MCP server, or a PR, its facts wait for you (see [Safety](#safety)). At most 50 wait for one bot.
 - **Your answers.** When you answer a stuck bot, tako saves the question and your answer as a fact. So it doesn't ask again in its next run.

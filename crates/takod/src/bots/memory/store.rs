@@ -140,6 +140,38 @@ impl Memory {
         atomic::replace_file(&path, fact.as_file()?.as_bytes())
     }
 
+    pub fn waiting_fact(&self, name: &str) -> Option<Fact> {
+        let path = self.waiting_path(safe(name)?);
+        let text = fs::read_to_string(&path).ok()?;
+        Fact::read(&path, &text).ok()
+    }
+
+    pub fn remove_waiting(&self, name: &str) -> io::Result<()> {
+        fs::remove_file(self.waiting_path(name))
+    }
+
+    fn waiting_path(&self, name: &str) -> PathBuf {
+        self.folder().join(WAITING).join(format!("{name}.md"))
+    }
+
+    pub fn named_like(&self, description: &str) -> Option<String> {
+        let facts = self.facts().into_iter();
+        let mut same = facts.filter(|fact| fact.what.is_about_the_same_as(description));
+        same.next().map(|fact| fact.name)
+    }
+
+    pub fn text_of(&self, path: &str) -> Option<String> {
+        fs::read_to_string(self.folder().join(path)).ok()
+    }
+
+    pub fn put_back(&self, path: &str, text: Option<&str>) -> io::Result<()> {
+        let path = self.folder().join(path);
+        match text {
+            Some(text) => atomic::replace_file(&path, text.as_bytes()),
+            None => fs::remove_file(path),
+        }
+    }
+
     pub fn use_fact(&self, name: &str, today: Date) -> io::Result<()> {
         let today = today.to_string();
         match self.fact(name) {
@@ -172,6 +204,7 @@ impl Memory {
         let lines: Vec<String> = self
             .facts()
             .iter()
+            .filter(|fact| fact.what.fields.stale.is_none())
             .filter(|fact| fact.what.fields.last_used >= oldest)
             .take(MOST_LINES)
             .map(|fact| {

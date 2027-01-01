@@ -34,6 +34,7 @@ pub enum SideJob {
     GhostPrediction,
     SummaryCheck,
     PracticeWords,
+    MemoryCleanup,
 }
 
 impl SideJob {
@@ -42,6 +43,7 @@ impl SideJob {
             SideJob::GhostPrediction => "ghost_prediction",
             SideJob::SummaryCheck => "summary_check",
             SideJob::PracticeWords => "practice_words",
+            SideJob::MemoryCleanup => "memory_cleanup",
         };
         ArmId(name.to_string())
     }
@@ -114,7 +116,7 @@ async fn launch(
     temp::create(&spec.temp).map_err(|error| error.to_string())?;
     let folder = spec.workplace.folder().to_path_buf();
     let plan = match job {
-        SideJob::PracticeWords => {
+        SideJob::PracticeWords | SideJob::MemoryCleanup => {
             temp::create(&folder).map_err(|error| error.to_string())?;
             spec.start_plan().map_err(|failure| failure.message)?
         }
@@ -251,7 +253,9 @@ impl Talk {
         let PermissionRequest { request, responder } = asked;
         let decision = match self.job {
             SideJob::SummaryCheck => self.gate.decide(&self.daemon, modes, &request),
-            SideJob::GhostPrediction | SideJob::PracticeWords => Decision::Cancel,
+            SideJob::GhostPrediction | SideJob::PracticeWords | SideJob::MemoryCleanup => {
+                Decision::Cancel
+            }
         };
         let outcome = match decision {
             Decision::Answer(option) => selected(option),

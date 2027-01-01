@@ -2,28 +2,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tako_protocol::arm::ArmId;
 use tako_protocol::learner::WhyNotChecked;
-use tako_protocol::model::ModelSource;
-use tako_protocol::storage::RepoId;
-use tako_protocol::types::SessionId;
 
 use super::source_text::Code;
 use super::words::{self, Checked, Facts, Sealed, ToExplain};
-use crate::arm_methods::{self, Placement};
 use crate::arms::model::EffortChoice;
-use crate::arms::place::Place;
 use crate::arms::runner::ArmSpec;
-use crate::arms::workplace::Workplace;
+use crate::arms::with_no_repo::{Helper, YourAgent};
 use crate::copies::listing::often_holds_secrets;
 use crate::daemon::Daemon;
 use crate::marker;
-use crate::model_settings::{self, Levels, Resolved};
 use crate::rule_methods::agent_may_read;
 
-const NAME: &str = "practice-words";
-const NO_SESSION: &str = "practice:words";
-const EMPTY_FOLDER: &str = "empty";
+const HELPER: Helper = Helper {
+    name: "practice-words",
+    session: "practice:words",
+};
 
 pub async fn check(
     daemon: &Arc<Daemon>,
@@ -63,10 +57,12 @@ async fn verdict_on(
     if daemon.refuse_new_work().is_err() {
         return Err(WhyNotChecked::NoAgentIsReady);
     }
-    let (agent, model) = agent(daemon).ok_or(WhyNotChecked::NoAgentIsReady)?;
-    let spec = spec(daemon, &agent, model).await;
-    let spec = spec.map_err(|reason| nobody_checks(daemon, &reason, WhyNotChecked::NoAgentIsReady));
-    let answer = ask(daemon, spec?, prompt).await;
+    let agent = YourAgent::of(daemon).ok_or(WhyNotChecked::NoAgentIsReady)?;
+    let spec = HELPER.spec(daemon, agent).await;
+    let mut spec =
+        spec.map_err(|reason| nobody_checks(daemon, &reason, WhyNotChecked::NoAgentIsReady))?;
+    spec.model.effort = EffortChoice::Lowest;
+    let answer = ask(daemon, spec, prompt).await;
     let answer =
         answer.map_err(|reason| nobody_checks(daemon, &reason, WhyNotChecked::NoAnswer))?;
     let verdict = answer.and_then(|answer| words::read_verdict(&answer, &daemon.secret_values()));
@@ -109,41 +105,4 @@ async fn ask(
     let waits = daemon.config().practice_words;
     let helper = daemon.practice_words();
     helper.ask(daemon, spec, &prompt, waits, || true).await
-}
-
-fn agent(daemon: &Daemon) -> Option<(String, Option<Resolved>)> {
-    let yours = model_settings::your_default(daemon);
-    match yours.as_ref().and_then(|yours| yours.agent.clone()) {
-        Some(agent) => {
-            let levels = Levels::default().with(ModelSource::You, yours);
-            Some((agent, levels.resolve()))
-        }
-        None => daemon.newest_arm().map(|arm| (arm.agent, arm.model)),
-    }
-}
-
-async fn spec(
-    daemon: &Arc<Daemon>,
-    agent: &str,
-    model: Option<Resolved>,
-) -> Result<ArmSpec, String> {
-    let plan = arm_methods::plan(daemon, agent).await;
-    let plan = plan.map_err(|error| error.message)?;
-    let placement = Placement {
-        repo: RepoId(NAME.to_string()),
-        workplace: Workplace::Join(Place::YourFolder {
-            your_folder: empty_folder(&daemon.config().arm_temp),
-        }),
-        other_folders: Vec::new(),
-    };
-    let session = SessionId(NO_SESSION.to_string());
-    let id = ArmId(NAME.to_string());
-    let mut spec =
-        arm_methods::read_only_spec(daemon, &session, &id, agent, placement, plan, model);
-    spec.model.effort = EffortChoice::Lowest;
-    Ok(spec)
-}
-
-fn empty_folder(arm_temp: &Path) -> PathBuf {
-    arm_temp.join(NAME).join(EMPTY_FOLDER)
 }

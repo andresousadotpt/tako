@@ -26,6 +26,7 @@ pub mod runner;
 pub mod side_agent;
 pub mod signed_out;
 pub mod temp;
+pub mod with_no_repo;
 pub mod workplace;
 pub mod write_lock;
 pub mod writes;

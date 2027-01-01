@@ -109,7 +109,7 @@ impl AskArgs {
     }
 }
 
-fn fits<'a>(what: &str, text: &'a str, most: usize) -> Result<&'a str, String> {
+pub fn fits<'a>(what: &str, text: &'a str, most: usize) -> Result<&'a str, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err(format!("Your {what} is empty."));

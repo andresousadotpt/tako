@@ -175,6 +175,7 @@ pub struct Daemon {
     line_counter: Counter,
     practice: Practice,
     practice_words: Arc<KeptAgent>,
+    memory_cleanup: Arc<KeptAgent>,
     practice_tries: Tries,
     rule_offers: Offers,
     timer: Mutex<Timer>,
@@ -216,6 +217,7 @@ impl Daemon {
             line_counter: Counter::default(),
             practice: Practice::new(&config.home),
             practice_words: KeptAgent::new(SideJob::PracticeWords),
+            memory_cleanup: KeptAgent::new(SideJob::MemoryCleanup),
             practice_tries: Tries::default(),
             rule_offers: Offers::default(),
             timer: Mutex::new(Timer::load(&config.home, config.clock.now().timestamp())),
@@ -337,6 +339,10 @@ impl Daemon {
 
     pub fn usage(&self) -> &Usage {
         &self.usage
+    }
+
+    pub fn memory_cleanup(&self) -> &Arc<KeptAgent> {
+        &self.memory_cleanup
     }
 
     pub fn practice_words(&self) -> &Arc<KeptAgent> {

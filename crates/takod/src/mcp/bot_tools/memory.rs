@@ -10,8 +10,9 @@ use tako_protocol::bot::BotId;
 use tako_protocol::index::{DocHit, DocKind, DocsSearchParams};
 use tako_protocol::types::SessionId;
 
-use super::{fits, own_run};
+use super::own_run;
 use crate::bots::memory::change::{Edits, NewFact, no_fact};
+use crate::bots::memory::limits::{self, LONGEST_DESCRIPTION, LONGEST_TEXT};
 use crate::bots::memory::{Change, Changer, Fact, FactType, Memory, Origin, Outcome};
 use crate::daemon::Daemon;
 use crate::git::Git;
@@ -27,8 +28,6 @@ pub const MEMORY_UPDATE: &str = "memory_update";
 pub const MEMORY_FORGET: &str = "memory_forget";
 pub const MEMORY_LIST: &str = "memory_list";
 
-const LONGEST_DESCRIPTION: usize = 200;
-const LONGEST_TEXT: usize = 4_000;
 const LONGEST_SNIPPET: usize = 300;
 const TYPES: [&str; 3] = ["preference", "project", "howto"];
 const TYPE_ABOUT: &str = "preference: what the user wants. project: how their code, tools, or team work. howto: steps that worked";
@@ -211,15 +210,11 @@ impl Asker {
     }
 
     fn description(&self, text: &str) -> Result<String, String> {
-        let text = fits("description", text, LONGEST_DESCRIPTION)?;
-        if text.contains('\n') {
-            return Err("Write the description on one line.".to_string());
-        }
-        Ok(self.safe(text))
+        limits::description(text, &self.daemon.secret_values())
     }
 
     fn text(&self, text: &str) -> Result<String, String> {
-        fits("text", text, LONGEST_TEXT).map(|text| self.safe(text))
+        limits::text(text, &self.daemon.secret_values())
     }
 
     fn remember(self, args: RememberArgs) -> Result<String, String> {
@@ -338,10 +333,18 @@ impl Asker {
     }
 
     fn recalled(&self, hit: &DocHit) -> Option<Recalled> {
+        let name = hit.path.file_stem()?.to_str()?.to_string();
+        let fact = || {
+            let stale = self.memory().fact(&name)?.fields.stale;
+            Some(about(&hit.title, stale.as_deref()))
+        };
+        let about = (hit.kind == DocKind::Fact)
+            .then(|| fact().unwrap_or_else(|| hit.title.clone()))
+            .map(|about| self.safe(&about));
         Some(Recalled {
             kind: hit.kind,
-            name: hit.path.file_stem()?.to_str()?.to_string(),
-            about: (hit.kind == DocKind::Fact).then(|| self.safe(&hit.title)),
+            name,
+            about,
             words: self.safe(&hit.snippet),
         })
     }
@@ -359,7 +362,7 @@ impl Asker {
         let facts = facts.map(|fact| Recalled {
             kind: DocKind::Fact,
             name: fact.name,
-            about: Some(self.safe(&fact.what.fields.description)),
+            about: Some(self.safe(&described(&fact.what))),
             words: self.safe(&fact.what.text),
         });
         let runs = memory.episodes().into_iter();
@@ -406,8 +409,21 @@ fn shown(fact: &Fact) -> String {
     let fields = &fact.fields;
     format!(
         "{}\nSaved on {}.\n\n{}",
-        fields.description, fields.created, fact.text
+        described(fact),
+        fields.created,
+        fact.text
     )
+}
+
+fn described(fact: &Fact) -> String {
+    about(&fact.fields.description, fact.fields.stale.as_deref())
+}
+
+fn about(description: &str, stale: Option<&str>) -> String {
+    match stale {
+        Some(why) => format!("{description} (out of date: {why})"),
+        None => description.to_string(),
+    }
 }
 
 fn episodes() -> Result<Blocks, String> {
@@ -487,6 +503,24 @@ mod tests {
         assert!(read.starts_with("Which emails need an answer\nSaved on "));
         assert!(read.ends_with("\n\nOnly emails from people."), "{read}");
         assert!(inbox.call(MEMORY_READ, json!({"name": "nothing"})).is_err());
+    }
+
+    #[test]
+    fn a_stale_fact_says_that_its_out_of_date_until_it_changes() {
+        let inbox = Inbox::new();
+        inbox.remember_emails();
+        let memory = inbox.asker().memory();
+        let mut fact = memory.fact(SAVED).unwrap();
+        fact.fields.stale = Some("You want newsletters too.".to_string());
+        memory.write(SAVED, &fact).unwrap();
+        let about = "Which emails need an answer (out of date: You want newsletters too.)";
+        let read = || inbox.call(MEMORY_READ, json!({"name": SAVED})).unwrap();
+        assert!(read().starts_with(about), "{}", read());
+        let all = inbox.call(MEMORY_RECALL, json!({})).unwrap();
+        assert!(all.contains(about), "{all}");
+        let new = json!({"name": SAVED, "text": "All emails."});
+        inbox.call(MEMORY_UPDATE, new).unwrap();
+        assert!(!read().contains("out of date"), "{}", read());
     }
 
     #[test]

@@ -219,6 +219,98 @@ pub struct BotSetOnParams {
     pub on: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotMemory {
+    pub waiting: Vec<WaitingFact>,
+    pub changes: Vec<MemoryChange>,
+    pub facts: Vec<KnownFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingFact {
+    pub bot: BotId,
+    pub name: String,
+    pub description: String,
+    pub text: String,
+    pub from: Option<String>,
+    pub change: WaitingChange,
+    pub reads_like_an_order: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitingChange {
+    Add,
+    Replace(KnownFact),
+    Remove(KnownFact),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownFact {
+    pub name: String,
+    pub description: String,
+    pub text: String,
+    pub source: FactSource,
+    pub from: Option<String>,
+    pub created: String,
+    pub last_used: String,
+    pub stale: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactSource {
+    Chat,
+    Answer,
+    Outside,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryChange {
+    pub bot: BotId,
+    pub change: String,
+    pub when: String,
+    pub did: MemoryDid,
+    pub about: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryDid {
+    Saved,
+    Changed,
+    Forgot,
+    Kept,
+    Dropped,
+    TidiedUp,
+    TookBack,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotMemoryParams {
+    pub bot: Option<BotId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeepFactParams {
+    pub bot: BotId,
+    pub fact: String,
+    pub description: Option<String>,
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DropFactParams {
+    pub bot: BotId,
+    pub fact: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoMemoryParams {
+    pub bot: BotId,
+    pub change: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub what: String,
@@ -259,6 +351,22 @@ impl Client {
 
     pub fn answer_bot(&self, answer: &BotAnswerParams) -> Result<Empty, CallError> {
         self.call(method::BOT_ANSWER, serde_json::to_value(answer).ok())
+    }
+
+    pub fn bot_memory(&self, params: &BotMemoryParams) -> Result<BotMemory, CallError> {
+        self.call_with(method::BOT_MEMORY_LIST, params)
+    }
+
+    pub fn keep_bot_fact(&self, params: &KeepFactParams) -> Result<Empty, CallError> {
+        self.call_as_app(method::BOT_MEMORY_KEEP, params)
+    }
+
+    pub fn drop_bot_fact(&self, params: &DropFactParams) -> Result<Empty, CallError> {
+        self.call_as_app(method::BOT_MEMORY_DROP, params)
+    }
+
+    pub fn undo_bot_memory(&self, params: &UndoMemoryParams) -> Result<Empty, CallError> {
+        self.call_as_app(method::BOT_MEMORY_UNDO, params)
     }
 
     pub fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError> {

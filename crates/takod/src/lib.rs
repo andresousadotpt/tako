@@ -15,6 +15,7 @@ mod ask;
 mod ask_methods;
 mod atomic;
 mod attach_methods;
+mod bot_memory_methods;
 mod bot_methods;
 pub mod bots;
 mod business_knowledge;

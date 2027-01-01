@@ -168,7 +168,7 @@ tako turns on that one unstable feature for the token totals ([ADR 0003](../adrs
 - **Per turn, so tako adds them up.** Checked on 2026-12-19 ([ADR 0003](../adrs/0003-agents.md#spike-results)): both shipped adapters put `usage` with `totalTokens` for one turn on the `session/prompt` result. Neither sends `cumulativeUsage`, which is in the draft schema only ([ACP schema][acp-schema]).
 - **No per-turn `usage`:** an agent that doesn't send it shows the context only. The hover card shows "Context 84k / 200k" and no "Used in this task". The session total and the totals in Settings leave that agent's turns out.
 - **A turn that fails** returns an error, not a result, so it adds no tokens.
-- **Side agents.** A [ghost prediction](0012-editor.md) and the arm that checks a pull request's summary run beside the arms. Their tokens count for the agent, in Settings. They don't count for an arm or for the session total, because no chip shows them. The log names them `ghost_prediction` and `summary_check`.
+- **Side agents.** A [ghost prediction](0012-editor.md), the check of a pull request's summary, the check of your words in [Practice](0023-practice.md), and the [cleanup of a bot's memory](0030-bots.md#cleanup) run beside the arms. Their tokens count for the agent, in Settings. They don't count for an arm or for the session total, because no chip shows them. The log names them `ghost_prediction`, `summary_check`, `practice_words`, and `memory_cleanup`.
 - **A new agent session** starts with an empty context, so the ring goes until the agent reports again. The arm's tokens stay.
 - **`usage_update` stops at `takod`.** The app gets `arm.usage` instead, so `cost` never leaves `takod`, and the arm's history doesn't hold it.
 

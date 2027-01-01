@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"bot_memory.keep","params":{"bot":{"name":"inbox","repo":null},"description":null,"fact":"staging-moved","text":"Staging is on port 81."}}

@@ -21,6 +21,7 @@ use crate::arm_methods;
 use crate::arm_off_methods;
 use crate::ask_methods;
 use crate::attach_methods::{self, Caller};
+use crate::bot_memory_methods;
 use crate::bot_methods;
 use crate::business_knowledge_methods;
 use crate::clients::{self, ConnectionId, Outbox};
@@ -412,6 +413,22 @@ impl Connection {
                 bot_methods::set_on(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::BOT_RUNS => self.reply(id, bot_methods::runs(&self.daemon, params)),
+            method::BOT_MEMORY_LIST => self.reply_later(
+                id,
+                bot_memory_methods::list(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_MEMORY_KEEP => self.reply_later(
+                id,
+                bot_memory_methods::keep(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_MEMORY_DROP => self.reply_later(
+                id,
+                bot_memory_methods::drop(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_MEMORY_UNDO => self.reply_later(
+                id,
+                bot_memory_methods::undo(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::SANDBOX_CHECK => {
                 self.reply_later(id, bot_methods::check_sandbox(Arc::clone(&self.daemon)))
             }

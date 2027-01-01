@@ -39,6 +39,8 @@ pub struct Fields {
     pub replaces: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +62,12 @@ impl Fact {
     pub fn as_file(&self) -> io::Result<String> {
         let fields = serde_saphyr::to_string(&self.fields).map_err(io::Error::other)?;
         Ok(format!("---\n{fields}---\n\n{}\n", self.text.trim()))
+    }
+
+    pub fn says_the_same_as(&self, other: &Fact) -> bool {
+        let mut fields = self.fields.clone();
+        fields.last_used.clone_from(&other.fields.last_used);
+        fields == other.fields && self.text == other.text
     }
 
     pub fn is_about_the_same_as(&self, description: &str) -> bool {
@@ -85,6 +93,7 @@ pub mod tests {
                 last_used: last_used.to_string(),
                 replaces: None,
                 removes: None,
+                stale: None,
             },
             text: format!("The text of {description}."),
         }
