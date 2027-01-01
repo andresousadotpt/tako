@@ -81,7 +81,8 @@ All in `crates/takod/src/learner/`:
 ~/.tako/
 ├── learner/
 │   ├── concepts.json       every concept: its name, one line about it, and its other names
-│   └── events.jsonl        answers with no repo, like a question about OAuth
+│   ├── events.jsonl        answers with no repo, like a question about OAuth
+│   └── unclear.json        your last line of a learning session, as a pointer to its note (TDD 0028)
 └── repos/<repo ID>/
     ├── events.jsonl        what you answered, read, and wrote in this repo
     ├── areas.json          each file's concepts, and its numbers for you to read

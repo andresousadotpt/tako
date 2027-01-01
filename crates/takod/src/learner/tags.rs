@@ -152,7 +152,7 @@ impl Learner {
     }
 }
 
-fn is_in(file: &str, path: &str) -> bool {
+pub fn is_in(file: &str, path: &str) -> bool {
     let path = path.trim_end_matches('/');
     let below = file.strip_prefix(path);
     path.is_empty() || below.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

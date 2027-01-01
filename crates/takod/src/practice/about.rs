@@ -1,9 +1,11 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use tako_protocol::learner::Area;
 use tako_protocol::storage::RepoId;
 
-use super::item::Item;
+use super::item::{Item, ItemState};
 use super::shelf::{PRACTICE, Shelf};
 use crate::learner::concepts::{Concepts, Key};
 use crate::repos_with::repos_with;
@@ -39,4 +41,50 @@ fn active(home: &Path, repo: Option<&RepoId>) -> impl Iterator<Item = Item> {
     let items = Shelf::of(home, repo).all().unwrap_or_default();
     let items = items.into_iter().filter_map(|own| own.item.ok());
     items.filter(Item::is_active)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WaitsForASession {
+    TooHard,
+    Stale,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum About {
+    File(String),
+    Concept(String),
+}
+
+pub struct Waits {
+    pub about: About,
+    pub why: WaitsForASession,
+    pub items: u32,
+}
+
+pub fn items_for_a_session(home: &Path, repo: Option<&RepoId>) -> Vec<Waits> {
+    let items = Shelf::of(home, repo).all().unwrap_or_default();
+    let items: Vec<Item> = items.into_iter().filter_map(|own| own.item.ok()).collect();
+    let most_of = |state, why| {
+        let mut count: BTreeMap<About, u32> = BTreeMap::new();
+        let own = items.iter().filter(|item| item.head.state == Some(state));
+        for about in own.flat_map(what_its_about) {
+            *count.entry(about).or_default() += 1;
+        }
+        let mut waits: Vec<Waits> = count
+            .into_iter()
+            .map(|(about, items)| Waits { about, why, items })
+            .collect();
+        waits.sort_by_key(|own| Reverse(own.items));
+        waits
+    };
+    let mut waits = most_of(ItemState::Later, WaitsForASession::TooHard);
+    waits.extend(most_of(ItemState::Changed, WaitsForASession::Stale));
+    waits
+}
+
+fn what_its_about(item: &Item) -> Vec<About> {
+    let file = item.head.source.lines();
+    let file = file.map(|own| About::File(own.path.clone()));
+    let concepts = item.head.concepts.iter().cloned().map(About::Concept);
+    file.into_iter().chain(concepts).collect()
 }

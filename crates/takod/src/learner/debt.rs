@@ -15,9 +15,9 @@ pub type SessionsMadeAt = HashMap<SessionId, Option<String>>;
 
 pub struct OpenSkip {
     pub debt: String,
-    question: Question,
+    pub question: Question,
     how: Option<HowSkipped>,
-    at: OffsetDateTime,
+    pub at: OffsetDateTime,
     came_from: Option<(SessionId, Option<String>)>,
     pub parts: Vec<Part>,
 }
@@ -86,7 +86,7 @@ impl OpenSkip {
     }
 }
 
-fn still_there(session: OneSession, sessions: &SessionsMadeAt) -> Option<SessionId> {
+pub(super) fn still_there(session: OneSession, sessions: &SessionsMadeAt) -> Option<SessionId> {
     let made_at = sessions.get(session.name)?;
     (made_at.as_deref() == session.made_at).then(|| session.name.clone())
 }

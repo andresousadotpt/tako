@@ -111,6 +111,9 @@ pub const LEARNER_STATE: &str = "learner.state";
 pub const LEARNER_RESET: &str = "learner.reset";
 pub const LEARNER_CHANGED: &str = "learner.changed";
 
+pub const LEARNING_SUGGEST: &str = "learning.suggest";
+pub const LEARNING_DISMISS: &str = "learning.dismiss";
+
 pub const PROGRESS_MONTH: &str = "progress.month";
 pub const PRACTICE_LIST: &str = "practice.list";
 pub const PRACTICE_ANSWER: &str = "practice.answer";

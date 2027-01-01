@@ -51,6 +51,8 @@ mod layout;
 mod learner;
 mod learner_methods;
 mod learning;
+mod learning_session;
+mod learning_session_methods;
 mod loop_change_methods;
 mod loop_methods;
 mod loops;

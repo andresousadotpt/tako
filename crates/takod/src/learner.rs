@@ -24,6 +24,8 @@ pub mod shipped;
 pub mod tags;
 #[cfg(test)]
 pub mod test_events;
+pub mod to_learn;
+pub mod unclear;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};

@@ -26,7 +26,7 @@ pub mod try_it;
 mod what_changed;
 pub mod words;
 
-pub use about::items_about;
+pub use about::{About, Waits, WaitsForASession, items_about, items_for_a_session};
 pub use answer::{Mark, Marked, mark};
 pub use body::{Body, around_the_blank};
 pub use calls::{Calls, calls_in};
@@ -36,6 +36,8 @@ pub use fix_watch::{FixWatch, Watched, is_about_a_call};
 pub use fixed_error::FixedError;
 pub use folder_trees::FolderTrees;
 pub use follow::follow_the_code;
+#[cfg(test)]
+pub use item::samples;
 pub use item::{Format, Head, Item, ItemState, Made, MadeFrom, ReadThis, Source};
 pub use offer::flash_rounds_are_on;
 pub use proven::{Passed, ProvenTest, runs_a_test};

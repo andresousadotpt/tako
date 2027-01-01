@@ -38,6 +38,7 @@ use crate::language_server_methods;
 use crate::language_servers::NewestSymbolSearch;
 use crate::learner_methods;
 use crate::learning;
+use crate::learning_session_methods;
 use crate::loop_change_methods;
 use crate::loop_methods;
 use crate::mcp;
@@ -638,6 +639,13 @@ impl Connection {
             ),
             method::LEARNER_READ => self.reply(id, learner_methods::read(&self.daemon, params)),
             method::LEARNER_WROTE => self.reply(id, learner_methods::wrote(&self.daemon, params)),
+            method::LEARNING_SUGGEST => self.reply_later(
+                id,
+                learning_session_methods::suggest(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::LEARNING_DISMISS => {
+                self.reply(id, learning_session_methods::dismiss(&self.daemon, params));
+            }
             method::PROGRESS_MONTH => {
                 self.reply_later(id, progress_methods::month(Arc::clone(&self.daemon)));
             }

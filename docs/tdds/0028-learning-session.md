@@ -96,13 +96,16 @@ The new stages wait in the state the runner has for blanks, `waits_for_your_part
 | Learning debt         | The oldest skip, as on the Progress page                                          | Its files, or its repo    |
 | Black box ledger      | The file that arms changed most often                                             | That file                 |
 | Items for a session   | The file or concept with the most **Too hard** items. With none, items gone stale | That file or concept      |
-| Your weakest ability  | The area below level 4 with the lowest share right, from 3 answers or more        | That area                 |
+| Your weakest ability  | The file below level 4 with the lowest share right, from 3 answers or more        | That file                 |
 
 Below the list, you can always **name a topic**. The list comes from the learner model, so a new user sees only that field.
 
 - **One topic, one row.** Two sources with the same files show once, at the higher place.
 - **With a repo:** only the repos of the session. A file must be in your folder's `HEAD`, because the loop's worktree starts there. So a file that's new in an unmerged pull request comes later.
 - **With something inside a repo:** the field also takes a file or a folder. The rows then come only from there.
+- **Each source gives its first topic that's still there.** When a file is gone, the next one of the same source takes its place.
+- **Your weakest ability** is per file, and never one you always got right. With no folder, it's per concept.
+- **The name of a row** is your note's title for your last line, and the session's title for what you just shipped. Every other row has its file, its concept, or its repo.
 - **With no folder:** only concepts, debt, and items that belong to no repo.
 - **What a row starts** is always the same loop. The source sets the topic, and which skip you [picked](#what-clears-learning-debt). The weakest ability also sets what the pretest trains.
 - **A prompt skips the pick.** `/learning how retries work`, or a prompt that Auto reads as learning, is a topic you named, with 25 minutes.
@@ -251,8 +254,9 @@ A skip with no files and no concepts, like a question in the Explore loop, clear
 | ------------------------------------ | ------------------------------------ | -------------------------------------------------- |
 | `learning.yaml`                      | `crates/takod/loops/`                | The loop                                           |
 | `pick`, `topic`                      | `crates/takod/src/learning_session/` | The rows, and what the session is about            |
+| `to_learn`, `unclear`                | `crates/takod/src/learner/`          | What the log says you could learn, and the pointer |
 | `form`, `pretest`                    | `crates/takod/src/learning_session/` | Level to form, the questions and their check       |
-| `time`, `due`, `unclear`             | `crates/takod/src/learning_session/` | The time used, the items, and the pointer          |
+| `time`, `due`                        | `crates/takod/src/learning_session/` | The time used, and the items                       |
 | `run`, `runner`, `shown`             | `crates/takod/src/loops/`            | Stages that wait for you                           |
 | `learner/clear`                      | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page     |
 | `blank`, `explain`, `retro`, `coach` | `crates/takod/src/learning/`         | What this session changes in each gate             |
@@ -266,7 +270,7 @@ The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explai
 | Message            | What it does                                                                                    |
 | ------------------ | ----------------------------------------------------------------------------------------------- |
 | `learning.suggest` | Takes a session and maybe a path. Gives the rows of the pick                                    |
-| `learning.dismiss` | Takes your last line away from the pick                                                         |
+| `learning.dismiss` | Takes a `note`. Your last line goes away from the pick, and the note stays                      |
 | `arm.start`        | Gets one optional field, `learn`: the row or the topic, and the minutes                         |
 | `task.pretest`     | One answer: a choice and how sure you are, or a gap                                             |
 | `task.time`        | The seconds used, or **Keep going**                                                             |
@@ -341,8 +345,8 @@ Screen 16 shows step 3 of a session in the Explore loop. Two more screens show t
 Steps 1 to 5 change no screen.
 
 1. **No folder:** events and items with no repo go to their own files. `debt` is optional in `skipped`, as in [TDD 0026](0026-flash-rounds.md#friction). A note gets no scratch folder as its repo. Done.
-2. **The pick:** `learning.suggest` and the topic.
-3. **The stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
+2. **The pick:** `learning.suggest` and `learning.dismiss`. Done.
+3. **The topic in `arm.start`, the stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
 6. **The drawings:** screens 269 and 270. Done.

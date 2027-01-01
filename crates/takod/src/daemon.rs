@@ -21,8 +21,8 @@ use tako_protocol::pull_request::story::PullRequestReading;
 use tako_protocol::storage::{RepoId, RepoListResult};
 use tako_protocol::task::{Task, TaskChanged};
 use tako_protocol::types::{
-    ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, ShowSessionParams,
-    Status, StopAllResult, StopReason, Stopping,
+    ClientKind, MismatchData, RunningTerminal, SessionId, SessionListResult, SessionTitle,
+    ShowSessionParams, Status, StopAllResult, StopReason, Stopping,
 };
 use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION, method};
 use tokio::sync::{oneshot, watch};
@@ -443,6 +443,14 @@ impl Daemon {
             .get(session)
             .cloned()
             .ok_or_else(|| RpcError::not_found("session", &session.0))
+    }
+
+    pub fn session_titles(&self) -> Vec<(SessionId, SessionTitle)> {
+        let shared = self.shared();
+        let files = shared.sessions.newest_first().iter();
+        files
+            .map(|file| (file.session.clone(), title::of(file)))
+            .collect()
     }
 
     pub fn sessions_made_at(&self) -> SessionsMadeAt {

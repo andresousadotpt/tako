@@ -27,7 +27,7 @@ pub fn abilities(events: &[&Happened]) -> Vec<AbilityShare> {
 
 pub fn weakest(abilities: &[AbilityShare]) -> Ability {
     let weight = |own: &&AbilityShare| {
-        let is_known_enough = own.right.answers >= ENOUGH_FOR_AN_ABILITY;
+        let is_known_enough = says_enough(own);
         let answers = if is_known_enough {
             ENOUGH_FOR_AN_ABILITY
         } else {
@@ -37,6 +37,10 @@ pub fn weakest(abilities: &[AbilityShare]) -> Ability {
     };
     let lowest = abilities.iter().min_by_key(weight);
     lowest.map_or(Ability::Understanding, |own| own.ability)
+}
+
+pub fn says_enough(own: &AbilityShare) -> bool {
+    own.right.answers >= ENOUGH_FOR_AN_ABILITY
 }
 
 pub fn calibration(events: &[&Happened]) -> Vec<ConfidenceShare> {

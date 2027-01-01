@@ -71,6 +71,24 @@ pub fn texts(
     Ok(texts)
 }
 
+pub fn files_in(
+    git: &Git,
+    folder: &Path,
+    commit: &str,
+    paths: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, GitError> {
+    let on_one_line = paths.iter().filter(|path| !path.contains('\n'));
+    let paths: Vec<&String> = on_one_line.collect();
+    let objects = paths.iter().map(|path| object(commit, path));
+    let printed = batch(git, folder, "--batch-check", objects)?;
+    let headers = String::from_utf8_lossy(&printed);
+    let found = paths.into_iter().zip(headers.lines());
+    Ok(found
+        .filter(|(_, header)| Blob::parse(header).is_some())
+        .map(|(path, _)| path.clone())
+        .collect())
+}
+
 pub fn blobs(
     git: &Git,
     folder: &Path,
@@ -188,6 +206,16 @@ fn filters_with(
 mod tests {
     use super::*;
     use crate::git::test_repo::{self, TestRepo};
+
+    #[test]
+    fn a_file_with_no_commit_isnt_in_head() {
+        let repo = TestRepo::with_a_commit();
+        repo.write("new.ts", "send()\n");
+        let asked = ["README.md", "new.ts", "two\nlines"].map(str::to_string);
+        let asked = BTreeSet::from(asked);
+        let found = files_in(&test_repo::git(), repo.path(), "HEAD", &asked).unwrap();
+        assert_eq!(found, BTreeSet::from(["README.md".to_string()]));
+    }
 
     #[test]
     fn reads_a_file_as_it_was_in_a_commit() {

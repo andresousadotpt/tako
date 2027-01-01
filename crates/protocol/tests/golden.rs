@@ -94,6 +94,10 @@ use tako_protocol::learner::{
     ReplayStep, RepoOnTheMap, Share, ShownAreas, SkillDial, SkippedLearning, TaskShare,
     WhereItShowsUp, WhyItMoved, WhyNotChecked, WorkedOn,
 };
+use tako_protocol::learning_session::{
+    LearningDismissParams, LearningSuggestParams, LearningSuggestResult, Suggestion, Topic,
+    WhySuggested,
+};
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
 };
@@ -536,6 +540,59 @@ fn storage_messages() -> Vec<(&'static str, String)> {
             error(RpcError::settings_broken(file_error())),
         ),
     ]
+}
+
+fn what_tako_suggests() -> LearningSuggestResult {
+    let at = || "2026-12-29T10:04:00Z".to_string();
+    let row = |name: &str, files: &[&str], why| Suggestion {
+        topic: Topic {
+            name: name.to_string(),
+            repo: Some(RepoId("github.com/acme/sync-service".to_string())),
+            files: files.iter().map(ToString::to_string).collect(),
+            concepts: vec!["versioning".to_string()],
+        },
+        why,
+    };
+    let unclear = WhySuggested::StillUnclear {
+        note: NoteId("2026-12-29-why-the-version-goes-up".to_string()),
+        at: at(),
+    };
+    let skipped = WhySuggested::Skipped {
+        debt: "debt-4".to_string(),
+        question: Question::Guess,
+        at: at(),
+    };
+    let weakest = WhySuggested::WeakestAbility {
+        ability: Ability::Debugging,
+        right: Share {
+            answers: 5,
+            percent: Some(40),
+        },
+    };
+    let shipped = ["src/sync/client.ts", "src/sync/retry.ts"];
+    LearningSuggestResult {
+        rows: vec![
+            row("Why the version goes up", &["routes/sync.ts"], unclear),
+            row(
+                "How the retry sends a key",
+                &shipped,
+                WhySuggested::JustShipped { at: at() },
+            ),
+            row("cache.ts", &["cache.ts"], skipped),
+            row(
+                "lib/dns.ts",
+                &["lib/dns.ts"],
+                WhySuggested::BlackBox { times: 6 },
+            ),
+            row(
+                "routes/keys.ts",
+                &["routes/keys.ts"],
+                WhySuggested::TooHard { items: 3 },
+            ),
+            row("versioning", &[], WhySuggested::Stale { items: 2 }),
+            row("src/api.ts", &["src/api.ts"], weakest),
+        ],
+    }
 }
 
 fn messages() -> Vec<(&'static str, String)> {
@@ -5744,6 +5801,26 @@ fn model_messages() -> Vec<(&'static str, String)> {
         (
             "learner-reset-request",
             request(method::LEARNER_RESET, None),
+        ),
+        (
+            "learning-suggest-request",
+            request(
+                method::LEARNING_SUGGEST,
+                Some(value(LearningSuggestParams {
+                    session: session(),
+                    path: None,
+                })),
+            ),
+        ),
+        ("learning-suggest-result", result(what_tako_suggests())),
+        (
+            "learning-dismiss-request",
+            request(
+                method::LEARNING_DISMISS,
+                Some(value(LearningDismissParams {
+                    note: NoteId("2026-12-29-why-the-version-goes-up".to_string()),
+                })),
+            ),
         ),
         (
             "practice-list-request",
