@@ -76,6 +76,9 @@ const CASES: [Case; 8] = [
     Case {
         name: "explore",
         prompt: "I'm new in this repo. How does a job get from push() to its result?",
+        your_words: Some(
+            "push() puts the job in a list. drain() takes each one out and gives it to retry(), which returns the value or the last error.",
+        ),
         ..NOTHING_FROM_YOU
     },
     Case {
