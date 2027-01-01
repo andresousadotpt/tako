@@ -82,7 +82,7 @@ Input from a webhook, an email, or the web can plant false memories. One attack 
 ## Limits
 
 - **Core size.** `MEMORY.md` loads up to 200 lines. If it grows past that, the bot cleans it up.
-- **Review.** The bot saves facts from your own chat without asking. Facts from outside input wait for you (see [Safety](#safety)).
+- **Review.** The bot saves facts from your own chat without asking. Once a run used a command, the web, an MCP server, or a PR, its facts wait for you (see [Safety](#safety)).
 
 [letta-bench]: https://www.letta.com/blog/benchmarking-ai-agent-memory
 [memory-tool]: https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool

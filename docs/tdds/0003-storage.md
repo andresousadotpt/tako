@@ -8,18 +8,18 @@
 
 It follows these docs:
 
-| Doc                                                         | What it decides for this build                                                                                 |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [ADR 0002](../adrs/0002-process-model.md)                   | `takod` owns the files in `~/.tako` and indexing. The socket is `~/.tako/takod.sock`, in a `0700` folder       |
-| [ADR 0005](../adrs/0005-storage-search.md)                  | Files first, indexes are a cache. SQLite, FTS5, tantivy, `ignore`, `notify`, `blake3`, `serde-saphyr`          |
-| [ADR 0006](../adrs/0006-system.md)                          | Crash reports in `~/.tako/crashes`. No encryption: tako relies on FileVault and warns on first run if it's off |
-| [ADR 0008](../adrs/0008-release.md#the-cask)                | The cask's `zap` removes `~/Library/Caches/tako` and `~/Library/Logs/tako`, and never `~/.tako`                |
-| [ADR 0012](../adrs/0012-mcp-servers.md)                     | `~/.tako/mcp.json` holds your MCP servers                                                                      |
-| [ADR 0014](../adrs/0014-trust-sandbox.md)                   | Repo trust asks again when a repo's config changes. A bot reads none of `~/.tako` except its own memory        |
-| [ADR 0018](../adrs/0018-bot-files.md)                       | Bot and schedule files, and bot memory in `~/.tako/memory/`                                                    |
-| [Where files live](../product/sessions.md#where-files-live) | What goes in `~/.tako`, global or repo. tako knows a repo by its git remote                                    |
-| [Settings](../product/settings.md#one-file)                 | Every setting is in `~/.tako/settings.yaml`. Change it in the UI or the file, and the other one updates        |
-| [TDD 0001](0001-token-use.md#data)                          | The usage log in `~/.tako/usage/`                                                                              |
+| Doc                                                         | What it decides for this build                                                                                       |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [ADR 0002](../adrs/0002-process-model.md)                   | `takod` owns the files in `~/.tako` and indexing. The socket is `~/.tako/takod.sock`, in a `0700` folder             |
+| [ADR 0005](../adrs/0005-storage-search.md)                  | Files first, indexes are a cache. SQLite, FTS5, tantivy, `ignore`, `notify`, `blake3`, `serde-saphyr`                |
+| [ADR 0006](../adrs/0006-system.md)                          | Crash reports in `~/.tako/crashes`. No encryption: tako relies on FileVault and warns on first run if it's off       |
+| [ADR 0008](../adrs/0008-release.md#the-cask)                | The cask's `zap` removes `~/Library/Caches/tako` and `~/Library/Logs/tako`, and never `~/.tako`                      |
+| [ADR 0012](../adrs/0012-mcp-servers.md)                     | `~/.tako/mcp.json` holds your MCP servers                                                                            |
+| [ADR 0014](../adrs/0014-trust-sandbox.md)                   | Repo trust asks again when a repo's config changes. A bot reads none of `~/.tako`, and its memory only through tools |
+| [ADR 0018](../adrs/0018-bot-files.md)                       | Bot and schedule files, and bot memory in `~/.tako/memory/`                                                          |
+| [Where files live](../product/sessions.md#where-files-live) | What goes in `~/.tako`, global or repo. tako knows a repo by its git remote                                          |
+| [Settings](../product/settings.md#one-file)                 | Every setting is in `~/.tako/settings.yaml`. Change it in the UI or the file, and the other one updates              |
+| [TDD 0001](0001-token-use.md#data)                          | The usage log in `~/.tako/usage/`                                                                                    |
 
 [TDD 0002](0002-takod.md) plans `takod` and the socket protocol. It owns `takod.sock`, `takod.lock`, the `TAKO_HOME` override, and the `0700` mode on `~/.tako`. This TDD follows it, and names its socket methods in 0002's `noun.verb` style.
 
@@ -635,7 +635,7 @@ The fields, as #8 built them:
 - **Security and privacy:**
     - `~/.tako` is `0700` and the socket `0600` ([ADR 0002](../adrs/0002-process-model.md)).
     - No secrets in any file here. `${keychain:…}` values stay in the Keychain ([ADR 0012](../adrs/0012-mcp-servers.md)). Crash reports and episodes pass through the redaction rules before tako writes them ([ADR 0006](../adrs/0006-system.md)).
-    - A bot's sandbox can't read `~/.tako` beyond its memory ([ADR 0014](../adrs/0014-trust-sandbox.md)). It searches through `takod`'s MCP tools, which scope `recall` to its own memory.
+    - A bot's sandbox can't read `~/.tako`, its own memory included ([ADR 0014](../adrs/0014-trust-sandbox.md)). It searches through `takod`'s MCP tools, which scope `recall` to its own memory.
     - `trust.yaml`, `trusted/`, `trusted-before.yaml`, a session's `trust/`, `program_files/`, and the `permissions` and `language_servers` in `settings.yaml` are outside every worktree, so an arm needs your approval to write them ([ADR 0013](../adrs/0013-permission-modes.md)).
     - Nothing here leaves your Mac.
 - **Tests:**

@@ -47,7 +47,6 @@ impl FakeMac {
         let tako_home = real.join(tako_home);
         let folders = BotFolders {
             worktree: tako_home.join("worktrees/r1/s1/bot"),
-            memory: tako_home.join("memory/bot"),
             adapter: Some(tako_home.join("adapters/agent-1.0.0")),
             arm_temp: real.join("arms/bot-1"),
             home,
@@ -65,7 +64,7 @@ impl FakeMac {
         let folders = &self.folders;
         for folder in [
             folders.worktree.clone(),
-            folders.memory.clone(),
+            folders.tako_home.join("memory/bot"),
             folders.tmp(),
             folders.home.join(".ssh"),
             folders.home.join(".cargo"),
@@ -262,11 +261,7 @@ fn a_bot_cant_start_or_control_other_apps() {
 fn a_bot_reads_and_writes_its_own_folders() {
     let mac = FakeMac::new();
     let policy = mac.bot_policy();
-    for folder in [
-        &mac.folders.worktree,
-        &mac.folders.memory,
-        &mac.folders.tmp(),
-    ] {
+    for folder in [&mac.folders.worktree, &mac.folders.tmp()] {
         let file = folder.join("note.md");
         assert!(can_write(&policy, &file), "{}", file.display());
         assert!(can_read(&policy, &file), "{}", file.display());
@@ -284,6 +279,17 @@ fn a_bot_cant_write_outside_its_folders() {
         &mac.folders.arm_temp.join("sandbox.sb")
     ));
     assert!(!can_write(&policy, &mac.home(".tako/settings.yaml")));
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_open_its_memory_folder() {
+    let mac = FakeMac::new();
+    let policy = mac.bot_policy();
+    let index = mac.folders.tako_home.join("memory/bot/MEMORY.md");
+    fs::write(&index, CANARY).unwrap();
+    assert!(!can_read(&policy, &index));
+    assert!(!can_write(&policy, &index));
 }
 
 #[test]

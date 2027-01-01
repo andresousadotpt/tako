@@ -51,7 +51,7 @@ Facts this design starts from, read on 2026-12-19:
 - A cloned repo with a stdio server in `.agents/mcp.json` runs nothing until you pick **Trust** (#28).
 - A changed command after trust asks again, with a line diff (#28).
 - A `${keychain:…}` value in a repo file is never filled in. The server row says why (#28).
-- A bot in tako's sandbox can't read `~/.ssh` or write outside its worktree, memory, and temp, through any tool (#29).
+- A bot in tako's sandbox can't read `~/.ssh` or write outside its worktree and temp, through any tool (#29).
 - If `sandbox-exec` is missing or can't start, the bot runs in the agent's own sandbox and shows "Agent sandbox only" (#29).
 - The gate decides one request in under 1 ms, and trust checks never slow `session.open` (#27, #28).
 
@@ -619,11 +619,11 @@ pub enum PathRule {
 
 | Field             | Holds                                                                                                                                                                                                            |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `writes`          | The worktree, the memory folder, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                                       |
+| `writes`          | The worktree, the bot's temp, the `/dev` files from ADR 0014's profile, and `sandbox.bot.writes`. A path that ends in `*` is a `Prefix`                                                                          |
 | `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config)                      |
 | `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                                                |
 | `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/glab-cli`, `~/Library/Application Support/glab-cli`, `~/.gnupg`, `~/.tako`, Cargo's logins (`~/.cargo/credentials.toml`), and your other terminals (`/dev/ttys*`) |
-| `readable`        | Holes in `hidden`: the pinned adapter, the worktree, the memory folder                                                                                                                                           |
+| `readable`        | Holes in `hidden`: the pinned adapter and the worktree                                                                                                                                                           |
 | `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                                                  |
 | `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                                       |
 | `outside`         | `Open`. `Closed` turns off the network, most macOS services, and signals to other processes. Only the [coding exercise](0023-practice.md#the-coding-exercise) uses it                                            |

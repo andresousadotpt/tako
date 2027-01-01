@@ -59,7 +59,7 @@ Sparkle lives in the app ([0008](0008-release.md)). It never stops running work:
 
 - **Sleep:** while arms or bots run, `takod` holds a power assertion, so the Mac doesn't go to sleep on its own. A closed lid still sleeps.
 - **Schedules:** parse cron with `croner`. `takod` runs its own timer loop. After the Mac wakes, it runs what it missed.
-- **Webhooks:** an `axum` server on `127.0.0.1` only. Each bot has its own secret. `takod` checks GitHub's `X-Hub-Signature-256` header and refuses a delivery ID it has seen before. To reach it from the internet, run your own tunnel, like Tailscale Funnel or Cloudflare Tunnel. tako doesn't include one. Git host triggers poll by default. See [0009](0009-git-hosts.md).
+- **Webhooks:** a `hyper` server on `127.0.0.1` only. Each bot has its own secret. `takod` checks GitHub's `X-Hub-Signature-256` header and refuses a delivery ID it has seen before. To reach it from the internet, run your own tunnel, like Tailscale Funnel or Cloudflare Tunnel. tako doesn't include one. Git host triggers poll by default. See [0009](0009-git-hosts.md).
 - **Async runtime:** tokio in `takod`. The app keeps GPUI's own executor and only runs a small socket client.
 
 ```sh
@@ -95,6 +95,7 @@ tako ~/repos/api   # CLI sends session.open to takod; takod tells the app to sho
 ## Changes
 
 - **2026-12-21:** @andresousadotpt decided that `takod` keeps each terminal's state and sends it as a snapshot, not as raw output: raw output shows the wrong screen in a full-screen program and after a resize. Only the app may use a terminal. See [Terminal shells](#terminal-shells) and [TDD 0016](../tdds/0016-terminal.md#two-ways-to-replay).
+- **2027-01-01:** @andresousadotpt decided that `hyper` serves the webhooks, not `axum`. `takod` has `hyper` already, and it's one route. See [TDD 0030](../tdds/0030-bots.md#triggers).
 
 ## Sources
 

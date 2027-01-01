@@ -244,7 +244,7 @@ An ad hoc signature doesn't prove who built the app: anyone can make one, also a
 
 `make run-takod` and `make run-app` build, then run a copy in `~/Library/Application Support/tako/development/`:
 
-- **No sandbox opens it.** tako's sandbox denies every write, then allows only the bot's worktree, memory, and temp, a few devices, and the agent's own folders (`own_writes` in `bots/sandbox.rs`, and `sandbox.bot.writes` in the profile). A test checks this folder against the rules of every shipped agent. tako doesn't control the rules of an agent's own sandbox ([ADR 0014](../adrs/0014-trust-sandbox.md#sandbox)). It opens the session's folders, temp, and the agent's own folders `[AI INFERRED]`.
+- **No sandbox opens it.** tako's sandbox denies every write, then allows only the bot's worktree and temp, a few devices, and the agent's own folders (`own_writes` in `bots/sandbox.rs`, and `sandbox.bot.writes` in the profile). A test checks this folder against the rules of every shipped agent. tako doesn't control the rules of an agent's own sandbox ([ADR 0014](../adrs/0014-trust-sandbox.md#sandbox)). It opens the session's folders, temp, and the agent's own folders `[AI INFERRED]`.
 - **Not a temp or cache folder,** because sandboxes open those. Not `~/.tako` either: a bot can't read it, and a bot's agent starts the `tako` program next to `takod` for an MCP server.
 - **Private:** the folder has mode `0700`.
 - **One copy per build folder,** so worktrees don't mix. A copy has `takod`, `tako-app`, and `tako`, about 260 MB. Each run removes the copies whose build folder is gone, like after `cargo clean`.

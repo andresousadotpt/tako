@@ -21,14 +21,14 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 
 ## How a bot works
 
-- **A goal or a task.** You write it in plain words. The bot loops: it works, checks if it's done, and goes again until it is.
+- **A goal or a task.** You write it in plain words. The bot loops: it works, checks if it's done, and goes again until it is. It works alone, unless its file names a [loop](../../loops/README.md).
 - **Triggers.** You chat with it (manual), or a cron, a heartbeat, or a webhook starts it. A heartbeat checks something until it changes, like a PR or a deploy. A bot that reads text from other people, like issues or email, can't use Auto review or Full access. See [Triggers](../../adrs/0018-bot-files.md#triggers).
-- **Knowledge.** It uses the [knowledge library](../workspace.md#knowledge-library), its own knowledge, or both.
+- **Knowledge.** It uses the [knowledge library](../workspace.md#knowledge-library), its own knowledge, or both. It sees your notes only when its file asks for them.
 - **Model.** A bot sets no model. Its arms and loops use their own, or your default. See [ADR 0016](../../adrs/0016-model-settings.md).
 - **Memory.** Each bot manages its own memory: small files and a short index, not one big file. See [Memory](memory.md).
 - **Apps.** A bot reaches your email and other apps through the MCP servers its file names. See [ADR 0012](../../adrs/0012-mcp-servers.md). Built-in [integrations](../integrations.md) come later.
 - **Reports.** A bot tells you when it's done, in the UI or as a notification. You choose which, per bot, with `reports`.
-- **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree and memory, and can't read your keys. tako commits its changes and pushes them only to `tako/` branches, then opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
+- **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree, and can't read your keys. tako commits its changes and pushes them only to `tako/` branches, then opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
 - **No learning gates.** tako doesn't ask you to predict or explain back.
 
 ## Where bots live

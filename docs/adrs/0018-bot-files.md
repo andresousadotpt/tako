@@ -9,7 +9,7 @@
 - **Body and frontmatter.** What the bot does goes in the body, the rest in frontmatter ([Bots](../product/bots/README.md#where-bots-live)).
 - **Permission mode and rules.** A bot starts in Ask. Auto review and Full access need an explicit `mode:`. Rules go under `permissions` ([0013](0013-permission-modes.md#bots)).
 - **MCP servers.** A bot gets only the servers its file names ([0012](0012-mcp-servers.md#bots)).
-- **Sandbox and trust.** A bot writes only to its worktree and memory. Repo bots start off. A bot that reads text from strangers can't use Auto review or Full access ([0014](0014-trust-sandbox.md)).
+- **Sandbox and trust.** A bot writes only to its worktree. Repo bots start off. A bot that reads text from strangers can't use Auto review or Full access ([0014](0014-trust-sandbox.md)).
 - **No model.** A bot's arms and loops set their own model, or use yours ([0016](0016-model-settings.md#which-one-wins)).
 - **Triggers.** Manual, cron, heartbeat, or webhook. `takod` parses cron with `croner`, and checks GitHub webhook signatures ([0002](0002-process-model.md#sleep-schedules-and-webhooks)). A heartbeat on a PR polls every 60 seconds ([0009](0009-git-hosts.md#watching-a-pr)).
 - **Face and reports.** Each bot picks a face, saved in its file ([Design](../../design/README.md#bot-faces)). Each bot picks where its reports go ([Settings](../product/settings.md#notifications)).
@@ -69,18 +69,18 @@ Watch my open PRs until each one is merged.
 When CI fails, find out why. Fix it on a `tako/` branch and tell me what you changed. If you can't find the log, ask me where it is.
 ```
 
-| Field         | What it holds                                                                                                                                                | If you leave it out                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `name`        | The bot's name, in kebab-case. Must match the file name. Can't be `local`, which would clash with memory paths ([TDD 0003](../tdds/0003-storage.md#repo-id)) | Required                                           |
-| `face`        | `robot`, `cat`, `ghost`, `frog`, `initials`, or the path of an image, relative to the bot's file                                                             | `initials`                                         |
-| `trigger`     | One of `cron`, `heartbeat`, or `webhook`. See [Triggers](#triggers)                                                                                          | Manual: the bot starts when you chat with it       |
-| `repos`       | Global bots only. Paths of the repos it works in, like `~/repos/api`. Each gets a worktree                                                                   | A repo bot works in its repo. A global bot in none |
-| `loop`        | The name of the loop its arms run in                                                                                                                         | Auto: tako picks a loop from the goal              |
-| `knowledge`   | `library` for the [knowledge library](../product/workspace.md#knowledge-library), plus paths of its own files                                                | `[library]`                                        |
-| `mcp`         | Names of servers in your global or repo MCP list                                                                                                             | No MCP servers, except tako's own                  |
-| `mode`        | A [permission mode](0013-permission-modes.md#modes): `read-only`, `ask`, `accept-edits`, `auto-review`, `full-access`                                        | `ask`                                              |
-| `permissions` | `allow`, `ask`, and `deny` rules, in the [0013 format](0013-permission-modes.md#rules)                                                                       | Only your global and repo rules                    |
-| `reports`     | Where the bot's "done" report goes: `notification` or `tako`                                                                                                 | Your setting for "A bot is done"                   |
+| Field         | What it holds                                                                                                                                                 | If you leave it out                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `name`        | The bot's name, in kebab-case. Must match the file name. Can't be `local`, which would clash with memory paths ([TDD 0003](../tdds/0003-storage.md#repo-id))  | Required                                           |
+| `face`        | `robot`, `cat`, `ghost`, `frog`, `initials`, or the path of an image, relative to the bot's file                                                              | `initials`                                         |
+| `trigger`     | One of `cron`, `heartbeat`, or `webhook`. See [Triggers](#triggers)                                                                                           | Manual: the bot starts when you chat with it       |
+| `repos`       | Global bots only. Paths of the repos it works in, like `~/repos/api`. Each gets a worktree                                                                    | A repo bot works in its repo. A global bot in none |
+| `loop`        | The name of a loop that the bot can run for a part of its work                                                                                                | No loop: the bot works alone                       |
+| `knowledge`   | `library` for the [knowledge library](../product/workspace.md#knowledge-library), `notes` for [your notes](../learning/notes.md), plus paths of its own files | `[library]`                                        |
+| `mcp`         | Names of servers in your global or repo MCP list                                                                                                              | No MCP servers, except tako's own                  |
+| `mode`        | A [permission mode](0013-permission-modes.md#modes): `read-only`, `ask`, `accept-edits`, `auto-review`, `full-access`                                         | `ask`                                              |
+| `permissions` | `allow`, `ask`, and `deny` rules, in the [0013 format](0013-permission-modes.md#rules)                                                                        | Only your global and repo rules                    |
+| `reports`     | Where the bot's "done" report goes: `notification` or `tako`                                                                                                  | Your setting for "A bot is done"                   |
 
 - **Body.** The goal or task, in plain words. tako sends it to the bot at the start of each run, with its memory index.
 - **Rules add up.** tako merges the bot's rules with your global and repo rules. Deny beats ask, and ask beats allow.
@@ -163,6 +163,12 @@ cron: "0 9 * * 1"
 - **Good:** a schedule costs no tokens. Agent work at set times is a bot with a cron trigger, so there's one way to do each.
 - **Cost:** a bot with any MCP server can't use Auto review or Full access, even when the server reads nothing from strangers. You add `allow` rules instead.
 - **Risk:** a heartbeat command or a schedule from a repo runs code. Repo trust and "starts off" cover both. A schedule runs outside any sandbox, like your own cron jobs.
+
+## Changes
+
+- **2027-01-01:** @andresousadotpt decided that a bot works alone unless its file names a loop. Before, tako picked a loop from the goal. Most bot tasks are small, and a loop starts several agents. See [TDD 0030](../tdds/0030-bots.md#work-until-its-done).
+- **2027-01-01:** @andresousadotpt decided that a bot gets your notes only when `knowledge` has `notes`.
+- **2027-01-01:** @andresousadotpt decided that a schedule you make in tako is on from the start, also in a repo. One that comes with a repo starts off. See [TDD 0031](../tdds/0031-schedules.md#on-and-off).
 
 ## Sources
 

@@ -16,7 +16,6 @@ pub struct BotFolders {
     pub home: PathBuf,
     pub tako_home: PathBuf,
     pub worktree: PathBuf,
-    pub memory: PathBuf,
     pub adapter: Option<PathBuf>,
     pub arm_temp: PathBuf,
 }
@@ -76,7 +75,6 @@ pub fn mcp_server_policy(folders: &BotFolders) -> SandboxPolicy {
 fn own_writes(folders: &BotFolders) -> Vec<PathRule> {
     let mut writes = vec![
         PathRule::Folder(folders.worktree.clone()),
-        PathRule::Folder(folders.memory.clone()),
         PathRule::Folder(folders.tmp()),
     ];
     writes.extend(device_writes());
@@ -99,7 +97,7 @@ fn readable(folders: &BotFolders) -> Vec<PathBuf> {
     folders
         .adapter
         .iter()
-        .chain([&folders.worktree, &folders.memory])
+        .chain([&folders.worktree])
         .cloned()
         .collect()
 }
@@ -134,7 +132,6 @@ pub mod tests {
             home: PathBuf::from("/Users/example"),
             tako_home: PathBuf::from(TAKO),
             worktree: PathBuf::from(WORKTREE),
-            memory: PathBuf::from("/Users/example/.tako/memory/bot"),
             adapter: Some(PathBuf::from(
                 "/Users/example/.tako/adapters/claude-agent-acp-0.118.1",
             )),
@@ -163,11 +160,7 @@ pub mod tests {
     #[test]
     fn writes_go_to_the_bots_folders_then_the_agents() {
         let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
-        let mut expected = vec![
-            folder(WORKTREE),
-            folder("/Users/example/.tako/memory/bot"),
-            folder(TMP),
-        ];
+        let mut expected = vec![folder(WORKTREE), folder(TMP)];
         expected.extend(device_writes());
         expected.push(folder("/Users/example/.claude"));
         expected.push(PathRule::Prefix(PathBuf::from(
@@ -207,7 +200,7 @@ pub mod tests {
     }
 
     #[test]
-    fn except_lets_the_bot_write_only_its_own_memory_folder() {
+    fn except_lets_the_bot_write_only_its_own_project_folder() {
         let policy = bot_policy(&claude_code(), &folders(), &[]).unwrap();
         assert_eq!(
             policy.except,
@@ -240,7 +233,6 @@ pub mod tests {
             [
                 "/Users/example/.tako/adapters/claude-agent-acp-0.118.1",
                 WORKTREE,
-                "/Users/example/.tako/memory/bot",
             ]
             .map(PathBuf::from)
         );
@@ -262,7 +254,6 @@ pub mod tests {
             [
                 TAKO,
                 "/Users/example/.tako/adapters",
-                "/Users/example/.tako/memory",
                 "/Users/example/.tako/worktrees",
                 "/Users/example/.tako/worktrees/r1",
                 "/Users/example/.tako/worktrees/r1/s1",

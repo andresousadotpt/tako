@@ -152,6 +152,12 @@ The choice decides which programs of a repo run on your Mac. So both ways to cho
 - **Your own badge color** (#136).
 - **A folder you deleted.** The default loop's menu reads the loops of the folder you used last. When that folder is gone, the menu shows only your loops and tako's.
 
+What @andresousadotpt decided on 2027-01-01:
+
+- **The language server's card** opens in the middle of the dimmed page.
+- **"You accepted 1 of 2 program files."** is the text for files you didn't accept yet.
+- **When a row can't show its value,** the reason in red takes its place.
+
 What @andresousadotpt decided on 2026-12-31:
 
 - **A language with no choice yet** doesn't show on the page. Its row is there after you choose once in the editor, like on screen 92.

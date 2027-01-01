@@ -6,17 +6,17 @@
 (allow file-write*
     (subpath (param "P0"))
     (subpath (param "P1"))
-    (subpath (param "P2"))
+    (literal (param "P2"))
     (literal (param "P3"))
     (literal (param "P4"))
     (literal (param "P5"))
-    (literal (param "P6"))
-    (regex (string-append "^" (param "P7")))
-    (subpath (param "P8"))
-    (regex (string-append "^" (param "P9")))
-    (subpath (param "P10"))
-    (regex (string-append "^" (param "P11"))))
+    (regex (string-append "^" (param "P6")))
+    (subpath (param "P7"))
+    (regex (string-append "^" (param "P8")))
+    (subpath (param "P9"))
+    (regex (string-append "^" (param "P10"))))
 (deny file-write*
+    (subpath (param "P11"))
     (subpath (param "P12"))
     (subpath (param "P13"))
     (subpath (param "P14"))
@@ -27,77 +27,71 @@
     (subpath (param "P19"))
     (subpath (param "P20"))
     (subpath (param "P21"))
-    (subpath (param "P22"))
-    (literal (param "P23")))
+    (literal (param "P22")))
 (allow file-write*
-    (subpath (param "P24")))
+    (subpath (param "P23")))
 (deny file-read*
+    (subpath (param "P24"))
     (subpath (param "P25"))
     (subpath (param "P26"))
     (subpath (param "P27"))
     (subpath (param "P28"))
     (subpath (param "P29"))
-    (subpath (param "P30"))
+    (literal (param "P30"))
     (literal (param "P31"))
-    (literal (param "P32"))
-    (subpath (param "P33"))
-    (regex (string-append "^" (param "P34"))))
+    (subpath (param "P32"))
+    (regex (string-append "^" (param "P33"))))
 (allow file-read*
-    (subpath (param "P35"))
-    (subpath (param "P36"))
-    (subpath (param "P37")))
+    (subpath (param "P34"))
+    (subpath (param "P35")))
 (allow file-read-metadata
+    (literal (param "P36"))
+    (literal (param "P37"))
     (literal (param "P38"))
     (literal (param "P39"))
-    (literal (param "P40"))
-    (literal (param "P41"))
-    (literal (param "P42"))
-    (literal (param "P43")))
+    (literal (param "P40")))
 (deny network-outbound
-    (literal (param "P44")))
+    (literal (param "P41")))
 
 P0=/Users/example/.tako/worktrees/r1/s1/bot
-P1=/Users/example/.tako/memory/bot
-P2=/private/var/t/tako/arms/bot-1/tmp
-P3=/dev/null
-P4=/dev/zero
-P5=/dev/dtracehelper
-P6=/dev/tty
-P7=/dev/fd/
-P8=/Users/example/.claude
-P9=/Users/example/\.claude\.json
-P10=/Users/example/Library/Caches/claude-cli-nodejs
-P11=/Users/example/Library/Keychains/login\.keychain-db
-P12=/Users/example/.claude/settings.json
-P13=/Users/example/.claude/settings.local.json
-P14=/Users/example/.claude/CLAUDE.md
-P15=/Users/example/.claude/hooks
-P16=/Users/example/.claude/rules
-P17=/Users/example/.claude/agents
-P18=/Users/example/.claude/commands
-P19=/Users/example/.claude/skills
-P20=/Users/example/.claude/plugins
-P21=/Users/example/.claude/projects
-P22=/Users/example/.claude/local
-P23=/Users/example/.claude
-P24=/Users/example/.claude/projects/-Users-example--tako-worktrees-r1-s1-bot
-P25=/Users/example/.ssh
-P26=/Users/example/.aws
-P27=/Users/example/.config/gh
-P28=/Users/example/.config/glab-cli
-P29=/Users/example/Library/Application Support/glab-cli
-P30=/Users/example/.gnupg
-P31=/Users/example/.cargo/credentials.toml
-P32=/Users/example/.cargo/credentials
-P33=/Users/example/.tako
-P34=/dev/ttys
-P35=/Users/example/.tako/adapters/claude-agent-acp-0.118.1
-P36=/Users/example/.tako/worktrees/r1/s1/bot
-P37=/Users/example/.tako/memory/bot
-P38=/Users/example/.tako
-P39=/Users/example/.tako/adapters
-P40=/Users/example/.tako/memory
-P41=/Users/example/.tako/worktrees
-P42=/Users/example/.tako/worktrees/r1
-P43=/Users/example/.tako/worktrees/r1/s1
-P44=/Users/example/.tako/takod.sock
+P1=/private/var/t/tako/arms/bot-1/tmp
+P2=/dev/null
+P3=/dev/zero
+P4=/dev/dtracehelper
+P5=/dev/tty
+P6=/dev/fd/
+P7=/Users/example/.claude
+P8=/Users/example/\.claude\.json
+P9=/Users/example/Library/Caches/claude-cli-nodejs
+P10=/Users/example/Library/Keychains/login\.keychain-db
+P11=/Users/example/.claude/settings.json
+P12=/Users/example/.claude/settings.local.json
+P13=/Users/example/.claude/CLAUDE.md
+P14=/Users/example/.claude/hooks
+P15=/Users/example/.claude/rules
+P16=/Users/example/.claude/agents
+P17=/Users/example/.claude/commands
+P18=/Users/example/.claude/skills
+P19=/Users/example/.claude/plugins
+P20=/Users/example/.claude/projects
+P21=/Users/example/.claude/local
+P22=/Users/example/.claude
+P23=/Users/example/.claude/projects/-Users-example--tako-worktrees-r1-s1-bot
+P24=/Users/example/.ssh
+P25=/Users/example/.aws
+P26=/Users/example/.config/gh
+P27=/Users/example/.config/glab-cli
+P28=/Users/example/Library/Application Support/glab-cli
+P29=/Users/example/.gnupg
+P30=/Users/example/.cargo/credentials.toml
+P31=/Users/example/.cargo/credentials
+P32=/Users/example/.tako
+P33=/dev/ttys
+P34=/Users/example/.tako/adapters/claude-agent-acp-0.118.1
+P35=/Users/example/.tako/worktrees/r1/s1/bot
+P36=/Users/example/.tako
+P37=/Users/example/.tako/adapters
+P38=/Users/example/.tako/worktrees
+P39=/Users/example/.tako/worktrees/r1
+P40=/Users/example/.tako/worktrees/r1/s1
+P41=/Users/example/.tako/takod.sock

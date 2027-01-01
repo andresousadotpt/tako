@@ -137,7 +137,7 @@ After the trace, the Coach says how right your guess was, and asks the explain b
 
 ### What the screens don't show
 
-The app follows screen 272. Screen 16 is older: its **Topic** and **Due items** steps, **End session**, and the colored columns are gone, and **After the trace** is in the thread. Three small states are on neither screen:
+The app follows screen 272. Screen 16 is older: its **Topic** and **Due items** steps, **End session**, and the colored columns are gone, and **After the trace** is in the thread. Three small states are on neither screen. @andresousadotpt accepted them on 2027-01-01:
 
 - **A hop you found on the second try** says "on the second try" at its right.
 - **A hop that tako showed** lights up on the map like one you found. Its row has a dash and says "tako showed it".

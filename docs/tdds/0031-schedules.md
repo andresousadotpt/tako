@@ -1,6 +1,6 @@
 # 0031 Schedules
 
-**Status:** Review · 2027-01-01
+**Status:** Accepted · 2027-01-01
 
 ## Context
 
@@ -153,8 +153,12 @@ A schedule can't be named `local` or `folder`, for the same reason as a bot ([TD
 
 ## Open
 
-- **Is screen 273 right?** Nothing of the page is built before you approve it.
-- **Is a schedule you make in tako on from the start,** also in a repo? Proposed: yes.
+Nothing.
+
+What @andresousadotpt decided on 2027-01-01:
+
+- **Screen [273](../../design/previews/delegate-to-a-bot/273-schedules-states.png)** shows what screen 22 leaves out.
+- **A schedule you make in tako is on from the start,** also in a repo. One that comes with a repo starts off.
 
 ## Sources
 
