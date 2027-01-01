@@ -40,7 +40,6 @@ What the mockups must change to match the [ADRs](../docs/adrs/README.md). @andre
 
 - **Must fix, [5-menu-bar](previews/delegate-to-a-bot/5-menu-bar.png).** Add **Stop all and quit** at the bottom. Add one practice item as a line; clicking it opens a flash round. Add "Update ready" when an update waits. See [0002](../docs/adrs/0002-process-model.md).
 - **Should fix, [5-menu-bar](previews/delegate-to-a-bot/5-menu-bar.png).** "Claude wants to run…" names the arm and the agent.
-- **Should fix, [22-schedules](previews/delegate-to-a-bot/22-schedules.png).** Add a run missed during sleep: "Ran at 08:14. The Mac was asleep at 03:00".
 - **Should fix, [7-bots](previews/delegate-to-a-bot/7-bots.png).** Each bot shows its permission mode and "Sandbox". A bot that reads issues or email can't pick Auto review or Full access. Its report lists what tako blocked, with **Allow and run again**. See [0014](../docs/adrs/0014-trust-sandbox.md).
 - **Should fix, [26-bots-empty](previews/onboarding/26-bots-empty.png).** "Morning inbox" needs an email MCP server. Say so on the idea.
 
