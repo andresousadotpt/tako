@@ -167,7 +167,8 @@ async fn run_another(
     };
     let learn = run.learns.as_ref().filter(|_| teaches_you(&picked));
     let learn = learn.map(LearningRun::picked_again);
-    let learns = learns(daemon, learn, &picked, &run.prompt, &folders)?;
+    let dial = run.learning.dial;
+    let learns = learns(daemon, learn, &picked, dial, &run.prompt, &folders)?;
     let new_run = beginning.run(task.clone(), run.prompt, run.places, learns);
     learning_session::stays_out_of_pull_requests(daemon, &new_run);
     tasks::set_plan(daemon, session, task, new_plan)?;

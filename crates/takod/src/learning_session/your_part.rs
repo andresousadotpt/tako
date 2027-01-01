@@ -10,8 +10,8 @@ use tako_protocol::blank::{
 use tako_protocol::learner::{Ability, HowSkipped, Question, SkillDial};
 use tako_protocol::learning_session::Form;
 
-use super::form;
 use super::learning_run::record;
+use super::{form, trace};
 use crate::daemon::Daemon;
 use crate::learner::events::{Answer, Outcome, What};
 use crate::learning::{self, NOT_OPEN};
@@ -127,7 +127,9 @@ pub fn hidden_arms(run: &TaskRun) -> Vec<ArmId> {
     let guess_comes_first = super::pretest::comes_first(run);
     run.arms
         .iter()
-        .filter(|arm| guess_comes_first || hides_the_writer(run, arm))
+        .filter(|arm| {
+            guess_comes_first || hides_the_writer(run, arm) || trace::keeps_the_path(run, arm)
+        })
         .map(|arm| arm.arm.clone())
         .collect()
 }

@@ -61,6 +61,7 @@ pub const TASK_ANSWER: &str = "task.answer";
 pub const TASK_EXPLAIN: &str = "task.explain";
 pub const TASK_BLANK: &str = "task.blank";
 pub const TASK_PRETEST: &str = "task.pretest";
+pub const TASK_TRACE: &str = "task.trace";
 pub const TASK_TIME: &str = "task.time";
 pub const TASK_DUE: &str = "task.due";
 pub const TASK_RETRO: &str = "task.retro";

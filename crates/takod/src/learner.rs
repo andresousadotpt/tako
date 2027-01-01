@@ -8,7 +8,7 @@ pub mod events;
 mod folders;
 pub mod follow_git;
 pub mod graph;
-mod imports;
+pub mod imports;
 mod ledgers;
 mod level;
 pub mod lines;

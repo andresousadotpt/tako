@@ -20,7 +20,7 @@ pub const LOOPS: Kind<Loop> = Kind {
     parse,
 };
 pub const STAGES_TAKO_RUNS: [&str; 3] = [PREDICT, "compare", "keep"];
-pub const STAGES_OF_A_LEARNING_SESSION: [&str; 4] = ["pretest", "explain", "due", "close"];
+pub const STAGES_OF_A_LEARNING_SESSION: [&str; 5] = ["pretest", "trace", "explain", "due", "close"];
 const PREDICT: &str = "predict";
 
 const FIELDS: [&str; 6] = [

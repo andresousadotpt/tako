@@ -100,6 +100,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         learning_session::line_is_saved(daemon, &run, note, repo);
     }
     if let Some(line) = &your_line {
+        learning_session::line_is_said(daemon, &run, line);
         keep::wrote_a_note(daemon, &run, line);
     }
     learning_session::is_closed(daemon, &run);

@@ -40,6 +40,11 @@ pub fn asks_with_the_check(daemon: &Daemon, run: &TaskRun) -> bool {
     asks.flatten().is_some()
 }
 
+pub fn asks_with_the_verdict(daemon: &Daemon, run: &TaskRun) -> bool {
+    let newest = daemon.runs().get(&run.session);
+    newest.is_some_and(|newest| is_still_to_come(&newest) && asks_with_the_check(daemon, &newest))
+}
+
 pub fn asks_when_it_is_time(daemon: &Arc<Daemon>, session: &SessionId) {
     let starts = daemon.change_run(session, |run| {
         let is_here = is_in(run, EXPLAIN);
@@ -62,7 +67,13 @@ pub fn asks_when_it_is_time(daemon: &Arc<Daemon>, session: &SessionId) {
     }
 }
 
-async fn coach_asks(daemon: Arc<Daemon>, run: TaskRun) {
+async fn coach_asks(daemon: Arc<Daemon>, asked_in: TaskRun) {
+    learning::until_your_guess_is_judged(&daemon, &asked_in.session).await;
+    let run = daemon.runs().get(&asked_in.session);
+    let still_asks = |run: &TaskRun| run.task == asked_in.task && is_still_to_come(run);
+    let Some(run) = run.filter(still_asks) else {
+        return;
+    };
     let Some(own) = &run.learns else {
         return;
     };
@@ -71,7 +82,7 @@ async fn coach_asks(daemon: Arc<Daemon>, run: TaskRun) {
         .coach
         .as_ref()
         .is_some_and(|coach| coach.part == CoachPart::AsksWhy);
-    let text = |_: &[String]| prompt::ask_the_idea(&own.topic);
+    let text = |_: &[String]| prompt::ask_the_idea(own);
     let asks = async {
         if asks_already {
             return;

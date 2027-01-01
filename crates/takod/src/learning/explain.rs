@@ -66,7 +66,7 @@ pub async fn prepare(daemon: &Arc<Daemon>, session: &SessionId) {
     }
 }
 
-fn gets_a_verdict(task: &Task) -> bool {
+pub fn gets_a_verdict(task: &Task) -> bool {
     let is_for_the_coach = task.guess.as_ref().is_some_and(|guess| {
         guess.answer_with != AnswerWith::Files && guess.state != GuessState::Peeked
     });

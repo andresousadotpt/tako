@@ -44,6 +44,14 @@ pub fn is_clear_now(daemon: &Daemon, run: &TaskRun) {
     }
 }
 
+pub fn is_said(daemon: &Daemon, run: &TaskRun, line: &str) {
+    daemon.change_run(&run.session, |newest| {
+        if let Some(own) = newest.learns.as_mut().filter(|_| newest.task == run.task) {
+            own.still_unclear = Some(line.to_string());
+        }
+    });
+}
+
 pub fn is_saved(daemon: &Daemon, run: &TaskRun, note: &Path, repo: Option<RepoId>) {
     let Some(own) = &run.learns else {
         return;

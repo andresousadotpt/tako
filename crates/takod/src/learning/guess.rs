@@ -8,6 +8,7 @@ use tako_protocol::guess::{
 use tako_protocol::learner::Question;
 use tako_protocol::types::{Empty, SessionId};
 
+use super::coach_prompt::in_words;
 use super::follow;
 use super::friction::{self, Form};
 use super::of_run::AsksYou;
@@ -151,6 +152,22 @@ pub fn open(
         guess.answer_with = answer_with;
         guess.state = GuessState::Open;
         Ok(())
+    })
+}
+
+pub struct FirstGuess {
+    pub question: String,
+    pub answer: String,
+}
+
+pub fn first_guess(daemon: &Daemon, run: &TaskRun) -> Option<FirstGuess> {
+    let guess = daemon.task(&run.session)?.guess?;
+    let GuessState::Guessed { answer, .. } = &guess.state else {
+        return None;
+    };
+    Some(FirstGuess {
+        answer: in_words(&guess, answer),
+        question: guess.question,
     })
 }
 

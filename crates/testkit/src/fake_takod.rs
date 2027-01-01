@@ -98,6 +98,7 @@ use tako_protocol::task::{CompareId, PlanChange, TaskId};
 use tako_protocol::terminal::{
     GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams, TerminalStart,
 };
+use tako_protocol::trace::{TaskTraceParams, TaskTraceResult};
 use tako_protocol::trust::{
     RepoTrust, RepoTrustFile, RepoTrustFileParams, RepoTrustSetParams, TrustPlace,
 };
@@ -1220,6 +1221,12 @@ impl Takod for FakeTakod {
 
     fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError> {
         self.answer(method::TASK_PRETEST, json!(params), || Ok(Empty {}))
+    }
+
+    fn answer_trace(&self, params: &TaskTraceParams) -> Result<TaskTraceResult, CallError> {
+        self.answer(method::TASK_TRACE, json!(params), || {
+            Ok(TaskTraceResult { is_an_answer: true })
+        })
     }
 
     fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError> {

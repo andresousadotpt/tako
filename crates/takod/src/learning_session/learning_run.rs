@@ -7,6 +7,7 @@ use tako_protocol::learning_session::{
     ClearedSkip, DueItem, Ended, Learn, LearningSession, MINUTES, Topic, WhySuggested,
 };
 use tako_protocol::storage::RepoId;
+use tako_protocol::trace::MapFile;
 use tako_protocol::types::SessionId;
 
 use super::close;
@@ -14,6 +15,7 @@ use super::explains::{self, Idea};
 use super::form;
 use super::pretest::{self, Pretest};
 use super::time::Time;
+use super::trace::{self, Trace};
 use super::your_part::{self, YourPart};
 use super::{DUE, MOST_CONCEPTS, MOST_FILES, is_in};
 use crate::daemon::Daemon;
@@ -32,6 +34,8 @@ pub struct LearningRun {
     pub minutes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pretest: Option<Pretest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Trace>,
     #[serde(default)]
     pub level: u8,
     #[serde(default)]
@@ -49,6 +53,8 @@ pub struct LearningRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_closing: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still_unclear: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_after: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_item_comes_back: Option<String>,
@@ -61,6 +67,7 @@ impl LearningRun {
             why: learn.why,
             minutes: learn.minutes,
             pretest: None,
+            trace: None,
             level: 0,
             your_part: YourPart::default(),
             idea: Idea::default(),
@@ -69,6 +76,7 @@ impl LearningRun {
             looks_for_items: false,
             due: None,
             is_closing: false,
+            still_unclear: None,
             level_after: None,
             first_item_comes_back: None,
         }
@@ -113,8 +121,13 @@ impl LearningRun {
         let mut texts = vec![name];
         texts.extend(files.iter_mut().chain(concepts));
         texts.extend(self.pretest.iter_mut().flat_map(Pretest::texts));
+        if let Some(trace) = &mut self.trace {
+            texts.extend(trace.map.texts());
+            texts.extend(trace.about_the_guess.as_mut().map(|about| &mut about.text));
+        }
         texts.extend(&mut self.your_part.writers_version);
         texts.extend(&mut self.idea.question);
+        texts.extend(&mut self.still_unclear);
         texts
     }
 }
@@ -147,6 +160,9 @@ pub fn shown(run: &TaskRun) -> Option<LearningSession> {
         minutes: own.minutes,
         hidden_arms: your_part::hidden_arms(run),
         pretest: pretest::shown(run),
+        pretest_score: pretest::score(run),
+        has_no_path: trace::has_no_path(run),
+        trace: trace::shown(run),
         form: form::of(run),
         has_no_part_for_you: your_part::says_there_is_none(run),
         time: own.time.shown(),
@@ -173,7 +189,8 @@ pub fn ends_when_it_is_time(daemon: &Daemon, session: &SessionId) {
     let level = run
         .learns
         .as_ref()
-        .map(|own| daemon.learner().level_of(&own.topic));
+        .map(|own| trace::whole_topic(own.trace.as_ref(), &own.topic))
+        .map(|topic| daemon.learner().level_of(&topic));
     explains::gives_back_the_earlier_question(daemon, session);
     if run.learns.as_ref().is_some_and(|own| !own.is_closing) {
         close::is_clear_now(daemon, &run);
@@ -202,12 +219,19 @@ pub fn record(daemon: &Arc<Daemon>, run: &TaskRun, what: What) {
     let topic = &own.topic;
     let event = Event {
         concepts: topic.concepts.clone(),
-        ..Event::now(what)
+        ..Event::now(what).about(topic.files.clone())
     };
-    let event = event
-        .about(topic.files.clone())
-        .in_task(&run.session, Some(run.task.clone()));
-    if let Err(error) = learner::record(daemon, topic.repo.as_ref(), event) {
+    save(daemon, run, topic.repo.as_ref(), event);
+}
+
+pub fn record_about(daemon: &Arc<Daemon>, run: &TaskRun, file: &MapFile, what: What) {
+    let event = Event::now(what).about(vec![file.path.clone()]);
+    save(daemon, run, Some(&file.repo), event);
+}
+
+fn save(daemon: &Arc<Daemon>, run: &TaskRun, repo: Option<&RepoId>, event: Event) {
+    let event = event.in_task(&run.session, Some(run.task.clone()));
+    if let Err(error) = learner::record(daemon, repo, event) {
         tracing::warn!(%error, "can't save an answer of a learning session");
     }
 }

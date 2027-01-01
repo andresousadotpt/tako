@@ -20,6 +20,7 @@ pub mod tako_server;
 #[cfg(debug_assertions)]
 pub mod terminals;
 #[cfg(target_os = "macos")]
+pub mod traces;
 pub mod your_agent;
 pub mod your_programs;
 

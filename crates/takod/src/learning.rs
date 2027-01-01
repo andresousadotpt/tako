@@ -23,7 +23,8 @@ pub use blank::{
 };
 pub use coach::{
     CoachPart, ThenAsks, Wanted, answered, ask, ask_with_reasons, coach_of, ended as coach_ended,
-    goes_from as the_coach_rests, judge, tell as tell_the_coach, wanted_from,
+    goes_from as the_coach_rests, judge, tell as tell_the_coach, until_your_guess_is_judged,
+    wanted_from,
 };
 pub use coach_prompt::{ASK_REASONS, ASK_WHY};
 pub use compare::{PinAt, Verdict};
@@ -31,7 +32,7 @@ pub use dial::{LEARNING_DIAL, dial_of};
 pub use evidence::{Found, add as add_evidence, adds_evidence, your_idea_is_a_step};
 pub use explain::{Checked, answer as explain_back, line_of_code};
 pub use friction::leaves_out_this_flash_round;
-pub use guess::answer;
+pub use guess::{FirstGuess, answer, first_guess};
 pub use items_follow::items_follow_the_code;
 pub use keep::{
     SCRIBE, can_still_make_an_item, ended as scribe_ended, fixed_error, gives_the_place_back,

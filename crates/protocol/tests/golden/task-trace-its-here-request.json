@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"task.trace","params":{"hop":1,"reply":{"file":1,"kind":"its_here"},"seconds":42,"session":"api","task":"task-1"}}

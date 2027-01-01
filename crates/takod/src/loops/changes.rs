@@ -8,6 +8,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::diff::FileDiff;
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::StepId;
+use tako_protocol::types::SessionId;
 use tako_redact::redact;
 
 use super::prompt::StepChanged;
@@ -228,7 +229,7 @@ async fn diff_of(daemon: &Arc<Daemon>, target: &Target, files: Vec<String>) -> S
 }
 
 async fn file_text(daemon: &Arc<Daemon>, target: &Target, path: String) -> String {
-    if is_hidden(daemon, target, &target.worktree.join(&path)) {
+    if is_hidden(daemon, &target.session, &target.worktree, &path) {
         return without_patch(&path, HIDDEN);
     }
     match diff_methods::of_file(daemon, target.clone(), path.clone()).await {
@@ -244,12 +245,13 @@ pub async fn change_to(daemon: &Arc<Daemon>, target: &Target, path: &str) -> Opt
     (!patch.is_empty()).then_some(patch)
 }
 
-fn is_hidden(daemon: &Daemon, target: &Target, full: &PathBuf) -> bool {
+fn is_hidden(daemon: &Daemon, session: &SessionId, folder: &Path, path: &str) -> bool {
+    let full = &folder.join(path);
     let folders = daemon
-        .session_file(&target.session)
+        .session_file(session)
         .map(|file| file.folders.clone())
         .unwrap_or_default();
-    often_holds_secrets(full) || !agent_may_read(daemon, &target.worktree, &folders, [full])
+    often_holds_secrets(full) || !agent_may_read(daemon, folder, &folders, [full])
 }
 
 pub fn repo_with_line(daemon: &Daemon, run: &TaskRun, path: &str, line: u32) -> Option<RepoId> {
@@ -269,12 +271,11 @@ pub fn line_of(
 }
 
 pub fn text_of(daemon: &Daemon, run: &TaskRun, repo: &RepoId, path: &str) -> Option<String> {
-    let target = target_of(daemon, run, run.place_in(repo)?)?;
-    let full = target.worktree.join(path);
-    if is_hidden(daemon, &target, &full) {
+    let folder = run.place_in(repo)?.folder();
+    if is_hidden(daemon, &run.session, folder, path) {
         return None;
     }
-    text_in(&full)
+    text_in(&folder.join(path))
 }
 
 pub struct TextBefore {
@@ -289,7 +290,7 @@ pub async fn text_before(
     path: &str,
 ) -> Option<TextBefore> {
     let target = target_of(daemon, run, run.place_in(repo)?)?;
-    if is_hidden(daemon, &target, &target.worktree.join(path)) {
+    if is_hidden(daemon, &target.session, &target.worktree, path) {
         return None;
     }
     let git = daemon.git().await;

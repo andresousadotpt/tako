@@ -12,7 +12,8 @@ use super::notes::{self, NotesFor};
 use super::output::{self, Around, Listing};
 use super::token::Grant;
 use super::{
-    blank, coach_tools, concepts, evidence, history, item_add, loop_tools, pretest, scribe_tools,
+    blank, coach_tools, concepts, evidence, history, item_add, loop_tools, map, pretest,
+    scribe_tools,
 };
 use crate::daemon::Daemon;
 use crate::index::{self, best_line};
@@ -129,6 +130,7 @@ pub async fn call(
         loop_tools::CONCEPT_TAG => concepts::tag(daemon, arm, arguments).await,
         loop_tools::QUESTION_ASK => coach_tools::ask(&daemon, arm, arguments),
         loop_tools::PRETEST_ASK => pretest::ask(&daemon, arm, arguments),
+        loop_tools::MAP_SET => map::set(&daemon, arm, arguments),
         loop_tools::GUESS_JUDGE => coach_tools::judge(&daemon, arm, arguments).await,
         loop_tools::ANSWER_CHECK => coach_tools::check(&daemon, arm, arguments),
         loop_tools::EVIDENCE_ADD => evidence::add(&daemon, arm, arguments),

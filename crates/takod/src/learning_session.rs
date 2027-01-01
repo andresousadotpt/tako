@@ -7,10 +7,13 @@ mod pick;
 mod pretest;
 mod prompt;
 mod time;
+mod trace;
+mod typed_hop;
 mod your_part;
 
 use std::sync::Arc;
 
+use tako_protocol::loop_file::LoopStage;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
@@ -19,11 +22,11 @@ use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
 use crate::loops::runner;
 
-pub use close::{is_over as is_closed, is_saved as line_is_saved};
+pub use close::{is_over as is_closed, is_said as line_is_said, is_saved as line_is_saved};
 pub use due::answer as end_due_items;
 pub use explains::{
-    answered as explained, asks_with_the_check, gives_back_the_earlier_question,
-    is_asked as idea_is_asked, isnt_asked as idea_isnt_asked,
+    answered as explained, asks_with_the_check, asks_with_the_verdict,
+    gives_back_the_earlier_question, is_asked as idea_is_asked, isnt_asked as idea_isnt_asked,
 };
 pub use learning_run::{LearningRun, an_item_comes_back, checked, shown};
 pub use pick::{Pick, Place};
@@ -33,6 +36,10 @@ pub use pretest::{
 };
 pub use prompt::{ASK_THE_IDEA, CodeGoes, ForAnArm, check_the_idea, for_an_arm, leave_another};
 pub use time::{answer as count_time, straight_to};
+pub use trace::{
+    AboutTheGuess, HopToFind, Map, answer as answer_trace,
+    can_still_change as map_can_still_change, is_set as map_is_set, makes_the_map, map_of,
+};
 pub use your_part::{
     answer as answer_your_part, form_for, has_its_own_version, is_checked as your_part_is_checked,
     is_left as your_part_is_left, is_refused_once, isnt_checked, keeps_its_version,
@@ -43,13 +50,21 @@ const MOST_FILES: usize = 10;
 const MOST_CONCEPTS: usize = 3;
 
 const PRETEST: &str = "pretest";
+const TRACE: &str = "trace";
 const EXPLAIN: &str = "explain";
 const DUE: &str = "due";
 const CLOSE: &str = "close";
 
 pub fn stages_of_yours(has_a_retro: bool) -> Vec<&'static str> {
     let close = has_a_retro.then_some(CLOSE);
-    [PRETEST, EXPLAIN, DUE].into_iter().chain(close).collect()
+    [PRETEST, TRACE, EXPLAIN, DUE]
+        .into_iter()
+        .chain(close)
+        .collect()
+}
+
+pub fn is_the_trace(stage: &LoopStage) -> bool {
+    stage.name == TRACE && stage.arms.is_empty()
 }
 
 fn is_in(run: &TaskRun, stage: &str) -> bool {

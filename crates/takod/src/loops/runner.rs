@@ -653,6 +653,8 @@ async fn start_new(
                 learning_session::form_for(run, arm.may_edit()),
                 part_for_you,
             ) {
+                _ if learning_session::makes_the_map(run, &stage.name) => ForAnArm::MakesTheMap,
+                _ if run.explores() && arm.writes_the_plan() => ForAnArm::PlansWhatIsNext,
                 _ if run.finds_the_idea(&stage.name) => ForAnArm::FindsTheIdea,
                 (Some(form), Some(size)) => ForAnArm::LeavesAPart {
                     form,

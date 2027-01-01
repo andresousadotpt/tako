@@ -447,6 +447,10 @@ impl Connection {
                 id,
                 learning_session::answer_pretest(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::TASK_TRACE => self.reply_later(
+                id,
+                learning_session::answer_trace(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::TASK_TIME => {
                 self.reply(id, learning_session::count_time(&self.daemon, params));
             }

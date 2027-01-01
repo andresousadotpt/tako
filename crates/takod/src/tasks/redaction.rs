@@ -6,6 +6,7 @@ use tako_protocol::learning_session::{LearningSession, Pretest, ShownAt, Topic};
 use tako_protocol::task::{
     Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
 };
+use tako_protocol::trace::{Trace, TraceNow};
 use tako_redact::redact;
 
 pub fn redact_task(task: &mut Task, known_values: &[String]) {
@@ -153,6 +154,22 @@ fn texts_of_the_learning_session(learning: &mut LearningSession) -> Vec<&mut Str
             }
         }
         Some(Pretest::Coming | Pretest::NotReady) | None => {}
+    }
+    if let Some(trace) = &mut learning.trace {
+        texts.extend(texts_of_the_trace(trace));
+    }
+    texts
+}
+
+fn texts_of_the_trace(trace: &mut Trace) -> Vec<&mut String> {
+    let mut texts = vec![&mut trace.follow];
+    texts.extend(trace.files.iter_mut().map(|file| &mut file.path));
+    texts.extend(trace.hops.iter_mut().map(|hop| &mut hop.name));
+    texts.extend(&mut trace.about_your_guess);
+    texts.extend(&mut trace.first_change);
+    if let TraceNow::Asks { question, hint, .. } = &mut trace.now {
+        texts.push(question);
+        texts.extend(hint);
     }
     texts
 }

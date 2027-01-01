@@ -16,6 +16,7 @@ mod item_add;
 pub mod learner_get;
 pub mod list;
 pub mod loop_tools;
+mod map;
 mod notes;
 pub mod output;
 mod passed_tests;

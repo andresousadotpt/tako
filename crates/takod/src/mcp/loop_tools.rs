@@ -12,7 +12,7 @@ use tako_redact::redact;
 
 use super::blank::Leaves;
 use super::tools::schema_object;
-use super::{blank, evidence};
+use super::{blank, evidence, map};
 use crate::daemon::Daemon;
 use crate::loops::record::{RunArm, StageResult, TaskRun};
 use crate::tasks::{self, TakesSteps};
@@ -28,7 +28,8 @@ pub const EVIDENCE_ADD: &str = "evidence_add";
 pub const BLANK_LEAVE: &str = "blank_leave";
 pub const ITEM_ADD: &str = "item_add";
 pub const PRETEST_ASK: &str = "pretest_ask";
-pub const LOOP_TOOLS: [&str; 10] = [
+pub const MAP_SET: &str = "map_set";
+pub const LOOP_TOOLS: [&str; 11] = [
     STEP_ADD,
     RESULT_SET,
     CONCEPT_TAG,
@@ -39,6 +40,7 @@ pub const LOOP_TOOLS: [&str; 10] = [
     BLANK_LEAVE,
     ITEM_ADD,
     PRETEST_ASK,
+    MAP_SET,
 ];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
@@ -83,7 +85,12 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
         blank::tool(leaves)
     });
     let tools = step_add.into_iter().chain(result_set);
-    tools.chain(evidence_add).chain(blank_leave).collect()
+    let map_set = map::is_open_to(&run, &own).then(|| map::tool(&run));
+    tools
+        .chain(evidence_add)
+        .chain(blank_leave)
+        .chain(map_set)
+        .collect()
 }
 
 pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
@@ -158,7 +165,7 @@ pub(super) fn read<T: DeserializeOwned>(arguments: Value, tool: &str) -> Result<
         .map_err(|error| format!("The {tool} arguments are wrong: {error}."))
 }
 
-fn repo_named(run: &TaskRun, named: &str) -> Result<RepoId, String> {
+pub(super) fn repo_named(run: &TaskRun, named: &str) -> Result<RepoId, String> {
     let repos: Vec<&RepoId> = run.places.iter().map(|(repo, _)| repo).collect();
     let found = repos
         .iter()

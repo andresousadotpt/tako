@@ -5,7 +5,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::loop_file::{LoopEntry, LoopStage};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::storage::RepoId;
-use tako_protocol::task::{StepId, TaskId};
+use tako_protocol::task::{Intent, StepId, TaskId};
 use tako_protocol::types::SessionId;
 use tako_redact::redact;
 
@@ -190,7 +190,11 @@ impl TaskRun {
 
     pub fn finds_the_idea(&self, stage: &str) -> bool {
         let is_first = self.place_of_stage(stage) == Some(0);
-        self.learns.is_some() && is_first
+        self.learns.is_some() && is_first && !self.explores()
+    }
+
+    pub fn explores(&self) -> bool {
+        self.learning.intent_of_loop == Some(Intent::Explore)
     }
 
     pub fn hands_over_to_a_later_stage(&self, arm: &RunArm) -> bool {

@@ -14,7 +14,7 @@ enum Moves {
 
 pub fn of(run: &TaskRun) -> Option<Form> {
     let own = run.learns.as_ref()?;
-    if pretest::still_decides(run) {
+    if pretest::still_decides(run) || run.explores() {
         return None;
     }
     let moves = match &own.pretest {

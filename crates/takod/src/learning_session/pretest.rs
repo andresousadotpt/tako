@@ -6,13 +6,15 @@ use tako_protocol::RpcError;
 use tako_protocol::arm::ArmId;
 use tako_protocol::learner::{Ability, HowSkipped, Question};
 use tako_protocol::learning_session::{
-    self as protocol, PretestAnswer, PretestReply, ShownAt, TaskPretestParams, Topic, YouSaid,
+    self as protocol, PretestAnswer, PretestReply, PretestScore, ShownAt, TaskPretestParams, Topic,
+    YouSaid,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::task::Confidence;
 use tako_protocol::types::{Empty, SessionId};
 
-use super::learning_run::record;
+use super::learning_run::{LearningRun, record};
+use super::trace::{self, AboutTheGuess};
 use super::{MOST_CONCEPTS, MOST_FILES, PRETEST, is_in, prompt};
 use crate::daemon::Daemon;
 use crate::learner::events::{Answer, Outcome, What};
@@ -65,6 +67,7 @@ pub struct FromTheCoach {
     pub questions: Vec<AskedQuestion>,
     pub concepts: Vec<String>,
     pub look_for: String,
+    pub about_the_guess: Option<AboutTheGuess>,
 }
 
 pub struct AnsweredFirst {
@@ -229,6 +232,18 @@ pub fn shown(run: &TaskRun) -> Option<protocol::Pretest> {
     })
 }
 
+pub fn score(run: &TaskRun) -> Option<PretestScore> {
+    let Some(Pretest::Asked(asked)) = of(run) else {
+        return None;
+    };
+    let is_over = !asked.is_skipped && asked.open().is_none() && !is_now(run);
+    let was_right = |said: &&Said| said.you == YouSaid::Right;
+    is_over.then(|| PretestScore {
+        right: asked.said.iter().filter(was_right).count(),
+        of: asked.said.len(),
+    })
+}
+
 pub fn answers(run: &TaskRun) -> Vec<AnsweredFirst> {
     let Some(Pretest::Asked(asked)) = of(run) else {
         return Vec::new();
@@ -273,7 +288,8 @@ async fn coach_asks(daemon: Arc<Daemon>, run: TaskRun) {
         return;
     };
     let weakest = daemon.learner().weakest_ability(&own.topic);
-    let text = |_: &[String]| prompt::ask_first(&own.topic, weakest);
+    let guess = learning::first_guess(&daemon, &run);
+    let text = |_: &[String]| prompt::ask_first(own, guess.as_ref(), weakest);
     let part = CoachPart::AsksFirst;
     let asks = async {
         let told = learning::tell_the_coach(&daemon, &run, part, Ability::Understanding, text);
@@ -311,14 +327,19 @@ pub fn is_asked(daemon: &Daemon, arm: &ArmId, asks: FromTheCoach) -> Result<(), 
         let name = prompt::name_of(ability);
         return Err(format!("Give one question with ability {name}."));
     }
-    let topic = run.learns.as_ref().map(|own| &own.topic);
-    let topic = named_by_the_coach(daemon, topic.ok_or(NOT_ASKED_NOW)?, &asks);
-    let level = daemon.learner().level_of(&topic);
+    let own = run.learns.as_ref().ok_or(NOT_ASKED_NOW)?;
+    let topic = named_by_the_coach(daemon, own, &asks);
+    let level = daemon
+        .learner()
+        .level_of(&trace::whole_topic(own.trace.as_ref(), &topic));
     let is_taken = daemon.change_run(&run.session, |run| {
         let is_coming = is_still_to_come(run);
         let own = run.learns.as_mut().filter(|_| is_coming)?;
         own.topic = topic;
         own.level = level;
+        if let Some(trace) = &mut own.trace {
+            trace.about_the_guess = asks.about_the_guess;
+        }
         own.pretest = Some(Pretest::Asked(Asked {
             by: arm.clone(),
             questions: asks.questions,
@@ -333,14 +354,15 @@ pub fn is_asked(daemon: &Daemon, arm: &ArmId, asks: FromTheCoach) -> Result<(), 
     Ok(())
 }
 
-fn named_by_the_coach(daemon: &Daemon, topic: &Topic, asks: &FromTheCoach) -> Topic {
-    let mut topic = topic.clone();
+fn named_by_the_coach(daemon: &Daemon, own: &LearningRun, asks: &FromTheCoach) -> Topic {
+    let mut topic = own.topic.clone();
     if topic.concepts.is_empty() {
         let known = |name: &String| daemon.learner().known_name_of(name);
         let concepts = asks.concepts.iter().take(MOST_CONCEPTS);
         topic.concepts = concepts.map(known).collect();
     }
     if topic.files.is_empty()
+        && own.trace.is_none()
         && let Some((repo, files)) = files_that_show_it(&asks.questions, topic.repo.as_ref())
     {
         topic.repo = Some(repo);

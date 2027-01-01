@@ -145,7 +145,8 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let cast = Cast::read(daemon, &params.session, &folders).await?;
     let cast = cast.for_task(for_task.clone());
     let picked = pick(&loops, &cast, choice.shown())?;
-    let learns = learns(daemon, learn, &picked, &choice.prompt, &folders)?;
+    let dial = dial_of(daemon, &repos).await?;
+    let learns = learns(daemon, learn, &picked, dial, &choice.prompt, &folders)?;
     daemon.add_repos(&params.session, &identified.repos);
     let beginning = Beginning {
         session: &params.session,
@@ -155,7 +156,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         cast: &cast,
         picked: &picked,
         for_task: &for_task,
-        dial: dial_of(daemon, &repos).await?,
+        dial,
         has_a_retro: asks_after_a_session(daemon),
     };
     let places = beginning.places(daemon, &identified).await?;
@@ -201,10 +202,19 @@ pub(super) fn teaches_you(picked: &Loop) -> bool {
     picked.fields.intent == Some(Intent::Learning)
 }
 
+fn traces_a_path_with_you(picked: &Loop, dial: LearningDial) -> bool {
+    let fields = &picked.fields;
+    let has_a_trace = || fields.stages().any(learning_session::is_the_trace);
+    fields.intent == Some(Intent::Explore)
+        && has_a_trace()
+        && !LearningOfRun::new(dial, fields).just_ships()
+}
+
 pub(super) fn learns(
     daemon: &Daemon,
     learn: Option<Learn>,
     picked: &Loop,
+    dial: LearningDial,
     prompt: &str,
     folders: &[(PathBuf, RepoId)],
 ) -> Result<Option<LearningRun>, RpcError> {
@@ -227,7 +237,7 @@ pub(super) fn learns(
             Ok(Some(from_your_level(LearningRun { minutes, ..own })))
         }
         Some(learn) => Ok(Some(from_your_level(LearningRun::of_the_pick(learn)))),
-        None if teaches_you(picked) => {
+        None if teaches_you(picked) || traces_a_path_with_you(picked, dial) => {
             let own = LearningRun::about(prompt, named_in(prompt));
             Ok(Some(from_your_level(own)))
         }

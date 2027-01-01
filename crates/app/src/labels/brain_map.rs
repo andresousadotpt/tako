@@ -273,6 +273,7 @@ fn why(why: WhyItMoved) -> String {
         Question::Guess => "guess",
         Question::Hypothesis => "hypothesis",
         Question::Pretest => "pretest answer",
+        Question::Trace => "hop",
         Question::ExplainBack => "explain-back",
         Question::Blank => "blank",
         Question::Practice => "practice answer",

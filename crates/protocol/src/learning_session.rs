@@ -9,6 +9,7 @@ use crate::note::NoteId;
 use crate::practice::PracticeItem;
 use crate::storage::RepoId;
 use crate::task::{Confidence, Task, TaskId};
+use crate::trace::Trace;
 use crate::types::{Empty, SessionId};
 
 pub const MINUTES: [u32; 2] = [25, 50];
@@ -79,6 +80,12 @@ pub struct LearningSession {
     pub form: Option<Form>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_no_part_for_you: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pretest_score: Option<PretestScore>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_no_path: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Trace>,
     #[serde(default)]
     pub time: TimeUsed,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -87,6 +94,12 @@ pub struct LearningSession {
     pub due: Option<Vec<DueItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Ended>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PretestScore {
+    pub right: usize,
+    pub of: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

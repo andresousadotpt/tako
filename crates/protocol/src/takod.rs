@@ -86,6 +86,7 @@ use crate::storage::{
 use crate::story::DiffStory;
 use crate::task::{CompareId, PlanChange, TaskId};
 use crate::terminal::{GridSize, Terminal, TerminalColors, TerminalListResult, TerminalOpenParams};
+use crate::trace::{TaskTraceParams, TaskTraceResult};
 use crate::trust::{RepoTrust, RepoTrustFile, RepoTrustFileParams, TrustPlace};
 use crate::types::{
     ClientKind, Empty, HelloResult, SessionId, SessionListResult, SessionOpenResult, Status,
@@ -250,6 +251,7 @@ pub trait Takod: Send + Sync {
     ) -> Result<LearningSuggestResult, CallError>;
     fn dismiss_learning(&self, note: &NoteId) -> Result<Empty, CallError>;
     fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError>;
+    fn answer_trace(&self, params: &TaskTraceParams) -> Result<TaskTraceResult, CallError>;
     fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError>;
     fn end_due_items(&self, params: &TaskDueParams) -> Result<Empty, CallError>;
     fn close_compare(
@@ -810,6 +812,10 @@ impl Takod for Client {
 
     fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError> {
         Client::answer_pretest(self, params)
+    }
+
+    fn answer_trace(&self, params: &TaskTraceParams) -> Result<TaskTraceResult, CallError> {
+        Client::answer_trace(self, params)
     }
 
     fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError> {

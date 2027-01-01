@@ -301,6 +301,20 @@ async fn until_the_question_is_asked(daemon: &Daemon, session: &SessionId) {
     }
 }
 
+pub async fn until_your_guess_is_judged(daemon: &Daemon, session: &SessionId) {
+    let waits = || {
+        let task = daemon.task(session)?;
+        Some(explain::gets_a_verdict(&task))
+    };
+    let judged = async {
+        while waits() == Some(true) {
+            tokio::time::sleep(BETWEEN_LOOKS).await;
+        }
+    };
+    let longest = daemon.config().coach.for_a_verdict + BETWEEN_LOOKS;
+    tokio::time::timeout(longest, judged).await.ok();
+}
+
 async fn until_your_part_is_checked(daemon: &Daemon, session: &SessionId) {
     let checks = || {
         let coach = daemon.runs().get(session)?.learning.coach?;
@@ -367,5 +381,8 @@ pub async fn judge(
         return Err(NOT_ASKED_NOW.to_string());
     }
     checked.show(daemon, &run, &guess, coach.ability);
+    if learning_session::asks_with_the_verdict(daemon, &run) {
+        return Ok(ThenAsks::TheIdea);
+    }
     Ok(explain::asks_next(daemon, &run))
 }

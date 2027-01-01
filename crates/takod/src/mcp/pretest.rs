@@ -7,11 +7,12 @@ use tako_protocol::learning_session::ShownAt;
 
 use super::item_add::opened_page;
 use super::loop_tools::{NOT_YOURS, PRETEST_ASK, read, tool as tako_tool};
+use super::map::given_away;
 use super::proof::Proof;
 use super::words::{Words, are_different};
 use crate::daemon::Daemon;
 use crate::learning::{self, CoachPart, place_in_no_telling_order};
-use crate::learning_session::{self, AskedQuestion, FromTheCoach};
+use crate::learning_session::{self, AboutTheGuess, AskedQuestion, FromTheCoach, Map};
 use crate::loops::record::TaskRun;
 
 const CHOICES: usize = 3;
@@ -30,6 +31,14 @@ struct Args {
     concepts: Vec<String>,
     look_for: String,
     questions: Vec<QuestionArgs>,
+    about_the_guess: Option<GuessArgs>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GuessArgs {
+    hop: usize,
+    text: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,8 +55,12 @@ struct QuestionArgs {
 }
 
 pub fn list(daemon: &Daemon, arm: &ArmId) -> Option<Tool> {
-    let (_, coach) = learning::coach_of(daemon, arm)?;
-    (coach.part == CoachPart::AsksFirst).then(tool)
+    let (run, coach) = learning::coach_of(daemon, arm)?;
+    let map = learning_session::map_of(&run);
+    let hops = map
+        .filter(|_| learning::first_guess(daemon, &run).is_some())
+        .map(|map| map.hops.len());
+    (coach.part == CoachPart::AsksFirst).then(|| tool(hops))
 }
 
 pub fn ask(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
@@ -68,13 +81,64 @@ pub fn ask(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, Str
     let asked = |own: QuestionArgs| checked(daemon, &run, &words, own);
     let questions: Result<Vec<AskedQuestion>, String> =
         args.questions.into_iter().map(asked).collect();
+    let questions = questions?;
+    let map = learning_session::map_of(&run);
+    let about = args.about_the_guess;
+    let about_the_guess = match (map, about) {
+        (Some(map), Some(about)) => Some(about_the_guess(map, &words, &about)?),
+        _ => None,
+    };
+    if let Some(map) = map {
+        keeps_the_path(map, &questions, &look_for)?;
+    }
     let asks = FromTheCoach {
-        questions: questions?,
+        questions,
         concepts: concepts?,
         look_for,
+        about_the_guess,
     };
     learning_session::is_asked(daemon, arm, asks)?;
     Ok(ASKED.to_string())
+}
+
+fn about_the_guess(map: &Map, words: &Words, about: &GuessArgs) -> Result<AboutTheGuess, String> {
+    let hops = map.hops.len();
+    let hop = about.hop.checked_sub(1).filter(|hop| *hop < hops);
+    let hop = hop.ok_or_else(|| format!("hop is a number from 1 to {hops}."))?;
+    let text = words.one_line("about_the_guess", &about.text, LONGEST_TEXT)?;
+    if let Some(word) = given_away(map, hop + 1, &text) {
+        return Err(format!(
+            "about_the_guess gives {word} away, and the user still looks for it."
+        ));
+    }
+    Ok(AboutTheGuess { hop, text })
+}
+
+fn keeps_the_path(map: &Map, questions: &[AskedQuestion], look_for: &str) -> Result<(), String> {
+    let texts = questions
+        .iter()
+        .flat_map(|own| own.choices.iter().chain([&own.text, &own.answer]))
+        .map(String::as_str)
+        .chain([look_for]);
+    for text in texts {
+        if let Some(word) = given_away(map, 0, text) {
+            return Err(format!(
+                "You give {word} away, and the user still looks for it. Say it without that name."
+            ));
+        }
+    }
+    let is_a_hop = |own: &AskedQuestion| match &own.at {
+        ShownAt::Code(line) => map.hops.iter().any(|hop| {
+            let file = map.file_of(hop);
+            file.is_some_and(|file| file.repo == line.repo && file.path == line.path)
+                && hop.line == line.line
+        }),
+        ShownAt::Page { .. } => false,
+    };
+    if questions.iter().any(is_a_hop) {
+        return Err("A source is the line of a hop. Give another line that shows it.".to_string());
+    }
+    Ok(())
 }
 
 fn checked(
@@ -133,7 +197,7 @@ fn source(
     }
 }
 
-fn tool() -> Tool {
+fn tool(hops: Option<usize>) -> Tool {
     let text = |longest: usize, about: &str| json!({ "type": "string", "maxLength": longest, "description": about });
     let choice = json!({ "type": "string", "maxLength": LONGEST_CHOICE });
     let question = json!({
@@ -150,7 +214,7 @@ fn tool() -> Tool {
         },
         "required": ["text", "ability", "choices", "right", "answer"]
     });
-    let schema = json!({
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "concepts": { "type": "array", "items": { "type": "string", "maxLength": LONGEST_NAME }, "minItems": 1, "maxItems": MOST_CONCEPTS, "description": "The names of the idea, in the words a developer would search for" },
@@ -159,6 +223,16 @@ fn tool() -> Tool {
         },
         "required": ["concepts", "look_for", "questions"]
     });
+    if let Some(hops) = hops {
+        schema["properties"]["about_the_guess"] = json!({
+            "type": "object",
+            "properties": {
+                "hop": { "type": "integer", "minimum": 1, "maximum": hops, "description": "The number of the hop that says something about the user's first guess" },
+                "text": text(LONGEST_TEXT, "What that hop says about the guess. The user reads it after they found the hop"),
+            },
+            "required": ["hop", "text"]
+        });
+    }
     tako_tool(PRETEST_ASK, ABOUT, schema)
 }
 

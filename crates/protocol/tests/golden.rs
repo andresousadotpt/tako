@@ -96,9 +96,9 @@ use tako_protocol::learner::{
 };
 use tako_protocol::learning_session::{
     ClearedSkip, DueItem, Ended, Form, Learn, LearningDismissParams, LearningSession,
-    LearningSuggestParams, LearningSuggestResult, Pretest, PretestAnswer, PretestReply, ShownAt,
-    Suggestion, TaskDueParams, TaskPretestParams, TaskTimeParams, TimeReply, TimeUsed, Topic,
-    WhySuggested, YouSaid,
+    LearningSuggestParams, LearningSuggestResult, Pretest, PretestAnswer, PretestReply,
+    PretestScore, ShownAt, Suggestion, TaskDueParams, TaskPretestParams, TaskTimeParams, TimeReply,
+    TimeUsed, Topic, WhySuggested, YouSaid,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -193,6 +193,9 @@ use tako_protocol::terminal::{
     Terminal, TerminalAttachParams, TerminalAttachResult, TerminalChanged, TerminalColors,
     TerminalExit, TerminalExited, TerminalListParams, TerminalListResult, TerminalOpenParams,
     TerminalParams, TerminalResizeParams, TerminalStart, TerminalsRunningData,
+};
+use tako_protocol::trace::{
+    Hop, HowFound, MapFile, TaskTraceParams, TaskTraceResult, Trace, TraceNow, TraceReply,
 };
 use tako_protocol::trust::{
     ArmConfig, ChangeKind, DiffLine, DiffRun, LineChange, RepoTrust, RepoTrustFile,
@@ -631,6 +634,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(explain_messages());
     all.extend(blank_messages());
     all.extend(pretest_messages());
+    all.extend(trace_messages());
     all.extend(the_end_of_a_learning_session());
     all.extend(retro_messages());
     all.extend(note_messages());
@@ -4804,6 +4808,9 @@ fn learning_session() -> LearningSession {
         pretest: None,
         form: Some(Form::TryFirst),
         has_no_part_for_you: false,
+        pretest_score: None,
+        has_no_path: false,
+        trace: None,
         time: TimeUsed {
             seconds: 640,
             has_no_limit: false,
@@ -4879,6 +4886,91 @@ fn shows_learning(learning: LearningSession) -> String {
     task.learning = Some(learning);
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn trace_messages() -> Vec<(&'static str, String)> {
+    let reply = |reply: TraceReply| {
+        let params = TaskTraceParams {
+            session: session(),
+            task: task_id(),
+            hop: 1,
+            reply,
+            seconds: 42,
+        };
+        request(method::TASK_TRACE, Some(value(params)))
+    };
+    let file = |path: &str, you_knew_it| MapFile {
+        repo: RepoId("github.com/example/sync-service".to_string()),
+        path: path.to_string(),
+        lines: 84,
+        you_knew_it,
+    };
+    let hop = |file, line, name: &str, how| Hop {
+        file,
+        line,
+        name: name.to_string(),
+        how,
+    };
+    let trace = Trace {
+        follow: "Follow a write from the client to the row in the database.".to_string(),
+        files: vec![file("sync/client.ts", false), file("lib/net.ts", true)],
+        imports: vec![(0, 1)],
+        hops: vec![hop(0, 31, "push()", HowFound::AtOnce)],
+        now: TraceNow::Asks {
+            question: "Where does it compare versions?".to_string(),
+            hint: Some("Look at what the route calls.".to_string()),
+            not_in: Some(1),
+        },
+        about_your_guess: Some("It reads a version number, not a timestamp.".to_string()),
+        first_change: None,
+    };
+    let shows = |trace: Option<Trace>| {
+        shows_learning(LearningSession {
+            pretest_score: Some(PretestScore { right: 1, of: 3 }),
+            has_no_path: trace.is_none(),
+            trace,
+            form: None,
+            ..learning_session()
+        })
+    };
+    let ended = Trace {
+        hops: vec![
+            hop(0, 31, "push()", HowFound::WithAHint),
+            hop(1, 12, "send()", HowFound::OnTheSecondTry),
+            hop(0, 40, "done()", HowFound::Shown),
+        ],
+        now: TraceNow::Ended,
+        first_change: Some("Test two edits with the same version.".to_string()),
+        ..trace.clone()
+    };
+    let over = Trace {
+        now: TraceNow::Over,
+        ..ended.clone()
+    };
+    vec![
+        ("task-changed-trace-asks", shows(Some(trace))),
+        ("task-changed-trace-ended", shows(Some(ended))),
+        ("task-changed-trace-over", shows(Some(over))),
+        ("task-changed-trace-no-path", shows(None)),
+        (
+            "task-trace-its-here-request",
+            reply(TraceReply::ItsHere { file: 1 }),
+        ),
+        (
+            "task-trace-words-request",
+            reply(TraceReply::Words {
+                text: "net.ts".to_string(),
+            }),
+        ),
+        ("task-trace-hint-request", reply(TraceReply::Hint)),
+        ("task-trace-show-me-request", reply(TraceReply::ShowMe)),
+        ("task-trace-skip-request", reply(TraceReply::Skip)),
+        ("task-trace-go-on-request", reply(TraceReply::GoOn)),
+        (
+            "task-trace-response",
+            result(TaskTraceResult { is_an_answer: true }),
+        ),
+    ]
 }
 
 fn pretest_messages() -> Vec<(&'static str, String)> {

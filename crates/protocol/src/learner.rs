@@ -24,6 +24,7 @@ pub enum Question {
     Guess,
     Hypothesis,
     Pretest,
+    Trace,
     ExplainBack,
     Blank,
     Practice,

@@ -14,11 +14,16 @@ stages:
           - Explain each word that has a special meaning in this codebase.
           - For code that looks strange, find the reason: read its history with tako's history tool, and the docs and ADRs next to it. Name the commit or the file that says why.
           - Name the 1 or 2 people who know the area of their goal best, from the same history. Ask the tool for each file or folder that matters, not only for the whole repo. Say how many commits, and when the last one was.
+    - stage: pretest
+    - stage: trace
     - stage: compare
+    - stage: explain
+    - stage: due
+    - stage: close
     - stage: plan
       arms: [splitter]
       prompt: |
-          Don't plan a code change. Plan a learning path for the user, who does each step.
+          Don't plan a code change. Plan the next learning sessions of the user, who does each step.
 
           - Write 3 to 6 steps, only for what their goal needs. Each one takes 15 to 30 minutes.
           - Name the files to read, or the one path to follow through the code.

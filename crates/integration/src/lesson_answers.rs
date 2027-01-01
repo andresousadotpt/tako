@@ -1,15 +1,19 @@
 use tako_protocol::blank::{BlankReply, BlankState, TaskBlankParams};
 use tako_protocol::client::{CallError, Client};
 use tako_protocol::explain::{ExplainReply, ExplainState, TaskExplainParams};
-use tako_protocol::learning_session::{Pretest, PretestReply, TaskDueParams, TaskPretestParams};
+use tako_protocol::learning_session::{
+    LearningSession, Pretest, PretestReply, TaskDueParams, TaskPretestParams,
+};
 use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
 use tako_protocol::task::Task;
+use tako_protocol::trace::{TaskTraceParams, TraceNow, TraceReply};
 use tako_protocol::types::Empty;
 
 const SECONDS: u32 = 20;
 
 enum Answer {
     Pretest(PretestReply),
+    Trace { hop: usize, reply: TraceReply },
     Part(BlankReply),
     Idea(ExplainReply),
     SkipTheRest,
@@ -34,6 +38,9 @@ fn next_answer(task: &Task, your_words: &str) -> Option<Answer> {
     });
     if let Some(reply) = of_the_pretest {
         return Some(Answer::Pretest(reply));
+    }
+    if let Some(answer) = next_hop(learning) {
+        return Some(answer);
     }
     if task.retro == Some(Retro::Open) {
         return Some(Answer::SkipTheLastLine);
@@ -62,6 +69,18 @@ fn next_answer(task: &Task, your_words: &str) -> Option<Answer> {
     }
 }
 
+fn next_hop(learning: &LearningSession) -> Option<Answer> {
+    let hop = learning.trace.as_ref().map_or(0, |own| own.hops.len());
+    let now = learning.trace.as_ref().map(|own| &own.now);
+    let reply = match now {
+        Some(TraceNow::Asks { .. }) => TraceReply::ShowMe,
+        Some(TraceNow::Ended) => TraceReply::GoOn,
+        None if learning.has_no_path => TraceReply::GoOn,
+        Some(TraceNow::Over) | None => return None,
+    };
+    Some(Answer::Trace { hop, reply })
+}
+
 fn send(app: &Client, task: &Task, answer: Answer) -> Result<Empty, CallError> {
     let (session, task) = (task.session.clone(), task.task.clone());
     match answer {
@@ -71,6 +90,15 @@ fn send(app: &Client, task: &Task, answer: Answer) -> Result<Empty, CallError> {
             reply,
             seconds: SECONDS,
         }),
+        Answer::Trace { hop, reply } => app
+            .answer_trace(&TaskTraceParams {
+                session,
+                task,
+                hop,
+                reply,
+                seconds: SECONDS,
+            })
+            .map(|_| Empty {}),
         Answer::Part(reply) => app.answer_blank(&TaskBlankParams {
             session,
             task,
@@ -94,8 +122,9 @@ fn send(app: &Client, task: &Task, answer: Answer) -> Result<Empty, CallError> {
 fn what_you_see(task: &Task) -> String {
     let form = task.learning.as_ref().and_then(|own| own.form);
     format!(
-        "pretest: {:?}\nform: {form:?}\nyour part: {:?}\nexplain back: {:?}\nretro: {:?}",
+        "pretest: {:?}\ntrace: {:?}\nform: {form:?}\nyour part: {:?}\nexplain back: {:?}\nretro: {:?}",
         task.pretest(),
+        task.trace(),
         task.blank,
         task.explain,
         task.retro,

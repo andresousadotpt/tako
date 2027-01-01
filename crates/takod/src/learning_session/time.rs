@@ -4,6 +4,7 @@ use tako_protocol::RpcError;
 use tako_protocol::learning_session::{TaskTimeParams, TimeReply, TimeUsed};
 use tako_protocol::types::Empty;
 
+use super::trace::Trace;
 use super::{CLOSE, EXPLAIN};
 use crate::daemon::Daemon;
 use crate::loops::record::TaskRun;
@@ -48,7 +49,8 @@ pub fn straight_to(run: &TaskRun) -> Option<&'static str> {
     if !own.time.is_over(own.minutes) {
         return None;
     }
-    let still_explains = own.your_part.is_yours && !own.idea.is_open;
+    let did_a_part = own.your_part.is_yours || own.trace.as_ref().is_some_and(Trace::has_begun);
+    let still_explains = did_a_part && !own.idea.is_open;
     Some(if still_explains { EXPLAIN } else { CLOSE })
 }
 

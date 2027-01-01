@@ -38,6 +38,7 @@ pub struct LoopTest {
     pub arms: Arms,
     pub home: Arc<TempHome>,
     pub repo: tempfile::TempDir,
+    other_repo: Option<tempfile::TempDir>,
     setup: Setup,
 }
 
@@ -77,16 +78,24 @@ fn script(home: &Path, agent: &str, opens: &str, turns: &str) -> String {
     format!("log: {log}\nsteps:\n{OPENS}{opens}\n{turns}")
 }
 
-fn open(home: &Arc<TempHome>, repo: &Path, setup: Setup) -> Arms {
+fn open(home: &Arc<TempHome>, repos: &[&Path], setup: Setup) -> Arms {
     let takod = TestTakod::start_shared(Arc::clone(home), |config| {
         config.coach = setup.coach;
         config.shipped_agents = Vec::new();
         (setup.change)(config);
     });
     match setup.works_in {
-        WorksIn::TheRepo => Arms::open(takod, &[repo]),
+        WorksIn::TheRepo => Arms::open(takod, repos),
         WorksIn::NoFolder => Arms::open(takod, &[]),
     }
+}
+
+fn paths<'a>(repo: &'a tempfile::TempDir, other: Option<&'a tempfile::TempDir>) -> Vec<&'a Path> {
+    [Some(repo), other]
+        .into_iter()
+        .flatten()
+        .map(|repo| repo.path())
+        .collect()
 }
 
 impl LoopTest {
@@ -146,8 +155,34 @@ impl LoopTest {
         LoopTest::set_up(repo, setup, fake_agent, loop_file, actors)
     }
 
+    pub fn prepare_in_two_repos(
+        repos: [tempfile::TempDir; 2],
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
+        let setup = Setup {
+            works_in: WorksIn::TheRepo,
+            coach: CoachTimes::default(),
+            change: |_| {},
+        };
+        let [repo, other] = repos;
+        LoopTest::set_up_in(repo, Some(other), setup, fake_agent, loop_file, actors)
+    }
+
     fn set_up(
         repo: tempfile::TempDir,
+        setup: Setup,
+        fake_agent: &str,
+        loop_file: &str,
+        actors: &[Actor],
+    ) -> LoopTest {
+        LoopTest::set_up_in(repo, None, setup, fake_agent, loop_file, actors)
+    }
+
+    fn set_up_in(
+        repo: tempfile::TempDir,
+        other_repo: Option<tempfile::TempDir>,
         setup: Setup,
         fake_agent: &str,
         loop_file: &str,
@@ -179,9 +214,10 @@ impl LoopTest {
         }
         fs::write(home.path().join("loops/ship.yaml"), loop_file).unwrap();
         LoopTest {
-            arms: open(&home, repo.path(), setup),
+            arms: open(&home, &paths(&repo, other_repo.as_ref()), setup),
             home,
             repo,
+            other_repo,
             setup,
         }
     }
@@ -192,13 +228,15 @@ impl LoopTest {
             arms,
             home,
             repo,
+            other_repo,
             setup,
         } = self;
         drop(arms);
         LoopTest {
-            arms: open(&home, repo.path(), setup),
+            arms: open(&home, &paths(&repo, other_repo.as_ref()), setup),
             home,
             repo,
+            other_repo,
             setup,
         }
     }
