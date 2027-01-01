@@ -265,7 +265,7 @@ async fn goes_on(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
     if let Some(outcome) = ended.flatten().ok_or_else(closed)? {
         counts(daemon, run, outcome);
     }
-    runner::goes_on_after_your_part(daemon, &run.session).await
+    runner::goes_on_after_your_part(daemon, run).await
 }
 
 pub fn is_checked(daemon: &Arc<Daemon>, run: &TaskRun, check: &BlankCheck) {

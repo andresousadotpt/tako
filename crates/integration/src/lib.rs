@@ -4,6 +4,7 @@ pub mod chat_model;
 pub mod development_build;
 pub mod git;
 pub mod language_servers;
+pub mod lesson_answers;
 pub mod lessons;
 pub mod loops;
 pub mod no_downloads;

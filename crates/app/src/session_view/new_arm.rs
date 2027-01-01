@@ -51,7 +51,12 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
         let asks = self.first_message(target, cx).is_some();
-        let composer = self.composer(target, window, cx).into_any_element();
+        if let Some(pick) = self.shown_pick(cx).filter(|_| info.arms.is_empty()) {
+            return SessionView::pick_in_an_empty_session(pick)
+                .debug_selector(|| "new-arm-state".to_string())
+                .into_any_element();
+        }
+        let composer = self.pick_or_composer(target, window, cx);
         let state = if asks {
             self.ask_page(target, composer, cx)
         } else if info.arms.is_empty() {

@@ -18,11 +18,11 @@ use crate::labels::flash_round as labels;
 use crate::labels::practice;
 use crate::parts::button::{ButtonKind, NamedButton, button, text_button};
 use crate::parts::menu::opens_a_menu;
-use crate::parts::numbered_choice::{Checked, Look, numbered_choice};
+use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{question_card, question_title, question_trouble};
 use crate::parts::repo_badge::{BadgeSize, badge_unless_scratch};
 use crate::practice_page::popover::{READ_THIS_WIDTH, SOURCE_WIDTH, popover, read_this, source};
-use crate::practice_page::rows::{code_box, error_box, rating_row};
+use crate::practice_page::rows::{checked_choices, rating_row, shown_on_ice};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
@@ -393,23 +393,10 @@ fn question(round: &Round, trouble: Option<Div>, cx: &App) -> Vec<Div> {
             .text_color(hsla(palette.tako_blue_text))
             .child(labels::THE_ARMS_ARE_DONE)
     });
-    let framed = |block: Div| {
-        block
-            .mt(px(8.))
-            .border_1()
-            .border_color(hsla(palette.ice_strong))
-            .bg(hsla(palette.background))
-    };
-    let code = item.code.as_deref().map(|code| {
-        framed(code_box(&visible_lines(code), cx)).debug_selector(|| "flash-code".to_string())
-    });
-    let error = item
-        .error
-        .as_deref()
-        .map(|error| framed(error_box(error, cx)));
-    [Some(title), is_the_last, trouble, code, error]
+    [Some(title), is_the_last, trouble]
         .into_iter()
         .flatten()
+        .chain(shown_on_ice(item, cx))
         .collect()
 }
 
@@ -437,24 +424,10 @@ fn checked(round: &Round, answered: &Answered, cx: &App) -> Div {
     let Asks::Choice { choices } = &round.item.asks else {
         return div();
     };
-    let is_right = answered.result.verdict == Verdict::Right;
-    let right = right_choice(round, &answered.result).map(|(choice, _)| choice);
-    let look = |place: usize| {
-        let is_yours = answered.choice == Some(place);
-        let checked = match (is_yours, is_right) {
-            (true, true) => Some(Checked::Right),
-            (true, false) => Some(Checked::Wrong),
-            (false, _) => (right == Some(place)).then_some(Checked::Right),
-        };
-        Look {
-            checked,
-            ..Look::default()
-        }
-    };
-    rows().children(choices.iter().enumerate().map(|(place, text)| {
-        numbered_choice(place, visible(text), look(place), cx)
-            .debug_selector(move || format!("flash-choice-{}", place + 1))
-    }))
+    let shown = checked_choices(choices, answered.choice, &answered.result, cx).enumerate();
+    rows().children(
+        shown.map(|(place, row)| row.debug_selector(move || format!("flash-choice-{}", place + 1))),
+    )
 }
 
 fn right_answer_in_one_line(result: &PracticeAnswerResult, cx: &App) -> Option<Div> {

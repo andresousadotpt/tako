@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tako_integration::TestTakod;
 use tako_integration::arms::{Arms, params};
 use tako_integration::git::git;
+use tako_integration::lesson_answers::answer_the_lesson;
 use tako_integration::real_agent::{self, sample_repo, setting, use_your_path};
 use tako_protocol::arm::{ArmId, ArmUpdate};
 use tako_protocol::guess::{GuessAnswer, GuessReply, TaskAnswerParams};
@@ -41,7 +42,7 @@ const NOTHING_FROM_YOU: Case = Case {
     your_guess: None,
 };
 
-const CASES: [Case; 7] = [
+const CASES: [Case; 8] = [
     Case {
         name: "feature",
         prompt: "Add a `limit` option to Queue. When the queue is full, push() returns false and drops the job. Else it returns true.",
@@ -75,6 +76,14 @@ const CASES: [Case; 7] = [
     Case {
         name: "explore",
         prompt: "I'm new in this repo. How does a job get from push() to its result?",
+        ..NOTHING_FROM_YOU
+    },
+    Case {
+        name: "learning",
+        prompt: "How does retry() keep the error of the last try?",
+        your_words: Some(
+            "Each catch puts its error in a variable outside the loop, so the last one is still there when the loop ends.",
+        ),
         ..NOTHING_FROM_YOU
     },
     Case {
@@ -275,7 +284,13 @@ impl Try {
             match &task.run.as_ref().unwrap().state {
                 LoopRunState::Running => {}
                 LoopRunState::Done => return,
-                LoopRunState::WaitsForYourPart => panic!("no test leaves a part for you"),
+                LoopRunState::WaitsForYourPart => {
+                    let words = case.your_words.expect("no answer for a part of yours");
+                    let app = &self.arms.app;
+                    if let Some(said) = answer_the_lesson(app, &task, words) {
+                        println!("---- a step of the learning session\n{said}");
+                    }
+                }
                 LoopRunState::WaitsForGo => {
                     let plan = task.plan.as_ref().unwrap();
                     assert_eq!(plan.state, PlanState::Waiting, "the plan has no steps");

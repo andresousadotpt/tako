@@ -61,7 +61,7 @@ In Auto, the Writer always starts. The other arms of the loop start only for a r
 | Splitter            | Two or more repos. Or a new area or high stakes, when the prompt names more than docs |
 | Tester and Reviewer | Always, except when the prompt names nothing but docs, like "Fix a typo in README.md" |
 | Skeptic             | High stakes                                                                           |
-| Researcher          | The research intent                                                                   |
+| Researcher          | The research or the learning intent                                                   |
 
 - **The others say "not needed"** in the plan. **Add** starts one for this task only, and **Remove** leaves one out.
 - **Your own arms always start.** So does an arm with a job of its own in a stage, like the Splitter that lists ideas in the debug loop.
@@ -113,7 +113,7 @@ tako uses the first of these that is set:
 
 Before an arm writes, tako shows the loop and its arms. You can change them, then press **Go**. The arms that only read start at once. The [urgent loop](urgent.md) doesn't wait for **Go**. In Auto, a small task gets only the arms it needs, like the Reader and the Writer.
 
-In the command palette, [type `/`](../../design/previews/build-your-own/230-palette-loops.png) to see your loops. ⌘↵ starts your text in the urgent loop.
+In the command palette, [type `/`](../../design/previews/build-your-own/230-palette-loops.png) to see your loops. ⌘↵ starts your text in the urgent loop. `/learning` needs no task: it [asks what you want to learn](learning.md).
 
 **Change** next to the loop's name picks another one, until you press **Go**. The new loop starts from its first stage, and the old steps go.
 

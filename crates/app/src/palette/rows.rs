@@ -81,6 +81,14 @@ impl NewTask {
             LoopOfTask::Named(name) => with_the_name(name, &self.prompt),
         }
     }
+
+    pub fn in_words(&self) -> String {
+        if self.prompt.is_empty() {
+            self.prompt_with_its_loop().trim().to_string()
+        } else {
+            self.prompt.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -405,14 +413,15 @@ pub fn new_session_row(prompt: &str, runs: LoopOfTask, card: bool, lists: &Lists
         Some(folder) => labels::in_folder(&sessions::folder_name(folder)),
         None => NO_FOLDER.to_string(),
     };
+    let task = NewTask {
+        prompt: prompt.to_string(),
+        folder: lists.folder.map(Path::to_path_buf),
+        runs,
+    };
     Row {
-        pick: Pick::NewSession(NewTask {
-            prompt: prompt.to_string(),
-            folder: lists.folder.map(Path::to_path_buf),
-            runs,
-        }),
+        title: labels::new_session_with(&task.in_words()),
+        pick: Pick::NewSession(task),
         mark: Mark::Icon(IconName::Plus),
-        title: labels::new_session_with(prompt),
         detail: Some(detail),
         badges: folder
             .iter()

@@ -9,9 +9,9 @@ use crate::palette::view::{self as palette_view, OnlyGroup};
 use crate::parts::picture_cards;
 use crate::pull_requests::merge_order;
 use crate::{
-    clear_card, compare_card, editor, explain_card, flash_round, focus, guess_card, menus,
-    new_session, notes_page, plan_card, practice_page, session_view, settings_page, shell,
-    terminal_tab,
+    clear_card, compare_card, editor, explain_card, flash_round, focus, guess_card,
+    learning_session, menus, new_session, notes_page, plan_card, practice_page, session_view,
+    settings_page, shell, terminal_tab,
 };
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
@@ -125,6 +125,7 @@ pub fn register(cx: &mut App) {
     compare_card::bind_keys(cx);
     guess_card::bind_keys(cx);
     explain_card::bind_keys(cx);
+    learning_session::bind_keys(cx);
     clear_card::bind_keys(cx);
     flash_round::bind_keys(cx);
     practice_page::bind_keys(cx);

@@ -18,7 +18,11 @@ pub fn high_stakes(path: &str) -> String {
 
 pub fn see(path: &str, line: u32) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
-    format!("See {name}:{line}")
+    see_all_of(name, line)
+}
+
+pub fn see_all_of(path: &str, line: u32) -> String {
+    format!("See {path}:{line}")
 }
 
 pub fn right(why: &str) -> String {

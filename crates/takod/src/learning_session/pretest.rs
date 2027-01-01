@@ -406,7 +406,7 @@ pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         }
         Then::GoesOn => {}
     }
-    runner::goes_on_after_your_part(&daemon, &params.session).await?;
+    runner::goes_on_after_your_part(&daemon, &run).await?;
     Ok(Empty {})
 }
 

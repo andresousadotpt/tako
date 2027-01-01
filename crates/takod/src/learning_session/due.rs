@@ -115,9 +115,9 @@ pub async fn answer(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
         let own = run.learns.as_ref();
         run.task == params.task && is_in(run, DUE) && own.is_some_and(|own| own.due.is_some())
     };
-    if !run.is_some_and(|run| waits(&run)) {
+    let Some(run) = run.filter(waits) else {
         return Err(RpcError::invalid_request(NOT_NOW));
-    }
-    runner::goes_on_after_your_part(&daemon, &params.session).await?;
+    };
+    runner::goes_on_after_your_part(&daemon, &run).await?;
     Ok(Empty {})
 }

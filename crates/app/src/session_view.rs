@@ -20,6 +20,7 @@ use tako_app::live_sessions::{Ending, History, LiveSession};
 use tako_protocol::agent::{Agent, AgentSource, AgentState, PermissionMode, shown_name};
 use tako_protocol::arm::{ArmId, ArmStartParams, ArmStartResult};
 use tako_protocol::ask::{ErrorSource, FirstMessage, ShownError};
+use tako_protocol::learning_session::Learn;
 use tako_protocol::mode::{ArmModeOutcome, SessionSetModeResult};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::permission::{PermissionAsked, PermissionId};
@@ -51,6 +52,8 @@ use crate::keep_rule::selection_menu::SelectionMenu;
 use crate::labels::notes::asks_to_save_the_answer;
 use crate::labels::pull_request_story::ASK_ABOUT_IT;
 use crate::labels::{self, Composer};
+use crate::learning_session::PickAnother;
+use crate::learning_session::cards::LearningCards;
 use crate::link_state::LinkState;
 use crate::loop_run::LoopRunCard;
 use crate::loop_run::in_view::{self, StripInView};
@@ -86,6 +89,7 @@ use crate::trust::round::Round;
 use crate::trust::stage::{self, Answer, Scene, Stage};
 use crate::{editor, loop_line, terminal_tab};
 
+use self::learning::{asks_what_to_learn, follow_the_cards};
 use self::loops::{NotStarted, controls_of};
 use self::sign_in::SigningIn;
 
@@ -94,6 +98,7 @@ mod composer_card;
 mod debt_reminder;
 mod flash_round;
 mod kept_rules;
+pub mod learning;
 mod loops;
 mod new_arm;
 pub mod saved_answers;
@@ -172,6 +177,7 @@ pub struct SessionView {
     compare_cards: Entity<CompareCards>,
     guess_card: Entity<GuessCard>,
     explain_card: Entity<ExplainCard>,
+    learning: LearningCards,
     flash_round: Entity<FlashRound>,
     clear_card: Entity<ClearCard>,
     debt_reminder: Entity<DebtReminder>,
@@ -264,7 +270,7 @@ impl SessionView {
         let trust_prompt = cx.new(|_| TrustPrompt::new(connection.clone()));
         let plan_card = cx.new(|_| PlanCard::new(connection.clone()));
         let this = cx.weak_entity();
-        let loop_run = cx.new(|_| LoopRunCard::new(connection.clone(), this.clone()));
+        let loop_run = cx.new(|cx| LoopRunCard::new(connection.clone(), this.clone(), window, cx));
         let strip_in_view = cx.new(|cx| StripInView::new(loop_run.clone(), this, cx));
         let loop_menu = cx.new(|_| LoopMenu::new(connection.clone()));
         let task_controls = controls_of(&loop_menu, cx);
@@ -274,6 +280,7 @@ impl SessionView {
         let guess_card = cx.new(|cx| GuessCard::new(connection.clone(), cx));
         let retro_card = cx.new(|_| RetroCard::new(connection.clone()));
         let explain_card = cx.new(|cx| ExplainCard::new(connection.clone(), cx));
+        let learning = LearningCards::new(&connection, window, cx);
         let flash_round = cx.new(|cx| FlashRound::new(connection.clone(), cx));
         let clear_card = cx.new(|_| ClearCard::new(connection.clone()));
         let debt_reminder = cx.new(|_| DebtReminder::new(connection.clone()));
@@ -283,9 +290,28 @@ impl SessionView {
         let after_merge = cx.new(|cx| AfterMergeView::new(connection.clone(), cx));
         let review_card = cx.new(|cx| ReviewCard::new(connection.clone(), side_pane.clone(), cx));
         let activity = side_pane.read(cx).activity().clone();
-        let subscriptions = vec![
+        let of_the_lesson = follow_the_cards(&learning, window, cx);
+        let pick_another = |view: &mut SessionView, window: &mut Window, cx: &mut Context<_>| {
+            view.opens_the_pick(None, window, cx)
+        };
+        let mut subscriptions = vec![
+            cx.subscribe_in(
+                &loop_run,
+                window,
+                move |view, _, _: &PickAnother, window, cx| pick_another(view, window, cx),
+            ),
+            cx.subscribe_in(
+                &plan_card,
+                window,
+                move |view, _, _: &PickAnother, window, cx| pick_another(view, window, cx),
+            ),
             cx.observe(&guess_card, |_, _, cx| cx.notify()),
-            cx.observe(&explain_card, |_, _, cx| cx.notify()),
+            cx.observe(&explain_card, |view, _, cx| {
+                if view.teaches_you(cx) {
+                    view.remeasure_the_task(cx);
+                }
+                cx.notify();
+            }),
             cx.observe(&flash_round, |_, _, cx| cx.notify()),
             cx.observe(&clear_card, |_, _, cx| cx.notify()),
             cx.observe(&debt_reminder, |view, _, cx| {
@@ -404,6 +430,7 @@ impl SessionView {
                 view.pick_mode(*mode, cx);
             }),
         ];
+        subscriptions.extend(of_the_lesson);
         SessionView {
             connection,
             side_pane,
@@ -415,6 +442,7 @@ impl SessionView {
             compare_cards,
             guess_card,
             explain_card,
+            learning,
             flash_round,
             clear_card,
             debt_reminder,
@@ -479,6 +507,7 @@ impl SessionView {
     pub fn leave(&mut self, cx: &mut Context<SessionView>) {
         self.flash_round
             .update(cx, |round, cx| round.you_look_at(None, false, cx));
+        self.learning.show(None, cx);
         self.clear_card.update(cx, |card, cx| card.show(None, cx));
         self.debt_reminder
             .update(cx, |reminder, cx| reminder.show(None, cx));
@@ -525,6 +554,9 @@ impl SessionView {
     }
 
     pub fn how_the_explain_ended(&self, cx: &App) -> Option<AnyElement> {
+        if self.teaches_you(cx) {
+            return self.how_the_lesson_ended(cx);
+        }
         let explain = self.task(cx)?.explain.as_ref()?;
         let button = self
             .live(cx)
@@ -738,6 +770,7 @@ impl SessionView {
     }
 
     pub fn show(&mut self, session: SessionId, cx: &mut Context<SessionView>) {
+        self.learning.show(Some(&session), cx);
         self.clear_card
             .update(cx, |card, cx| card.show(Some(&session), cx));
         self.debt_reminder
@@ -1871,8 +1904,14 @@ impl SessionView {
         let session = self.live(cx)?;
         let task = session.info().task.clone();
         let task_rows = self.task_rows(cx);
-        let Target::Arm(arm) = self.target(cx) else {
-            let shows_the_task = task.is_some() && session.info().arms.is_empty();
+        let hides_every_arm = self.hides_every_arm(cx);
+        let shown_arm = match self.target(cx) {
+            Target::Arm(arm) if !hides_every_arm => Some(arm),
+            Target::Arm(_) | Target::NewArm => None,
+        };
+        let Some(arm) = shown_arm else {
+            let shows_the_task =
+                task.is_some() && (hides_every_arm || session.info().arms.is_empty());
             return shows_the_task.then(|| RowsNow {
                 arm: None,
                 rows: task_rows.count(),
@@ -1988,6 +2027,9 @@ impl SessionView {
         let Some(session) = self.session.clone() else {
             return;
         };
+        if target == Target::NewArm && asks_what_to_learn(&prompt) {
+            return self.opens_the_pick(None, window, cx);
+        }
         self.debt_reminder
             .update(cx, |reminder, cx| reminder.goes_away(cx));
         match target {
@@ -2032,7 +2074,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<SessionView>,
     ) {
-        let starting = match self.call_start_arm(&session, &prompt, None, &self.agents, cx) {
+        let starting = match self.call_start_arm(&session, &prompt, None, None, &self.agents, cx) {
             Ok(starting) => starting,
             Err(error) => {
                 self.composer_error = Some(error);
@@ -2071,13 +2113,16 @@ impl SessionView {
                 connection.list_agents(cx),
             )
         });
+        if asks_what_to_learn(&prompt) {
+            return self.start_with_the_pick(session, agent, loading, window, cx);
+        }
         cx.spawn_in(window, async move |view, cx| {
             let started = async {
                 loading.await?;
                 let agents = listing.await?.agents;
                 let starting = view
                     .update(cx, |view, cx| {
-                        view.call_start_arm(&session, &prompt, agent, &agents, cx)
+                        view.call_start_arm(&session, &prompt, None, agent, &agents, cx)
                     })
                     .map_err(|error| NotStarted::from(error.to_string()))??;
                 starting.await.map_err(NotStarted::from)
@@ -2096,6 +2141,7 @@ impl SessionView {
         &self,
         session: &SessionId,
         prompt: &str,
+        learn: Option<Learn>,
         picked_agent: Option<String>,
         agents: &[Agent],
         cx: &mut Context<SessionView>,
@@ -2118,7 +2164,7 @@ impl SessionView {
             model: None,
             arm_file: None,
             open_file,
-            learn: None,
+            learn,
         };
         Ok(self
             .connection
@@ -2262,6 +2308,7 @@ impl SessionView {
             let focus = self.explain_card.read(cx).where_you_answer(cx);
             focus.into_iter().for_each(|focus| focus.focus(window, cx));
         }
+        self.follow_the_lesson(window, cx);
         let hides = self
             .task(cx)
             .is_some_and(|task| task.guess_to_wait_for().is_some());
@@ -2392,9 +2439,10 @@ impl SessionView {
         match &self.picked {
             Some(Target::Arm(arm)) if known(arm) => Target::Arm(arm.clone()),
             Some(Target::NewArm) => Target::NewArm,
-            _ => live
-                .and_then(|live| live.info().arms.first())
-                .map_or(Target::NewArm, |first| Target::Arm(first.arm.clone())),
+            _ => self.arm_that_teaches(cx).unwrap_or_else(|| {
+                let first = live.and_then(|live| live.info().arms.first());
+                first.map_or(Target::NewArm, |first| Target::Arm(first.arm.clone()))
+            }),
         }
     }
 
@@ -2613,7 +2661,7 @@ impl SessionView {
                     .min_h_0()
                     .px_8()
                     .pb_6()
-                    .child(self.composer(target, window, cx)),
+                    .child(self.pick_or_composer(target, window, cx)),
             )
             .into_any_element()
     }
@@ -2659,6 +2707,10 @@ impl SessionView {
         cx: &mut Context<SessionView>,
     ) -> AnyElement {
         match (info, target) {
+            (Some(_), _) if self.hides_every_arm(cx) => {
+                let thread = self.scrolling_thread(None, cx);
+                self.thread_layout(thread, false, target, window, cx)
+            }
             (Some(info), Target::NewArm) if info.arms.is_empty() && info.task.is_some() => {
                 let thread = self.scrolling_thread(None, cx);
                 self.thread_layout(thread, false, target, window, cx)
@@ -2736,7 +2788,10 @@ impl SessionView {
             .into_any_element()
     }
 
-    fn scrolls_a_thread(&self, info: Option<&SessionInfo>, target: &Target) -> bool {
+    fn scrolls_a_thread(&self, info: Option<&SessionInfo>, target: &Target, cx: &App) -> bool {
+        if self.hides_every_arm(cx) {
+            return true;
+        }
         match target {
             Target::Arm(arm) => self.scrolls(arm),
             Target::NewArm => info.is_some_and(|info| info.arms.is_empty() && info.task.is_some()),
@@ -2892,7 +2947,7 @@ impl Render for SessionView {
         self.follow_the_debt(&session, asks, cx);
         self.focus_a_new_compare(window, cx);
         self.follow_the_guess(&session, window, cx);
-        if asks || !self.scrolls_a_thread(info.as_ref(), &target) {
+        if asks || !self.scrolls_a_thread(info.as_ref(), &target, cx) {
             self.strip_in_view
                 .update(cx, |strip, cx| strip.scrolled(false, cx));
         }

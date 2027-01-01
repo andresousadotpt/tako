@@ -128,7 +128,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     } else {
         choice
     };
-    if has_a_loop_running(daemon, &params.session) {
+    if has_a_loop_running(daemon, &params.session, learn.is_some()) {
         return if choice.is_for_this_task() {
             Err(RpcError::invalid_request(ONE_LOOP_AT_A_TIME))
         } else {
@@ -212,15 +212,24 @@ pub(super) fn learns(
         let level = daemon.learner().level_of(&own.topic);
         own.at_level(level)
     };
+    let named_in = |text: &str| {
+        folders.iter().find_map(|(folder, repo)| {
+            let files = read_prompt::files_named_in(text, folder);
+            (!files.is_empty()).then(|| (repo.clone(), files))
+        })
+    };
     match learn {
         Some(_) if !teaches_you(picked) => Err(RpcError::invalid_request(NO_LOOP_TEACHES)),
+        Some(learn) if learn.is_only_a_name() => {
+            let named = named_in(&learn.topic.name);
+            let own = LearningRun::about(&learn.topic.name, named);
+            let minutes = learn.minutes;
+            Ok(Some(from_your_level(LearningRun { minutes, ..own })))
+        }
         Some(learn) => Ok(Some(from_your_level(LearningRun::of_the_pick(learn)))),
         None if teaches_you(picked) => {
-            let named = folders.iter().find_map(|(folder, repo)| {
-                let files = read_prompt::files_named_in(prompt, folder);
-                (!files.is_empty()).then(|| (repo.clone(), files))
-            });
-            Ok(Some(from_your_level(LearningRun::about(prompt, named))))
+            let own = LearningRun::about(prompt, named_in(prompt));
+            Ok(Some(from_your_level(own)))
         }
         None => Ok(None),
     }
@@ -489,13 +498,15 @@ pub fn capitalized(name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn has_a_loop_running(daemon: &Daemon, session: &SessionId) -> bool {
+fn has_a_loop_running(daemon: &Daemon, session: &SessionId, you_picked_a_topic: bool) -> bool {
     let run = daemon.runs().get(session);
     run.is_some_and(|run| {
         let has_no_source = RunState::Stopped {
             why: Stopped::NoSource,
         };
-        run.run.state != RunState::Done && run.run.state != has_no_source
+        let you_picked_another =
+            you_picked_a_topic && run.learns.is_some() && run.run.state == RunState::WaitsForGo;
+        run.run.state != RunState::Done && run.run.state != has_no_source && !you_picked_another
     })
 }
 

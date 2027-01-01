@@ -5,16 +5,20 @@ use gpui::{
     AnyElement, App, Context, Div, Focusable, InteractiveElement, IntoElement, ParentElement,
     Render, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use gpui_component::input::Escape;
 use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_terminal::visible;
 
 use super::{Asked, ExplainCard, KEY_CONTEXT, PickFirst, PickSecond, PickThird, has_reasons};
 use crate::editor::view::OpenInEditor;
 use crate::labels::explain as labels;
-use crate::parts::button::{ButtonKind, NamedButton, button};
+use crate::labels::learning_session::{ESC, NOT_CHECKED};
+use crate::learning_session::row::{Ground, row};
+use crate::parts::button::{ButtonKind, NamedButton, button, text_button};
 use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
-    Ended, ended, question_card, question_field, question_title, question_trouble,
+    Ended, ended, question_card, question_card_on_its_own, question_field, question_title,
+    question_trouble,
 };
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -36,6 +40,9 @@ impl ExplainCard {
         window: &Window,
         cx: &Context<ExplainCard>,
     ) -> Div {
+        if matches!(explain.state, ExplainState::NotChecked { .. }) {
+            return self.not_checked(asked, cx);
+        }
         let palette = cx.palette();
         let is_focused = asked.field.focus_handle(cx).is_focused(window);
         let about = explain.about.as_ref().map(|file| {
@@ -59,8 +66,15 @@ impl ExplainCard {
         } else {
             self.sentence(explain, asked, is_focused, cx)
         };
-        question_card(cx)
-            .debug_selector(|| "explain-card".to_string())
+        let teaches_you = self.teaches_you(cx);
+        let card = if teaches_you {
+            question_card_on_its_own(cx)
+                .on_action(cx.listener(|card, _: &Escape, _, cx| card.skip(cx)))
+        } else {
+            question_card(cx)
+        };
+        let can_skip = teaches_you && !matches!(explain.state, ExplainState::OneGap { .. });
+        card.debug_selector(|| "explain-card".to_string())
             .when(has_reasons(explain), |card| {
                 card.key_context(KEY_CONTEXT)
                     .track_focus(&self.focus)
@@ -74,7 +88,8 @@ impl ExplainCard {
                     .gap(px(12.))
                     .items_center()
                     .child(question_title(labels::EXPLAIN_IT_BACK, cx).flex_1())
-                    .children(about),
+                    .children(about)
+                    .children(can_skip.then(|| self.esc_skips(cx))),
             )
             .child(
                 div()
@@ -87,6 +102,46 @@ impl ExplainCard {
             .children(gap)
             .children(trouble)
             .child(self.buttons(explain, asked, cx))
+    }
+
+    fn esc_skips(&self, cx: &Context<ExplainCard>) -> Stateful<Div> {
+        text_button(div().id("explain-esc"), labels::SKIP, cx)
+            .debug_selector(|| "explain-esc".to_string())
+            .flex()
+            .gap(px(7.))
+            .text_role(TextRole::Small, cx)
+            .text_color(hsla(cx.palette().muted))
+            .child(ESC)
+            .child(labels::SKIP)
+            .on_click(cx.listener(|card, _, _, cx| card.skip(cx)))
+    }
+
+    fn not_checked(&self, asked: &Asked, cx: &Context<ExplainCard>) -> Div {
+        let kind = |kind| match asked.is_sending {
+            true => ButtonKind::Waiting,
+            false => kind,
+        };
+        let again = button(
+            "explain-check-again",
+            labels::TRY_AGAIN,
+            kind(ButtonKind::Secondary),
+            cx,
+        )
+        .debug_selector(|| "explain-check-again".to_string())
+        .on_click(cx.listener(|card, _, _, cx| card.check_again(cx)));
+        let go_on = button("explain-skip", labels::GO_ON, kind(ButtonKind::Primary), cx)
+            .debug_selector(|| "explain-skip".to_string())
+            .on_click(cx.listener(|card, _, _, cx| card.skip(cx)));
+        let text = div()
+            .child(
+                div()
+                    .text_role(TextRole::Body, cx)
+                    .text_color(hsla(cx.palette().soon))
+                    .child(NOT_CHECKED),
+            )
+            .children(asked.trouble.clone().map(|text| question_trouble(text, cx)));
+        let buttons = vec![again.into_any_element(), go_on.into_any_element()];
+        row(Ground::Ice, text, buttons, cx).debug_selector(|| "explain-not-checked".to_string())
     }
 
     fn reasons(&self, explain: &ExplainBack, cx: &Context<ExplainCard>) -> Div {

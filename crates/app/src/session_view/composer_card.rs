@@ -98,9 +98,8 @@ impl SessionView {
 
     fn explain_back(&self, cx: &App) -> Option<AnyElement> {
         let card = &self.explain_card;
-        card.read(cx)
-            .is_shown(cx)
-            .then(|| card.clone().into_any_element())
+        let is_in_the_thread = self.teaches_you(cx);
+        (card.read(cx).is_shown(cx) && !is_in_the_thread).then(|| card.clone().into_any_element())
     }
 
     fn shown_flash_round(&self, cx: &App) -> Option<AnyElement> {

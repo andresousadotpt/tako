@@ -93,7 +93,7 @@ impl ForThisTask {
         let asks_for_a_prediction = is_high || !self.found.known;
         match arm {
             READER => !self.found.known || has_more_repos,
-            RESEARCHER => self.found.intent == Intent::Research,
+            RESEARCHER => matches!(self.found.intent, Intent::Research | Intent::Learning),
             SPLITTER => has_more_repos || (asks_for_a_prediction && !self.names_only_docs),
             TESTER | REVIEWER => is_high || !self.names_only_docs,
             SKEPTIC => is_high,
@@ -214,6 +214,7 @@ mod tests {
         assert_eq!(who_plays("debug", &task), ["splitter", "tester", "writer"]);
         assert_eq!(who_plays("explore", &task), ["reader", "splitter"]);
         assert_eq!(who_plays("research", &task), ["researcher", "reviewer"]);
+        assert_eq!(who_plays("learning", &task), ["researcher", "writer"]);
     }
 
     #[test]

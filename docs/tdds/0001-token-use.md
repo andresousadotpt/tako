@@ -83,7 +83,7 @@ It follows these ADRs:
     | Splitter         | Two or more repos. Or a new area or high stakes, when the prompt names more than docs |
     | Tester, Reviewer | Always, except when the prompt names nothing but docs                                 |
     | Skeptic          | High stakes                                                                           |
-    | Researcher       | The research intent                                                                   |
+    | Researcher       | The research or the learning intent                                                   |
     | Coach, Scribe    | The dose grid says anything but "Just ship". The Scribe comes with #54                |
     - An arm of your own always starts. So does an arm in a stage with its own `prompt`, because the stage gives it a job.
     - A loop you pick starts all of its arms.

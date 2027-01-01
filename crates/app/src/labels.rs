@@ -39,6 +39,7 @@ pub mod flash_round;
 pub mod getting_an_agent;
 pub mod guess;
 pub mod keep_rule;
+pub mod learning_session;
 pub mod loop_run;
 pub mod notes;
 pub mod palette_loops;

@@ -169,7 +169,8 @@ pub fn auto_picks_it_for(intent: Option<Intent>) -> &'static str {
         Some(Intent::Urgent) => "A hotfix",
         Some(Intent::Research) => "A question",
         Some(Intent::Explore) => "A new codebase",
-        Some(Intent::Learning) | None => NONE,
+        Some(Intent::Learning) => "A session only for learning",
+        None => NONE,
     }
 }
 

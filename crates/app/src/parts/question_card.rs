@@ -1,4 +1,6 @@
-use gpui::{AnyElement, App, Div, Entity, FontWeight, ParentElement, Styled, div, px};
+use gpui::{
+    AnyElement, App, Div, Entity, FontWeight, ParentElement, SharedString, Styled, div, px,
+};
 use gpui_component::Icon;
 use gpui_component::input::{Input, InputState};
 use gpui_kit_assets::IconName;
@@ -22,12 +24,16 @@ pub fn question_card(cx: &App) -> Div {
         .bg(hsla(palette.ice))
 }
 
-pub fn question_title(text: &'static str, cx: &App) -> Div {
+pub fn question_card_on_its_own(cx: &App) -> Div {
+    question_card(cx).rounded(px(CORNERS)).border_1()
+}
+
+pub fn question_title(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Small, cx)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(hsla(cx.palette().tako_blue_text))
-        .child(text)
+        .child(text.into())
 }
 
 pub fn question_field(input: &Entity<InputState>, height: f32, is_focused: bool, cx: &App) -> Div {

@@ -2,14 +2,15 @@ use std::time::Duration;
 
 use serde_json::json;
 use tako_integration::arms::rpc_error;
+use tako_integration::git::repo_with_readme;
 use tako_integration::lessons::{
-    LOOK_FOR, SECOND, STAGES, TOPIC, actors, asks, finds_the_idea, in_the_readme, is_asked, is_in,
-    learn, learning, pick, reply, right_choice, until_pretest,
+    LOOK_FOR, SECOND, STAGES, TOPIC, about, actors, asks, finds_the_idea, in_the_readme, is_asked,
+    is_in, learn, learn_about, learning, pick, reply, right_choice, until_pretest,
 };
 use tako_integration::loops::{LoopTest, turn, verdict};
 use tako_protocol::learning_session::{Pretest, PretestReply, ShownAt, YouSaid};
 use tako_protocol::task::{LoopRunState, LoopStopped, RunStageState};
-use takod::CoachTimes;
+use takod::{CoachTimes, Config};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const PAGE: &str = "https://example.com/keys";
@@ -177,6 +178,69 @@ fn a_prompt_is_a_topic_you_named() {
     assert_eq!(learning.topic.files, ["README.md"]);
     assert!(learning.topic.repo.is_some());
     assert_eq!(learning.minutes, 25);
+}
+
+#[test]
+fn auto_teaches_you_with_the_learning_loop_that_tako_ships() {
+    let of_another_intent = format!("name: ship\nintent: feature\n{STAGES}");
+    let (reader, coach) = (finds_the_idea(), asks(&in_the_readme()));
+    let writer = turn("", "I wrote an example.");
+    let actors = actors(&reader, &writer, &coach);
+    let test = LoopTest::prepare_changed(
+        repo_with_readme("# api\n"),
+        CoachTimes::default(),
+        |config| config.auto_picks_from = Config::new(config.home.clone()).auto_picks_from,
+        FAKE_AGENT,
+        &of_another_intent,
+        &actors,
+    );
+    test.arms
+        .start("reader", "Teach me why README.md says api.");
+
+    let task = until_pretest(&test, is_asked);
+
+    assert_eq!(task.plan.unwrap().loop_choice.runs, "learning");
+    assert!(task.learning.is_some());
+    let stages = task.run.unwrap().stages;
+    let arms: Vec<&str> = stages
+        .iter()
+        .flat_map(|stage| &stage.arms)
+        .map(|arm| arm.name.as_str())
+        .collect();
+    assert_eq!(arms, ["Researcher"]);
+}
+
+#[test]
+fn a_topic_you_only_name_gets_the_files_in_its_name() {
+    let test = prepare(&learning(), &finds_the_idea(), &asks(&in_the_readme()));
+    learn_about(&test, "why README.md says api", &[]);
+
+    let task = test.until_task(|task| task.learning.is_some());
+
+    let learning = task.learning.unwrap();
+    assert_eq!(learning.topic.files, ["README.md"]);
+    assert!(learning.topic.repo.is_some());
+    assert_eq!(learning.minutes, 50);
+}
+
+#[test]
+fn another_topic_replaces_a_session_that_waits_for_go() {
+    let test = prepare(&learning(), &finds_the_idea(), &asks(&in_the_readme()));
+    learn(&test, &["README.md"]);
+    let first = until_pretest(&test, is_asked);
+    let refused = test.arms.app.start_arm(&about(&test, "keys", &[]));
+    assert!(rpc_error(refused).message.contains("A loop already runs"));
+
+    reply(&test, PretestReply::Skip).unwrap();
+    test.until_task(|task| is_in(task, &LoopRunState::WaitsForGo));
+    test.set_turns("reader", &finds_the_idea());
+    learn_about(&test, "keys", &[]);
+
+    let second = test.until_task(|task| {
+        let topic = task.learning.as_ref().map(|own| own.topic.name.as_str());
+        topic == Some("keys")
+    });
+    assert_ne!(first.task, second.task);
 }
 
 #[test]

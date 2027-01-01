@@ -10,7 +10,7 @@ use tako_protocol::method;
 use tako_protocol::types::ClientKind;
 use tako_testkit::TempHome;
 
-const DEFAULT_LOOPS: usize = 7;
+const DEFAULT_LOOPS: usize = 8;
 
 fn write_loop(folder: &Path, name: &str, arm: &str) {
     fs::create_dir_all(folder).unwrap();

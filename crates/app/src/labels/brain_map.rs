@@ -246,7 +246,7 @@ fn where_to(change: &LevelChange) -> String {
     format!("{way} to “{}”", name_of_the_level(change.after))
 }
 
-fn name_of_the_level(level: u8) -> &'static str {
+pub fn name_of_the_level(level: u8) -> &'static str {
     match level {
         0 => NEVER_READ,
         1..=3 => GETTING_THERE,

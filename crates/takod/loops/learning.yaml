@@ -1,0 +1,30 @@
+name: learning
+shown_name: Learning
+intent: learning
+learning: full
+stages:
+    - stage: read
+      arms: [researcher]
+      prompt: |
+          Another arm teaches the idea that you find. You choose it, and prove it.
+
+          - In a repo, read its code first. An idea that the user's own code shows is better than one from a page.
+          - For how a language, a library, or a protocol works, open the official page for the version in use.
+          - Choose an idea that the user can use again in other code, not a detail of one file.
+          - Your handoff names the idea in one sentence. Then it lists each source: the file and line, or the link, and what it shows.
+          - Don't write the example or the exercise.
+    - stage: pretest
+    - gate: plan
+    - stage: write
+      arms: [writer]
+      prompt: |
+          Teach the one idea in the Researcher's handoff, and nothing else.
+
+          - Start from the sources in the handoff, and use the names of the user's own code.
+          - Keep it small. An example fits on one screen.
+          - Run the code before you hand it over.
+          - When you find another idea worth learning, name it in your handoff. Don't teach it.
+    - stage: explain
+    - stage: due
+    - stage: close
+    - stage: keep

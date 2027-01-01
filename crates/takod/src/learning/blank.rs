@@ -211,7 +211,7 @@ async fn is_done(daemon: &Arc<Daemon>, run: &TaskRun) -> Result<(), RpcError> {
         Ok(blank.clone())
     })?;
     tokio::spawn(coach_checks(Arc::clone(daemon), run.clone(), done));
-    runner::goes_on_after_your_part(daemon, &run.session).await
+    runner::goes_on_after_your_part(daemon, run).await
 }
 
 pub fn is_changed(run: &TaskRun, blank: &Blank) -> Result<(), RpcError> {

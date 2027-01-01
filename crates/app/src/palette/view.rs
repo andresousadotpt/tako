@@ -455,13 +455,13 @@ impl PaletteView {
             self.names_only_a_blocked_action = false;
             return;
         }
-        let waits_for_the_task =
-            self.chip_list.is_none() && matches!(Typed::read(&query), Typed::WholeName(_));
+        let waits_for_the_task = self.chip_list.is_none()
+            && matches!(Typed::read(&query), Typed::WholeName(name) if !loop_rows::opens_the_pick(name));
         let (groups, names_only_a_blocked_action) = match &self.chip_list {
             Some(list) => {
                 let group = match list.chip {
                     Chip::Loop => loop_rows::for_a_task(&query, &list.task, &lists),
-                    Chip::Folder => rows::folders(&query, &list.task.prompt, &lists),
+                    Chip::Folder => rows::folders(&query, &list.task.in_words(), &lists),
                 };
                 (vec![group], false)
             }
@@ -724,11 +724,16 @@ impl PaletteView {
             Some(Chip::Folder) => {}
             Some(Chip::Loop) => self.change_folder(window, cx),
             None if self.selected_task().is_none() => {}
-            None if self.loops.shown().found().is_some() => {
-                self.open_chip_list(Chip::Loop, window, cx)
-            }
+            None if self.can_change_the_loop() => self.open_chip_list(Chip::Loop, window, cx),
             None => self.change_folder(window, cx),
         }
+    }
+
+    fn can_change_the_loop(&self) -> bool {
+        let has_a_prompt = self
+            .selected_task()
+            .is_some_and(|task| !task.prompt.is_empty());
+        has_a_prompt && self.loops.shown().found().is_some()
     }
 
     fn change_folder(&mut self, window: &mut Window, cx: &mut Context<PaletteView>) {
@@ -1335,11 +1340,8 @@ impl PaletteView {
         match self.chip_list.as_ref().map(|list| list.chip) {
             Some(Chip::Loop) => Some(palette_loops::CHANGE_FOLDER),
             Some(Chip::Folder) => None,
-            None => {
-                let has_loops = self.loops.shown().found().is_some();
-                let changes_it = has_loops && self.selected_task().is_some();
-                changes_it.then_some(palette_loops::CHANGE_LOOP)
-            }
+            None if self.can_change_the_loop() => Some(palette_loops::CHANGE_LOOP),
+            None => None,
         }
     }
 }

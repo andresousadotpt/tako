@@ -1,3 +1,4 @@
+mod checked;
 pub mod in_thread;
 
 use std::collections::HashMap;
@@ -28,6 +29,7 @@ pub struct YourPart {
     pub session: SessionId,
     pub task: TaskId,
     pub blank: Blank,
+    pub waits: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +184,9 @@ impl Render for BlankCard {
         let Some(part) = &self.part else {
             return div();
         };
+        if !part.blank.is_open() {
+            return self.after_you_wrote_it(part, cx);
+        }
         let palette = cx.palette();
         let trouble = self.answering().and_then(|now| now.trouble.clone());
         let trouble = trouble

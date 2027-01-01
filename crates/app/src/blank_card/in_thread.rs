@@ -18,6 +18,10 @@ pub fn is_in_the_thread(blank: &Blank) -> bool {
     }
 }
 
+pub fn is_in_the_lesson(blank: &Blank) -> bool {
+    !matches!(blank.state, BlankState::New | BlankState::Refused)
+}
+
 pub fn still_yours(
     text: String,
     show_it: impl Fn(&mut Window, &mut App) + 'static,

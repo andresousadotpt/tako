@@ -54,6 +54,7 @@ mod flash_round;
 mod getting_an_agent;
 mod guess;
 mod keep_rule;
+mod learning_session;
 mod library;
 mod long_log;
 mod loop_canvas;

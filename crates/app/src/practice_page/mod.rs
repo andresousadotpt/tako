@@ -2,6 +2,7 @@ mod card;
 mod drill;
 mod filter;
 mod footer;
+pub mod in_a_session;
 mod lines;
 pub mod popover;
 #[cfg(test)]
@@ -334,10 +335,19 @@ impl PracticePage {
                 }
             }),
         ];
+        PracticePage::with(Vec::new(), connection, window, subscriptions)
+    }
+
+    fn with(
+        cards: Vec<Card>,
+        connection: Entity<Connection>,
+        window: &Window,
+        subscriptions: Vec<Subscription>,
+    ) -> PracticePage {
         PracticePage {
             window: window.window_handle(),
             connection,
-            cards: Vec::new(),
+            cards,
             list: PracticeListResult::default(),
             ready: 0,
             show: Show::AllRepos,
@@ -699,6 +709,6 @@ fn couldnt(error: &CallError) -> String {
     labels::task::tako_couldnt(texts::SAVE_YOUR_ANSWER, &error.to_string())
 }
 
-fn today() -> Date {
+pub fn today() -> Date {
     ZonedDateTime::now().date()
 }

@@ -66,7 +66,7 @@ impl PracticePage {
             .children(self.popover(card, cx))
     }
 
-    fn opens(
+    pub(super) fn opens(
         &self,
         card: &Card,
         (part, name): (&'static str, impl Into<SharedString>),

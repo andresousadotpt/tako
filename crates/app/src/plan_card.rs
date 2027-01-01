@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, IntoElement, KeyBinding, ParentElement, Render, Window,
-    actions, div,
+    App, Context, Div, Entity, EventEmitter, FocusHandle, IntoElement, KeyBinding, ParentElement,
+    Render, Window, actions, div,
 };
 use gpui_component::input::Escape;
 use tako_app::live_sessions::LiveSession;
@@ -13,6 +13,7 @@ use tako_protocol::types::{Empty, SessionId};
 
 use crate::connection::Connection;
 use crate::labels;
+use crate::learning_session::PickAnother;
 use crate::parts::covered::covered_steps;
 use crate::parts::line_under_a_card::line_under_a_card;
 use crate::parts::repo_badge::name_of_repo;
@@ -31,6 +32,7 @@ pub mod foot;
 mod frame;
 mod order;
 mod rows;
+mod to_learn;
 mod trouble;
 
 const KEY_CONTEXT: &str = "PlanStep";
@@ -67,6 +69,8 @@ pub struct PlanCard {
     focus: BTreeMap<StepId, FocusHandle>,
     is_starting: bool,
 }
+
+impl EventEmitter<PickAnother> for PlanCard {}
 
 impl PlanCard {
     pub fn new(connection: Entity<Connection>) -> PlanCard {
@@ -418,6 +422,9 @@ impl Render for PlanCard {
         let Some(plan) = self.plan(cx).cloned() else {
             return div().into_any_element();
         };
+        if let Some(own) = self.task(cx).and_then(|task| task.learning.as_ref()) {
+            return self.to_learn(own, cx);
+        }
         if self.waits_for_your_guess(cx) {
             return self.covered(steps.len(), cx).into_any_element();
         }

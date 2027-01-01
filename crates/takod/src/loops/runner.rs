@@ -145,20 +145,22 @@ pub async fn go_on(
 
 pub async fn goes_on_after_your_part(
     daemon: &Arc<Daemon>,
-    session: &SessionId,
+    answered: &TaskRun,
 ) -> Result<(), RpcError> {
-    let waited = daemon.change_run(session, |run| {
+    let session = &answered.session;
+    let cast = cast_of(daemon, answered).await?;
+    let next = daemon.change_run(session, |run| {
+        if !run.is_at_the_same_entry_as(answered) {
+            return None;
+        }
         run.learning.a_part_is_yours = false;
-        (run.run.state == RunState::WaitsForYourPart).then(|| run.clone())
+        let waits = run.run.state == RunState::WaitsForYourPart;
+        waits.then(|| change_now(run, |run| run.run.go_on(|stage| cast.plays(stage))))
     });
-    let Some(run) = waited.flatten() else {
-        return Ok(());
-    };
-    let cast = cast_of(daemon, &run).await?;
-    let next = change(daemon, session, |run| {
-        run.run.go_on(|stage| cast.plays(stage))
-    });
-    advance(daemon, session, &cast, next).await
+    match next.flatten() {
+        Some(next) => advance(daemon, session, &cast, next).await,
+        None => Ok(()),
+    }
 }
 
 pub async fn gives_your_part_to(
@@ -257,13 +259,15 @@ pub(super) async fn cast_with_every_file(
 }
 
 fn change(daemon: &Daemon, session: &SessionId, change: impl FnOnce(&mut TaskRun) -> Next) -> Next {
-    let next = daemon.change_run(session, |run| {
-        run.run.goes_straight_to = learning_session::straight_to(run).map(str::to_string);
-        let next = change(run);
-        run.goes_to(&next);
-        next
-    });
+    let next = daemon.change_run(session, |run| change_now(run, change));
     next.unwrap_or(Next::Wait)
+}
+
+fn change_now(run: &mut TaskRun, change: impl FnOnce(&mut TaskRun) -> Next) -> Next {
+    run.run.goes_straight_to = learning_session::straight_to(run).map(str::to_string);
+    let next = change(run);
+    run.goes_to(&next);
+    next
 }
 
 fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<Next> {

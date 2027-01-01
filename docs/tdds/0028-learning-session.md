@@ -4,7 +4,7 @@
 
 ## Context
 
-A [learning session](../loops/learning.md) is a session only for learning, with no delivery pressure. Its Learning loop has six steps, but no file yet. So a prompt like "teach me" runs the research loop today. This TDD plans the loop, the pick at the start, the time limit, and what counts in the [learner model](0021-learner-model.md) (#58).
+A [learning session](../loops/learning.md) is a session only for learning, with no delivery pressure. Its Learning loop has six steps, and had no file when this TDD was written. So a prompt like "teach me" ran the research loop. This TDD plans the loop, the pick at the start, the time limit, and what counts in the [learner model](0021-learner-model.md) (#58).
 
 It builds on the runner ([TDD 0019](0019-arms-and-loops.md)), the gates ([TDD 0022](0022-learning-gates.md)), the practice items ([TDD 0023](0023-practice.md)), and sessions with no folder ([TDD 0017](0017-no-repo.md)). Two open pull requests change parts it needs:
 
@@ -79,9 +79,9 @@ The Researcher reads code and web pages, so one arm covers a repo and a topic wi
 - **Outside a learning session, the learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
 - **The explain back needed a high-stakes diff,** and the retro needed a closed compare. In a learning session, neither does since step 5 of the plan.
 - **No skip in a learning session makes learning debt,** since steps 3 to 5 of the plan: not the pretest, a blank you hand back, or the explain back.
-- **`/learning` with no words is an error.** It opens the pick instead.
+- **`/learning` with no words was an error.** The app opens the pick instead, and sends nothing until you press **Start**. That's only for the name `learning`: another loop with the learning intent needs a topic.
 
-The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart works as it does for a blank today. The words don't fit yet: the sidebar says "1 part is yours to write" in that state. Each stage needs its own.
+The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart works as it does for a blank today. The sidebar says what each one waits for: "Guess first", "1 part is yours", "Explain it back", "Due items", "What's unclear?", or "Go on".
 
 **`learning: full` wins over the dial.** That's why blanks show with any setting, also Ship. @andresousadotpt decided on 2026-12-28 that blanks show in a learning session with any setting ([Loops](../loops/README.md#how-much-learning-the-dose-grid)).
 
@@ -109,6 +109,8 @@ Below the list, you can always **name a topic**. The list comes from the learner
 - **With no folder:** only concepts, debt, and items that belong to no repo.
 - **What a row starts** is always the same loop. The source sets the topic, and which skip you [picked](#what-clears-learning-debt). The weakest ability also sets what the pretest trains.
 - **A prompt skips the pick.** `/learning how retries work`, or a prompt that Auto reads as learning, is a topic you named, with 25 minutes.
+- **A topic you typed in the pick** gets the files that its name holds, like a prompt does. So "why lib/net.ts retries" has a file.
+- **Pick another** is on the plan that waits for **Go**, and after no source was found. The new session takes the place of the old one. In any other state, `takod` refuses a second one.
 
 The topic is saved in the run: a repo or none, up to 10 files, and up to 3 concepts `[AI INFERRED]`. Each step below uses it. A file you name in the prompt is a file of the topic.
 
@@ -381,10 +383,10 @@ Steps 1 to 5 change no screen.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event. Done.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time. Done.
 6. **The drawings:** screens 269 and 270. Done.
-7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.
-8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. TDDs 0021 and 0022 still say what's built today: a blank you hand back always goes to learning debt. Each change goes with the step that makes it.
+7. **The app:** the pick, then each step. `learning.yaml` ships, and Auto takes it for the learning intent. Done.
+8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. Done, each with the step that made the change.
 9. **The Explore loop** in a learning session, with screen 16. It needs #60.
-10. **Side-by-side check** of screens 16, 269, and 270, in light and dark, with `make previews`.
+10. **Side-by-side check** of screens 16, 269, and 270, in light and dark, with `make previews`. Done for 269 and 270.
 
 ## Open
 

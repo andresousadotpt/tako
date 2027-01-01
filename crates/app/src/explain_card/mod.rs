@@ -152,6 +152,16 @@ impl ExplainCard {
         Some(asked.field.focus_handle(cx))
     }
 
+    #[cfg(test)]
+    pub fn write(&self, words: &str, window: &mut Window, cx: &mut Context<ExplainCard>) {
+        if let Some(asked) = self.asked() {
+            asked.field.update(cx, |field, cx| {
+                field.set_value(words.to_string(), window, cx);
+                field.focus(window, cx);
+            });
+        }
+    }
+
     fn asked(&self) -> Option<&Asked> {
         self.asked.get(self.session.as_ref()?)
     }
@@ -196,6 +206,18 @@ impl ExplainCard {
         if !text.is_empty() {
             self.send(ExplainReply::Check { text }, cx);
         }
+    }
+
+    fn check_again(&mut self, cx: &mut Context<ExplainCard>) {
+        let text = match self.explain(cx).map(|explain| &explain.state) {
+            Some(ExplainState::NotChecked { text, .. }) => text.clone(),
+            _ => return,
+        };
+        self.send(ExplainReply::Check { text }, cx);
+    }
+
+    fn teaches_you(&self, cx: &App) -> bool {
+        self.task(cx).is_some_and(|task| task.learning.is_some())
     }
 
     fn try_again(&mut self, window: &mut Window, cx: &mut Context<ExplainCard>) {

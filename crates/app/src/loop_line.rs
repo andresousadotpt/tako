@@ -19,12 +19,13 @@ use crate::task_controls::{OnChangePlan, TaskControls};
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
 
-const INTENTS: [Intent; 6] = [
+const INTENTS: [Intent; 7] = [
     Intent::Feature,
     Intent::Debug,
     Intent::Refactor,
     Intent::Research,
     Intent::Explore,
+    Intent::Learning,
     Intent::Urgent,
 ];
 

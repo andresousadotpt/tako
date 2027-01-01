@@ -22,6 +22,7 @@ pub mod grip;
 pub mod hidden_characters;
 pub mod hover_card;
 pub mod hover_text;
+pub mod how_sure;
 pub mod key_cap;
 pub mod line_under_a_card;
 pub mod link;

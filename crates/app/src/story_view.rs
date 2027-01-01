@@ -30,12 +30,14 @@ use tako_protocol::worktree::{GitFailedData, Watching};
 use tako_protocol::{CallError, code};
 use tako_terminal::visible;
 
+use crate::blank_card::in_thread::is_in_the_lesson;
 use crate::blank_card::{BlankCard, WhereToWrite, YourPart};
 use crate::connection::Connection;
 use crate::diff_colors::{Marks, id_at, line_color, word_colors};
 use crate::editor::view::OpenInEditor;
 use crate::folder_undo::{FolderUndo, an_arm_can_write, width_of_undo};
 use crate::labels;
+use crate::learning_session::steps::waits_for_your_part;
 use crate::link_state::LinkState;
 use crate::parts::button::NamedButton;
 use crate::parts::file_header::{FileNote, GAP, file_header, width_with_no_pins};
@@ -600,7 +602,10 @@ impl StoryView {
             .and_then(|part| self.where_your_part_is(&part.blank));
         let write_at = placed.as_ref().map(|placed| placed.write_at.clone());
         let write_at = write_at.or_else(|| self.where_the_arm_left(&part.as_ref()?.blank, cx));
-        let is_in_the_diff = placed.is_some() || self.waits_for_the_files(cx);
+        let stays_in_the_thread = self.teaches_you(cx);
+        let placed = placed.filter(|_| !stays_in_the_thread);
+        let is_in_the_diff =
+            !stays_in_the_thread && (placed.is_some() || self.waits_for_the_files(cx));
         self.blank_card
             .update(cx, |card, cx| card.show(part, write_at, is_in_the_diff, cx));
         if self.placed_part != placed {
@@ -612,11 +617,22 @@ impl StoryView {
     fn your_part(&self, cx: &App) -> Option<YourPart> {
         let session = self.session.clone()?;
         let task = self.info(cx)?.task.as_ref()?;
+        let blank = if task.learning.is_some() {
+            task.blank.as_ref().filter(|blank| is_in_the_lesson(blank))
+        } else {
+            TakoTask::open_blank(task)
+        };
         Some(YourPart {
             session,
             task: task.task.clone(),
-            blank: TakoTask::open_blank(task)?.clone(),
+            blank: blank?.clone(),
+            waits: waits_for_your_part(task),
         })
+    }
+
+    fn teaches_you(&self, cx: &App) -> bool {
+        let task = self.info(cx).and_then(|info| info.task.as_ref());
+        task.is_some_and(|task| task.learning.is_some())
     }
 
     fn where_your_part_is(&self, blank: &Blank) -> Option<PlacedPart> {

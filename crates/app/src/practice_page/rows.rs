@@ -4,10 +4,14 @@ use gpui::{
 };
 use gpui_component::Icon;
 use gpui_kit_assets::IconName;
+use tako_protocol::practice::{
+    Asks, Format, PracticeAnswerResult, PracticeItem, RightAnswer, Verdict,
+};
 use tako_terminal::{visible, visible_lines};
 
 use crate::labels::practice::{ONE_GAP, YOUR_WAY_WORKS, the_code_says};
 use crate::parts::button::NamedButton;
+use crate::parts::numbered_choice::{Checked, Look, numbered_choice};
 use crate::theme::palette::Color;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
 use crate::theme::{TakoTheme, hsla};
@@ -62,6 +66,54 @@ pub fn choice_row(text: String, look: ChoiceLook, cx: &App) -> Div {
 
 fn sign(name: IconName, color: Color) -> Icon {
     Icon::new(name).size(px(13.)).text_color(hsla(color))
+}
+
+pub fn shown_on_ice(item: &PracticeItem, cx: &App) -> impl Iterator<Item = Div> {
+    let palette = cx.palette();
+    let framed = |block: Div| {
+        block
+            .mt(px(8.))
+            .border_1()
+            .border_color(hsla(palette.ice_strong))
+            .bg(hsla(palette.background))
+    };
+    let is_a_gap = matches!(item.asks, Asks::Gap { .. });
+    let code = item.code.as_deref().filter(|_| !is_a_gap).map(|code| {
+        let code = if item.format == Format::BreakIt {
+            diff_box(code, cx)
+        } else {
+            code_box(&visible_lines(code), cx)
+        };
+        framed(code).debug_selector(|| "flash-code".to_string())
+    });
+    let error = item.error.as_deref();
+    let error = error.map(|error| framed(error_box(error, cx)));
+    code.into_iter().chain(error)
+}
+
+pub fn checked_choices(
+    choices: &[String],
+    yours: Option<usize>,
+    result: &PracticeAnswerResult,
+    cx: &App,
+) -> impl Iterator<Item = Div> {
+    let is_right = result.verdict == Verdict::Right;
+    let right = match result.right {
+        Some(RightAnswer::Choice { choice }) => Some(choice),
+        _ => None,
+    };
+    choices.iter().enumerate().map(move |(place, text)| {
+        let checked = match (yours == Some(place), is_right) {
+            (true, true) => Some(Checked::Right),
+            (true, false) => Some(Checked::Wrong),
+            (false, _) => (right == Some(place)).then_some(Checked::Right),
+        };
+        let look = Look {
+            checked,
+            ..Look::default()
+        };
+        numbered_choice(place, visible(text), look, cx)
+    })
 }
 
 pub fn rating_row(

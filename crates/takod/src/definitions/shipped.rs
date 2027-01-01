@@ -22,7 +22,7 @@ pub const ARM_FILES: [(&str, &str); 9] = [
     ("scribe.yaml", include_str!("../../arms/scribe.yaml")),
 ];
 
-pub const LOOP_FILES: [(&str, &str); 7] = [
+pub const LOOP_FILES: [(&str, &str); 8] = [
     ("feature.yaml", include_str!("../../loops/feature.yaml")),
     ("debug.yaml", include_str!("../../loops/debug.yaml")),
     ("socratic.yaml", include_str!("../../loops/socratic.yaml")),
@@ -30,6 +30,7 @@ pub const LOOP_FILES: [(&str, &str); 7] = [
     ("urgent.yaml", include_str!("../../loops/urgent.yaml")),
     ("research.yaml", include_str!("../../loops/research.yaml")),
     ("explore.yaml", include_str!("../../loops/explore.yaml")),
+    ("learning.yaml", include_str!("../../loops/learning.yaml")),
 ];
 
 pub fn shipped_arms() -> Vec<Arm> {

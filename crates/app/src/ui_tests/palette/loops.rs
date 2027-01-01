@@ -256,3 +256,22 @@ fn a_loop_file_that_changes_shows_at_once(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(titles(&harness, cx), ["/debug"]);
 }
+
+#[gpui::test]
+fn the_learning_loop_needs_no_task(cx: &mut TestAppContext) {
+    let mut listed = loops(None);
+    let learning = file("learning", Some("learning"), json!({"source": "shipped"}));
+    listed["files"].as_array_mut().unwrap().push(learning);
+    let harness = open(takod_with(listed), cx);
+    show_the_opened_session(&harness);
+    type_text(&harness, "/learn", cx);
+    press(&harness, "enter", cx);
+    assert_eq!(query(&harness, cx), "/learning ");
+    assert_eq!(titles(&harness, cx), ["New session: “/learning”"]);
+    assert_eq!(hints(&harness, cx), ["↑↓ move", "↵ start"]);
+    assert_eq!(tab_hint(&harness, cx), None);
+    press(&harness, "enter", cx);
+    assert!(!is_open(&harness, cx));
+    assert!(harness.is_on_screen("pick-a-topic", cx));
+    assert!(started_arms(&harness).is_empty());
+}

@@ -11,6 +11,7 @@ use tako_protocol::types::{SessionId, SessionSummary, WaitsFor};
 use crate::connection::Connection;
 use crate::labels;
 use crate::labels::task::NameOfRepo;
+use crate::learning_session::steps::what_a_lesson_waits_for;
 use crate::link_state::arms_working;
 use crate::parts::repo_badge::name_of_repo;
 use crate::pull_requests::sidebar_line;
@@ -78,6 +79,12 @@ fn task_line(
 ) -> Option<StatusLine> {
     let task = live.and_then(|live| live.info().task.as_ref());
     let run = task.and_then(|task| task.run.as_ref());
+    if let Some(text) = task.and_then(what_a_lesson_waits_for) {
+        return Some(StatusLine {
+            tone: Tone::Working,
+            text: text.to_string(),
+        });
+    }
     let text = match summary.waits_for? {
         WaitsFor::Loop => {
             return Some(StatusLine {

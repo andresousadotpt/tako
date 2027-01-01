@@ -87,7 +87,7 @@ While arms work: 3 quick items in about 60 seconds. [Screen 261](../../design/pr
 - **Use the keyboard.** Tab goes to the next card. **1**, **2**, and **3** pick a choice or a rating, and ⌥↑ and ⌥↓ move a line.
 - **A no-AI drill opens an editor.** You have 5 minutes. When they're over, you can still finish, and the item comes back sooner. **Show the code** ends it.
 - **An answered card stays** until you leave the page. It shows the right answer and the day the item comes back.
-- **Skip freely.** A skipped item stays ready. **Too hard** moves it to a [learning session](../loops/learning.md). Neither counts against you.
+- **Skip freely.** A skipped item stays ready. **Too hard** moves it to a [learning session](../loops/learning.md), which asks it again after you learned more. When you're right, it's back here. Neither counts against you.
 - **Filter** by repo.
 - **Nothing ready:** "Nothing ready. Next item on Friday."
 

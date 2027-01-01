@@ -293,6 +293,10 @@ impl TaskRun {
             .is_some_and(|at| at < self.run.at)
     }
 
+    pub fn is_at_the_same_entry_as(&self, other: &TaskRun) -> bool {
+        self.task == other.task && self.run.at == other.run.at
+    }
+
     pub fn can_go_on(&self) -> bool {
         self.stage_end().is_some() || self.stage_with_room().is_some()
     }
@@ -516,6 +520,20 @@ mod tests {
         let mut run = run_with(arm_states);
         run.stop_after_a_crash(|_| goes_on);
         run.run.state
+    }
+
+    #[test]
+    fn an_answer_counts_only_for_the_entry_it_was_about() {
+        let answered = run_with(&["working"]);
+        assert!(answered.is_at_the_same_entry_as(&answered));
+
+        let mut went_on = answered.clone();
+        went_on.run.at += 1;
+        assert!(!went_on.is_at_the_same_entry_as(&answered));
+
+        let mut another_task = answered.clone();
+        another_task.task = TaskId("task-2".to_string());
+        assert!(!another_task.is_at_the_same_entry_as(&answered));
     }
 
     #[test]

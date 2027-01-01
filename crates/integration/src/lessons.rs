@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use tako_protocol::arm::ArmStartParams;
 use tako_protocol::blank::{BlankReply, TaskBlankParams};
 use tako_protocol::client::CallError;
 use tako_protocol::explain::{ExplainBack, ExplainReply, ExplainState, TaskExplainParams};
@@ -75,9 +76,9 @@ pub fn repo_of(test: &LoopTest) -> RepoId {
     first().unwrap().repo
 }
 
-pub fn learn(test: &LoopTest, files: &[&str]) {
+pub fn about(test: &LoopTest, name: &str, files: &[&str]) -> ArmStartParams {
     let topic = Topic {
-        name: TOPIC.to_string(),
+        name: name.to_string(),
         repo: (!files.is_empty()).then(|| repo_of(test)),
         files: files.iter().map(ToString::to_string).collect(),
         concepts: Vec::new(),
@@ -88,7 +89,16 @@ pub fn learn(test: &LoopTest, files: &[&str]) {
         why: None,
         minutes: 50,
     });
+    params
+}
+
+pub fn learn_about(test: &LoopTest, name: &str, files: &[&str]) {
+    let params = about(test, name, files);
     test.arms.app.start_arm(&params).unwrap();
+}
+
+pub fn learn(test: &LoopTest, files: &[&str]) {
+    learn_about(test, TOPIC, files);
 }
 
 pub fn until_pretest(test: &LoopTest, is_so: impl Fn(&Pretest) -> bool) -> Task {

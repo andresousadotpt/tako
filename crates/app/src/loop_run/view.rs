@@ -14,6 +14,8 @@ use super::words::what_you_wrote;
 use super::{LoopRunCard, look};
 use crate::arm_chip::{chip, context_of, dot};
 use crate::labels;
+use crate::learning_session::PickAnother;
+use crate::learning_session::in_the_run::no_source;
 use crate::parts::button::{ButtonKind, NamedButton, button};
 use crate::parts::error_line::{ask_button, error_box};
 use crate::parts::notice::{Notice, notice, notice_with_a_field};
@@ -49,10 +51,14 @@ impl LoopRunCard {
         cx: &Context<LoopRunCard>,
     ) -> Vec<AnyElement> {
         let mut below = match &run.state {
-            LoopRunState::Running | LoopRunState::WaitsForYourPart | LoopRunState::Done => {
-                self.who_works(run, plan, cx)
-            }
             LoopRunState::WaitsForGo => Vec::new(),
+            LoopRunState::Running | LoopRunState::WaitsForYourPart | LoopRunState::Done => {
+                if self.teaches_you(cx) {
+                    Vec::new()
+                } else {
+                    self.who_works(run, plan, cx)
+                }
+            }
             LoopRunState::WaitsForYou { text, .. } => {
                 let gate = Ask {
                     title: labels::loop_run::YOUR_TURN.to_string(),
@@ -180,18 +186,13 @@ impl LoopRunCard {
         view.is_some_and(|view| view.read(cx).target(cx) == Target::Arm(arm.clone()))
     }
 
-    fn has_no_source(&self, cx: &Context<LoopRunCard>) -> AnyElement {
-        let view = self.view.upgrade();
-        let live = view.as_ref().and_then(|view| view.read(cx).live(cx));
-        let task = live.and_then(|live| live.info().task.as_ref());
-        let learning = task.and_then(|task| task.learning.as_ref());
-        let topic = learning.map_or("", |learning| learning.topic.name.as_str());
-        let shown = Notice {
-            dot: cx.palette().soon,
-            title: labels::loop_run::no_source_for(topic).into(),
-            lines: vec![labels::loop_run::ONLY_WHAT_A_SOURCE_SHOWS.into()],
+    fn has_no_source(&self, cx: &Context<LoopRunCard>) -> Option<AnyElement> {
+        let card = cx.entity();
+        let pick_another = move |_: &mut Window, cx: &mut App| {
+            card.update(cx, |_, cx| cx.emit(PickAnother));
         };
-        notice(shown, Vec::new(), cx).into_any_element()
+        let shown = no_source(self.task(cx)?, pick_another, cx);
+        Some(shown.into_any_element())
     }
 
     fn stopped(
@@ -205,7 +206,7 @@ impl LoopRunCard {
             LoopStopped::ArmFailed { name, error } => {
                 return self.arm_failed(run, name, error.as_deref(), cx);
             }
-            LoopStopped::NoSource => return vec![self.has_no_source(cx)],
+            LoopStopped::NoSource => return self.has_no_source(cx).into_iter().collect(),
             LoopStopped::ByYou { name } => Ask {
                 title: labels::loop_run::you_stopped(name),
                 lines: vec![labels::loop_run::WHAT_IT_CHANGED_STAYS.to_string()],

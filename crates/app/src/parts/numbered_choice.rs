@@ -46,24 +46,6 @@ pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div 
             .flex_none()
             .text_color(hsla(color))
     });
-    let key = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(20.))
-        .rounded(px(5.))
-        .border_1()
-        .border_color(hsla(palette.border_strong))
-        .bg(hsla(palette.background))
-        .text_role(TextRole::Small, cx)
-        .text_color(hsla(palette.text_soft))
-        .when(look.is_picked, |key| {
-            key.bg(hsla(palette.tako_blue))
-                .border_color(hsla(palette.tako_blue))
-                .text_color(hsla(palette.on_tako_blue))
-        })
-        .child((place + 1).to_string());
     div()
         .flex()
         .items_center()
@@ -81,7 +63,7 @@ pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div 
         .when_some(checked, |row, (border, fill, _, _)| {
             row.border_color(hsla(border)).bg(hsla(fill))
         })
-        .child(key)
+        .child(number_key(place, look.is_picked, cx))
         .child(
             div()
                 .flex_1()
@@ -92,4 +74,26 @@ pub fn numbered_choice(place: usize, text: String, look: Look, cx: &App) -> Div 
                 .child(text),
         )
         .children(sign)
+}
+
+pub fn number_key(place: usize, is_picked: bool, cx: &App) -> Div {
+    let palette = cx.palette();
+    let (fill, edge, color) = if is_picked {
+        (palette.tako_blue, palette.tako_blue, palette.on_tako_blue)
+    } else {
+        (palette.background, palette.border_strong, palette.text_soft)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(20.))
+        .rounded(px(5.))
+        .border_1()
+        .border_color(hsla(edge))
+        .bg(hsla(fill))
+        .text_role(TextRole::Small, cx)
+        .text_color(hsla(color))
+        .child((place + 1).to_string())
 }

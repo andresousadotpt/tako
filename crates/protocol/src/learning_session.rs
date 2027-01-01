@@ -221,6 +221,18 @@ pub struct LearningDismissParams {
     pub note: NoteId,
 }
 
+impl Learn {
+    pub fn is_only_a_name(&self) -> bool {
+        let Topic {
+            repo,
+            files,
+            concepts,
+            ..
+        } = &self.topic;
+        self.why.is_none() && repo.is_none() && files.is_empty() && concepts.is_empty()
+    }
+}
+
 impl Pretest {
     pub fn is_coming(&self) -> bool {
         *self == Pretest::Coming

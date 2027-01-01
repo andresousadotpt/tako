@@ -4,10 +4,11 @@ use gpui::{
 };
 use gpui_component::ElementExt;
 use gpui_component::message_scroller::MessageScrollerState;
-use tako_protocol::task::{LoopRun, LoopRunState};
+use tako_protocol::task::{LoopRun, LoopRunState, Plan};
 
 use super::{LoopRunCard, look};
 use crate::labels;
+use crate::learning_session::in_the_run::strip_of;
 use crate::parts::button::{ButtonKind, button};
 use crate::session_view::SessionView;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -93,17 +94,15 @@ impl StripInView {
 
 impl Render for StripInView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<StripInView>) -> impl IntoElement {
-        let task = self.card.read(cx).task(cx);
-        let shown = task
-            .and_then(|task| Some((task.run.clone()?, task.plan.clone())))
-            .filter(|(run, _)| self.is_past_the_strip && run.state != LoopRunState::Done);
-        let Some((run, plan)) = shown else {
+        let card = self.card.read(cx);
+        let task = card.task(cx).filter(|_| self.is_past_the_strip);
+        let shown = task.and_then(|task| Some((task, task.run.as_ref()?)));
+        let Some((task, run)) = shown.filter(|(_, run)| run.state != LoopRunState::Done) else {
             return div();
         };
-        let strip = look::in_one_line(look::strip(&run, plan.as_ref()));
-        let strip = match self.room {
-            Some(room) => look::that_fits(strip, f32::from(room), |strip| strip.width(window, cx)),
-            None => strip,
+        let strip = match strip_of(task, &card.clock, cx) {
+            Some(strip) => strip.row(self.room.map(f32::from), window, cx),
+            None => self.stages(run, task.plan.as_ref(), window, cx),
         };
         let palette = cx.palette();
         div()
@@ -122,12 +121,21 @@ impl Render for StripInView {
             .bg(hsla(palette.background))
             .border_b_1()
             .border_color(hsla(palette.border))
-            .child(self.measured(strip.render(window, cx), cx))
-            .children(self.end(&run, cx).map(|end| div().flex_none().child(end)))
+            .child(self.measured(strip, cx))
+            .children(self.end(run, cx).map(|end| div().flex_none().child(end)))
     }
 }
 
 impl StripInView {
+    fn stages(&self, run: &LoopRun, plan: Option<&Plan>, window: &Window, cx: &App) -> Div {
+        let strip = look::in_one_line(look::strip(run, plan));
+        let strip = match self.room {
+            Some(room) => look::that_fits(strip, f32::from(room), |strip| strip.width(window, cx)),
+            None => strip,
+        };
+        strip.render(window, cx)
+    }
+
     fn measured(&self, strip: Div, cx: &Context<StripInView>) -> impl IntoElement + use<> {
         let known = self.room;
         let this = cx.weak_entity();

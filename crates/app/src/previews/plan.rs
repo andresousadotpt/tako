@@ -29,6 +29,7 @@ mod explain;
 mod flash_round;
 mod found;
 mod guess;
+mod learning_session;
 mod loop_run;
 mod retro;
 mod top_bar;

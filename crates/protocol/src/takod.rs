@@ -45,6 +45,9 @@ use crate::learner::{
     LearnerReadParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
     LearnerStateResult, LearnerWroteParams,
 };
+use crate::learning_session::{
+    LearningSuggestParams, LearningSuggestResult, TaskDueParams, TaskPretestParams, TaskTimeParams,
+};
 use crate::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use crate::loop_file::LoopList;
 use crate::meaning::ReadAgainParams;
@@ -241,6 +244,14 @@ pub trait Takod: Send + Sync {
     fn explain_back(&self, params: &TaskExplainParams) -> Result<Empty, CallError>;
     fn answer_retro(&self, params: &TaskRetroParams) -> Result<Empty, CallError>;
     fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError>;
+    fn suggest_learning(
+        &self,
+        params: &LearningSuggestParams,
+    ) -> Result<LearningSuggestResult, CallError>;
+    fn dismiss_learning(&self, note: &NoteId) -> Result<Empty, CallError>;
+    fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError>;
+    fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError>;
+    fn end_due_items(&self, params: &TaskDueParams) -> Result<Empty, CallError>;
     fn close_compare(
         &self,
         session: &SessionId,
@@ -784,6 +795,29 @@ impl Takod for Client {
 
     fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError> {
         Client::answer_blank(self, params)
+    }
+
+    fn suggest_learning(
+        &self,
+        params: &LearningSuggestParams,
+    ) -> Result<LearningSuggestResult, CallError> {
+        Client::suggest_learning(self, params)
+    }
+
+    fn dismiss_learning(&self, note: &NoteId) -> Result<Empty, CallError> {
+        Client::dismiss_learning(self, note)
+    }
+
+    fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError> {
+        Client::answer_pretest(self, params)
+    }
+
+    fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError> {
+        Client::use_learning_time(self, params)
+    }
+
+    fn end_due_items(&self, params: &TaskDueParams) -> Result<Empty, CallError> {
+        Client::end_due_items(self, params)
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

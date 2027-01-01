@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::Size;
 use gpui_component::input::{Input, Textarea};
@@ -48,53 +48,13 @@ impl PracticePage {
         }
         let palette = cx.palette();
         let item = &card.item;
-        let is_typing = self.is_typing(card, window, cx);
-        let context = if is_typing {
-            FIELD_CONTEXT
-        } else {
-            KEY_CONTEXT
-        };
         let focus_ring = hsla(palette.active);
-        let id = id_of("practice", item);
-        let selector = id.to_string();
-        let picks = |place: usize| {
-            let item = item.item.clone();
-            move |page: &mut PracticePage, window: &mut Window, cx: &mut Context<PracticePage>| {
-                page.pick(&item, place, window, cx)
-            }
-        };
-        let (first, second, third, fourth) = (picks(0), picks(1), picks(2), picks(3));
-        let flipped = item.item.clone();
         let body = match &card.stage {
             Stage::Open(open) => self.open_body(card, open, window, cx),
             Stage::Done(answered) => done_body(item, answered, cx),
             Stage::Aside(_) => Vec::new(),
         };
-        let trouble = match &card.stage {
-            Stage::Open(open) => open.trouble.clone(),
-            Stage::Done(_) | Stage::Aside(_) => None,
-        };
-        let trouble = trouble.map(|text| {
-            div()
-                .debug_selector(|| "practice-trouble".to_string())
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(palette.error))
-                .child(text)
-        });
-        div()
-            .id(id)
-            .debug_selector(move || selector)
-            .key_context(context)
-            .track_focus(&card.focus)
-            .on_action(cx.listener(move |page, _: &Flip, _, cx| page.flip(&flipped, cx)))
-            .on_action(cx.listener(move |page, _: &PickFirst, window, cx| first(page, window, cx)))
-            .on_action(
-                cx.listener(move |page, _: &PickSecond, window, cx| second(page, window, cx)),
-            )
-            .on_action(cx.listener(move |page, _: &PickThird, window, cx| third(page, window, cx)))
-            .on_action(
-                cx.listener(move |page, _: &PickFourth, window, cx| fourth(page, window, cx)),
-            )
+        self.that_takes_keys(card, window, cx)
             .on_action(cx.listener(|page, _: &ClosePopover, _, cx| page.close_popovers(cx)))
             .flex()
             .flex_col()
@@ -109,11 +69,49 @@ impl PracticePage {
             .focus_visible(move |style| style.border_color(focus_ring))
             .child(self.top(item, cx))
             .children(body)
-            .children(trouble)
+            .children(trouble(card, cx))
             .child(div().flex_1())
             .children(comes_back(card, cx))
             .child(self.footer(card, cx))
             .into_any_element()
+    }
+
+    pub(super) fn that_takes_keys(
+        &self,
+        card: &Card,
+        window: &Window,
+        cx: &Context<PracticePage>,
+    ) -> Stateful<Div> {
+        let item = &card.item;
+        let context = if self.is_typing(card, window, cx) {
+            FIELD_CONTEXT
+        } else {
+            KEY_CONTEXT
+        };
+        let id = id_of("practice", item);
+        let selector = id.to_string();
+        let picks = |place: usize| {
+            let item = item.item.clone();
+            move |page: &mut PracticePage, window: &mut Window, cx: &mut Context<PracticePage>| {
+                page.pick(&item, place, window, cx)
+            }
+        };
+        let (first, second, third, fourth) = (picks(0), picks(1), picks(2), picks(3));
+        let flipped = item.item.clone();
+        div()
+            .id(id)
+            .debug_selector(move || selector)
+            .key_context(context)
+            .track_focus(&card.focus)
+            .on_action(cx.listener(move |page, _: &Flip, _, cx| page.flip(&flipped, cx)))
+            .on_action(cx.listener(move |page, _: &PickFirst, window, cx| first(page, window, cx)))
+            .on_action(
+                cx.listener(move |page, _: &PickSecond, window, cx| second(page, window, cx)),
+            )
+            .on_action(cx.listener(move |page, _: &PickThird, window, cx| third(page, window, cx)))
+            .on_action(
+                cx.listener(move |page, _: &PickFourth, window, cx| fourth(page, window, cx)),
+            )
     }
 
     fn is_typing(&self, card: &Card, window: &Window, cx: &Context<PracticePage>) -> bool {
@@ -163,6 +161,19 @@ impl PracticePage {
             return self.compare_it_yourself(item, compared, cx);
         }
         let mut body = shown_above(item, cx);
+        body.extend(self.answers(card, open, window, cx));
+        body
+    }
+
+    pub(super) fn answers(
+        &self,
+        card: &Card,
+        open: &Open,
+        window: &Window,
+        cx: &Context<PracticePage>,
+    ) -> Vec<AnyElement> {
+        let item = &card.item;
+        let mut body = Vec::new();
         match &item.asks {
             Asks::Rating { back, days } => {
                 body.push(self.flashcard(item, back, open.is_flipped, cx));
@@ -333,7 +344,7 @@ impl PracticePage {
         div().flex().child(check).into_any_element()
     }
 
-    fn compare_it_yourself(
+    pub(super) fn compare_it_yourself(
         &self,
         item: &PracticeItem,
         compared: &Answered,
@@ -364,7 +375,7 @@ impl PracticePage {
     }
 }
 
-fn done_body(
+pub(super) fn done_body(
     item: &PracticeItem,
     answered: &Answered,
     cx: &Context<PracticePage>,
@@ -417,6 +428,20 @@ fn done_body(
         (None, _) => body.push(text_under(&result.answer, cx).into_any_element()),
     }
     body
+}
+
+pub(super) fn trouble(card: &Card, cx: &Context<PracticePage>) -> Option<Div> {
+    let Stage::Open(open) = &card.stage else {
+        return None;
+    };
+    let text = open.trouble.clone()?;
+    Some(
+        div()
+            .debug_selector(|| "practice-trouble".to_string())
+            .text_role(TextRole::Detail, cx)
+            .text_color(hsla(cx.palette().error))
+            .child(text),
+    )
 }
 
 fn the_fix(fix: &str, cx: &Context<PracticePage>) -> [AnyElement; 2] {

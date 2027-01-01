@@ -15,6 +15,10 @@ use crate::parts::button::NamedButton;
 
 impl SessionView {
     pub fn your_part(&self, blank: &Blank, cx: &App) -> Option<AnyElement> {
+        if self.teaches_you(cx) {
+            let story = self.side_pane.read(cx).story().read(cx);
+            return Some(story.blank_card().clone().into_any_element());
+        }
         if blank.is_open() {
             let story = self.side_pane.read(cx).story().read(cx);
             if !story.blank_card().read(cx).is_in_the_diff() {

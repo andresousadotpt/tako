@@ -1,4 +1,3 @@
-use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Div, Focusable, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
@@ -15,6 +14,7 @@ use super::{
 use crate::labels::guess as labels;
 use crate::parts::button::{NamedButton, text_button};
 use crate::parts::check_box::{CheckBoxState, check_box};
+use crate::parts::how_sure::levels;
 use crate::parts::numbered_choice::{Look, numbered_choice};
 use crate::parts::question_card::{
     question_card, question_field, question_title, question_trouble,
@@ -27,11 +27,6 @@ use tako_terminal::visible;
 
 const SHORT_TIME: u32 = 5;
 const WRITER: &str = "Writer";
-const LEVELS: [(Confidence, &str); 3] = [
-    (Confidence::Guessing, "sure-guessing"),
-    (Confidence::FairlySure, "sure-fairly"),
-    (Confidence::Certain, "sure-certain"),
-];
 
 impl Render for GuessCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<GuessCard>) -> impl IntoElement {
@@ -280,44 +275,11 @@ impl GuessCard {
     }
 
     fn levels(&self, cx: &Context<GuessCard>) -> Div {
-        let palette = cx.palette();
-        let can_send = self.answer(cx).is_some();
-        let color = if can_send {
-            palette.text_soft
-        } else {
-            palette.muted
+        let card = cx.entity();
+        let say = move |confidence, cx: &mut App| {
+            card.update(cx, |card, cx| card.say_how_sure(confidence, cx));
         };
-        let level = |(confidence, id): (Confidence, &'static str)| {
-            div()
-                .id(id)
-                .button_named(labels::sure(confidence))
-                .debug_selector(move || id.to_string())
-                .px(px(12.))
-                .py(px(3.))
-                .rounded(px(5.))
-                .text_role(TextRole::Detail, cx)
-                .text_color(hsla(color))
-                .when(can_send, |level| {
-                    level
-                        .tab_index(0)
-                        .cursor_pointer()
-                        .hover(|style| style.bg(hsla(palette.fill)))
-                        .focus_visible(|style| style.bg(hsla(palette.fill)))
-                        .on_click(cx.listener(move |card, _, _, cx| {
-                            cx.stop_propagation();
-                            card.say_how_sure(confidence, cx);
-                        }))
-                })
-                .child(labels::sure(confidence))
-        };
-        div()
-            .flex()
-            .flex_none()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(hsla(palette.border_strong))
-            .bg(hsla(palette.background))
-            .children(LEVELS.map(level))
+        levels(self.answer(cx).is_some(), say, cx)
     }
 
     fn your_guess(

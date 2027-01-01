@@ -4,6 +4,7 @@ pub mod folder_saves;
 mod indexes;
 mod language_servers;
 mod learner;
+mod learning_session;
 mod notes;
 mod pull_requests;
 pub mod repo_settings;
@@ -83,6 +84,7 @@ use crate::connector::{Connector, StartError};
 use crate::editor::ghost_prediction::setting as ghost_setting;
 use crate::editor::language_server::completion::setting::CompletionSetting;
 use crate::editor::language_server::line_details::{LineDetail, ShownDetails};
+use crate::learning_session::used::LearningTime;
 use crate::link_state::LinkState;
 use crate::parts::repo_badge;
 use crate::pull_requests::flow::PushFlow;
@@ -135,6 +137,7 @@ pub struct Connection {
     shows_semantic_colors: bool,
     trust: TrustReports,
     live: LiveSessions,
+    learning_time: LearningTime,
     changes_heard: u64,
     terminals: TerminalLists,
     folder_saves: BTreeMap<SessionId, FolderSave>,
@@ -202,6 +205,7 @@ impl Connection {
             shows_semantic_colors: false,
             trust: TrustReports::default(),
             live: LiveSessions::default(),
+            learning_time: LearningTime::default(),
             changes_heard: 0,
             terminals: TerminalLists::default(),
             folder_saves: BTreeMap::new(),
@@ -596,7 +600,10 @@ impl Connection {
         revision: u32,
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
-        self.call(cx, move |takod| takod.start_task(&session, &task, revision))
+        let of = (session.clone(), task.clone());
+        self.call_after_the_time(of, cx, move |takod| {
+            takod.start_task(&session, &task, revision)
+        })
     }
 
     pub fn go_on(
@@ -614,7 +621,8 @@ impl Connection {
         params: TaskExplainParams,
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
-        self.call(cx, move |takod| takod.explain_back(&params))
+        let of = (params.session.clone(), params.task.clone());
+        self.call_after_the_time(of, cx, move |takod| takod.explain_back(&params))
     }
 
     pub fn list_practice(
@@ -693,7 +701,8 @@ impl Connection {
         params: TaskRetroParams,
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
-        self.call(cx, move |takod| takod.answer_retro(&params))
+        let of = (params.session.clone(), params.task.clone());
+        self.call_after_the_time(of, cx, move |takod| takod.answer_retro(&params))
     }
 
     pub fn answer_blank(
@@ -701,7 +710,8 @@ impl Connection {
         params: TaskBlankParams,
         cx: &mut Context<Connection>,
     ) -> Task<Result<Empty, CallError>> {
-        self.call(cx, move |takod| takod.answer_blank(&params))
+        let of = (params.session.clone(), params.task.clone());
+        self.call_after_the_time(of, cx, move |takod| takod.answer_blank(&params))
     }
 
     pub fn answer_guess(

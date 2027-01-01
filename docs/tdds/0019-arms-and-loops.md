@@ -123,7 +123,7 @@ An arm can use only what its `tools` list names. tako holds that in three places
 - **Repo:** `default_loop` in the repo's settings. With several repos, the first one that sets it.
 - **You:** `default_loop` in `settings.yaml`. It's `auto` until you change it.
 
-**Auto** takes the loop whose `intent` is the one tako read. The nearest file wins: the repo's, yours, then the shipped one. [The rules](../loops/README.md#read-the-prompt) read the prompt in `crates/takod/src/loops/read_prompt.rs`. The learning intent takes the research loop until M5 ships a learning loop. When no loop fits, one arm starts with no loop.
+**Auto** takes the loop whose `intent` is the one tako read. The nearest file wins: the repo's, yours, then the shipped one. [The rules](../loops/README.md#read-the-prompt) read the prompt in `crates/takod/src/loops/read_prompt.rs`. The learning intent takes the `learning` loop. When no loop fits, one arm starts with no loop.
 
 ### Start a loop
 
@@ -281,6 +281,7 @@ Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-
 | `urgent`   | write (per repo), test                                                                                                  |
 | `research` | predict, read, **check** ("Write a short summary, then press Continue."), review, compare, keep                         |
 | `explore`  | predict, read, compare, plan, keep                                                                                      |
+| `learning` | read, pretest, **plan**, write, explain, due, close, keep                                                               |
 
 - **The debug loop's steps are ideas.** The Splitter writes them as steps, and `per: step` tries each one. Your guess becomes the first step when you answer in time ([TDD 0022](0022-learning-gates.md#evidence)). The Writer then fixes only the cause that the evidence proves.
 - **The explore loop's steps are a learning path.** You do them, not an arm.
@@ -288,7 +289,7 @@ Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-
 - **These differences are in each stage's `prompt`,** so the arms stay the same in every loop.
 - **Socratic mode** is the `socratic` loop, with the Coach in place of the arms that investigate. You answer the Coach in its thread while the gate waits, and you write the fix. It has no `intent`, so only you pick it.
 - **The explore loop's Reader names who knows the area best,** and why strange code is the way it is, from [`history`](#read-the-git-history).
-- **The learning loop** comes in M5.
+- **The learning loop** starts with a topic, not a task ([TDD 0028](0028-learning-session.md)). It came on 2027-01-01, and ran only on fake agents so far.
 
 ### Data
 

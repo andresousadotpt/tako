@@ -1,8 +1,13 @@
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tako_integration::arms::rpc_error;
+use tako_integration::git::repo_with_readme;
+use tako_integration::lesson_answers::answer_the_lesson;
 use tako_integration::lessons::{
     actors, asks, explains, finds_the_idea, in_the_readme, is_asked, is_in, learn, learning, pick,
     reply, right_choice, skips_to_the_end, until_pretest, until_the_close, until_the_idea,
@@ -12,9 +17,11 @@ use tako_integration::loops::{LoopTest, call, turn};
 use tako_protocol::blank::{Blank, BlankReply, BlankState, TaskBlankParams};
 use tako_protocol::client::CallError;
 use tako_protocol::explain::ExplainReply;
-use tako_protocol::learning_session::{Form, PretestReply, TimeReply};
+use tako_protocol::learning_session::{Form, PretestReply, TaskDueParams, TimeReply};
+use tako_protocol::retro::Retro;
 use tako_protocol::task::{LoopRunState, Task};
 use tako_protocol::types::Empty;
+use takod::{CoachTimes, Config};
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const FILE: &str = "retry.ts";
@@ -390,4 +397,72 @@ fn an_exercise_is_never_a_pull_request() {
 
     assert!(your_file(&test).exists());
     assert_eq!(draft.draft.repos, []);
+}
+
+#[test]
+fn a_go_on_while_the_empty_due_items_go_on_leaves_the_close_to_you() {
+    let question = json!({ "text": "Why does it stop?", "ability": "understanding" });
+    let coach = is_a_real_decision() + &turn(&call("question_ask", question), "I asked.");
+    let writer = leaves(None) + &turn("", "I wrote it.");
+    let test = new_to_you(&writer, &coach);
+    until_open(&test);
+    answer(&test, BlankReply::HandBack).unwrap();
+    until_the_idea(&test);
+    explains(&test, ExplainReply::Skip).unwrap();
+
+    let go_on = |task: &Task| {
+        test.arms.app.end_due_items(&TaskDueParams {
+            session: task.session.clone(),
+            task: task.task.clone(),
+        })
+    };
+    test.until_task(|task| go_on(task).is_ok() || task.retro.is_some());
+
+    until_the_close(&test);
+    thread::sleep(Duration::from_millis(500));
+    assert!(is_in(&test.task(), &LoopRunState::WaitsForYourPart));
+}
+
+#[test]
+fn the_loop_that_tako_ships_runs_to_its_end() {
+    let question = json!({ "text": "Why does it stop?", "ability": "understanding" });
+    let coach: String = [
+        asks(&in_the_readme()),
+        is_a_real_decision(),
+        turn(&call("question_ask", question), "I asked."),
+        checks(true, "More tries can't help."),
+    ]
+    .concat();
+    let (reader, writer) = (finds_the_idea(), leaves(None) + &turn("", "I wrote it."));
+    let actors = actors(&reader, &writer, &coach);
+    let test = LoopTest::prepare_changed(
+        repo_with_readme("# api\n"),
+        CoachTimes::default(),
+        |config| config.auto_picks_from = Config::new(config.home.clone()).auto_picks_from,
+        FAKE_AGENT,
+        "name: ship\nintent: feature\nstages:\n    - stage: write\n      arms: [writer]\n",
+        &actors,
+    );
+    test.arms
+        .start("reader", "Teach me why README.md says api.");
+
+    let (steps, went) = (Cell::new(0), Cell::new(false));
+    let done = test.until_task(|task| {
+        if is_in(task, &LoopRunState::WaitsForGo) && !went.replace(true) {
+            test.press_go();
+        }
+        if is_in(task, &LoopRunState::WaitsForYourPart) {
+            let answered = answer_the_lesson(&test.arms.app, task, "It would never stop.");
+            steps.set(steps.get() + usize::from(answered.is_some()));
+        }
+        is_in(task, &LoopRunState::Done)
+    });
+
+    assert_eq!(done.plan.unwrap().loop_choice.runs, "learning");
+    assert!(done.learning.unwrap().ended.is_some());
+    assert_eq!(done.retro, Some(Retro::Over));
+    assert!(steps.get() >= 6, "{steps:?}");
+    let events = test.learner_events();
+    assert!(events.contains("explain_back"), "{events}");
+    assert!(!events.contains("\"debt\""), "{events}");
 }

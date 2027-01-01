@@ -4,8 +4,9 @@ use tako_protocol::explain::ExplainBack;
 use tako_protocol::retro::Retro;
 use tako_protocol::task::{LoopRun, LoopRunState, PlanState, Task};
 
-use crate::blank_card::in_thread::is_in_the_thread;
+use crate::blank_card::in_thread::{is_in_the_lesson, is_in_the_thread};
 use crate::labels::explain::learning_took;
+use crate::learning_session::step_card::{Shows, what_shows};
 use crate::transcript_view::ROW_GAP;
 
 const GAP_WHILE_A_PLAN_WAITS: Pixels = px(16.);
@@ -19,6 +20,8 @@ pub enum TaskRow {
     EveryArmIsOff,
     Plan,
     YourPart(Box<Blank>),
+    ExplainCard(Box<ExplainBack>),
+    LearningCard(Shows),
     Compares,
     Retro,
     SavedAsANote,
@@ -42,6 +45,9 @@ impl TaskRows {
         let Some(task) = task else {
             return TaskRows::default();
         };
+        if task.learning.is_some() {
+            return TaskRows::of_a_lesson(task);
+        }
         let prompt = TaskRow::Prompt(task.prompt.clone());
         let state = task.plan.as_ref().map(|plan| plan.state);
         let has_no_steps = task.plan.as_ref().is_some_and(|plan| plan.steps.is_empty());
@@ -66,11 +72,7 @@ impl TaskRows {
         let your_part = task.blank.clone().filter(is_in_the_thread);
         let your_part = your_part.map(|blank| TaskRow::YourPart(Box::new(blank)));
         let compares = (!task.compares.is_empty()).then_some(TaskRow::Compares);
-        let retro = match task.retro {
-            Some(Retro::Open) => Some(TaskRow::Retro),
-            Some(Retro::Saved) => Some(TaskRow::SavedAsANote),
-            Some(Retro::Over) | None => None,
-        };
+        let retro = row_of_the_retro(task.retro);
         let explained = task.explain.as_ref().is_some_and(ExplainBack::is_over);
         let explained = explained.then_some(TaskRow::Explained);
         let took = how_long_learning_took(task).map(TaskRow::LearningTook);
@@ -84,6 +86,33 @@ impl TaskRows {
             first,
             last,
             is_waiting: state == Some(PlanState::Waiting),
+        }
+    }
+
+    fn of_a_lesson(task: &Task) -> TaskRows {
+        let plan = task.plan.as_ref();
+        let is_waiting = plan.is_some_and(|plan| plan.state == PlanState::Waiting);
+        let first = [
+            Some(TaskRow::Prompt(task.prompt.clone())),
+            task.run.is_some().then_some(TaskRow::LoopRun),
+            is_waiting.then_some(TaskRow::Plan),
+        ];
+        let your_part = task.blank.clone().filter(is_in_the_lesson);
+        let your_part = your_part.map(|blank| TaskRow::YourPart(Box::new(blank)));
+        let explain = task.explain.as_ref().filter(|explain| explain.is_shown());
+        let explain = explain.map(|explain| match explain.is_over() {
+            true => TaskRow::Explained,
+            false => TaskRow::ExplainCard(Box::new(explain.clone())),
+        });
+        let card = what_shows(task).map(TaskRow::LearningCard);
+        let retro = row_of_the_retro(task.retro);
+        TaskRows {
+            first: first.into_iter().flatten().collect(),
+            last: [your_part, explain, retro, card]
+                .into_iter()
+                .flatten()
+                .collect(),
+            is_waiting,
         }
     }
 
@@ -128,6 +157,14 @@ impl TaskRows {
         } else {
             ROW_GAP
         }
+    }
+}
+
+fn row_of_the_retro(retro: Option<Retro>) -> Option<TaskRow> {
+    match retro? {
+        Retro::Open => Some(TaskRow::Retro),
+        Retro::Saved => Some(TaskRow::SavedAsANote),
+        Retro::Over => None,
     }
 }
 

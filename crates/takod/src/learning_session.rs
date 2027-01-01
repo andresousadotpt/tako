@@ -90,10 +90,11 @@ fn goes_on(daemon: &Arc<Daemon>, run: &TaskRun, from: &'static str) {
     let (daemon, run) = (Arc::clone(daemon), run.clone());
     tokio::spawn(async move {
         let newest = daemon.runs().get(&run.session);
-        if !newest.is_some_and(|newest| newest.task == run.task && is_in(&newest, from)) {
+        let is_there = |newest: &TaskRun| newest.task == run.task && is_in(newest, from);
+        let Some(newest) = newest.filter(is_there) else {
             return;
-        }
-        if let Err(error) = runner::goes_on_after_your_part(&daemon, &run.session).await {
+        };
+        if let Err(error) = runner::goes_on_after_your_part(&daemon, &newest).await {
             tracing::warn!(error = error.message, "a learning session can't go on");
         }
     });

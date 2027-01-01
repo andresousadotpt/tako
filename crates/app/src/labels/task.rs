@@ -396,7 +396,7 @@ pub fn what_the_intent_is_for(intent: Intent) -> &'static str {
         Intent::Debug => "An error or a bug",
         Intent::Refactor => "An area you know well",
         Intent::Research => "A question",
-        Intent::Learning => "A topic",
+        Intent::Learning => "A session only for learning",
         Intent::Explore => "A new codebase",
         Intent::Urgent => "A hotfix",
     }

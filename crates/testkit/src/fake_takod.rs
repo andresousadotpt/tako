@@ -56,6 +56,9 @@ use tako_protocol::learner::{
     LearnerReadParams, LearnerReminderResult, LearnerReplayResult, LearnerReposResult,
     LearnerStateResult, LearnerWroteParams,
 };
+use tako_protocol::learning_session::{
+    LearningSuggestParams, LearningSuggestResult, TaskDueParams, TaskPretestParams, TaskTimeParams,
+};
 use tako_protocol::loop_change::{LoopChangeParams, LoopReadParams, LoopText};
 use tako_protocol::loop_file::LoopList;
 use tako_protocol::meaning::ReadAgainParams;
@@ -1198,6 +1201,33 @@ impl Takod for FakeTakod {
 
     fn answer_blank(&self, params: &TaskBlankParams) -> Result<Empty, CallError> {
         self.answer(method::TASK_BLANK, json!(params), || Ok(Empty {}))
+    }
+
+    fn suggest_learning(
+        &self,
+        params: &LearningSuggestParams,
+    ) -> Result<LearningSuggestResult, CallError> {
+        self.answer(method::LEARNING_SUGGEST, json!(params), || {
+            Ok(LearningSuggestResult::default())
+        })
+    }
+
+    fn dismiss_learning(&self, note: &NoteId) -> Result<Empty, CallError> {
+        self.answer(method::LEARNING_DISMISS, json!({ "note": note }), || {
+            Ok(Empty {})
+        })
+    }
+
+    fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_PRETEST, json!(params), || Ok(Empty {}))
+    }
+
+    fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_TIME, json!(params), || Ok(Empty {}))
+    }
+
+    fn end_due_items(&self, params: &TaskDueParams) -> Result<Empty, CallError> {
+        self.answer(method::TASK_DUE, json!(params), || Ok(Empty {}))
     }
 
     fn answer_guess(&self, params: &TaskAnswerParams) -> Result<Empty, CallError> {

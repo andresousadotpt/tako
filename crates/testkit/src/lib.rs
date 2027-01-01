@@ -15,6 +15,7 @@ pub mod sample;
 mod sample_blank;
 mod sample_edits;
 mod sample_explain;
+mod sample_lesson;
 mod sample_loop;
 mod sample_pull_requests;
 mod sample_task;
@@ -31,6 +32,10 @@ pub use memory_secret_store::MemorySecretStore;
 pub use sample_blank::{sample_blank, sample_task_with_a_blank};
 pub use sample_edits::{places_of, rename_in};
 pub use sample_explain::{REASONS, SENTENCE, one_gap, sample_explain, sample_reasons};
+pub use sample_lesson::{
+    LESSON, LessonMoment, sample_check, sample_due_item, sample_lesson, sample_line_of_code,
+    sample_versions,
+};
 pub use sample_loop::{
     LoopMoment, YOUR_SUMMARY, sample_debug_loop, sample_evidence, sample_loop,
     sample_loop_with_every_arm_off, sample_loop_with_every_step_done,

@@ -1,6 +1,7 @@
 use gpui_kit_assets::IconName;
 
 use crate::labels;
+use crate::labels::learning_session::THE_PICK;
 use crate::labels::palette_loops::{
     AUTO as AUTO_NAME, LOOPS, READING, SAME_TASK_URGENT, TAKO_PICKS, cant_read, loop_for,
     no_loop_is_named, no_loop_matches,
@@ -94,9 +95,18 @@ fn with_the_name(name: &str, lists: &Lists) -> Group {
     let named = named.find(|candidate| candidate.names == [name]);
     match (why_no_loops(lists.loops), named) {
         (Some(why), _) => only_a_note(why),
+        (None, Some(_)) if opens_the_pick(name) => {
+            let runs = LoopOfTask::Named(name.to_string());
+            let row = new_session_row("", runs, lists.linked, lists);
+            Group::of_rows(labels::NEW_SESSION, vec![row])
+        }
         (None, Some(named)) => Group::of_rows(LOOPS, vec![named.row]),
         (None, None) => only_a_note(Note::Info(no_loop_is_named(name))),
     }
+}
+
+pub fn opens_the_pick(name: &str) -> bool {
+    THE_PICK.strip_prefix('/') == Some(name)
 }
 
 fn with_a_task(name: &str, task: &str, typed: &str, lists: &Lists) -> Vec<Group> {
