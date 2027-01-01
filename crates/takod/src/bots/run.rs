@@ -2,9 +2,11 @@ mod ending;
 mod its_loop;
 mod limits;
 mod memory;
+mod old;
 mod place;
 mod prompt;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -45,11 +47,52 @@ pub async fn start(
     daemon.refuse_new_work()?;
     let found = found::one(daemon, id).await?;
     let bot = ready_to_run(&found)?;
-    let folder = place::find(daemon, &found, bot).await?;
+    let needs = find_what_it_needs(daemon, &found, bot).await?;
+    open_and_begin(daemon, (id, bot), Ok(needs), started_by).await
+}
+
+pub async fn start_from_the_line(
+    daemon: &Arc<Daemon>,
+    found: &Found,
+    started_by: StartedBy,
+) -> Result<(), RpcError> {
+    let Ok(bot) = ready_to_run(found) else {
+        return Ok(());
+    };
+    let needs = find_what_it_needs(daemon, found, bot).await;
+    open_and_begin(daemon, (&found.id, bot), needs, started_by).await?;
+    Ok(())
+}
+
+struct Needs {
+    folder: Option<PathBuf>,
+    agent: String,
+}
+
+async fn find_what_it_needs(
+    daemon: &Arc<Daemon>,
+    found: &Found,
+    bot: &Bot,
+) -> Result<Needs, RpcError> {
+    let folder = place::find(daemon, found, bot).await?;
     if let Some(name) = &bot.loop_name {
         of_a_bot::find(daemon, folder.as_deref(), name).await?;
     }
     let agent = agent(daemon).ok_or_else(|| RpcError::invalid_request(NO_AGENT))?;
+    Ok(Needs { folder, agent })
+}
+
+async fn open_and_begin(
+    daemon: &Arc<Daemon>,
+    (id, bot): (&BotId, &Bot),
+    needs: Result<Needs, RpcError>,
+    started_by: StartedBy,
+) -> Result<SessionId, RpcError> {
+    let (folder, agent) = match needs {
+        Ok(Needs { folder, agent }) => (folder, Ok(agent)),
+        Err(error) => (None, Err(error)),
+    };
+    let why_it_starts = prompt::why_it_starts(&started_by, &daemon.config().clock.now());
     let stretch = daemon.open_bot_run(NewBotRun {
         record: new_record(daemon, id, bot, started_by),
         mode: bot.mode,
@@ -57,7 +100,14 @@ pub async fn start(
     })?;
     super::changed(daemon);
     limits::end_after_its_time(daemon, &stretch);
-    if let Err(error) = begin(daemon, &stretch.run, (id, bot), agent).await {
+    let begun = match agent {
+        Ok(agent) => {
+            let message = prompt::first(bot, &why_it_starts, &memory::at_the_start(daemon, id));
+            begin(daemon, &stretch.run, bot, (agent, message)).await
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = begun {
         finish(daemon, &stretch, Ending::failed(error.message)).await;
     }
     Ok(stretch.run)
@@ -109,8 +159,8 @@ fn new_record(daemon: &Daemon, id: &BotId, bot: &Bot, started_by: StartedBy) -> 
 async fn begin(
     daemon: &Arc<Daemon>,
     session: &SessionId,
-    (id, bot): (&BotId, &Bot),
-    agent: String,
+    bot: &Bot,
+    (agent, message): (String, String),
 ) -> Result<(), RpcError> {
     if let Some(missing) = servers::first_missing(daemon, session, &bot.mcp).await {
         return Err(RpcError::invalid_request(servers::needs(&missing)));
@@ -125,8 +175,7 @@ async fn begin(
         models: Levels::default(),
         rules: None,
     };
-    let prompt = prompt::first(bot, &memory::at_the_start(daemon, id));
-    arm_methods::start_arm(daemon, new, |_| prompt).await?;
+    arm_methods::start_arm(daemon, new, |_| message).await?;
     Ok(())
 }
 

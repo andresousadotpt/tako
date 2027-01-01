@@ -5,22 +5,21 @@ use tako_protocol::types::SessionId;
 use super::Daemon;
 use crate::bots::Stretch;
 use crate::bots::record::{self, BotRecord};
-use crate::sessions::NewBotRun;
 use crate::sessions::file::SessionFile;
+use crate::sessions::{NewBotRun, Sessions};
+
+const MOST_AT_WORK: usize = 3;
 
 impl Daemon {
     pub fn open_bot_run(&self, new: NewBotRun) -> Result<Stretch, RpcError> {
-        let id = new.record.bot.clone();
         let mut shared = self.shared();
-        let working = shared.sessions.of_bots().find(|file| works(file, &id));
-        if working.is_some() {
-            return Err(works_already(&id.name));
-        }
+        refuse_with_no_room(&shared.sessions, &new.record.bot)?;
         let opened = shared.sessions.open_for_a_bot(new).map_err(|error| {
             RpcError::internal(format!("Can't write the session file: {error}"))
         })?;
         let stretch = self.bots.begins(&opened.session);
         shared.work.bots += 1;
+        self.stay_awake_for(shared.work);
         shared.notify_status_changed(&self.terminals);
         Ok(stretch)
     }
@@ -35,13 +34,7 @@ impl Daemon {
             let message = format!("{name} doesn't wait for an answer.");
             return Err(RpcError::invalid_request(message));
         }
-        if shared
-            .sessions
-            .of_bots()
-            .any(|file| works(file, &record.bot))
-        {
-            return Err(works_already(name));
-        }
+        refuse_with_no_room(&shared.sessions, &record.bot)?;
         shared.sessions.change(run, |file| {
             if let Some(record) = &mut file.bot {
                 record.goes_on();
@@ -49,8 +42,13 @@ impl Daemon {
         });
         let stretch = self.bots.begins(run);
         shared.work.bots += 1;
+        self.stay_awake_for(shared.work);
         shared.notify_status_changed(&self.terminals);
         Ok(stretch)
+    }
+
+    pub fn has_room_for(&self, bot: &BotId) -> bool {
+        refuse_with_no_room(&self.shared().sessions, bot).is_ok()
     }
 
     pub fn bot_run_ended(&self) {
@@ -94,8 +92,16 @@ impl Daemon {
     }
 }
 
-fn works_already(name: &str) -> RpcError {
-    RpcError::invalid_request(format!("{name} works already."))
+fn refuse_with_no_room(sessions: &Sessions, bot: &BotId) -> Result<(), RpcError> {
+    let working: Vec<&SessionFile> = sessions.of_bots().filter(|file| is_working(file)).collect();
+    let message = if working.iter().any(|file| is_of(file, bot)) {
+        format!("{} works already.", bot.name)
+    } else if working.len() >= MOST_AT_WORK {
+        format!("{MOST_AT_WORK} bots work already. Try again when one of them ends.")
+    } else {
+        return Ok(());
+    };
+    Err(RpcError::invalid_request(message))
 }
 
 fn works(file: &SessionFile, bot: &BotId) -> bool {

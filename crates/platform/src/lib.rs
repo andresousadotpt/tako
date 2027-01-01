@@ -1,4 +1,5 @@
 pub mod account;
+pub mod awake;
 pub mod caller;
 pub mod files;
 #[cfg(target_os = "macos")]

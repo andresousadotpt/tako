@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tako_platform::account::Account;
+use tako_platform::awake::{Awake, SystemAwake};
 use tako_platform::power::{PowerMode, SystemPowerMode};
 use tako_platform::secrets::{NoStore, SecretStore};
 use tako_platform::system_protection::{SystemIntegrityProtection, SystemProtection};
@@ -97,6 +98,7 @@ pub struct Config {
     pub model_program: PathBuf,
     pub model_source: ModelSource,
     pub power: Arc<dyn PowerMode>,
+    pub awake: Arc<dyn Awake>,
     pub app_rule: AppRule,
     pub system_protection: Arc<dyn SystemProtection>,
     pub account: Option<Account>,
@@ -137,6 +139,7 @@ impl Config {
             model_program: next_to_takod(MODEL_PROGRAM),
             model_source: ModelSource::release(),
             power: Arc::new(SystemPowerMode),
+            awake: Arc::new(SystemAwake),
             app_rule: AppRule::of_this_build(),
             system_protection: Arc::new(SystemIntegrityProtection),
             account: None,

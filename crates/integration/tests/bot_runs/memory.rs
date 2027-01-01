@@ -36,11 +36,11 @@ fn a_bot(steps: &str) -> ABot {
 }
 
 impl ABot {
-    fn memory(&self, path: &str) -> PathBuf {
+    pub fn memory(&self, path: &str) -> PathBuf {
         self.takod.home().join("memory/fix-ci").join(path)
     }
 
-    fn until_no_bot_works(&self) {
+    pub fn until_no_bot_works(&self) {
         let started = Instant::now();
         while self.app.status().unwrap().bots > 0 {
             assert!(started.elapsed() < WAIT, "the run never ended");

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::session::{
-    GoneRepo, KeptBranch, SessionDeleteParams, SessionDeleteResult, UncommittedChangesData,
-    UncommittedWorktree,
+    ConfirmedWorktree, GoneRepo, KeptBranch, SessionDeleteParams, SessionDeleteResult,
+    UncommittedChangesData, UncommittedWorktree,
 };
 use tako_protocol::storage::RepoId;
 use tako_protocol::terminal::TerminalsRunningData;
@@ -45,6 +45,38 @@ pub async fn delete(
         delete_anyway: field(params.as_ref(), "delete_anyway")?,
         end_terminals: field(params.as_ref(), "end_terminals")?,
     };
+    delete_confirmed(&daemon, params).await
+}
+
+pub async fn delete_with_its_work(
+    daemon: &Arc<Daemon>,
+    session: &SessionId,
+) -> Result<(), RpcError> {
+    let file = daemon.session_file(session)?;
+    let lost = what_would_be_lost(daemon, &file).await?;
+    let worktrees = lost.worktrees.into_iter().map(|work| ConfirmedWorktree {
+        worktree: work.worktree,
+        revision: work.revision,
+    });
+    let scratch = lost.scratch.into_iter().map(|files| ConfirmedWorktree {
+        worktree: files.folder,
+        revision: files.revision,
+    });
+    let running = daemon.terminals().running_in(session).into_iter();
+    let params = SessionDeleteParams {
+        session: session.clone(),
+        discard: worktrees.chain(scratch).collect(),
+        delete_anyway: lost.gone.into_iter().map(|gone| gone.folder).collect(),
+        end_terminals: running.map(|running| running.terminal).collect(),
+    };
+    delete_confirmed(daemon, params).await?;
+    Ok(())
+}
+
+async fn delete_confirmed(
+    daemon: &Arc<Daemon>,
+    params: SessionDeleteParams,
+) -> Result<SessionDeleteResult, RpcError> {
     daemon.session_file(&params.session)?;
     let turn = daemon.pull_requests().turn(&params.session);
     let _no_push = turn.lock().await;
@@ -53,18 +85,18 @@ pub async fn delete(
     for record in &file.arms {
         daemon.arms().until_saved(&record.arm).await;
     }
-    refuse_busy(&daemon, &file)?;
-    let lost = what_would_be_lost(&daemon, &file).await?;
-    refuse_running_terminals(&daemon, &params, &lost)?;
+    refuse_busy(daemon, &file)?;
+    let lost = what_would_be_lost(daemon, &file).await?;
+    refuse_running_terminals(daemon, &params, &lost)?;
     refuse_to_lose_work(&lost, &params)?;
-    let taken = take_out_if_idle(&daemon, &params, &lost)?;
-    let folders = real_folders_to_delete(&daemon, &taken.file);
-    match delete_everything(&daemon, &taken.file, &params, &folders).await {
+    let taken = take_out_if_idle(daemon, &params, &lost)?;
+    let folders = real_folders_to_delete(daemon, &taken.file);
+    match delete_everything(daemon, &taken.file, &params, &folders).await {
         Ok(kept_branches) => {
             daemon.language_servers().forget(&folders);
             daemon.session_deleted(&params.session);
             daemon.forget_scratch_folder_of(&taken.file);
-            language_servers::remove_unused_cargo_folders(&daemon, &taken.file).await;
+            language_servers::remove_unused_cargo_folders(daemon, &taken.file).await;
             Ok(SessionDeleteResult { kept_branches })
         }
         Err(error) => {

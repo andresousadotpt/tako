@@ -10,7 +10,7 @@ use crate::daemon::Daemon;
 use crate::definitions::DefinitionFile;
 use crate::definitions::bot::{self, BOTS, Bot};
 use crate::switches::{self, InARepo, StartsOff, ToReview};
-use crate::timer::{Kind, key_of};
+use crate::timer::{Kind, key_of, repo_of};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -57,7 +57,9 @@ pub async fn one(daemon: &Arc<Daemon>, id: &BotId) -> Result<Found, RpcError> {
 }
 
 pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
-    let in_repos = switches::in_repos(daemon, Vec::new()).await;
+    let keys = daemon.timer().keys(Kind::Bots);
+    let started_before = keys.iter().filter_map(|key| repo_of(key)).collect();
+    let in_repos = switches::in_repos(daemon, started_before).await;
     let reading = Arc::clone(daemon);
     let yours = tokio::task::spawn_blocking(move || yours(&reading)).await;
     let mut bots = yours.unwrap_or_default();

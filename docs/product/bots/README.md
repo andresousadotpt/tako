@@ -52,7 +52,18 @@ A bot that comes with a repo starts off, also after you trust the repo. You turn
 
 A bot whose file names a loop decides when a task needs it. The loop's arms work in the bot's folder, and the bot checks what they did. A plan goes ahead without your OK. So name a loop that has no check only you can pass, like Feature or Urgent. tako refuses the others.
 
-Triggers and memory come next. For now, a bot starts only when you start it.
+A bot with a cron trigger starts at its times, also when tako's window is closed:
+
+- **The Mac slept,** or tako wasn't running: the bot runs once when it can, however many times it missed. It knows that it's late.
+- **It still works** when its next time comes: one more run waits until it ends.
+- **Three bots work already:** the next one waits for its turn. `tako bot list` shows it.
+- **It can't start,** like when its repo is gone: the run is in its list as failed, with the reason.
+
+While a bot or an arm works, tako keeps the Mac from going to sleep on its own. A closed lid still sleeps.
+
+tako keeps the last 50 runs of each bot, and every run that waits for your answer or has an open pull request. An older run goes with its worktree and what it didn't commit. Its commits stay on their branch, and its log stays in the bot's memory.
+
+Heartbeats and webhooks come next.
 
 ## Where bots live
 

@@ -83,6 +83,7 @@ pub async fn serve(
     let _mcp = mcp::server::start(&daemon).await;
     learning::after_a_restart(&daemon);
     schedules::watch::start(&daemon);
+    bots::line::start(&daemon);
     let checking = Arc::clone(&daemon);
     tokio::spawn(async move { bots::confine::state(&checking).await });
     let mut connections = JoinSet::new();

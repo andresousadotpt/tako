@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::agent::PermissionMode;
 use crate::client::{CallError, Client};
 use crate::method;
+use crate::schedule::Late;
 use crate::storage::{FileError, RepoId};
 use crate::types::{Empty, SessionId};
 
@@ -27,6 +28,7 @@ pub struct Bot {
     pub path: PathBuf,
     pub content: BotContent,
     pub on: bool,
+    pub waits_in_line: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,10 +125,11 @@ pub struct BotRun {
     pub work: Option<BotWork>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartedBy {
     You,
+    Timer { due: String, late: Option<Late> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

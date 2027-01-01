@@ -1,3 +1,7 @@
+use jiff::{Timestamp, ZonedDateTime};
+use tako_protocol::bot::StartedBy;
+use tako_protocol::schedule::Late;
+
 use crate::definitions::bot::Bot;
 use crate::loops::handoff::Handoff;
 use crate::loops::prompt::{self, Given};
@@ -15,10 +19,31 @@ const GO_ON_OR_END: &str = "Your run isn't over. Go on with your goal. If you ar
 
 const AFTER_ITS_LOOP: &str = "Its changes are in your folder. Check them, and go on with your goal. If nothing is left to do, call tako's `done` tool with your report.";
 
-pub fn first(bot: &Bot, memory: &str) -> String {
+pub fn why_it_starts(started_by: &StartedBy, now: &ZonedDateTime) -> String {
+    let StartedBy::Timer { due, late } = started_by else {
+        return "The user started you.".to_string();
+    };
+    let due = match due.parse::<Timestamp>() {
+        Ok(due) => in_words(&due.to_zoned_datetime(now.time_zone().clone())),
+        Err(_) => due.clone(),
+    };
+    let why_late = match late {
+        Some(Late::Asleep) => " The Mac slept then.",
+        Some(Late::NotRunning) => " tako wasn't running then.",
+        None => "",
+    };
+    let now = in_words(now);
+    format!("You start at set times. This run was due on {due}.{why_late} It's now {now}.")
+}
+
+fn in_words(time: &ZonedDateTime) -> String {
+    time.strftime("%A, %Y-%m-%d at %H:%M").to_string()
+}
+
+pub fn first(bot: &Bot, why_it_starts: &str, memory: &str) -> String {
     let goal = &bot.goal;
     let mut text = format!(
-        "You are {}, a bot that works for the user.\n\nYour goal:\n{goal}\n\nThe user started you.\n\n{HOW_IT_WORKS}\n\n{HOW_MEMORY_WORKS}\n\n{memory}",
+        "You are {}, a bot that works for the user.\n\nYour goal:\n{goal}\n\n{why_it_starts}\n\n{HOW_IT_WORKS}\n\n{HOW_MEMORY_WORKS}\n\n{memory}",
         bot.name
     );
     if let Some(name) = &bot.loop_name {
@@ -62,6 +87,23 @@ mod tests {
     use crate::definitions::bot::BOTS;
 
     const NOTHING: &str = "Your memory is empty.";
+    const YOU: &str = "The user started you.";
+
+    #[test]
+    fn a_bot_hears_when_it_was_due_and_why_its_late() {
+        let now: ZonedDateTime = "2026-12-31T10:14:00+01:00[Europe/Madrid]".parse().unwrap();
+        let at = |late: Option<Late>| {
+            let due = "2026-12-31T08:00:00Z".to_string();
+            why_it_starts(&StartedBy::Timer { due, late }, &now)
+        };
+        assert_eq!(why_it_starts(&StartedBy::You, &now), YOU);
+        assert_eq!(
+            at(None),
+            "You start at set times. This run was due on Thursday, 2026-12-31 at 09:00. It's now Thursday, 2026-12-31 at 10:14."
+        );
+        assert!(at(Some(Late::Asleep)).contains("The Mac slept then."));
+        assert!(at(Some(Late::NotRunning)).contains("tako wasn't running then."));
+    }
 
     fn bot(fields: &str) -> Bot {
         let text = format!("---\nname: triage\n{fields}---\n\nSort the new issues.\n");
@@ -70,7 +112,7 @@ mod tests {
 
     #[test]
     fn the_first_message_has_the_goal_and_says_how_to_end() {
-        let text = first(&bot(""), NOTHING);
+        let text = first(&bot(""), YOU, NOTHING);
         assert!(text.contains("Your goal:\nSort the new issues.\n"));
         assert!(text.contains("`done`") && text.contains("`ask`"));
         assert!(!text.contains("Read these files"));
@@ -78,15 +120,15 @@ mod tests {
 
     #[test]
     fn the_first_message_has_the_memory() {
-        let text = first(&bot(""), "- emails: Which emails need an answer");
+        let text = first(&bot(""), YOU, "- emails: Which emails need an answer");
         assert!(text.ends_with("\n\n- emails: Which emails need an answer"));
         assert!(text.contains("`memory_remember`"));
     }
 
     #[test]
     fn only_a_bot_with_a_loop_hears_about_it() {
-        assert!(!first(&bot(""), NOTHING).contains("loop_run"));
-        let text = first(&bot("loop: feature\n"), NOTHING);
+        assert!(!first(&bot(""), YOU, NOTHING).contains("loop_run"));
+        let text = first(&bot("loop: feature\n"), YOU, NOTHING);
         assert!(text.contains("You have the feature loop."));
         assert!(text.contains("`loop_run`"));
     }
@@ -111,7 +153,7 @@ mod tests {
 
     #[test]
     fn the_first_message_lists_the_knowledge_files() {
-        let text = first(&bot("knowledge: [library, docs/labels.md]\n"), NOTHING);
+        let text = first(&bot("knowledge: [library, docs/labels.md]\n"), YOU, NOTHING);
         assert!(text.ends_with("Read these files for your goal:\n- docs/labels.md"));
     }
 }

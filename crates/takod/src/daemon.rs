@@ -1,4 +1,5 @@
 pub mod arm_records;
+mod awake;
 mod bot_runs;
 
 use std::collections::BTreeSet;
@@ -29,6 +30,7 @@ use tako_protocol::{Notification, Outcome, PROTOCOL, Response, RpcError, VERSION
 use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
+use self::awake::StaysAwake;
 use crate::activity::Activity;
 use crate::agents::Agents;
 use crate::arms::Arms;
@@ -178,6 +180,7 @@ pub struct Daemon {
     timer: Mutex<Timer>,
     schedules: Schedules,
     bots: Bots,
+    awake: StaysAwake,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -218,6 +221,7 @@ impl Daemon {
             timer: Mutex::new(Timer::load(&config.home, config.clock.now().timestamp())),
             schedules: Schedules::new(&config.home),
             bots: Bots::default(),
+            awake: StaysAwake::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -710,6 +714,7 @@ impl Daemon {
         if !shared.works_for_a_bot(arm) {
             shared.work.arms += 1;
         }
+        self.stay_awake_for(shared.work);
         shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
     }
@@ -739,6 +744,7 @@ impl Daemon {
         let is_idle_drain = {
             let mut shared = self.shared();
             take_off(&mut shared.work);
+            self.stay_awake_for(shared.work);
             shared.draining && shared.work.is_idle()
         };
         if is_idle_drain {
@@ -753,6 +759,7 @@ impl Daemon {
             if !shared.works_for_a_bot(arm) {
                 shared.work.arms = shared.work.arms.saturating_sub(1);
             }
+            self.stay_awake_for(shared.work);
             shared.notify_status_changed(&self.terminals);
             self.send_session_states(&mut shared);
             shared.draining && shared.work.is_idle()
@@ -1016,6 +1023,7 @@ impl Daemon {
         let mut shared = self.shared();
         let stopped = shared.work;
         shared.work = Work::default();
+        self.stay_awake_for(shared.work);
         shared.draining = true;
         StopAllResult {
             arms: stopped.arms,

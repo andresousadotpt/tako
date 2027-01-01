@@ -40,6 +40,9 @@ fn line_of(bot: &Bot) -> String {
     match &bot.content {
         BotContent::Error(error) => format!("{name}: {}", problem(error, "error")),
         BotContent::Fields(_) if !bot.on => format!("{name}: off"),
+        BotContent::Fields(fields) if bot.waits_in_line => {
+            format!("{name}: waits for its turn, {}", starts(&fields.trigger))
+        }
         BotContent::Fields(fields) => format!("{name}: {}", starts(&fields.trigger)),
     }
 }
@@ -127,7 +130,18 @@ mod tests {
                 goal: "Watch my open PRs.".to_string(),
             }),
             on,
+            waits_in_line: false,
         }
+    }
+
+    #[test]
+    fn a_bot_in_line_says_that_it_waits() {
+        let mut waits = bot(None, BotTrigger::You, true);
+        waits.waits_in_line = true;
+        assert_eq!(
+            line_of(&waits),
+            "pr-watcher (global): waits for its turn, starts when you ask it"
+        );
     }
 
     #[test]

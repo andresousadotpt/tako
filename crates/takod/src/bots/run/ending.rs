@@ -5,6 +5,7 @@ use tako_protocol::bot::{BotRunState, ConfigChange};
 use tako_protocol::types::SessionId;
 
 use super::memory;
+use super::old::delete_old_runs;
 use crate::arm_methods;
 use crate::bots::record::BotRecord;
 use crate::bots::watch::{self, Change, Seen};
@@ -100,6 +101,9 @@ pub async fn finish(daemon: &Arc<Daemon>, stretch: &Stretch, ending: Ending) {
     memory::save_the_run(daemon, session).await;
     daemon.bot_run_ended();
     bots::changed(daemon);
+    if let Some(record) = daemon.session_file(session).ok().and_then(|file| file.bot) {
+        delete_old_runs(daemon, &record.bot).await;
+    }
 }
 
 async fn end_what_it_left_running(daemon: &Daemon, session: &SessionId) -> bool {

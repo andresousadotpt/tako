@@ -1,6 +1,7 @@
 pub mod confine;
 pub mod fallback;
 pub mod found;
+pub mod line;
 pub mod memory;
 pub mod paths;
 pub mod record;
@@ -14,13 +15,13 @@ pub mod wrap;
 use std::collections::HashMap;
 use std::mem;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
 use tako_platform::sandbox::SandboxState;
 use tako_protocol::method;
 use tako_protocol::types::{Empty, SessionId};
-use tokio::sync::OnceCell;
+use tokio::sync::{Notify, OnceCell};
 
 use self::memory::Memory;
 use self::watch::{WatchedFile, WatchedValue};
@@ -32,6 +33,7 @@ pub struct Bots {
     stretches: AtomicU64,
     checked_sandbox: OnceCell<SandboxState>,
     memory: Mutex<()>,
+    look_now: Arc<Notify>,
 }
 
 struct Live {
@@ -142,6 +144,7 @@ impl Bots {
 }
 
 pub fn changed(daemon: &Daemon) {
+    daemon.bots().look_now.notify_one();
     daemon.notify_apps(method::BOT_CHANGED, Empty {});
 }
 

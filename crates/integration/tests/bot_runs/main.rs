@@ -1,4 +1,5 @@
 mod its_loop;
+mod line;
 mod memory;
 mod pull_requests;
 
@@ -28,6 +29,7 @@ use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const POLL: Duration = Duration::from_millis(20);
+const LOOKS_EVERY: Duration = Duration::from_millis(50);
 const START: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { mcpCapabilities: { http: true }, loadSession: true } } }\n    - expect: session/new\n    - expect: session/prompt\n";
 const LOADS: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } } }\n    - expect: session/load\n    - expect: session/prompt\n";
 const DONE: &str = "    - call_tool: { name: done, arguments: { report: \"Fixed the flaky test.\" } }\n    - end_turn\n";
@@ -271,6 +273,7 @@ impl ABot {
             config.agent_env.user_home = Some(own_home);
             config.bots = setup.times;
             config.clock = setup.clock;
+            config.look_at_the_clock_every = LOOKS_EVERY;
             config.gh = setup.gh.unwrap_or(config.gh.clone());
         });
         let app = takod.connect_as(ClientKind::App);

@@ -18,6 +18,7 @@ const FILE: &str = "a file outside its folder";
 const PULL_REQUEST: &str = "a pull request";
 const LOG: &str = "the log of a check";
 const OTHER_TOOL: &str = "a tool that tako doesn't know";
+const NOT_YOUR_RUN: &str = "a run that you didn't start";
 const ENDED: [&str; 2] = ["completed", "failed"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,15 +34,15 @@ impl Origin {
     };
 
     pub fn of(run: &BotRecord) -> Origin {
-        let StartedBy::You = run.started_by;
-        let source = match run.outside {
+        let from = run.outside.clone().or_else(|| match run.started_by {
+            StartedBy::You => None,
+            StartedBy::Timer { .. } => Some(NOT_YOUR_RUN.to_string()),
+        });
+        let source = match from {
             Some(_) => Source::Outside,
             None => Source::Chat,
         };
-        Origin {
-            source,
-            from: run.outside.clone(),
-        }
+        Origin { source, from }
     }
 
     pub fn waits_for_you(&self) -> bool {
@@ -95,6 +96,7 @@ mod tests {
 
     use super::*;
     use crate::agents::requests::McpRequests;
+    use crate::bots::record::tests::record;
 
     fn requests() -> Requests {
         Requests {
@@ -120,6 +122,22 @@ mod tests {
 
     fn mcp(server: &str, tool: &str) -> Value {
         json!({"kind": "other", "status": "completed", "rawInput": {"server": server, "tool": tool}})
+    }
+
+    #[test]
+    fn a_run_that_you_didnt_start_isnt_from_you() {
+        let yours = record();
+        assert_eq!(Origin::of(&yours).source, Source::Chat);
+        let on_its_own = BotRecord {
+            started_by: StartedBy::Timer {
+                due: yours.started.clone(),
+                late: None,
+            },
+            ..yours
+        };
+        let origin = Origin::of(&on_its_own);
+        assert!(origin.waits_for_you());
+        assert_eq!(origin.from.as_deref(), Some(NOT_YOUR_RUN));
     }
 
     #[test]

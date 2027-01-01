@@ -226,6 +226,7 @@ mod tests {
             }),
             path,
             on: true,
+            waits_in_line: false,
         }
     }
 

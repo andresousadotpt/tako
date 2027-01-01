@@ -7190,6 +7190,10 @@ fn bot_runs() -> BotRuns {
     };
     let stuck = BotRun {
         run: SessionId("fix-ci-2026-12-17-0900".to_string()),
+        started_by: StartedBy::Timer {
+            due: "2026-12-17T09:00:00Z".to_string(),
+            late: Some(Late::Asleep),
+        },
         state: BotRunState::Stuck,
         report: None,
         why: None,
@@ -7255,6 +7259,7 @@ fn bot_list() -> BotList {
             goal: "Watch my open PRs until each one is merged.".to_string(),
         }),
         on: repo.is_none(),
+        waits_in_line: name == "inbox-triage",
     });
     let broken = Bot {
         id: BotId {
@@ -7269,6 +7274,7 @@ fn bot_list() -> BotList {
             message: "No loop is named careful.".to_string(),
         }),
         on: true,
+        waits_in_line: false,
     };
     BotList {
         bots: bots.chain([broken]).collect(),

@@ -13,7 +13,7 @@ use tako_protocol::bot::{
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
-use crate::bots::{self, confine, run};
+use crate::bots::{self, confine, line, run};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
 use crate::params::field;
@@ -28,7 +28,10 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
         bots: all
             .bots
             .into_iter()
-            .map(|found| shown(found, &now))
+            .map(|found| {
+                let waits = daemon.timer().waits_in_line(&line::key_of_bot(&found));
+                shown(found, waits, &now)
+            })
             .collect(),
         not_trusted: all.to_review,
     })
@@ -91,7 +94,7 @@ pub async fn check_sandbox(daemon: Arc<Daemon>) -> Result<SandboxCheck, RpcError
     })
 }
 
-fn shown(found: Found, now: &ZonedDateTime) -> Bot {
+fn shown(found: Found, waits_in_line: bool, now: &ZonedDateTime) -> Bot {
     Bot {
         content: match found.read {
             Ok(read) => BotContent::Fields(fields_of(read, &found.path, found.on, now)),
@@ -100,6 +103,7 @@ fn shown(found: Found, now: &ZonedDateTime) -> Bot {
         id: found.id,
         path: found.path,
         on: found.on,
+        waits_in_line,
     }
 }
 
