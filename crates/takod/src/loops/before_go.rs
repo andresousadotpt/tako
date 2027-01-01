@@ -21,6 +21,7 @@ use crate::arm_file_methods::read_definitions;
 use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::loop_file::Loop;
+use crate::learning::asks_after_a_session;
 use crate::learning_session::{self, LearningRun};
 use crate::session_methods::identify_folders_of;
 use crate::{arm_methods, tasks};
@@ -158,6 +159,7 @@ async fn run_another(
         picked: &picked,
         for_task: &for_task,
         dial: run.learning.dial,
+        has_a_retro: asks_after_a_session(daemon),
     };
     let new_plan = Plan {
         revision: plan.revision,

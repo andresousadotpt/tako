@@ -1,13 +1,15 @@
 use tako_protocol::learner::Ability;
+use tako_protocol::learning_session::{Topic, YouSaid};
 use tako_protocol::task::{Compare, Confidence, GuessPart, ResultPart};
 
 use super::keep::MayBecomeAnItem;
+use crate::learning_session::AnsweredFirst;
 use crate::practice::{Drills, FixedError, MadeFrom};
 
 const KEEP: &str = "\
 The task is done. Keep what's worth remembering.
 
-1. Call tako's `concept_tag` tool once for each concept that the changed files are about.
+1. {tags}
 2. Make practice items with tako's `item_add` tool, only from the list below. None is fine.
 
 Then end your turn.";
@@ -21,19 +23,55 @@ const DRILL: &str = "\
 const NOTHING: &str = "\
 The task is done. Nothing in it surprised the user, so make no practice item.
 
-Call tako's `concept_tag` tool once for each concept that the changed files are about. Then end your turn.";
+{tags} Then end your turn.";
+const TAG_THE_CHANGES: &str =
+    "Call tako's `concept_tag` tool once for each concept that the changed files are about.";
+const THE_EXERCISE_GOES_AWAY: &str = "\
+- This was a learning session. The code that the user wrote in it is an exercise, and it goes away. Never use it as a source. Use code that was there before, or a page that an arm read.";
 const ONE_MORE: &str = "\
 Something else happened in this task. Make a practice item from it with tako's `item_add` tool, when no item asks about it yet. Then end your turn.";
+
+pub enum Tags<'a> {
+    ChangedFiles,
+    Topic(&'a Topic),
+}
+
+impl Tags<'_> {
+    fn in_words(&self) -> String {
+        let Tags::Topic(topic) = self else {
+            return TAG_THE_CHANGES.to_string();
+        };
+        let concepts = match topic.concepts.as_slice() {
+            [] => format!("the concept of this session, which is {}", topic.name),
+            concepts => format!("each of these concepts: {}", concepts.join(", ")),
+        };
+        let files = match topic.files.as_slice() {
+            [] => "Name no files.".to_string(),
+            files => format!("Name only these files: {}.", files.join(", ")),
+        };
+        format!("Call tako's `concept_tag` tool once for {concepts}. {files}")
+    }
+
+    fn how(&self) -> String {
+        match self {
+            Tags::ChangedFiles => HOW.to_string(),
+            Tags::Topic(_) => format!("{HOW}\n{THE_EXERCISE_GOES_AWAY}"),
+        }
+    }
+}
 
 pub fn keep(
     may_become: &[MayBecomeAnItem],
     most: usize,
     weakest: Ability,
     drills: Drills,
+    tags: Tags<'_>,
 ) -> String {
+    let with_the_tags = |text: &str| text.replace("{tags}", &tags.in_words());
     if may_become.is_empty() {
-        return NOTHING.to_string();
+        return with_the_tags(NOTHING);
     }
+    let how = tags.how();
     let weakest = match weakest {
         Ability::Understanding => "understanding how the parts work together",
         Ability::Reading => "reading code",
@@ -44,9 +82,9 @@ pub fn keep(
         Drills::Off => String::new(),
     };
     [
-        KEEP.to_string(),
+        with_the_tags(KEEP),
         list(may_become, most),
-        format!("# How\n\n{HOW}\n- The user needs practice in {weakest}. When two formats fit, pick the one that trains it.{drill}"),
+        format!("# How\n\n{how}\n- The user needs practice in {weakest}. When two formats fit, pick the one that trains it.{drill}"),
     ]
     .join("\n\n")
 }
@@ -132,7 +170,7 @@ fn parts(name: &str, parts: impl Iterator<Item = String>) -> Option<String> {
 
 pub fn has_a_gap(question: &str, sentence: &str, gap: &str) -> String {
     format!(
-        "The user explained this change, and one thing was missing.\nThe question was: {question}\nTheir sentence: {sentence}\nThe gap: {gap}"
+        "The user explained this, and one thing was missing.\nThe question was: {question}\nTheir sentence: {sentence}\nThe gap: {gap}"
     )
 }
 
@@ -140,6 +178,37 @@ pub fn skipped(question: &str) -> String {
     format!(
         "This change is high stakes, and the user didn't explain it.\nThe question was: {question}"
     )
+}
+
+pub fn skipped_the_idea(question: &str) -> String {
+    format!("The user was asked to explain the idea, and skipped it.\nThe question was: {question}")
+}
+
+pub fn answered_first(answer: &AnsweredFirst) -> String {
+    let AnsweredFirst {
+        question,
+        answer,
+        you,
+        confidence,
+    } = answer;
+    let you = match you {
+        YouSaid::Right => "right",
+        YouSaid::Wrong => "wrong",
+        YouSaid::DontKnow => "that they don't know",
+    };
+    let was = match confidence {
+        None => String::new(),
+        Some(Confidence::Guessing) => ", and was guessing".to_string(),
+        Some(Confidence::FairlySure) => ", and was fairly sure".to_string(),
+        Some(Confidence::Certain) => ", and was certain".to_string(),
+    };
+    format!(
+        "Before the session taught it, the user answered a question.\nThe question was: {question}\nThe answer is: {answer}\nThe user said: {you}{was}."
+    )
+}
+
+pub fn is_unclear(line: &str) -> String {
+    format!("The user wrote what is still unclear to them: {line}")
 }
 
 pub fn noted(line: &str) -> String {
@@ -172,6 +241,7 @@ mod tests {
             3,
             Ability::Debugging,
             Drills::Off,
+            Tags::ChangedFiles,
         );
         assert!(
             text.contains("1. Question: Why?\n    The user was certain.\n\n    Always make"),
@@ -184,15 +254,42 @@ mod tests {
     #[test]
     fn the_scribe_hears_of_drills_only_when_they_are_on() {
         for (drills, hears) in [(Drills::On, true), (Drills::Off, false)] {
-            let text = keep(&[a_surprise("Why?")], 3, Ability::Reading, drills);
+            let text = keep(
+                &[a_surprise("Why?")],
+                3,
+                Ability::Reading,
+                drills,
+                Tags::ChangedFiles,
+            );
             assert_eq!(text.contains("`drill`"), hears, "{text}");
         }
     }
 
     #[test]
     fn with_no_surprise_it_only_tags() {
-        let text = keep(&[], 3, Ability::Reading, Drills::On);
+        let text = keep(&[], 3, Ability::Reading, Drills::On, Tags::ChangedFiles);
         assert!(text.contains("concept_tag") && !text.contains("item_add"));
+    }
+
+    #[test]
+    fn after_a_learning_session_it_tags_the_topic_and_never_uses_the_exercise() {
+        let topic = Topic {
+            name: "How a retry works".to_string(),
+            repo: None,
+            files: vec!["retry.ts".to_string()],
+            concepts: vec!["idempotency".to_string()],
+        };
+        let of = |own: &[MayBecomeAnItem]| {
+            keep(own, 3, Ability::Reading, Drills::Off, Tags::Topic(&topic))
+        };
+        for text in [of(&[]), of(&[a_surprise("Why?")])] {
+            assert!(text.contains("these concepts: idempotency. Name only these files: retry.ts."));
+            assert!(
+                !text.contains("changed files") && !text.contains("{tags}"),
+                "{text}"
+            );
+        }
+        assert!(of(&[a_surprise("Why?")]).contains("is an exercise"));
     }
 
     #[test]

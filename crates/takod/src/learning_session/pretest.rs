@@ -13,7 +13,7 @@ use tako_protocol::task::Confidence;
 use tako_protocol::types::{Empty, SessionId};
 
 use super::learning_run::record;
-use super::{MOST_CONCEPTS, MOST_FILES, prompt};
+use super::{MOST_CONCEPTS, MOST_FILES, PRETEST, is_in, prompt};
 use crate::daemon::Daemon;
 use crate::learner::events::{Answer, Outcome, What};
 use crate::learning::{self, CoachPart};
@@ -22,7 +22,6 @@ use crate::loops::run::RunState;
 use crate::loops::runner;
 use crate::params::field;
 
-pub const PRETEST: &str = "pretest";
 const NOT_ASKED_NOW: &str = "tako doesn't wait for this now. End your turn.";
 const NOT_OPEN: &str = "This question is closed.";
 const ANSWER_FIRST: &str = "Answer the question first, or skip it.";
@@ -66,6 +65,13 @@ pub struct FromTheCoach {
     pub questions: Vec<AskedQuestion>,
     pub concepts: Vec<String>,
     pub look_for: String,
+}
+
+pub struct AnsweredFirst {
+    pub question: String,
+    pub answer: String,
+    pub you: YouSaid,
+    pub confidence: Option<Confidence>,
 }
 
 enum Then {
@@ -184,8 +190,7 @@ fn closed() -> RpcError {
 }
 
 fn is_now(run: &TaskRun) -> bool {
-    let is_here = run.run.stage().is_some_and(|stage| stage.name == PRETEST);
-    is_here && run.learns.is_some() && run.run.state == RunState::WaitsForYourPart
+    is_in(run, PRETEST)
 }
 
 fn of(run: &TaskRun) -> Option<&Pretest> {
@@ -222,6 +227,20 @@ pub fn shown(run: &TaskRun) -> Option<protocol::Pretest> {
         Pretest::NotReady => protocol::Pretest::NotReady,
         Pretest::Asked(asked) => asked.shown(),
     })
+}
+
+pub fn answers(run: &TaskRun) -> Vec<AnsweredFirst> {
+    let Some(Pretest::Asked(asked)) = of(run) else {
+        return Vec::new();
+    };
+    let answers = asked.questions.iter().zip(&asked.said);
+    let answers = answers.map(|(asked, said)| AnsweredFirst {
+        question: asked.text.clone(),
+        answer: asked.answer.clone(),
+        you: said.you,
+        confidence: said.confidence,
+    });
+    answers.collect()
 }
 
 pub fn is_kept_from_you(run: &TaskRun, arm: &ArmId) -> bool {

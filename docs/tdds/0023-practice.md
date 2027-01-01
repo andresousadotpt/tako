@@ -39,7 +39,7 @@ The screens:
 ## Non-goals
 
 - **Flash rounds** (#57) and **the menu bar's item.** They take items from the same list, but have screens of their own.
-- **The learning session** (#58). **Too hard** only marks the item for it.
+- **The learning session** (#58). **Too hard** only marks the item for it, and [TDD 0028](0028-learning-session.md#due-items) says how the item comes back.
 - **Tuning FSRS to you.** The crate can learn its numbers from your reviews. The default ones come first.
 - **Writing or editing an item in the app.** The files are yours to edit.
 

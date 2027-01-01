@@ -39,7 +39,19 @@ impl Learner {
         if lines.len() == before {
             return Ok(());
         }
-        let mut text = serde_json::to_string_pretty(&lines)?;
+        self.write_what_is_unclear(&lines)
+    }
+
+    pub fn is_unclear(&self, new: Unclear) -> io::Result<()> {
+        let _one_at_a_time = locked(&self.writing);
+        let mut lines = self.still_unclear();
+        lines.retain(|line| line.repo != new.repo);
+        lines.push(new);
+        self.write_what_is_unclear(&lines)
+    }
+
+    fn write_what_is_unclear(&self, lines: &[Unclear]) -> io::Result<()> {
+        let mut text = serde_json::to_string_pretty(lines)?;
         text.push('\n');
         atomic::replace_file(&file_in(&self.home), text.as_bytes())
     }
@@ -85,6 +97,22 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].note.0, "what-a-token-is");
         assert_eq!(left[0].concepts, ["OAuth"]);
+    }
+
+    #[test]
+    fn a_new_line_takes_the_place_of_the_last_one_in_its_repo() {
+        let (_home, learner) = learner(TWO);
+        let mut new = learner.still_unclear().remove(0);
+        new.note = NoteId("who-makes-the-key".to_string());
+        learner.is_unclear(new.clone()).unwrap();
+        let notes = |learner: &Learner| -> Vec<String> {
+            let lines = learner.still_unclear().into_iter();
+            lines.map(|line| line.note.0).collect()
+        };
+        assert_eq!(notes(&learner), ["what-a-token-is", "who-makes-the-key"]);
+        new.repo = None;
+        learner.is_unclear(new).unwrap();
+        assert_eq!(notes(&learner), ["who-makes-the-key", "who-makes-the-key"]);
     }
 
     #[test]

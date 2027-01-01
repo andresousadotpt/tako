@@ -5,17 +5,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jiff::civil::Date;
+use tako_protocol::learning_session::Topic;
 use tako_protocol::practice::ItemRef;
 use tako_protocol::storage::{FileError, RepoId};
 
+use super::about::AboutATopic;
 use super::aim::aim;
 use super::days::Known;
-use super::item::Item;
+use super::item::{Item, ItemState};
 use super::offer::{LastOffer, MOST_IN_A_ROUND};
 use super::quick::{self, Fitting};
 use super::ready::{Now, Turn};
 use super::reviews::{AskedIn, Review, ReviewLog};
 use super::shelf::{self, Named, OnTheShelf, PRACTICE, Shelf};
+use crate::learner::concepts::Concepts;
 use crate::repos_with::repos_with;
 
 pub struct Practice {
@@ -49,6 +52,13 @@ pub struct Queue {
     pub broken: Vec<FileError>,
 }
 
+#[derive(Debug)]
+pub struct ForASession {
+    pub too_hard: Vec<Waiting>,
+    pub from_other_areas: Vec<Waiting>,
+    pub left_today: usize,
+}
+
 impl Practice {
     pub fn new(home: &Path) -> Practice {
         Practice {
@@ -63,9 +73,8 @@ impl Practice {
     }
 
     fn every_item(&self, logs: &mut Logs, now: &Now) -> io::Result<Items> {
-        let repos = repos_with(PRACTICE, &self.home).into_iter().map(Some);
         let mut items = Items::default();
-        for repo in repos.chain([None]) {
+        for repo in self.repos_with_items() {
             let log = logs
                 .entry(repo.clone())
                 .or_insert_with(|| ReviewLog::of(&self.home, repo.as_ref()));
@@ -141,6 +150,46 @@ impl Practice {
             next,
             broken,
         })
+    }
+
+    pub fn for_a_session(&self, now: &Now, topic: &Topic) -> io::Result<ForASession> {
+        let concepts = Concepts::read_or_none(&self.home);
+        let about = AboutATopic::of(topic, &concepts);
+        let mut logs = self.logs();
+        let items = self.every_item(&mut logs, now)?;
+        let (mut ready, _): (Vec<_>, Vec<_>) = items
+            .waiting
+            .into_iter()
+            .partition(|own| own.turn.is_ready(now) && own.item.is_active());
+        ready.retain(|own| !about.has(own.repo.as_ref(), &own.item));
+        ready.sort_by(|one, other| one.turn.comes_before(&other.turn));
+        let mut too_hard = Vec::new();
+        for repo in self.repos_with_items() {
+            let Some(log) = logs.get(&repo) else {
+                continue;
+            };
+            for mut own in Shelf::of(&self.home, repo.as_ref()).all()? {
+                let waits_for_this = |item: &Item| {
+                    item.head.state == Some(ItemState::Later) && about.has(repo.as_ref(), item)
+                };
+                let Some(item) = own.item.as_mut().ok().filter(|item| waits_for_this(item)) else {
+                    continue;
+                };
+                item.head.state = None;
+                too_hard.extend(waiting_one(repo.as_ref(), own, log, now).ok().flatten());
+            }
+        }
+        let left_today = now.left_today(logs.values().flat_map(ReviewLog::all));
+        Ok(ForASession {
+            too_hard,
+            from_other_areas: ready,
+            left_today,
+        })
+    }
+
+    fn repos_with_items(&self) -> impl Iterator<Item = Option<RepoId>> {
+        let repos = repos_with(PRACTICE, &self.home).into_iter().map(Some);
+        repos.chain([None])
     }
 
     pub fn known(&self, repo: Option<&RepoId>, own: &Named, now: &Now) -> Option<Known> {
@@ -269,6 +318,38 @@ mod tests {
         let queue = practice.queue(&now("2027-01-02")).unwrap();
         assert_eq!(queue.ready.len(), 20);
         assert_eq!(queue.next.unwrap().to_string(), "2027-01-03");
+    }
+
+    #[test]
+    fn a_learning_session_gets_what_was_too_hard_and_what_is_due_elsewhere() {
+        let home = tempfile::tempdir().unwrap();
+        let practice = Practice::new(home.path());
+        let (api, web) = (repo("api"), repo("web"));
+        let too_hard = |repo: &RepoId, question: &str| {
+            let name = put(home.path(), Some(repo), question);
+            let shelf = Shelf::of(home.path(), Some(repo));
+            let mut own = shelf.named(&name).unwrap().unwrap();
+            own.item.head.state = Some(ItemState::Later);
+            shelf.replace(&own.path, &own.item).unwrap();
+        };
+        too_hard(&api, "Too hard here?");
+        too_hard(&web, "Too hard elsewhere?");
+        put(home.path(), Some(&api), "Due here?");
+        put(home.path(), Some(&web), "Due elsewhere?");
+        let topic = Topic {
+            name: "How a retry works".to_string(),
+            repo: Some(api.clone()),
+            files: vec!["client.ts".to_string()],
+            concepts: Vec::new(),
+        };
+        let found = practice.for_a_session(&now("2027-01-02"), &topic).unwrap();
+        let names = |items: &[Waiting]| -> Vec<String> {
+            let items = items.iter();
+            items.map(|own| own.item.question.clone()).collect()
+        };
+        assert_eq!(names(&found.too_hard), ["Too hard here?"]);
+        assert_eq!(names(&found.from_other_areas), ["Due elsewhere?"]);
+        assert_eq!(found.left_today, 20);
     }
 
     fn answer(practice: &Practice, name: &str, day: &str, rating: Rating) {

@@ -71,14 +71,14 @@ The Researcher reads code and web pages, so one arm covers a repo and a topic wi
 
 **What the loop format and `takod` can't do yet:**
 
-- **A stage with no arms can't wait for you.** The runner passes straight through it, and the stage strip leaves it out. The pretest does wait since step 3 of the [plan](#plan). The other three come with step 5.
+- **A stage with no arms couldn't wait for you.** The runner passed straight through it, and the stage strip left it out. In a learning session, the four new stages wait since steps 3 and 5 of the [plan](#plan).
 - **Only `predict`, `compare`, and `keep` may have no arms.** That's what the code does. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) adds four more: `pretest`, `explain`, `due`, and `close`.
     - **They run only in a learning session.** In any other task, the runner passes through them.
     - **Your files keep working:** a stage with such a name and arms of its own works as before, also for an arm that joins it.
 - **A loop can't have a branch,** so it can't pick a form by your level. It doesn't need one: `takod` adds the form to the Writer's prompt, as it does with the size of a blank.
 - **Outside a learning session, the learning intent never leaves a blank.** `takod` counts it as work that changes no files, even with `learning: full`.
-- **The explain back needs a high-stakes diff,** and the retro needs a closed compare.
-- **A skipped explain back, and one that's checked too late,** always make learning debt. A skipped pretest and a blank you hand back don't, since steps 3 and 4 of the plan.
+- **The explain back needed a high-stakes diff,** and the retro needed a closed compare. In a learning session, neither does since step 5 of the plan.
+- **No skip in a learning session makes learning debt,** since steps 3 to 5 of the plan: not the pretest, a blank you hand back, or the explain back.
 - **`/learning` with no words is an error.** It opens the pick instead.
 
 The new stages wait in the state the runner has for blanks, `waits_for_your_part`. So a restart works as it does for a blank today. The words don't fit yet: the sidebar says "1 part is yours to write" in that state. Each stage needs its own.
@@ -121,6 +121,8 @@ The topic is saved in the run: a repo or none, up to 10 files, and up to 3 conce
 - **Then only the end is left:** the explain back if you did the part, and the close. The due items stay in Practice. With no part done yet, the loop goes to the close.
 - **Keep going** turns the limit off for this session.
 - **After a restart or a break,** it goes on with the time that's left. The app sends the seconds with each answer, and once a minute. So a crash loses one minute at most.
+
+`takod` looks at the time each time the loop goes on. So the change comes with your next answer, or when the arm's turn ends.
 
 ### The pretest
 
@@ -179,11 +181,18 @@ A learning session never writes a `shipped` event, and offers no **Open PR**. Ot
 
 The Coach asks for one or two sentences on the idea, in the same turn that checks your part. The card, the check, and the second try are the ones that exist. The question "Why is this safe?" doesn't come in this loop. A right answer also [clears learning debt](#what-clears-learning-debt).
 
+- **The question waits until the step starts,** so it never covers your part.
+- **When the Coach hasn't asked by then,** like after a session with no part for you, `takod` tells it to ask. After 20 seconds, or when it fails, the question is "Explain the idea in one or two sentences."
+- **The Coach checks the idea,** not a diff.
+- **Right** goes on to the due items. So does **Skip**, and **Go on** after a gap or after **Not checked**.
+- **Not checked** has **Try again**, which sends the same kind of answer as your first try.
+- **A question that waits for a pull request** in the same session stays. It's back when the learning session is done.
+
 ### Due items
 
-First up to 2 **Too hard** items on the topic, then up to 3 due items from other areas `[AI INFERRED]`. Mixing topics helps you remember ([Learning science](../learning/science.md#how-people-learn)). They use the cards, the checks, and the 20 answers a day of the Practice page. With no items, the loop goes on.
+First up to 2 **Too hard** items on the topic, then up to 3 due items from other areas `[AI INFERRED]`. Mixing topics helps you remember ([Learning science](../learning/science.md#how-people-learn)). They use the cards, the checks, and the 20 answers a day of the Practice page. With no items, the loop goes on. Only after a right explain back does it wait, so you can read why it's right.
 
-**Items marked Too hard** have `state: later`, and nothing changes that today except **Undo**. Here is how they go back:
+**Items marked Too hard** have `state: later`, which **Undo** takes away. This is the other way back:
 
 1. They come in as a row of the pick, or because your topic has the same file or concept.
 2. You learn first. Then the item asks its question.
@@ -192,7 +201,13 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 
 ### The close
 
-"What's still unclear?" is the retro with another question. Your line is saved as a [note](../learning/notes.md) by you, as the retro's is today. The Scribe can make an item of it.
+"What's still unclear?" is the retro with another question. Your line is saved as a [note](../learning/notes.md) by you, as the retro's is today. The Scribe can make an item of it. The question comes in each learning session, also when the retro already asked in the same tako session.
+
+**What the Scribe gets** is another list than after a delivery:
+
+- **Your pretest answers** may become items, by the same rules as a guess: wrong, a gap, or right while guessing ([TDD 0022](0022-learning-gates.md#keep)).
+- **Your explain back and your line** may too.
+- **No diff,** because the exercise goes away. `takod` refuses an item whose source is a file that changed in the session, and a concept tag on a file outside your topic.
 
 **Who sees the note:** arms in a session with the same repo can find it. A note with no repo is shown to every arm ([TDD 0025](0025-notes.md#what-an-arm-gets)). With no folder, the note gets no `repo`.
 
@@ -214,7 +229,7 @@ First up to 2 **Too hard** items on the topic, then up to 3 due items from other
 - **One line per repo,** and one for no repo. A new line takes the place of the old one.
 - **The next session with that repo** shows the note's title at the top of the pick. A session with no folder shows the one with no repo.
 - **It goes away** when a session on it reaches the close, when you dismiss it, or when `takod` can't find the note. That's when you deleted it, or renamed its file: a renamed file is a new note. A reset of the learner model deletes it too.
-- **Esc** saves nothing. With **Retro** off in Settings, the step is left out.
+- **Esc** saves nothing. With **Retro** off in Settings, the step is left out. The pointer you picked then goes away when the session is done.
 
 ### What counts
 
@@ -249,7 +264,7 @@ What one right answer clears:
 
 A skip with no files and no concepts, like a question in the Explore loop, clears only when you picked it.
 
-`learner::clear` writes the `cleared` events, for the Progress page and for this session. It writes to the log of each repo that the skip is in. It doesn't look at concepts yet: this session adds that.
+`learner::clear` writes the `cleared` events, for the Progress page and for this session. It writes to the log of each repo that the skip is in.
 
 ### What it costs
 
@@ -272,7 +287,7 @@ A skip with no files and no concepts, like a question in the Explore loop, clear
 | `pick`, `learning_run`                   | `crates/takod/src/learning_session/` | The rows, and what the session is about                                       |
 | `to_learn`, `unclear`                    | `crates/takod/src/learner/`          | What the log says you could learn, and the pointer                            |
 | `form`, `pretest`, `your_part`, `prompt` | `crates/takod/src/learning_session/` | Level to form, the questions, what you do with your part, and the arms' words |
-| `time`, `due`                            | `crates/takod/src/learning_session/` | The time used, and the items                                                  |
+| `explains`, `due`, `close`, `time`       | `crates/takod/src/learning_session/` | The last three steps, and the time used                                       |
 | `run`, `runner`, `shown`                 | `crates/takod/src/loops/`            | Stages that wait for you                                                      |
 | `learner/clear`                          | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page                                |
 | `blank`, `explain`, `retro`, `coach`     | `crates/takod/src/learning/`         | What this session changes in each gate                                        |
@@ -283,15 +298,15 @@ The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explai
 
 ### Messages
 
-| Message            | What it does                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------------- |
-| `learning.suggest` | Takes a session and maybe a path. Gives the rows of the pick                                    |
-| `learning.dismiss` | Takes a `note`. Your last line goes away from the pick, and the note stays                      |
-| `arm.start`        | Gets one optional field, `learn`: the row or the topic, and the minutes                         |
-| `task.pretest`     | One answer: a choice and how sure you are, or a gap                                             |
-| `task.time`        | The seconds used, or **Keep going**                                                             |
-| `task.due`         | The due items are done, or you skip the rest                                                    |
-| `task.changed`     | Carries the topic, the pretest, the form, the time, the due items, and both versions of a blank |
+| Message            | What it does                                                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `learning.suggest` | Takes a session and maybe a path. Gives the rows of the pick                                                                                          |
+| `learning.dismiss` | Takes a `note`. Your last line goes away from the pick, and the note stays                                                                            |
+| `arm.start`        | Gets one optional field, `learn`: the row or the topic, and the minutes                                                                               |
+| `task.pretest`     | One answer: a choice and how sure you are, or a gap                                                                                                   |
+| `task.time`        | The seconds used, or **Keep going**                                                                                                                   |
+| `task.due`         | The due items are done, or you skip the rest                                                                                                          |
+| `task.changed`     | Carries the topic, the pretest, the form, the time, the due items, what the explain back cleared, both versions of a blank, and how the session ended |
 
 `task.blank` takes three more answers, and only in a learning session: **Change it**, **Try again**, and **Go on**. `task.explain`, `task.retro`, and `practice.answer` stay as they are. The Coach gets one new tool, `pretest_ask`: `concepts`, `look_for`, and 2 or 3 questions. Each has its `text`, its `ability`, 3 `choices`, the number of the `right` one, the `answer` in one sentence, and its source: `path` and `line`, or `url`. It sees the tool only in the pretest.
 
@@ -364,7 +379,7 @@ Steps 1 to 5 change no screen.
 2. **The pick:** `learning.suggest` and `learning.dismiss`. Done.
 3. **The topic in `arm.start`, a stage that waits,** and the pretest. The loop files take the four names of ADR 0024. Done.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event. Done.
-5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
+5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time. Done.
 6. **The drawings:** screens 269 and 270. Done.
 7. **The app:** the pick, then each step. `learning.yaml` ships at the end of this step, and Auto takes it for the learning intent. Before that, only tests run the loop.
 8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. TDDs 0021 and 0022 still say what's built today: a blank you hand back always goes to learning debt. Each change goes with the step that makes it.

@@ -6,6 +6,7 @@ use crate::explain::LineOfCode;
 use crate::learner::{Ability, Question, Share};
 use crate::method;
 use crate::note::NoteId;
+use crate::practice::PracticeItem;
 use crate::storage::RepoId;
 use crate::task::{Confidence, Task, TaskId};
 use crate::types::{Empty, SessionId};
@@ -78,6 +79,40 @@ pub struct LearningSession {
     pub form: Option<Form>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_no_part_for_you: bool,
+    #[serde(default)]
+    pub time: TimeUsed,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleared: Vec<ClearedSkip>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<Vec<DueItem>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeUsed {
+    pub seconds: u32,
+    pub has_no_limit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClearedSkip {
+    pub question: Question,
+    pub about: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DueItem {
+    pub item: PracticeItem,
+    pub was_too_hard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    pub level_before: u8,
+    pub level_now: u8,
+    pub items_made: usize,
+    pub first_comes_back: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +185,26 @@ pub struct TaskPretestParams {
     pub seconds: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum TimeReply {
+    Used { seconds: u32 },
+    KeepGoing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTimeParams {
+    pub session: SessionId,
+    pub task: TaskId,
+    pub reply: TimeReply,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskDueParams {
+    pub session: SessionId,
+    pub task: TaskId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LearningSuggestParams {
     pub session: SessionId,
@@ -189,6 +244,14 @@ impl Client {
     pub fn dismiss_learning(&self, note: &NoteId) -> Result<Empty, CallError> {
         let note = note.clone();
         self.call_with(method::LEARNING_DISMISS, &LearningDismissParams { note })
+    }
+
+    pub fn use_learning_time(&self, params: &TaskTimeParams) -> Result<Empty, CallError> {
+        self.call_with(method::TASK_TIME, params)
+    }
+
+    pub fn end_due_items(&self, params: &TaskDueParams) -> Result<Empty, CallError> {
+        self.call_with(method::TASK_DUE, params)
     }
 
     pub fn answer_pretest(&self, params: &TaskPretestParams) -> Result<Empty, CallError> {

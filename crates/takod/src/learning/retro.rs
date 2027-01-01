@@ -13,7 +13,7 @@ use super::keep;
 use crate::daemon::Daemon;
 use crate::notes::{self, NewNote};
 use crate::params::field;
-use crate::tasks;
+use crate::{learning_session, tasks};
 
 const RETRO: &str = "retro";
 const OFF: &str = "off";
@@ -33,6 +33,10 @@ pub fn close_compare(daemon: &Daemon, params: Option<&Value>) -> Result<Empty, R
     let asks = is_on(&daemon.settings().values).then_some(Retro::Open);
     tasks::close_compare(daemon, &session, &task, &compare, asks)?;
     Ok(Empty {})
+}
+
+pub fn asks_after_a_session(daemon: &Daemon) -> bool {
+    is_on(&daemon.settings().values)
 }
 
 fn is_on(settings: &Value) -> bool {
@@ -57,6 +61,18 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
     let mut repos = repos.iter();
     let repo = repos.find_map(|own| daemon.repo_that_stays(&params.session, &own.repo));
     let home = &daemon.config().home;
+    let run = daemon.runs().get(&params.session);
+    let run = run.filter(|run| run.task == params.task);
+    let learns = run.as_ref().and_then(|run| run.learns.as_ref());
+    let repo = match learns {
+        Some(own) => own
+            .topic
+            .repo
+            .as_ref()
+            .and_then(|own| daemon.repo_that_stays(&params.session, own)),
+        None => repo,
+    };
+    let mut saved_in = None;
     tasks::change_retro(daemon, &params.session, &params.task, |retro| {
         if *retro != Some(Retro::Open) {
             return Err(RpcError::invalid_request(NOT_OPEN));
@@ -72,16 +88,21 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
             session: Some(&params.session),
             text,
         };
-        notes::save(home, &note, OffsetDateTime::now_utc())
-            .map_err(|error| RpcError::internal(error.to_string()))?;
+        let saved = notes::save(home, &note, OffsetDateTime::now_utc());
+        saved_in = Some(saved.map_err(|error| RpcError::internal(error.to_string()))?);
         *retro = Some(Retro::Saved);
         Ok(())
     })?;
-    let run = daemon.runs().get(&params.session);
-    let run = run.filter(|run| run.task == params.task);
-    if let (Some(run), Some(line)) = (run, &your_line) {
+    let Some(run) = run else {
+        return Ok(Empty {});
+    };
+    if let Some(note) = &saved_in {
+        learning_session::line_is_saved(daemon, &run, note, repo);
+    }
+    if let Some(line) = &your_line {
         keep::wrote_a_note(daemon, &run, line);
     }
+    learning_session::is_closed(daemon, &run);
     Ok(Empty {})
 }
 

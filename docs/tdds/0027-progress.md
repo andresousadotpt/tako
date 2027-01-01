@@ -165,7 +165,7 @@ The answer's event names no session and no task, like an answer on the Practice 
 - **In a narrow window** the card is under the code, because the thread isn't next to it.
 - **The keyboard goes to the card,** also after the editor has opened the file.
 - **One file stands for the whole skip,** also when the guess was about 10. The explain back before a pull request is about one file too.
-- **A skip with no file,** like a question in the Explore loop, waits for the learning session.
+- **A skip with no file,** like a question in the Explore loop, waits for the [learning session](0028-learning-session.md#what-clears-learning-debt).
 
 ### The reminder
 

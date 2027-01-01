@@ -103,7 +103,8 @@ fn texts_of_the_explain(explain: &mut ExplainBack) -> Vec<&mut String> {
             texts.push(why);
             line = at.as_mut();
         }
-        ExplainState::Owed { text } => texts.extend(text),
+        ExplainState::NotChecked { text, .. } => texts.push(text),
+        ExplainState::Owed { text } | ExplainState::Skipped { text } => texts.extend(text),
     }
     texts.extend(line.map(|LineOfCode { path, .. }| path));
     texts

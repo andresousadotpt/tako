@@ -13,6 +13,8 @@ pub struct Run {
     pub state: RunState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages_of_yours: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes_straight_to: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +73,7 @@ impl Run {
             last_no: None,
             state: RunState::Running,
             stages_of_yours: Vec::new(),
+            goes_straight_to: None,
         }
     }
 
@@ -156,6 +159,7 @@ impl Run {
     }
 
     fn enter(&mut self, has_arms: impl Fn(&LoopStage) -> bool) -> Next {
+        self.at = self.at.max(self.straight_to().unwrap_or(0));
         while let Some(entry) = self.entries.get(self.at) {
             match entry {
                 LoopEntry::PlanGate => return self.wait(RunState::WaitsForGo),
@@ -174,6 +178,12 @@ impl Run {
             }
         }
         self.wait(RunState::Done)
+    }
+
+    fn straight_to(&self) -> Option<usize> {
+        let wanted = self.goes_straight_to.as_ref()?;
+        let mut entries = self.entries.iter();
+        entries.position(|entry| as_stage(entry).is_some_and(|stage| stage.name == *wanted))
     }
 
     pub fn is_yours(&self, stage: &LoopStage) -> bool {

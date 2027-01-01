@@ -1,10 +1,17 @@
 use serde_json::{Value, json};
+use tako_protocol::blank::{BlankReply, TaskBlankParams};
 use tako_protocol::client::CallError;
-use tako_protocol::learning_session::{Learn, Pretest, PretestReply, TaskPretestParams, Topic};
+use tako_protocol::explain::{ExplainBack, ExplainReply, ExplainState, TaskExplainParams};
+use tako_protocol::learning_session::{
+    Learn, Pretest, PretestReply, TaskPretestParams, TaskTimeParams, TimeReply, Topic,
+};
+use tako_protocol::retro::{Retro, RetroReply, TaskRetroParams};
+use tako_protocol::storage::RepoId;
 use tako_protocol::task::{Confidence, LoopRunState, Task};
 use tako_protocol::types::Empty;
 
 use crate::loops::{Actor, LoopTest, call, turn};
+use crate::terminals::wait_until;
 
 pub const STAGES: &str = "stages:\n    - stage: read\n      arms: [reader]\n    - stage: pretest\n    - gate: plan\n    - stage: write\n      arms: [writer]\n    - stage: explain\n    - stage: due\n    - stage: close\n    - stage: keep\n";
 pub const TOPIC: &str = "How the retry sends a key";
@@ -62,10 +69,16 @@ pub fn finds_the_idea() -> String {
     turn("", "A retry sends the key again.")
 }
 
+pub fn repo_of(test: &LoopTest) -> RepoId {
+    let first = || test.arms.app.list_repos().unwrap().repos.into_iter().next();
+    wait_until("the repo has an ID", || first().is_some());
+    first().unwrap().repo
+}
+
 pub fn learn(test: &LoopTest, files: &[&str]) {
     let topic = Topic {
         name: TOPIC.to_string(),
-        repo: None,
+        repo: (!files.is_empty()).then(|| repo_of(test)),
         files: files.iter().map(ToString::to_string).collect(),
         concepts: Vec::new(),
     };
@@ -97,6 +110,84 @@ pub fn reply(test: &LoopTest, reply: PretestReply) -> Result<Empty, CallError> {
         reply,
         seconds: 7,
     })
+}
+
+pub fn with_no_part(test: &LoopTest) {
+    reply(test, PretestReply::Skip).unwrap();
+    let waits = test.until_task(|task| is_in(task, &LoopRunState::WaitsForGo));
+    let revision = waits.plan.unwrap().revision;
+    let app = &test.arms.app;
+    app.start_task(&test.arms.session, &waits.task, revision)
+        .unwrap();
+    test.until_task(|task| {
+        let learning = task.learning.as_ref();
+        learning.is_some_and(|own| own.has_no_part_for_you)
+            && is_in(task, &LoopRunState::WaitsForYourPart)
+    });
+    test.arms
+        .app
+        .answer_blank(&TaskBlankParams {
+            session: test.arms.session.clone(),
+            task: test.task().task,
+            reply: BlankReply::GoOn,
+        })
+        .unwrap();
+}
+
+pub fn explains(test: &LoopTest, reply: ExplainReply) -> Result<Empty, CallError> {
+    test.arms.app.explain_back(&TaskExplainParams {
+        session: test.arms.session.clone(),
+        task: test.task().task,
+        reply,
+        seconds: 14,
+    })
+}
+
+pub fn until_explain(test: &LoopTest, is_so: impl Fn(&ExplainState) -> bool) -> ExplainBack {
+    let is_so = |task: &Task| {
+        let explain = task.explain.as_ref();
+        explain.is_some_and(|own| is_so(&own.state))
+    };
+    test.until_task(is_so).explain.unwrap()
+}
+
+pub fn until_the_idea(test: &LoopTest) -> ExplainBack {
+    let explain = until_explain(test, |state| *state == ExplainState::Open);
+    test.until_task(|task| is_in(task, &LoopRunState::WaitsForYourPart));
+    explain
+}
+
+pub fn uses_time(test: &LoopTest, reply: TimeReply) {
+    let params = TaskTimeParams {
+        session: test.arms.session.clone(),
+        task: test.task().task,
+        reply,
+    };
+    test.arms.app.use_learning_time(&params).unwrap();
+}
+
+pub fn closes(test: &LoopTest, reply: RetroReply) -> Result<Empty, CallError> {
+    test.arms.app.answer_retro(&TaskRetroParams {
+        session: test.arms.session.clone(),
+        task: test.task().task,
+        reply,
+    })
+}
+
+pub fn until_the_close(test: &LoopTest) -> Task {
+    test.until_task(|task| task.retro == Some(Retro::Open))
+}
+
+pub fn until_done(test: &LoopTest) -> Task {
+    test.until_task(|task| is_in(task, &LoopRunState::Done))
+}
+
+pub fn skips_to_the_end(test: &LoopTest) {
+    until_the_idea(test);
+    explains(test, ExplainReply::Skip).unwrap();
+    until_the_close(test);
+    closes(test, RetroReply::Skip).unwrap();
+    until_done(test);
 }
 
 pub fn pick(question: usize, choice: usize) -> PretestReply {

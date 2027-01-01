@@ -130,6 +130,8 @@ Only for high stakes, and only before the change leaves: when you press **Open P
 - **A new task** keeps a question that you didn't answer, because the PR holds both changes. A gap with no try left stays a gap.
 - Your sentence stays in the task's file. It never goes into the pull request.
 
+In a [learning session](0028-learning-session.md#explain-it-back), the explain back is a step of the loop. It asks about the idea, needs no high stakes, and a skip makes no debt.
+
 ### Blanks
 
 The Writer leaves code for you, as big as your [skill dial](0021-learner-model.md#the-skill-dial) says. Only with the dial on Learn, or in a learning session. On Balanced, a blank would hold up a delivery, and learning during delivery ends when the arms finish ([Risks](../planning/risks.md#friction)).
@@ -299,6 +301,8 @@ claude-agent-acp 0.118.1 adds that line in `dist/tool-calls/reporters/bash.js`, 
 - **Enter** saves the line as a [note](../learning/notes.md), and the thread says "Saved as a note." **Esc** skips it, and it's no debt.
 - **The card takes the focus** only when it opens in front of you, and never while you type.
 - **`retro: off`** in `settings.yaml` turns it off.
+
+A [learning session](0028-learning-session.md#the-close) asks "What's still unclear?" as its last step, with no compare before it.
 
 The note is a new file in `~/.tako/notes`, named after its day and its first words, like `2026-12-28-that-a-retry-can-save-a.md`. `takod` hides secrets before it writes:
 

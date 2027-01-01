@@ -53,6 +53,7 @@ pub enum ThenAsks {
     Nothing,
     WhyItsSafe,
     ReasonsWhyItsSafe,
+    TheIdea,
 }
 
 pub async fn asks(daemon: Arc<Daemon>, session: SessionId) {
@@ -193,13 +194,19 @@ pub fn ask_with_reasons(
     Ok(())
 }
 
-pub fn answered(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<(), String> {
+pub fn answered(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<ThenAsks, String> {
     let (run, coach) = coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
     match coach.part {
-        CoachPart::ReadsTheBlank => blank::is_read(daemon, &run, &checked),
-        CoachPart::ChecksYourPart => blank::is_checked(daemon, &run, checked),
-        _ => explain::check(daemon, arm, checked),
+        CoachPart::ReadsTheBlank => blank::is_read(daemon, &run, &checked)?,
+        CoachPart::ChecksYourPart => {
+            blank::is_checked(daemon, &run, checked)?;
+            if learning_session::asks_with_the_check(daemon, &run) {
+                return Ok(ThenAsks::TheIdea);
+            }
+        }
+        _ => explain::check(daemon, arm, checked)?,
     }
+    Ok(ThenAsks::Nothing)
 }
 
 pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {

@@ -1,10 +1,13 @@
+use std::fs;
 use std::time::Duration;
 
 use serde_json::json;
 use tako_integration::git::repo_with_readme;
+use tako_integration::lessons;
 use tako_integration::loops::{Actor, LoopTest, call, turn};
 use tako_protocol::explain::{ExplainBack, ExplainReply, ExplainState, TaskExplainParams};
 use tako_protocol::guess::{GuessReply, TaskAnswerParams};
+use tako_protocol::retro::RetroReply;
 use tako_protocol::task::{LoopRunState, Task};
 use takod::CoachTimes;
 
@@ -121,6 +124,33 @@ fn one_sentence_gets_one_gap_and_a_second_try() {
     let events = test.learner_events();
     assert!(events.contains("explain_back"), "{events}");
     assert!(events.contains("\"outcome\":\"close\""), "{events}");
+}
+
+#[test]
+fn a_learning_session_keeps_the_question_that_waits_for_a_pull_request() {
+    let coach = nothing_to_ask() + &turn(&asks_why(), "I asked.");
+    let (reader, writer) = (lessons::finds_the_idea(), writes(LOGIN));
+    let actors = lessons::actors(&reader, &writer, &coach);
+    let test = LoopTest::prepare(FAKE_AGENT, SHIP, &actors);
+    test.arms.start("writer", "/ship Give each request a key.");
+    until_asked(&test);
+    let loops = test.home.path().join("loops");
+    let teaches = lessons::learning().replace("name: ship", "name: teach");
+    fs::write(loops.join("teach.yaml"), teaches).unwrap();
+    test.set_turns("writer", &turn("", "Nothing to leave."));
+    test.set_turns("coach", &lessons::asks(&lessons::in_the_readme()));
+    lessons::learn(&test, &["README.md"]);
+    lessons::until_pretest(&test, lessons::is_asked);
+    lessons::with_no_part(&test);
+    let asked = lessons::until_the_idea(&test);
+    assert_ne!(asked.question, WHY);
+
+    lessons::explains(&test, ExplainReply::Skip).unwrap();
+
+    lessons::until_the_close(&test);
+    lessons::closes(&test, RetroReply::Skip).unwrap();
+    lessons::until_done(&test);
+    assert_eq!(test.task().explain.unwrap().question, WHY);
 }
 
 #[test]

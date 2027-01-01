@@ -13,6 +13,7 @@ use crate::daemon::Daemon;
 use crate::learner;
 use crate::learner::tags::NewTag;
 use crate::learning::{SCRIBE, scribe_of};
+use crate::learning_session;
 use crate::loops::record::TaskRun;
 
 const MOST_FILES: usize = 5;
@@ -123,8 +124,10 @@ async fn sort(
     };
     for file in files {
         match listed.repo_with(&file) {
-            Some(repo) => sorted.found.push((repo.clone(), file)),
-            None => sorted.not_in_the_repo.push(file),
+            Some(repo) if learning_session::can_have_a_tag(run, repo, &file) => {
+                sorted.found.push((repo.clone(), file));
+            }
+            _ => sorted.not_in_the_repo.push(file),
         }
     }
     sorted

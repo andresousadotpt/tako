@@ -5,6 +5,7 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::explain::ExplainState;
 use tako_protocol::guess::GuessState;
 use tako_protocol::learner::{Ability, Area, LearnerAreaResult};
+use tako_protocol::learning_session::YouSaid;
 use tako_protocol::loop_file::LoopEntry;
 use tako_protocol::task::{Compare, CompareOutcome, Confidence, Task};
 use tako_protocol::types::SessionId;
@@ -15,6 +16,7 @@ use super::side_arm::Told;
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
 use crate::learner::KNOWN_FROM;
+use crate::learning_session::{self, AnsweredFirst};
 use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::run::RunState;
 use crate::loops::{changes, runner};
@@ -64,6 +66,17 @@ impl MayBecomeAnItem {
     }
 }
 
+fn from_a_pretest(answer: AnsweredFirst) -> Option<MayBecomeAnItem> {
+    let outcome = match answer.you {
+        YouSaid::Right => CompareOutcome::Right,
+        YouSaid::Wrong => CompareOutcome::Surprise,
+        YouSaid::DontKnow => CompareOutcome::Gap,
+    };
+    let from = made_from(outcome, answer.confidence)?;
+    let what = keep_prompt::answered_first(&answer);
+    Some(MayBecomeAnItem::new(from, what))
+}
+
 fn made_from(outcome: CompareOutcome, confidence: Option<Confidence>) -> Option<MadeFrom> {
     let is_a_guess = confidence.is_none_or(|sure| sure == Confidence::Guessing);
     match outcome {
@@ -101,6 +114,9 @@ pub async fn starts_when_it_is_time(daemon: &Arc<Daemon>, session: &SessionId) {
         if is_first {
             let new = compare.as_ref().and_then(MayBecomeAnItem::of);
             run.learning.may_become.extend(new);
+            let of_the_pretest = learning_session::pretest_answers(run);
+            let of_the_pretest = of_the_pretest.into_iter().filter_map(from_a_pretest);
+            run.learning.may_become.extend(of_the_pretest);
         }
         is_first
     });
@@ -141,13 +157,22 @@ async fn starts(daemon: &Arc<Daemon>, session: &SessionId) {
     };
     let known = what_you_know(daemon, &run).await;
     let run = with_a_fixed_error(daemon, run, known.as_ref());
-    let diffs = changes::diffs(daemon, &run).await;
+    let diffs = if run.learns.is_some() {
+        Vec::new()
+    } else {
+        changes::diffs(daemon, &run).await
+    };
     if diffs.is_empty() && run.learning.may_become.is_empty() {
         return;
     }
     let weakest = known.map_or(Ability::Understanding, |known| known.weakest);
     let drills = Drills::of(daemon);
-    let text = keep_prompt::keep(&run.learning.may_become, most_items(&run), weakest, drills);
+    let tags = match &run.learns {
+        Some(own) => keep_prompt::Tags::Topic(&own.topic),
+        None => keep_prompt::Tags::ChangedFiles,
+    };
+    let may_become = &run.learning.may_become;
+    let text = keep_prompt::keep(may_become, most_items(&run), weakest, drills, tags);
     let told = run.learning.may_become.len();
     let started = |arm: &ArmId, prompt: &str| {
         let scribe = Scribe {
@@ -333,6 +358,9 @@ pub fn didnt_explain(daemon: &Arc<Daemon>, run: &TaskRun, question: &str, before
             MadeFrom::Missed,
             keep_prompt::has_a_gap(question, text, gap),
         ),
+        ExplainState::Open if run.learns.is_some() => {
+            (MadeFrom::New, keep_prompt::skipped_the_idea(question))
+        }
         ExplainState::Open => (MadeFrom::New, keep_prompt::skipped(question)),
         _ => return,
     };
@@ -340,7 +368,11 @@ pub fn didnt_explain(daemon: &Arc<Daemon>, run: &TaskRun, question: &str, before
 }
 
 pub fn wrote_a_note(daemon: &Arc<Daemon>, run: &TaskRun, line: &str) {
-    let what = keep_prompt::noted(line);
+    let what = if run.learns.is_some() {
+        keep_prompt::is_unclear(line)
+    } else {
+        keep_prompt::noted(line)
+    };
     also_happened(daemon, run, MayBecomeAnItem::new(MadeFrom::YourNote, what));
 }
 

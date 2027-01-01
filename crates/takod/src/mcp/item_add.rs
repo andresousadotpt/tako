@@ -18,6 +18,7 @@ use super::task_files::TaskFiles;
 use super::words::Words;
 use crate::daemon::Daemon;
 use crate::learning::{self, SCRIBE};
+use crate::learning_session;
 use crate::loops::changes;
 use crate::loops::record::TaskRun;
 use crate::practice::{
@@ -45,6 +46,7 @@ const ASKED_ALREADY: &str = "No item: another one already asks about this. Go on
 const ONLY_FOR_AN_ERROR: &str =
     "Use the source error for a line about an error that an arm fixed, and only for that one.";
 const GOES_AWAY: &str = "No item: this code goes away with the session. Use a page that an arm read, or go on without it.";
+const AN_EXERCISE: &str = "No item: this code is the exercise, and it goes away. Use code that was there before, or a page that an arm read.";
 const SAVED: &str = "Saved.";
 
 #[derive(Debug, Deserialize)]
@@ -127,6 +129,9 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     {
         return Ok(GOES_AWAY.to_string());
     }
+    if is_an_exercise(daemon, &run, &checked).await {
+        return Ok(AN_EXERCISE.to_string());
+    }
     let typed_command = args.command.clone();
     let item = item(
         args,
@@ -162,6 +167,19 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     }
 }
 
+async fn is_an_exercise(daemon: &Arc<Daemon>, run: &TaskRun, checked: &Checked) -> bool {
+    let (Some(repo), Some(lines)) = (&checked.repo, checked.source.lines()) else {
+        return false;
+    };
+    if run.learns.is_none() {
+        return false;
+    }
+    let changed = changes::changed_files(daemon, run).await;
+    changed
+        .get(repo)
+        .is_some_and(|files| files.contains(&lines.path))
+}
+
 fn test_that_passed(
     daemon: &Daemon,
     run: &TaskRun,
@@ -192,6 +210,7 @@ fn say_when_it_comes_back(daemon: &Daemon, run: &TaskRun, from: MadeFrom) {
     if let Err(error) = saved {
         tracing::warn!(?error, "can't say when a practice item comes back");
     }
+    learning_session::an_item_comes_back(daemon, &run.session, due);
 }
 
 fn not_saved(error: &std::io::Error) -> String {

@@ -4,13 +4,15 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tako_integration::arms::rpc_error;
 use tako_integration::lessons::{
-    actors, asks, finds_the_idea, in_the_readme, is_asked, is_in, learn, learning, pick, reply,
-    right_choice, until_pretest,
+    actors, asks, explains, finds_the_idea, in_the_readme, is_asked, is_in, learn, learning, pick,
+    reply, right_choice, skips_to_the_end, until_pretest, until_the_close, until_the_idea,
+    uses_time,
 };
 use tako_integration::loops::{LoopTest, call, turn};
 use tako_protocol::blank::{Blank, BlankReply, BlankState, TaskBlankParams};
 use tako_protocol::client::CallError;
-use tako_protocol::learning_session::{Form, PretestReply};
+use tako_protocol::explain::ExplainReply;
+use tako_protocol::learning_session::{Form, PretestReply, TimeReply};
 use tako_protocol::task::{LoopRunState, Task};
 use tako_protocol::types::Empty;
 
@@ -117,10 +119,6 @@ fn waits_for_you(task: &Task) -> bool {
     is_in(task, &LoopRunState::WaitsForYourPart)
 }
 
-fn until_the_end(test: &LoopTest) {
-    test.until_task(|task| is_in(task, &LoopRunState::Done));
-}
-
 fn your_file(test: &LoopTest) -> PathBuf {
     let arms = test.arms.app.get_session(&test.arms.session).unwrap().arms;
     let worktree = arms.into_iter().find_map(|arm| arm.worktree).unwrap();
@@ -175,7 +173,7 @@ fn what_is_new_to_you_starts_with_an_example_and_you_can_change_your_part() {
     until_checked(&test, true);
     answer(&test, BlankReply::GoOn).unwrap();
 
-    until_the_end(&test);
+    skips_to_the_end(&test);
     let events = of_your_part(&test.learner_events());
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["outcome"], "close");
@@ -219,7 +217,7 @@ fn you_try_first_and_then_see_both_versions() {
     assert!(asked.contains(ONLY_THE_WRITERS), "{asked}");
 
     answer(&test, BlankReply::GoOn).unwrap();
-    until_the_end(&test);
+    skips_to_the_end(&test);
     let events = of_your_part(&test.learner_events());
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["outcome"], "wrong");
@@ -238,7 +236,7 @@ fn a_part_you_hand_back_shows_the_writers_version_and_makes_no_debt() {
     assert!(waits_for_you(&test.task()));
     assert_eq!(test.prompts("writer").len(), 1);
     answer(&test, BlankReply::GoOn).unwrap();
-    until_the_end(&test);
+    skips_to_the_end(&test);
     let events = of_your_part(&test.learner_events());
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0]["how"], "handed_back");
@@ -253,7 +251,7 @@ fn with_no_version_to_show_the_writer_writes_what_you_hand_back() {
 
     answer(&test, BlankReply::HandBack).unwrap();
 
-    until_the_end(&test);
+    skips_to_the_end(&test);
     assert!(test.prompts("writer")[1].contains("handed `giveUp(error, tries)`"));
     assert!(!test.learner_events().contains("\"debt\""));
 }
@@ -280,8 +278,31 @@ fn with_no_part_for_you_the_loop_says_so_and_waits() {
 
     assert!(task.learning.unwrap().has_no_part_for_you);
     answer(&test, BlankReply::GoOn).unwrap();
-    until_the_end(&test);
+    skips_to_the_end(&test);
     assert!(of_your_part(&test.learner_events()).is_empty());
+}
+
+#[test]
+fn the_coach_asks_about_the_idea_as_it_checks_your_part() {
+    let idea = "Why does the client stop?";
+    let checked = json!({ "right": true, "why": "It stops." });
+    let asked = json!({ "text": idea, "ability": "understanding" });
+    let both = call("answer_check", checked) + &call("question_ask", asked);
+    let coach = is_a_real_decision() + &turn(&both, "I checked it and asked.");
+    let test = new_to_you(&leaves(None), &coach);
+    until_open(&test);
+    you_write(&test, WRITERS);
+    answer(&test, BlankReply::Done).unwrap();
+    until_checked(&test, true);
+    assert_eq!(test.task().explain, None);
+    uses_time(&test, TimeReply::Used { seconds: 3000 });
+
+    answer(&test, BlankReply::GoOn).unwrap();
+
+    assert_eq!(until_the_idea(&test).question, idea);
+    assert_eq!(test.prompts("coach").len(), 3);
+    explains(&test, ExplainReply::Skip).unwrap();
+    until_the_close(&test);
 }
 
 #[test]
@@ -317,7 +338,7 @@ fn a_restart_while_the_coach_checks_leaves_your_part_not_checked() {
     until_blank(&test, |state| *state == BlankState::NotChecked);
     assert!(waits_for_you(&test.task()));
     answer(&test, BlankReply::GoOn).unwrap();
-    until_the_end(&test);
+    skips_to_the_end(&test);
     assert!(of_your_part(&test.learner_events()).is_empty());
 }
 

@@ -1,8 +1,9 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use tako_protocol::learner::Area;
+use tako_protocol::learning_session::Topic;
 use tako_protocol::storage::RepoId;
 
 use super::item::{Item, ItemState};
@@ -41,6 +42,29 @@ fn active(home: &Path, repo: Option<&RepoId>) -> impl Iterator<Item = Item> {
     let items = Shelf::of(home, repo).all().unwrap_or_default();
     let items = items.into_iter().filter_map(|own| own.item.ok());
     items.filter(Item::is_active)
+}
+
+pub struct AboutATopic<'a> {
+    topic: &'a Topic,
+    concepts: HashSet<Key>,
+}
+
+impl AboutATopic<'_> {
+    pub fn of<'a>(topic: &'a Topic, known: &Concepts) -> AboutATopic<'a> {
+        let names = topic.concepts.iter();
+        AboutATopic {
+            topic,
+            concepts: names.flat_map(|name| known.keys_of(name)).collect(),
+        }
+    }
+
+    pub fn has(&self, repo: Option<&RepoId>, item: &Item) -> bool {
+        let file = item.head.source.lines().map(|own| &own.path);
+        let is_its_file = repo == self.topic.repo.as_ref()
+            && file.is_some_and(|file| self.topic.files.contains(file));
+        let mut concepts = item.head.concepts.iter();
+        is_its_file || concepts.any(|own| self.concepts.contains(&Key::of(own)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

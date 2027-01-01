@@ -41,6 +41,21 @@ The user is about to learn one idea, and guesses first. Write 2 or 3 questions a
 - Never give an answer away, not in another question and not in your message.
 
 Call tako's `pretest_ask` tool once. Then end your turn. The user waits.";
+pub const ASK_THE_IDEA: &str = "\
+The user did their part. Now they explain the idea back, in one or two sentences. Ask for it.
+
+- Ask why it works, or what breaks without it, like: Why does the client make the key, and not the server?
+- Ask about the one idea of this session, not about their code.
+- Never give the answer away, not in the question and not in your message.
+
+Call tako's `question_ask` tool once. Then end your turn.";
+const CHECK_THE_IDEA: &str = "\
+The user explains the idea of this session back. Check it against the sources of the session.
+
+- Call tako's `answer_check` tool once. Then end your turn. The user waits.
+- `right` is true when they name the real reason. Judge the idea, not the words.
+- `why` is one short sentence. When it's right, say what makes it true. When it isn't, name the one biggest gap, not the whole answer.
+- `at` is the line that proves it, if there is one in the repo.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForAnArm {
@@ -97,6 +112,16 @@ pub fn leave_another(blank: &Blank, why: &str) -> String {
     let Blank { name, path, .. } = blank;
     format!(
         "The user gets another part to write, because `{name}` in `{path}` needs no decision: {why}\n\nWrite that one yourself. Then leave another part of the same size, where two good developers would write code that behaves in different ways. Call tako's `blank_leave` tool once more.\n\n{HAND_OVER_AGAIN}"
+    )
+}
+
+pub fn ask_the_idea(topic: &Topic) -> String {
+    format!("{ASK_THE_IDEA}\n\n# The topic\n\n{}", in_words(topic))
+}
+
+pub fn check_the_idea(question: &str, sentence: &str) -> String {
+    format!(
+        "{CHECK_THE_IDEA}\n\n# The question\n\n{question}\n\n# What the user says\n\n{sentence}"
     )
 }
 

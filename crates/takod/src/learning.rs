@@ -38,7 +38,7 @@ pub use keep::{
 };
 pub use of_run::LearningOfRun;
 pub use reasons::{Reason, place_in_no_telling_order, without_them as without_the_reasons};
-pub use retro::{answer as answer_retro, close_compare};
+pub use retro::{answer as answer_retro, asks_after_a_session, close_compare};
 
 pub use side_arm::calls_of;
 
@@ -61,7 +61,7 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
             explain::gave_no_answer(daemon, &run);
             blank::opens(daemon, &run);
             blank::isnt_checked(daemon, &run);
-            learning_session::isnt_ready(daemon, &run);
+            learning_session::after_a_restart(daemon, &run);
         }
     }
 }
@@ -82,7 +82,7 @@ pub fn follow(daemon: &Arc<Daemon>, session: &SessionId) {
     if guess::cant_wait_for_the_coach(daemon, session) {
         guess::ask_without_the_coach(daemon, session);
     }
-    learning_session::asks_when_it_is_time(daemon, session);
+    learning_session::follow(daemon, session);
     say_how_long_it_took(daemon, session);
     let (own_daemon, own_session) = (Arc::clone(daemon), session.clone());
     tokio::spawn(async move { explain::prepare(&own_daemon, &own_session).await });

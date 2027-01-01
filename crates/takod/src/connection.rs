@@ -447,6 +447,13 @@ impl Connection {
                 id,
                 learning_session::answer_pretest(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::TASK_TIME => {
+                self.reply(id, learning_session::count_time(&self.daemon, params));
+            }
+            method::TASK_DUE => self.reply_later(
+                id,
+                learning_session::end_due_items(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::TASK_RETRO => self.reply(id, learning::answer_retro(&self.daemon, params)),
             method::TASK_CLOSE_COMPARE => {
                 self.reply(id, learning::close_compare(&self.daemon, params))

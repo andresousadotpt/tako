@@ -334,6 +334,9 @@ fn save(
     } else {
         result.comes_back = next_day(known, rating, &now);
     }
+    if was_too_hard(&own.item) && rating != Rating::Again {
+        set_state(daemon, &params.item, &own, None)?;
+    }
     let question = if is_quick {
         Question::FlashRound
     } else {
@@ -344,6 +347,10 @@ fn save(
         tracing::warn!(%error, "can't keep what a practice answer shows");
     }
     Ok(result)
+}
+
+fn was_too_hard(item: &Item) -> bool {
+    item.head.state == Some(ItemState::Later)
 }
 
 fn event_of(item: &Item, question: Question, mark: Mark, rating: Rating, seconds: u32) -> Event {

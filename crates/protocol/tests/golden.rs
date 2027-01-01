@@ -95,9 +95,10 @@ use tako_protocol::learner::{
     WhereItShowsUp, WhyItMoved, WhyNotChecked, WorkedOn,
 };
 use tako_protocol::learning_session::{
-    Form, Learn, LearningDismissParams, LearningSession, LearningSuggestParams,
-    LearningSuggestResult, Pretest, PretestAnswer, PretestReply, ShownAt, Suggestion,
-    TaskPretestParams, Topic, WhySuggested, YouSaid,
+    ClearedSkip, DueItem, Ended, Form, Learn, LearningDismissParams, LearningSession,
+    LearningSuggestParams, LearningSuggestResult, Pretest, PretestAnswer, PretestReply, ShownAt,
+    Suggestion, TaskDueParams, TaskPretestParams, TaskTimeParams, TimeReply, TimeUsed, Topic,
+    WhySuggested, YouSaid,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -630,6 +631,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(explain_messages());
     all.extend(blank_messages());
     all.extend(pretest_messages());
+    all.extend(the_end_of_a_learning_session());
     all.extend(retro_messages());
     all.extend(note_messages());
     all.extend(note_change_messages());
@@ -4787,18 +4789,94 @@ fn topic_to_learn() -> Topic {
 }
 
 fn shows_the_pretest(pretest: Pretest) -> String {
+    shows_learning(LearningSession {
+        hidden_arms: vec![ArmId("researcher-1".to_string())],
+        pretest: Some(pretest),
+        ..learning_session()
+    })
+}
+
+fn learning_session() -> LearningSession {
+    LearningSession {
+        topic: topic_to_learn(),
+        minutes: 25,
+        hidden_arms: Vec::new(),
+        pretest: None,
+        form: Some(Form::TryFirst),
+        has_no_part_for_you: false,
+        time: TimeUsed {
+            seconds: 640,
+            has_no_limit: false,
+        },
+        cleared: Vec::new(),
+        due: None,
+        ended: None,
+    }
+}
+
+fn the_end_of_a_learning_session() -> Vec<(&'static str, String)> {
+    let time = |reply: TimeReply| {
+        let params = TaskTimeParams {
+            session: session(),
+            task: task_id(),
+            reply,
+        };
+        request(method::TASK_TIME, Some(value(params)))
+    };
+    let due = TaskDueParams {
+        session: session(),
+        task: task_id(),
+    };
+    let item = what_is_ready().ready.remove(0);
+    vec![
+        (
+            "task-changed-learning-due",
+            shows_learning(LearningSession {
+                cleared: vec![ClearedSkip {
+                    question: Question::Guess,
+                    about: Some("cache.ts".to_string()),
+                }],
+                due: Some(vec![DueItem {
+                    item,
+                    was_too_hard: true,
+                }]),
+                ..learning_session()
+            }),
+        ),
+        (
+            "task-changed-learning-ended",
+            shows_learning(LearningSession {
+                time: TimeUsed {
+                    seconds: 1380,
+                    has_no_limit: true,
+                },
+                ended: Some(Ended {
+                    level_before: 1,
+                    level_now: 2,
+                    items_made: 2,
+                    first_comes_back: Some("2027-01-03".to_string()),
+                }),
+                ..learning_session()
+            }),
+        ),
+        (
+            "task-time-used-request",
+            time(TimeReply::Used { seconds: 60 }),
+        ),
+        ("task-time-keep-going-request", time(TimeReply::KeepGoing)),
+        (
+            "task-due-request",
+            request(method::TASK_DUE, Some(value(due))),
+        ),
+    ]
+}
+
+fn shows_learning(learning: LearningSession) -> String {
     let mut task = task();
     if let Some(run) = &mut task.run {
         run.state = LoopRunState::WaitsForYourPart;
     }
-    task.learning = Some(LearningSession {
-        topic: topic_to_learn(),
-        minutes: 25,
-        hidden_arms: vec![ArmId("researcher-1".to_string())],
-        pretest: Some(pretest),
-        form: Some(Form::TryFirst),
-        has_no_part_for_you: false,
-    });
+    task.learning = Some(learning);
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
 }
@@ -5288,7 +5366,20 @@ fn explain_messages() -> Vec<(&'static str, String)> {
         ),
         (
             "task-changed-explain-owed",
-            shown(ExplainState::Owed { text: Some(text) }),
+            shown(ExplainState::Owed {
+                text: Some(text.clone()),
+            }),
+        ),
+        (
+            "task-changed-explain-not-checked",
+            shown(ExplainState::NotChecked {
+                text: text.clone(),
+                is_second: false,
+            }),
+        ),
+        (
+            "task-changed-explain-skipped",
+            shown(ExplainState::Skipped { text: Some(text) }),
         ),
     ]
 }

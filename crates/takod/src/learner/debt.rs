@@ -61,6 +61,10 @@ impl OpenSkip {
         })
     }
 
+    pub fn concepts(&self) -> impl Iterator<Item = &String> {
+        self.parts.iter().flat_map(|part| &part.concepts)
+    }
+
     pub fn session(&self, sessions: &SessionsMadeAt) -> Option<SessionId> {
         let (name, made_at) = self.came_from.as_ref()?;
         let session = OneSession {

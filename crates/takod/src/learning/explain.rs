@@ -22,7 +22,7 @@ use crate::loops::record::TaskRun;
 use crate::loops::run::RunState;
 use crate::loops::{changes, stakes};
 use crate::params::field;
-use crate::{learner, tasks};
+use crate::{learner, learning_session, tasks};
 
 const WHY_ITS_SAFE: &str = "Why is this safe?";
 const NOT_OPEN: &str = "This question is closed.";
@@ -34,7 +34,7 @@ pub async fn prepare(daemon: &Arc<Daemon>, session: &SessionId) {
         return;
     };
     let is_due = run.learning.asks_why_its_safe(&run.for_task.found);
-    if run.run.state != RunState::Done || !is_due {
+    if run.run.state != RunState::Done || !is_due || run.learns.is_some() {
         return;
     }
     let is_first = daemon.change_run(session, |run| {
@@ -99,6 +99,9 @@ async fn asks(daemon: &Arc<Daemon>, run: &TaskRun) {
 }
 
 pub fn asks_no_more(daemon: &Arc<Daemon>, run: &TaskRun) {
+    if run.learns.is_some() {
+        return learning_session::idea_isnt_asked(daemon, run);
+    }
     if coach::is_the_newest(daemon, run) {
         coach::goes_from(daemon, &run.session, CoachPart::AsksWhy);
         saves_the_question(daemon, run, None);
@@ -111,6 +114,9 @@ struct NewQuestion {
 }
 
 pub fn is_asked(daemon: &Daemon, run: &TaskRun, text: String) {
+    if run.learns.is_some() {
+        return learning_session::idea_is_asked(daemon, run, text);
+    }
     let reasons = Vec::new();
     saves_the_question(daemon, run, Some(NewQuestion { text, reasons }));
 }
@@ -182,6 +188,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         seconds: field(params, "seconds")?,
     };
     let run = daemon.runs().get(&params.session);
+    let learns = run.as_ref().is_some_and(asks_about_the_idea);
     let reasons = run.and_then(|run| run.learning.reasons);
     let (before, now) = tasks::change_explain(daemon, &params.session, &params.task, |explain| {
         let explain = explain
@@ -193,7 +200,7 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
                 picked(explain, reasons.as_ref(), choice).ok_or_else(closed)?
             }
             ExplainReply::Check { .. } if !explain.reasons.is_empty() => return Err(closed()),
-            reply => state_after(reply, &before)?,
+            reply => in_this_session(state_after(reply, &before)?, learns),
         };
         explain.seconds = params.seconds;
         Ok((before, explain.clone()))
@@ -204,6 +211,10 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
     match &now.state {
         ExplainState::Checking { .. } => {
             tokio::spawn(checks(Arc::clone(daemon), run, now));
+        }
+        ExplainState::Skipped { .. } => {
+            learning_session::explained(daemon, &run, &before, &now);
+            keep::didnt_explain(daemon, &run, &now.question, &before);
         }
         ExplainState::Owed { .. } => {
             let was_answered = matches!(before, ExplainState::OneGap { .. });
@@ -220,6 +231,17 @@ pub fn answer(daemon: &Arc<Daemon>, params: Option<&Value>) -> Result<Empty, Rpc
         _ => {}
     }
     Ok(Empty {})
+}
+
+fn asks_about_the_idea(run: &TaskRun) -> bool {
+    run.learns.as_ref().is_some_and(|own| own.idea.is_open)
+}
+
+fn in_this_session(state: ExplainState, learns: bool) -> ExplainState {
+    match state {
+        ExplainState::Owed { text } if learns => ExplainState::Skipped { text },
+        state => state,
+    }
 }
 
 fn picked(explain: &ExplainBack, reasons: Option<&Reasons>, choice: usize) -> Option<ExplainState> {
@@ -266,6 +288,15 @@ fn state_after(reply: ExplainReply, now: &ExplainState) -> Result<ExplainState, 
             text,
             is_second: true,
         }),
+        (ExplainReply::Check { text }, ExplainState::NotChecked { is_second, .. }) => {
+            Ok(ExplainState::Checking {
+                text,
+                is_second: *is_second,
+            })
+        }
+        (ExplainReply::Skip, ExplainState::NotChecked { text, .. }) => Ok(ExplainState::Owed {
+            text: Some(text.clone()),
+        }),
         (ExplainReply::Skip, ExplainState::Open) => Ok(ExplainState::Owed { text: None }),
         (
             ExplainReply::Skip,
@@ -281,7 +312,14 @@ async fn checks(daemon: Arc<Daemon>, run: TaskRun, explain: ExplainBack) {
     let ExplainState::Checking { text, .. } = &explain.state else {
         return;
     };
-    let prompt = |diffs: &[String]| coach_prompt::check(&explain.question, text, diffs);
+    let learns = asks_about_the_idea(&run);
+    let prompt = |diffs: &[String]| {
+        if learns {
+            learning_session::check_the_idea(&explain.question, text)
+        } else {
+            coach_prompt::check(&explain.question, text, diffs)
+        }
+    };
     let part = CoachPart::ChecksWhy;
     let tells = async {
         let told = coach::tell(&daemon, &run, part, Ability::Understanding, prompt);
@@ -307,9 +345,12 @@ pub fn gave_no_answer(daemon: &Arc<Daemon>, run: &TaskRun) {
 }
 
 fn is_late(daemon: &Arc<Daemon>, run: &TaskRun, checked: &ExplainState) {
-    let ExplainState::Checking { text, .. } = checked else {
+    let ExplainState::Checking { text, is_second } = checked else {
         return;
     };
+    if asks_about_the_idea(run) {
+        return isnt_checked(daemon, run, checked, text, *is_second);
+    }
     let owed = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
         let explain = waiting_for(explain, checked)?;
         explain.state = ExplainState::Owed {
@@ -321,6 +362,25 @@ fn is_late(daemon: &Arc<Daemon>, run: &TaskRun, checked: &ExplainState) {
         coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
         let seconds = Some(owed.seconds);
         is_owed(daemon, run, &owed, HowSkipped::NotChecked, seconds);
+    }
+}
+
+fn isnt_checked(
+    daemon: &Daemon,
+    run: &TaskRun,
+    checked: &ExplainState,
+    text: &str,
+    is_second: bool,
+) {
+    let changed = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
+        waiting_for(explain, checked)?.state = ExplainState::NotChecked {
+            text: text.to_string(),
+            is_second,
+        };
+        Ok(())
+    });
+    if changed.is_ok() {
+        coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
     }
 }
 
@@ -345,7 +405,7 @@ pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<(), 
     let (run, _) = coach::coach_of(daemon, arm).ok_or(NOT_ASKED_NOW)?;
     let explain = daemon.task(&run.session).and_then(|task| task.explain);
     let waits = explain.map(|explain| explain.state);
-    let Some(ExplainState::Checking { text, is_second }) = &waits else {
+    let Some(before @ ExplainState::Checking { text, is_second }) = &waits else {
         return Err(NOT_ASKED_NOW.to_string());
     };
     let at = checked
@@ -366,18 +426,16 @@ pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, checked: Checked) -> Result<(), 
         }
     };
     let shown = tasks::change_explain(daemon, &run.session, &run.task, |explain| {
-        let explain = waiting_for(
-            explain,
-            &ExplainState::Checking {
-                text: text.clone(),
-                is_second: *is_second,
-            },
-        )?;
+        let explain = waiting_for(explain, before)?;
         explain.state = state;
         Ok(explain.clone())
     });
     let shown = shown.map_err(|_| NOT_ASKED_NOW)?;
     coach::goes_from(daemon, &run.session, CoachPart::ChecksWhy);
+    if asks_about_the_idea(&run) {
+        learning_session::explained(daemon, &run, before, &shown);
+        return Ok(());
+    }
     if let Some(outcome) = outcome {
         save(daemon, &run, &shown, answered(outcome, shown.seconds));
     }

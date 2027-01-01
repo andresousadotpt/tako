@@ -41,7 +41,7 @@ pub use item::samples;
 pub use item::{Format, Head, Item, ItemState, Made, MadeFrom, ReadThis, Source};
 pub use offer::flash_rounds_are_on;
 pub use proven::{Passed, ProvenTest, runs_a_test};
-pub use queue::Practice;
+pub use queue::{ForASession, Practice, Waiting};
 pub use ready::{Drills, Now};
 pub use reviews::{AskedIn, REVIEWS_FILE, Rating, Review, ReviewLog};
 pub use shelf::{Named, PRACTICE, Shelf, name_of};

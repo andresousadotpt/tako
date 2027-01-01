@@ -11,6 +11,7 @@ use super::loop_tools::{ANSWER_CHECK, GUESS_JUDGE, NOT_YOURS, QUESTION_ASK, read
 use super::words::{Words, are_different as differ};
 use crate::daemon::Daemon;
 use crate::learning::{self, Checked, PinAt, Reason, ThenAsks, Verdict, Wanted};
+use crate::learning_session;
 
 const CHOICES: usize = 3;
 const MOST_PARTS: usize = 4;
@@ -151,10 +152,15 @@ pub async fn judge(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Resul
     learning::coach_of(daemon, arm).ok_or(NOT_YOURS)?;
     let words = Words::of(daemon);
     let verdict = checked(args, &words)?;
-    match learning::judge(daemon, arm, verdict).await? {
-        ThenAsks::Nothing => Ok(SAVED.to_string()),
-        ThenAsks::WhyItsSafe => Ok(one_thing_more(learning::ASK_WHY)),
-        ThenAsks::ReasonsWhyItsSafe => Ok(one_thing_more(learning::ASK_REASONS)),
+    Ok(saved(learning::judge(daemon, arm, verdict).await?))
+}
+
+fn saved(then: ThenAsks) -> String {
+    match then {
+        ThenAsks::Nothing => SAVED.to_string(),
+        ThenAsks::WhyItsSafe => one_thing_more(learning::ASK_WHY),
+        ThenAsks::ReasonsWhyItsSafe => one_thing_more(learning::ASK_REASONS),
+        ThenAsks::TheIdea => one_thing_more(learning_session::ASK_THE_IDEA),
     }
 }
 
@@ -170,8 +176,7 @@ pub fn check(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<Stri
         why: Words::of(daemon).one_line("why", &args.why, LONGEST_QUESTION)?,
         at: args.at.map(|at| (at.path, at.line)),
     };
-    learning::answered(daemon, arm, checked)?;
-    Ok(SAVED.to_string())
+    Ok(saved(learning::answered(daemon, arm, checked)?))
 }
 
 fn checked(args: JudgeArgs, words: &Words) -> Result<Verdict, String> {

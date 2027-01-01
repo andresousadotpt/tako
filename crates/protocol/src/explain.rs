@@ -46,6 +46,13 @@ pub enum ExplainState {
     Owed {
         text: Option<String>,
     },
+    NotChecked {
+        text: String,
+        is_second: bool,
+    },
+    Skipped {
+        text: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +83,7 @@ impl ExplainBack {
     pub fn is_over(&self) -> bool {
         matches!(
             self.state,
-            ExplainState::Right { .. } | ExplainState::Owed { .. }
+            ExplainState::Right { .. } | ExplainState::Owed { .. } | ExplainState::Skipped { .. }
         )
     }
 

@@ -37,6 +37,8 @@ pub struct YourPart {
     pub counts_already: bool,
     #[serde(default)]
     pub times_checked: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_yours: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +207,7 @@ fn is_to_be_checked(daemon: &Arc<Daemon>, run: &TaskRun, blank: Blank) {
         let own = run.learns.as_mut()?;
         own.your_part.stands = Stands::Written;
         own.your_part.times_checked += 1;
+        own.your_part.is_yours = true;
         Some(run.clone())
     });
     if let Some(run) = newer.flatten() {

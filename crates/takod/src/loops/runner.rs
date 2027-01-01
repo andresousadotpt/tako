@@ -258,6 +258,7 @@ pub(super) async fn cast_with_every_file(
 
 fn change(daemon: &Daemon, session: &SessionId, change: impl FnOnce(&mut TaskRun) -> Next) -> Next {
     let next = daemon.change_run(session, |run| {
+        run.run.goes_straight_to = learning_session::straight_to(run).map(str::to_string);
         let next = change(run);
         run.goes_to(&next);
         next
@@ -277,6 +278,7 @@ fn after_the_stage(daemon: &Daemon, session: &SessionId, cast: &Cast) -> Option<
                 return Some(next);
             }
             let end = run.stage_end()?;
+            run.run.goes_straight_to = learning_session::straight_to(run).map(str::to_string);
             let has_passed = end == StageEnd::Passed;
             let next = if has_passed
                 && (run.learning.a_part_is_yours || learning_session::there_is_none(run))

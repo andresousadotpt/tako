@@ -31,8 +31,8 @@ use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::arm::Arm;
 use crate::definitions::loop_file::Loop;
-use crate::learning::{LearningOfRun, dial_of};
-use crate::learning_session::{self, LearningRun, PRETEST};
+use crate::learning::{LearningOfRun, asks_after_a_session, dial_of};
+use crate::learning_session::{self, LearningRun};
 use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
@@ -156,8 +156,10 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         picked: &picked,
         for_task: &for_task,
         dial: dial_of(daemon, &repos).await?,
+        has_a_retro: asks_after_a_session(daemon),
     };
     let places = beginning.places(daemon, &identified).await?;
+    learning_session::gives_back_the_earlier_question(daemon, &params.session);
     let task = tasks::add_task(daemon, &params.session, &choice.prompt)?;
     tasks::set_plan(
         daemon,
@@ -272,6 +274,7 @@ pub(super) struct Beginning<'a> {
     pub(super) picked: &'a Loop,
     pub(super) for_task: &'a ForThisTask,
     pub(super) dial: LearningDial,
+    pub(super) has_a_retro: bool,
 }
 
 impl Beginning<'_> {
@@ -345,7 +348,7 @@ impl Beginning<'_> {
         let entries = self.picked.fields.entries.clone();
         let mut run = Run::new(self.picked.name.clone(), entries);
         if learns.is_some() {
-            run = run.waits_in(&[PRETEST]);
+            run = run.waits_in(&learning_session::stages_of_yours(self.has_a_retro));
         }
         TaskRun {
             task,
