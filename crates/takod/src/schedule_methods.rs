@@ -25,7 +25,7 @@ use crate::schedules::{self, run};
 use crate::session_methods::in_background;
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::record;
-use crate::{repo_settings, storage, trust_methods};
+use crate::{definitions, repo_settings, storage, switches, trust_methods};
 
 const MOST_LINES: usize = 400;
 const MOST_BYTES: usize = 128 * 1024;
@@ -199,7 +199,7 @@ fn turn_on_in(
     name: &str,
     folder: Option<&Path>,
 ) -> Result<(), RpcError> {
-    let key = found::on_key(name);
+    let key = switches::on_key::<definitions::schedule::Schedule>(name);
     let value = folder.map_or(Value::Null, |folder| Value::from(folder.to_string_lossy()));
     repo_settings::write(&daemon.config().home, repo, &[(key.clone(), value)])
         .map_err(|error| storage::set_error(key, error))

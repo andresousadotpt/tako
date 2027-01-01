@@ -1,0 +1,203 @@
+use std::path::Path;
+
+use tako_protocol::bot::{Bot, BotContent, BotTrigger, BotsToReview};
+
+use crate::Cli;
+use crate::check::{count, problem, without_control_codes};
+use crate::connect::{connect, say_hello};
+use crate::failure::Failure;
+
+const NO_BOTS: &str =
+    "No bots yet. A bot is a Markdown file in ~/.tako/bots/, or in .tako/bots/ of a repo.";
+const FOLDERS_ABOVE_A_REPO_BOT: usize = 3;
+const MINUTE_MS: u64 = 60_000;
+const UNITS: [(&str, u64); 3] = [
+    ("day", 24 * 60 * MINUTE_MS),
+    ("hour", 60 * MINUTE_MS),
+    ("minute", MINUTE_MS),
+];
+
+pub fn list(cli: &mut Cli) -> Result<(), Failure> {
+    let client = connect(cli)?;
+    say_hello(&client)?;
+    let listed = client.list_bots()?;
+    if listed.bots.is_empty() && listed.not_trusted.is_empty() {
+        writeln!(cli.output, "{NO_BOTS}")?;
+    }
+    for bot in &listed.bots {
+        writeln!(cli.output, "{}", without_control_codes(&line_of(bot)))?;
+    }
+    for repo in &listed.not_trusted {
+        writeln!(cli.output, "{}", without_control_codes(&to_review(repo)))?;
+    }
+    Ok(())
+}
+
+fn line_of(bot: &Bot) -> String {
+    let name = name_of(bot);
+    match &bot.content {
+        BotContent::Error(error) => format!("{name}: {}", problem(error, "error")),
+        BotContent::Fields(_) if !bot.on => format!("{name}: off"),
+        BotContent::Fields(fields) => format!("{name}: {}", starts(&fields.trigger)),
+    }
+}
+
+fn name_of(bot: &Bot) -> String {
+    let name = &bot.id.name;
+    match repo_folder(bot) {
+        Some(folder) => format!("{name} in {}", folder.display()),
+        None => format!("{name} (global)"),
+    }
+}
+
+fn repo_folder(bot: &Bot) -> Option<&Path> {
+    bot.id.repo.as_ref()?;
+    bot.path.ancestors().nth(FOLDERS_ABOVE_A_REPO_BOT)
+}
+
+fn starts(trigger: &BotTrigger) -> String {
+    match trigger {
+        BotTrigger::You => "starts when you ask it".to_string(),
+        BotTrigger::Cron { when, .. } => format!("starts {when}"),
+        BotTrigger::YourPullRequests { every_ms } => format!(
+            "starts when one of your pull requests changes, checked {}",
+            every(*every_ms)
+        ),
+        BotTrigger::Command { run, every_ms } => format!(
+            "starts when the output of {} changes, checked {}",
+            first_line(run),
+            every(*every_ms)
+        ),
+        BotTrigger::Webhook { events } => {
+            format!("starts when GitHub sends {}", events.join(" or "))
+        }
+    }
+}
+
+fn first_line(command: &str) -> &str {
+    command.lines().next().unwrap_or_default()
+}
+
+fn every(ms: u64) -> String {
+    let fits = UNITS
+        .iter()
+        .find(|(_, unit)| ms >= *unit && ms.is_multiple_of(*unit));
+    match fits {
+        Some((name, unit)) if ms == *unit => format!("every {name}"),
+        Some((name, unit)) => format!("every {} {name}s", ms / unit),
+        None => format!("every {} seconds", ms / 1000),
+    }
+}
+
+fn to_review(repo: &BotsToReview) -> String {
+    format!(
+        "{} has {}. Trust the repo in tako to use them.",
+        repo.folder.display(),
+        count(repo.count, "bot")
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use tako_protocol::agent::PermissionMode;
+    use tako_protocol::bot::{BotFields, BotId, Face};
+    use tako_protocol::storage::{FileError, RepoId};
+
+    use super::*;
+
+    fn bot(repo: Option<&str>, trigger: BotTrigger, on: bool) -> Bot {
+        Bot {
+            id: BotId {
+                repo: repo.map(|repo| RepoId(repo.to_string())),
+                name: "pr-watcher".to_string(),
+            },
+            path: match repo {
+                Some(_) => PathBuf::from("/home/example/api/.tako/bots/pr-watcher.md"),
+                None => PathBuf::from("/home/example/.tako/bots/pr-watcher.md"),
+            },
+            content: BotContent::Fields(BotFields {
+                face: Face::Robot,
+                trigger,
+                mode: PermissionMode::Ask,
+                reports: None,
+                goal: "Watch my open PRs.".to_string(),
+            }),
+            on,
+        }
+    }
+
+    #[test]
+    fn a_bot_says_where_it_lives_and_what_starts_it() {
+        let cron = BotTrigger::Cron {
+            cron: "0 9 * * 1".to_string(),
+            when: "Mondays at 09:00".to_string(),
+            next: None,
+        };
+        assert_eq!(
+            line_of(&bot(None, cron, true)),
+            "pr-watcher (global): starts Mondays at 09:00"
+        );
+        let api = Some("github.com/acme/api");
+        assert_eq!(
+            line_of(&bot(api, BotTrigger::You, false)),
+            "pr-watcher in /home/example/api: off"
+        );
+    }
+
+    #[test]
+    fn each_trigger_has_its_words() {
+        let run = "./status.sh\necho done".to_string();
+        let events = vec!["issue_comment".to_string(), "check_run".to_string()];
+        let cases = [
+            (BotTrigger::You, "starts when you ask it"),
+            (
+                BotTrigger::YourPullRequests { every_ms: 60_000 },
+                "starts when one of your pull requests changes, checked every minute",
+            ),
+            (
+                BotTrigger::Command {
+                    run,
+                    every_ms: 300_000,
+                },
+                "starts when the output of ./status.sh changes, checked every 5 minutes",
+            ),
+            (
+                BotTrigger::Webhook { events },
+                "starts when GitHub sends issue_comment or check_run",
+            ),
+        ];
+        for (trigger, says) in cases {
+            assert_eq!(starts(&trigger), says);
+        }
+    }
+
+    #[test]
+    fn a_time_between_checks_uses_the_largest_unit_that_fits() {
+        for (ms, says) in [
+            (3_600_000, "every hour"),
+            (7_200_000, "every 2 hours"),
+            (5_400_000, "every 90 minutes"),
+            (86_400_000, "every day"),
+            (90_000, "every 90 seconds"),
+        ] {
+            assert_eq!(every(ms), says);
+        }
+    }
+
+    #[test]
+    fn a_broken_file_shows_its_line() {
+        let mut broken = bot(None, BotTrigger::You, true);
+        broken.content = BotContent::Error(FileError {
+            path: broken.path.clone(),
+            line: Some(3),
+            column: None,
+            message: "No loop is named careful.".to_string(),
+        });
+        assert_eq!(
+            line_of(&broken),
+            "pr-watcher (global): /home/example/.tako/bots/pr-watcher.md:3: error: No loop is named careful."
+        );
+    }
+}

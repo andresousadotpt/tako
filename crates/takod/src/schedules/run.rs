@@ -14,9 +14,10 @@ use tako_protocol::{RpcError, code, method};
 use tokio::sync::watch;
 
 use self::script::{Ended, Script};
-use super::found::{Found, is_trusted_as};
+use super::found::Found;
 use super::output::{KeptEnd, Output};
 use crate::daemon::Daemon;
+use crate::switches::is_trusted_as;
 use crate::trust_methods;
 
 const TELL_APPS_EVERY: Duration = Duration::from_millis(500);

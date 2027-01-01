@@ -11,6 +11,7 @@ Usage:
   tako --no-folder   Open a session with no folder, just to ask or learn
   tako attach <session> [arm]
                      Open an arm of this session in its agent's CLI
+  tako bot list      List your bots, and those of your repos
   tako check [folder]...
                      Check your tako files, and those of these folders
   tako restart       Restart takod
@@ -20,8 +21,8 @@ Usage:
   tako --version     Print the versions of tako, takod, and the protocol
   tako --help        Print this help
 
-To open a folder named attach, check, mcp, or restart, write ./attach,
-./check, ./mcp, or ./restart.";
+To open a folder named attach, bot, check, mcp, or restart, write ./attach,
+./bot, ./check, ./mcp, or ./restart.";
 
 const NO_FOLDER: &str = "--no-folder";
 
@@ -32,6 +33,7 @@ pub enum Command {
         session: OsString,
         arm: Option<OsString>,
     },
+    BotList,
     Check(Vec<OsString>),
     Restart,
     McpRelay {
@@ -48,6 +50,7 @@ pub fn parse(args: Vec<OsString>) -> Result<Command, Failure> {
     };
     match first {
         "attach" => attach(&args),
+        "bot" => bot(&args),
         "check" => check(&args),
         "restart" => alone(Command::Restart, &args),
         "mcp" => mcp(&args),
@@ -84,6 +87,13 @@ fn attach_command(session: &OsString, arm: Option<&OsString>) -> Command {
     Command::Attach {
         session: session.clone(),
         arm: arm.cloned(),
+    }
+}
+
+fn bot(args: &[OsString]) -> Result<Command, Failure> {
+    match args {
+        [_, word] if word == "list" => Ok(Command::BotList),
+        _ => Err(usage_failure("takes list", &args[0])),
     }
 }
 
@@ -237,6 +247,16 @@ mod tests {
                 .message
                 .starts_with("--all is not an option of tako check.")
         );
+    }
+
+    #[test]
+    fn bot_takes_list() {
+        assert_eq!(parse_words(&["bot", "list"]).unwrap(), Command::BotList);
+        for words in [&["bot"][..], &["bot", "start"], &["bot", "list", "api"]] {
+            let failure = parse_words(words).unwrap_err();
+            assert!(failure.message.starts_with("bot takes list."));
+        }
+        assert_eq!(parse_words(&["./bot"]).unwrap(), folders(&["./bot"]));
     }
 
     #[test]

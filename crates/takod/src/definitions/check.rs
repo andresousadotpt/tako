@@ -5,6 +5,7 @@ use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::{FileCheckResult, FileError};
 
 use super::arm::{ARMS, Arm};
+use super::bot::{self, BOTS};
 use super::loop_file::LOOPS;
 use super::places::names;
 use super::schedule::{self, SCHEDULES};
@@ -34,11 +35,14 @@ pub fn check(home: &Path, folders: &[Folder], found: &mut FileCheckResult) {
     for repo in &loops.repos {
         check_files(&repo.files, found);
     }
+    check_files(&bot::yours(home), found);
     check_files(&your_files(home, &SCHEDULES), found);
     for (folder, own) in folders {
+        check_files(&bot::in_a_repo(home, folder, *own), found);
         check_files(&schedule::in_a_repo(folder, *own), found);
         check_link(folder, *own, &repo_folder(folder, &ARMS), found);
         check_link(folder, *own, &repo_folder(folder, &LOOPS), found);
+        check_link(folder, *own, &repo_folder(folder, &BOTS), found);
         check_link(folder, *own, &repo_folder(folder, &SCHEDULES), found);
     }
 }

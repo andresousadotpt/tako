@@ -26,7 +26,7 @@ pub fn check(cli: &mut Cli, folders: Vec<OsString>) -> Result<(), Failure> {
     }
 }
 
-fn problem(error: &FileError, kind: &str) -> String {
+pub fn problem(error: &FileError, kind: &str) -> String {
     let place = match (error.line, error.column) {
         (Some(line), Some(column)) => format!(":{line}:{column}"),
         (Some(line), None) => format!(":{line}"),
@@ -39,7 +39,7 @@ fn problem(error: &FileError, kind: &str) -> String {
     ))
 }
 
-fn without_control_codes(text: &str) -> String {
+pub fn without_control_codes(text: &str) -> String {
     text.chars()
         .map(|char| match char {
             '\n' => char.to_string(),
@@ -61,7 +61,7 @@ fn summary(found: &FileCheckResult) -> String {
     format!("Checked {files}: {}.", problems.join(", "))
 }
 
-fn count(number: usize, noun: &str) -> String {
+pub fn count(number: usize, noun: &str) -> String {
     if number == 1 {
         format!("1 {noun}")
     } else {

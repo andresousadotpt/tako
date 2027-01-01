@@ -1,0 +1,87 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use tako_protocol::bot::{BotId, BotsToReview};
+use tako_protocol::repo_or_folder::RepoOrFolder;
+use tako_protocol::storage::FileError;
+
+use crate::daemon::Daemon;
+use crate::definitions::DefinitionFile;
+use crate::definitions::bot::{self, BOTS, Bot};
+use crate::switches::{self, InARepo, StartsOff, ToReview};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub id: BotId,
+    pub path: PathBuf,
+    pub read: Result<Bot, FileError>,
+    pub on: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct AllFound {
+    pub bots: Vec<Found>,
+    pub to_review: Vec<BotsToReview>,
+}
+
+impl StartsOff for Bot {
+    const FOLDER: &'static str = BOTS.folder;
+
+    fn in_a_repo(daemon: &Daemon, repo: &Path, own: RepoOrFolder) -> Vec<DefinitionFile<Bot>> {
+        bot::in_a_repo(&daemon.config().home, repo, own)
+    }
+}
+
+impl From<InARepo<Bot>> for Found {
+    fn from(file: InARepo<Bot>) -> Found {
+        Found {
+            id: BotId {
+                repo: Some(file.repo),
+                name: file.name,
+            },
+            path: file.path,
+            read: file.read,
+            on: file.on,
+        }
+    }
+}
+
+pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
+    let in_repos = switches::in_repos(daemon, Vec::new()).await;
+    let home = daemon.config().home.clone();
+    let yours = tokio::task::spawn_blocking(move || yours(&home)).await;
+    let mut bots = yours.unwrap_or_default();
+    bots.extend(in_repos.files.into_iter().map(Found::from));
+    let to_review = in_repos.to_review.into_iter();
+    AllFound {
+        bots,
+        to_review: to_review
+            .map(
+                |ToReview {
+                     repo,
+                     folder,
+                     count,
+                 }| BotsToReview {
+                    repo,
+                    folder,
+                    count,
+                },
+            )
+            .collect(),
+    }
+}
+
+fn yours(home: &Path) -> Vec<Found> {
+    let files = bot::yours(home).into_iter();
+    files
+        .map(|file| Found {
+            id: BotId {
+                repo: None,
+                name: file.name,
+            },
+            path: file.path,
+            read: file.read,
+            on: true,
+        })
+        .collect()
+}

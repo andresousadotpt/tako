@@ -1,4 +1,5 @@
 pub mod arm;
+pub mod bot;
 pub mod check;
 pub mod fields;
 mod folder;
@@ -6,6 +7,7 @@ pub mod loop_file;
 pub mod name;
 mod nearest;
 pub mod new_file;
+mod permissions;
 mod places;
 pub mod schedule;
 mod shipped;

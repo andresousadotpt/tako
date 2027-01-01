@@ -129,6 +129,7 @@ pub const PRACTICE_SET_ASIDE: &str = "practice.set_aside";
 pub const PRACTICE_SOURCE: &str = "practice.source";
 pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
+pub const BOT_LIST: &str = "bot.list";
 pub const SCHEDULE_LIST: &str = "schedule.list";
 pub const SCHEDULE_RUNS: &str = "schedule.runs";
 pub const SCHEDULE_LOG: &str = "schedule.log";

@@ -17,7 +17,6 @@ pub const SCHEDULES: Kind<Schedule> = Kind {
 };
 
 const FIELDS: [&str; 4] = ["name", "run", "cron", "folder"];
-const NAMES_TAKO_USES: [&str; 2] = ["local", "folder"];
 const HOME: &str = "~";
 const HOME_PREFIX: &str = "~/";
 
@@ -68,12 +67,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Schedule, FileError> {
 
 pub fn check_name(name: &str) -> Result<(), String> {
     name::check(name)?;
-    if NAMES_TAKO_USES.contains(&name) {
-        return Err(format!(
-            "A schedule can't be named {name}. tako uses that name for its own folders."
-        ));
-    }
-    Ok(())
+    name::check_is_free(name, "schedule")
 }
 
 pub fn check_run(run: &str) -> Result<(), String> {

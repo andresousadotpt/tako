@@ -1,6 +1,7 @@
 use std::path::Path;
 
 const MOST_SHOWN_CHARS: usize = 40;
+const NAMES_TAKO_USES: [&str; 2] = ["local", "folder"];
 
 pub fn check(name: &str) -> Result<(), String> {
     if is_kebab_case(name) {
@@ -20,6 +21,15 @@ pub fn check_matches_file(name: &str, path: &Path) -> Result<(), String> {
     Err(format!(
         "The name is {name}, but the file is named {stem}. They must match."
     ))
+}
+
+pub fn check_is_free(name: &str, what: &str) -> Result<(), String> {
+    if NAMES_TAKO_USES.contains(&name) {
+        return Err(format!(
+            "A {what} can't be named {name}. tako uses that name for its own folders."
+        ));
+    }
+    Ok(())
 }
 
 pub fn check_shown(shown_name: &str) -> Result<(), String> {

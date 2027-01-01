@@ -42,20 +42,23 @@ impl<'a> Fields<'a> {
                 format!("This isn't {in_a}. It needs fields, like name: my-name."),
             ));
         };
-        self.check_names_in(&fields, None, known, in_a)?;
+        self.check_names_in(&fields, &[], known, in_a)?;
         Ok(fields)
     }
 
     pub fn check_names_in(
         &self,
         fields: &Map<String, Value>,
-        parent: Option<&str>,
+        parents: &[&str],
         known: &[&str],
         in_a: &str,
     ) -> Result<(), FileError> {
         match fields.keys().find(|field| !known.contains(&field.as_str())) {
             None => Ok(()),
-            Some(field) => Err(self.error_at(parent, field, unknown_field(field, known, in_a))),
+            Some(field) => {
+                let path = [parents, &[field]].concat();
+                Err(self.error_in(&path, unknown_field(field, known, in_a)))
+            }
         }
     }
 
@@ -77,7 +80,7 @@ impl<'a> Fields<'a> {
     ) -> Result<(), FileError> {
         match values.get(name) {
             None => Ok(()),
-            Some(Value::Object(block)) => self.check_names_in(block, Some(name), known, in_a),
+            Some(Value::Object(block)) => self.check_names_in(block, &[name], known, in_a),
             Some(_) => {
                 let message = format!("{name} must be a block with {}.", one_of(known));
                 Err(self.error_at(None, name, message))
@@ -95,14 +98,19 @@ impl<'a> Fields<'a> {
         FileError {
             line: self
                 .line_in_item(list, index, field)
-                .or_else(|| self.line_of(None, list)),
+                .or_else(|| self.line_of(&[list])),
             ..file_error(self.path, message)
         }
     }
 
     pub fn error_at(&self, parent: Option<&str>, field: &str, message: String) -> FileError {
+        let path: Vec<&str> = parent.into_iter().chain([field]).collect();
+        self.error_in(&path, message)
+    }
+
+    pub fn error_in(&self, path: &[&str], message: String) -> FileError {
         FileError {
-            line: self.line_of(parent, field),
+            line: self.line_of(path),
             ..file_error(self.path, message)
         }
     }
@@ -115,18 +123,21 @@ impl<'a> Fields<'a> {
         }
     }
 
-    fn line_of(&self, parent: Option<&str>, field: &str) -> Option<u64> {
+    fn line_of(&self, path: &[&str]) -> Option<u64> {
+        let (first, inner) = path.split_first()?;
         let mut lines = self.yaml.lines().enumerate();
-        if let Some(parent) = parent {
-            lines.find(|(_, line)| starts_field(line, parent))?;
-            return lines
-                .find(|(_, line)| starts_field(line.trim_start(), field))
-                .map(|(index, _)| line_number(index))
-                .or_else(|| self.line_of(None, parent));
+        let mut line_with = |is_it: &dyn Fn(&str) -> bool| {
+            let (index, _) = lines.find(|(_, line)| is_it(line))?;
+            Some(line_number(index))
+        };
+        let mut deepest = line_with(&|line| starts_field(line, first))?;
+        for field in inner {
+            match line_with(&|line| starts_field(line.trim_start(), field)) {
+                Some(line) => deepest = line,
+                None => break,
+            }
         }
-        lines
-            .find(|(_, line)| starts_field(line, field))
-            .map(|(index, _)| line_number(index))
+        Some(deepest)
     }
 
     fn line_in_item(&self, list: &str, index: usize, field: &str) -> Option<u64> {

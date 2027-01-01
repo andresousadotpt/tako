@@ -21,6 +21,7 @@ use crate::arm_methods;
 use crate::arm_off_methods;
 use crate::ask_methods;
 use crate::attach_methods::{self, Caller};
+use crate::bot_methods;
 use crate::business_knowledge_methods;
 use crate::clients::{self, ConnectionId, Outbox};
 use crate::comeback_methods;
@@ -393,6 +394,7 @@ impl Connection {
                 id,
                 definition_methods::create(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::BOT_LIST => self.reply_later(id, bot_methods::list(Arc::clone(&self.daemon))),
             method::SCHEDULE_LIST => {
                 self.reply_later(id, schedule_methods::list(Arc::clone(&self.daemon)))
             }

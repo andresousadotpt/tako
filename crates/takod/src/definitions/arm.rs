@@ -12,8 +12,7 @@ use tako_protocol::storage::FileError;
 use super::fields::{Fields, MODEL_FIELDS};
 use super::folder::Kind;
 use super::loop_file::STAGES_TAKO_RUNS;
-use super::name;
-use crate::rules::scope::{self, Source};
+use super::{name, permissions};
 use crate::yaml::{self, file_error};
 
 pub const ARMS: Kind<Arm> = Kind {
@@ -23,6 +22,8 @@ pub const ARMS: Kind<Arm> = Kind {
 };
 
 pub const MARKDOWN: &str = "md";
+pub const NO_FRONTMATTER: &str =
+    "The file has no frontmatter. Start it with a --- line, name: my-name, and a --- line.";
 const AN_ARM_FILE: &str = "an arm file";
 const DEFAULT_TOOLS: [ArmTool; 1] = [ArmTool::Read];
 
@@ -143,10 +144,7 @@ fn parse_markdown(path: &Path, text: &str) -> Result<Arm, FileError> {
     let split =
         yaml::split_frontmatter(text).map_err(|error| file_error(path, error.to_string()))?;
     let Some(frontmatter) = split.yaml else {
-        return Err(file_error(
-            path,
-            "The file has no frontmatter. Start it with a --- line, name: my-name, and a --- line.",
-        ));
+        return Err(file_error(path, NO_FRONTMATTER));
     };
     let fields = Fields::of_frontmatter(path, frontmatter);
     let arm = read_fields(path, &fields)?;
@@ -187,7 +185,7 @@ fn read_fields(path: &Path, fields: &Fields) -> Result<ArmYaml, FileError> {
     check_shapes(fields, &values)?;
     let arm: ArmYaml = fields.parse()?;
     check_values(path, &arm).map_err(|wrong| fields.error_at(None, wrong.field, wrong.message))?;
-    check_permissions(fields, path, &arm.permissions)?;
+    permissions::check(fields, path, RuleScope::Repo, &arm.permissions)?;
     Ok(arm)
 }
 
@@ -260,25 +258,6 @@ fn check_changes(changes: &[String]) -> Result<(), String> {
             .map(|_| ())
             .map_err(|error| format!("{pattern:?} isn't a file pattern: {}.", error.kind()))
     })
-}
-
-fn check_permissions(fields: &Fields, path: &Path, lists: &Value) -> Result<(), FileError> {
-    let source = Source {
-        scope: RuleScope::Repo,
-        file: Some(path.to_path_buf()),
-        lists: lists.clone(),
-    };
-    let merged = scope::merge(&[source]);
-    match merged.broken.first() {
-        None => Ok(()),
-        Some(broken) if broken.text.is_empty() => {
-            Err(fields.error_at(None, "permissions", broken.message.clone()))
-        }
-        Some(broken) => {
-            let message = format!("{}: {}", broken.text, broken.message);
-            Err(fields.error_at_text(&broken.text, message))
-        }
-    }
 }
 
 #[cfg(test)]

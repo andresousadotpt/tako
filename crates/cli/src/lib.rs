@@ -1,5 +1,6 @@
 mod args;
 mod attach;
+mod bot;
 mod check;
 mod connect;
 mod failure;
@@ -47,6 +48,7 @@ fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
     match command {
         Command::Open(folders) => open::open(cli, folders),
         Command::Attach { session, arm } => attach::attach(cli, session, arm),
+        Command::BotList => bot::list(cli),
         Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
         Command::McpRelay { mode, url } => mcp_relay::run_on_stdio(mode, &url),

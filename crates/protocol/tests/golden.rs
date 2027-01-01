@@ -28,6 +28,9 @@ use tako_protocol::arm_file::{
 use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessage, ShownError};
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
+use tako_protocol::bot::{
+    Bot, BotContent, BotFields, BotId, BotList, BotTrigger, BotsToReview, Face, Reports,
+};
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
     RuleInAPromptResult, RuleToKeep,
@@ -625,6 +628,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(loop_messages());
     all.extend(definition_messages());
     all.extend(mcp_server_messages());
+    all.extend(bot_messages());
     all.extend(schedule_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
@@ -7091,6 +7095,84 @@ fn add_a_schedule(place: SchedulePlace) -> String {
         place,
     };
     request(method::SCHEDULE_ADD, Some(value(params)))
+}
+
+fn bot_messages() -> Vec<(&'static str, String)> {
+    vec![
+        ("bot-list-request", request(method::BOT_LIST, None)),
+        ("bot-list-result", result(bot_list())),
+    ]
+}
+
+fn bot_list() -> BotList {
+    let bots = [
+        (
+            None,
+            "pr-watcher",
+            BotTrigger::YourPullRequests { every_ms: 60_000 },
+        ),
+        (
+            None,
+            "deploy-status",
+            BotTrigger::Command {
+                run: "./scripts/deploy-status.sh".to_string(),
+                every_ms: 300_000,
+            },
+        ),
+        (
+            None,
+            "inbox-triage",
+            BotTrigger::Cron {
+                cron: "0 8 * * *".to_string(),
+                when: "every day at 08:00".to_string(),
+                next: Some("2026-12-19T08:00:00Z".to_string()),
+            },
+        ),
+        (
+            Some("github.com/acme/api"),
+            "issue-triage",
+            BotTrigger::Webhook {
+                events: vec!["issues".to_string()],
+            },
+        ),
+    ];
+    let bots = bots.into_iter().map(|(repo, name, trigger)| Bot {
+        id: BotId {
+            repo: repo.map(|repo| RepoId(repo.to_string())),
+            name: name.to_string(),
+        },
+        path: PathBuf::from(format!("/Users/example/.tako/bots/{name}.md")),
+        content: BotContent::Fields(BotFields {
+            face: Face::Image(PathBuf::from("/Users/example/.tako/bots/faces/me.png")),
+            trigger,
+            mode: PermissionMode::Ask,
+            reports: Some(Reports::Notification),
+            goal: "Watch my open PRs until each one is merged.".to_string(),
+        }),
+        on: repo.is_none(),
+    });
+    let broken = Bot {
+        id: BotId {
+            repo: None,
+            name: "stale".to_string(),
+        },
+        path: PathBuf::from("/Users/example/.tako/bots/stale.md"),
+        content: BotContent::Error(FileError {
+            path: PathBuf::from("/Users/example/.tako/bots/stale.md"),
+            line: Some(3),
+            column: None,
+            message: "No loop is named careful.".to_string(),
+        }),
+        on: true,
+    };
+    BotList {
+        bots: bots.chain([broken]).collect(),
+        not_trusted: vec![BotsToReview {
+            repo: RepoId("github.com/acme/web".to_string()),
+            folder: PathBuf::from("/Users/example/repos/web"),
+            count: 2,
+        }],
+    }
 }
 
 fn schedule_messages() -> Vec<(&'static str, String)> {
