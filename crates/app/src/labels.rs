@@ -54,6 +54,7 @@ pub mod scratch;
 pub mod symbol_search;
 pub mod task;
 pub mod text_search;
+pub mod trace;
 pub mod undo;
 pub mod usage;
 

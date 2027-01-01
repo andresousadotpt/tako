@@ -2,6 +2,7 @@ mod due;
 mod pick;
 mod steps;
 mod time;
+mod trace;
 mod your_part;
 
 use std::sync::Arc;

@@ -282,7 +282,7 @@ fn stages(now: usize) -> Vec<RunStage> {
     stages.collect()
 }
 
-fn of_an_arm(id: &str, name: &str) -> RunStageArm {
+pub fn of_an_arm(id: &str, name: &str) -> RunStageArm {
     RunStageArm {
         arm: ArmId(id.to_string()),
         name: name.to_string(),

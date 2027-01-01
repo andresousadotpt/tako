@@ -82,6 +82,14 @@ impl Transcript {
             .map(|(place, _)| place)
     }
 
+    pub fn first_answer_to_you(&self) -> Option<usize> {
+        let is_text = |entry: &Entry| matches!(entry, Entry::Text(_));
+        let spoke = self.entries.iter().position(is_text)?;
+        let is_yours = |entry: &Entry| matches!(entry, Entry::You(_));
+        let asked = self.entries[spoke..].iter().position(is_yours)?;
+        Some(spoke + asked)
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -316,6 +324,18 @@ mod tests {
             Entry::Tool(tool) => tool,
             other => panic!("{other:?} isn't a tool call"),
         }
+    }
+
+    #[test]
+    fn your_question_comes_after_what_the_arm_said() {
+        let first = |kinds: &[&str]| {
+            let updates: Vec<Value> = kinds.iter().map(|kind| chunk(kind, "Text.")).collect();
+            Transcript::from_updates(&updates).first_answer_to_you()
+        };
+        let (you, arm) = ("user_message_chunk", "agent_message_chunk");
+        assert_eq!(first(&[you, arm]), None);
+        assert_eq!(first(&[you, arm, you, arm]), Some(2));
+        assert_eq!(first(&[arm, you]), Some(1));
     }
 
     #[test]

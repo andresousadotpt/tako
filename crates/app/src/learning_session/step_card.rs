@@ -7,23 +7,26 @@ use gpui::{
 use tako_app::live_sessions::LiveSession;
 use tako_app::transcript::{Entry, ToolEntry};
 use tako_protocol::CallError;
+use tako_protocol::arm::ArmId;
 use tako_protocol::blank::{BlankReply, TaskBlankParams};
 use tako_protocol::learning_session::{
     LearningSession, Pretest, PretestReply, TaskDueParams, TaskPretestParams,
 };
 use tako_protocol::task::{LoopRunState, Task as TakoTask};
+use tako_protocol::trace::{Trace, TraceNow};
 use tako_protocol::types::{Empty, SessionId};
 
-use super::PickAnother;
-use super::row::{Ground, row, says, small, title, trouble};
-use super::steps::{Step, is_done, step_of, waits_for_your_part};
+use super::row::{Ground, row, says, small, title, trouble, with_buttons_below};
+use super::steps::{Step, is_done, step_of, traces_a_path, waits_for_your_part};
+use super::{PickAnother, StartTheChange};
 use crate::connection::Connection;
-use crate::labels::learning_session as texts;
+use crate::labels::{learning_session as texts, trace};
 use crate::parts::button::{ButtonKind, button};
 use crate::parts::working::working;
 use crate::practice_page::today;
 
 const RESEARCHER: &str = "Researcher";
+const READER: &str = "Reader";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shows {
@@ -31,6 +34,7 @@ pub enum Shows {
     NoQuestions,
     Pretest,
     NoPart,
+    Trace,
     DueItems,
     TheEnd,
 }
@@ -57,15 +61,20 @@ pub fn what_shows(task: &TakoTask) -> Option<Shows> {
             Some(Pretest::NotReady) => Shows::NoQuestions,
             Some(Pretest::Asks { .. } | Pretest::Shows { .. }) => Shows::Pretest,
         }),
-        Step::DoIt => {
-            (own.has_no_part_for_you && waits_for_your_part(task)).then_some(Shows::NoPart)
-        }
+        Step::DoIt if !waits_for_your_part(task) => None,
+        Step::DoIt if own.has_no_part_for_you => Some(Shows::NoPart),
+        Step::DoIt => has_a_trace_to_show(own).then_some(Shows::Trace),
         Step::Review => {
             let has_items = own.due.as_ref().is_some_and(|due| !due.is_empty());
             has_items.then_some(Shows::DueItems)
         }
         Step::Pick | Step::Explain | Step::Close => None,
     }
+}
+
+fn has_a_trace_to_show(own: &LearningSession) -> bool {
+    let is_open = |trace: &Trace| trace.now != TraceNow::Over;
+    own.has_no_path || own.trace.as_ref().is_some_and(is_open)
 }
 
 pub struct StepCard {
@@ -76,6 +85,8 @@ pub struct StepCard {
 }
 
 impl EventEmitter<PickAnother> for StepCard {}
+
+impl EventEmitter<StartTheChange> for StepCard {}
 
 impl StepCard {
     pub fn new(connection: Entity<Connection>) -> StepCard {
@@ -184,13 +195,18 @@ impl StepCard {
         let Some(ended) = &own.ended else {
             return div().into_any_element();
         };
+        let change = own.trace.as_ref().and_then(|own| own.first_change.clone());
+        let last_line = match &change {
+            Some(change) => trace::first_small_change(change),
+            None => texts::items_made(ended, today()),
+        };
         let text = div()
             .flex()
             .flex_col()
             .gap(px(3.))
             .child(title(texts::done_in(used), cx))
             .child(says(texts::how_it_moved(&own.topic, ended), cx))
-            .child(small(texts::items_made(ended, today()), cx));
+            .child(small(last_line, cx));
         let new_session = button(
             "new-learning-session",
             texts::NEW_SESSION,
@@ -199,8 +215,19 @@ impl StepCard {
         )
         .debug_selector(|| "new-learning-session".to_string())
         .on_click(cx.listener(|_, _, _, cx| cx.emit(PickAnother)));
-        row(Ground::Ice, text, vec![new_session.into_any_element()], cx)
-            .py(px(12.))
+        let card = match change {
+            Some(change) => {
+                let start_it = button("start-the-change", trace::START_IT, ButtonKind::Primary, cx)
+                    .debug_selector(|| "start-the-change".to_string())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(StartTheChange(change.clone()));
+                    }));
+                let buttons = vec![start_it.into_any_element(), new_session.into_any_element()];
+                with_buttons_below(Ground::Ice, text, buttons, cx)
+            }
+            None => row(Ground::Ice, text, vec![new_session.into_any_element()], cx),
+        };
+        card.py(px(12.))
             .debug_selector(|| "learning-is-done".to_string())
             .into_any_element()
     }
@@ -228,10 +255,17 @@ fn who_reads(own: &LearningSession, live: &LiveSession, cx: &App) -> AnyElement 
     let task = live.info().task.as_ref();
     let run = task.and_then(|task| task.run.as_ref());
     let arm = run.and_then(|run| run.stages.iter().flat_map(|stage| &stage.arms).next());
-    let name = arm.map_or(RESEARCHER, |arm| arm.name.as_str());
-    let transcript = arm.and_then(|arm| live.arm(&arm.arm));
-    let entries = transcript.map_or(&[][..], |arm| arm.transcript().entries());
-    let (files, pages) = what_it_read(entries);
+    let traces = run.is_some_and(traces_a_path);
+    let first_reads = if traces { READER } else { RESEARCHER };
+    let name = arm.map_or(first_reads, |arm| arm.name.as_str());
+    let (files, pages) = arm.map_or((0, 0), |arm| what_it_read(live, &arm.arm));
+    let (does, what) = if traces {
+        let files = trace::files_of_the_map(&own.topic, files);
+        (trace::makes_a_map(name), files)
+    } else {
+        let read = texts::what_it_read(&own.topic, files, pages);
+        (texts::finds_one_idea(name), read)
+    };
     let text = div()
         .flex()
         .items_center()
@@ -240,8 +274,8 @@ fn who_reads(own: &LearningSession, live: &LiveSession, cx: &App) -> AnyElement 
         .child(
             div()
                 .min_w_0()
-                .child(title(texts::finds_one_idea(name), cx))
-                .child(small(texts::what_it_read(&own.topic, files, pages), cx)),
+                .child(title(does, cx))
+                .child(small(what, cx)),
         );
     row(Ground::Plain, text, Vec::new(), cx)
         .min_h(px(58.))
@@ -249,7 +283,9 @@ fn who_reads(own: &LearningSession, live: &LiveSession, cx: &App) -> AnyElement 
         .into_any_element()
 }
 
-fn what_it_read(entries: &[Entry]) -> (usize, usize) {
+pub fn what_it_read(live: &LiveSession, arm: &ArmId) -> (usize, usize) {
+    let transcript = live.arm(arm);
+    let entries = transcript.map_or(&[][..], |arm| arm.transcript().entries());
     let tools = || {
         entries.iter().filter_map(|entry| match entry {
             Entry::Tool(tool) => Some(tool),
@@ -294,7 +330,9 @@ impl Render for StepCard {
                 let used = self.connection.read(cx).learning_time(task);
                 self.the_end(own, used, cx)
             }
-            Some(Shows::Pretest | Shows::DueItems) | None => div().into_any_element(),
+            Some(Shows::Pretest | Shows::Trace | Shows::DueItems) | None => {
+                div().into_any_element()
+            }
         }
     }
 }

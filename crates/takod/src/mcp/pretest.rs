@@ -227,8 +227,8 @@ fn tool(hops: Option<usize>) -> Tool {
         schema["properties"]["about_the_guess"] = json!({
             "type": "object",
             "properties": {
-                "hop": { "type": "integer", "minimum": 1, "maximum": hops, "description": "The number of the hop that says something about the user's first guess" },
-                "text": text(LONGEST_TEXT, "What that hop says about the guess. The user reads it after they found the hop"),
+                "hop": { "type": "integer", "minimum": 1, "maximum": hops, "description": "The number of the hop that speaks against the user's first guess" },
+                "text": text(LONGEST_TEXT, "What that hop shows, in one sentence. The user reads it after they found the hop"),
             },
             "required": ["hop", "text"]
         });

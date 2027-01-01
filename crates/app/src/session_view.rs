@@ -76,6 +76,7 @@ use crate::pull_requests::summary::SummaryView;
 use crate::retro_card::RetroCard;
 use crate::session_header::{self, StopAll};
 use crate::session_view::saved_answers::SavedAnswers;
+use crate::side_pane::map::ItsHere;
 use crate::side_pane::{PeekAnyway, Place, SaveAsAFolder, SidePane};
 use crate::task_controls::TaskControls;
 use crate::task_rows::TaskRows;
@@ -158,8 +159,14 @@ pub struct AskAnAgent {
     pub folder: Option<PathBuf>,
 }
 
+pub struct StartWith {
+    pub folders: Vec<PathBuf>,
+    pub prompt: String,
+}
+
 impl EventEmitter<AskAnAgent> for SessionView {}
 impl EventEmitter<SaveAsAFolder> for SessionView {}
+impl EventEmitter<StartWith> for SessionView {}
 
 struct TurnToShow {
     arm: ArmId,
@@ -348,6 +355,9 @@ impl SessionView {
             ),
             cx.subscribe(&side_pane, |view, _, _: &PeekAnyway, cx| {
                 view.guess_card.update(cx, |card, cx| card.peek(cx));
+            }),
+            cx.subscribe(&side_pane, |view, _, here: &ItsHere, cx| {
+                view.answers_the_hop(here.0, cx)
             }),
             cx.observe(&keep_rule, |view, _, cx| view.remeasure_the_card(cx)),
             cx.subscribe(&keep_rule, |_, _, ask: &AskAnAgent, cx| {
@@ -2033,6 +2043,9 @@ impl SessionView {
         self.debt_reminder
             .update(cx, |reminder, cx| reminder.goes_away(cx));
         match target {
+            Target::Arm(arm) if self.asks_for_the_next_hop(cx) => {
+                self.answer_or_ask(session, arm, prompt, window, cx)
+            }
             Target::Arm(arm) => self.prompt_arm(session, arm, prompt, window, cx),
             Target::NewArm => self.start_arm(session, prompt, window, cx),
         }
@@ -2254,6 +2267,9 @@ impl SessionView {
     }
 
     fn escape(&mut self, _: &Escape, _: &mut Window, cx: &mut Context<SessionView>) {
+        if self.closes_the_file_on_the_map(cx) {
+            return;
+        }
         let Some(Target::Arm(arm)) = self.composer_target(cx) else {
             return;
         };
@@ -2263,6 +2279,8 @@ impl SessionView {
             .is_some_and(|info| info.in_turn);
         if in_turn {
             self.cancel(arm, cx);
+        } else {
+            self.skips_the_trace(cx);
         }
     }
 
@@ -2901,6 +2919,8 @@ impl SessionView {
                     .map_or(Composer::Free, Composer::of);
                 let placeholder = if state == Composer::InItsCli {
                     labels::EXIT_THE_CLI.to_string()
+                } else if self.asks_for_the_next_hop(cx) {
+                    labels::trace::TYPE_IT_OR_ASK.to_string()
                 } else if self.summary.read(cx).can_push(cx) {
                     labels::push::ASK_ABOUT_THE_DIFF.to_string()
                 } else {
@@ -2969,6 +2989,7 @@ impl Render for SessionView {
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(SessionView::start_the_plan))
             .on_action(cx.listener(SessionView::leave_the_empty_composer))
+            .on_action(cx.listener(SessionView::skip_the_trace))
             .flex()
             .flex_col()
             .flex_1()

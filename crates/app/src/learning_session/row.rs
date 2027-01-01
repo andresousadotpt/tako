@@ -52,6 +52,21 @@ pub fn row(ground: Ground, says: impl IntoElement, buttons: Vec<AnyElement>, cx:
         .child(div().flex().flex_none().gap(px(8.)).children(buttons))
 }
 
+pub fn with_buttons_below(
+    ground: Ground,
+    says: impl IntoElement,
+    buttons: Vec<AnyElement>,
+    cx: &App,
+) -> Div {
+    framed(ground, cx)
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .px(px(15.))
+        .child(says)
+        .child(div().flex().flex_wrap().gap(px(8.)).children(buttons))
+}
+
 pub fn says(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_role(TextRole::Body, cx)

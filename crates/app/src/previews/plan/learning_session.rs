@@ -6,6 +6,8 @@ use tako_testkit::{LessonMoment, sample_check, sample_due_item, sample_lesson, s
 
 use super::*;
 
+mod trace;
+
 const FIRST_HALF: &str = "practice-and-learning/269-learning-session.png";
 const SECOND_HALF: &str = "practice-and-learning/270-do-it-and-close.png";
 const NARROW: (f32, f32) = (700., 860.);
@@ -18,6 +20,8 @@ enum Does {
     Presses(&'static str),
     Writes(&'static str),
     LooksAway,
+    PicksAFile(usize),
+    OpensTheMap,
 }
 
 struct Look {
@@ -25,6 +29,7 @@ struct Look {
     mockup: &'static str,
     size: (f32, f32),
     task: Option<Task>,
+    arms: &'static [&'static str],
     suggested: Value,
     change: fn(&FakeTakod),
     does: Vec<Does>,
@@ -36,6 +41,7 @@ fn look(name: &'static str, mockup: &'static str, moment: LessonMoment) -> Look 
         mockup,
         size: (SCREEN_WIDTH, SCREEN_HEIGHT),
         task: Some(of_acme(sample_lesson(moment))),
+        arms: &["researcher-1", "writer-1"],
         suggested: suggested(),
         change: |_| {},
         does: Vec::new(),
@@ -132,19 +138,19 @@ fn answered(takod: &FakeTakod) {
     );
 }
 
-fn arms() -> Value {
-    let arms = ["researcher-1", "writer-1"].map(|name| {
+fn arms(names: &[&str]) -> Value {
+    let arms = names.iter().map(|name| {
         let mut arm = sample_arm(name, "claude-code", false);
         arm["repo"] = json!(repo(SYNC));
         arm
     });
-    json!(arms)
+    arms.collect()
 }
 
 fn takod_of(mode: ThemeMode, look: &Look) -> Arc<FakeTakod> {
     let sample = task("plan-waiting", |_| {});
     let arms = match look.task {
-        Some(_) => arms(),
+        Some(_) => arms(look.arms),
         None => json!([]),
     };
     let takod = takod_with(look.task.as_ref().unwrap_or(&sample), arms);
@@ -214,6 +220,18 @@ fn does(step: &Does, window: WindowHandle<Workspace>, cx: &mut HeadlessAppContex
                 let (explain, retro) = (view.explain_card().clone(), view.retro_card().clone());
                 explain.update(cx, |card, cx| card.write(words, window, cx));
                 retro.update(cx, |card, cx| card.write(words, window, cx));
+            });
+        }
+        Does::PicksAFile(file) => {
+            return change_workspace(window, cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                pane.update(cx, |pane, cx| pane.shows_the_card_of(*file, cx));
+            });
+        }
+        Does::OpensTheMap => {
+            return change_workspace(window, cx, |workspace, _, cx| {
+                let pane = workspace.session_view().read(cx).side_pane().clone();
+                pane.update(cx, |pane, cx| pane.pick(Tab::Map, cx));
             });
         }
         Does::Presses(key) => key,

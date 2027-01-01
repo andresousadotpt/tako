@@ -53,7 +53,7 @@ const PLAN_FROM_THERE: &str = "Plan their next sessions from there. Start with w
 const KEEP_THE_PATH: &str = "\
 After your questions, the user follows this path, and finds each hop on their own. Ask what happens on it and why, never where. Don't name a hop, or the file it's in, in any text.";
 const ABOUT_THE_GUESS: &str = "\
-Look for the hop that says the most about this guess. Put its number in `about_the_guess`, with one short sentence on what it shows, like: Your guess may be off: it reads a version number, not a timestamp. The user reads it after they found that hop. Leave it out when no hop says something about it.";
+Look for the hop that speaks the most against this guess. Put its number in `about_the_guess`, with one short sentence on what it shows, like: The route reads a version number, not a timestamp. The user reads it after they found that hop, after the words \"Your guess may be off\". Leave it out when no hop speaks against the guess.";
 const ASK_FIRST: &str = "\
 The user is about to learn one idea, and guesses first. Write 2 or 3 questions about it, from what you were given.
 

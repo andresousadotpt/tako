@@ -3,18 +3,21 @@ use gpui::{
     Window, div, px,
 };
 use tako_protocol::CallError;
+use tako_protocol::arm::ArmId;
 use tako_protocol::learning_session::Learn;
+use tako_protocol::trace::TraceReply;
 use tako_protocol::types::SessionId;
 
-use super::{SessionView, Target};
+use super::{SessionView, StartWith, Target};
 use crate::editor::view::OpenInEditor;
 use crate::explain_card::ExplainCard;
 use crate::labels::learning_session::THE_PICK;
-use crate::learning_session::PickAnother;
-use crate::learning_session::cards::LearningCards;
+use crate::learning_session::cards::{FocusOn, LearningCards};
 use crate::learning_session::explain::how_it_ended;
 use crate::learning_session::pick::{PickCard, PickEvent};
 use crate::learning_session::steps::{arm_to_show, is_before_you_learn};
+use crate::learning_session::trace;
+use crate::learning_session::{PickAnother, StartTheChange};
 use crate::new_session::layout;
 
 pub fn asks_what_to_learn(prompt: &str) -> bool {
@@ -31,6 +34,7 @@ pub(super) fn follow_the_cards(
         cx.observe(&cards.pretest, |view, _, cx| view.remeasure_the_task(cx)),
         cx.observe(&cards.due, |view, _, cx| view.remeasure_the_task(cx)),
         cx.observe(&cards.step, |view, _, cx| view.remeasure_the_task(cx)),
+        cx.observe(&cards.trace, |view, _, cx| view.remeasure_the_task(cx)),
         cx.subscribe_in(&cards.pick, window, SessionView::the_pick_did),
         cx.subscribe_in(
             &cards.pretest,
@@ -42,6 +46,9 @@ pub(super) fn follow_the_cards(
             window,
             |view, _, _: &PickAnother, window, cx| view.opens_the_pick(None, window, cx),
         ),
+        cx.subscribe(&cards.step, |view, _, change: &StartTheChange, cx| {
+            view.starts_the_change(change.0.clone(), cx)
+        }),
     ]
 }
 
@@ -180,6 +187,11 @@ impl SessionView {
         self.task(cx).is_some_and(|task| task.learning.is_some())
     }
 
+    pub(super) fn is_past_the_reader(&self, cx: &App) -> bool {
+        let own = self.task(cx).and_then(|task| task.learning.as_ref());
+        own.is_some_and(|own| own.has_no_path || own.trace.is_some())
+    }
+
     pub(super) fn hides_every_arm(&self, cx: &App) -> bool {
         self.task(cx).is_some_and(is_before_you_learn)
     }
@@ -204,8 +216,89 @@ impl SessionView {
 
     pub(super) fn follow_the_lesson(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         let new = self.learning.follow(window, cx);
-        if let Some(focus) = new.filter(|_| !self.is_typing(window, cx)) {
-            focus.focus(window, cx);
+        match new.filter(|_| !self.is_typing(window, cx)) {
+            Some(FocusOn::This(focus)) => focus.focus(window, cx),
+            Some(FocusOn::TheComposer) => self.focus_the_composer(window, cx),
+            None => {}
         }
+    }
+
+    fn starts_the_change(&self, change: String, cx: &mut Context<SessionView>) {
+        let folders = self.folders(cx).to_vec();
+        cx.emit(StartWith {
+            folders,
+            prompt: change,
+        });
+    }
+
+    pub(super) fn answers_the_hop(&mut self, file: usize, cx: &mut Context<SessionView>) {
+        self.learning.trace.update(cx, |card, cx| {
+            card.answers(TraceReply::ItsHere { file }, cx)
+        });
+        self.side_pane.update(cx, |pane, cx| {
+            if pane.is_in_one_column() {
+                pane.open_thread(cx);
+            }
+        });
+    }
+
+    pub(super) fn asks_for_the_next_hop(&self, cx: &App) -> bool {
+        self.task(cx).is_some_and(trace::asks)
+    }
+
+    pub(super) fn skip_the_trace(
+        &mut self,
+        _: &trace::SkipTheRest,
+        _: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        if !self.closes_the_file_on_the_map(cx) {
+            self.skips_the_trace(cx);
+        }
+    }
+
+    pub(super) fn closes_the_file_on_the_map(&self, cx: &mut Context<SessionView>) -> bool {
+        self.side_pane
+            .update(cx, |pane, cx| pane.closes_the_file(cx))
+    }
+
+    pub(super) fn skips_the_trace(&self, cx: &mut Context<SessionView>) {
+        if self.composer.read(cx).value().is_empty() {
+            self.learning
+                .trace
+                .update(cx, |card, cx| card.skips_the_rest(cx));
+        }
+    }
+
+    pub(super) fn answer_or_ask(
+        &mut self,
+        session: SessionId,
+        arm: ArmId,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<SessionView>,
+    ) {
+        let reply = TraceReply::Words { text: text.clone() };
+        let Some(params) = self.learning.trace.read(cx).params_of(reply, cx) else {
+            return self.prompt_arm(session, arm, text, window, cx);
+        };
+        let answering = self
+            .connection
+            .update(cx, |connection, cx| connection.answer_trace(params, cx));
+        self.sending = true;
+        cx.spawn_in(window, async move |view, cx| {
+            let answered = answering.await;
+            view.update_in(cx, |view, window, cx| {
+                view.sending = false;
+                match answered {
+                    Ok(told) if !told.is_an_answer && view.session.as_ref() == Some(&session) => {
+                        view.prompt_arm(session, arm, text, window, cx)
+                    }
+                    told => view.sent(&session, text, told.map(|_| None), window, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 }

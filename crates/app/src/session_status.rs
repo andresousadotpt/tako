@@ -196,7 +196,7 @@ mod tests {
     use tako_protocol::storage::RepoId;
     use tako_protocol::trust::ArmConfig;
     use tako_protocol::types::{SessionState, SessionTitle};
-    use tako_testkit::{LoopMoment, sample_loop, sample_task};
+    use tako_testkit::{LoopMoment, asks_after, sample_loop, sample_task, sample_trace};
 
     use super::*;
     use crate::parts::repo_badge::repo_name;
@@ -353,6 +353,16 @@ mod tests {
             Some("Writer · step 2 of 3")
         );
         assert_eq!(text(ArmState::Failed), None);
+    }
+
+    #[test]
+    fn a_trace_waits_for_the_next_hop() {
+        let mut live = session_with(Vec::new());
+        let mut info = live.session(&api()).unwrap().info().clone();
+        info.task = Some(sample_trace(&asks_after(&[])));
+        live.apply_session(info);
+        let line = task_line(&waiting_for(WaitsFor::Loop), live.session(&api()), &name_of);
+        assert_eq!(line, blue("Next hop"));
     }
 
     #[test]

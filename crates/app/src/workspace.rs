@@ -61,7 +61,7 @@ use crate::restart_question::RestartQuestion;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::saved_answers::OpenTheNote;
-use crate::session_view::{AskAnAgent, SessionView};
+use crate::session_view::{AskAnAgent, SessionView, StartWith};
 use crate::settings_page::{SettingsPage, agents::SignIn, sections::Section};
 use crate::side_pane::SaveAsAFolder;
 use crate::sidebar::{self, SidebarData};
@@ -284,6 +284,17 @@ impl Workspace {
             cx.subscribe_in(
                 &session_view,
                 window,
+                |workspace, _, start: &StartWith, window, cx| {
+                    let (folders, prompt) = (start.folders.clone(), start.prompt.clone());
+                    workspace.go_to(Selection::Home, window, cx);
+                    workspace.new_session_view.update(cx, |view, cx| {
+                        view.start_with(folders, prompt, window, cx);
+                    });
+                },
+            ),
+            cx.subscribe_in(
+                &session_view,
+                window,
                 |workspace, _, save: &SaveAsAFolder, window, cx| {
                     workspace.leave(Leaving::ScratchFolder(save.0.clone()), window, cx)
                 },
@@ -488,7 +499,7 @@ impl Workspace {
             BrainMapEvent::StartWith { folder, prompt } => {
                 self.go_to(Selection::Home, window, cx);
                 self.new_session_view.update(cx, |view, cx| {
-                    view.start_with(folder, prompt, window, cx);
+                    view.start_with(vec![folder], prompt, window, cx);
                 });
             }
             BrainMapEvent::OpenInTheEditor { repo, path } => {

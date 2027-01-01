@@ -19,6 +19,7 @@ mod sample_lesson;
 mod sample_loop;
 mod sample_pull_requests;
 mod sample_task;
+mod sample_trace;
 
 use std::path::{Path, PathBuf};
 
@@ -44,6 +45,7 @@ pub use sample_pull_requests::{
     SAMPLE_SUMMARY, sample_failed_step, sample_opened, sample_pull_requests, sample_secret,
 };
 pub use sample_task::{SAMPLE_TASKS, sample_task, sample_task_path};
+pub use sample_trace::{FIRST_CHANGE, GOAL, TraceMoment, asks_after, sample_trace};
 
 pub fn git_with_no_settings() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/git/no-settings.sh")

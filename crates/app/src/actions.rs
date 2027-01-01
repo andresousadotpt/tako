@@ -11,7 +11,7 @@ use crate::pull_requests::merge_order;
 use crate::{
     clear_card, compare_card, editor, explain_card, flash_round, focus, guess_card,
     learning_session, menus, new_session, notes_page, plan_card, practice_page, session_view,
-    settings_page, shell, terminal_tab,
+    settings_page, shell, side_pane, terminal_tab,
 };
 
 const OUTSIDE_THE_EDITOR: &str = "Workspace && !FileEditor";
@@ -123,6 +123,7 @@ pub fn register(cx: &mut App) {
     merge_order::card::bind_keys(cx);
     plan_card::bind_keys(cx);
     compare_card::bind_keys(cx);
+    side_pane::map::bind_keys(cx);
     guess_card::bind_keys(cx);
     explain_card::bind_keys(cx);
     learning_session::bind_keys(cx);

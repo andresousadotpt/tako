@@ -123,6 +123,7 @@ All in `crates/takod/src/learner/`:
 | `moved`     | The file got a new name                                                         | `to`                                                      |
 
 - **An event names files, never a folder.** A guess about a change counts for the files that change touched, 10 at most: the ones with the most changed lines. A question about no file names only concepts.
+- **A hop of a [trace](0029-trace.md#a-hop)** is a question too: its `question` is `trace`, and its event names the one file of the hop.
 - **A question in a task names concepts too:** those of its first file, from `areas.json`.
 - **`outcome`** is `right`, `close`, or `wrong`.
 - **A skip** has a `debt`: an ID, but none for a flash round. `how` is `skipped`, `peeked`, `handed_back`, `learning_off`, or `not_checked`. `seconds` is there when no answer of the same question has them.

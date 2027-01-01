@@ -25,7 +25,7 @@ The Progress page ([TDD 0027](0027-progress.md)) shows your learning debt. Its *
 
 ## Non-goals
 
-- **The brain map** (#60). The trace on screen 16 needs it, so the Explore loop comes last.
+- **The trace** on screen 16. [TDD 0029](0029-trace.md) plans it, for the Explore loop.
 - **The no-AI drill and "break it"** as forms of step 3. The drill needs its editor first ([TDD 0023](0023-practice.md#plan)).
 - **Flash rounds** (#57) in a learning session.
 - **Reminders to start one.**
@@ -385,8 +385,8 @@ Steps 1 to 5 change no screen.
 6. **The drawings:** screens 269 and 270. Done.
 7. **The app:** the pick, then each step. `learning.yaml` ships, and Auto takes it for the learning intent. Done.
 8. **The docs:** the learning loop, practice, TDDs 0003, 0019, 0021, 0022, and 0023, and the glossary. Done, each with the step that made the change.
-9. **The Explore loop** in a learning session, with screen 16. It needs #60.
-10. **Side-by-side check** of screens 16, 269, and 270, in light and dark, with `make previews`. Done for 269 and 270.
+9. **The Explore loop** in a learning session, with screen 16. Done, in [TDD 0029](0029-trace.md).
+10. **Side-by-side check** of screens 16, 269, and 270, in light and dark, with `make previews`. Done. [TDD 0029](0029-trace.md#what-the-screens-dont-show) says where the trace differs from screen 16.
 
 ## Open
 

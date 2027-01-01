@@ -2,7 +2,11 @@ use tako_protocol::arm::ArmId;
 use tako_protocol::learning_session::Pretest;
 use tako_protocol::task::{LoopRun, LoopRunState, LoopStopped, RunStage, RunStageState, Task};
 
+use super::trace;
+use crate::labels::trace::NEXT_HOP;
 use crate::labels::{explain, learning_session as texts};
+
+const TRACE: &str = "Trace";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
@@ -18,7 +22,7 @@ impl Step {
     fn that_starts_with(stage: &RunStage) -> Option<Step> {
         match stage.name.as_str() {
             "Read" | "Pretest" => Some(Step::Pretest),
-            "You" | "Write" => Some(Step::DoIt),
+            "You" | "Write" | TRACE => Some(Step::DoIt),
             "Explain" => Some(Step::Explain),
             "Due" => Some(Step::Review),
             "Close" | "Keep" => Some(Step::Close),
@@ -53,6 +57,10 @@ pub fn step_now(run: &LoopRun) -> Option<Step> {
     Some(step.unwrap_or(Step::Pretest))
 }
 
+pub fn traces_a_path(run: &LoopRun) -> bool {
+    run.stages.iter().any(|stage| stage.name == TRACE)
+}
+
 pub fn is_done(task: &Task) -> bool {
     let run = task.run.as_ref();
     run.is_some_and(|run| run.state == LoopRunState::Done)
@@ -78,6 +86,7 @@ pub fn what_a_lesson_waits_for(task: &Task) -> Option<&'static str> {
     let guesses = matches!(own.pretest, Some(Pretest::Asks { .. }));
     Some(match step_of(task)? {
         Step::Pretest if guesses => texts::GUESS_FIRST,
+        Step::DoIt if trace::asks(task) => NEXT_HOP,
         Step::DoIt if task.open_blank().is_some() => texts::ONE_PART_IS_YOURS,
         Step::Explain => explain::EXPLAIN_IT_BACK,
         Step::Review => texts::DUE_ITEMS,

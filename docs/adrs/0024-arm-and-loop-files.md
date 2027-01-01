@@ -131,6 +131,7 @@ An entry has either `stage` or `gate`:
 
 - **`predict`, `compare`, and `keep`** are stages that tako runs itself. They take no other field, except `question` on `predict`.
 - **`pretest`, `explain`, `due`, and `close`** are also stages that tako runs itself, but only in a learning session. In any other task, tako goes past them. They take no other field. A stage with one of these names that has `arms` is a stage like any other. @andresousadotpt added these four on 2026-12-29, for [TDD 0028](../tdds/0028-learning-session.md#the-loop-file).
+- **`trace`** works the same way: tako runs it, and only in a learning session. @andresousadotpt added it on 2027-01-01, for [TDD 0029](../tdds/0029-trace.md#when-it-runs).
 - **Every other stage** needs `arms`.
 - **`prompt` gives one arm different work in each loop.** The Splitter plans code changes in the feature loop, and ideas to test in the debug loop. Trials with a real agent showed that it planned a code change in every loop without it. @andresousadotpt added this field on 2026-12-27.
 - **A gate holds everything after it.** So the arms that only read go before `gate: plan`, and the arms that write go after it.

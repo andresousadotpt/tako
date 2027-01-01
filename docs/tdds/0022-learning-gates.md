@@ -382,6 +382,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                                  |
 | `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`, after many skips `only_line`, and in a learning session maybe `own` |
 | `pretest_ask`  | Coach, in a learning session                           | See [TDD 0028](0028-learning-session.md#messages)                                                     |
+| `map_set`      | The arm before a `trace` stage                         | See [TDD 0029](0029-trace.md#the-map)                                                                 |
 | `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                            |
 | `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item                 |
 

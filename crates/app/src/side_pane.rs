@@ -1,4 +1,5 @@
 mod evidence;
+pub mod map;
 mod scratch_files;
 
 use std::ops::Range;
@@ -24,6 +25,7 @@ use tako_protocol::task::{Pin, Plan, PlanState, RunStageState};
 use tako_protocol::types::SessionId;
 use tako_terminal::visible;
 
+use self::map::MapTab;
 use crate::activity::ActivityList;
 use crate::connection::Connection;
 use crate::guess_card::cover::cover;
@@ -52,6 +54,7 @@ pub enum Tab {
     Story,
     Loop,
     Evidence,
+    Map,
     Terminal,
     Files,
     PullRequests,
@@ -76,6 +79,7 @@ pub struct SidePane {
     is_covered: bool,
     plan_waited: bool,
     showed_evidence: bool,
+    map: MapTab,
     agents: Vec<Agent>,
     task_controls: TaskControls,
     _subscriptions: [Subscription; 4],
@@ -116,6 +120,7 @@ impl SidePane {
             is_covered: false,
             plan_waited: false,
             showed_evidence: false,
+            map: MapTab::default(),
             agents: Vec::new(),
             task_controls: TaskControls::default(),
             _subscriptions: subscriptions,
@@ -130,6 +135,7 @@ impl SidePane {
         self.thread_is_open = true;
         self.plan_waited = false;
         self.showed_evidence = false;
+        self.map = MapTab::default();
         self.story
             .update(cx, |story, cx| story.show(session.clone(), cx));
         self.pull_request_story
@@ -175,6 +181,7 @@ impl SidePane {
         }
         self.plan_waited = plan_waits;
         self.follow_the_evidence(cx);
+        self.follow_the_map(cx);
         if self.tab != tab {
             self.tell_the_terminal(cx);
         }
@@ -255,8 +262,12 @@ impl SidePane {
         }
     }
 
+    pub fn is_in_one_column(&self) -> bool {
+        self.place == Place::InOneColumn
+    }
+
     pub fn shows_the_thread(&self) -> bool {
-        self.place == Place::InOneColumn && self.thread_is_open
+        self.is_in_one_column() && self.thread_is_open
     }
 
     pub fn open_thread(&mut self, cx: &mut Context<SidePane>) {
@@ -350,7 +361,9 @@ impl SidePane {
         if !self.shows_the_usual_tabs(cx) {
             return bar;
         }
-        let bar = bar.children(self.evidence_tab(open_tab, cx));
+        let bar = bar
+            .children(self.map_tab(open_tab, cx))
+            .children(self.evidence_tab(open_tab, cx));
         let story = tab(
             "diff-tab",
             labels::DIFF,
@@ -412,6 +425,7 @@ impl SidePane {
         match self.tab {
             Tab::Loop => self.loop_panel(window, cx),
             Tab::Evidence => self.evidence(cx),
+            Tab::Map => self.the_map(cx),
             Tab::Terminal => filling(self.terminal.clone()),
             Tab::Story | Tab::Files => self.changed_files(cx),
             Tab::PullRequests => {

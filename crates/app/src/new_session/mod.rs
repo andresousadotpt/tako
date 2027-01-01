@@ -147,12 +147,15 @@ impl NewSessionView {
 
     pub fn start_with(
         &mut self,
-        folder: PathBuf,
+        folders: Vec<PathBuf>,
         prompt: String,
         window: &mut Window,
         cx: &mut Context<NewSessionView>,
     ) {
-        self.use_only(folder, cx);
+        self.folders.clear();
+        for folder in folders {
+            self.add_folder(folder, cx);
+        }
         self.composer.update(cx, |composer, cx| {
             let text = add_paragraph(composer.value().to_string(), prompt);
             composer.set_value(text, window, cx);

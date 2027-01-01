@@ -19,6 +19,7 @@ use crate::connection::Connection;
 use crate::editor::folders::SessionFolders;
 use crate::labels::save_as_folder::{THE_SCRATCH_FOLDER_IS_GONE, saved_in};
 use crate::labels::{self, push, scratch};
+use crate::learning_session::trace;
 use crate::markdown::markdown;
 use crate::parts::button::NamedButton;
 use crate::parts::covered::covered_text;
@@ -61,6 +62,13 @@ enum Row {
     Arms,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hides {
+    Nothing,
+    UnderACover,
+    WithNoTrace,
+}
+
 struct ArmOf {
     worktree: PathBuf,
     folders: SessionFolders,
@@ -75,8 +83,12 @@ impl Rows {
             .view
             .upgrade()
             .is_some_and(|view| view.read(cx).is_open(index));
-        if self.is_hidden(cx) {
+        let hides = self.what_it_hides(index, cx);
+        if hides != Hides::Nothing {
             match row {
+                Row::Entry(Entry::Text(_)) if hides == Hides::WithNoTrace => {
+                    return div().into_any_element();
+                }
                 Row::Entry(Entry::Text(_)) => {
                     let gap = self.gap_above(index, cx);
                     return div().pt(gap).child(covered_text(cx)).into_any_element();
@@ -123,11 +135,23 @@ impl Rows {
             .into_any_element()
     }
 
-    fn is_hidden(&self, cx: &App) -> bool {
+    fn what_it_hides(&self, index: usize, cx: &App) -> Hides {
         let sessions = self.connection.read(cx).live_sessions();
         let live = sessions.session(&self.session);
         let task = live.and_then(|live| live.info().task.as_ref());
-        task.is_some_and(|task| task.hides(&self.arm))
+        let Some(task) = task.filter(|task| task.hides(&self.arm)) else {
+            return Hides::Nothing;
+        };
+        if !trace::asks(task) {
+            return Hides::UnderACover;
+        }
+        let arm = live.and_then(|live| live.arm(&self.arm));
+        let you_asked = arm.and_then(|arm| arm.transcript().first_answer_to_you());
+        if you_asked.is_some_and(|asked| index >= asked) {
+            Hides::Nothing
+        } else {
+            Hides::WithNoTrace
+        }
     }
 
     fn new_worktree(&self, new: &NewWorktreeUpdate, cx: &App) -> AnyElement {

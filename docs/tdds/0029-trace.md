@@ -4,7 +4,7 @@
 
 ## Context
 
-In the [Explore loop](../loops/explore.md), you follow one real path through code you don't know, and guess where it goes next. tako has no such step yet. The loop makes a map in words and a plan, and the rest is up to you.
+In the [Explore loop](../loops/explore.md), you follow one real path through code you don't know, and guess where it goes next. When this TDD was written, tako had no such step. The loop made a map in words and a plan, and the rest was up to you.
 
 This TDD plans the trace, and the learning session around it. It's step 9 of [TDD 0028](0028-learning-session.md#plan) (#58). It builds on the steps of that session, the [brain map](0021-learner-model.md#the-two-views), and the tools that arms call ([TDD 0019](0019-arms-and-loops.md)).
 
@@ -62,6 +62,7 @@ stages:
 - **`trace` is a stage that tako runs,** like `pretest`. It waits for you, and outside a learning session the runner passes through it. It needs a line in [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file).
 - **`compare` moves after the trace,** because it gives the path away.
 - **`plan` moves to the end.** The Splitter then knows what you found and what's still unclear. It plans your next sessions.
+- **A loop file of your own** gets the trace with a stage named `trace`. The arms in the last stage with arms before it get `map_set`.
 
 ### The map
 
@@ -79,7 +80,8 @@ The Reader gets one new tool, `map_set`, and calls it once:
 - a file isn't there, or a rule keeps it from agents,
 - a hop's file isn't in `files`,
 - the hop's `line` doesn't hold its `name`,
-- a `question` or a `hint` has the name or the file of its own hop in it.
+- a `question` or a `hint` has the name or the file of its own hop, or of a later one, in it,
+- `follow` names a file of a hop, or two hops in a row are in the same file.
 
 The Reader then fixes it and calls again. With no map after its turn, the trace says so, and you go on.
 
@@ -89,13 +91,13 @@ The Reader then fixes it and calls again. With no map after its turn, the trace 
 - **An arrow** for each hop you found.
 - **A thin line** between two files when one imports the other. It comes from `imports::between`, as in the brain map's graph.
 - **Three colors:** you traced it, you knew it before (level 4 or 5), or still in fog.
-- **No sign of the next hop.** Screen 16 has an empty box in its place, which shows where it is. Here, a **?** hangs on the last hop you found.
+- **No sign of the next hop.** Screen 16 has an empty box in its place, which shows where it is. Here, a **?** hangs on the last hop so far, and goes while you have a file picked.
 
 ### A hop
 
 1. The row asks the Reader's question, like "Where does it compare versions?"
 2. You look in the code. A click on a file opens a card with its lines, **Read it**, and **It's here**. Read it opens the editor.
-3. **It's here** is your answer. You can also type it: a file on the map, or the name of a hop, counts as an answer. Any other text goes to the Reader, as in each session.
+3. **It's here** is your answer. You can also type it: a file on the map, or the name of a hop, counts as an answer. Any other text goes to the Reader, as in each session: `task.trace` says that it's no answer, and the app sends it as a message. In a narrow window, **It's here** takes you back to the thread.
 4. `takod` compares the file with the hop. The name and the line don't have to match.
 
 | You                       | What happens                          | In the learner model      |
@@ -111,17 +113,35 @@ The Reader then fixes it and calls again. With no map after its turn, the trace 
 - Each event has `question: trace` and the ability Reading, and names the hop's file in its own repo. So levels move as for any answer.
 - It has no "how sure", because that would be one more click for each hop. So a right hop counts like "fairly sure".
 - **The Reader's thread is hidden** until the trace is over. When you ask it something, its answer shows, and its prompt tells it not to give the next hop away.
+- **Esc** closes the card of a file first. It skips the rest only when the message box is empty.
 
 ### Your guess
 
-The Coach writes the pretest, and gets the path and your first guess too. Its tool `pretest_ask` takes one more field, `about_the_guess`: a hop, and one sentence on what that hop says about your guess. `takod` shows it once you found that hop, like "Your guess may be off: it reads a version number, not a timestamp." With no such hop, nothing shows.
+The goal card shows your first guess. So the card over the message box goes when the trace starts.
+
+The Coach writes the pretest, and gets the path and your first guess too. Its tool `pretest_ask` takes one more field, `about_the_guess`: the hop that speaks the most against your guess, and one short sentence on what it shows, like "The route reads a version number, not a timestamp." With no such hop, the Coach leaves it out. `takod` refuses a question of the pretest whose source is the line of a hop, because its answer gives the hop away.
+
+The app puts its own words around that sentence:
+
+- **Once you found that hop:** "Your guess may be off: the route reads a version number, not a timestamp. Keep going and see."
+- **At the end:** your guess again, and the sentence after it.
+
+After the trace, the Coach says how right your guess was, and asks the explain back question in the same turn.
 
 ### The end
 
 - **After the last hop,** you see how many you found, and **Go on**.
-- **When the time is up,** you finish the open hop. Then the explain back and the close are left, as in the Learning loop.
-- **The topic** of the session gets the files of the hops, for the explain back and the due items.
-- **Done** has one more button, **Start it**. It opens a new session with the first small change in the message box. You send it.
+- **When the time is up,** you finish the open hop, and the rest of the path shows, as with a skip. Then the explain back and the close are left, as in the Learning loop.
+- **The topic** of the session gets the files of the hops, for the explain back and the due items. A topic has one repo: its own, or the repo of the first hop.
+- **Done** has one more button, **Start it**. It opens a new session with the same folders and the first small change in the message box. You send it.
+
+### What the screens don't show
+
+The app follows screen 272. Screen 16 is older: its **Topic** and **Due items** steps, **End session**, and the colored columns are gone, and **After the trace** is in the thread. Three small states are on neither screen:
+
+- **A hop you found on the second try** says "on the second try" at its right.
+- **A hop that tako showed** lights up on the map like one you found. Its row has a dash and says "tako showed it".
+- **A file that's gone** says "This file is gone." in its card.
 
 ### Parts
 
@@ -129,6 +149,7 @@ The Coach writes the pretest, and gets the path and your first guess too. Its to
 | -------------- | ------------------------------------ | ----------------------------------------------- |
 | `explore.yaml` | `crates/takod/loops/`                | The stages above                                |
 | `trace`        | `crates/takod/src/learning_session/` | The map, the open hop, your answers, the events |
+| `typed_hop`    | `crates/takod/src/learning_session/` | Your text, as a file or a name on the path      |
 | `map`          | `crates/takod/src/mcp/`              | `map_set` and its checks                        |
 | `trace`        | `crates/protocol/src/`               | The messages                                    |
 | `trace`        | `crates/app/src/learning_session/`   | The goal card, the hops, and the end            |
@@ -182,12 +203,12 @@ The Coach writes the pretest, and gets the path and your first guess too. Its to
 
 ## Plan
 
-1. **`map_set` and the map** in the run's file, with its checks.
-2. **The stage `trace`** and `task.trace`, with the events and the time.
-3. **The Explore loop** becomes a learning session, with the new order and the line about your guess.
-4. **The app:** the **Map** tab, the hops, the end, and **Start it**.
-5. **The docs:** the Explore loop, TDDs 0019, 0021, 0022, and 0028, ADR 0024, and the glossary.
-6. **Side-by-side check** of screens 16 and 272, in light and dark, with `make previews`.
+1. **`map_set` and the map** in the run's file, with its checks. Done.
+2. **The stage `trace`** and `task.trace`, with the events and the time. Done.
+3. **The Explore loop** becomes a learning session, with the new order and the line about your guess. Done.
+4. **The app:** the **Map** tab, the hops, the end, and **Start it**. Done.
+5. **The docs:** the Explore loop, TDDs 0019, 0021, 0022, and 0028, ADR 0024, and the glossary. Done.
+6. **Side-by-side check** of screens 16 and 272, in light and dark, with `make previews`. Done.
 
 ## Open
 

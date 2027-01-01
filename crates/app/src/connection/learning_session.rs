@@ -5,6 +5,7 @@ use tako_protocol::learning_session::{
 };
 use tako_protocol::note::NoteId;
 use tako_protocol::task::{Task as TakoTask, TaskId};
+use tako_protocol::trace::{TaskTraceParams, TaskTraceResult};
 use tako_protocol::types::{Empty, SessionId};
 use tako_protocol::{CallError, Takod};
 
@@ -36,6 +37,15 @@ impl Connection {
     ) -> Task<Result<Empty, CallError>> {
         let of = (params.session.clone(), params.task.clone());
         self.call_after_the_time(of, cx, move |takod| takod.answer_pretest(&params))
+    }
+
+    pub fn answer_trace(
+        &mut self,
+        params: TaskTraceParams,
+        cx: &mut Context<Connection>,
+    ) -> Task<Result<TaskTraceResult, CallError>> {
+        let of = (params.session.clone(), params.task.clone());
+        self.call_after_the_time(of, cx, move |takod| takod.answer_trace(&params))
     }
 
     pub fn turn_the_limit_off(

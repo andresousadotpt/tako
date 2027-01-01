@@ -91,9 +91,8 @@ impl SessionView {
 
     fn guess(&self, cx: &App) -> Option<AnyElement> {
         let card = &self.guess_card;
-        card.read(cx)
-            .is_shown(cx)
-            .then(|| card.clone().into_any_element())
+        let is_shown = card.read(cx).is_shown(cx) && !self.is_past_the_reader(cx);
+        is_shown.then(|| card.clone().into_any_element())
     }
 
     fn explain_back(&self, cx: &App) -> Option<AnyElement> {

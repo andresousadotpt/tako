@@ -280,11 +280,11 @@ Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-
 | `refactor` | read, **check** ("Write the change, then press Continue."), review, compare, keep                                       |
 | `urgent`   | write (per repo), test                                                                                                  |
 | `research` | predict, read, **check** ("Write a short summary, then press Continue."), review, compare, keep                         |
-| `explore`  | predict, read, compare, plan, keep                                                                                      |
+| `explore`  | predict, read, pretest, trace, compare, explain, due, close, plan, keep                                                 |
 | `learning` | read, pretest, **plan**, write, explain, due, close, keep                                                               |
 
 - **The debug loop's steps are ideas.** The Splitter writes them as steps, and `per: step` tries each one. Your guess becomes the first step when you answer in time ([TDD 0022](0022-learning-gates.md#evidence)). The Writer then fixes only the cause that the evidence proves.
-- **The explore loop's steps are a learning path.** You do them, not an arm.
+- **The explore loop is a learning session,** except with the learning dial on Ship. You [trace one path](0029-trace.md) yourself, and the plan comes at the end. Its steps are a learning path: you do them, not an arm.
 - **The research loop gives a reading path,** never the answer.
 - **These differences are in each stage's `prompt`,** so the arms stay the same in every loop.
 - **Socratic mode** is the `socratic` loop, with the Coach in place of the arms that investigate. You answer the Coach in its thread while the gate waits, and you write the fix. It has no `intent`, so only you pick it.

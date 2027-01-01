@@ -105,10 +105,11 @@ impl TaskRows {
             false => TaskRow::ExplainCard(Box::new(explain.clone())),
         });
         let card = what_shows(task).map(TaskRow::LearningCard);
+        let compares = (!task.compares.is_empty()).then_some(TaskRow::Compares);
         let retro = row_of_the_retro(task.retro);
         TaskRows {
             first: first.into_iter().flatten().collect(),
-            last: [your_part, explain, retro, card]
+            last: [your_part, compares, explain, retro, card]
                 .into_iter()
                 .flatten()
                 .collect(),
