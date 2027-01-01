@@ -32,6 +32,7 @@ const DONE: &str = "    - call_tool: { name: done, arguments: { report: \"Fixed 
 const WAITS: &str = "    - wait_for_cancel\n";
 const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
 const OWN_SANDBOX: &str = "sandbox:\n    on:\n        meta:\n            fake.sandbox: true\n";
+const WRAPPER: &str = "/usr/bin/sandboxed";
 const LOG: &str = "requests.jsonl";
 const WRITES_ITS_LOG: &str = "sandbox:\n    bot:\n        writes: [\"{log}\"]\n";
 const DETACHES: &str = r#"/usr/bin/perl -e 'use POSIX; exit if fork; POSIX::setsid(); exit if fork; POSIX::setsid(); $SIG{TERM} = "IGNORE"; open(F, ">left.new"); print F $$; close F; rename("left.new", "left"); close STDIN; close STDOUT; close STDERR; sleep 60'"#;
@@ -49,6 +50,27 @@ impl Sandbox for NoLimits {
 
     fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
         Ok(command)
+    }
+
+    fn failed_to_start(&self, _: &str) -> bool {
+        false
+    }
+}
+
+#[derive(Debug)]
+struct Wraps;
+
+impl Sandbox for Wraps {
+    fn check(&self) -> SandboxState {
+        SandboxState::Ready
+    }
+
+    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        Ok(Command {
+            program: PathBuf::from(WRAPPER),
+            args: [vec![command.program.display().to_string()], command.args].concat(),
+            env: command.env,
+        })
     }
 
     fn failed_to_start(&self, _: &str) -> bool {
@@ -551,6 +573,27 @@ fn a_bot_gets_only_its_own_tools_and_servers() {
         .map(|server| server["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["tako", "linear"]);
+}
+
+#[test]
+fn a_server_of_a_bot_in_its_agents_own_sandbox_starts_in_takos() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{DONE}"),
+        agent: &format!("{OWN_SANDBOX}    bot:\n        use_own: true\n"),
+        bot: "mcp: [linear]\n",
+        servers: json!({ "linear": { "command": "/usr/bin/true", "args": ["--stdio"] } }),
+        sandbox: Arc::new(Wraps),
+        ..Setup::default()
+    });
+
+    let run = bot.run_to_its_end();
+
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    let started = bot.requests("session/new").remove(0);
+    let server = &started["params"]["mcpServers"][1];
+    assert_eq!(server["name"], "linear");
+    assert_eq!(server["command"], WRAPPER);
+    assert_eq!(server["args"], json!(["/usr/bin/true", "--stdio"]));
 }
 
 #[test]
