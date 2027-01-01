@@ -1,4 +1,5 @@
 pub mod run;
+pub mod webhook;
 
 use std::path::Path;
 
@@ -44,10 +45,25 @@ fn line_of(bot: &Bot) -> String {
         BotContent::Fields(_) if let Some(cant) = &bot.cant_check => {
             format!("{name}: can't check. {}", cant.why)
         }
+        BotContent::Fields(_) if let Some(why) = needs_for_its_webhook(bot) => {
+            format!("{name}: {why}")
+        }
         BotContent::Fields(fields) if bot.waits_in_line => {
             format!("{name}: waits for its turn, {}", starts(&fields.trigger))
         }
         BotContent::Fields(fields) => format!("{name}: {}", starts(&fields.trigger)),
+    }
+}
+
+fn needs_for_its_webhook(bot: &Bot) -> Option<String> {
+    let webhook = bot.webhook.as_ref()?;
+    match &webhook.cant_listen {
+        Some(why) => Some(format!("can't listen. {why}")),
+        None if !webhook.has_secret => Some(format!(
+            "needs a secret for its webhook. Run `tako bot webhook {}`.",
+            bot.id.name
+        )),
+        None => None,
     }
 }
 
@@ -111,7 +127,7 @@ mod tests {
     use std::path::PathBuf;
 
     use tako_protocol::agent::PermissionMode;
-    use tako_protocol::bot::{BotFields, BotId, CantCheck, Face};
+    use tako_protocol::bot::{BotFields, BotId, BotWebhook, CantCheck, Face};
     use tako_protocol::storage::{FileError, RepoId};
 
     use super::*;
@@ -137,6 +153,7 @@ mod tests {
             waits_in_line: false,
             paused: None,
             cant_check: None,
+            webhook: None,
         }
     }
 
@@ -169,6 +186,37 @@ mod tests {
         assert_eq!(
             line_of(&stuck),
             "pr-watcher (global): paused. It started too often."
+        );
+    }
+
+    #[test]
+    fn a_bot_says_what_its_webhook_needs() {
+        let events = vec!["issues".to_string()];
+        let mut triage = bot(None, BotTrigger::Webhook { events }, true);
+        let mut webhook = BotWebhook {
+            url: "http://127.0.0.1:47130/github/ab12".to_string(),
+            secret: "bot-webhook-ab12".to_string(),
+            has_secret: false,
+            cant_listen: None,
+            reached: None,
+        };
+        let mut says = |webhook: &BotWebhook| {
+            triage.webhook = Some(webhook.clone());
+            line_of(&triage)
+        };
+        assert_eq!(
+            says(&webhook),
+            "pr-watcher (global): needs a secret for its webhook. Run `tako bot webhook pr-watcher`."
+        );
+        webhook.has_secret = true;
+        assert_eq!(
+            says(&webhook),
+            "pr-watcher (global): starts when GitHub sends issues"
+        );
+        webhook.cant_listen = Some("Port 47130 is in use.".to_string());
+        assert_eq!(
+            says(&webhook),
+            "pr-watcher (global): can't listen. Port 47130 is in use."
         );
     }
 

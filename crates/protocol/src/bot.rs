@@ -31,6 +31,7 @@ pub struct Bot {
     pub waits_in_line: bool,
     pub paused: Option<String>,
     pub cant_check: Option<CantCheck>,
+    pub webhook: Option<BotWebhook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,9 +132,20 @@ pub struct BotRun {
 #[serde(rename_all = "snake_case")]
 pub enum StartedBy {
     You,
-    Timer { due: String, late: Option<Late> },
-    PullRequests { changes: Vec<PullRequestChange> },
-    Command { output: String },
+    Timer {
+        due: String,
+        late: Option<Late>,
+    },
+    PullRequests {
+        changes: Vec<PullRequestChange>,
+    },
+    Command {
+        output: String,
+    },
+    Webhook {
+        events: Vec<GitHubEvent>,
+        left_out: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +161,28 @@ pub struct PullRequestChange {
 pub struct PullRequestHead {
     pub branch: String,
     pub commit: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitHubEvent {
+    pub name: String,
+    pub action: Option<String>,
+    pub sender: Option<String>,
+    pub repo: Option<String>,
+    pub link: Option<String>,
+    pub title: Option<String>,
+    pub result: Option<String>,
+    pub branch: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotWebhook {
+    pub url: String,
+    pub secret: String,
+    pub has_secret: bool,
+    pub cant_listen: Option<String>,
+    pub reached: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

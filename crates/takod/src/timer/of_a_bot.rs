@@ -5,10 +5,12 @@ use serde::{Deserialize, Serialize};
 use tako_protocol::bot::{PullRequestChange, StartedBy};
 
 use super::Timer;
+use super::webhook::Webhook;
 
 const MOST_STARTS: usize = 12;
 const IN_THIS_TIME: SignedDuration = SignedDuration::from_hours(1);
 const MOST_CHANGES: usize = 20;
+const MOST_EVENTS: usize = 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -21,6 +23,8 @@ pub struct OfABot {
     starts: Vec<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     seen: Option<Seen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webhook: Option<Webhook>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -57,15 +61,12 @@ impl OfABot {
         self.starts = Vec::new();
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.paused.is_some()
+    pub fn outlives_its_file(&self) -> bool {
+        self.paused.is_some() || self.webhook.is_some()
     }
-}
 
-impl Timer {
-    pub fn put_in_line(&mut self, key: &str, started_by: StartedBy, now: Timestamp) {
-        let bot = self.bot(key);
-        let in_line = match bot.in_line.take() {
+    pub fn joins_line(&mut self, started_by: StartedBy, now: Timestamp) {
+        let in_line = match self.in_line.take() {
             Some(InLine {
                 since,
                 started_by: waits,
@@ -78,7 +79,13 @@ impl Timer {
                 started_by,
             },
         };
-        bot.in_line = Some(in_line);
+        self.in_line = Some(in_line);
+    }
+}
+
+impl Timer {
+    pub fn put_in_line(&mut self, key: &str, started_by: StartedBy, now: Timestamp) {
+        self.bot(key).joins_line(started_by, now);
         self.save_or_log();
     }
 
@@ -150,11 +157,11 @@ impl Timer {
         }
     }
 
-    fn known_bot(&self, key: &str) -> Option<&OfABot> {
+    pub(super) fn known_bot(&self, key: &str) -> Option<&OfABot> {
         self.triggers.bots.get(key).map(|trigger| &trigger.bot)
     }
 
-    fn bot(&mut self, key: &str) -> &mut OfABot {
+    pub(super) fn bot(&mut self, key: &str) -> &mut OfABot {
         let trigger = self.triggers.bots.entry(key.to_string()).or_default();
         &mut trigger.bot
     }
@@ -168,6 +175,20 @@ fn with_what_came_later(waits: StartedBy, later: StartedBy) -> StartedBy {
             }
         }
         (StartedBy::Command { .. }, later @ StartedBy::Command { .. }) => later,
+        (
+            StartedBy::Webhook { events, left_out },
+            StartedBy::Webhook {
+                events: later,
+                left_out: also_left_out,
+            },
+        ) => {
+            let all = [events, later].concat();
+            let older = all.len().saturating_sub(MOST_EVENTS);
+            StartedBy::Webhook {
+                events: all[older..].to_vec(),
+                left_out: left_out + also_left_out + older,
+            }
+        }
         (waits, _) => waits,
     }
 }

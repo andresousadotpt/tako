@@ -1,4 +1,5 @@
 mod of_a_bot;
+mod webhook;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -16,6 +17,7 @@ use tokio::time::timeout;
 
 use self::of_a_bot::OfABot;
 pub use self::of_a_bot::{Look, Seen};
+pub use self::webhook::{Signed, Taken};
 use crate::atomic;
 use crate::cron::Cron;
 use crate::daemon::Daemon;
@@ -148,7 +150,7 @@ impl Timer {
             if !is_there {
                 trigger.since = None;
             }
-            is_there || trigger.off || trigger.bot.is_paused()
+            is_there || trigger.off || trigger.bot.outlives_its_file()
         });
     }
 

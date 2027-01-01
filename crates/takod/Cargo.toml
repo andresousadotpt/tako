@@ -52,6 +52,7 @@ imara-diff.workspace = true
 url.workspace = true
 blake3.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 rmcp.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

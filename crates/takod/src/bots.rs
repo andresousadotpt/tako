@@ -11,6 +11,7 @@ pub mod sandbox;
 pub mod scripts;
 pub mod servers;
 pub mod watch;
+pub mod webhooks;
 pub mod wrap;
 
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ use tokio::sync::{Notify, OnceCell};
 use self::heartbeat::Heartbeats;
 use self::memory::Memory;
 use self::watch::{WatchedFile, WatchedValue};
+use self::webhooks::Webhooks;
 use crate::daemon::Daemon;
 
 #[derive(Default)]
@@ -37,6 +39,7 @@ pub struct Bots {
     memory: Mutex<()>,
     look_now: Arc<Notify>,
     pub heartbeats: Heartbeats,
+    pub webhooks: Webhooks,
 }
 
 struct Live {

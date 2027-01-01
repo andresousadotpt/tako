@@ -69,7 +69,7 @@ pub fn stop(cli: &mut Cli, name: &OsStr) -> Result<(), Failure> {
     say(cli, &format!("{} stopped.\n", bot.id.name))
 }
 
-fn say(cli: &mut Cli, text: &str) -> Result<(), Failure> {
+pub fn say(cli: &mut Cli, text: &str) -> Result<(), Failure> {
     write!(cli.output, "{}", without_control_codes(text))?;
     Ok(cli.output.flush()?)
 }
@@ -80,7 +80,7 @@ fn works(name: &str) -> String {
     )
 }
 
-fn pick<'a>(bots: &'a [Bot], name: &OsStr, current: &Path) -> Result<&'a Bot, Failure> {
+pub fn pick<'a>(bots: &'a [Bot], name: &OsStr, current: &Path) -> Result<&'a Bot, Failure> {
     let named: Vec<&Bot> = bots
         .iter()
         .filter(|bot| name == bot.id.name.as_str())
@@ -229,6 +229,7 @@ mod tests {
             waits_in_line: false,
             paused: None,
             cant_check: None,
+            webhook: None,
         }
     }
 

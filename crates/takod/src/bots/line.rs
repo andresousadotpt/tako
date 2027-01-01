@@ -4,7 +4,7 @@ use jiff::SignedDuration;
 use tako_protocol::bot::StartedBy;
 
 use super::found::{self, Found};
-use super::{changed, heartbeat, run};
+use super::{changed, heartbeat, run, webhooks};
 use crate::daemon::Daemon;
 use crate::definitions::bot::Trigger;
 use crate::timer::{self, Kind, Watched, key_of, next_due};
@@ -23,6 +23,7 @@ async fn look(daemon: Arc<Daemon>) -> Option<SignedDuration> {
     put_the_due_ones_in_line(&daemon, &watched);
     start_those_with_room(&daemon, &bots).await;
     heartbeat::forget_those_of_no_bot(&daemon, &bots).await;
+    webhooks::keep_listening(&daemon, &bots).await;
     let next_look = heartbeat::look_where_due(&daemon, &bots);
     if daemon.timer().in_line() != before {
         changed(&daemon);

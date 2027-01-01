@@ -4,6 +4,7 @@ mod its_loop;
 mod line;
 mod memory;
 mod pull_requests;
+mod webhook;
 
 use std::ffi::OsString;
 use std::fs;
@@ -21,11 +22,12 @@ use tako_integration::{TestTakod, WAIT};
 use tako_platform::sandbox::{
     Command, Sandbox, SandboxError, SandboxPolicy, SandboxState, Seatbelt,
 };
+use tako_platform::secrets::SecretStore;
 use tako_protocol::Client;
 use tako_protocol::bot::{BotAnswerParams, BotId, BotRun, BotRunState, SandboxCheck};
 use tako_protocol::types::ClientKind;
-use tako_testkit::TempHome;
 use tako_testkit::fake_agent::FakeAgentProfile;
+use tako_testkit::{MemorySecretStore, TempHome};
 use takod::{BotTimes, Clock, SystemClock};
 use tempfile::TempDir;
 
@@ -138,6 +140,8 @@ struct Setup<'a> {
     runs_first: &'a str,
     times: BotTimes,
     gh: Option<PathBuf>,
+    settings: &'a str,
+    secrets: Arc<dyn SecretStore>,
     clock: Arc<dyn Clock>,
     loop_file: &'a str,
     in_the_loop: &'a [InTheLoop<'a>],
@@ -154,6 +158,8 @@ impl Default for Setup<'_> {
             runs_first: "",
             times: BotTimes::default(),
             gh: None,
+            settings: "",
+            secrets: Arc::new(MemorySecretStore::new()),
             clock: Arc::new(SystemClock),
             loop_file: "",
             in_the_loop: &[],
@@ -254,7 +260,7 @@ impl ABot {
         let agent_folder = tempfile::tempdir().unwrap();
         write_loop(home.path(), &setup);
         write_agent(home.path(), agent_folder.path(), &setup);
-        let settings = "model:\n    agent: fake\n";
+        let settings = format!("model:\n    agent: fake\n{}", setup.settings);
         fs::write(home.path().join("settings.yaml"), settings).unwrap();
         let servers = json!({ "mcpServers": setup.servers }).to_string();
         fs::write(home.path().join("mcp.json"), servers).unwrap();
@@ -272,6 +278,7 @@ impl ABot {
         let takod = TestTakod::start_in(home, |config| {
             config.shipped_agents = Vec::new();
             config.sandbox = setup.sandbox;
+            config.secrets = setup.secrets;
             config.agent_env.user_home = Some(own_home);
             config.bots = setup.times;
             config.clock = setup.clock;

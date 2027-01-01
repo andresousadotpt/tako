@@ -7442,6 +7442,7 @@ dependencies = [
 name = "tako"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "libc",
  "reqwest 0.13.5",
  "serde_json",
@@ -7540,6 +7541,7 @@ dependencies = [
  "agent-client-protocol",
  "blake3",
  "futures",
+ "hmac",
  "jiff 1.1.1",
  "libc",
  "rusqlite",
@@ -7679,6 +7681,7 @@ dependencies = [
  "getrandom 0.4.4",
  "gix-url",
  "globset",
+ "hmac",
  "http",
  "http-body-util",
  "hyper",

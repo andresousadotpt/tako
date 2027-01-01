@@ -52,6 +52,7 @@ fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
         Command::BotRun(name) => bot::run::run(cli, &name),
         Command::BotAnswer { name, answer } => bot::run::answer(cli, &name, &answer),
         Command::BotStop(name) => bot::run::stop(cli, &name),
+        Command::BotWebhook { name, secret } => bot::webhook::show(cli, &name, secret),
         Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
         Command::McpRelay { mode, url } => mcp_relay::run_on_stdio(mode, &url),

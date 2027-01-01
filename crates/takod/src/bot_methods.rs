@@ -13,7 +13,7 @@ use tako_protocol::bot::{
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
-use crate::bots::{self, confine, line, run};
+use crate::bots::{self, confine, line, run, webhooks};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
 use crate::params::field;
@@ -24,12 +24,12 @@ use crate::timer::{Kind, key_of};
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
     let now = daemon.config().clock.now();
+    let bots = in_background(move || {
+        let shown = |found| shown(&daemon, found, &now);
+        all.bots.into_iter().map(shown).collect()
+    });
     Ok(BotList {
-        bots: all
-            .bots
-            .into_iter()
-            .map(|found| shown(&daemon, found, &now))
-            .collect(),
+        bots: bots.await?,
         not_trusted: all.to_review,
     })
 }
@@ -100,6 +100,7 @@ fn shown(daemon: &Daemon, found: Found, now: &ZonedDateTime) -> Bot {
     let waits_in_line = daemon.timer().waits_in_line(&key);
     let paused = daemon.timer().paused(&key);
     Bot {
+        webhook: webhooks::shown(daemon, &found),
         content: match found.read {
             Ok(read) => BotContent::Fields(fields_of(read, &found.path, found.on, now)),
             Err(error) => BotContent::Error(error),

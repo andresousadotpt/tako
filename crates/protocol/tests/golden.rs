@@ -30,9 +30,9 @@ use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, N
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
     Bot, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotParams, BotQuestion, BotRun,
-    BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger, BotWork, BotsToReview, CantCheck,
-    ConfigChange, Face, PullRequestChange, PullRequestHead, Refusal, Reports, SandboxCheck,
-    StartedBy,
+    BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger, BotWebhook, BotWork,
+    BotsToReview, CantCheck, ConfigChange, Face, GitHubEvent, PullRequestChange, PullRequestHead,
+    Refusal, Reports, SandboxCheck, StartedBy,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7235,8 +7235,26 @@ fn bot_runs() -> BotRuns {
         state: BotRunState::Failed,
         ..stopped.clone()
     };
+    let triaged = BotRun {
+        run: SessionId("fix-ci-2026-12-14-0900".to_string()),
+        started_by: StartedBy::Webhook {
+            events: vec![GitHubEvent {
+                name: "check_run".to_string(),
+                action: Some("completed".to_string()),
+                sender: Some("sam".to_string()),
+                repo: Some("acme/api".to_string()),
+                link: Some("https://github.com/acme/api/runs/3".to_string()),
+                title: Some("lint".to_string()),
+                result: Some("failure".to_string()),
+                branch: Some("retry-uploads".to_string()),
+                text: "2 files need a format.".to_string(),
+            }],
+            left_out: 1,
+        },
+        ..stopped.clone()
+    };
     BotRuns {
-        runs: vec![done, stuck, stopped, failed],
+        runs: vec![done, stuck, stopped, failed, triaged],
     }
 }
 
@@ -7292,6 +7310,13 @@ fn bot_list() -> BotList {
             why: "You aren't signed in to github.com.".to_string(),
             last: Some("2026-12-18T10:00:00Z".to_string()),
         }),
+        webhook: (name == "issue-triage").then(|| BotWebhook {
+            url: "http://127.0.0.1:47130/github/9f2c4e1b7a3d5c6e".to_string(),
+            secret: "bot-webhook-9f2c4e1b7a3d5c6e".to_string(),
+            has_secret: true,
+            cant_listen: Some("Port 47130 is in use.".to_string()),
+            reached: Some("2026-12-18T10:00:00Z".to_string()),
+        }),
     });
     let broken = Bot {
         id: BotId {
@@ -7309,6 +7334,7 @@ fn bot_list() -> BotList {
         waits_in_line: false,
         paused: None,
         cant_check: None,
+        webhook: None,
     };
     BotList {
         bots: bots.chain([broken]).collect(),

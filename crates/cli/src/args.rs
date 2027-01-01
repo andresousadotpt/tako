@@ -2,6 +2,7 @@ use std::ffi::OsString;
 
 use tako_protocol::mcp_server::{RELAY_ARGS, RELAY_HTTP_FLAG};
 
+use crate::bot::webhook::Secret;
 use crate::failure::Failure;
 use crate::mcp_relay::Mode;
 
@@ -18,6 +19,8 @@ Usage:
                      Answer a bot's question. The bot goes on with it
   tako bot stop <name>
                      Stop a bot that works
+  tako bot webhook <name> [--new-secret]
+                     Show the address of a bot's webhook, and make its secret
   tako check [folder]...
                      Check your tako files, and those of these folders
   tako restart       Restart takod
@@ -30,8 +33,10 @@ Usage:
 To open a folder named attach, bot, check, mcp, or restart, write ./attach,
 ./bot, ./check, ./mcp, or ./restart.";
 
-const BOT_TAKES: &str = "takes list, run <name>, answer <name> <answer>, or stop <name>";
+const BOT_TAKES: &str =
+    "takes list, run <name>, answer <name> <answer>, stop <name>, or webhook <name> [--new-secret]";
 const NO_FOLDER: &str = "--no-folder";
+const NEW_SECRET: &str = "--new-secret";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -47,6 +52,10 @@ pub enum Command {
         answer: OsString,
     },
     BotStop(OsString),
+    BotWebhook {
+        name: OsString,
+        secret: Secret,
+    },
     Check(Vec<OsString>),
     Restart,
     McpRelay {
@@ -112,6 +121,16 @@ fn bot(args: &[OsString]) -> Result<Command, Failure> {
             answer: answer.clone(),
         }),
         [_, word, name] if word == "stop" => Ok(Command::BotStop(name.clone())),
+        [_, word, name] if word == "webhook" => Ok(Command::BotWebhook {
+            name: name.clone(),
+            secret: Secret::Keep,
+        }),
+        [_, word, name, option] if word == "webhook" && option == NEW_SECRET => {
+            Ok(Command::BotWebhook {
+                name: name.clone(),
+                secret: Secret::Replace,
+            })
+        }
         _ => Err(usage_failure(BOT_TAKES, &args[0])),
     }
 }
@@ -287,10 +306,24 @@ mod tests {
             parse_words(&["bot", "stop", "triage"]).unwrap(),
             Command::BotStop(name)
         );
+        let webhook = |secret| Command::BotWebhook {
+            name: OsString::from("triage"),
+            secret,
+        };
+        assert_eq!(
+            parse_words(&["bot", "webhook", "triage"]).unwrap(),
+            webhook(Secret::Keep)
+        );
+        assert_eq!(
+            parse_words(&["bot", "webhook", "triage", "--new-secret"]).unwrap(),
+            webhook(Secret::Replace)
+        );
         for words in [
             &["bot"][..],
             &["bot", "run"],
             &["bot", "answer", "triage"],
+            &["bot", "webhook"],
+            &["bot", "webhook", "triage", "again"],
             &["bot", "list", "api"],
         ] {
             let failure = parse_words(words).unwrap_err();

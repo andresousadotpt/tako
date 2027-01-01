@@ -70,15 +70,22 @@ A bot with a heartbeat looks again and again, every minute if its file doesn't s
 
 The first look only remembers what's there. `tako bot list` says when tako can't look, like when you aren't signed in to GitHub. It tries again on its own.
 
+A bot with a webhook starts when GitHub sends one of its `events`, like a new issue. GitHub can't reach your Mac on its own, so you need a tunnel, like Tailscale Funnel or Cloudflare Tunnel:
+
+1. Run `tako bot webhook issue-triage`. It prints the address on your Mac, and the secret. tako shows the secret only once.
+2. Point your tunnel at the address.
+3. In your GitHub repo, open **Settings › Webhooks › Add webhook**. Enter your tunnel's address with the same path, the secret, and `application/json` as the content type. Pick the same events as in the bot's file.
+4. GitHub sends a test. When it shows a green check, the bot is ready.
+
+tako ignores everything that isn't signed with the secret. If the secret leaks, run `tako bot webhook issue-triage --new-secret`, and enter the new one on GitHub. To use another port than 47130, set `webhooks.port` in `settings.yaml`.
+
 tako pauses a bot when:
 
-- it started 12 times in an hour,
+- a heartbeat or a webhook started it 12 times in an hour,
 - its command failed 3 times in a row,
 - or your agent's settings changed while it worked, like a new MCP server.
 
 `tako bot list` shows why. Start the bot yourself to end the pause.
-
-Webhooks come next.
 
 ## Where bots live
 

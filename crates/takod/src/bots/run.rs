@@ -22,7 +22,7 @@ pub use self::memory::uses;
 pub use self::place::find as folder_of;
 use super::Stretch;
 use super::found::{self, Found};
-use super::memory::origin::{COMMAND, PULL_REQUEST};
+use super::memory::origin::{COMMAND, PULL_REQUEST, WEBHOOK};
 use super::record::{self, BotRecord, Part, PullRequestText, Setup};
 use super::servers;
 use crate::arm_methods::{self, NewArm};
@@ -175,6 +175,7 @@ fn brings_from_outside(started_by: &StartedBy) -> Option<String> {
         StartedBy::You | StartedBy::Timer { .. } => None,
         StartedBy::PullRequests { .. } => Some(PULL_REQUEST.to_string()),
         StartedBy::Command { .. } => Some(COMMAND.to_string()),
+        StartedBy::Webhook { .. } => Some(WEBHOOK.to_string()),
     }
 }
 

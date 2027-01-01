@@ -16,6 +16,7 @@ pub const COMMAND: &str = "a shell command";
 const WEB: &str = "the web";
 const FILE: &str = "a file outside its folder";
 pub const PULL_REQUEST: &str = "a pull request";
+pub const WEBHOOK: &str = "a webhook";
 const LOG: &str = "the log of a check";
 const OTHER_TOOL: &str = "a tool that tako doesn't know";
 const NOT_YOUR_RUN: &str = "a run that you didn't start";
@@ -38,7 +39,8 @@ impl Origin {
             StartedBy::You => None,
             StartedBy::Timer { .. }
             | StartedBy::PullRequests { .. }
-            | StartedBy::Command { .. } => Some(NOT_YOUR_RUN.to_string()),
+            | StartedBy::Command { .. }
+            | StartedBy::Webhook { .. } => Some(NOT_YOUR_RUN.to_string()),
         });
         let source = match from {
             Some(_) => Source::Outside,
