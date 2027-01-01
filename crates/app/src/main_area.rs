@@ -16,6 +16,7 @@ use crate::parts::button::NamedButton;
 use crate::practice_page::PracticePage;
 use crate::progress_page::ProgressPage;
 use crate::repos_page::ReposPage;
+use crate::schedules_page::SchedulesPage;
 use crate::session_view::SessionView;
 use crate::settings_page::SettingsPage;
 use crate::theme::type_scale::{TextRole, TextRoleExt};
@@ -38,6 +39,7 @@ pub struct Views<'a> {
     pub notes: &'a Entity<NotesPage>,
     pub practice: &'a Entity<PracticePage>,
     pub repos: &'a Entity<ReposPage>,
+    pub schedules: &'a Entity<SchedulesPage>,
     pub progress: &'a Entity<ProgressPage>,
 }
 
@@ -66,6 +68,7 @@ fn content(selection: &Selection, views: &Views, cx: &Context<Workspace>) -> gpu
         Selection::Page(Page::Notes) => views.notes.clone().into_any_element(),
         Selection::Page(Page::Practice) => views.practice.clone().into_any_element(),
         Selection::Page(Page::Repos) => views.repos.clone().into_any_element(),
+        Selection::Page(Page::Schedules) => views.schedules.clone().into_any_element(),
         Selection::Page(Page::Progress) => views.progress.clone().into_any_element(),
         Selection::Page(page) => match page.empty_state() {
             Some(empty) => empty_state(&empty, cx).into_any_element(),

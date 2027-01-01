@@ -735,6 +735,7 @@ impl EditorView {
             | ErrorSource::Learner
             | ErrorSource::BrainMap { .. }
             | ErrorSource::RepoSettings
+            | ErrorSource::Schedule { .. }
             | ErrorSource::Delete { .. } => None,
         });
         cx.notify();

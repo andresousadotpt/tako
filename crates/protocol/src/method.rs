@@ -129,6 +129,18 @@ pub const PRACTICE_SET_ASIDE: &str = "practice.set_aside";
 pub const PRACTICE_SOURCE: &str = "practice.source";
 pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
+pub const SCHEDULE_LIST: &str = "schedule.list";
+pub const SCHEDULE_RUNS: &str = "schedule.runs";
+pub const SCHEDULE_LOG: &str = "schedule.log";
+pub const SCHEDULE_SAW_RUN: &str = "schedule.saw_run";
+pub const SCHEDULE_RUN_NOW: &str = "schedule.run_now";
+pub const SCHEDULE_STOP: &str = "schedule.stop";
+pub const SCHEDULE_SET_ON: &str = "schedule.set_on";
+pub const SCHEDULE_READ_CRON: &str = "schedule.read_cron";
+pub const SCHEDULE_ADD: &str = "schedule.add";
+pub const SCHEDULE_DELETE: &str = "schedule.delete";
+pub const SCHEDULE_CHANGED: &str = "schedule.changed";
+pub const SCHEDULE_OUTPUT: &str = "schedule.output";
 pub const NOTE_LIST: &str = "note.list";
 pub const NOTE_GET: &str = "note.get";
 pub const NOTE_LIST_FILTERS: &str = "note.list_filters";
@@ -269,6 +281,11 @@ pub fn is_only_for_the_app(method: &str) -> bool {
                 | PULL_REQUEST_STOP_CHECK
                 | PULL_REQUEST_KEEP_WORKTREE
                 | PULL_REQUEST_DELETE_WORKTREE
+                | SCHEDULE_RUN_NOW
+                | SCHEDULE_SAW_RUN
+                | SCHEDULE_SET_ON
+                | SCHEDULE_ADD
+                | SCHEDULE_DELETE
         )
 }
 
@@ -316,6 +333,17 @@ mod tests {
     #[test]
     fn only_the_app_saves_a_scratch_folder_in_your_folders() {
         assert!(is_only_for_the_app(SCRATCH_SAVE_AS));
+    }
+
+    #[test]
+    fn only_the_app_makes_a_script_run() {
+        assert!(is_only_for_the_app(SCHEDULE_ADD));
+        assert!(is_only_for_the_app(SCHEDULE_SET_ON));
+        assert!(is_only_for_the_app(SCHEDULE_RUN_NOW));
+        assert!(is_only_for_the_app(SCHEDULE_SAW_RUN));
+        assert!(is_only_for_the_app(SCHEDULE_DELETE));
+        assert!(!is_only_for_the_app(SCHEDULE_LIST));
+        assert!(!is_only_for_the_app(SCHEDULE_STOP));
     }
 
     #[test]

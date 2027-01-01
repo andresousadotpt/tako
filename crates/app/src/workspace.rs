@@ -58,6 +58,7 @@ use crate::progress_page::{ProgressPage, Start, ToClear};
 use crate::rename_session::RenameSession;
 use crate::repos_page::{ReposPage, StartASession};
 use crate::restart_question::RestartQuestion;
+use crate::schedules_page::SchedulesPage;
 use crate::session_menu::{DeletePicked, RenamePicked, SessionMenu};
 use crate::session_status;
 use crate::session_view::saved_answers::OpenTheNote;
@@ -112,6 +113,7 @@ pub struct Workspace {
     notes_page: Entity<NotesPage>,
     practice_page: Entity<PracticePage>,
     repos_page: Entity<ReposPage>,
+    schedules_page: Entity<SchedulesPage>,
     progress_page: Entity<ProgressPage>,
     session_menu: Entity<SessionMenu>,
     rename_session: Entity<RenameSession>,
@@ -148,6 +150,7 @@ impl Workspace {
         let notes_page = cx.new(|cx| NotesPage::new(connection.clone(), window, cx));
         let practice_page = cx.new(|cx| PracticePage::new(connection.clone(), window, cx));
         let repos_page = cx.new(|cx| ReposPage::new(connection.clone(), window, cx));
+        let schedules_page = cx.new(|cx| SchedulesPage::new(connection.clone(), cx));
         let progress_page = cx.new(|cx| ProgressPage::new(connection.clone(), cx));
         let session_menu = cx.new(|cx| SessionMenu::new(connection.clone(), cx));
         let rename_session = cx.new(|cx| RenameSession::new(connection.clone(), cx));
@@ -216,6 +219,18 @@ impl Workspace {
                     workspace.ask_an_agent(ask.clone(), window, cx)
                 },
             ),
+            cx.subscribe_in(
+                &schedules_page,
+                window,
+                |workspace, _, ask: &AskAnAgent, window, cx| {
+                    workspace.ask_an_agent(ask.clone(), window, cx)
+                },
+            ),
+            cx.subscribe(
+                &schedules_page,
+                |workspace, _, review: &ReviewTheRepo, cx| workspace.review_the_repo(review, cx),
+            ),
+            cx.observe(&schedules_page, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &repos_page,
                 window,
@@ -364,6 +379,7 @@ impl Workspace {
             notes_page,
             practice_page,
             repos_page,
+            schedules_page,
             progress_page,
             session_menu,
             rename_session,
@@ -443,6 +459,11 @@ impl Workspace {
     }
 
     #[cfg(test)]
+    pub fn schedules_page(&self) -> &Entity<SchedulesPage> {
+        &self.schedules_page
+    }
+
+    #[cfg(test)]
     pub fn new_session_view(&self) -> &Entity<NewSessionView> {
         &self.new_session_view
     }
@@ -480,6 +501,10 @@ impl Workspace {
         self.repos_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Repos) => page.open(cx),
             _ => page.close(),
+        });
+        self.schedules_page.update(cx, |page, cx| match &selection {
+            Selection::Page(Page::Schedules) => page.open(cx),
+            _ => page.close(cx),
         });
         self.progress_page.update(cx, |page, cx| match &selection {
             Selection::Page(Page::Progress) => page.open(cx),
@@ -1133,6 +1158,8 @@ impl Workspace {
             .update(cx, |page, cx| page.set_ask_error(error.as_ref(), cx));
         self.repos_page
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
+        self.schedules_page
+            .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.brain_map
             .update(cx, |page, cx| page.set_ask_error(error.clone(), cx));
         self.notes_page
@@ -1431,6 +1458,7 @@ impl Render for Workspace {
                     arms,
                     ready: self.practice_page.read(cx).ready(),
                     repos: self.connection.read(cx).repos().len(),
+                    failed_schedules: self.schedules_page.read(cx).failed(),
                     window,
                 },
                 cx,
@@ -1446,6 +1474,7 @@ impl Render for Workspace {
                     notes: &self.notes_page,
                     practice: &self.practice_page,
                     repos: &self.repos_page,
+                    schedules: &self.schedules_page,
                     progress: &self.progress_page,
                 },
                 banner,

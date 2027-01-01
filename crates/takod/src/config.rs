@@ -12,6 +12,7 @@ use crate::agents::installer::{Installer, NpmInstaller};
 use crate::agents::shipped::{SHIPPED, ShippedProfile};
 use crate::app_check::AppRule;
 use crate::arms::kept_agent::Waits;
+use crate::clock::{Clock, SystemClock};
 use crate::definitions::loop_file::Loop;
 use crate::definitions::shipped_loops;
 use crate::filevault::{DiskEncryption, FdeSetup};
@@ -26,6 +27,7 @@ use tako_protocol::practice::WORDS_TIMEOUT;
 
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const POLL_PULL_REQUESTS_EVERY: Duration = Duration::from_secs(60);
+pub const LOOK_AT_THE_CLOCK_EVERY: Duration = Duration::from_secs(30);
 pub const GIT: &str = "/usr/bin/git";
 pub const GH: &str = "gh";
 pub const GLAB: &str = "glab";
@@ -91,6 +93,8 @@ pub struct Config {
     pub coach: CoachTimes,
     pub practice_words: Waits,
     pub practice_test: Duration,
+    pub clock: Arc<dyn Clock>,
+    pub look_at_the_clock_every: Duration,
 }
 
 impl Config {
@@ -131,6 +135,8 @@ impl Config {
                 unused: KEEPS_THE_HELPER,
             },
             practice_test: LONGEST_TEST,
+            clock: Arc::new(SystemClock),
+            look_at_the_clock_every: LOOK_AT_THE_CLOCK_EVERY,
         }
     }
 
@@ -142,6 +148,12 @@ impl Config {
     pub fn with_secrets(mut self, secrets: Arc<dyn SecretStore>) -> Config {
         self.secrets = secrets;
         self
+    }
+}
+
+impl Config {
+    pub fn user_home(&self) -> Option<PathBuf> {
+        self.agent_env.user_home.clone().or_else(std::env::home_dir)
     }
 }
 

@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"schedule.read_cron","params":{"cron":"0 9 * * 1"}}

@@ -22,6 +22,7 @@ use crate::parts::button::{NamedButton, shortcut_hint, text_button};
 use crate::parts::hover_text::hover_text;
 use crate::parts::repo_badge::{BadgeSize, repo_badge, repo_name};
 use crate::rename_session::RenameSession;
+use crate::schedules_page::labels::failed;
 use crate::session_status::{StatusLine, Tone};
 use crate::sessions;
 use crate::settings_page;
@@ -52,6 +53,7 @@ pub struct SidebarData<'a> {
     pub arms: u32,
     pub ready: usize,
     pub repos: usize,
+    pub failed_schedules: usize,
     pub window: &'a Window,
 }
 
@@ -201,11 +203,19 @@ fn nav(data: &SidebarData, cx: &Context<Workspace>) -> impl IntoElement {
 
 fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyElement {
     let selected = data.selection == &Selection::Page(page);
+    let palette = cx.palette();
     let count = match page {
         Page::Practice if data.ready > 0 => {
-            Some(("practice-count", labels::practice::ready(data.ready)))
+            let ready = labels::practice::ready(data.ready);
+            Some(("practice-count", ready, palette.muted))
         }
-        Page::Repos if data.repos > 0 => Some(("repos-count", data.repos.to_string())),
+        Page::Repos if data.repos > 0 => {
+            Some(("repos-count", data.repos.to_string(), palette.muted))
+        }
+        Page::Schedules if data.failed_schedules > 0 => {
+            let failed = failed(data.failed_schedules);
+            Some(("failed-schedules", failed, palette.error))
+        }
         _ => None,
     };
     row(page.id().into(), page.label(), selected, cx)
@@ -219,11 +229,11 @@ fn nav_item(page: Page, data: &SidebarData, cx: &Context<Workspace>) -> AnyEleme
         .h(px(30.))
         .child(icon(page.icon(), cx))
         .child(div().flex_1().child(page.label()))
-        .children(count.map(|(id, count)| {
+        .children(count.map(|(id, count, color)| {
             div()
                 .debug_selector(move || id.to_string())
                 .text_role(TextRole::Small, cx)
-                .text_color(hsla(cx.palette().muted))
+                .text_color(hsla(color))
                 .child(count)
         }))
         .into_any_element()

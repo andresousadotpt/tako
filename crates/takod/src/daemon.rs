@@ -56,6 +56,7 @@ use crate::practice::try_it::Tries;
 use crate::pull_request_story::PullRequestStories;
 use crate::pull_requests::PullRequestStore;
 use crate::repo_methods;
+use crate::schedules::Schedules;
 use crate::scratch::{self, ceiling};
 use crate::secrets::cache::CachedStore;
 use crate::sessions::file::{ArmRecord, SessionFile};
@@ -77,11 +78,12 @@ struct Work {
     arms: u32,
     bots: u32,
     sends: u32,
+    schedules: u32,
 }
 
 impl Work {
     fn is_idle(&self) -> bool {
-        self.arms == 0 && self.bots == 0 && self.sends == 0
+        self.arms == 0 && self.bots == 0 && self.sends == 0 && self.schedules == 0
     }
 }
 
@@ -165,6 +167,7 @@ pub struct Daemon {
     practice_words: Arc<KeptAgent>,
     practice_tries: Tries,
     rule_offers: Offers,
+    schedules: Schedules,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -202,6 +205,7 @@ impl Daemon {
             practice_words: KeptAgent::new(SideJob::PracticeWords),
             practice_tries: Tries::default(),
             rule_offers: Offers::default(),
+            schedules: Schedules::new(&config.home, config.clock.now().timestamp()),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -297,6 +301,10 @@ impl Daemon {
 
     pub fn line_counter(&self) -> &Counter {
         &self.line_counter
+    }
+
+    pub fn schedules(&self) -> &Schedules {
+        &self.schedules
     }
 
     pub fn rule_offers(&self) -> &Offers {
@@ -694,9 +702,21 @@ impl Daemon {
     }
 
     pub fn send_ended(&self) {
+        self.work_ended(|work| work.sends = work.sends.saturating_sub(1));
+    }
+
+    pub fn schedule_started(&self) {
+        self.shared().work.schedules += 1;
+    }
+
+    pub fn schedule_ended(&self) {
+        self.work_ended(|work| work.schedules = work.schedules.saturating_sub(1));
+    }
+
+    fn work_ended(&self, take_off: impl FnOnce(&mut Work)) {
         let is_idle_drain = {
             let mut shared = self.shared();
-            shared.work.sends = shared.work.sends.saturating_sub(1);
+            take_off(&mut shared.work);
             shared.draining && shared.work.is_idle()
         };
         if is_idle_drain {
@@ -1013,6 +1033,16 @@ mod tests {
     }
 
     #[test]
+    fn a_running_schedule_ends_before_takod_quits() {
+        let daemon = daemon();
+        daemon.schedule_started();
+        daemon.quit_when_idle();
+        assert_eq!(*daemon.subscribe_stop().borrow(), None);
+        daemon.schedule_ended();
+        assert_eq!(*daemon.subscribe_stop().borrow(), Some(StopReason::Idle));
+    }
+
+    #[test]
     fn a_draining_takod_refuses_new_sessions() {
         let daemon = daemon();
         daemon.shared().draining = true;
@@ -1046,6 +1076,7 @@ mod tests {
             arms: 2,
             bots: 1,
             sends: 0,
+            schedules: 1,
         };
         let stopped = daemon.stop_all_work();
         assert_eq!(

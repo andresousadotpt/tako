@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"schedule":{"name":"nightly-backup","repo":"github.com/acme/api"}}}

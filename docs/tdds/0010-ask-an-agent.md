@@ -57,7 +57,6 @@ Errors that get the button later, each with the screen that shows it:
 
 | Error                          | Issue                                                 |
 | ------------------------------ | ----------------------------------------------------- |
-| A failed schedule, screen 22   | #67                                                   |
 | A bot that crashed or stuck    | #62, #66                                              |
 | A failed push                  | #39                                                   |
 | A file that fails `tako check` | None yet. Settings has the button for `settings.yaml` |
@@ -152,9 +151,10 @@ Without `new`, `session.open` with the same folders reuses the newest session, b
 | `delete`       | `session`, `repo`             | The session, and the repo and folder where the delete failed                                                                                            |
 | `push`         | `session`, `worktree`         | The session, the repo, its folder and branch, and the command and exit code of the step that failed                                                     |
 | `pull_request` | `session`                     | The session, the link of someone else's pull request, and its repo and folder when tako knows them                                                      |
+| `schedule`     | `schedule`, `run`             | The command, its exit code, how long it took, the run's folder, and when the last runs passed                                                           |
 | `index`        | none                          | Nothing: what the app showed holds each stopped folder and its error                                                                                    |
 
-Later builds add `schedule` and `bot`.
+Later builds add `bot`.
 
 - **The arm** can be running, stopped, or gone from memory. An arm that failed before it got a worktree isn't in the session file, so its message has no branch. After `takod` restarts, the last tool calls are gone, and their line is left out.
 - **The agent's version** is its own, not its adapter's: "Claude Code 2.1.347", not "Claude Code 0.118.1". For an npm adapter, it comes from the profile's [`agent_version`](../adrs/0003-agents.md#start). When `takod` can't find it, the line says that the version is the adapter's: "Claude Code adapter 0.118.1". It's the last one the status check of `agent.list` found. The app calls `agent.list` each time it shows a session. `error.ask` never starts the agent to ask.
@@ -189,18 +189,19 @@ Later builds add `schedule` and `bot`.
 
 The session opens where the error happened. For an error with no folder, it's a session with [no folder](0017-no-repo.md#a-session-with-no-folder).
 
-| Source               | Folder                                                                                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `arm`                | The session folder of the arm's repo. Not the worktree: it belongs to the failed arm, and tako removes it when its branch merges or you delete the session |
-| `file` in a repo     | The repo's root: the folder that holds `.tako/` or `.agents/`                                                                                              |
-| `worktree`           | The session folder of the worktree's repo, like `arm`. A plain folder itself, or none when it's gone                                                       |
-| `changes`            | The session folder of the repo where git failed. With no repo, the session's first folder of yours that's on your disk                                     |
-| `terminal`           | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
-| `delete`             | The session folder of the repo where the delete failed                                                                                                     |
-| `push`               | The session folder of the worktree's repo                                                                                                                  |
-| `pull_request`       | The folder of its repo, or none                                                                                                                            |
-| `file` in `~/.tako`  | None                                                                                                                                                       |
-| Later: schedule, bot | The repo folder of a repo schedule or bot. None for a global one                                                                                           |
+| Source              | Folder                                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arm`               | The session folder of the arm's repo. Not the worktree: it belongs to the failed arm, and tako removes it when its branch merges or you delete the session |
+| `file` in a repo    | The repo's root: the folder that holds `.tako/` or `.agents/`                                                                                              |
+| `worktree`          | The session folder of the worktree's repo, like `arm`. A plain folder itself, or none when it's gone                                                       |
+| `changes`           | The session folder of the repo where git failed. With no repo, the session's first folder of yours that's on your disk                                     |
+| `terminal`          | The terminal's folder. For an arm's worktree, the session folder of its repo                                                                               |
+| `delete`            | The session folder of the repo where the delete failed                                                                                                     |
+| `push`              | The session folder of the worktree's repo                                                                                                                  |
+| `pull_request`      | The folder of its repo, or none                                                                                                                            |
+| `file` in `~/.tako` | None                                                                                                                                                       |
+| `schedule`          | The folder the run worked in, or none when it's gone                                                                                                       |
+| Later: bot          | The repo folder of a repo bot. None for a global one                                                                                                       |
 
 A folder that isn't on your disk anymore counts as none. So does a scratch folder: a new session would only read there, and the folder goes with its session.
 
@@ -224,7 +225,7 @@ Log (last {n} lines):
 
 The output follows in a `text` code block. Paths start with `~` in place of your home folder, with the same rule as crash reports (`tako-crash`'s `scrub`). `{repo}` is the short name, the last part of the repo ID. A repo with no remote has a commit hash there, so its name is left out. Names in the headline get curly quotes. Times print as "Mon 14 Dec 2026 at 09:00", in the offset `at` carries.
 
-**Example: a failed schedule** (a later source), with sample data. `SYNC_API_TOKEN` held a value from the Keychain:
+**Example: a failed schedule,** with sample data. `SYNC_API_TOKEN` held a value from the Keychain:
 
 ````text
 **The schedule “Nightly sync tests” failed.** Please find the cause and fix it.
@@ -232,9 +233,8 @@ The output follows in a `text` code block. Paths start with `~` in place of your
 What failed: the schedule “Nightly sync tests”, on Mon 14 Dec 2026 at 09:00
 Command: pnpm test sync, exit code 1 after 38s
 Error: FAIL src/retry.test.ts > retries after a timeout
-Folder: ~/code/sync-service · repo sync-service · branch main
-Files: src/retry.ts, src/retry.test.ts
-Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed. src/retry.ts changed since.
+Folder: ~/code/sync-service · repo sync-service
+Steps before: the runs on Sun 13 Dec and Sat 12 Dec passed.
 Versions: tako 0.4.0 · Claude Code 2.1.0 · macOS 26.1
 
 Log (last 8 lines):

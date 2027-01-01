@@ -139,7 +139,14 @@ run: ts-node scripts/stale-branches.ts
 cron: "0 9 * * 1"
 ```
 
-A schedule runs as you, like cron, outside any sandbox. So a repo schedule runs only after you trust the repo, and starts off. See [ADR 0018](../adrs/0018-bot-files.md#schedule-file).
+**+ Schedule** on the [Schedules page](../../design/previews/delegate-to-a-bot/22-schedules.png) writes the file for you. Pick every hour, day, or week, or type a cron line. tako says in words when it runs next.
+
+- **It runs with the app closed.** When the Mac slept through a time, the script runs once after it wakes, and the run says so.
+- **The last run still works?** tako skips this one, and lists it as skipped.
+- **You see the last 50 runs,** each with its output and exit code. tako removes secrets from the output. **Run now** starts a run, and **Stop** ends it.
+- **A run failed?** The sidebar says "1 failed". Open the schedule to read why, or click **Ask an agent**.
+
+A schedule runs as you, like cron, outside any sandbox. So a repo schedule runs only after you trust the repo, and starts off. Turn it on with its switch. One that you make in tako is on from the start. See [ADR 0018](../adrs/0018-bot-files.md#schedule-file).
 
 ## Bots
 

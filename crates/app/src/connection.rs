@@ -8,6 +8,7 @@ mod learning_session;
 mod notes;
 mod pull_requests;
 pub mod repo_settings;
+mod schedules;
 pub mod settings;
 mod terminals;
 
@@ -56,6 +57,7 @@ use tako_protocol::practice::{
 use tako_protocol::pull_request::PullRequests;
 use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
+use tako_protocol::schedule::ScheduleRunParams;
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
 };
@@ -107,6 +109,8 @@ pub enum ConnectionEvent {
     PracticeChanged(PracticeChanged),
     LearnerChanged,
     NotesChanged,
+    SchedulesChanged,
+    ScheduleOutput(ScheduleRunParams),
     PullRequestsChanged,
 }
 
@@ -177,6 +181,8 @@ fn can_change_a_session(method: &str) -> bool {
             | method::LOOP_CHANGED
             | method::NOTE_CHANGED
             | method::PRACTICE_CHANGED
+            | method::SCHEDULE_CHANGED
+            | method::SCHEDULE_OUTPUT
             | method::STORY_CHANGED
             | method::WORKTREE_CHANGED
     )
@@ -254,6 +260,11 @@ impl Connection {
 
     pub fn session(&self, id: &SessionId) -> Option<&SessionSummary> {
         self.sessions.iter().find(|summary| &summary.session == id)
+    }
+
+    pub fn session_in(&self, folder: &Path) -> Option<&SessionSummary> {
+        let has_it = |summary: &&SessionSummary| summary.folders.iter().any(|own| own == folder);
+        self.sessions.iter().find(has_it)
     }
 
     pub fn folder_for_a_task(&self, shown: Option<&SessionId>) -> Option<&Path> {
@@ -1360,6 +1371,12 @@ impl Connection {
             }
             method::LEARNER_CHANGED => cx.emit(ConnectionEvent::LearnerChanged),
             method::NOTE_CHANGED => cx.emit(ConnectionEvent::NotesChanged),
+            method::SCHEDULE_CHANGED => cx.emit(ConnectionEvent::SchedulesChanged),
+            method::SCHEDULE_OUTPUT => {
+                if let Some(run) = read_params(notification.params) {
+                    cx.emit(ConnectionEvent::ScheduleOutput(run));
+                }
+            }
             method::PULL_REQUEST_CHANGED => {
                 if let Some(changed) = read_params::<PullRequests>(notification.params) {
                     self.pull_requests_changed(changed, cx);

@@ -421,7 +421,9 @@ fn on_connection_event(event: ConnectionEvent, cx: &mut App) {
         | ConnectionEvent::LanguageServerProblems(_)
         | ConnectionEvent::LineDetailsChanged(..)
         | ConnectionEvent::IndexProgress(_)
-        | ConnectionEvent::TextFound(_) => {}
+        | ConnectionEvent::TextFound(_)
+        | ConnectionEvent::SchedulesChanged
+        | ConnectionEvent::ScheduleOutput(_) => {}
     }
 }
 

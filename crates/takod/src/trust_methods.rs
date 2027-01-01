@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::params::field;
+use crate::schedules;
 use crate::session_methods::{FolderRepos, identify_folders};
 use crate::trust::change::{self, Compared};
 use crate::trust::check::{self, Look, Snapshot};
@@ -119,6 +120,7 @@ fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, rea
         daemon.notify_apps(method::REPO_TRUST_CHANGED, &notice);
         daemon.arms().recheck_permissions();
         daemon.language_servers().check_all();
+        schedules::changed(daemon);
     }
     let is_new_to_you =
         reason == Reason::Opened || previous.is_none_or(|previous| previous.digest != known.digest);

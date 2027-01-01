@@ -67,6 +67,7 @@ mod rename_session;
 mod repo_symbols;
 mod repos_page;
 pub mod right_pane;
+mod schedules_page;
 mod settings_page;
 mod start_again;
 mod terminal;

@@ -470,6 +470,7 @@ impl StoryView {
             | ErrorSource::Learner
             | ErrorSource::BrainMap { .. }
             | ErrorSource::RepoSettings
+            | ErrorSource::Schedule { .. }
             | ErrorSource::Delete { .. } => None,
         });
         if error == self.ask_error {

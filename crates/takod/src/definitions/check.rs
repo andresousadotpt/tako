@@ -7,7 +7,8 @@ use tako_protocol::storage::{FileCheckResult, FileError};
 use super::arm::{ARMS, Arm};
 use super::loop_file::LOOPS;
 use super::places::names;
-use super::{DefinitionFile, Folder, Places, repo_folder, shipped_arms};
+use super::schedule::{self, SCHEDULES};
+use super::{DefinitionFile, Folder, Places, repo_folder, shipped_arms, your_files};
 use crate::file_methods::error_at;
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;
@@ -33,9 +34,12 @@ pub fn check(home: &Path, folders: &[Folder], found: &mut FileCheckResult) {
     for repo in &loops.repos {
         check_files(&repo.files, found);
     }
+    check_files(&your_files(home, &SCHEDULES), found);
     for (folder, own) in folders {
+        check_files(&schedule::in_a_repo(folder, *own), found);
         check_link(folder, *own, &repo_folder(folder, &ARMS), found);
         check_link(folder, *own, &repo_folder(folder, &LOOPS), found);
+        check_link(folder, *own, &repo_folder(folder, &SCHEDULES), found);
     }
 }
 
@@ -155,6 +159,22 @@ mod tests {
         setup.arm_in_the_repo("rust-reviewer", "tool: [read]\n");
         let found = setup.check();
         assert_eq!(found.errors[0].line, Some(3));
+    }
+
+    #[test]
+    fn a_schedule_with_a_wrong_cron_line_shows_its_line() {
+        let setup = Setup::new();
+        let folder = setup.repo.path().join(".tako/schedules");
+        fs::create_dir(&folder).unwrap();
+        let text = "name: backup\nrun: ls\ncron: 0 9 * * 8\n";
+        fs::write(folder.join("backup.yaml"), text).unwrap();
+        let found = setup.check();
+        assert_eq!(found.checked, [folder.join("backup.yaml")]);
+        assert_eq!(found.errors[0].line, Some(3));
+        assert_eq!(
+            found.errors[0].message,
+            "tako can't read \"8\". A day of the week is 0 to 7."
+        );
     }
 
     #[test]

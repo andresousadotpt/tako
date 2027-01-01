@@ -19,7 +19,7 @@ use crate::practice::try_it;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
     agent_methods, arm_methods, attach_methods, layout, learning, mcp, pull_request_story,
-    pull_requests, save_as_methods, start, storage, terminal_methods, worktrees,
+    pull_requests, save_as_methods, schedules, start, storage, terminal_methods, worktrees,
 };
 
 const FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -81,6 +81,7 @@ pub async fn serve(
     pull_request_story::start(&daemon);
     let _mcp = mcp::server::start(&daemon).await;
     learning::after_a_restart(&daemon);
+    schedules::watch::start(&daemon);
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);
@@ -91,6 +92,7 @@ pub async fn serve(
         daemon.ghost_predictions().stop_all(),
         daemon.practice_words().stop(),
         daemon.practice_tries().stop_all(),
+        schedules::run::stop_all(&daemon),
     );
     terminal_methods::end_all(&daemon).await;
     attach_methods::until_all_are_saved(&daemon).await;

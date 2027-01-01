@@ -82,6 +82,7 @@ mod reset;
 mod restart;
 mod retro;
 mod save_this;
+mod schedules_page;
 mod scribe;
 mod settings_page;
 mod shortcut;
@@ -293,8 +294,8 @@ fn new_session_goes_home(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_page_in_the_sidebar_shows_its_empty_state(cx: &mut TestAppContext) {
     let harness = Harness::start(cx);
-    harness.click("page-schedules", cx);
-    assert_eq!(harness.selection(cx), Selection::Page(Page::Schedules));
+    harness.click("page-bots", cx);
+    assert_eq!(harness.selection(cx), Selection::Page(Page::Bots));
     assert!(harness.is_on_screen("empty-state", cx));
 }
 

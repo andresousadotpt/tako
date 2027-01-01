@@ -85,14 +85,12 @@ impl Page {
 
     pub fn empty_state(self) -> Option<EmptyState> {
         let empty_state = match self {
-            Page::ArmsAndLoops | Page::Notes | Page::Repos | Page::Progress => return None,
+            Page::ArmsAndLoops | Page::Schedules | Page::Notes | Page::Repos | Page::Progress => {
+                return None;
+            }
             Page::Bots => EmptyState {
                 title: "No bots yet",
                 body: "Give a bot a goal, and it works until it's done.",
-            },
-            Page::Schedules => EmptyState {
-                title: "No schedules yet",
-                body: "A schedule runs the same script at set times, like cron. For a goal that needs judgment, use a bot.",
             },
             Page::BrainMap => EmptyState {
                 title: "No repos on the map yet",
@@ -124,6 +122,6 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), Page::ALL.len());
         assert_eq!(labels.len(), Page::ALL.len());
-        assert_eq!(titles.len(), Page::ALL.len() - 4);
+        assert_eq!(titles.len(), Page::ALL.len() - 5);
     }
 }

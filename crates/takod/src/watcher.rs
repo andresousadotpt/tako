@@ -16,18 +16,20 @@ use crate::agents::load::agents_folder;
 use crate::agents::node::NODE_FOLDER;
 use crate::definitions::arm::ARMS;
 use crate::definitions::loop_file::LOOPS;
+use crate::definitions::schedule::SCHEDULES;
 use crate::language_servers::CARGO_FOLDERS;
 use crate::layout;
 use crate::learner::LEARNER_FOLDER;
 use crate::practice::try_it::TRIES;
 use crate::practice::{PRACTICE, REVIEWS_FILE};
+use crate::schedules::log::SCHEDULE_RUNS;
 use crate::scratch::SCRATCH;
 use crate::sessions::SESSIONS;
 use crate::trust::record::REPOS_FOLDER;
 use crate::worktrees::WORKTREES;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-pub const SKIPPED: [&str; 8] = [
+pub const SKIPPED: [&str; 9] = [
     SESSIONS,
     ADAPTERS_FOLDER,
     INSTALLED_AGENTS,
@@ -36,6 +38,7 @@ pub const SKIPPED: [&str; 8] = [
     SCRATCH,
     CARGO_FOLDERS,
     TRIES,
+    SCHEDULE_RUNS,
 ];
 
 pub type HomeWatcher = RecommendedWatcher;
@@ -66,6 +69,7 @@ pub struct HomeChanged {
     pub repos: UnboundedSender<()>,
     pub learner: UnboundedSender<()>,
     pub practice: UnboundedSender<()>,
+    pub schedules: UnboundedSender<()>,
 }
 
 pub fn watch_home(
@@ -78,6 +82,7 @@ pub fn watch_home(
     let agents = agents_folder(&home);
     let arms = home.join(ARMS.folder);
     let loops = home.join(LOOPS.folder);
+    let schedules = home.join(SCHEDULES.folder);
     let mcp = home.join(layout::MCP_FILE);
     let syntax_themes = syntax_themes::folder(&home);
     let repos = home.join(REPOS_FOLDER);
@@ -99,6 +104,9 @@ pub fn watch_home(
         }
         if touches_folder(&change, &loops) {
             let _ = changed.loops.send(());
+        }
+        if touches_folder(&change, &schedules) {
+            let _ = changed.schedules.send(());
         }
         if touches_file(&change, &mcp) {
             let _ = changed.mcp.send(());
@@ -207,6 +215,7 @@ mod tests {
             home.join("sessions/api.yaml"),
             home.join("scratch/session/notes.txt"),
             home.join("tries/x1/copy/practice/net.ts"),
+            home.join("schedule-runs/backup/runs.jsonl"),
             note.clone(),
         ]);
         assert_eq!(without_skipped(change, &skipped), Change::Paths(vec![note]));

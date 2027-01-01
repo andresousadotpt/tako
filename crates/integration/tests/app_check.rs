@@ -19,7 +19,7 @@ use tempfile::TempDir;
 
 const FAKE_APP: &str = env!("CARGO_BIN_EXE_fake-app");
 const LIST: &str = "terminal.list";
-const METHODS_FOR_THE_APP: [&str; 13] = [
+const METHODS_FOR_THE_APP: [&str; 18] = [
     "terminal.open",
     "terminal.list",
     "terminal.attach",
@@ -33,6 +33,11 @@ const METHODS_FOR_THE_APP: [&str; 13] = [
     "folder.undo",
     "folder.redo",
     "scratch.save_as",
+    "schedule.saw_run",
+    "schedule.run_now",
+    "schedule.set_on",
+    "schedule.add",
+    "schedule.delete",
 ];
 
 struct SignedApp {

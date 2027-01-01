@@ -7,6 +7,7 @@ pub mod name;
 mod nearest;
 pub mod new_file;
 mod places;
+pub mod schedule;
 mod shipped;
 
 use std::path::{Path, PathBuf};

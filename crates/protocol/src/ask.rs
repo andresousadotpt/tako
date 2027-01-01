@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::arm::ArmId;
 use crate::client::{CallError, Client};
 use crate::method;
+use crate::schedule::{RunId, ScheduleId};
 use crate::storage::RepoId;
 use crate::types::SessionId;
 
@@ -51,6 +52,10 @@ pub enum ErrorSource {
         repo: Option<RepoId>,
     },
     RepoSettings,
+    Schedule {
+        schedule: ScheduleId,
+        run: RunId,
+    },
 }
 
 impl ErrorSource {
@@ -69,6 +74,7 @@ impl ErrorSource {
             ErrorSource::Learner => "learner",
             ErrorSource::BrainMap { .. } => "brain_map",
             ErrorSource::RepoSettings => "repo_settings",
+            ErrorSource::Schedule { .. } => "schedule",
         }
     }
 }

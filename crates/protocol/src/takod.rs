@@ -75,6 +75,10 @@ use crate::pull_request::{
 use crate::repo_settings::{RepoSettingsList, RepoSettingsSetParams};
 use crate::retro::TaskRetroParams;
 use crate::rule::PermissionRuleChangeParams;
+use crate::schedule::{
+    CronRead, ReadCronParams, ScheduleAddParams, ScheduleAdded, ScheduleList, ScheduleLog,
+    ScheduleParams, ScheduleRunParams, ScheduleRuns, ScheduleSetOnParams, ScheduleStarted,
+};
 use crate::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use crate::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -176,6 +180,16 @@ pub trait Takod: Send + Sync {
         &self,
         params: &PracticeOpenDrillParams,
     ) -> Result<PracticeOpenDrillResult, CallError>;
+    fn list_schedules(&self) -> Result<ScheduleList, CallError>;
+    fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError>;
+    fn read_schedule_log(&self, params: &ScheduleRunParams) -> Result<ScheduleLog, CallError>;
+    fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError>;
+    fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError>;
+    fn stop_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError>;
+    fn set_schedule_on(&self, params: &ScheduleSetOnParams) -> Result<Empty, CallError>;
+    fn read_cron(&self, params: &ReadCronParams) -> Result<CronRead, CallError>;
+    fn add_schedule(&self, params: &ScheduleAddParams) -> Result<ScheduleAdded, CallError>;
+    fn delete_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError>;
     fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError>;
     fn set_repo_setting(&self, params: &RepoSettingsSetParams) -> Result<Empty, CallError>;
     fn kept_rules(&self, repo: &RepoId) -> Result<KeptRules, CallError>;
@@ -633,6 +647,46 @@ impl Takod for Client {
         params: &PracticeOpenDrillParams,
     ) -> Result<PracticeOpenDrillResult, CallError> {
         Client::practice_open_drill(self, params)
+    }
+
+    fn list_schedules(&self) -> Result<ScheduleList, CallError> {
+        Client::list_schedules(self)
+    }
+
+    fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError> {
+        Client::list_schedule_runs(self, params)
+    }
+
+    fn read_schedule_log(&self, params: &ScheduleRunParams) -> Result<ScheduleLog, CallError> {
+        Client::read_schedule_log(self, params)
+    }
+
+    fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError> {
+        Client::saw_schedule_run(self, params)
+    }
+
+    fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError> {
+        Client::run_schedule_now(self, params)
+    }
+
+    fn stop_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError> {
+        Client::stop_schedule(self, params)
+    }
+
+    fn set_schedule_on(&self, params: &ScheduleSetOnParams) -> Result<Empty, CallError> {
+        Client::set_schedule_on(self, params)
+    }
+
+    fn read_cron(&self, params: &ReadCronParams) -> Result<CronRead, CallError> {
+        Client::read_cron(self, params)
+    }
+
+    fn add_schedule(&self, params: &ScheduleAddParams) -> Result<ScheduleAdded, CallError> {
+        Client::add_schedule(self, params)
+    }
+
+    fn delete_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError> {
+        Client::delete_schedule(self, params)
     }
 
     fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError> {

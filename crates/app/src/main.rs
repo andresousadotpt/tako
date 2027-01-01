@@ -71,6 +71,7 @@ mod repos_page;
 mod restart_question;
 mod retro_card;
 mod retry;
+mod schedules_page;
 mod session_header;
 mod session_menu;
 mod session_status;

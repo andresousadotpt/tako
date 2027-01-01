@@ -85,6 +85,11 @@ use tako_protocol::pull_request::{
 use tako_protocol::repo_settings::{RepoSettingsList, RepoSettingsSetParams};
 use tako_protocol::retro::TaskRetroParams;
 use tako_protocol::rule::PermissionRuleChangeParams;
+use tako_protocol::schedule::{
+    CronRead, ReadCronParams, RunId, ScheduleAddParams, ScheduleAdded, ScheduleId, ScheduleList,
+    ScheduleLog, ScheduleParams, ScheduleRunParams, ScheduleRuns, ScheduleSetOnParams,
+    ScheduleStarted,
+};
 use tako_protocol::scratch::{ScratchSaveAsParams, ScratchSaveAsResult};
 use tako_protocol::session::{
     SessionAddFolderResult, SessionDeleteParams, SessionDeleteResult, SessionInfo,
@@ -828,6 +833,68 @@ impl Takod for FakeTakod {
                 &params.item.name,
             )))
         })
+    }
+
+    fn list_schedules(&self) -> Result<ScheduleList, CallError> {
+        self.answer(method::SCHEDULE_LIST, Value::Null, || {
+            Ok(ScheduleList::default())
+        })
+    }
+
+    fn list_schedule_runs(&self, params: &ScheduleParams) -> Result<ScheduleRuns, CallError> {
+        self.answer(method::SCHEDULE_RUNS, json!(params), || {
+            Ok(ScheduleRuns::default())
+        })
+    }
+
+    fn read_schedule_log(&self, params: &ScheduleRunParams) -> Result<ScheduleLog, CallError> {
+        self.answer(method::SCHEDULE_LOG, json!(params), || {
+            Ok(ScheduleLog::default())
+        })
+    }
+
+    fn saw_schedule_run(&self, params: &ScheduleRunParams) -> Result<Empty, CallError> {
+        self.answer(method::SCHEDULE_SAW_RUN, json!(params), || Ok(Empty {}))
+    }
+
+    fn run_schedule_now(&self, params: &ScheduleParams) -> Result<ScheduleStarted, CallError> {
+        self.answer(method::SCHEDULE_RUN_NOW, json!(params), || {
+            Ok(ScheduleStarted {
+                run: RunId("2026-12-14T09-00-00Z".to_string()),
+            })
+        })
+    }
+
+    fn stop_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError> {
+        self.answer(method::SCHEDULE_STOP, json!(params), || Ok(Empty {}))
+    }
+
+    fn set_schedule_on(&self, params: &ScheduleSetOnParams) -> Result<Empty, CallError> {
+        self.answer(method::SCHEDULE_SET_ON, json!(params), || Ok(Empty {}))
+    }
+
+    fn read_cron(&self, params: &ReadCronParams) -> Result<CronRead, CallError> {
+        self.answer(method::SCHEDULE_READ_CRON, json!(params), || {
+            Ok(CronRead::Runs {
+                when: "Mondays at 09:00".to_string(),
+                next: "2026-12-21T09:00:00Z".to_string(),
+            })
+        })
+    }
+
+    fn add_schedule(&self, params: &ScheduleAddParams) -> Result<ScheduleAdded, CallError> {
+        self.answer(method::SCHEDULE_ADD, json!(params), || {
+            Ok(ScheduleAdded {
+                schedule: ScheduleId {
+                    repo: None,
+                    name: params.name.clone(),
+                },
+            })
+        })
+    }
+
+    fn delete_schedule(&self, params: &ScheduleParams) -> Result<Empty, CallError> {
+        self.answer(method::SCHEDULE_DELETE, json!(params), || Ok(Empty {}))
     }
 
     fn list_repo_settings(&self) -> Result<RepoSettingsList, CallError> {

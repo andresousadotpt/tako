@@ -270,7 +270,7 @@ An arm that replaces another has its own switch. When it's off, the arm it repla
 
 ### The default loops
 
-Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)). The `predict` questions and `evidence_add` came on 2026-12-28, and ran only on fake agents so far.
+Each ran on a real agent on 2026-12-27, with `make test-loops` ([TDD 0004](0004-tests.md#the-real-mac)). The `predict` questions and `evidence_add` came on 2026-12-28, and ran only on fake agents so far. The [Learning loop](0028-learning-session.md) and the [Explore loop](0029-trace.md) ran on Claude Code on 2027-01-01.
 
 | Loop       | Stages, with gates in bold                                                                                              |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |

@@ -29,6 +29,7 @@ use crate::params::field;
 use crate::practice_methods;
 use crate::repo_id;
 use crate::rules::load::PERMISSIONS_KEY;
+use crate::schedules;
 use crate::settings::{self, Reload, SetError, SettingsStore};
 use crate::watcher::{self, Change, HomeChanged, HomeWatcher};
 
@@ -164,6 +165,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     let (repos_changed, repo_changes) = mpsc::unbounded_channel();
     let (learner_changed, learner_changes) = mpsc::unbounded_channel();
     let (practice_changed, practice_changes) = mpsc::unbounded_channel();
+    let (schedules_changed, schedule_changes) = mpsc::unbounded_channel();
     let jobs = running.jobs()?;
     let weak = Arc::downgrade(daemon);
     let files_changed = move |change| {
@@ -185,6 +187,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
         repos: repos_changed,
         learner: learner_changed,
         practice: practice_changed,
+        schedules: schedules_changed,
     };
     let watcher = watcher::watch_home(&daemon.config().home, changed, files_changed)
         .inspect_err(|error| tracing::error!(%error, "can't watch the tako home"))
@@ -197,6 +200,7 @@ fn start_watcher(daemon: &Arc<Daemon>, running: &index::Running) -> Option<HomeW
     look_at_repo_settings_on_change(daemon, repo_changes);
     notify_on_change(daemon, learner_changes, learner::files_changed);
     notify_on_change(daemon, practice_changes, practice_methods::notify_changed);
+    notify_on_change(daemon, schedule_changes, schedules::changed);
     let daemon = Arc::clone(daemon);
     tokio::spawn(async move {
         while changes.recv().await.is_some() {
@@ -252,6 +256,7 @@ fn look_at_repo_settings_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::Unbo
         while changes.recv().await.is_some() {
             daemon.language_servers().check_all();
             arm_file_methods::notify_changed(&daemon);
+            schedules::changed(&daemon);
         }
     });
 }

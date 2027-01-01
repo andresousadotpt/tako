@@ -1,9 +1,13 @@
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use tako_platform::system;
 use tako_protocol::arm::ArmId;
 use tako_protocol::ask::{ErrorSource, ShownError};
 use tako_protocol::pull_request::link::PullRequestLink;
+use tako_protocol::schedule::{RunId, RunOutcome, ScheduleId, ScheduleRun};
 use tako_protocol::storage::{FileError, RepoId};
 use tako_protocol::types::SessionId;
 use tako_protocol::{RpcError, VERSION};
@@ -16,12 +20,14 @@ use crate::business_knowledge;
 use crate::comeback_methods::worktree_of;
 use crate::daemon::Daemon;
 use crate::file_methods;
+use crate::schedule_methods;
 use crate::scratch;
 use crate::sessions::file::{ArmRecord, SessionFile};
 use crate::worktrees::live;
 
 const REPO_CONFIG_FOLDERS: [&str; 2] = [".tako", ".agents"];
 const GIT_ENTRY: &str = ".git";
+const RUNS_SHOWN: usize = 2;
 
 pub fn fill(
     daemon: &Daemon,
@@ -84,6 +90,7 @@ pub fn fill(
             versions: versions(None),
             ..empty
         }),
+        ErrorSource::Schedule { schedule, run } => schedule_report(daemon, schedule, run, empty),
         ErrorSource::RepoSettings => Ok(ErrorReport {
             headline: "tako can't list your repos.".to_string(),
             what: "the list of repos on the Repos page".to_string(),
@@ -491,12 +498,69 @@ fn versions(agent: Option<String>) -> Vec<String> {
     .collect()
 }
 
+fn schedule_report(
+    daemon: &Daemon,
+    schedule: &ScheduleId,
+    run: &RunId,
+    empty: ErrorReport,
+) -> Result<ErrorReport, RpcError> {
+    let output = schedule_methods::text_of(daemon, schedule, run)?;
+    let mut runs = schedule_methods::runs_of(daemon, schedule)
+        .into_iter()
+        .skip_while(|one| one.id != *run);
+    let this_run = runs
+        .next()
+        .ok_or_else(|| RpcError::not_found("run", &run.0))?;
+    let name = schedule.shown_name();
+    Ok(ErrorReport {
+        headline: format!("The schedule “{name}” failed."),
+        what: format!("the schedule “{name}”"),
+        command: Some(this_run.command),
+        exit_code: match this_run.outcome {
+            RunOutcome::Exited { code } => Some(code),
+            _ => None,
+        },
+        duration: this_run.took_ms.map(Duration::from_millis),
+        folder: Some(this_run.folder).filter(|folder| folder.is_dir()),
+        repo: schedule.repo.clone(),
+        steps: runs_before(&runs.collect::<Vec<_>>()).into_iter().collect(),
+        versions: versions(None),
+        output,
+        ..empty
+    })
+}
+
+fn runs_before(newest_first: &[ScheduleRun]) -> Option<String> {
+    let passed = |run: &&ScheduleRun| run.outcome == RunOutcome::Exited { code: 0 };
+    let right_before: Vec<String> = newest_first
+        .iter()
+        .take_while(passed)
+        .take(RUNS_SHOWN)
+        .filter_map(day_of)
+        .collect();
+    match right_before.as_slice() {
+        [] => {
+            let day = newest_first.iter().find(passed).and_then(day_of)?;
+            Some(format!("the last run that passed was on {day}."))
+        }
+        [day] => Some(format!("the run on {day} passed.")),
+        days => Some(format!("the runs on {} passed.", days.join(" and "))),
+    }
+}
+
+fn day_of(run: &ScheduleRun) -> Option<String> {
+    let started: Timestamp = run.started.parse().ok()?;
+    let started = started.to_zoned_datetime(TimeZone::system());
+    Some(started.strftime("%a %-d %b").to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
 
     use serde_json::json;
     use tako_protocol::code;
+    use tako_protocol::schedule::RunCause;
 
     use super::*;
     use crate::agents::env::AgentEnv;
@@ -550,6 +614,45 @@ mod tests {
 
     fn repo() -> RepoId {
         RepoId("github.com/acme/api".to_string())
+    }
+
+    fn run_on(day: u8, outcome: RunOutcome) -> ScheduleRun {
+        let started = format!("2026-12-{day:02}T12:00:00Z");
+        ScheduleRun {
+            id: RunId(started.clone()),
+            cause: RunCause::You,
+            started,
+            command: "./backup.sh".to_string(),
+            folder: PathBuf::from("/repos/api"),
+            outcome,
+            took_ms: Some(1000),
+            lost_output: false,
+            seen: false,
+        }
+    }
+
+    #[test]
+    fn a_failed_schedule_says_which_runs_before_it_passed() {
+        let passed = |day| run_on(day, RunOutcome::Exited { code: 0 });
+        let failed = |day| run_on(day, RunOutcome::Exited { code: 1 });
+        for (newest_first, says) in [
+            (vec![], None),
+            (vec![failed(7)], None),
+            (
+                vec![passed(7), failed(6)],
+                Some("the run on Mon 7 Dec passed."),
+            ),
+            (
+                vec![passed(7), passed(6), passed(5)],
+                Some("the runs on Mon 7 Dec and Sun 6 Dec passed."),
+            ),
+            (
+                vec![failed(7), passed(6), passed(5)],
+                Some("the last run that passed was on Sun 6 Dec."),
+            ),
+        ] {
+            assert_eq!(runs_before(&newest_first).as_deref(), says);
+        }
     }
 
     fn shown() -> ShownError {

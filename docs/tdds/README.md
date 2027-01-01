@@ -38,4 +38,4 @@ To write one, use the [`tdd` skill](../../.agents/skills/tdd/SKILL.md).
 | [0028](0028-learning-session.md)  | The learning session: the Learning loop, the pick, the time limit, the pretest, a form for your level, and how learning debt gets cleared          | Accepted |
 | [0029](0029-trace.md)             | The trace in the Explore loop: the Reader's map, how you find each hop, and what counts                                                            | Accepted |
 | [0030](0030-bots.md)              | Bots: how a run starts, works, gets stuck, and ends, the three triggers, and each bot's memory                                                     | Accepted |
-| [0031](0031-schedules.md)         | Schedules: when a script is due, its runs and logs, repo schedules that start off, and the Schedules page                                          | Accepted |
+| [0031](0031-schedules.md)         | Schedules: when a script is due, its runs and logs, repo schedules that start off, and the Schedules page                                          | Done     |

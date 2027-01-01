@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"schedule.output","params":{"run":"2026-12-18T08-14-00Z","schedule":{"name":"nightly-backup","repo":"github.com/acme/api"}}}

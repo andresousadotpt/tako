@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"schedule.add","params":{"cron":"0 9 * * 1","name":"stale-branches","place":{"folder":"~/scripts","kind":"you"},"run":"ts-node scripts/stale-branches.ts"}}

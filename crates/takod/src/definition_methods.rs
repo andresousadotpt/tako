@@ -22,10 +22,10 @@ use crate::trust::files::TAKO_FOLDER;
 use crate::trust::links::why_tako_ignores;
 use crate::{atomic, loop_methods, trust_methods};
 
-struct NewFile {
-    name: String,
-    place: NewDefinitionPlace,
-    file: FileText,
+pub struct NewFile {
+    pub name: String,
+    pub place: NewDefinitionPlace,
+    pub file: FileText,
 }
 
 pub async fn create(
@@ -111,7 +111,7 @@ fn find<T>(
     Some(FileText { text, extension })
 }
 
-async fn save<T: 'static>(
+pub async fn save<T: 'static>(
     daemon: &Arc<Daemon>,
     kind: &'static Kind<T>,
     new: NewFile,

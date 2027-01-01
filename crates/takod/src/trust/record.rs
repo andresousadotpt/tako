@@ -89,6 +89,26 @@ pub fn record_own_write(
     Ok(true)
 }
 
+pub fn record_own_removal(
+    home: &Path,
+    repo: &RepoId,
+    path: &str,
+    before: &[u8],
+) -> io::Result<bool> {
+    let Some(mut record) = read(home, repo) else {
+        return Ok(false);
+    };
+    if record.files.get(path) != Some(&digest::bytes_hash(before)) {
+        return Ok(false);
+    }
+    record.files.remove(path);
+    record.digest = digest::digest(&record.files);
+    let folder = repo_folder(home, repo);
+    write_record(&folder, &record)?;
+    remove_file(&folder.join(TRUSTED_FOLDER).join(path))?;
+    Ok(true)
+}
+
 fn write_record(folder: &Path, record: &TrustRecord) -> io::Result<()> {
     let text = serde_saphyr::to_string(record).map_err(io::Error::other)?;
     atomic::replace_file(&folder.join(TRUST_FILE), text.as_bytes())
@@ -136,6 +156,13 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
 
 fn remove_folder(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,
     }
@@ -253,5 +280,23 @@ mod tests {
             record_own_write(home.path(), &repo(), ".tako/permissions.yaml", None, b"x").unwrap();
         assert!(!updated);
         assert!(read(home.path(), &repo()).is_none());
+    }
+
+    #[test]
+    fn an_own_removal_keeps_the_rest_trusted() {
+        let home = tempfile::tempdir().unwrap();
+        let backup = ".tako/schedules/backup.yaml";
+        let rules = text_file(".tako/permissions.yaml", "allow: []\n");
+        write(
+            home.path(),
+            &repo(),
+            &[text_file(backup, "a"), rules.clone()],
+        )
+        .unwrap();
+        assert!(!record_own_removal(home.path(), &repo(), backup, b"other").unwrap());
+        assert!(record_own_removal(home.path(), &repo(), backup, b"a").unwrap());
+        let record = read(home.path(), &repo()).unwrap();
+        assert_eq!(record.digest, digest::digest(&digest::hashes(&[rules])));
+        assert!(trusted_copy(home.path(), &repo(), backup).is_none());
     }
 }

@@ -165,6 +165,12 @@ use tako_protocol::rule::{
     PermissionRule, PermissionRuleChangeParams, PermissionRuleListParams, PermissionRuleListResult,
     RuleError, RuleList, RuleScope,
 };
+use tako_protocol::schedule::{
+    CronRead, Late, ReadCronParams, RunCause, RunId, RunOutcome, Schedule, ScheduleAddParams,
+    ScheduleAdded, ScheduleContent, ScheduleFields, ScheduleId, ScheduleList, ScheduleLog,
+    ScheduleParams, SchedulePlace, ScheduleRun, ScheduleRunParams, ScheduleRuns,
+    ScheduleSetOnParams, ScheduleStarted, SchedulesToReview,
+};
 use tako_protocol::scratch::{
     CantSaveThereData, ScratchSaveAsParams, ScratchSaveAsResult, WhyNotThere,
 };
@@ -619,6 +625,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(loop_messages());
     all.extend(definition_messages());
     all.extend(mcp_server_messages());
+    all.extend(schedule_messages());
     all.extend(sign_in_messages());
     all.extend(worktree_messages());
     all.extend(story_messages());
@@ -3442,6 +3449,16 @@ fn ask_messages() -> Vec<(&'static str, String)> {
         (
             "error-ask-index-request",
             error_ask(ErrorSource::Index, None),
+        ),
+        (
+            "error-ask-schedule-request",
+            error_ask(
+                ErrorSource::Schedule {
+                    schedule: backup_schedule(),
+                    run: backup_run(),
+                },
+                None,
+            ),
         ),
         (
             "error-ask-worktree-request",
@@ -6951,6 +6968,240 @@ fn loop_messages() -> Vec<(&'static str, String)> {
             }),
         ),
         ("error-loop-changed", error(RpcError::loop_changed())),
+    ]
+}
+
+fn backup_schedule() -> ScheduleId {
+    ScheduleId {
+        repo: Some(RepoId("github.com/acme/api".to_string())),
+        name: "nightly-backup".to_string(),
+    }
+}
+
+fn backup_run() -> RunId {
+    RunId("2026-12-18T08-14-00Z".to_string())
+}
+
+fn of_the_backup() -> Option<Value> {
+    Some(value(ScheduleParams {
+        schedule: backup_schedule(),
+    }))
+}
+
+fn the_backup_run() -> ScheduleRunParams {
+    ScheduleRunParams {
+        schedule: backup_schedule(),
+        run: backup_run(),
+    }
+}
+
+fn backup_run_that(outcome: RunOutcome, cause: RunCause) -> ScheduleRun {
+    ScheduleRun {
+        id: backup_run(),
+        cause,
+        started: "2026-12-18T08:14:00Z".to_string(),
+        command: "./scripts/check-backups.sh".to_string(),
+        folder: PathBuf::from("/Users/example/repos/api"),
+        took_ms: (outcome != RunOutcome::Running).then_some(6_000),
+        outcome,
+        lost_output: false,
+        seen: false,
+    }
+}
+
+fn due_at_night(late: Option<Late>) -> RunCause {
+    RunCause::Timer {
+        due: "2026-12-18T03:00:00Z".to_string(),
+        late,
+    }
+}
+
+fn backup_runs() -> Vec<ScheduleRun> {
+    vec![
+        backup_run_that(RunOutcome::Running, RunCause::You),
+        backup_run_that(
+            RunOutcome::Exited { code: 1 },
+            due_at_night(Some(Late::Asleep)),
+        ),
+        backup_run_that(RunOutcome::Stopped, due_at_night(Some(Late::NotRunning))),
+        backup_run_that(
+            RunOutcome::Skipped {
+                still_runs: "2026-12-17T03:00:00Z".to_string(),
+            },
+            due_at_night(None),
+        ),
+        backup_run_that(
+            RunOutcome::Failed {
+                message: "no folder ~/repos/infra".to_string(),
+            },
+            due_at_night(None),
+        ),
+    ]
+}
+
+fn schedule_list() -> ScheduleList {
+    let path = PathBuf::from("/Users/example/repos/api/.tako/schedules/nightly-backup.yaml");
+    let global = PathBuf::from("/Users/example/.tako/schedules/stale-branches.yaml");
+    ScheduleList {
+        schedules: vec![
+            Schedule {
+                id: backup_schedule(),
+                path,
+                content: ScheduleContent::Fields(ScheduleFields {
+                    run: "./scripts/check-backups.sh".to_string(),
+                    cron: "0 3 * * *".to_string(),
+                    when: "every day at 03:00".to_string(),
+                }),
+                folder: PathBuf::from("/Users/example/repos/api"),
+                on: true,
+                next: Some("2026-12-19T03:00:00Z".to_string()),
+                last_runs: backup_runs(),
+            },
+            Schedule {
+                id: ScheduleId {
+                    repo: None,
+                    name: "stale-branches".to_string(),
+                },
+                path: global.clone(),
+                content: ScheduleContent::Error(FileError {
+                    path: global,
+                    line: Some(3),
+                    column: None,
+                    message: "\"0 9 * *\" has 4 parts. A cron line has 5.".to_string(),
+                }),
+                folder: PathBuf::from("/Users/example"),
+                on: true,
+                next: None,
+                last_runs: Vec::new(),
+            },
+        ],
+        not_trusted: vec![SchedulesToReview {
+            repo: RepoId("github.com/acme/web".to_string()),
+            folder: PathBuf::from("/Users/example/repos/web"),
+            count: 2,
+        }],
+    }
+}
+
+fn add_a_schedule(place: SchedulePlace) -> String {
+    let params = ScheduleAddParams {
+        name: "stale-branches".to_string(),
+        run: "ts-node scripts/stale-branches.ts".to_string(),
+        cron: "0 9 * * 1".to_string(),
+        place,
+    };
+    request(method::SCHEDULE_ADD, Some(value(params)))
+}
+
+fn schedule_messages() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "schedule-list-request",
+            request(method::SCHEDULE_LIST, None),
+        ),
+        ("schedule-list-result", result(schedule_list())),
+        (
+            "schedule-runs-request",
+            request(method::SCHEDULE_RUNS, of_the_backup()),
+        ),
+        (
+            "schedule-runs-result",
+            result(ScheduleRuns {
+                runs: backup_runs(),
+            }),
+        ),
+        (
+            "schedule-log-request",
+            request(method::SCHEDULE_LOG, Some(value(the_backup_run()))),
+        ),
+        (
+            "schedule-log-result",
+            result(ScheduleLog {
+                text: "$ ./scripts/check-backups.sh\nexit 1\n".to_string(),
+                earlier_lines: 0,
+                path: PathBuf::from(
+                    "/Users/example/.tako/schedule-runs/github.com/acme/api/nightly-backup/2026-12-18T08-14-00Z.log",
+                ),
+            }),
+        ),
+        (
+            "schedule-saw-run-request",
+            request(method::SCHEDULE_SAW_RUN, Some(value(the_backup_run()))),
+        ),
+        (
+            "schedule-run-now-request",
+            request(method::SCHEDULE_RUN_NOW, of_the_backup()),
+        ),
+        (
+            "schedule-run-now-result",
+            result(ScheduleStarted { run: backup_run() }),
+        ),
+        (
+            "schedule-stop-request",
+            request(method::SCHEDULE_STOP, of_the_backup()),
+        ),
+        (
+            "schedule-set-on-request",
+            request(
+                method::SCHEDULE_SET_ON,
+                Some(value(ScheduleSetOnParams {
+                    schedule: backup_schedule(),
+                    on: true,
+                })),
+            ),
+        ),
+        (
+            "schedule-read-cron-request",
+            request(
+                method::SCHEDULE_READ_CRON,
+                Some(value(ReadCronParams {
+                    cron: "0 9 * * 1".to_string(),
+                })),
+            ),
+        ),
+        (
+            "schedule-read-cron-result",
+            result(CronRead::Runs {
+                when: "Mondays at 09:00".to_string(),
+                next: "2026-12-21T09:00:00Z".to_string(),
+            }),
+        ),
+        (
+            "schedule-read-cron-wrong-result",
+            result(CronRead::Wrong {
+                message: "tako can't read \"8\". A day of the week is 0 to 7.".to_string(),
+            }),
+        ),
+        (
+            "schedule-add-request",
+            add_a_schedule(SchedulePlace::You {
+                folder: Some("~/scripts".to_string()),
+            }),
+        ),
+        (
+            "schedule-add-to-a-repo-request",
+            add_a_schedule(SchedulePlace::Repo {
+                folder: PathBuf::from("/Users/example/repos/api"),
+            }),
+        ),
+        (
+            "schedule-add-result",
+            result(ScheduleAdded {
+                schedule: backup_schedule(),
+            }),
+        ),
+        (
+            "schedule-delete-request",
+            request(method::SCHEDULE_DELETE, of_the_backup()),
+        ),
+        (
+            "schedule-changed",
+            notification(method::SCHEDULE_CHANGED, Empty {}),
+        ),
+        (
+            "schedule-output",
+            notification(method::SCHEDULE_OUTPUT, the_backup_run()),
+        ),
     ]
 }
 

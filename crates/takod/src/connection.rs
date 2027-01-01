@@ -57,6 +57,7 @@ use crate::repo_methods;
 use crate::repo_settings_methods;
 use crate::rule_methods;
 use crate::save_as_methods;
+use crate::schedule_methods;
 use crate::secrets::SecretCall;
 use crate::session_delete;
 use crate::session_methods;
@@ -391,6 +392,41 @@ impl Connection {
             method::DEFINITION_CREATE => self.reply_later(
                 id,
                 definition_methods::create(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_LIST => {
+                self.reply_later(id, schedule_methods::list(Arc::clone(&self.daemon)))
+            }
+            method::SCHEDULE_RUNS => self.reply_later(
+                id,
+                schedule_methods::runs(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_LOG => self.reply_later(
+                id,
+                schedule_methods::log(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_SAW_RUN => self.reply_later(
+                id,
+                schedule_methods::saw_run(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_RUN_NOW => self.reply_later(
+                id,
+                schedule_methods::run_now(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_STOP => self.reply(id, schedule_methods::stop(&self.daemon, params)),
+            method::SCHEDULE_SET_ON => self.reply_later(
+                id,
+                schedule_methods::set_on(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_READ_CRON => {
+                self.reply(id, schedule_methods::read_cron(&self.daemon, params));
+            }
+            method::SCHEDULE_ADD => self.reply_later(
+                id,
+                schedule_methods::add(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::SCHEDULE_DELETE => self.reply_later(
+                id,
+                schedule_methods::delete(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::LOOP_LIST => self.reply_later(
                 id,

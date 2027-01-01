@@ -1,10 +1,10 @@
 use std::collections::VecDeque;
 
+use crate::plain_output::plain;
+
 const KEPT: usize = 64 * 1024;
 const LAST_LINES: usize = 10;
 const LONGEST_LINE: usize = 200;
-const ESCAPE: char = '\u{1b}';
-const BELL: char = '\u{7}';
 
 #[derive(Debug, Default)]
 pub struct Tail {
@@ -35,51 +35,6 @@ impl Tail {
 
 fn cut(line: &str) -> String {
     line.trim_end().chars().take(LONGEST_LINE).collect()
-}
-
-fn plain(text: &str) -> String {
-    let lines: Vec<String> = without_escapes(text).split('\n').map(plain_line).collect();
-    lines.join("\n")
-}
-
-fn plain_line(line: &str) -> String {
-    let line = line.trim_end_matches('\r');
-    let last_written = line.rsplit('\r').next().unwrap_or_default();
-    let is_shown = |char: &char| *char == '\t' || !char.is_control();
-    last_written.chars().filter(is_shown).collect()
-}
-
-fn without_escapes(text: &str) -> String {
-    let mut kept = String::with_capacity(text.len());
-    let mut rest = text.chars().peekable();
-    while let Some(char) = rest.next() {
-        if char != ESCAPE {
-            kept.push(char);
-            continue;
-        }
-        match rest.next_if(|next| *next != '\n') {
-            Some('[') => while rest.next_if(|next| (' '..='?').contains(next)).is_some() {},
-            Some(']' | 'P' | 'X' | '^' | '_') => {
-                skip_a_string(&mut rest);
-                continue;
-            }
-            _ => continue,
-        }
-        rest.next_if(|next| ('@'..='~').contains(next));
-    }
-    kept
-}
-
-fn skip_a_string(rest: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    while let Some(char) = rest.next_if(|next| *next != '\n') {
-        if char == BELL {
-            return;
-        }
-        if char == ESCAPE {
-            rest.next_if_eq(&'\\');
-            return;
-        }
-    }
 }
 
 #[cfg(test)]

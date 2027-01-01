@@ -371,7 +371,7 @@ Screen 16 shows step 3 of a session in the Explore loop. Two more screens show t
     - **Socket:** the right choice isn't sent before your answer. The Writer's version isn't sent before **Done**. The time ends while a question is open. A restart in each stage.
     - **End to end,** with the fake agent: all six steps in a repo, in a plain folder, and with no folder. The dial on Ship still leaves a blank. A right explain back clears debt, a gap and **Not checked** don't. No skip in the session makes debt. The Writer waits for **Go**. With no folder, the note has no repo. A **Too hard** item goes back. The closing line is the first row of the next session.
     - **UI:** each step, **Keep going**, the pick with no rows, and the keys.
-    - **Real agents:** if the questions and the exercises are good. `make test-loops` runs them by command, after the owner's OK.
+    - **Real agents:** if the questions and the exercises are good. `make test-loops` runs them by command, after the owner's OK. The loop ran to its end on Claude Code on 2027-01-01.
 
 ## Plan
 

@@ -1,10 +1,10 @@
 # 0031 Schedules
 
-**Status:** Accepted · 2027-01-01
+**Status:** Done · 2027-01-01
 
 ## Context
 
-A [schedule](../product/workspace.md#schedules) runs a script of yours at set times, like cron. It runs no agent and costs no tokens. Today the Schedules page is empty and nothing runs.
+A [schedule](../product/workspace.md#schedules) runs a script of yours at set times, like cron. It runs no agent and costs no tokens.
 
 This TDD plans #67, and the half of #128 that is about schedules. [ADR 0018](../adrs/0018-bot-files.md#schedule-file) decides the file, and [ADR 0002](../adrs/0002-process-model.md#sleep-schedules-and-webhooks) says that `takod` runs its own timer. [Bots](0030-bots.md#triggers) use the same timer later for their cron trigger.
 
@@ -36,13 +36,15 @@ schedules/*.yaml ─> files ─> timer ─> runner ─> log and exit code ─> p
                     triggers.json: last due time, on or off
 ```
 
-| Part   | Where                    | Its one job                                          |
-| ------ | ------------------------ | ---------------------------------------------------- |
-| Files  | `definitions::schedules` | Read and check each schedule file                    |
-| Timer  | `timer`                  | Say what's due. It knows nothing about scripts       |
-| Runner | `schedules::run`         | Run one script, and keep its output and exit code    |
-| Log    | `schedules::log`         | The only code that writes `schedule-runs/`           |
-| Page   | `schedules_page`, app    | Show the schedules, their runs, and the new one form |
+| Part   | Where                   | Its one job                                          |
+| ------ | ----------------------- | ---------------------------------------------------- |
+| Files  | `definitions::schedule` | Read and check each schedule file                    |
+| Words  | `cron::words`           | Say when a cron line runs, in plain words            |
+| Timer  | `timer`                 | Say what's due. It knows nothing about scripts       |
+| Watch  | `schedules::watch`      | Ask the timer what's due, and start it               |
+| Runner | `schedules::run`        | Run one script, and keep its output and exit code    |
+| Log    | `schedules::log`        | The only code that writes `schedule-runs/`           |
+| Page   | `schedules_page`, app   | Show the schedules, their runs, and the new one form |
 
 ### When it's due
 
@@ -53,15 +55,16 @@ schedules/*.yaml ─> files ─> timer ─> runner ─> log and exit code ─> p
 - **Missed times count as one.** The run says when it was due: "The Mac was asleep at 03:00", or "tako wasn't running at 03:00".
 - **A new schedule has no past.** It counts from the moment you make it, change its `cron`, or turn it on.
 - **When clocks change,** `croner` runs a time that's skipped at the next valid time, and a time that comes twice only once.
-- **When you travel,** the timer reads the Mac's time zone again each time it wakes.
+- **When you travel,** the timer follows the Mac's time zone within 5 minutes. `jiff` keeps the zone that long before it reads it again.
 
 ### A run
 
 - **Command:** `/bin/sh -c`, with the `PATH` of your login shell, like agents get ([TDD 0005](0005-agents.md#start-plan)).
 - **Folder:** the root of the repo folder you turned it on in. For a global one, `folder`, or your home folder.
 - **Overlap.** When the last run still works, tako skips this one and lists it as skipped.
-- **Output:** both streams in one log, in order. Known secrets are removed before tako writes it. Over 1 MB, the log keeps its start and its end.
+- **Output:** both streams in one log, in order. Known secrets are removed before tako writes it. Over 1 MB, the log keeps the first 512 KB and the last 512 KB. A line over 256 KB is left out, because tako can't look for secrets in half a line.
 - **Stop** ends the script and everything it started: first with SIGTERM, then with SIGKILL after 5 seconds.
+- **What a script leaves running** ends with the script, so nothing works on with no one to stop it.
 - **tako keeps the last 50 runs** of each schedule.
 - **An update waits** until no schedule runs, as it does for arms. If `takod` crashes, the run is listed as failed: "tako stopped during this run".
 
@@ -79,7 +82,7 @@ schedules/*.yaml ─> files ─> timer ─> runner ─> log and exit code ─> p
 | `schedules/<name>.yaml`, `.tako/schedules/<name>.yaml`       | The schedule. You write it, or `takod` for a new one                            |
 | `triggers.json`                                              | For each global or repo schedule: the last due time, and if a global one is off |
 | `repos/<repo ID>/settings.yaml`                              | `on`: the repo schedules you turned on, with the folder each one runs in        |
-| `schedule-runs/<name>/` or `schedule-runs/<repo ID>/<name>/` | `runs.jsonl`: one line per run. `<time>.log`: its output                        |
+| `schedule-runs/<name>/` or `schedule-runs/<repo ID>/<name>/` | `runs.jsonl`: one line per run. `<run ID>.log`: its output. The ID is its time  |
 
 A schedule can't be named `local` or `folder`, for the same reason as a bot ([TDD 0003](0003-storage.md#repo-id)).
 
@@ -96,18 +99,25 @@ A schedule can't be named `local` or `folder`, for the same reason as a bot ([TD
 | `schedule.read_cron` | A cron line in plain words and its next time, or what's wrong with it           |
 | `schedule.add`       | Write a new file. Refused when the name is taken                                |
 | `schedule.delete`    | Remove the file and its runs                                                    |
+| `schedule.saw_run`   | You saw a failed run, so the sidebar stops counting it                          |
 | `schedule.changed`   | Goes to the app when a schedule or a run changes                                |
-| `schedule.output`    | New output, only to an app that has the run open                                |
+| `schedule.output`    | A run has new output. An app that shows the run reads its log again             |
 
-`error.ask` gets one more source, `schedule`. The message is the one in [TDD 0010](0010-ask-an-agent.md#the-first-message), and the session opens in the schedule's folder.
+Only the app can send `schedule.run_now`, `set_on`, `add`, `delete`, and `saw_run`. An arm or a bot can't turn on a script that runs outside the sandbox.
+
+`schedule.log` sends at most the last 400 lines or 128 KB, and says how many lines come before. `error.ask` gets one more source, `schedule`. The message is the one in [TDD 0010](0010-ask-an-agent.md#the-first-message), and the session opens in the schedule's folder.
 
 ### The page
 
 - **The title** comes from the name: `weekly-stale-branches` shows as "Weekly stale branches". Global ones say "(global)".
 - **Your schedules come first,** then one group per repo. A repo you don't trust has one line with **Review**.
-- **The dots** are the last 7 runs: green passed, red failed, amber skipped.
+- **The dots** are the last 7 runs: green passed, red failed, amber skipped, gray stopped. A run that still works has no dot yet.
+- **An open row** has **Run now** and **⋯**, or **Stop** while it runs. A closed one says when it runs next, or "Off". A repo's schedule has the switch in both.
+- **The runs** of an open row are the last 7. **Show all** lists the rest. The newest run shows its output when it failed or still works, and a click shows another run's.
+- **A long log** starts with a link, like "899 earlier lines". It opens the log's file.
+- **A run that never started** has no output, so it shows only the red box.
 - **When, in words.** tako has its own words for each hour, day, and week, like "Mondays at 09:00". For any other line it uses `croner`'s.
-- **The sidebar** says "1 failed" while the newest run of a schedule failed. A later run that passes clears it. So does opening that run.
+- **The sidebar** says "1 failed" while the newest run of a schedule failed. A later run that passes clears it. So does looking at that run: it clears when you close it, pick another run, or leave the page.
 - **+ Schedule** writes the file. **Every hour**, **Every day**, and **Every week** fill in the cron line, and **Cron** takes your own.
 
 ### Errors
@@ -118,7 +128,7 @@ A schedule can't be named `local` or `folder`, for the same reason as a bot ([TD
 | The folder is gone            | The run failed: "no folder ~/repos/infra"                                          |
 | The script isn't there        | The shell's own words and exit code 127                                            |
 | The disk is full              | The script still runs. The run says that tako couldn't keep its output             |
-| `triggers.json` can't be read | tako counts from now, keeps the broken file next to the new one, and logs it       |
+| `triggers.json` can't be read | tako counts from now, keeps the broken file as `triggers.broken.json`, and logs it |
 
 ## Options
 

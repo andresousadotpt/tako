@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","result":{"earlier_lines":0,"path":"/Users/example/.tako/schedule-runs/github.com/acme/api/nightly-backup/2026-12-18T08-14-00Z.log","text":"$ ./scripts/check-backups.sh\nexit 1\n"}}

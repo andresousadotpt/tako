@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"schedule.saw_run","params":{"run":"2026-12-18T08-14-00Z","schedule":{"name":"nightly-backup","repo":"github.com/acme/api"}}}

@@ -199,7 +199,7 @@ The app follows screen 272. Screen 16 is older: its **Topic** and **Due items** 
     - **Socket:** no hop, line, or hint is sent early. A restart in the trace. The time ends during a hop.
     - **End to end,** with the fake agent: all steps in two repos, the dial on Ship, and no map.
     - **UI:** the click, the card, the keys, the narrow window, and **Start it**.
-    - **Real agents:** if the paths are good. It needs the owner's OK.
+    - **Real agents:** if the paths are good. It needs the owner's OK. The loop ran to its end on Claude Code on 2027-01-01.
 
 ## Plan
 
