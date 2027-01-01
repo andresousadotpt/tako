@@ -152,6 +152,12 @@ pub struct BotAnswerParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotSetOnParams {
+    pub bot: BotId,
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub what: String,
     pub allowed_by: Vec<String>,
@@ -191,6 +197,10 @@ impl Client {
 
     pub fn answer_bot(&self, answer: &BotAnswerParams) -> Result<Empty, CallError> {
         self.call(method::BOT_ANSWER, serde_json::to_value(answer).ok())
+    }
+
+    pub fn set_bot_on(&self, params: &BotSetOnParams) -> Result<Empty, CallError> {
+        self.call_as_app(method::BOT_SET_ON, params)
     }
 
     pub fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {

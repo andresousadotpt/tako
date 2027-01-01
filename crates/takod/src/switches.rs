@@ -3,13 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
+use tako_protocol::RpcError;
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::{FileError, KeyPath, RepoId};
 
 use crate::daemon::Daemon;
 use crate::definitions::DefinitionFile;
+use crate::session_methods::in_background;
+use crate::timer::{Kind, key_of};
 use crate::trust::files::TAKO_FOLDER;
-use crate::{repo_methods, repo_settings, trust_methods};
+use crate::{repo_methods, repo_settings, storage, trust_methods};
 
 const ON: &str = "on";
 
@@ -57,7 +60,7 @@ impl<T> Default for InRepos<T> {
     }
 }
 
-pub fn on_key<T: StartsOff>(name: &str) -> KeyPath {
+fn on_key<T: StartsOff>(name: &str) -> KeyPath {
     vec![ON.to_string(), T::FOLDER.to_string(), name.to_string()]
 }
 
@@ -176,6 +179,43 @@ impl<T: StartsOff> InRepos<T> {
         files.sort_by(|one, other| one.name.cmp(&other.name));
         self.files.extend(files);
     }
+}
+
+pub fn turn_yours(daemon: &Daemon, kind: Kind, name: &str, on: bool) -> Result<(), RpcError> {
+    let kept = daemon.timer().set_off(kind, &key_of(None, name), !on);
+    kept.map_err(|error| RpcError::internal(format!("tako can't keep this: {error}")))
+}
+
+pub fn turn_in_a_repo<T: StartsOff>(
+    daemon: &Daemon,
+    repo: &RepoId,
+    name: &str,
+    on_in: Option<&Path>,
+) -> Result<(), RpcError> {
+    let key = on_key::<T>(name);
+    let value = on_in.map_or(Value::Null, |folder| Value::from(folder.to_string_lossy()));
+    repo_settings::write(&daemon.config().home, repo, &[(key.clone(), value)])
+        .map_err(|error| storage::set_error(key, error))
+}
+
+pub async fn check_trust(
+    daemon: &Arc<Daemon>,
+    repo: Option<&RepoId>,
+    folder: &Path,
+) -> Result<(), RpcError> {
+    let Some(repo) = repo.cloned() else {
+        return Ok(());
+    };
+    let (checking, folder) = (Arc::clone(daemon), folder.to_path_buf());
+    in_background(move || {
+        trust_methods::check_now(&checking, &folder);
+        if is_trusted_as(&checking, &folder, &repo) {
+            return Ok(());
+        }
+        let own = checking.trust().repo_or_folder(&folder);
+        Err(RpcError::not_trusted(&folder, own))
+    })
+    .await?
 }
 
 pub fn is_trusted_as(daemon: &Daemon, folder: &Path, repo: &RepoId) -> bool {

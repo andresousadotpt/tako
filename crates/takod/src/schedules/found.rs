@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::schedule::{ScheduleId, SchedulesToReview};
-use tako_protocol::storage::{FileError, RepoId};
+use tako_protocol::storage::FileError;
 
 use crate::cron::Cron;
 use crate::daemon::Daemon;
 use crate::definitions::schedule::{self, SCHEDULES, Schedule};
 use crate::definitions::{DefinitionFile, your_files};
 use crate::switches::{self, InARepo, StartsOff, ToReview};
-use crate::timer::Watched;
+use crate::timer::{self, Kind, Watched, repo_of};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -68,15 +68,7 @@ pub fn watched(schedules: &[Found]) -> Vec<Watched> {
 }
 
 pub fn key_of(schedule: &ScheduleId) -> String {
-    match &schedule.repo {
-        Some(repo) => format!("{}/{}", repo.0, schedule.name),
-        None => schedule.name.clone(),
-    }
-}
-
-fn repo_of(key: &str) -> Option<RepoId> {
-    let (repo, _) = key.rsplit_once('/')?;
-    Some(RepoId(repo.to_string()))
+    timer::key_of(schedule.repo.as_ref(), &schedule.name)
 }
 
 pub async fn one(daemon: &Arc<Daemon>, schedule: &ScheduleId) -> Option<Found> {
@@ -85,7 +77,7 @@ pub async fn one(daemon: &Arc<Daemon>, schedule: &ScheduleId) -> Option<Found> {
 }
 
 pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
-    let keys = daemon.schedules().timer().keys();
+    let keys = daemon.timer().keys(Kind::Schedules);
     let started_before = keys.iter().filter_map(|key| repo_of(key)).collect();
     let in_repos = switches::in_repos(daemon, started_before).await;
     let reading = Arc::clone(daemon);
@@ -125,7 +117,7 @@ fn yours(daemon: &Daemon) -> Vec<Found> {
                     Ok(read) => schedule::folder_of(read, &user_home),
                     Err(_) => user_home.clone(),
                 },
-                on: !daemon.schedules().timer().is_off(&key_of(&id)),
+                on: !daemon.timer().is_off(Kind::Schedules, &key_of(&id)),
                 path: file.path,
                 read: file.read,
                 id,

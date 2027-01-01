@@ -17,8 +17,7 @@ use self::script::{Ended, Script};
 use super::found::Found;
 use super::output::{KeptEnd, Output};
 use crate::daemon::Daemon;
-use crate::switches::is_trusted_as;
-use crate::trust_methods;
+use crate::switches::check_trust;
 
 const TELL_APPS_EVERY: Duration = Duration::from_millis(500);
 const RUN_ID: &str = "%Y-%m-%dT%H-%M-%SZ";
@@ -63,7 +62,7 @@ pub async fn start(
     if let Err(error) = &found.read {
         return Err(RpcError::invalid_request(error.message.clone()));
     }
-    check_trust(daemon, found).await?;
+    check_trust(daemon, found.id.repo.as_ref(), &found.folder).await?;
     daemon.refuse_new_work()?;
     let schedules = daemon.schedules();
     let mut live = schedules.live();
@@ -103,23 +102,6 @@ pub async fn start(
     };
     tokio::spawn(running.until_it_ends());
     Ok(id)
-}
-
-pub async fn check_trust(daemon: &Arc<Daemon>, found: &Found) -> Result<(), RpcError> {
-    let Some(repo) = found.id.repo.clone() else {
-        return Ok(());
-    };
-    let (checking, folder) = (Arc::clone(daemon), found.folder.clone());
-    tokio::task::spawn_blocking(move || {
-        trust_methods::check_now(&checking, &folder);
-        if is_trusted_as(&checking, &folder, &repo) {
-            return Ok(());
-        }
-        let own = checking.trust().repo_or_folder(&folder);
-        Err(RpcError::not_trusted(&folder, own))
-    })
-    .await
-    .map_err(|error| RpcError::internal(error.to_string()))?
 }
 
 fn new_run(daemon: &Daemon, found: &Found, cause: RunCause, outcome: RunOutcome) -> ScheduleRun {

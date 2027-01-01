@@ -68,6 +68,7 @@ use crate::storage::Storage;
 use crate::story;
 use crate::tasks::{self, Tasks, redact_task};
 use crate::terminals::Terminals;
+use crate::timer::Timer;
 use crate::trust::Trust;
 use crate::usage::Usage;
 use crate::worktrees::live::LiveWorktrees;
@@ -174,6 +175,7 @@ pub struct Daemon {
     practice_words: Arc<KeptAgent>,
     practice_tries: Tries,
     rule_offers: Offers,
+    timer: Mutex<Timer>,
     schedules: Schedules,
     bots: Bots,
     shared: Mutex<Shared>,
@@ -213,7 +215,8 @@ impl Daemon {
             practice_words: KeptAgent::new(SideJob::PracticeWords),
             practice_tries: Tries::default(),
             rule_offers: Offers::default(),
-            schedules: Schedules::new(&config.home, config.clock.now().timestamp()),
+            timer: Mutex::new(Timer::load(&config.home, config.clock.now().timestamp())),
+            schedules: Schedules::new(&config.home),
             bots: Bots::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
@@ -310,6 +313,10 @@ impl Daemon {
 
     pub fn line_counter(&self) -> &Counter {
         &self.line_counter
+    }
+
+    pub fn timer(&self) -> MutexGuard<'_, Timer> {
+        self.timer.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn schedules(&self) -> &Schedules {

@@ -7,7 +7,7 @@ use tokio::time::timeout;
 use super::found::{self, Found};
 use super::run;
 use crate::daemon::Daemon;
-use crate::timer::{Due, next_due};
+use crate::timer::{Due, Kind, next_due};
 
 pub fn start(daemon: &Arc<Daemon>) {
     let weak = Arc::downgrade(daemon);
@@ -31,7 +31,7 @@ async fn look(daemon: &Weak<Daemon>) -> Option<Duration> {
     let schedules = found::all(&daemon).await.schedules;
     let watched = found::watched(&schedules);
     let now = daemon.config().clock.now();
-    let due = daemon.schedules().timer().tick(&watched, &now);
+    let due = daemon.timer().tick(Kind::Schedules, &watched, &now);
     for due in due {
         start_due(&daemon, &schedules, due).await;
     }

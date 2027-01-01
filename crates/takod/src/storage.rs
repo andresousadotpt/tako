@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::agent_methods;
 use crate::arm_file_methods;
+use crate::bots;
 use crate::config::Config;
 use crate::daemon::Daemon;
 use crate::error::without_code;
@@ -257,6 +258,7 @@ fn look_at_repo_settings_on_change(daemon: &Arc<Daemon>, mut changes: mpsc::Unbo
             daemon.language_servers().check_all();
             arm_file_methods::notify_changed(&daemon);
             schedules::changed(&daemon);
+            bots::changed(&daemon);
         }
     });
 }

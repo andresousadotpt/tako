@@ -23,9 +23,10 @@ use crate::params::field;
 use crate::schedules::found::{self, Found};
 use crate::schedules::{self, run};
 use crate::session_methods::in_background;
+use crate::timer::Kind;
 use crate::trust::files::TAKO_FOLDER;
 use crate::trust::record;
-use crate::{definitions, repo_settings, storage, switches, trust_methods};
+use crate::{definitions, switches, trust_methods};
 
 const MOST_LINES: usize = 400;
 const MOST_BYTES: usize = 128 * 1024;
@@ -171,7 +172,7 @@ pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
     let on: bool = field(params.as_ref(), "on")?;
     let found = find(&daemon, params.as_ref()).await?;
     if on {
-        run::check_trust(&daemon, &found).await?;
+        switches::check_trust(&daemon, found.id.repo.as_ref(), &found.folder).await?;
     }
     let changing = Arc::clone(&daemon);
     in_background(move || turn(&changing, &found, on)).await??;
@@ -180,16 +181,10 @@ pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty,
 }
 
 fn turn(daemon: &Daemon, found: &Found, on: bool) -> Result<(), RpcError> {
+    let name = &found.id.name;
     match &found.id.repo {
-        None => daemon
-            .schedules()
-            .timer()
-            .set_off(&found::key_of(&found.id), !on)
-            .map_err(|error| RpcError::internal(format!("tako can't keep this: {error}"))),
-        Some(repo) => {
-            let folder = on.then_some(found.folder.as_path());
-            turn_on_in(daemon, repo, &found.id.name, folder)
-        }
+        None => switches::turn_yours(daemon, Kind::Schedules, name, on),
+        Some(repo) => turn_on_in(daemon, repo, name, on.then_some(found.folder.as_path())),
     }
 }
 
@@ -199,10 +194,7 @@ fn turn_on_in(
     name: &str,
     folder: Option<&Path>,
 ) -> Result<(), RpcError> {
-    let key = switches::on_key::<definitions::schedule::Schedule>(name);
-    let value = folder.map_or(Value::Null, |folder| Value::from(folder.to_string_lossy()));
-    repo_settings::write(&daemon.config().home, repo, &[(key.clone(), value)])
-        .map_err(|error| storage::set_error(key, error))
+    switches::turn_in_a_repo::<definitions::schedule::Schedule>(daemon, repo, name, folder)
 }
 
 pub fn read_cron(daemon: &Daemon, params: Option<&Value>) -> Result<CronRead, RpcError> {
@@ -317,7 +309,8 @@ fn delete_file_and_runs(daemon: &Daemon, found: &Found) -> Result<(), RpcError> 
         fs::remove_file(&found.path).map_err(failed)?;
     }
     let schedules = daemon.schedules();
-    schedules.timer().forget(&found::key_of(&found.id));
+    let key = found::key_of(&found.id);
+    daemon.timer().forget(Kind::Schedules, &key);
     schedules.log().delete(&found.id).map_err(failed)
 }
 

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use tako_protocol::RpcError;
@@ -6,9 +6,9 @@ use tako_protocol::RpcError;
 use crate::bots::found::Found;
 use crate::daemon::Daemon;
 use crate::definitions::bot::Bot;
-use crate::session_methods::{identify_folders, in_background};
-use crate::switches::is_trusted_as;
-use crate::{sessions, trust_methods};
+use crate::session_methods::identify_folders;
+use crate::sessions;
+use crate::switches::check_trust;
 
 const ONE_REPO: &str = "tako can't run a bot in more than one repo yet. Keep one in repos.";
 const FROM_HOME: &str = "~/";
@@ -25,7 +25,7 @@ pub async fn find(
         (None, _) => return Err(RpcError::invalid_request(ONE_REPO)),
     };
     sessions::check_folders(std::slice::from_ref(&folder))?;
-    check_trust(daemon, found, &folder).await?;
+    check_trust(daemon, found.id.repo.as_ref(), &folder).await?;
     let identified = identify_folders(daemon, vec![folder.clone()]).await;
     let is_a_repo = identified.repo_of(&folder).is_some() && !identified.is_plain(&folder);
     if !is_a_repo {
@@ -44,20 +44,4 @@ fn in_your_home(daemon: &Daemon, repo: &str) -> PathBuf {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(repo),
     }
-}
-
-async fn check_trust(daemon: &Arc<Daemon>, found: &Found, folder: &Path) -> Result<(), RpcError> {
-    let Some(repo) = found.id.repo.clone() else {
-        return Ok(());
-    };
-    let (checking, folder) = (Arc::clone(daemon), folder.to_path_buf());
-    in_background(move || {
-        trust_methods::check_now(&checking, &folder);
-        if is_trusted_as(&checking, &folder, &repo) {
-            return Ok(());
-        }
-        let own = checking.trust().repo_or_folder(&folder);
-        Err(RpcError::not_trusted(&folder, own))
-    })
-    .await?
 }

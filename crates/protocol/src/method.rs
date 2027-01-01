@@ -131,6 +131,7 @@ pub const PRACTICE_OPEN_DRILL: &str = "practice.open_drill";
 pub const PRACTICE_CHANGED: &str = "practice.changed";
 pub const BOT_LIST: &str = "bot.list";
 pub const BOT_ANSWER: &str = "bot.answer";
+pub const BOT_SET_ON: &str = "bot.set_on";
 pub const BOT_RUN: &str = "bot.run";
 pub const BOT_STOP: &str = "bot.stop";
 pub const BOT_RUNS: &str = "bot.runs";
@@ -288,6 +289,7 @@ pub fn is_only_for_the_app(method: &str) -> bool {
                 | PULL_REQUEST_STOP_CHECK
                 | PULL_REQUEST_KEEP_WORKTREE
                 | PULL_REQUEST_DELETE_WORKTREE
+                | BOT_SET_ON
                 | SCHEDULE_RUN_NOW
                 | SCHEDULE_SAW_RUN
                 | SCHEDULE_SET_ON
@@ -340,6 +342,12 @@ mod tests {
     #[test]
     fn only_the_app_saves_a_scratch_folder_in_your_folders() {
         assert!(is_only_for_the_app(SCRATCH_SAVE_AS));
+    }
+
+    #[test]
+    fn only_the_app_turns_a_bot_on() {
+        assert!(is_only_for_the_app(BOT_SET_ON));
+        assert!(!is_only_for_the_app(BOT_RUN));
     }
 
     #[test]

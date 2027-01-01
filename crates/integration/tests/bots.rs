@@ -1,16 +1,22 @@
+#![cfg(debug_assertions)]
+
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tako::{Cli, EXIT_FAILED, EXIT_OK};
+use tako_integration::arms::rpc_error;
 use tako_integration::git::{git, new_repo};
 use tako_integration::{TestTakod, WAIT};
-use tako_protocol::Client;
-use tako_protocol::bot::{Bot, BotContent, BotId, BotTrigger};
+use tako_protocol::bot::{Bot, BotContent, BotId, BotSetOnParams, BotTrigger};
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::ClientKind;
+use tako_protocol::{Client, code};
+use tako_testkit::TempHome;
+use takod::app_check::AppRule;
 
 const REPO: &str = "github.com/acme/api";
 const POLL: Duration = Duration::from_millis(20);
@@ -126,6 +132,83 @@ fn a_repo_bot_waits_for_your_trust_and_then_starts_off() {
         }
     );
     assert!(!listed.bots[0].on);
+}
+
+fn set_on(app: &Client, bot: &BotId, on: bool) {
+    let params = BotSetOnParams {
+        bot: bot.clone(),
+        on,
+    };
+    app.set_bot_on(&params).unwrap();
+}
+
+fn with_an_app_that_may(home: Arc<TempHome>) -> TestTakod {
+    TestTakod::start_shared(home, |config| config.app_rule = AppRule::ThisProcess)
+}
+
+fn says(app: &Client, bot: &BotId) -> String {
+    rpc_error(app.run_bot(bot)).message
+}
+
+#[test]
+fn a_repo_bot_starts_only_after_you_turn_it_on_and_stays_on() {
+    let takod = with_an_app_that_may(Arc::new(TempHome::new()));
+    let app = takod.connect_as(ClientKind::App);
+    let repo = repo_with_a_bot(&app, "pr-watcher", "");
+    trust(&app, repo.path());
+    let bot = app.list_bots().unwrap().bots.remove(0).id;
+    assert_eq!(says(&app, &bot), "Turn pr-watcher on first.");
+
+    set_on(&app, &bot, true);
+
+    let home = takod.shared_home();
+    drop((app, takod));
+    let takod = with_an_app_that_may(home);
+    let app = takod.connect_as(ClientKind::App);
+    assert!(app.list_bots().unwrap().bots[0].on);
+    assert_ne!(says(&app, &bot), "Turn pr-watcher on first.");
+
+    let changed = self::bot("pr-watcher", "mode: full-access\n");
+    write(&repo.path().join(".tako/bots"), "pr-watcher", &changed);
+    let error = rpc_error(app.run_bot(&bot));
+    assert!(error.message.contains("trust"), "{}", error.message);
+    trust(&app, repo.path());
+    assert!(app.list_bots().unwrap().bots[0].on);
+
+    set_on(&app, &bot, false);
+    assert_eq!(says(&app, &bot), "Turn pr-watcher on first.");
+}
+
+#[test]
+fn your_own_bot_starts_on_and_you_can_turn_it_off() {
+    let takod = with_an_app_that_may(Arc::new(TempHome::new()));
+    let app = takod.connect_as(ClientKind::App);
+    write(&takod.home().join("bots"), "helper", &bot("helper", ""));
+    let helper = app.list_bots().unwrap().bots.remove(0);
+    assert!(helper.on);
+
+    set_on(&app, &helper.id, false);
+
+    assert_eq!(says(&app, &helper.id), "Turn helper on first.");
+    let (_, printed) = tako(takod.home(), &["bot", "list"]);
+    assert_eq!(printed, "helper (global): off\n");
+    set_on(&app, &helper.id, true);
+    assert!(app.list_bots().unwrap().bots[0].on);
+}
+
+#[test]
+fn only_the_app_turns_a_bot_on() {
+    let takod = TestTakod::start();
+    let cli = takod.connect_as(ClientKind::Cli);
+    write(&takod.home().join("bots"), "helper", &bot("helper", ""));
+    let params = BotSetOnParams {
+        bot: BotId {
+            repo: None,
+            name: "helper".to_string(),
+        },
+        on: false,
+    };
+    assert_eq!(rpc_error(cli.set_bot_on(&params)).code, code::ONLY_THE_APP);
 }
 
 #[test]

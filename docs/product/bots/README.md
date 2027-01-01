@@ -48,6 +48,8 @@ A bot that is stuck stops and shows its question. Answer it now or days later, a
 
 A bot can open a pull request when its goal asks for one. It's always a draft, from a branch with the bot's name, and its link is in the report. tako opens none when the changes may have a secret. A bot can also read a pull request with its checks and comments.
 
+A bot that comes with a repo starts off, also after you trust the repo. You turn it on from the Bots page, so for now only your global bots run.
+
 Triggers, memory, and loops come next. For now, a bot starts only when you start it.
 
 ## Where bots live

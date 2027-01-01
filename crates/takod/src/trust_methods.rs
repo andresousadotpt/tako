@@ -14,6 +14,7 @@ use tako_protocol::types::Empty;
 use tako_protocol::{RpcError, method};
 use tokio::sync::mpsc;
 
+use crate::bots;
 use crate::daemon::Daemon;
 use crate::folder_id;
 use crate::params::field;
@@ -121,6 +122,7 @@ fn note(daemon: &Daemon, folder: &Path, repo: Option<RepoId>, looked: &Look, rea
         daemon.arms().recheck_permissions();
         daemon.language_servers().check_all();
         schedules::changed(daemon);
+        bots::changed(daemon);
     }
     let is_new_to_you =
         reason == Reason::Opened || previous.is_none_or(|previous| previous.digest != known.digest);

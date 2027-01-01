@@ -30,8 +30,8 @@ use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, N
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
     Bot, BotAnswerParams, BotContent, BotFields, BotId, BotList, BotParams, BotQuestion, BotRun,
-    BotRunState, BotRuns, BotStarted, BotTrigger, BotWork, BotsToReview, ConfigChange, Face,
-    Refusal, Reports, SandboxCheck, StartedBy,
+    BotRunState, BotRuns, BotSetOnParams, BotStarted, BotTrigger, BotWork, BotsToReview,
+    ConfigChange, Face, Refusal, Reports, SandboxCheck, StartedBy,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7116,6 +7116,19 @@ fn bot_messages() -> Vec<(&'static str, String)> {
             ),
         ),
         ("bot-stop-request", request(method::BOT_STOP, Some(bot()))),
+        (
+            "bot-set-on-request",
+            request(
+                method::BOT_SET_ON,
+                Some(value(BotSetOnParams {
+                    bot: BotId {
+                        repo: Some(RepoId("github.com/acme/api".to_string())),
+                        name: "fix-ci".to_string(),
+                    },
+                    on: true,
+                })),
+            ),
+        ),
         ("bot-runs-request", request(method::BOT_RUNS, Some(bot()))),
         ("bot-runs-result", result(bot_runs())),
         ("bot-changed", notification(method::BOT_CHANGED, Empty {})),

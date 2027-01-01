@@ -10,6 +10,7 @@ use crate::daemon::Daemon;
 use crate::definitions::DefinitionFile;
 use crate::definitions::bot::{self, BOTS, Bot};
 use crate::switches::{self, InARepo, StartsOff, ToReview};
+use crate::timer::{Kind, key_of};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -57,8 +58,8 @@ pub async fn one(daemon: &Arc<Daemon>, id: &BotId) -> Result<Found, RpcError> {
 
 pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
     let in_repos = switches::in_repos(daemon, Vec::new()).await;
-    let home = daemon.config().home.clone();
-    let yours = tokio::task::spawn_blocking(move || yours(&home)).await;
+    let reading = Arc::clone(daemon);
+    let yours = tokio::task::spawn_blocking(move || yours(&reading)).await;
     let mut bots = yours.unwrap_or_default();
     bots.extend(in_repos.files.into_iter().map(Found::from));
     let to_review = in_repos.to_review.into_iter();
@@ -80,10 +81,11 @@ pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
     }
 }
 
-fn yours(home: &Path) -> Vec<Found> {
-    let files = bot::yours(home).into_iter();
+fn yours(daemon: &Daemon) -> Vec<Found> {
+    let files = bot::yours(&daemon.config().home).into_iter();
     files
         .map(|file| Found {
+            on: !daemon.timer().is_off(Kind::Bots, &key_of(None, &file.name)),
             id: BotId {
                 repo: None,
                 name: file.name,
@@ -91,7 +93,6 @@ fn yours(home: &Path) -> Vec<Found> {
             path: file.path,
             folder: None,
             read: file.read,
-            on: true,
         })
         .collect()
 }

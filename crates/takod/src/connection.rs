@@ -407,6 +407,10 @@ impl Connection {
                 id,
                 bot_methods::stop(Arc::clone(&self.daemon), params.cloned()),
             ),
+            method::BOT_SET_ON => self.reply_later(
+                id,
+                bot_methods::set_on(Arc::clone(&self.daemon), params.cloned()),
+            ),
             method::BOT_RUNS => self.reply(id, bot_methods::runs(&self.daemon, params)),
             method::SANDBOX_CHECK => {
                 self.reply_later(id, bot_methods::check_sandbox(Arc::clone(&self.daemon)))

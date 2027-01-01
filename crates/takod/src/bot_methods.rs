@@ -13,10 +13,13 @@ use tako_protocol::bot::{
 use tako_protocol::types::{Empty, SessionId};
 
 use crate::bots::found::{self, Found};
-use crate::bots::{confine, run};
+use crate::bots::{self, confine, run};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
 use crate::params::field;
+use crate::session_methods::in_background;
+use crate::switches;
+use crate::timer::Kind;
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
@@ -48,6 +51,30 @@ pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, R
     let bot: BotId = field(params.as_ref(), "bot")?;
     run::stop(&daemon, &bot).await?;
     Ok(Empty {})
+}
+
+pub async fn set_on(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    let on: bool = field(params.as_ref(), "on")?;
+    let found = found::one(&daemon, &bot).await?;
+    if let (true, Some(folder)) = (on, &found.folder) {
+        switches::check_trust(&daemon, bot.repo.as_ref(), folder).await?;
+    }
+    let changing = Arc::clone(&daemon);
+    in_background(move || turn(&changing, &found, on)).await??;
+    bots::changed(&daemon);
+    Ok(Empty {})
+}
+
+fn turn(daemon: &Daemon, found: &Found, on: bool) -> Result<(), RpcError> {
+    let BotId { repo, name } = &found.id;
+    match repo {
+        None => switches::turn_yours(daemon, Kind::Bots, name, on),
+        Some(repo) => {
+            let folder = found.folder.as_deref().filter(|_| on);
+            switches::turn_in_a_repo::<file::Bot>(daemon, repo, name, folder)
+        }
+    }
 }
 
 pub fn runs(daemon: &Daemon, params: Option<&Value>) -> Result<BotRuns, RpcError> {

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 use tako_protocol::schedule::Late;
+use tako_protocol::storage::RepoId;
 
 use crate::atomic;
 use crate::cron::Cron;
@@ -15,8 +16,32 @@ const BROKEN_FILE: &str = "triggers.broken.json";
 const LATE_AFTER: SignedDuration = SignedDuration::from_secs(60);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Triggers {
+    bots: BTreeMap<String, Trigger>,
     schedules: BTreeMap<String, Trigger>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Bots,
+    Schedules,
+}
+
+impl Triggers {
+    fn of(&self, kind: Kind) -> &BTreeMap<String, Trigger> {
+        match kind {
+            Kind::Bots => &self.bots,
+            Kind::Schedules => &self.schedules,
+        }
+    }
+
+    fn of_mut(&mut self, kind: Kind) -> &mut BTreeMap<String, Trigger> {
+        match kind {
+            Kind::Bots => &mut self.bots,
+            Kind::Schedules => &mut self.schedules,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -67,35 +92,36 @@ impl Timer {
         }
     }
 
-    pub fn keys(&self) -> Vec<String> {
-        self.triggers.schedules.keys().cloned().collect()
+    pub fn keys(&self, kind: Kind) -> Vec<String> {
+        self.triggers.of(kind).keys().cloned().collect()
     }
 
-    pub fn is_off(&self, key: &str) -> bool {
-        let trigger = self.triggers.schedules.get(key);
+    pub fn is_off(&self, kind: Kind, key: &str) -> bool {
+        let trigger = self.triggers.of(kind).get(key);
         trigger.is_some_and(|trigger| trigger.off)
     }
 
-    pub fn set_off(&mut self, key: &str, off: bool) -> io::Result<()> {
+    pub fn set_off(&mut self, kind: Kind, key: &str, off: bool) -> io::Result<()> {
         let before = self.triggers.clone();
-        let trigger = self.triggers.schedules.entry(key.to_string()).or_default();
+        let all = self.triggers.of_mut(kind);
+        let trigger = all.entry(key.to_string()).or_default();
         trigger.off = off;
         trigger.since = None;
         self.save().inspect_err(|_| self.triggers = before)
     }
 
-    pub fn forget(&mut self, key: &str) {
-        if self.triggers.schedules.remove(key).is_some() {
+    pub fn forget(&mut self, kind: Kind, key: &str) {
+        if self.triggers.of_mut(kind).remove(key).is_some() {
             self.save_or_log();
         }
     }
 
-    pub fn tick(&mut self, watched: &[Watched], now: &ZonedDateTime) -> Vec<Due> {
+    pub fn tick(&mut self, kind: Kind, watched: &[Watched], now: &ZonedDateTime) -> Vec<Due> {
         let before = self.triggers.clone();
-        self.pause_the_missing(watched);
+        self.pause_the_missing(kind, watched);
         let due = watched
             .iter()
-            .filter_map(|one| self.look_at(one, now))
+            .filter_map(|one| self.look_at(kind, one, now))
             .collect();
         if self.triggers != before {
             self.save_or_log();
@@ -103,9 +129,9 @@ impl Timer {
         due
     }
 
-    fn pause_the_missing(&mut self, watched: &[Watched]) {
+    fn pause_the_missing(&mut self, kind: Kind, watched: &[Watched]) {
         let watched: HashSet<&str> = watched.iter().map(|one| one.key.as_str()).collect();
-        self.triggers.schedules.retain(|key, trigger| {
+        self.triggers.of_mut(kind).retain(|key, trigger| {
             let is_there = watched.contains(key.as_str());
             if !is_there {
                 trigger.since = None;
@@ -114,12 +140,9 @@ impl Timer {
         });
     }
 
-    fn look_at(&mut self, watched: &Watched, now: &ZonedDateTime) -> Option<Due> {
-        let trigger = self
-            .triggers
-            .schedules
-            .entry(watched.key.clone())
-            .or_default();
+    fn look_at(&mut self, kind: Kind, watched: &Watched, now: &ZonedDateTime) -> Option<Due> {
+        let all = self.triggers.of_mut(kind);
+        let trigger = all.entry(watched.key.clone()).or_default();
         let Some(cron) = watched.runs_at.as_ref().filter(|_| !trigger.off) else {
             trigger.since = None;
             return None;
@@ -165,6 +188,18 @@ impl Timer {
         let text = serde_json::to_string_pretty(&self.triggers)?;
         atomic::replace_file(&self.path, format!("{text}\n").as_bytes())
     }
+}
+
+pub fn key_of(repo: Option<&RepoId>, name: &str) -> String {
+    match repo {
+        Some(repo) => format!("{}/{name}", repo.0),
+        None => name.to_string(),
+    }
+}
+
+pub fn repo_of(key: &str) -> Option<RepoId> {
+    let (repo, _) = key.rsplit_once('/')?;
+    Some(RepoId(repo.to_string()))
 }
 
 pub fn next_due(watched: &[Watched], now: &ZonedDateTime) -> Option<SignedDuration> {
@@ -228,7 +263,7 @@ mod tests {
         }
 
         fn tick(&mut self, line: &str, now: &str) -> Vec<(Timestamp, Option<Late>)> {
-            let due = self.timer.tick(&watched(line), &at(now));
+            let due = self.timer.tick(Kind::Schedules, &watched(line), &at(now));
             due.into_iter().map(|due| (due.at, due.late)).collect()
         }
     }
@@ -289,15 +324,15 @@ mod tests {
     fn a_schedule_that_was_off_or_broken_counts_from_when_it_works_again() {
         let mut setup = Setup::started("2026-12-14T08:00:00+00:00");
         setup.tick(DAILY, "2026-12-14T08:00:00+00:00");
-        setup.timer.set_off(KEY, true).unwrap();
+        setup.timer.set_off(Kind::Schedules, KEY, true).unwrap();
         assert_eq!(setup.tick(DAILY, "2026-12-15T03:00:00+00:00"), []);
         setup.start_again("2026-12-15T04:00:00+00:00");
-        assert!(setup.timer.is_off(KEY));
-        setup.timer.set_off(KEY, false).unwrap();
+        assert!(setup.timer.is_off(Kind::Schedules, KEY));
+        setup.timer.set_off(Kind::Schedules, KEY, false).unwrap();
         assert_eq!(setup.tick(DAILY, "2026-12-15T08:00:00+00:00"), []);
         setup
             .timer
-            .tick(&paused(), &at("2026-12-15T09:00:00+00:00"));
+            .tick(Kind::Schedules, &paused(), &at("2026-12-15T09:00:00+00:00"));
         assert_eq!(setup.tick(DAILY, "2026-12-16T08:00:00+00:00"), []);
     }
 
@@ -305,13 +340,35 @@ mod tests {
     fn a_missing_file_keeps_only_that_you_turned_it_off() {
         let mut setup = Setup::started("2026-12-14T08:00:00+00:00");
         setup.tick(DAILY, "2026-12-14T08:00:00+00:00");
-        setup.timer.tick(&[], &at("2026-12-14T09:00:00+00:00"));
-        assert!(setup.timer.keys().is_empty());
-        setup.timer.set_off(KEY, true).unwrap();
-        setup.timer.tick(&[], &at("2026-12-14T09:00:00+00:00"));
-        assert!(setup.timer.is_off(KEY));
-        setup.timer.forget(KEY);
-        assert!(!setup.timer.is_off(KEY));
+        setup
+            .timer
+            .tick(Kind::Schedules, &[], &at("2026-12-14T09:00:00+00:00"));
+        assert!(setup.timer.keys(Kind::Schedules).is_empty());
+        setup.timer.set_off(Kind::Schedules, KEY, true).unwrap();
+        setup
+            .timer
+            .tick(Kind::Schedules, &[], &at("2026-12-14T09:00:00+00:00"));
+        assert!(setup.timer.is_off(Kind::Schedules, KEY));
+        setup.timer.forget(Kind::Schedules, KEY);
+        assert!(!setup.timer.is_off(Kind::Schedules, KEY));
+    }
+
+    #[test]
+    fn a_bot_and_a_schedule_with_one_name_have_their_own_switch() {
+        let mut setup = Setup::started("2026-12-14T08:00:00+00:00");
+        setup.timer.set_off(Kind::Bots, KEY, true).unwrap();
+        setup.start_again("2026-12-14T09:00:00+00:00");
+        assert!(setup.timer.is_off(Kind::Bots, KEY));
+        assert!(!setup.timer.is_off(Kind::Schedules, KEY));
+    }
+
+    #[test]
+    fn a_file_from_before_bots_still_reads() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(TRIGGERS_FILE);
+        fs::write(file, r#"{ "schedules": { "backup": { "off": true } } }"#).unwrap();
+        let timer = Timer::load(home.path(), at("2026-12-14T08:00:00+00:00").timestamp());
+        assert!(timer.is_off(Kind::Schedules, KEY));
     }
 
     #[test]
@@ -328,13 +385,17 @@ mod tests {
         setup.tick(DAILY, "2026-12-14T08:00:00+00:00");
         let in_tokyo =
             |text: &str| -> ZonedDateTime { format!("{text}+09:00[Asia/Tokyo]").parse().unwrap() };
-        let before = setup
-            .timer
-            .tick(&watched(DAILY), &in_tokyo("2026-12-15T02:59:00"));
+        let before = setup.timer.tick(
+            Kind::Schedules,
+            &watched(DAILY),
+            &in_tokyo("2026-12-15T02:59:00"),
+        );
         assert_eq!(before, []);
-        let due = setup
-            .timer
-            .tick(&watched(DAILY), &in_tokyo("2026-12-15T03:00:00"));
+        let due = setup.timer.tick(
+            Kind::Schedules,
+            &watched(DAILY),
+            &in_tokyo("2026-12-15T03:00:00"),
+        );
         assert_eq!(due[0].at, in_tokyo("2026-12-15T03:00:00").timestamp());
     }
 
@@ -344,7 +405,7 @@ mod tests {
         fs::write(home.path().join(TRIGGERS_FILE), "{\"schedules\": [").unwrap();
         let now = at("2026-12-14T08:00:00+00:00");
         let mut timer = Timer::load(home.path(), now.timestamp());
-        assert_eq!(timer.tick(&watched(DAILY), &now), []);
+        assert_eq!(timer.tick(Kind::Schedules, &watched(DAILY), &now), []);
         let kept = fs::read_to_string(home.path().join(BROKEN_FILE)).unwrap();
         assert_eq!(kept, "{\"schedules\": [");
         assert!(read(&home.path().join(TRIGGERS_FILE)).is_ok());
