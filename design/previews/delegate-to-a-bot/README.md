@@ -8,3 +8,9 @@ Exports of the page "7 Delegate to a bot" in [mockups.figcraft](../../mockups.fi
 4. [5-menu-bar.png](5-menu-bar.png): tako in the background, in the menu bar
 5. [273-schedules-states.png](273-schedules-states.png): schedules: a late run, a skipped one, a new one, and what goes wrong
 6. [273-schedules-states-dark.png](273-schedules-states-dark.png): the same in dark
+7. [274-bots-list-and-chat.png](274-bots-list-and-chat.png): every state of a bot in the list and the chat
+8. [274-bots-list-and-chat-dark.png](274-bots-list-and-chat-dark.png): the same in dark
+9. [275-bots-runs-and-memory.png](275-bots-runs-and-memory.png): a bot's runs and what it remembers
+10. [275-bots-runs-and-memory-dark.png](275-bots-runs-and-memory-dark.png): the same in dark
+11. [276-bots-new-and-settings.png](276-bots-new-and-settings.png): a new bot, a webhook, and a bot's settings
+12. [276-bots-new-and-settings-dark.png](276-bots-new-and-settings-dark.png): the same in dark
