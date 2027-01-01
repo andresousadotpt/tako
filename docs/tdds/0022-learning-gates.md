@@ -233,6 +233,7 @@ A retry can send the same write twice. With the key, the server saves it once.
 - **`source`:** `code` with its `lines`, a `test` with its lines and the command it `passed_with`, a `doc` with its `tier` and `version`, or an [`error`](#errors-that-arms-fix) with its `fix`.
 - **`hash`** is a hash of those lines, without their indentation.
 - **`commit`** is the commit that has them. A new item has none, because an arm's change isn't committed yet. `takod` fills it in later.
+- **`before_the_fix`** is true when the item is about a bug that the task fixed (#239). Its `lines` are the old ones, and its `commit` is the one before the task, so the card shows the code that had the bug. The item never follows the code and never counts as changed. `takod` refuses it when the task didn't change the file, when the lines are still there, and for a format that runs a command.
 - **`state`:** `changed` when its code changed, `flagged` when you flagged it, and `later` when it was too hard. Without it, the item is active.
 - **`read_this`** holds up to 3 pages that an arm opened in this task. With none, **Read this** opens the source itself.
 

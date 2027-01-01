@@ -13,6 +13,8 @@ pub struct SourceLines {
     pub hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_the_fix: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +31,15 @@ impl SourceLines {
             lines,
             hash: hash_of(text),
             commit: None,
+            before_the_fix: false,
+        }
+    }
+
+    pub fn before_the_fix(self, commit: &str) -> SourceLines {
+        SourceLines {
+            commit: Some(commit.to_string()),
+            before_the_fix: true,
+            ..self
         }
     }
 

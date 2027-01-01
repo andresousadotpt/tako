@@ -6,14 +6,17 @@ use std::time::{Duration, Instant};
 use jiff::{ToSpan, ZonedDateTime};
 use serde_json::{Value, json};
 use tako_integration::WAIT;
-use tako_integration::git::git;
+use tako_integration::git::{git, repo_with_readme};
+use tako_integration::lessons::repo_of;
 use tako_integration::loops::{Actor, LoopTest, call, turn};
 use tako_protocol::arm::ArmId;
 use tako_protocol::arm_file::{ArmOffPlace, ArmSetOffParams};
 use tako_protocol::guess::{GuessAnswer, GuessReply, GuessedFile, TaskAnswerParams};
+use tako_protocol::practice::{ItemRef, PracticeSourceParams};
 use tako_protocol::retro::{RetroReply, TaskRetroParams};
 use tako_protocol::task::{Confidence, LoopRun, LoopRunState, Task};
 use takod::CoachTimes;
+use tempfile::TempDir;
 
 const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 const LEARNS: &str = "learning: full\n";
@@ -93,6 +96,10 @@ fn start(learning: &str, scribe: &str) -> LoopTest {
 }
 
 fn start_with(writer: &str, learning: &str, scribe: &str) -> LoopTest {
+    start_in(repo_with_readme("# api\n"), writer, learning, scribe)
+}
+
+fn start_in(repo: TempDir, writer: &str, learning: &str, scribe: &str) -> LoopTest {
     let coach = turn("", "Nothing to ask.");
     let actor = |name, fields, turns| Actor {
         name,
@@ -104,7 +111,13 @@ fn start_with(writer: &str, learning: &str, scribe: &str) -> LoopTest {
         actor("coach", "tools: [read]\nshown_name: Coach", coach.as_str()),
         actor("scribe", "tools: [read]\nshown_name: Scribe", scribe),
     ];
-    let test = LoopTest::prepare_with(CoachTimes::default(), FAKE_AGENT, &ship(learning), &actors);
+    let test = LoopTest::prepare_in(
+        repo,
+        CoachTimes::default(),
+        FAKE_AGENT,
+        &ship(learning),
+        &actors,
+    );
     test.arms.start("writer", "/ship Give each request a key.");
     if writer.contains("ask_permission") {
         lets_the_fix_run(&test);
@@ -242,6 +255,71 @@ fn an_item_follows_its_code_when_you_start_the_next_task() {
     until("the item says its code changed", || {
         items(&test)[0].contains("state: changed")
     });
+}
+
+const OLD_CODE: &str = "send()\nsave(key)\n";
+
+fn a_bug_is_fixed(changes: Value) -> LoopTest {
+    let repo = repo_with_readme("# api\n");
+    fs::write(repo.path().join(CLIENT), OLD_CODE).unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-q", "-m", "Send each request"]);
+    let test = start_in(repo, &writes(), LIGHT, &turn(&adds(changes), "One."));
+    is_surprised(&test);
+    until_the_scribe_ends(&test, 1);
+    test
+}
+
+fn before_the_fix(file: &str, lines: &str) -> Value {
+    json!({ "source": { "kind": "code", "file": file, "lines": lines, "before_the_fix": true } })
+}
+
+#[test]
+fn an_item_about_a_fixed_bug_keeps_the_lines_that_had_it() {
+    let test = a_bug_is_fixed(before_the_fix(CLIENT, "1-1"));
+    let item = items(&test).pop().unwrap_or_else(|| ends_with(&test));
+    let before = git(test.repo.path(), &["rev-parse", "HEAD"]);
+    assert!(item.contains("before_the_fix: true"), "{item}");
+    assert!(
+        item.contains(&format!("commit: {}", before.trim())),
+        "{item}"
+    );
+
+    commit(&test, "log()\nsend(key)\n");
+    test.arms.start("writer", "/ship Log each request.");
+    test.until_task(|task| is_done(task) && task.task.0 == "task-2");
+
+    assert_eq!(items(&test), [item]);
+    let file = fs::read_dir(practice_folder(&test)).unwrap().next();
+    let name = file.unwrap().unwrap().path().with_extension("");
+    let item = ItemRef {
+        repo: Some(repo_of(&test)),
+        name: name.file_name().unwrap().to_string_lossy().into_owned(),
+    };
+    let params = PracticeSourceParams { item };
+    let shown = test.arms.app.practice_source(&params).unwrap();
+    assert_eq!(shown.text.as_deref(), Some("send()"));
+}
+
+#[test]
+fn lines_that_had_no_bug_to_fix_are_refused() {
+    let mut runs_a_test = before_the_fix(CLIENT, "1-2");
+    runs_a_test["format"] = json!("coding");
+    runs_a_test["code"] = json!("send(____)");
+    runs_a_test["command"] = json!("npm test");
+    for (changes, why) in [
+        (before_the_fix(CLIENT, "2-2"), "still in client.ts"),
+        (before_the_fix(CLIENT, "1-9"), "had no lines 1-9"),
+        (
+            before_the_fix("README.md", "1-1"),
+            "didn't change README.md",
+        ),
+        (runs_a_test, "the code as it is now"),
+    ] {
+        let test = a_bug_is_fixed(changes);
+        assert!(items(&test).is_empty(), "{why}");
+        assert!(ends_with(&test).contains(why), "{}", ends_with(&test));
+    }
 }
 
 const GAP: &str = "send(____)\nsave(key)";

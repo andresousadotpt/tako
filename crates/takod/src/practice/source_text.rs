@@ -54,6 +54,9 @@ impl Code {
     }
 
     pub fn what_changed(&self) -> Option<String> {
+        if self.source.before_the_fix {
+            return None;
+        }
         let old = self.at(self.source.commit.as_deref()?)?;
         let head = commit::head(&self.git, &self.folder).ok()?;
         let new = self.at(&head).unwrap_or_default();

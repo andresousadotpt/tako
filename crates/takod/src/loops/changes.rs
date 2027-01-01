@@ -17,6 +17,7 @@ use crate::copies::listing::often_holds_secrets;
 use crate::daemon::Daemon;
 use crate::diff_methods;
 use crate::git::changes::Change;
+use crate::git::objects;
 use crate::rule_methods::agent_may_read;
 use crate::worktrees::handoffs::{self, CHANGES_FILE_NAME, INSIDE_THE_FOLDER};
 use crate::worktrees::live;
@@ -274,6 +275,36 @@ pub fn text_of(daemon: &Daemon, run: &TaskRun, repo: &RepoId, path: &str) -> Opt
         return None;
     }
     text_in(&full)
+}
+
+pub struct TextBefore {
+    pub commit: String,
+    pub text: String,
+}
+
+pub async fn text_before(
+    daemon: &Daemon,
+    run: &TaskRun,
+    repo: &RepoId,
+    path: &str,
+) -> Option<TextBefore> {
+    let target = target_of(daemon, run, run.place_in(repo)?)?;
+    if is_hidden(daemon, &target, &target.worktree.join(path)) {
+        return None;
+    }
+    let git = daemon.git().await;
+    let path = path.to_string();
+    let read = move || {
+        let (folder, commit) = (&target.worktree, target.base);
+        let bytes = objects::size(&git, folder, &commit, &path).ok()?;
+        if usize::try_from(bytes).is_ok_and(|bytes| bytes > MOST_BYTES) {
+            return None;
+        }
+        let content = objects::content(&git, folder, &commit, &path).ok()?;
+        let text = String::from_utf8(content).ok()?;
+        Some(TextBefore { commit, text })
+    };
+    tokio::task::spawn_blocking(read).await.ok()?
 }
 
 pub fn text_in(file: &Path) -> Option<String> {

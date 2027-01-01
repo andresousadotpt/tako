@@ -16,6 +16,7 @@ Then end your turn.";
 const HOW: &str = "\
 - Ask for a reason or a concept, not for a place. \"Why does it reuse sessions?\", not \"Which file has the sessions?\"
 - Keep the answer in one or two short sentences. The source must show it. When you only reasoned it, make no item.
+- When the item is about a bug that this task fixed, its source is the old lines: send `before_the_fix`. The fixed lines don't show what was wrong.
 - Pick the format from what there is to know. A fact: `flashcard`. A reason: `explain`. What code does: `trace`. How a change fits together: `order_lines`. Which way is better: `multiple_choice`. A skill: `coding`. What breaks: `break_it`.
 - When tako says no to an item, fix what it says. When it says there's no item, go on.";
 const DRILL: &str = "\

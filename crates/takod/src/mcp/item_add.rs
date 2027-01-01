@@ -46,6 +46,7 @@ const ASKED_ALREADY: &str = "No item: another one already asks about this. Go on
 const ONLY_FOR_AN_ERROR: &str =
     "Use the source error for a line about an error that an arm fixed, and only for that one.";
 const GOES_AWAY: &str = "No item: this code goes away with the session. Use a page that an arm read, or go on without it.";
+const NEEDS_THE_CODE_NOW: &str = "This format runs a command on the code as it is now. Leave out before_the_fix, or pick flashcard, explain, multiple_choice, or order_lines.";
 const AN_EXERCISE: &str = "No item: this code is the exercise, and it goes away. Use code that was there before, or a page that an arm read.";
 const SAVED: &str = "Saved.";
 
@@ -83,6 +84,8 @@ enum SourceArgs {
     Code {
         file: String,
         lines: Lines,
+        #[serde(default)]
+        before_the_fix: bool,
     },
     Test {
         file: String,
@@ -97,6 +100,18 @@ enum SourceArgs {
     Error {},
 }
 
+impl SourceArgs {
+    fn is_before_the_fix(&self) -> bool {
+        matches!(
+            self,
+            SourceArgs::Code {
+                before_the_fix: true,
+                ..
+            }
+        )
+    }
+}
+
 struct Checked {
     source: Source,
     text: Option<String>,
@@ -108,6 +123,10 @@ pub async fn add(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<
     let run = learning::scribe_of(daemon, arm).ok_or(NOT_YOURS)?;
     if !args.is_shown_in_the_source {
         return Ok(ONLY_REASONED.to_string());
+    }
+    let needs_the_code_now = args.format.needs_a_command() || runs_a_test(args.format);
+    if args.source.is_before_the_fix() && needs_the_code_now {
+        return Err(NEEDS_THE_CODE_NOW.to_string());
     }
     let words = Words::of(daemon);
     let answer = one_line(&args.answer);
@@ -171,7 +190,7 @@ async fn is_an_exercise(daemon: &Arc<Daemon>, run: &TaskRun, checked: &Checked) 
     let (Some(repo), Some(lines)) = (&checked.repo, checked.source.lines()) else {
         return false;
     };
-    if run.learns.is_none() {
+    if run.learns.is_none() || lines.before_the_fix {
         return false;
     }
     let changed = changes::changed_files(daemon, run).await;
@@ -256,8 +275,16 @@ async fn check_source(
     source: &SourceArgs,
 ) -> Result<Checked, String> {
     match source {
-        SourceArgs::Code { file, lines } => {
-            let (repo, found, text) = lines_of(daemon, run, file, *lines).await?;
+        SourceArgs::Code {
+            file,
+            lines,
+            before_the_fix,
+        } => {
+            let (repo, found, text) = if *before_the_fix {
+                lines_before_the_fix(daemon, run, file, *lines).await?
+            } else {
+                lines_of(daemon, run, file, *lines).await?
+            };
             Ok(Checked {
                 source: Source::Code(found),
                 text: Some(text),
@@ -298,6 +325,43 @@ async fn check_source(
     }
 }
 
+fn are_few(lines: Lines) -> Result<(), String> {
+    if lines.to - lines.from >= MOST_LINES_OF_A_SOURCE {
+        return Err(format!(
+            "Name at most {MOST_LINES_OF_A_SOURCE} lines of the source."
+        ));
+    }
+    Ok(())
+}
+
+async fn lines_before_the_fix(
+    daemon: &Daemon,
+    run: &TaskRun,
+    file: &str,
+    lines: Lines,
+) -> Result<(RepoId, SourceLines, String), String> {
+    let path = file.trim_start_matches("./");
+    are_few(lines)?;
+    let changed = changes::changed_files(daemon, run).await;
+    let mut changed = changed.into_iter();
+    let repo = changed.find(|(_, files)| files.iter().any(|own| own == path));
+    let (repo, _) =
+        repo.ok_or_else(|| format!("This task didn't change {path}. Leave out before_the_fix."))?;
+    let before = changes::text_before(daemon, run, &repo, path).await;
+    let before = before.ok_or_else(|| format!("{path} has no old lines to show."))?;
+    let text = lines
+        .in_text(&before.text)
+        .ok_or_else(|| format!("{path} had no lines {lines} before this task."))?;
+    let found = SourceLines::new(path, lines, &text);
+    let now = changes::text_of(daemon, run, &repo, path);
+    if now.is_some_and(|now| found.find_in(&now).is_some()) {
+        return Err(format!(
+            "These lines are still in {path}. Name them as they are now, and leave out before_the_fix."
+        ));
+    }
+    Ok((repo, found.before_the_fix(&before.commit), text))
+}
+
 async fn lines_of(
     daemon: &Daemon,
     run: &TaskRun,
@@ -305,11 +369,7 @@ async fn lines_of(
     lines: Lines,
 ) -> Result<(RepoId, SourceLines, String), String> {
     let path = file.trim_start_matches("./");
-    if lines.to - lines.from >= MOST_LINES_OF_A_SOURCE {
-        return Err(format!(
-            "Name at most {MOST_LINES_OF_A_SOURCE} lines of the source."
-        ));
-    }
+    are_few(lines)?;
     let files = TaskFiles::of(daemon, run, None).await;
     let repo = files.repo_with(path);
     let repo = repo.ok_or_else(|| format!("Not in the repo: {path}."))?;
@@ -413,7 +473,8 @@ pub fn tool() -> Tool {
         "properties": {
             "kind": { "type": "string", "enum": ["code", "test", "doc", "error"], "description": "code: lines that show the answer. test: a test that proves it, and the command it passed with. doc: a page that an arm opened in this task. error: the error on the line you name in about, with nothing else to fill in" },
             "file": { "type": "string", "description": "For code and test: a path from the root of the repo" },
-            "lines": { "type": "string", "description": "For code and test: the lines in the file as it is now, like 41-45" },
+            "lines": { "type": "string", "description": "For code and test: the lines in the file as it is now, like 41-45. With before_the_fix: the lines in the old file, which the diff shows with a minus" },
+            "before_the_fix": { "type": "boolean", "description": "For code: true when the item is about a bug that this task fixed. tako then shows the old lines, the ones that had the bug" },
             "command": { "type": "string", "description": "For test: the command that an arm ran, word for word" },
             "url": { "type": "string", "description": "For doc: the https link" },
             "tier": { "type": "integer", "minimum": 1, "maximum": LOWEST_TIER, "description": "For doc. 1: official docs, a spec, or the code. 2: a trusted engineering source. 3: anything else" },

@@ -63,7 +63,8 @@ pub fn follow_the_code(git: &Git, folder: &Path, shelf: &Shelf) -> io::Result<()
 
 fn follows_code(own: &OnTheShelf) -> bool {
     let item = own.item.as_ref().ok();
-    item.is_some_and(|item| !is_gone(item) && lines_of(item).is_some())
+    let can_move = |source: &SourceLines| !source.before_the_fix;
+    item.is_some_and(|item| !is_gone(item) && lines_of(item).is_some_and(can_move))
 }
 
 fn is_gone(item: &Item) -> bool {
