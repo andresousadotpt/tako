@@ -47,7 +47,7 @@ impl FakeMac {
         let tako_home = real.join(tako_home);
         let folders = BotFolders {
             worktree: tako_home.join("worktrees/r1/s1/bot"),
-            adapter: Some(tako_home.join("adapters/agent-1.0.0")),
+            programs: vec![tako_home.join("adapters/agent-1.0.0")],
             arm_temp: real.join("arms/bot-1"),
             home,
             tako_home,

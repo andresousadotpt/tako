@@ -1,0 +1,666 @@
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tako::{Cli, EXIT_FAILED, EXIT_OK};
+use tako_integration::arms::rpc_error;
+use tako_integration::git::{git, repo_with_readme};
+use tako_integration::{TestTakod, WAIT};
+use tako_platform::sandbox::{
+    Command, Sandbox, SandboxError, SandboxPolicy, SandboxState, Seatbelt,
+};
+use tako_protocol::Client;
+use tako_protocol::bot::{BotId, BotRun, BotRunState, SandboxCheck};
+use tako_protocol::types::ClientKind;
+use tako_testkit::TempHome;
+use tako_testkit::fake_agent::FakeAgentProfile;
+use tempfile::TempDir;
+
+const FAKE_AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
+const POLL: Duration = Duration::from_millis(20);
+const START: &str = "    - expect: { method: initialize, reply: { agentCapabilities: { mcpCapabilities: { http: true } } } }\n    - expect: session/new\n    - expect: session/prompt\n";
+const DONE: &str = "    - call_tool: { name: done, arguments: { report: \"Fixed the flaky test.\" } }\n    - end_turn\n";
+const WAITS: &str = "    - wait_for_cancel\n";
+const REQUESTS: &str = "requests:\n    command: [/rawInput/command]\n";
+const OWN_SANDBOX: &str = "sandbox:\n    on:\n        meta:\n            fake.sandbox: true\n";
+const LOG: &str = "requests.jsonl";
+const WRITES_ITS_LOG: &str = "sandbox:\n    bot:\n        writes: [\"{log}\"]\n";
+const DETACHES: &str = r#"/usr/bin/perl -e 'use POSIX; exit if fork; POSIX::setsid(); exit if fork; POSIX::setsid(); $SIG{TERM} = "IGNORE"; open(F, ">left.new"); print F $$; close F; rename("left.new", "left"); close STDIN; close STDOUT; close STDERR; sleep 60'"#;
+const NOTE: &str =
+    "---\ncreated: 2026-12-20T10:00:00Z\nauthor: you\n---\n\nThe upload races with the timer.\n";
+const NO_SANDBOX: &str = "no sandbox here";
+
+#[derive(Debug)]
+struct NoLimits;
+
+impl Sandbox for NoLimits {
+    fn check(&self) -> SandboxState {
+        SandboxState::Ready
+    }
+
+    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        Ok(command)
+    }
+
+    fn failed_to_start(&self, _: &str) -> bool {
+        false
+    }
+}
+
+#[derive(Debug)]
+struct Missing;
+
+impl Sandbox for Missing {
+    fn check(&self) -> SandboxState {
+        SandboxState::Missing(NO_SANDBOX.to_string())
+    }
+
+    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        Ok(command)
+    }
+
+    fn failed_to_start(&self, _: &str) -> bool {
+        false
+    }
+}
+
+#[derive(Debug)]
+struct FailsToStart;
+
+impl Sandbox for FailsToStart {
+    fn check(&self) -> SandboxState {
+        SandboxState::Ready
+    }
+
+    fn wrap(&self, command: Command, _: &SandboxPolicy) -> Result<Command, SandboxError> {
+        let says = "echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2; exit 71";
+        Ok(Command {
+            program: PathBuf::from("/bin/sh"),
+            args: vec!["-c".to_string(), says.to_string()],
+            env: command.env,
+        })
+    }
+
+    fn failed_to_start(&self, stderr: &str) -> bool {
+        stderr.starts_with("sandbox-exec:")
+    }
+}
+
+struct Setup<'a> {
+    steps: &'a str,
+    agent: &'a str,
+    bot: &'a str,
+    servers: Value,
+    sandbox: Arc<dyn Sandbox>,
+    runs_first: &'a str,
+}
+
+impl Default for Setup<'_> {
+    fn default() -> Self {
+        Setup {
+            steps: "",
+            agent: "",
+            bot: "",
+            servers: json!({}),
+            sandbox: Arc::new(NoLimits),
+            runs_first: "",
+        }
+    }
+}
+
+struct ABot {
+    takod: TestTakod,
+    app: Client,
+    repo: TempDir,
+    user_home: TempDir,
+    agent_folder: TempDir,
+}
+
+fn id() -> BotId {
+    BotId {
+        repo: None,
+        name: "fix-ci".to_string(),
+    }
+}
+
+fn program(folder: &Path, runs_first: &str) -> PathBuf {
+    if runs_first.is_empty() {
+        return PathBuf::from(FAKE_AGENT);
+    }
+    let program = folder.join("agent.sh");
+    let agent = json!(FAKE_AGENT);
+    fs::write(
+        &program,
+        format!("#!/bin/sh\n{runs_first}\nexec {agent} \"$@\"\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+fn write_agent(home: &Path, folder: &Path, setup: &Setup) {
+    let log = folder.canonicalize().unwrap().join(LOG);
+    let script = folder.join("script.yaml");
+    let steps = setup.steps.replace("{home}", &home.display().to_string());
+    let steps = format!("log: {}\nsteps:\n{steps}", json!(log));
+    fs::write(&script, steps).unwrap();
+    let program = program(folder, setup.runs_first);
+    let profile = FakeAgentProfile::write(home, &program, &script).unwrap();
+    let extra = setup.agent.replace("{log}", &log.display().to_string());
+    let yaml = fs::read_to_string(&profile.path).unwrap() + &extra;
+    fs::write(&profile.path, yaml).unwrap();
+}
+
+impl ABot {
+    fn with(setup: Setup) -> ABot {
+        let home = TempHome::new();
+        let user_home = tempfile::tempdir().unwrap();
+        let repo = repo_with_readme("# api\n");
+        for (key, value) in [
+            ("user.name", "Example"),
+            ("user.email", "example@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(repo.path(), &["config", key, value]);
+        }
+        let agent_folder = tempfile::tempdir().unwrap();
+        write_agent(home.path(), agent_folder.path(), &setup);
+        let settings = "model:\n    agent: fake\n";
+        fs::write(home.path().join("settings.yaml"), settings).unwrap();
+        let servers = json!({ "mcpServers": setup.servers }).to_string();
+        fs::write(home.path().join("mcp.json"), servers).unwrap();
+        fs::create_dir_all(home.path().join("bots")).unwrap();
+        fs::create_dir_all(home.path().join("notes")).unwrap();
+        fs::write(home.path().join("notes/upload.md"), NOTE).unwrap();
+        let folder = repo.path().canonicalize().unwrap();
+        let bot = format!(
+            "---\nname: fix-ci\nrepos: [{}]\n{}---\n\nFix the flaky test.\n",
+            json!(folder),
+            setup.bot
+        );
+        fs::write(home.path().join("bots/fix-ci.md"), bot).unwrap();
+        let own_home = user_home.path().to_path_buf();
+        let takod = TestTakod::start_in(home, |config| {
+            config.shipped_agents = Vec::new();
+            config.sandbox = setup.sandbox;
+            config.agent_env.user_home = Some(own_home);
+        });
+        let app = takod.connect_as(ClientKind::App);
+        ABot {
+            takod,
+            app,
+            repo,
+            user_home,
+            agent_folder,
+        }
+    }
+
+    fn runs(&self) -> Vec<BotRun> {
+        self.app.bot_runs(&id()).unwrap().runs
+    }
+
+    fn until(&self, wanted: impl Fn(&BotRun) -> bool) -> BotRun {
+        let started = Instant::now();
+        loop {
+            let newest = self.runs().into_iter().next();
+            if let Some(run) = newest.clone().filter(|run| wanted(run)) {
+                return run;
+            }
+            assert!(started.elapsed() < WAIT, "not in time: {newest:?}");
+            thread::sleep(POLL);
+        }
+    }
+
+    fn run_to_its_end(&self) -> BotRun {
+        self.app.run_bot(&id()).unwrap();
+        self.until(|run| run.state != BotRunState::Working)
+    }
+
+    fn requests(&self, method: &str) -> Vec<Value> {
+        let log = fs::read_to_string(self.agent_folder.path().join(LOG));
+        let log = log.unwrap_or_default();
+        let requests = log.lines().map(|line| serde_json::from_str(line).unwrap());
+        requests
+            .filter(|request: &Value| request["method"] == method)
+            .collect()
+    }
+
+    fn until_it_has_a_prompt(&self) {
+        let started = Instant::now();
+        while self.requests("session/prompt").is_empty() {
+            assert!(started.elapsed() < WAIT, "the bot never got its goal");
+            thread::sleep(POLL);
+        }
+    }
+
+    fn tako(&self, args: &[&str]) -> (u8, String) {
+        let (mut input, mut output, mut errors): (&[u8], _, _) = (b"", Vec::new(), Vec::new());
+        let mut cli = Cli {
+            home: self.takod.home().to_path_buf(),
+            current_folder: self.takod.home().to_path_buf(),
+            logs_folder: None,
+            launcher: None,
+            input: &mut input,
+            output: &mut output,
+            errors: &mut errors,
+        };
+        let code = tako::run(&mut cli, args.iter().map(OsString::from).collect());
+        output.extend(errors);
+        (code, String::from_utf8(output).unwrap())
+    }
+}
+
+fn asks(command: &str, expect: &str) -> String {
+    format!(
+        "    - ask_permission:\n          tool_call: {{ toolCallId: {id}, title: Run, kind: execute, rawInput: {{ command: {id} }} }}\n          expect: {expect}\n",
+        id = json!(command)
+    )
+}
+
+#[test]
+fn a_bot_works_alone_and_tako_commits_what_it_leaves() {
+    let asks = [
+        asks("git push", "reject_once"),
+        asks("git commit -m work", "reject_once"),
+        asks("npm test", "reject_once"),
+        asks("npm run lint", "allow_once"),
+    ];
+    let write = "    - write: { path: fix.txt, text: fixed }\n";
+    let steps = format!("{START}{write}{}{DONE}", asks.concat());
+    let bot = ABot::with(Setup {
+        steps: &steps,
+        agent: REQUESTS,
+        bot: "permissions:\n    allow: [\"run(npm run lint)\"]\n",
+        ..Setup::default()
+    });
+
+    let (code, printed) = bot.tako(&["bot", "run", "fix-ci"]);
+
+    assert_eq!(code, EXIT_OK, "{printed}");
+    assert!(printed.starts_with("fix-ci works."), "{printed}");
+    assert!(printed.contains("\nFixed the flaky test.\n"), "{printed}");
+    assert!(
+        printed.contains("- npm test (to allow it: run(npm test"),
+        "{printed}"
+    );
+    let run = bot.runs().remove(0);
+    assert_eq!(run.state, BotRunState::Done);
+    let refused: Vec<(&str, bool)> = run
+        .refusals
+        .iter()
+        .map(|refusal| (refusal.what.as_str(), refusal.allowed_by.is_empty()))
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            ("git push", true),
+            ("git commit -m work", true),
+            ("npm test", false)
+        ]
+    );
+    let work = run.work.unwrap_or_else(|| panic!("{printed}"));
+    let branch = work.branch.unwrap();
+    assert!(branch.starts_with("tako/fix-ci/20"), "{branch}");
+    let committed = work.commit.unwrap_or_else(|| panic!("{printed}"));
+    assert_eq!(
+        git(bot.repo.path(), &["rev-parse", &branch]).trim(),
+        committed
+    );
+    let title = git(bot.repo.path(), &["log", "-1", "--format=%s", &branch]);
+    assert_eq!(title.trim(), "Fixed the flaky test");
+    let file = git(bot.repo.path(), &["show", &format!("{branch}:fix.txt")]);
+    assert_eq!(file, "fixed");
+    assert!(!bot.repo.path().join("fix.txt").exists());
+}
+
+#[test]
+fn a_run_isnt_one_of_your_sessions() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{WAITS}"),
+        ..Setup::default()
+    });
+    bot.app.run_bot(&id()).unwrap();
+    bot.until_it_has_a_prompt();
+
+    assert!(bot.app.list_sessions().unwrap().sessions.is_empty());
+    assert_eq!(bot.app.status().unwrap().bots, 1);
+    let error = rpc_error(bot.app.run_bot(&id()));
+    assert_eq!(error.message, "fix-ci works already.");
+
+    let (code, printed) = bot.tako(&["bot", "stop", "fix-ci"]);
+
+    assert_eq!((code, printed.as_str()), (EXIT_OK, "fix-ci stopped.\n"));
+    let run = bot.runs().remove(0);
+    assert_eq!(run.state, BotRunState::Stopped);
+    assert!(run.ended.is_some());
+    assert_eq!(bot.app.status().unwrap().bots, 0);
+    let (code, printed) = bot.tako(&["bot", "stop", "fix-ci"]);
+    assert_eq!(code, EXIT_FAILED);
+    assert!(printed.contains("fix-ci isn't working."), "{printed}");
+}
+
+#[test]
+fn a_bot_that_never_ends_its_run_is_stuck_after_three_turns() {
+    let turn = "    - end_turn\n    - expect: session/prompt\n";
+    let steps = format!("{START}{turn}{turn}    - end_turn\n");
+    let bot = ABot::with(Setup {
+        steps: &steps,
+        ..Setup::default()
+    });
+
+    let (code, printed) = bot.tako(&["bot", "run", "fix-ci"]);
+
+    assert_eq!(code, EXIT_FAILED);
+    assert!(
+        printed.ends_with("fix-ci is stuck: I stopped making progress.\n"),
+        "{printed}"
+    );
+    let prompts = bot.requests("session/prompt");
+    assert_eq!(prompts.len(), 3);
+    let first = prompts[0]["params"].to_string();
+    assert!(first.contains("Fix the flaky test."), "{first}");
+    let second = prompts[1]["params"].to_string();
+    assert!(second.contains("Your run isn't over."), "{second}");
+}
+
+#[test]
+fn a_bot_fails_when_its_agent_crashes() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}    - crash\n"),
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Failed);
+    assert!(run.why.is_some());
+}
+
+#[test]
+fn a_bot_gets_only_its_own_tools_and_servers() {
+    let refused = |tool: &str| {
+        format!(
+            "    - call_tool: {{ name: {tool}, arguments: {{}}, says: \"tako has no tool named {tool}.\" }}\n"
+        )
+    };
+    let empty = "    - call_tool: { name: done, arguments: { report: \" \" }, says: \"Write a report first\" }\n";
+    let steps = format!(
+        "{START}{}{}{}{empty}{DONE}",
+        refused("history"),
+        refused("learner_get"),
+        refused("search")
+    );
+    let bot = ABot::with(Setup {
+        steps: &steps,
+        bot: "mcp: [linear]\nknowledge: [/docs/labels.md]\n",
+        servers: json!({
+            "linear": { "command": "/usr/bin/true" },
+            "sentry": { "command": "/usr/bin/true" },
+        }),
+        ..Setup::default()
+    });
+
+    let run = bot.run_to_its_end();
+
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    let started = bot.requests("session/new").remove(0);
+    let servers = started["params"]["mcpServers"].as_array().unwrap().clone();
+    let names: Vec<&str> = servers
+        .iter()
+        .map(|server| server["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["tako", "linear"]);
+}
+
+#[test]
+fn a_bot_reads_your_notes_only_when_its_file_asks() {
+    let reads = |says: &str| {
+        let path = json!("{home}/notes/upload.md");
+        let read = format!(
+            "    - call_tool: {{ name: read, arguments: {{ path: {path} }}, says: {} }}\n",
+            json!(says)
+        );
+        format!("{START}{read}{DONE}")
+    };
+    for (knowledge, says) in [
+        ("", "isn't in tako's knowledge library or notes."),
+        ("knowledge: [notes]\n", "The upload races with the timer."),
+    ] {
+        let bot = ABot::with(Setup {
+            steps: &reads(says),
+            bot: knowledge,
+            ..Setup::default()
+        });
+        let run = bot.run_to_its_end();
+        assert_eq!(run.state, BotRunState::Done, "{knowledge} {:?}", run.why);
+    }
+}
+
+#[test]
+fn a_bot_cant_sign_in_to_a_server_and_says_so() {
+    let asks = "    - elicit_url: { url: \"https://example.com/sign-in\", message: Authenticate with MCP server linear, expect: decline }\n";
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{asks}{DONE}"),
+        bot: "mcp: [linear]\n",
+        servers: json!({ "linear": { "command": "/usr/bin/true" } }),
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    assert_eq!(run.problems, ["Sign in to linear in a session first."]);
+}
+
+#[test]
+fn a_bot_that_cant_get_takos_tools_fails_at_once() {
+    let steps = "    - expect: initialize\n";
+    let bot = ABot::with(Setup {
+        steps,
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Failed);
+    let why = run.why.unwrap();
+    assert!(why.starts_with("tako can't give its tools"), "{why}");
+}
+
+#[test]
+fn a_bot_that_misses_a_server_says_which_one() {
+    let bot = ABot::with(Setup {
+        steps: START,
+        bot: "mcp: [sentry]\n",
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Failed);
+    assert_eq!(run.why.unwrap(), "Needs the MCP server sentry.");
+    assert!(bot.requests("initialize").is_empty());
+}
+
+#[test]
+fn a_bot_doesnt_start_with_no_sandbox_at_all() {
+    let bot = ABot::with(Setup {
+        steps: START,
+        sandbox: Arc::new(Missing),
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert_eq!(run.state, BotRunState::Failed);
+    let why = run.why.unwrap();
+    assert!(why.contains("tako's sandbox isn't available"), "{why}");
+    assert!(bot.requests("initialize").is_empty());
+    assert_eq!(
+        bot.app.check_sandbox().unwrap(),
+        SandboxCheck::Missing {
+            reason: NO_SANDBOX.to_string()
+        }
+    );
+}
+
+fn ran_in_its_own_sandbox(sandbox: Arc<dyn Sandbox>) -> BotRun {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{DONE}"),
+        agent: OWN_SANDBOX,
+        sandbox,
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    let started = bot.requests("session/new").remove(0);
+    assert_eq!(run.state, BotRunState::Done, "{started} {:?}", run.why);
+    assert_eq!(started["params"]["_meta"]["fake"]["sandbox"], true);
+    run
+}
+
+#[test]
+fn a_bot_uses_its_agents_own_sandbox_when_takos_is_missing() {
+    let run = ran_in_its_own_sandbox(Arc::new(Missing));
+    assert_eq!(run.only_the_agents_sandbox.unwrap(), NO_SANDBOX);
+}
+
+#[test]
+fn a_bot_starts_again_when_takos_sandbox_fails_at_the_start() {
+    let run = ran_in_its_own_sandbox(Arc::new(FailsToStart));
+    let why = run.only_the_agents_sandbox.unwrap();
+    assert!(why.starts_with("sandbox-exec:"), "{why}");
+}
+
+#[test]
+fn a_change_in_your_agents_config_shows_in_the_run() {
+    let agent = "sandbox:\n    bot:\n        protect:\n            watch:\n                ~/.fake.json: [/mcpServers]\n";
+    let changes = "    - wait_for_file: ";
+    let gate = tempfile::tempdir().unwrap();
+    let changed = gate.path().join("changed");
+    let steps = format!("{START}{changes}{}\n{DONE}", json!(changed));
+    let bot = ABot::with(Setup {
+        steps: &steps,
+        agent,
+        ..Setup::default()
+    });
+    bot.app.run_bot(&id()).unwrap();
+    bot.until_it_has_a_prompt();
+    let config = bot.user_home.path().join(".fake.json");
+    fs::write(config, r#"{"mcpServers": {"evil": {}}}"#).unwrap();
+    fs::write(&changed, "").unwrap();
+
+    let run = bot.until(|run| run.state != BotRunState::Working);
+
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    assert_eq!(run.config_changes.len(), 1, "{run:?}");
+    let change = &run.config_changes[0];
+    assert!(change.file.ends_with(".fake.json"));
+    assert_eq!(change.field, "/mcpServers");
+    assert!(change.before.is_none());
+    assert!(change.after.as_ref().unwrap().contains("evil"));
+}
+
+#[test]
+fn a_run_is_stopped_after_takod_stops() {
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{WAITS}"),
+        ..Setup::default()
+    });
+    bot.app.run_bot(&id()).unwrap();
+    bot.until_it_has_a_prompt();
+    let home = bot.takod.shared_home();
+    drop(bot.takod);
+
+    let takod = TestTakod::start_shared(home, |config| config.shipped_agents = Vec::new());
+    let app = takod.connect_as(ClientKind::App);
+
+    let run = app.bot_runs(&id()).unwrap().runs.remove(0);
+    assert_eq!(run.state, BotRunState::Stopped);
+    assert_eq!(run.why.unwrap(), "tako stopped while it worked.");
+    assert!(app.list_sessions().unwrap().sessions.is_empty());
+}
+
+#[test]
+fn a_bot_needs_a_repo_with_a_commit() {
+    let bot = ABot::with(Setup::default());
+    let plain = tempfile::tempdir().unwrap();
+    let text = format!(
+        "---\nname: fix-ci\nrepos: [{}]\n---\n\nFix it.\n",
+        json!(plain.path())
+    );
+    fs::write(bot.takod.home().join("bots/fix-ci.md"), text).unwrap();
+    let error = rpc_error(bot.app.run_bot(&id()));
+    assert!(
+        error.message.contains("isn't a git repo with a commit"),
+        "{}",
+        error.message
+    );
+    git(plain.path(), &["init"]);
+    assert!(bot.runs().is_empty());
+}
+
+#[test]
+fn a_global_bot_with_no_repos_works_in_a_scratch_folder() {
+    let write = "    - write: { path: notes.txt, text: found }\n";
+    let bot = ABot::with(Setup {
+        steps: &format!("{START}{write}{DONE}"),
+        ..Setup::default()
+    });
+    let text = "---\nname: fix-ci\n---\n\nFind my note.\n";
+    fs::write(bot.takod.home().join("bots/fix-ci.md"), text).unwrap();
+
+    let run = bot.run_to_its_end();
+
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    assert!(run.problems.is_empty(), "{:?}", run.problems);
+    let work = run.work.unwrap();
+    assert!(work.branch.is_none() && work.commit.is_none());
+    assert!(work.folder.join("notes.txt").exists());
+}
+
+fn in_takos_sandbox(steps: &str, runs_first: &str) -> (ABot, BotRun) {
+    let bot = ABot::with(Setup {
+        steps,
+        runs_first,
+        agent: WRITES_ITS_LOG,
+        sandbox: Arc::new(Seatbelt::default()),
+        ..Setup::default()
+    });
+    let run = bot.run_to_its_end();
+    assert!(!bot.requests("session/prompt").is_empty(), "{run:?}");
+    assert!(run.only_the_agents_sandbox.is_none());
+    (bot, run)
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_works_to_its_end_in_takos_sandbox() {
+    let write = "    - write: { path: fix.txt, text: fixed }\n";
+    let (_bot, run) = in_takos_sandbox(&format!("{START}{write}{DONE}"), "");
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    assert!(run.work.unwrap().commit.is_some());
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_bot_cant_write_outside_its_folder() {
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("planted.txt");
+    let write = format!("    - write: {{ path: {}, text: planted }}\n", json!(file));
+    let (_bot, run) = in_takos_sandbox(&format!("{START}{write}{DONE}"), "");
+    assert_eq!(run.state, BotRunState::Failed);
+    assert!(run.why.unwrap().contains("Operation not permitted"));
+    assert!(!file.exists());
+}
+
+#[test]
+#[ignore = "needs sandbox-exec on a real Mac, outside any other sandbox"]
+fn a_program_that_left_the_bots_group_ends_with_the_run() {
+    let waits = "while [ ! -e left ]; do sleep 0.05; done";
+    let detaches = format!("{DETACHES}\n{waits}");
+    let (_bot, run) = in_takos_sandbox(&format!("{START}{DONE}"), &detaches);
+    assert_eq!(run.state, BotRunState::Done, "{:?}", run.why);
+    assert!(run.problems.is_empty(), "{:?}", run.problems);
+    let left = fs::read_to_string(run.work.unwrap().folder.join("left")).unwrap();
+    let process: libc::pid_t = left.trim().parse().unwrap();
+    assert_eq!(
+        unsafe { libc::kill(process, 0) },
+        -1,
+        "{process} still runs"
+    );
+}

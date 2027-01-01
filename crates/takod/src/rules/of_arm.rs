@@ -4,7 +4,7 @@ use std::sync::Arc;
 use tako_protocol::arm::ArmId;
 
 use super::action::Action;
-use super::load::{self, RuleCache};
+use super::load::{self, Own, RuleCache};
 use super::set::{RuleSet, Verdict};
 use crate::attach_methods::arm_record;
 use crate::daemon::Daemon;
@@ -14,8 +14,8 @@ pub struct ReadRules(Arc<RuleSet>);
 impl ReadRules {
     pub fn of(daemon: &Daemon, arm: &ArmId) -> ReadRules {
         let known = arm_record(daemon, arm).ok();
-        let (folders, record) = known
-            .map(|(file, record)| (file.folders, Some(record)))
+        let (folders, bot, record) = known
+            .map(|(file, record)| (file.folders, file.bot, Some(record)))
             .unwrap_or_default();
         let worktree = record.as_ref().and_then(|record| record.worktree_folder());
         let roots: Vec<PathBuf> = worktree
@@ -25,7 +25,8 @@ impl ReadRules {
             .collect();
         let limits = record.as_ref().and_then(|record| record.limits.as_ref());
         let bases = load::bases(daemon, &roots);
-        ReadRules(RuleCache::default().rules_for_arm(daemon, &folders, bases, limits))
+        let own = Own::of(limits, bot.as_ref().map(|bot| &bot.setup));
+        ReadRules(RuleCache::default().rules_for_arm(daemon, &folders, bases, own))
     }
 
     pub fn why_not(&self, path: &Path) -> Option<String> {

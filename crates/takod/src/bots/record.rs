@@ -1,0 +1,104 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tako_protocol::bot::{BotId, BotRun, BotRunState, BotWork, ConfigChange, Refusal, StartedBy};
+
+use crate::definitions::bot::Bot;
+use crate::sessions::file::{ArmRecord, SessionFile};
+use crate::worktrees::BRANCH_PREFIX;
+
+const MOST_REFUSALS: usize = 100;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotRecord {
+    pub bot: BotId,
+    pub run: String,
+    pub setup: Setup,
+    pub started_by: StartedBy,
+    pub started: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    pub state: BotRunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refusals: Vec<Refusal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_the_agents_sandbox: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_changes: Vec<ConfigChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default)]
+    pub turns_with_no_end: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub permissions: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp: Vec<String>,
+    pub library: bool,
+    pub notes: bool,
+}
+
+impl Setup {
+    pub fn of(bot: &Bot) -> Setup {
+        Setup {
+            permissions: bot.permissions.clone(),
+            mcp: bot.mcp.clone(),
+            library: bot.knowledge.library,
+            notes: bot.knowledge.notes,
+        }
+    }
+}
+
+impl BotRecord {
+    pub fn branch(&self) -> String {
+        format!("{BRANCH_PREFIX}/{}/{}", self.bot.name, self.run)
+    }
+
+    pub fn add_problem(&mut self, problem: String) {
+        if !self.problems.contains(&problem) {
+            self.problems.push(problem);
+        }
+    }
+
+    pub fn add_refusal(&mut self, refusal: Refusal) {
+        let is_listed = self.refusals.iter().any(|known| known.what == refusal.what);
+        if !is_listed && self.refusals.len() < MOST_REFUSALS {
+            self.refusals.push(refusal);
+        }
+    }
+}
+
+pub fn shown(file: &SessionFile) -> Option<BotRun> {
+    let record = file.bot.clone()?;
+    let work = file.arms.last().and_then(|arm| work_of(arm, record.commit));
+    Some(BotRun {
+        run: file.session.clone(),
+        started_by: record.started_by,
+        started: record.started,
+        ended: record.ended,
+        state: record.state,
+        report: record.report,
+        why: record.why,
+        problems: record.problems,
+        refusals: record.refusals,
+        only_the_agents_sandbox: record.only_the_agents_sandbox,
+        config_changes: record.config_changes,
+        work,
+    })
+}
+
+fn work_of(arm: &ArmRecord, commit: Option<String>) -> Option<BotWork> {
+    Some(BotWork {
+        folder: arm.place.as_ref()?.folder().to_path_buf(),
+        branch: arm.branch().map(str::to_string),
+        commit,
+    })
+}

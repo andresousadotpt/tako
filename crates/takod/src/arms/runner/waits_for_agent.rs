@@ -89,7 +89,7 @@ fn stop_before_it_starts(daemon: &Arc<Daemon>, spec: &ArmSpec, stop: Command) {
         StopKind::Quit => {
             forget_arm(daemon, &spec.arm);
         }
-        StopKind::Arm | StopKind::Attach => end_arm(daemon, spec),
+        StopKind::Arm | StopKind::Attach | StopKind::BotRunEnds => end_arm(daemon, spec),
     }
     if kind == StopKind::Arm {
         workplace::forget_agent_session(daemon, &spec.arm);

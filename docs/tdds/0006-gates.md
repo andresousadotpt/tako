@@ -434,7 +434,7 @@ An agent loads its own config from the repo, like Claude Code's `.claude/setting
 
 When an agent starts, or its CLI opens, tako also checks the agent's config in the arm's worktree. If it isn't what you trusted, tako asks you first. @andresousadotpt decided the rule, this plan, and its screens on 2026-12-22.
 
-**Built:** the check when an arm starts or comes back, the prompt for an arm, and the check in `arm.attach`, with its line in `tako attach` and its state in **Open in terminal**. **Not built yet:** bot runs.
+**Built:** the check when an arm starts or comes back, the prompt for an arm, and the check in `arm.attach`, with its line in `tako attach` and its state in **Open in terminal**. A bot run does the same check, but asks nothing: it runs without the config.
 
 **What tako compares.** Only the paths in the `repo_config` of the agent that starts, read in the worktree. The same reader, the same `blake3` hashes, and the same rules for files that aren't plain as in the session folder. tako's own files stay out: tako never reads them from a worktree.
 
@@ -481,7 +481,7 @@ A file that's gone passes when this worktree never had it, or when `trust.yaml` 
 | An arm that comes back after a `takod` restart or `arm.detach`               | The same, after the session folder's own check                                                                |
 | A saved agent session, with `session/load` or `session/resume`               | The same: `untrusted` goes on those calls too                                                                 |
 | `tako attach` and **Open in terminal**, both through `arm.attach`            | Before `takod` locks the arm, and again after it closes the agent session, just before it returns the command |
-| A bot run, once the bot runner exists                                        | The same point as an arm                                                                                      |
+| A bot run                                                                    | The same point as an arm                                                                                      |
 
 A process that tako starts in its own home, like an MCP server's sign-in, reads no worktree and needs no check. The check runs at each start: config that changes while an agent runs counts at the next one.
 
@@ -623,7 +623,7 @@ pub enum PathRule {
 | `protect`         | Writes denied after `writes`: the profile's `sandbox.bot.protect.paths`, like agent settings, hooks, rules, and instructions, and each folder above them. See [Agent config](#agent-config)                      |
 | `except`          | Writes allowed again after `protect`: the profile's `sandbox.bot.protect.except`, with `{worktree_dashed}` filled                                                                                                |
 | `hidden`          | `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/glab-cli`, `~/Library/Application Support/glab-cli`, `~/.gnupg`, `~/.tako`, Cargo's logins (`~/.cargo/credentials.toml`), and your other terminals (`/dev/ttys*`) |
-| `readable`        | Holes in `hidden`: the pinned adapter and the worktree                                                                                                                                                           |
+| `readable`        | Holes in `hidden`: the worktree, and the folders with the adapters, the agents, and the Node that tako downloaded                                                                                                |
 | `folders`         | Every folder between `~/.tako` and each readable path, for metadata reads only. Node needs them                                                                                                                  |
 | `blocked_sockets` | `takod`'s socket, `takod.sock` in `~/.tako` or `TAKO_HOME`                                                                                                                                                       |
 | `outside`         | `Open`. `Closed` turns off the network, most macOS services, and signals to other processes. Only the [coding exercise](0023-practice.md#the-coding-exercise) uses it                                            |
@@ -858,13 +858,14 @@ Each step ships on its own and leaves tako working.
 10. **`use_own` bots.** No wrap, the agent's sandbox on, every request through the gate, and each stdio MCP server tako sends wrapped in `sandbox-exec`.
 11. **The arm's worktree.** The worktree's record, `trusted-before.yaml`, the check at each start, and the prompt for an arm. Then the check in `arm.attach`, with **Open in terminal** and `tako attach`.
 
-**What #29 built.** The bot runner doesn't exist yet, so steps 8 to 10 are a library with tests, and nothing calls it so far:
+**What #29 built,** as a library. The [bot runner](0030-bots.md) calls it since 2027-01-01:
 
 - Built: the `Sandbox` trait and the Seatbelt backend with `check`, the policy with `protect` and `except`, the wrap of a start plan and of a stdio MCP server, the fallback table, the watched values and their changes, the scripts the agent's settings name, `protect` in the profile, and `sandbox.on` for every arm. `make test-mac` runs `sandbox-exec` on a fake home.
-- Left for the bots work: `check` when `takod` starts, `sandbox.check`, the wrap in the bot runner, the MCP server wrap in `mcp/deliver.rs` once it knows a bot, the second start after a fallback, the pause with the diff, the bot scope with `run(git commit *)`, and `takod`'s commit for bots.
-- The runner must pass real paths, made with `canonicalize`, and create the bot's `tmp/`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
-- An MCP relay inside a bot can't call `mcp_server.report_sign_in`, since it can't reach `takod`. It ignores that. The runner must learn another way that a bot's server needs sign-in.
-- The runner must stop every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.
+- Built with the runner: `check` when `takod` starts, `sandbox.check`, both wraps, the second start after a fallback, the diff in the run, the bot scope with `run(git commit *)`, and `takod`'s commit.
+- Left: the pause after a changed value. It comes with the triggers, since only they start a bot without you.
+- The runner passes real paths, made with `canonicalize`. A path through a link, like a `TAKO_HOME` link, doesn't match, so a hidden folder would stay readable.
+- An MCP relay inside a bot can't call `mcp_server.report_sign_in`, since it can't reach `takod`. It ignores that. So a relayed server that needs a sign-in only fails its calls.
+- The runner stops every process the bot started before it reads the watched values again. A process left running could change `~/.claude.json` after the check.
 
 The network proxy gets its own ADR and plan.
 

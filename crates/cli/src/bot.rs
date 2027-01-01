@@ -1,3 +1,5 @@
+pub mod run;
+
 use std::path::Path;
 
 use tako_protocol::bot::{Bot, BotContent, BotTrigger, BotsToReview};

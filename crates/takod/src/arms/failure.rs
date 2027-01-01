@@ -8,6 +8,7 @@ use super::signed_out::{self, Said};
 use crate::acp::process::AgentProcess;
 use crate::activity;
 use crate::agents::start::NotReady;
+use crate::bots;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
 use crate::loops;
@@ -52,6 +53,7 @@ impl Failing<'_> {
     pub fn arm_failed(&self, daemon: &Arc<Daemon>, failure: &Failure, way_back: WayBack) {
         let shown = self.shown(daemon, failure);
         activity::turn_failed(daemon, self.arm, &shown.message);
+        bots::run::failed(daemon, self.arm, &shown.message);
         if daemon.arm_failed(shown, way_back) {
             super::drain(daemon, self.agent);
         }
@@ -65,6 +67,7 @@ impl Failing<'_> {
     pub fn turn_failed(&self, daemon: &Arc<Daemon>, failure: &Failure) {
         let shown = self.shown(daemon, failure);
         activity::turn_failed(daemon, self.arm, &shown.message);
+        bots::run::failed(daemon, self.arm, &shown.message);
         daemon.notify_apps(method::ARM_TURN_FAILED, shown);
     }
 

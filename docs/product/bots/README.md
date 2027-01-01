@@ -31,6 +31,20 @@ A schedule runs no agent. For agent work at set times, give a bot a cron trigger
 - **Local only.** Bots run on your computer, in a sandbox: a bot writes only to its own worktree, and can't read your keys. tako commits its changes and pushes them only to `tako/` branches, then opens draft PRs. See [ADR 0014](../../adrs/0014-trust-sandbox.md).
 - **No learning gates.** tako doesn't ask you to predict or explain back.
 
+## Run a bot
+
+The Bots page isn't there yet. Until then, start a bot from a terminal:
+
+```sh
+tako bot list
+tako bot run inbox-triage
+tako bot stop inbox-triage
+```
+
+`tako bot run` waits for the bot and prints its report: what it did, its commit, and what tako refused. Each refused command comes with the rule that allows it. Add that rule to the bot's `permissions`, and start it again. The bot goes on when you close the terminal.
+
+Triggers, memory, loops, and pull requests come next. For now, a bot starts only when you start it.
+
 ## Where bots live
 
 A bot is one Markdown file. The body is its goal. The frontmatter holds the rest: its face, trigger, loop, knowledge, MCP servers, permission mode, rules, and reports. See [ADR 0018](../../adrs/0018-bot-files.md) for the format and a full example.

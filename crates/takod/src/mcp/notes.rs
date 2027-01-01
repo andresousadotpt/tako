@@ -5,6 +5,7 @@ use tako_protocol::index::{DocKind, DocsSearchParams};
 use tako_protocol::storage::RepoId;
 use tako_redact::{redact, redact_counted};
 
+use super::bot_tools::Reach;
 use super::output::{self, Around};
 use super::untrusted::Blocks;
 use crate::attach_methods::arm_record;
@@ -19,12 +20,16 @@ const MOST_LETTERS_IN_A_SNIPPET: usize = 300;
 
 pub struct NotesFor {
     repos: Option<Vec<RepoId>>,
+    knowledge_files: bool,
 }
 
 impl NotesFor {
     pub fn arm(daemon: &Daemon, arm: &ArmId) -> NotesFor {
+        let reach = Reach::of(daemon, arm);
         let session = arm_record(daemon, arm).ok().map(|(file, _)| file);
+        let session = session.filter(|_| reach.notes);
         NotesFor {
+            knowledge_files: reach.library,
             repos: session.map(|file| file.repos.into_iter().map(|own| own.repo).collect()),
         }
     }
@@ -35,8 +40,12 @@ impl NotesFor {
         query: &str,
         limit: Option<u32>,
     ) -> Result<Vec<ArmDoc>, StoreError> {
-        let mut kinds = vec![DocKind::Knowledge];
+        let mut kinds = Vec::new();
+        kinds.extend(self.knowledge_files.then_some(DocKind::Knowledge));
         kinds.extend(self.repos.is_some().then_some(DocKind::Note));
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
         let params = DocsSearchParams {
             query: query.to_string(),
             kinds,
@@ -137,6 +146,7 @@ mod tests {
 
     fn an_arm_in(repos: &[&str]) -> NotesFor {
         NotesFor {
+            knowledge_files: true,
             repos: Some(repos.iter().map(|id| repo(id)).collect()),
         }
     }

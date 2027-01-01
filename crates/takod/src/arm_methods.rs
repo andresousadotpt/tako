@@ -28,7 +28,7 @@ use crate::arms::limits::Limits;
 use crate::arms::model::{EffortChoice, ModelPlan};
 use crate::arms::other_folder::OtherFolder;
 use crate::arms::place::Place;
-use crate::arms::runner::{self, ArmSpec};
+use crate::arms::runner::{self, ArmSpec, BotSpec};
 use crate::arms::workplace::Workplace;
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods;
@@ -172,13 +172,16 @@ pub async fn start_arm(
     let (arm, commands) = daemon.arms().add(&new.session, &target.repo, &new.agent);
     let workplace = match target.joins {
         Some(place) => Workplace::Join(place),
-        None => Workplace::Create(NewWorktree::for_arm(
-            &daemon.config().home,
-            &target.folder,
-            &target.repo,
-            &new.session,
-            &arm,
-        )),
+        None => {
+            let worktree = NewWorktree::for_arm(
+                &daemon.config().home,
+                &target.folder,
+                &target.repo,
+                &new.session,
+                &arm,
+            );
+            Workplace::Create(worktree.on_the_branch_of(file.bot.as_ref()))
+        }
     };
     let placement = Placement {
         repo: target.repo,
@@ -295,6 +298,7 @@ pub fn arm_spec(
     let spec = read_only_spec(daemon, &file.session, arm, agent, placement, plan, model);
     ArmSpec {
         mode: file.mode,
+        bot: file.bot.as_ref().map(BotSpec::of),
         ..spec
     }
 }
@@ -325,6 +329,7 @@ pub fn read_only_spec(
         deny: profile.and_then(|profile| profile.deny),
         limits: None,
         rules: None,
+        bot: None,
         model: ModelPlan {
             resolved: model,
             profile_models: daemon.agents().models(agent),
@@ -503,6 +508,11 @@ pub async fn stop_every_arm(daemon: &Daemon) {
         stop_all_of(daemon, &arms, StopKind::Quit),
     )
     .await;
+}
+
+pub async fn end_arms_of_a_bot(daemon: &Daemon, run: &SessionId) {
+    let arms = daemon.arms().of_session(run);
+    stop_all_of(daemon, &arms, StopKind::BotRunEnds).await;
 }
 
 pub async fn stop_arms(daemon: &Daemon, arms: &[ArmId]) {

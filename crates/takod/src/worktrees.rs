@@ -32,6 +32,7 @@ use tako_protocol::types::SessionId;
 
 pub use self::copies_of::copies_of;
 use self::place::is_missing;
+use crate::bots::record::BotRecord;
 use crate::git::hooks::Hooks;
 use crate::git::{CHECKOUT_LIMIT, Git, GitError, LOCAL_LIMIT, commit};
 use crate::layout::FOLDER_MODE;
@@ -79,6 +80,16 @@ impl NewWorktree {
             base: None,
             base_branch: None,
             hooks: hooks_of(home, repo),
+        }
+    }
+
+    pub fn on_the_branch_of(self, bot: Option<&BotRecord>) -> NewWorktree {
+        match bot {
+            Some(bot) => NewWorktree {
+                branch: bot.branch(),
+                ..self
+            },
+            None => self,
         }
     }
 }

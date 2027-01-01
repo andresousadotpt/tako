@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"bot.stop","params":{"bot":{"name":"fix-ci","repo":"github.com/acme/api"}}}

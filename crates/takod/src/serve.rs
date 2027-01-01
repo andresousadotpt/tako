@@ -18,7 +18,7 @@ use crate::notes::trash;
 use crate::practice::try_it;
 use crate::scratch::removal::{self, SetAside};
 use crate::{
-    agent_methods, arm_methods, attach_methods, layout, learning, mcp, pull_request_story,
+    agent_methods, arm_methods, attach_methods, bots, layout, learning, mcp, pull_request_story,
     pull_requests, save_as_methods, schedules, start, storage, terminal_methods, worktrees,
 };
 
@@ -70,6 +70,7 @@ pub async fn serve(
     let listener = start::bind_socket(&home)?;
     let daemon = Arc::new(Daemon::new(config));
     daemon.load_sessions();
+    bots::run::left_by_a_stopped_takod(&daemon);
     workplace::list_folders_of_every_session(&daemon).await;
     worktrees::record::keep_missing(&daemon).await;
     save_as_methods::settle_stopped_saves(&daemon);
@@ -82,6 +83,8 @@ pub async fn serve(
     let _mcp = mcp::server::start(&daemon).await;
     learning::after_a_restart(&daemon);
     schedules::watch::start(&daemon);
+    let checking = Arc::clone(&daemon);
+    tokio::spawn(async move { bots::confine::state(&checking).await });
     let mut connections = JoinSet::new();
     let reason = accept_until_stopped(&daemon, &listener, &mut connections, shutdown).await;
     drop(listener);

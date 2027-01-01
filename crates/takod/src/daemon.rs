@@ -1,4 +1,5 @@
 pub mod arm_records;
+mod bot_runs;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -33,6 +34,7 @@ use crate::agents::Agents;
 use crate::arms::Arms;
 use crate::arms::kept_agent::KeptAgent;
 use crate::arms::side_agent::SideJob;
+use crate::bots::Bots;
 use crate::business_knowledge::Offers;
 use crate::clients::{Clients, ConnectionId, Outbox};
 use crate::config::Config;
@@ -126,6 +128,11 @@ impl Shared {
         }
     }
 
+    fn works_for_a_bot(&self, arm: &ArmId) -> bool {
+        let record = self.sessions.record(arm);
+        record.is_some_and(|(file, _)| !file.is_yours())
+    }
+
     fn notify_apps(&self, method: &str, params: impl Serialize) {
         let params = serde_json::to_value(params).ok();
         self.clients.notify_apps(&Notification::new(method, params));
@@ -168,6 +175,7 @@ pub struct Daemon {
     practice_tries: Tries,
     rule_offers: Offers,
     schedules: Schedules,
+    bots: Bots,
     shared: Mutex<Shared>,
     stop: watch::Sender<Option<StopReason>>,
     next_connection: AtomicU64,
@@ -206,6 +214,7 @@ impl Daemon {
             practice_tries: Tries::default(),
             rule_offers: Offers::default(),
             schedules: Schedules::new(&config.home, config.clock.now().timestamp()),
+            bots: Bots::default(),
             shared: Mutex::new(Shared {
                 sessions: Sessions::new(&config.home),
                 tasks: Tasks::new(&config.home),
@@ -305,6 +314,10 @@ impl Daemon {
 
     pub fn schedules(&self) -> &Schedules {
         &self.schedules
+    }
+
+    pub fn bots(&self) -> &Bots {
+        &self.bots
     }
 
     pub fn rule_offers(&self) -> &Offers {
@@ -475,7 +488,7 @@ impl Daemon {
 
     pub fn newest_arm(&self) -> Option<ArmRecord> {
         let shared = self.shared();
-        let mut files = shared.sessions.newest_first().iter();
+        let mut files = shared.sessions.yours();
         files.find_map(|file| file.arms.last().cloned())
     }
 
@@ -687,7 +700,9 @@ impl Daemon {
         }
         self.worktrees.plan_again();
         let mut shared = self.shared();
-        shared.work.arms += 1;
+        if !shared.works_for_a_bot(arm) {
+            shared.work.arms += 1;
+        }
         shared.notify_status_changed(&self.terminals);
         self.send_session_states(&mut shared);
     }
@@ -728,7 +743,9 @@ impl Daemon {
         self.worktrees.turn_ended(arm);
         let is_idle_drain = {
             let mut shared = self.shared();
-            shared.work.arms = shared.work.arms.saturating_sub(1);
+            if !shared.works_for_a_bot(arm) {
+                shared.work.arms = shared.work.arms.saturating_sub(1);
+            }
             shared.notify_status_changed(&self.terminals);
             self.send_session_states(&mut shared);
             shared.draining && shared.work.is_idle()
@@ -755,6 +772,9 @@ impl Daemon {
         state::add_waits(&mut states, shared.tasks.waits());
         state::add_waits(&mut states, shared.sessions.with_a_failed_arm());
         state::add_ended_pull_requests(&mut states, self.pull_requests.ended());
+        for file in shared.sessions.of_bots() {
+            states.remove(&file.session);
+        }
         states
     }
 

@@ -23,6 +23,7 @@ use self::file::{ArmRecord, SessionFile};
 use self::pull_request::PullRequestRecord;
 use self::state::States;
 use crate::arms::holder::Holder;
+use crate::bots::record::BotRecord;
 use crate::scratch;
 
 pub const SESSIONS: &str = "sessions";
@@ -48,6 +49,13 @@ pub struct Opened {
 pub struct TakenOut {
     pub file: SessionFile,
     position: usize,
+}
+
+#[derive(Debug)]
+pub struct NewBotRun {
+    pub record: BotRecord,
+    pub mode: PermissionMode,
+    pub folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -88,8 +96,35 @@ impl Sessions {
         self.add(new)
     }
 
+    pub fn open_for_a_bot(&mut self, new: NewBotRun) -> io::Result<Opened> {
+        let NewBotRun {
+            mut record,
+            mode,
+            folder,
+        } = new;
+        let wanted = format!("{}-{}", record.bot.name, record.run);
+        let session = self.free_name(&wanted);
+        let run = session.0.strip_prefix(&format!("{}-", record.bot.name));
+        record.run = run.unwrap_or(&session.0).to_string();
+        let mut file = match folder {
+            Some(folder) => SessionFile::new(session, mode, vec![folder]),
+            None => self.new_file_in_a_scratch_folder(session, mode)?,
+        };
+        file.title = Some(record.bot.name.clone());
+        file.picked_mode = true;
+        file.bot = Some(record);
+        self.add(file)
+    }
+
     fn new_file_with_no_folder(&self, mode: PermissionMode) -> io::Result<SessionFile> {
-        let session = self.free_id(&[]);
+        self.new_file_in_a_scratch_folder(self.free_id(&[]), mode)
+    }
+
+    fn new_file_in_a_scratch_folder(
+        &self,
+        session: SessionId,
+        mode: PermissionMode,
+    ) -> io::Result<SessionFile> {
         let folder = scratch::make(&self.home, &session)?;
         let mut new = SessionFile::new(session, mode, vec![folder]);
         new.has_scratch_folder = true;
@@ -158,7 +193,15 @@ impl Sessions {
     }
 
     pub fn count(&self) -> u32 {
-        u32::try_from(self.newest_first.len()).unwrap_or(u32::MAX)
+        u32::try_from(self.yours().count()).unwrap_or(u32::MAX)
+    }
+
+    pub fn yours(&self) -> impl Iterator<Item = &SessionFile> {
+        self.newest_first.iter().filter(|file| file.is_yours())
+    }
+
+    pub fn of_bots(&self) -> impl Iterator<Item = &SessionFile> {
+        self.newest_first.iter().filter(|file| !file.is_yours())
     }
 
     pub fn get(&self, session: &SessionId) -> Option<&SessionFile> {
@@ -189,8 +232,7 @@ impl Sessions {
     }
 
     pub fn list(&self, states: &States) -> Vec<SessionSummary> {
-        self.newest_first
-            .iter()
+        self.yours()
             .map(|file| {
                 let standing = state::of(states, &file.session);
                 SessionSummary {
@@ -318,6 +360,7 @@ impl Sessions {
     fn position_of(&self, folders: &[PathBuf]) -> Option<usize> {
         self.newest_first.iter().position(|session| {
             session.folders == folders
+                && session.is_yours()
                 && session.first_message.is_none()
                 && session.pull_request.is_none()
         })
@@ -352,7 +395,11 @@ impl Sessions {
             || name::FALLBACK.to_string(),
             |folder| name::from_folder(folder),
         );
-        SessionId(name::unique(&wanted, |candidate| self.is_taken(candidate)))
+        self.free_name(&wanted)
+    }
+
+    fn free_name(&self, wanted: &str) -> SessionId {
+        SessionId(name::unique(wanted, |candidate| self.is_taken(candidate)))
     }
 
     fn is_taken(&self, candidate: &str) -> bool {

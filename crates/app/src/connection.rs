@@ -171,6 +171,7 @@ fn can_change_a_session(method: &str) -> bool {
             | method::AGENT_LIST_CHANGED
             | method::ARM_FILE_CHANGED
             | method::ARM_UPDATE
+            | method::BOT_CHANGED
             | method::FILE_TEXT_FOUND
             | method::INDEX_PROGRESS
             | method::LANGUAGE_SERVER_CHANGED

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tako_protocol::arm::ArmId;
 use tako_protocol::index::{CodeHit, CodeSearchParams, DocHit, DocKind, RootKind, RootState};
 
+use super::bot_tools::{self, Reach};
 use super::learner_get;
 use super::notes::{self, NotesFor};
 use super::output::{self, Around, Listing};
@@ -25,6 +26,7 @@ pub const READING_TOOLS: [&str; 4] = [SEARCH, READ, history::HISTORY, learner_ge
 pub const ARM_DOC_KINDS: [DocKind; 2] = [DocKind::Note, DocKind::Knowledge];
 
 const SEARCH_ABOUT: &str = "Search tako's knowledge library, notes, and knowledge files, or the code in the library. Returns titles, paths, and short snippets. Call read on a path for the whole file.";
+const NO_LIBRARY: &str = "Your file doesn't give you the knowledge library.";
 const READ_ABOUT: &str = "Read one file that a search result named. Long files come in parts: call again with the offset the result gives.";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -59,6 +61,11 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
         .into_iter()
         .map(|tool| with_the_profiles_meta(tool, grant))
         .collect();
+    if let Some(bot) = bot_tools::setup_of(daemon, &grant.arm) {
+        tools.push(bot_tools::done_tool());
+        tools.retain(|tool| bot_tools::may_call(&bot, &tool.name));
+        return tools;
+    }
     tools.push(learner_get::tool());
     tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
@@ -116,7 +123,10 @@ pub async fn call(
     arguments: Option<JsonObject>,
 ) -> CallToolResult {
     let arguments = Value::Object(arguments.unwrap_or_default());
+    let bot = bot_tools::setup_of(&daemon, arm);
     let outcome = match name {
+        _ if bot.is_some_and(|bot| !bot_tools::may_call(&bot, name)) => Err(no_such_tool(name)),
+        bot_tools::DONE => bot_tools::done(&daemon, arm, arguments),
         SEARCH => match serde_json::from_value(arguments) {
             Ok(args) => search(daemon, arm, args).await,
             Err(error) => Err(format!("The search arguments are wrong: {error}.")),
@@ -138,12 +148,16 @@ pub async fn call(
         loop_tools::BLANK_LEAVE => blank::leave(&daemon, arm, arguments),
         loop_tools::STEP_ADD => loop_tools::add_step(&daemon, arm, arguments),
         loop_tools::RESULT_SET => loop_tools::set_result(&daemon, arm, arguments),
-        _ => Err(format!("tako has no tool named {name}.")),
+        _ => Err(no_such_tool(name)),
     };
     match outcome {
         Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
         Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
     }
+}
+
+fn no_such_tool(name: &str) -> String {
+    format!("tako has no tool named {name}.")
 }
 
 async fn search(daemon: Arc<Daemon>, arm: &ArmId, args: SearchArgs) -> Result<String, String> {
@@ -174,6 +188,7 @@ struct Found {
 
 fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Found, String> {
     let rules = ReadRules::of(daemon, arm);
+    let reach = Reach::of(daemon, arm);
     let failed = |error: index::StoreError| format!("The search failed: {error}");
     match args.kind {
         SearchKind::Docs => {
@@ -195,12 +210,17 @@ fn run_search(daemon: &Daemon, arm: &ArmId, args: &SearchArgs) -> Result<Found, 
                     tako_docs.push(text);
                 }
             }
-            let library_docs = library_docs(daemon, &rules, args).map_err(failed)?;
+            let library_docs = if reach.library {
+                library_docs(daemon, &rules, args).map_err(failed)?
+            } else {
+                Vec::new()
+            };
             Ok(Found {
                 above,
                 hits: in_turns(tako_docs, library_docs, most_hits(args.limit)),
             })
         }
+        SearchKind::Code if !reach.library => Err(NO_LIBRARY.to_string()),
         SearchKind::Code => {
             let params = CodeSearchParams {
                 query: args.query.clone(),
@@ -332,6 +352,9 @@ async fn read(daemon: Arc<Daemon>, arm: &ArmId, args: ReadArgs) -> Result<String
         let path = readable_path(&home, &roots, &args.path)?;
         if is_a_note(&home, &path) {
             return read_note(&daemon, &arm, &path, &args);
+        }
+        if !Reach::of(&daemon, &arm).library {
+            return Err(NO_LIBRARY.to_string());
         }
         read_file(&path, &args)
     })

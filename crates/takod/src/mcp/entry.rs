@@ -7,12 +7,16 @@ use agent_client_protocol::v1::schema::{
 use tako_protocol::arm::ArmId;
 use tako_protocol::mcp_server::McpTransport;
 
+use super::bot_tools;
 use super::context::{self, PullRequestContext};
 use super::relay::{self, Relayed};
 use super::token::Grant;
 use super::{SERVER_NAME, server};
 use crate::daemon::Daemon;
 
+const ONLY_THE_LIBRARY: &str = "tako holds the user's knowledge library. Call tako's search tool before you answer from memory.";
+const ONLY_NOTES: &str =
+    "tako holds the user's notes. Call tako's search tool before you answer from memory.";
 pub const TOKEN_HEADER: &str = "Authorization";
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -97,16 +101,27 @@ fn reach<'a>(daemon: &'a Daemon, capabilities: &AgentCapabilities) -> Option<Rea
 }
 
 fn new_context(daemon: &Daemon, caller: &SetupFor<'_>) -> String {
-    let text = context_text(daemon);
+    let text = context_text(daemon, caller.arm);
     match &caller.pull_request {
         Some(theirs) => format!("{text}\n{}", theirs.line()),
         None => text,
     }
 }
 
-fn context_text(daemon: &Daemon) -> String {
-    let sources = context::source_names(&daemon.settings().values);
-    context::build(daemon.config().key_line, &sources)
+fn context_text(daemon: &Daemon, arm: &ArmId) -> String {
+    let key_line = daemon.config().key_line;
+    let linked = || context::source_names(&daemon.settings().values);
+    let Some(bot) = bot_tools::setup_of(daemon, arm) else {
+        return context::build(key_line, &linked());
+    };
+    let reach = bot_tools::Reach::of_a_bot(&bot);
+    let knowledge = match (reach.library, reach.notes) {
+        (true, true) => context::build(key_line, &linked()),
+        (true, false) => context::build(ONLY_THE_LIBRARY, &linked()),
+        (false, true) => ONLY_NOTES.to_string(),
+        (false, false) => return bot_tools::KEY_LINE.to_string(),
+    };
+    format!("{}\n{knowledge}", bot_tools::KEY_LINE)
 }
 
 pub fn http_entry(address: SocketAddr, token: &str) -> McpServer {

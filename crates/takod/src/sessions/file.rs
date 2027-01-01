@@ -19,6 +19,7 @@ use crate::arms::limits::Limits;
 use crate::arms::place::Place;
 use crate::arms::queued::QueuedPrompt;
 use crate::atomic;
+use crate::bots::record::BotRecord;
 use crate::copies::yours::Written;
 use crate::learner::events::OneSession;
 use crate::model_settings::Resolved;
@@ -67,6 +68,8 @@ pub struct SessionFile {
     pub debt_reminded: bool,
     #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
     pub loop_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<BotRecord>,
     #[serde(default)]
     pub arms: Vec<ArmRecord>,
 }
@@ -185,6 +188,7 @@ impl SessionFile {
             arms_off: Vec::new(),
             debt_reminded: false,
             loop_name: None,
+            bot: None,
             arms: Vec::new(),
         }
     }
@@ -194,6 +198,10 @@ impl SessionFile {
             name: &self.session,
             made_at: self.session_made_at.as_deref(),
         }
+    }
+
+    pub fn is_yours(&self) -> bool {
+        self.bot.is_none()
     }
 
     pub fn shows(&self, worktree: &Path) -> bool {

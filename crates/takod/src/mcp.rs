@@ -1,6 +1,7 @@
 pub mod agent_add;
 pub mod asked;
 mod blank;
+pub mod bot_tools;
 pub mod check;
 pub mod coach_tools;
 mod concepts;

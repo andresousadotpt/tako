@@ -49,6 +49,8 @@ fn run_command(cli: &mut Cli, command: Command) -> Result<(), Failure> {
         Command::Open(folders) => open::open(cli, folders),
         Command::Attach { session, arm } => attach::attach(cli, session, arm),
         Command::BotList => bot::list(cli),
+        Command::BotRun(name) => bot::run::run(cli, &name),
+        Command::BotStop(name) => bot::run::stop(cli, &name),
         Command::Check(folders) => check::check(cli, folders),
         Command::Restart => restart::restart(cli),
         Command::McpRelay { mode, url } => mcp_relay::run_on_stdio(mode, &url),

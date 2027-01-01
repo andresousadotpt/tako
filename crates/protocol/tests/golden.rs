@@ -29,7 +29,9 @@ use tako_protocol::ask::{ErrorAskParams, ErrorAskResult, ErrorSource, FirstMessa
 use tako_protocol::attach::{ArmAttachResult, ArmBusyData, ArmCliStartedParams, NoAttachData};
 use tako_protocol::blank::{Blank, BlankCheck, BlankReply, BlankState, TaskBlankParams, Versions};
 use tako_protocol::bot::{
-    Bot, BotContent, BotFields, BotId, BotList, BotTrigger, BotsToReview, Face, Reports,
+    Bot, BotContent, BotFields, BotId, BotList, BotParams, BotRun, BotRunState, BotRuns,
+    BotStarted, BotTrigger, BotWork, BotsToReview, ConfigChange, Face, Refusal, Reports,
+    SandboxCheck, StartedBy,
 };
 use tako_protocol::business_knowledge::{
     KeepRuleParams, KeepRuleResult, KeptRules, KeptRulesParams, RuleInAPromptParams,
@@ -7101,7 +7103,81 @@ fn bot_messages() -> Vec<(&'static str, String)> {
     vec![
         ("bot-list-request", request(method::BOT_LIST, None)),
         ("bot-list-result", result(bot_list())),
+        ("bot-run-request", request(method::BOT_RUN, Some(bot()))),
+        ("bot-run-result", result(BotStarted { run: bot_run_id() })),
+        ("bot-stop-request", request(method::BOT_STOP, Some(bot()))),
+        ("bot-runs-request", request(method::BOT_RUNS, Some(bot()))),
+        ("bot-runs-result", result(bot_runs())),
+        ("bot-changed", notification(method::BOT_CHANGED, Empty {})),
+        (
+            "sandbox-check-request",
+            request(method::SANDBOX_CHECK, None),
+        ),
+        ("sandbox-check-ready-result", result(SandboxCheck::Ready)),
+        (
+            "sandbox-check-missing-result",
+            result(SandboxCheck::Missing {
+                reason: "sandbox-exec isn't on this Mac.".to_string(),
+            }),
+        ),
     ]
+}
+
+fn bot() -> Value {
+    value(BotParams {
+        bot: BotId {
+            repo: Some(RepoId("github.com/acme/api".to_string())),
+            name: "fix-ci".to_string(),
+        },
+    })
+}
+
+fn bot_run_id() -> SessionId {
+    SessionId("fix-ci-2026-12-18-0900".to_string())
+}
+
+fn bot_runs() -> BotRuns {
+    let done = BotRun {
+        run: bot_run_id(),
+        started_by: StartedBy::You,
+        started: "2026-12-18T09:00:00Z".to_string(),
+        ended: Some("2026-12-18T09:12:00Z".to_string()),
+        state: BotRunState::Done,
+        report: Some("Fixed the flaky upload test.".to_string()),
+        why: None,
+        problems: vec!["Sign in to linear in a session first.".to_string()],
+        refusals: vec![Refusal {
+            what: "npm publish".to_string(),
+            allowed_by: vec!["run(npm publish)".to_string()],
+        }],
+        only_the_agents_sandbox: Some("sandbox-exec isn't on this Mac.".to_string()),
+        config_changes: vec![ConfigChange {
+            file: PathBuf::from("/Users/example/.claude.json"),
+            field: "/mcpServers".to_string(),
+            before: None,
+            after: Some("{}".to_string()),
+        }],
+        work: Some(BotWork {
+            folder: PathBuf::from("/Users/example/.tako/worktrees/r1/fix-ci/claude-1"),
+            branch: Some("tako/fix-ci/2026-12-18-0900".to_string()),
+            commit: Some("1a2b3c4d".to_string()),
+        }),
+    };
+    let stuck = BotRun {
+        run: SessionId("fix-ci-2026-12-17-0900".to_string()),
+        state: BotRunState::Stuck,
+        report: None,
+        why: Some("I stopped making progress.".to_string()),
+        problems: Vec::new(),
+        refusals: Vec::new(),
+        only_the_agents_sandbox: None,
+        config_changes: Vec::new(),
+        work: None,
+        ..done.clone()
+    };
+    BotRuns {
+        runs: vec![done, stuck],
+    }
 }
 
 fn bot_list() -> BotList {

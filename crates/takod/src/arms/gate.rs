@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use agent_client_protocol::v1::schema::{PermissionOptionKind, RequestPermissionRequest};
 use tako_protocol::agent::PermissionMode;
 use tako_protocol::arm::ArmId;
+use tako_protocol::bot::Refusal;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 
@@ -16,12 +17,17 @@ use crate::acp::request;
 use crate::agents::deny::{self, Delivery, Denied};
 use crate::agents::profile::Deny;
 use crate::agents::requests::Requests;
+use crate::bots::record::Setup;
 use crate::daemon::Daemon;
-use crate::rules::RuleSet;
-use crate::rules::load::{self, RuleCache};
+use crate::notes::title::cut;
+use crate::rules::load::{self, Own, RuleCache};
 use crate::rules::own_edits::OwnEdits;
 use crate::rules::paths::PathBases;
 use crate::rules::suggest;
+use crate::rules::{RuleSet, Verdict};
+
+const A_TOOL: &str = "a tool";
+const LONGEST_REFUSAL: usize = 300;
 
 pub struct ArmGate {
     arm: ArmId,
@@ -32,6 +38,7 @@ pub struct ArmGate {
     requests: Option<Requests>,
     deny: Option<Deny>,
     limits: Option<Limits>,
+    bot: Option<Setup>,
     cache: RuleCache,
     is_unattended: bool,
 }
@@ -47,8 +54,9 @@ impl ArmGate {
             requests: spec.requests.clone(),
             deny: spec.deny.clone(),
             limits: spec.limits.clone(),
+            bot: spec.bot.as_ref().map(|bot| bot.setup.clone()),
             cache: RuleCache::default(),
-            is_unattended: false,
+            is_unattended: spec.bot.is_some(),
         }
     }
 
@@ -93,6 +101,40 @@ impl ArmGate {
         }
     }
 
+    pub fn refusal(
+        &self,
+        daemon: &Daemon,
+        modes: &ArmModes,
+        request: &RequestPermissionRequest,
+        decision: &Decision,
+    ) -> Option<Refusal> {
+        if self.bot.is_none() || !is_refused(request, decision) {
+            return None;
+        }
+        let tool_call = serde_json::to_value(&request.tool_call).unwrap_or_default();
+        let requests = self.requests.as_ref();
+        let actions = request::actions(&tool_call, requests);
+        let rules = self.rules(daemon);
+        let read_only = modes.mode() == Some(PermissionMode::ReadOnly);
+        let is_denied = matches!(rules.verdict(&actions, read_only), Verdict::Deny(_));
+        let allowed_by = if is_denied || read_only {
+            Vec::new()
+        } else {
+            suggest::suggested_rules(&actions, &rules, &self.bases(daemon).roots)
+        };
+        let what = request::command_line(&tool_call, requests)
+            .or_else(|| request::url(&tool_call, requests))
+            .or_else(|| request.tool_call.fields.title.clone())
+            .unwrap_or_else(|| A_TOOL.to_string());
+        Some(Refusal {
+            what: cut(
+                &tako_redact::redact(&what, &daemon.secret_values()),
+                LONGEST_REFUSAL,
+            ),
+            allowed_by,
+        })
+    }
+
     fn trusted_repo_folder(&self, daemon: &Daemon) -> Option<PathBuf> {
         let file = daemon.session_file(&self.session).ok()?;
         let folder = file.folder_of(&self.repo)?.to_path_buf();
@@ -123,9 +165,9 @@ impl ArmGate {
 
     fn rules(&self, daemon: &Daemon) -> Arc<RuleSet> {
         let folders = daemon.session_folders(&self.session).unwrap_or_default();
-        let limits = self.limits.as_ref();
+        let own = Own::of(self.limits.as_ref(), self.bot.as_ref());
         self.cache
-            .rules_for_arm(daemon, &folders, self.bases(daemon), limits)
+            .rules_for_arm(daemon, &folders, self.bases(daemon), own)
     }
 
     fn bases(&self, daemon: &Daemon) -> PathBases {
@@ -135,4 +177,20 @@ impl ArmGate {
             .collect();
         load::bases(daemon, &roots)
     }
+}
+
+fn is_refused(request: &RequestPermissionRequest, decision: &Decision) -> bool {
+    let Decision::Answer(answer) = decision else {
+        return true;
+    };
+    let picked = request
+        .options
+        .iter()
+        .find(|option| option.option_id == *answer);
+    picked.is_some_and(|option| {
+        matches!(
+            option.kind,
+            PermissionOptionKind::RejectOnce | PermissionOptionKind::RejectAlways
+        )
+    })
 }

@@ -395,6 +395,18 @@ impl Connection {
                 definition_methods::create(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::BOT_LIST => self.reply_later(id, bot_methods::list(Arc::clone(&self.daemon))),
+            method::BOT_RUN => self.reply_later(
+                id,
+                bot_methods::run(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_STOP => self.reply_later(
+                id,
+                bot_methods::stop(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::BOT_RUNS => self.reply(id, bot_methods::runs(&self.daemon, params)),
+            method::SANDBOX_CHECK => {
+                self.reply_later(id, bot_methods::check_sandbox(Arc::clone(&self.daemon)))
+            }
             method::SCHEDULE_LIST => {
                 self.reply_later(id, schedule_methods::list(Arc::clone(&self.daemon)))
             }

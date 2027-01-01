@@ -16,6 +16,7 @@ use crate::arms::runner;
 use crate::arms::workplace::{OldAgentSession, Workplace};
 use crate::arms::{self, Command, StopKind};
 use crate::attach_methods::arm_record;
+use crate::bots;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::{Claim, Wanted};
 use crate::params::field;
@@ -111,7 +112,11 @@ pub async fn bring_back(daemon: &Arc<Daemon>, arm: &ArmId) {
     let Ok((file, record)) = arm_record(daemon, arm) else {
         return;
     };
-    if file.saving.is_some() || !record.can_come_back() || record.failure.is_some() {
+    if !file.is_yours()
+        || file.saving.is_some()
+        || !record.can_come_back()
+        || record.failure.is_some()
+    {
         return;
     }
     match identify_folders_of(daemon, &file).await {
@@ -167,6 +172,7 @@ struct ComingBack<'a> {
 }
 
 async fn revive(daemon: &Arc<Daemon>, coming_back: &ComingBack<'_>) -> Result<Revived, RpcError> {
+    bots::run::refuse_outside_a_run(daemon, coming_back.file)?;
     let record = coming_back.record;
     let may_be_new = coming_back.restarts || record.failure.is_some();
     let agent_session = old_agent_session(record, may_be_new)?;
@@ -277,13 +283,14 @@ fn first_way_in(daemon: &Daemon, coming_back: &ComingBack<'_>) -> Result<WayIn, 
     if let Some(place) = arm_methods::your_folder(identified, &record.repo, folder) {
         return Ok(WayIn::First(place));
     }
-    Ok(WayIn::New(NewWorktree::for_arm(
+    let worktree = NewWorktree::for_arm(
         &daemon.config().home,
         folder,
         &record.repo,
         &file.session,
         &record.arm,
-    )))
+    );
+    Ok(WayIn::New(worktree.on_the_branch_of(file.bot.as_ref())))
 }
 
 pub fn worktree_on_disk(record: &ArmRecord) -> Result<&Worktree, RpcError> {

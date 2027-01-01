@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -6,13 +7,55 @@ use tako_protocol::rule::{RuleList, RuleScope};
 
 use super::paths::PathBases;
 use super::repo::{self, RepoRules};
+use super::rule::RuleType;
 use super::scope::{self, Broken, Merged, Source};
 use super::set::RuleSet;
 use crate::arms::limits::Limits;
+use crate::bots::record::Setup;
 use crate::daemon::Daemon;
 use crate::layout;
 
 pub const PERMISSIONS_KEY: &str = "permissions";
+
+#[derive(Debug, Clone, Copy)]
+pub enum Own<'a> {
+    Nothing,
+    Arm(&'a Limits),
+    Bot(&'a Setup),
+}
+
+impl<'a> Own<'a> {
+    pub fn of(limits: Option<&'a Limits>, bot: Option<&'a Setup>) -> Own<'a> {
+        match (bot, limits) {
+            (Some(bot), _) => Own::Bot(bot),
+            (None, Some(limits)) => Own::Arm(limits),
+            (None, None) => Own::Nothing,
+        }
+    }
+
+    fn sources(self) -> Vec<Source> {
+        let source = |scope, lists: &Value| Source {
+            scope,
+            file: None,
+            lists: lists.clone(),
+        };
+        match self {
+            Own::Nothing => Vec::new(),
+            Own::Arm(limits) => vec![source(RuleScope::Repo, &limits.permissions)],
+            Own::Bot(bot) => vec![
+                scope::shipped_for_bots(),
+                source(RuleScope::Bot, &bot.permissions),
+            ],
+        }
+    }
+
+    fn denied(self) -> BTreeSet<RuleType> {
+        match self {
+            Own::Arm(limits) => limits.denied(),
+            Own::Nothing | Own::Bot(_) => BTreeSet::new(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 struct Inputs {
@@ -28,7 +71,7 @@ pub struct RuleCache {
 
 impl RuleCache {
     pub fn rules(&self, daemon: &Daemon, folders: &[PathBuf], bases: PathBases) -> Arc<RuleSet> {
-        self.rules_for_arm(daemon, folders, bases, None)
+        self.rules_for_arm(daemon, folders, bases, Own::Nothing)
     }
 
     pub fn rules_for_arm(
@@ -36,7 +79,7 @@ impl RuleCache {
         daemon: &Daemon,
         folders: &[PathBuf],
         bases: PathBases,
-        limits: Option<&Limits>,
+        own: Own<'_>,
     ) -> Arc<RuleSet> {
         let inputs = Inputs {
             global: global_lists(daemon),
@@ -49,8 +92,8 @@ impl RuleCache {
         {
             return Arc::clone(rules);
         }
-        let merged = merge(daemon, &inputs.global, &inputs.repos, limits);
-        let denied = limits.map(Limits::denied).unwrap_or_default();
+        let merged = merge(daemon, &inputs.global, &inputs.repos, own);
+        let denied = own.denied();
         let rules = Arc::new(RuleSet::compile(&merged, &inputs.bases).without(denied));
         *last = Some((inputs, Arc::clone(&rules)));
         rules
@@ -63,10 +106,10 @@ pub fn bases(daemon: &Daemon, roots: &[PathBuf]) -> PathBases {
 
 pub fn merged(daemon: &Daemon, folders: &[PathBuf]) -> Merged {
     let repos = repo::read(daemon, folders);
-    merge(daemon, &global_lists(daemon), &repos, None)
+    merge(daemon, &global_lists(daemon), &repos, Own::Nothing)
 }
 
-fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules], limits: Option<&Limits>) -> Merged {
+fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules], own: Own<'_>) -> Merged {
     let mut sources = vec![
         scope::shipped(),
         Source {
@@ -102,11 +145,7 @@ fn merge(daemon: &Daemon, global: &Value, repos: &[RepoRules], limits: Option<&L
             }),
         }
     }
-    sources.extend(limits.map(|limits| Source {
-        scope: RuleScope::Repo,
-        file: None,
-        lists: limits.permissions.clone(),
-    }));
+    sources.extend(own.sources());
     let mut merged = scope::merge(&sources);
     merged.broken.extend(unreadable);
     merged

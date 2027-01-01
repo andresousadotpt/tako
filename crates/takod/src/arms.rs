@@ -74,6 +74,7 @@ pub enum StopKind {
     Attach,
     Quit,
     Restart,
+    BotRunEnds,
 }
 
 #[derive(Debug)]

@@ -211,6 +211,7 @@ fn spec(folder: &Path) -> ArmSpec {
             meta: serde_json::Map::new(),
         }),
         temp: folder.join("temp"),
+        bot: None,
     }
 }
 

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use tako_protocol::RpcError;
 use tako_protocol::bot::{BotId, BotsToReview};
 use tako_protocol::repo_or_folder::RepoOrFolder;
 use tako_protocol::storage::FileError;
@@ -14,6 +15,7 @@ use crate::switches::{self, InARepo, StartsOff, ToReview};
 pub struct Found {
     pub id: BotId,
     pub path: PathBuf,
+    pub folder: Option<PathBuf>,
     pub read: Result<Bot, FileError>,
     pub on: bool,
 }
@@ -40,10 +42,17 @@ impl From<InARepo<Bot>> for Found {
                 name: file.name,
             },
             path: file.path,
+            folder: Some(file.folder),
             read: file.read,
             on: file.on,
         }
     }
+}
+
+pub async fn one(daemon: &Arc<Daemon>, id: &BotId) -> Result<Found, RpcError> {
+    let mut bots = all(daemon).await.bots.into_iter();
+    bots.find(|found| found.id == *id)
+        .ok_or_else(|| RpcError::not_found("bot", &id.name))
 }
 
 pub async fn all(daemon: &Arc<Daemon>) -> AllFound {
@@ -80,6 +89,7 @@ fn yours(home: &Path) -> Vec<Found> {
                 name: file.name,
             },
             path: file.path,
+            folder: None,
             read: file.read,
             on: true,
         })

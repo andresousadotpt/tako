@@ -13,12 +13,12 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::process::Child;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::leftovers;
 use super::output::Tail;
 use super::stop::Stop;
 use crate::acp::group::Group;
 use crate::acp::inherited::keep_only_the_streams;
 use crate::acp::leader::{Ended, LeaderWatch};
+use crate::confined_processes;
 
 const LAST_WORDS_WAIT: Duration = Duration::from_secs(1);
 const EXIT_WAIT: Duration = Duration::from_secs(2);
@@ -82,7 +82,7 @@ pub async fn run(
     let status = timeout(EXIT_WAIT, child.wait()).await;
     let is_group_gone = status.is_ok() && !group.has_processes();
     drop(held);
-    let is_every_other_gone = leftovers::end_every(confined).await;
+    let is_every_other_gone = confined_processes::end_every(confined).await;
     let how = match until {
         Until::TooLong => How::TooLong,
         Until::Stopped => How::Stopped,

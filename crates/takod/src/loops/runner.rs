@@ -23,6 +23,7 @@ use crate::arm_methods::{self, Joined, NewArm};
 use crate::arms;
 use crate::arms::other_folder::OtherFolder;
 use crate::attach_methods::arm_record;
+use crate::bots;
 use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
@@ -187,6 +188,9 @@ fn an_arm_comes_after_the_gate(run: &TaskRun, cast: &Cast) -> bool {
 }
 
 pub fn arm_ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) {
+    if bots::run::arm_ended(daemon, arm, how) {
+        return;
+    }
     if learning::coach_ended(daemon, arm, how) || learning::scribe_ended(daemon, arm, how) {
         return;
     }

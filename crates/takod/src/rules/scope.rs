@@ -4,7 +4,7 @@ use serde_json::Value;
 use tako_protocol::rule::{RuleList, RuleScope};
 
 use super::rule::{self, Pattern, Rule};
-use super::shipped::SHIPPED_DENY;
+use super::shipped::{SHIPPED_DENY, SHIPPED_DENY_FOR_BOTS};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
@@ -41,6 +41,13 @@ pub fn shipped() -> Source {
         scope: RuleScope::Shipped,
         file: None,
         lists: serde_json::json!({ "deny": SHIPPED_DENY }),
+    }
+}
+
+pub fn shipped_for_bots() -> Source {
+    Source {
+        lists: serde_json::json!({ "deny": SHIPPED_DENY_FOR_BOTS }),
+        ..shipped()
     }
 }
 

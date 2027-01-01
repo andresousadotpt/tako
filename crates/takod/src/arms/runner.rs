@@ -58,6 +58,10 @@ use crate::agents::deny::{self, Delivery};
 use crate::agents::profile::{Deny, Modes};
 use crate::agents::requests::Requests;
 use crate::agents::start::StartPlan;
+use crate::bots;
+use crate::bots::fallback::BotSandbox;
+use crate::bots::record::{BotRecord, Setup};
+use crate::bots::{confine, servers};
 use crate::business_knowledge;
 use crate::daemon::Daemon;
 use crate::daemon::arm_records::WayBack;
@@ -107,6 +111,22 @@ pub struct ArmSpec {
     pub model: ModelPlan,
     pub plan: Option<StartPlan>,
     pub temp: PathBuf,
+    pub bot: Option<BotSpec>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BotSpec {
+    pub setup: Setup,
+    pub sandbox: BotSandbox,
+}
+
+impl BotSpec {
+    pub fn of(record: &BotRecord) -> BotSpec {
+        BotSpec {
+            setup: record.setup.clone(),
+            sandbox: BotSandbox::Tako,
+        }
+    }
 }
 
 impl ArmSpec {
@@ -151,7 +171,8 @@ impl ArmSpec {
     }
 
     fn takes_your_servers(&self) -> bool {
-        self.limits.as_ref().is_none_or(Limits::takes_your_servers)
+        let limits = self.limits.as_ref();
+        self.bot.is_none() && limits.is_none_or(Limits::takes_your_servers)
     }
 
     fn folders_it_gets(&self, capabilities: &AgentCapabilities) -> &[OtherFolder] {
@@ -269,9 +290,31 @@ struct Runner {
     turn: Option<Turn>,
 }
 
-struct Spawned {
+struct Ready {
     place: Place,
-    launched: Launched,
+    plan: StartPlan,
+}
+
+struct Begun {
+    gate: ArmGate,
+    process: AgentProcess,
+    client: AcpClient,
+    driver: Driver,
+    events: mpsc::UnboundedReceiver<AgentEvent>,
+    marks: Events,
+    set_up: SetUp,
+}
+
+struct NotBegun {
+    failure: Failure,
+    process: Option<AgentProcess>,
+    phase: Phase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    BeforeItAnswered,
+    AfterItAnswered,
 }
 
 pub struct Launched {
@@ -281,92 +324,84 @@ pub struct Launched {
 }
 
 pub async fn run(daemon: Arc<Daemon>, mut spec: ArmSpec, mut commands: Commands) {
-    let Spawned {
-        place,
-        launched: Launched {
-            gate,
-            process,
-            streams,
-        },
-    } = match spawn(&daemon, &mut spec, &mut commands).await {
-        Ok(Some(spawned)) => spawned,
+    let Ready { place, plan } = match get_ready(&daemon, &mut spec, &mut commands).await {
+        Ok(Some(ready)) => ready,
         Ok(None) => return,
         Err(failure) => return fail_start(&daemon, &spec, failure, None),
     };
-    let (events_sender, events) = mpsc::unbounded_channel();
-    let (client, driver) = match client::connect(streams, events_sender.clone()).await {
-        Ok(connected) => connected,
-        Err(error) => {
-            process.stop().await;
-            return fail_start(&daemon, &spec, agent_failure(&error), Some(&process));
-        }
+    let begun = match begin(&daemon, &mut spec, &plan, place.folder()).await {
+        Ok(begun) => begun,
+        Err(NotBegun {
+            failure, process, ..
+        }) => return fail_start(&daemon, &spec, failure, process.as_ref()),
     };
-    match set_up(&daemon, &client, &spec, place.folder(), &events_sender).await {
-        Ok(SetUp {
-            rules_in_system_prompt,
-            knowledge_above_a_prompt,
-            capabilities,
-            other_plain_folders,
-            session,
-            session_to_save,
-            opened,
-            modes,
-            model,
-        }) => {
-            if spec.workplace.old_thread().is_none() {
-                workplace::remember_agent_session(&daemon, &spec.arm, &session_to_save);
-            }
-            let old_thread = spec.workplace.old_thread().map(str::to_string);
-            remember_models(&daemon, &spec.agent, &model);
-            let fixes = ArmFixes::new(
-                &daemon,
-                &spec.session,
-                &spec.arm,
-                &place,
-                spec.requests.clone(),
-            );
-            let runner = Runner {
-                daemon,
-                spec,
-                rules_in_system_prompt,
-                knowledge_above_a_prompt,
-                client,
-                driver: Some(driver),
-                process,
-                capabilities,
-                session,
-                place,
-                other_plain_folders,
-                modes,
-                gate,
-                model,
-                events,
-                marks: events_sender,
-                batch: Batch::default(),
-                flush_at: None,
-                context: ContextMeter::default(),
-                known_calls: KnownCalls::default(),
-                fixes,
-                opened,
-                holds_work: opened.has_old_work(),
-                old_thread,
-                turn: None,
-            };
-            runner.live(commands).await;
-        }
-        Err(failure) => {
-            driver.close().await;
-            process.stop().await;
-            fail_start(&daemon, &spec, failure, Some(&process));
-        }
+    let Begun {
+        gate,
+        process,
+        client,
+        driver,
+        events,
+        marks,
+        set_up,
+    } = begun;
+    let SetUp {
+        rules_in_system_prompt,
+        knowledge_above_a_prompt,
+        capabilities,
+        other_plain_folders,
+        session,
+        session_to_save,
+        opened,
+        modes,
+        model,
+    } = set_up;
+    if spec.workplace.old_thread().is_none() {
+        workplace::remember_agent_session(&daemon, &spec.arm, &session_to_save);
     }
+    let old_thread = spec.workplace.old_thread().map(str::to_string);
+    remember_models(&daemon, &spec.agent, &model);
+    let fixes = ArmFixes::new(
+        &daemon,
+        &spec.session,
+        &spec.arm,
+        &place,
+        spec.requests.clone(),
+    );
+    let runner = Runner {
+        daemon,
+        spec,
+        rules_in_system_prompt,
+        knowledge_above_a_prompt,
+        client,
+        driver: Some(driver),
+        process,
+        capabilities,
+        session,
+        place,
+        other_plain_folders,
+        modes,
+        gate,
+        model,
+        events,
+        marks,
+        batch: Batch::default(),
+        flush_at: None,
+        context: ContextMeter::default(),
+        known_calls: KnownCalls::default(),
+        fixes,
+        opened,
+        holds_work: opened.has_old_work(),
+        old_thread,
+        turn: None,
+    };
+    runner.live(commands).await;
 }
 
-async fn spawn(
+async fn get_ready(
     daemon: &Arc<Daemon>,
     spec: &mut ArmSpec,
     commands: &mut Commands,
-) -> Result<Option<Spawned>, Failure> {
+) -> Result<Option<Ready>, Failure> {
     let place = workplace::prepare(daemon, spec)
         .await
         .map_err(internal_failure)?;
@@ -374,12 +409,98 @@ async fn spawn(
         Waited::CanStart(plan) => spec.plan = Some(plan),
         Waited::Stopped => return Ok(None),
     }
-    let plan = trust_methods::arm::fit_plan(daemon, spec, place.folder()).await?;
+    let plan = match &mut spec.bot {
+        Some(bot) => {
+            bot.sandbox = confine::choose(daemon, &spec.agent).await;
+            trust_methods::arm::fit_plan_quietly(daemon, spec, place.folder()).await?
+        }
+        None => trust_methods::arm::fit_plan(daemon, spec, place.folder()).await?,
+    };
     workplace::list_its_folders(daemon, spec, &place)
         .await
         .map_err(internal_failure)?;
-    let launched = launch(daemon, spec, &plan, place.folder())?;
-    Ok(Some(Spawned { place, launched }))
+    Ok(Some(Ready { place, plan }))
+}
+
+async fn begin(
+    daemon: &Arc<Daemon>,
+    spec: &mut ArmSpec,
+    plan: &StartPlan,
+    worktree: &Path,
+) -> Result<Begun, NotBegun> {
+    let not_begun = match begin_once(daemon, spec, plan, worktree).await {
+        Ok(begun) => return Ok(begun),
+        Err(not_begun) => not_begun,
+    };
+    let NotBegun {
+        process: Some(process),
+        phase: Phase::BeforeItAnswered,
+        ..
+    } = &not_begun
+    else {
+        return Err(not_begun);
+    };
+    let other_sandbox = confine::after_early_exit(daemon, spec, process);
+    let (Some(bot), Some(other_sandbox)) = (&mut spec.bot, other_sandbox) else {
+        return Err(not_begun);
+    };
+    bot.sandbox = other_sandbox;
+    begin_once(daemon, spec, plan, worktree).await
+}
+
+async fn begin_once(
+    daemon: &Arc<Daemon>,
+    spec: &mut ArmSpec,
+    plan: &StartPlan,
+    worktree: &Path,
+) -> Result<Begun, NotBegun> {
+    let Launched {
+        gate,
+        process,
+        streams,
+    } = launch(daemon, spec, plan, worktree).map_err(|failure| NotBegun {
+        failure,
+        process: None,
+        phase: Phase::BeforeItAnswered,
+    })?;
+    let (marks, events) = mpsc::unbounded_channel();
+    let (client, driver) = match client::connect(streams, marks.clone()).await {
+        Ok(connected) => connected,
+        Err(error) => {
+            process.stop().await;
+            return Err(NotBegun {
+                failure: agent_failure(&error),
+                process: Some(process),
+                phase: Phase::BeforeItAnswered,
+            });
+        }
+    };
+    let (failure, phase) = match client.initialize().await {
+        Ok(capabilities) => {
+            match set_up(daemon, &client, spec, worktree, capabilities, &marks).await {
+                Ok(set_up) => {
+                    return Ok(Begun {
+                        gate,
+                        process,
+                        client,
+                        driver,
+                        events,
+                        marks,
+                        set_up,
+                    });
+                }
+                Err(failure) => (failure, Phase::AfterItAnswered),
+            }
+        }
+        Err(error) => (agent_failure(&error), Phase::BeforeItAnswered),
+    };
+    driver.close().await;
+    process.stop().await;
+    Err(NotBegun {
+        failure,
+        process: Some(process),
+        phase,
+    })
 }
 
 pub fn launch(
@@ -401,6 +522,10 @@ pub fn launch(
     if let Ok(file) = daemon.session_file(&spec.session) {
         let ceiling = ceiling::for_programs_in(&daemon.config().home, &file);
         plan.env.extend(ceiling);
+    }
+    if let Some(bot) = &spec.bot {
+        plan = confine::confine(daemon, spec, &bot.sandbox, plan, worktree)
+            .map_err(internal_failure)?;
     }
     let process::Spawned { process, streams } = process::spawn(&plan, worktree)
         .map_err(|error| internal_failure(format!("Can't start {}: {error}.", spec.shown_name)))?;
@@ -468,15 +593,16 @@ async fn set_up(
     client: &AcpClient,
     spec: &ArmSpec,
     worktree: &Path,
+    capabilities: AgentCapabilities,
     marks: &Events,
 ) -> Result<SetUp, Failure> {
-    let capabilities = client
-        .initialize()
-        .await
-        .map_err(|error| agent_failure(&error))?;
     let knowledge = business_knowledge(daemon, spec);
     let tako = tako_setup(daemon, spec, knowledge.as_deref(), &capabilities);
-    let tako = if spec.takes_your_servers() {
+    let tako = if let Some(bot) = &spec.bot {
+        servers::only_its_own(daemon, spec, bot, worktree, &capabilities, tako)
+            .await
+            .map_err(internal_failure)?
+    } else if spec.takes_your_servers() {
         let session = Some(&spec.session);
         mcp::yours::add_yours(daemon, session, &spec.agent, &capabilities, tako).await
     } else {
@@ -1115,6 +1241,11 @@ impl Runner {
             }
             AgentEvent::ModeTaken => self.modes.caught_up(),
             AgentEvent::Permission(request) => self.handle_permission(*request),
+            AgentEvent::SignIn(request) if self.spec.bot.is_some() => {
+                let names = self.spec.bot.iter().flat_map(|bot| bot.setup.mcp.clone());
+                let names: Vec<String> = names.collect();
+                servers::decline_sign_in(&self.daemon, &self.spec.session, &names, *request);
+            }
             AgentEvent::SignIn(request) => {
                 let asker = Asker {
                     owner: self.sign_in_owner(),
@@ -1200,7 +1331,14 @@ impl Runner {
     fn handle_permission(&self, asked: PermissionRequest) {
         let PermissionRequest { request, responder } = asked;
         let request = self.known_calls.fill(request);
-        match self.gate.decide(&self.daemon, &self.modes, &request) {
+        let decision = self.gate.decide(&self.daemon, &self.modes, &request);
+        let refusal = self
+            .gate
+            .refusal(&self.daemon, &self.modes, &request, &decision);
+        if let Some(refusal) = refusal {
+            bots::run::refused(&self.daemon, &self.spec.session, refusal);
+        }
+        match decision {
             Decision::Answer(option) => {
                 let selected = SelectedPermissionOutcome::new(option);
                 let outcome = RequestPermissionOutcome::Selected(selected);

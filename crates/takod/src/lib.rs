@@ -23,6 +23,7 @@ mod clients;
 mod clock;
 mod comeback_methods;
 mod config;
+mod confined_processes;
 mod connection;
 pub mod copies;
 mod cron;

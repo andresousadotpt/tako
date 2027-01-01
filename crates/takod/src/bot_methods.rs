@@ -3,12 +3,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::ZonedDateTime;
+use serde_json::Value;
+use tako_platform::sandbox::SandboxState;
 use tako_protocol::RpcError;
-use tako_protocol::bot::{Bot, BotContent, BotFields, BotList, BotTrigger, Face};
+use tako_protocol::bot::{
+    Bot, BotContent, BotFields, BotId, BotList, BotRuns, BotStarted, BotTrigger, Face,
+    SandboxCheck, StartedBy,
+};
+use tako_protocol::types::Empty;
 
 use crate::bots::found::{self, Found};
+use crate::bots::{confine, run};
 use crate::daemon::Daemon;
 use crate::definitions::bot::{self as file, Heartbeat, Trigger, Watches};
+use crate::params::field;
 
 pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
     let all = found::all(&daemon).await;
@@ -20,6 +28,32 @@ pub async fn list(daemon: Arc<Daemon>) -> Result<BotList, RpcError> {
             .map(|found| shown(found, &now))
             .collect(),
         not_trusted: all.to_review,
+    })
+}
+
+pub async fn run(daemon: Arc<Daemon>, params: Option<Value>) -> Result<BotStarted, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    let run = run::start(&daemon, &bot, StartedBy::You).await?;
+    Ok(BotStarted { run })
+}
+
+pub async fn stop(daemon: Arc<Daemon>, params: Option<Value>) -> Result<Empty, RpcError> {
+    let bot: BotId = field(params.as_ref(), "bot")?;
+    run::stop(&daemon, &bot).await?;
+    Ok(Empty {})
+}
+
+pub fn runs(daemon: &Daemon, params: Option<&Value>) -> Result<BotRuns, RpcError> {
+    let bot: BotId = field(params, "bot")?;
+    Ok(BotRuns {
+        runs: daemon.runs_of_bot(&bot),
+    })
+}
+
+pub async fn check_sandbox(daemon: Arc<Daemon>) -> Result<SandboxCheck, RpcError> {
+    Ok(match confine::state(&daemon).await {
+        SandboxState::Ready => SandboxCheck::Ready,
+        SandboxState::Missing(reason) => SandboxCheck::Missing { reason },
     })
 }
 

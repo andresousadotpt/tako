@@ -16,7 +16,7 @@ pub struct BotFolders {
     pub home: PathBuf,
     pub tako_home: PathBuf,
     pub worktree: PathBuf,
-    pub adapter: Option<PathBuf>,
+    pub programs: Vec<PathBuf>,
     pub arm_temp: PathBuf,
 }
 
@@ -95,7 +95,7 @@ fn with_parents(protected: Vec<PathRule>, home: &Path) -> Vec<PathRule> {
 
 fn readable(folders: &BotFolders) -> Vec<PathBuf> {
     folders
-        .adapter
+        .programs
         .iter()
         .chain([&folders.worktree])
         .cloned()
@@ -132,9 +132,9 @@ pub mod tests {
             home: PathBuf::from("/Users/example"),
             tako_home: PathBuf::from(TAKO),
             worktree: PathBuf::from(WORKTREE),
-            adapter: Some(PathBuf::from(
+            programs: vec![PathBuf::from(
                 "/Users/example/.tako/adapters/claude-agent-acp-0.118.1",
-            )),
+            )],
             arm_temp: PathBuf::from("/private/var/t/tako/arms/bot-1"),
         }
     }

@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::agent::PermissionMode;
 use crate::client::{CallError, Client};
 use crate::method;
 use crate::storage::{FileError, RepoId};
+use crate::types::{Empty, SessionId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BotId {
@@ -89,8 +91,103 @@ pub struct BotsToReview {
     pub count: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotParams {
+    pub bot: BotId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotStarted {
+    pub run: SessionId,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotRuns {
+    pub runs: Vec<BotRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotRun {
+    pub run: SessionId,
+    pub started_by: StartedBy,
+    pub started: String,
+    pub ended: Option<String>,
+    pub state: BotRunState,
+    pub report: Option<String>,
+    pub why: Option<String>,
+    pub problems: Vec<String>,
+    pub refusals: Vec<Refusal>,
+    pub only_the_agents_sandbox: Option<String>,
+    pub config_changes: Vec<ConfigChange>,
+    pub work: Option<BotWork>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartedBy {
+    You,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BotRunState {
+    Working,
+    Stuck,
+    Done,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub what: String,
+    pub allowed_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigChange {
+    pub file: PathBuf,
+    pub field: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotWork {
+    pub folder: PathBuf,
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum SandboxCheck {
+    Ready,
+    Missing { reason: String },
+}
+
 impl Client {
     pub fn list_bots(&self) -> Result<BotList, CallError> {
         self.call(method::BOT_LIST, None)
     }
+
+    pub fn run_bot(&self, bot: &BotId) -> Result<BotStarted, CallError> {
+        self.call(method::BOT_RUN, params(bot))
+    }
+
+    pub fn stop_bot(&self, bot: &BotId) -> Result<Empty, CallError> {
+        self.call(method::BOT_STOP, params(bot))
+    }
+
+    pub fn bot_runs(&self, bot: &BotId) -> Result<BotRuns, CallError> {
+        self.call(method::BOT_RUNS, params(bot))
+    }
+
+    pub fn check_sandbox(&self) -> Result<SandboxCheck, CallError> {
+        self.call(method::SANDBOX_CHECK, None)
+    }
+}
+
+fn params(bot: &BotId) -> Option<Value> {
+    serde_json::to_value(BotParams { bot: bot.clone() }).ok()
 }
