@@ -88,6 +88,15 @@ pub fn has_failed(name: &str) -> String {
     format!("{} failed", visible(name))
 }
 
+pub const ONLY_WHAT_A_SOURCE_SHOWS: &str = "tako teaches only what a source shows.";
+
+pub fn no_source_for(topic: &str) -> String {
+    format!(
+        "No source for “{}” in this repo or on the web",
+        visible(topic)
+    )
+}
+
 pub fn couldnt_go_on(why: &str) -> String {
     super::task::tako_couldnt(GO_ON_WITH_THE_LOOP, why)
 }
@@ -99,7 +108,9 @@ pub fn waits_in_the_sidebar(run: Option<&LoopRun>) -> String {
             LoopStopped::SaidNoTooOften { name, .. } => {
                 format!("{LOOP_STOPPED}: {} said no", visible(name))
             }
-            LoopStopped::ByYou { .. } | LoopStopped::TakodCrashed => LOOP_STOPPED.to_string(),
+            LoopStopped::ByYou { .. } | LoopStopped::TakodCrashed | LoopStopped::NoSource => {
+                LOOP_STOPPED.to_string()
+            }
         },
         Some(LoopRunState::WaitsForYourPart) => super::blank::IN_THE_SIDEBAR.to_string(),
         _ => YOUR_TURN_IN_THE_LOOP.to_string(),

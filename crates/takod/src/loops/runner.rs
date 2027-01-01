@@ -26,6 +26,7 @@ use crate::comeback_methods;
 use crate::daemon::Daemon;
 use crate::definitions::arm::Arm;
 use crate::learning;
+use crate::learning_session;
 use crate::model_settings::Levels;
 use crate::tasks;
 use crate::worktrees::handoffs;
@@ -35,6 +36,9 @@ const NOBODY_READS_IT: &str =
     "No arm comes next, so nobody reads what you wrote. Clear it, then continue.";
 
 const WRITE_YOUR_PART: &str = "Write your part or hand it back first.";
+const ANSWER_OR_SKIP: &str = "Answer the question first, or skip it.";
+const NO_SOURCE: &str =
+    "No source shows this idea, so the loop can't go on. Start with another one.";
 
 pub async fn begin_again(
     daemon: &Arc<Daemon>,
@@ -109,9 +113,15 @@ pub async fn go_on(
         RunState::Running | RunState::Done => {
             return Err(RpcError::invalid_request("This loop doesn't wait for you."));
         }
-        RunState::WaitsForYourPart => {
+        RunState::WaitsForYourPart if run.learning.a_part_is_yours => {
             return Err(RpcError::invalid_request(WRITE_YOUR_PART));
         }
+        RunState::WaitsForYourPart => {
+            return Err(RpcError::invalid_request(ANSWER_OR_SKIP));
+        }
+        RunState::Stopped {
+            why: Stopped::NoSource,
+        } => return Err(RpcError::invalid_request(NO_SOURCE)),
         _ => {}
     }
     let cast = cast_of(daemon, &run).await?;
@@ -616,6 +626,10 @@ async fn start_new(
         words_at_the_gate: words.as_deref(),
         role: &arm.prompt,
         this_stage: stage.prompt.as_deref(),
+        learning_session: run.learns.as_ref().map(|own| {
+            let finds_the_idea = run.finds_the_idea(&stage.name);
+            learning_session::for_an_arm(own, finds_the_idea)
+        }),
         step: step.as_ref().map(|step| step.text.as_str()),
         handoffs: given(&handoffs),
         changes_files: Vec::new(),

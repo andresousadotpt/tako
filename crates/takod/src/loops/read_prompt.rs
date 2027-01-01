@@ -224,6 +224,12 @@ impl Words {
     }
 }
 
+pub fn files_named_in(prompt: &str, folder: &Path) -> Vec<String> {
+    let mut paths = paths_in(prompt, &[folder.to_path_buf()]);
+    paths.retain(|path| folder.join(path).is_file());
+    paths
+}
+
 fn paths_in(prompt: &str, folders: &[PathBuf]) -> Vec<String> {
     let mut paths: Vec<String> = Vec::new();
     for word in prompt.split_whitespace() {

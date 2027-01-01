@@ -180,6 +180,20 @@ impl LoopRunCard {
         view.is_some_and(|view| view.read(cx).target(cx) == Target::Arm(arm.clone()))
     }
 
+    fn has_no_source(&self, cx: &Context<LoopRunCard>) -> AnyElement {
+        let view = self.view.upgrade();
+        let live = view.as_ref().and_then(|view| view.read(cx).live(cx));
+        let task = live.and_then(|live| live.info().task.as_ref());
+        let learning = task.and_then(|task| task.learning.as_ref());
+        let topic = learning.map_or("", |learning| learning.topic.name.as_str());
+        let shown = Notice {
+            dot: cx.palette().soon,
+            title: labels::loop_run::no_source_for(topic).into(),
+            lines: vec![labels::loop_run::ONLY_WHAT_A_SOURCE_SHOWS.into()],
+        };
+        notice(shown, Vec::new(), cx).into_any_element()
+    }
+
     fn stopped(
         &self,
         run: &LoopRun,
@@ -191,6 +205,7 @@ impl LoopRunCard {
             LoopStopped::ArmFailed { name, error } => {
                 return self.arm_failed(run, name, error.as_deref(), cx);
             }
+            LoopStopped::NoSource => return vec![self.has_no_source(cx)],
             LoopStopped::ByYou { name } => Ask {
                 title: labels::loop_run::you_stopped(name),
                 lines: vec![labels::loop_run::WHAT_IT_CHANGED_STAYS.to_string()],

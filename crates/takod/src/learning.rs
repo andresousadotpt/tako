@@ -20,8 +20,8 @@ pub use blank::{
     Left, answer as answer_blank, leave as leave_a_part, may_leave_a_part, part_for_you,
 };
 pub use coach::{
-    ThenAsks, Wanted, answered, ask, ask_with_reasons, coach_of, ended as coach_ended, judge,
-    wanted_from,
+    CoachPart, ThenAsks, Wanted, answered, ask, ask_with_reasons, coach_of, ended as coach_ended,
+    goes_from as the_coach_rests, judge, tell as tell_the_coach, wanted_from,
 };
 pub use coach_prompt::{ASK_REASONS, ASK_WHY};
 pub use compare::{PinAt, Verdict};
@@ -36,7 +36,7 @@ pub use keep::{
     scribe_of, takes_a_place,
 };
 pub use of_run::LearningOfRun;
-pub use reasons::{Reason, without_them as without_the_reasons};
+pub use reasons::{Reason, place_in_no_telling_order, without_them as without_the_reasons};
 pub use retro::{answer as answer_retro, close_compare};
 
 pub use side_arm::calls_of;
@@ -47,6 +47,7 @@ use tako_protocol::types::SessionId;
 
 use self::guess::WhoAsks;
 use crate::daemon::Daemon;
+use crate::learning_session;
 use crate::loops::run::RunState;
 use crate::tasks;
 
@@ -58,6 +59,7 @@ pub fn after_a_restart(daemon: &Arc<Daemon>) {
         if let Some(run) = daemon.runs().get(&session) {
             explain::gave_no_answer(daemon, &run);
             blank::opens(daemon, &run);
+            learning_session::after_a_restart(daemon, &run);
         }
     }
 }
@@ -78,6 +80,7 @@ pub fn follow(daemon: &Arc<Daemon>, session: &SessionId) {
     if guess::cant_wait_for_the_coach(daemon, session) {
         guess::ask_without_the_coach(daemon, session);
     }
+    learning_session::asks_when_it_is_time(daemon, session);
     say_how_long_it_took(daemon, session);
     let (own_daemon, own_session) = (Arc::clone(daemon), session.clone());
     tokio::spawn(async move { explain::prepare(&own_daemon, &own_session).await });

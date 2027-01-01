@@ -14,11 +14,14 @@ use super::for_task::{ForThisTask, PickedBy, Spot};
 use super::record::TaskRun;
 use super::run::RunState;
 use super::runner;
-use super::start::{Beginning, EVERY_ARM_IS_OFF, PlanRows, capitalized, loop_auto_picks, pick};
+use super::start::{
+    Beginning, EVERY_ARM_IS_OFF, PlanRows, capitalized, learns, loop_auto_picks, pick, teaches_you,
+};
 use crate::arm_file_methods::read_definitions;
 use crate::daemon::Daemon;
 use crate::definitions::Places;
 use crate::definitions::loop_file::Loop;
+use crate::learning_session::LearningRun;
 use crate::session_methods::identify_folders_of;
 use crate::{arm_methods, tasks};
 
@@ -160,7 +163,10 @@ async fn run_another(
         revision: plan.revision,
         ..beginning.plan(daemon, &choice)
     };
-    let new_run = beginning.run(task.clone(), run.prompt, run.places);
+    let learn = run.learns.as_ref().filter(|_| teaches_you(&picked));
+    let learn = learn.map(LearningRun::picked_again);
+    let learns = learns(learn, &picked, &run.prompt, &folders)?;
+    let new_run = beginning.run(task.clone(), run.prompt, run.places, learns);
     tasks::set_plan(daemon, session, task, new_plan)?;
     daemon.runs().put(new_run, &daemon.secret_values());
     let old_arms = run.arms.into_iter().map(|arm| arm.arm).collect::<Vec<_>>();

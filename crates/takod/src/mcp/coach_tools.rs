@@ -8,7 +8,7 @@ use tako_protocol::learner::Ability;
 use tako_protocol::task::{GuessPart, PinKind, ResultPart};
 
 use super::loop_tools::{ANSWER_CHECK, GUESS_JUDGE, NOT_YOURS, QUESTION_ASK, read, tool};
-use super::words::Words;
+use super::words::{Words, are_different as differ};
 use crate::daemon::Daemon;
 use crate::learning::{self, Checked, PinAt, Reason, ThenAsks, Verdict, Wanted};
 
@@ -143,10 +143,7 @@ fn checked_reasons(
 }
 
 fn are_different(choices: &[String]) -> bool {
-    let mut names: Vec<String> = choices.iter().map(|choice| choice.to_lowercase()).collect();
-    names.sort_unstable();
-    names.dedup();
-    choices.len() == CHOICES && names.len() == CHOICES
+    choices.len() == CHOICES && differ(choices)
 }
 
 pub async fn judge(daemon: &Arc<Daemon>, arm: &ArmId, arguments: Value) -> Result<String, String> {

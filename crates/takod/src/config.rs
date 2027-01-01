@@ -45,6 +45,7 @@ pub struct CoachTimes {
     pub for_a_question: Duration,
     pub for_a_verdict: Duration,
     pub for_a_sentence: Duration,
+    pub for_a_pretest: Duration,
 }
 
 impl Default for CoachTimes {
@@ -53,6 +54,7 @@ impl Default for CoachTimes {
             for_a_question: Duration::from_secs(20),
             for_a_verdict: Duration::from_secs(60),
             for_a_sentence: Duration::from_secs(20),
+            for_a_pretest: Duration::from_secs(60),
         }
     }
 }

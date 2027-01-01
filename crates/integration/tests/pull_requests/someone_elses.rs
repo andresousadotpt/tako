@@ -223,6 +223,7 @@ impl Reader {
             model: None,
             arm_file: None,
             open_file: None,
+            learn: None,
         };
         self.app.start_arm(&start).unwrap();
         wait_until("the arm wrote its file", || {

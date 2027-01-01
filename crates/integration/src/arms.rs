@@ -93,6 +93,7 @@ impl<D: Connect> Arms<D> {
             model: None,
             arm_file: None,
             open_file: None,
+            learn: None,
         }
     }
 

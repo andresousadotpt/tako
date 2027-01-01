@@ -271,6 +271,35 @@ fn your_last_line_goes_away_with_its_note() {
 }
 
 #[test]
+fn the_pretest_trains_what_you_get_wrong_most() {
+    let setup = Setup::with_files(&["sync.ts", "new.ts"]);
+    let answers = [
+        answered(Ability::Debugging, Outcome::Wrong),
+        answered(Ability::Debugging, Outcome::Wrong),
+        answered(Ability::Debugging, Outcome::Right),
+        answered(Ability::Reading, Outcome::Right),
+        answered(Ability::Reading, Outcome::Right),
+        answered(Ability::Reading, Outcome::Right),
+    ];
+    let story = answers
+        .into_iter()
+        .fold(about("sync.ts"), |story, what| story.next_task().then(what));
+    setup.learned(&story);
+    let weakest = |file: &str| {
+        let topic = Topic {
+            name: file.to_string(),
+            repo: Some(RepoId(REPO.to_string())),
+            files: vec![file.to_string()],
+            concepts: Vec::new(),
+        };
+        Learner::new(setup.home.path()).weakest_ability(&topic)
+    };
+
+    assert_eq!(weakest("sync.ts"), Some(Ability::Debugging));
+    assert_eq!(weakest("new.ts"), None);
+}
+
+#[test]
 #[ignore = "measures the speed: run it in a release build"]
 fn a_thousand_items_and_ten_thousand_events() {
     let names: Vec<String> = (0..500).map(|number| format!("src/{number}.ts")).collect();

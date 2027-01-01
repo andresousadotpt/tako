@@ -371,6 +371,7 @@ All on tako's MCP server. An arm sees only the ones for its part. None asks for 
 | `answer_check` | Coach                                                  | `right`, `why` (what makes it safe, or the gap), and `at`: the file and line that prove it |
 | `evidence_add` | An arm before Compare, in a loop with the debug intent | `verdict` (`supports`, `against`, `cause`), `text`, `code`, `source`                       |
 | `blank_leave`  | Writer                                                 | `file`, `line`, `name`, `decide`                                                           |
+| `pretest_ask`  | Coach, in a learning session                           | See [TDD 0028](0028-learning-session.md#messages)                                          |
 | `concept_tag`  | Scribe                                                 | See [TDD 0021](0021-learner-model.md#concepts-and-bridges)                                 |
 | `item_add`     | Scribe                                                 | `about` (the number of the line), `is_shown_in_the_source`, and the fields of an item      |
 

@@ -60,6 +60,7 @@ pub const TASK_GO_ON: &str = "task.go_on";
 pub const TASK_ANSWER: &str = "task.answer";
 pub const TASK_EXPLAIN: &str = "task.explain";
 pub const TASK_BLANK: &str = "task.blank";
+pub const TASK_PRETEST: &str = "task.pretest";
 pub const TASK_RETRO: &str = "task.retro";
 pub const TASK_CLOSE_COMPARE: &str = "task.close_compare";
 pub const ERROR_ASK: &str = "error.ask";

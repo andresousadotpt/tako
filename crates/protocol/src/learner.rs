@@ -23,6 +23,7 @@ impl Ability {
 pub enum Question {
     Guess,
     Hypothesis,
+    Pretest,
     ExplainBack,
     Blank,
     Practice,

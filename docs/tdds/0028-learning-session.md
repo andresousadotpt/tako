@@ -71,7 +71,7 @@ The Researcher reads code and web pages, so one arm covers a repo and a topic wi
 
 **What the loop format and `takod` can't do yet:**
 
-- **A stage with no arms can't wait for you.** The runner passes straight through it, and the stage strip leaves it out.
+- **A stage with no arms can't wait for you.** The runner passes straight through it, and the stage strip leaves it out. The pretest does wait since step 3 of the [plan](#plan). The other three come with step 5.
 - **Only `predict`, `compare`, and `keep` may have no arms.** That's what the code does. [ADR 0024](../adrs/0024-arm-and-loop-files.md#loop-file) adds four more: `pretest`, `explain`, `due`, and `close`.
     - **They run only in a learning session.** In any other task, the runner passes through them.
     - **Your files keep working:** a stage with such a name and arms of its own works as before, also for an arm that joins it.
@@ -110,7 +110,7 @@ Below the list, you can always **name a topic**. The list comes from the learner
 - **What a row starts** is always the same loop. The source sets the topic, and which skip you [picked](#what-clears-learning-debt). The weakest ability also sets what the pretest trains.
 - **A prompt skips the pick.** `/learning how retries work`, or a prompt that Auto reads as learning, is a topic you named, with 25 minutes.
 
-The topic is saved in the run: a repo or none, up to 10 files, and up to 3 concepts `[AI INFERRED]`. Each step below uses it.
+The topic is saved in the run: a repo or none, up to 10 files, and up to 3 concepts `[AI INFERRED]`. Each step below uses it. A file you name in the prompt is a file of the topic.
 
 ### The time limit
 
@@ -126,9 +126,14 @@ The topic is saved in the run: a repo or none, up to 10 files, and up to 3 conce
 
 After `read`, the Coach asks 2 or 3 questions in one call, before any teaching. Each has three choices and **Don't know**, and you say how sure you are. Guessing first helps you remember, also when you're wrong ([Learning science](../learning/science.md#how-people-learn)).
 
-- **`takod` checks the answers.** The Coach says which choice is right, why, and where the source shows it. `takod` keeps that in the run's file and sends the app only the choices. This is the shape from #281, so no second turn is needed.
-- **At least one question** trains your weakest ability in the topic.
+- **`takod` checks the answers.** The Coach says which choice is right, and where a source shows it: a line of code, or a page that an arm opened. `takod` keeps that in the run's file and sends the app only the open question and its choices. So no second turn is needed.
+- **`takod` sorts the choices** by a hash of their text, as it does for the reasons of an explain back. So the place of a choice gives nothing away.
+- **At least one question** trains your weakest ability in the topic. `takod` refuses the questions when none does. With under 3 answers in each ability, any question will do.
+- **Until your last answer,** the threads of the arms are hidden, as with an open guess.
 - **After the last answer,** you see what was right, and where. A line says what to look for in the next step.
+- **Skip** leaves the questions that are left, and the loop goes on.
+- **The Coach has 60 seconds** `[AI INFERRED]`. After that, when it fails, or when `takod` restarts before the questions came, there's no pretest.
+- **A topic you named** has no files and no concepts yet. It gets the files that the questions' sources are in, and the concepts that the Coach names.
 
 **How it counts:** each answer is an `answered` or `gap` event with `question: pretest`. It counts for your abilities, your calibration, and your level. A task moves a level by one step at most, and its last answer wins ([TDD 0021](0021-learner-model.md#levels)). So what you show later in the session wins over a wrong pretest. If you stop after the pretest, it decides.
 
@@ -253,9 +258,9 @@ A skip with no files and no concepts, like a question in the Explore loop, clear
 | Part                                 | Where                                | Job                                                |
 | ------------------------------------ | ------------------------------------ | -------------------------------------------------- |
 | `learning.yaml`                      | `crates/takod/loops/`                | The loop                                           |
-| `pick`, `topic`                      | `crates/takod/src/learning_session/` | The rows, and what the session is about            |
+| `pick`, `learning_run`               | `crates/takod/src/learning_session/` | The rows, and what the session is about            |
 | `to_learn`, `unclear`                | `crates/takod/src/learner/`          | What the log says you could learn, and the pointer |
-| `form`, `pretest`                    | `crates/takod/src/learning_session/` | Level to form, the questions and their check       |
+| `form`, `pretest`, `prompt`          | `crates/takod/src/learning_session/` | Level to form, the questions, and the arms' words  |
 | `time`, `due`                        | `crates/takod/src/learning_session/` | The time used, and the items                       |
 | `run`, `runner`, `shown`             | `crates/takod/src/loops/`            | Stages that wait for you                           |
 | `learner/clear`                      | `crates/takod/src/`                  | Write `cleared`, shared with the Progress page     |
@@ -277,14 +282,14 @@ The app uses the parts it has for the rest: `stage_strip`, `blank_card`, `explai
 | `task.due`         | The due items are done, or you skip the rest                                                    |
 | `task.changed`     | Carries the topic, the pretest, the form, the time, the due items, and both versions of a blank |
 
-`task.blank`, `task.explain`, `task.retro`, and `practice.answer` stay as they are. The Coach gets one new tool, `pretest_ask`: `concepts`, and 2 or 3 questions with their `ability` and `reasons`. It sees the tool only in the pretest.
+`task.blank`, `task.explain`, `task.retro`, and `practice.answer` stay as they are. The Coach gets one new tool, `pretest_ask`: `concepts`, `look_for`, and 2 or 3 questions. Each has its `text`, its `ability`, 3 `choices`, the number of the `right` one, the `answer` in one sentence, and its source: `path` and `line`, or `url`. It sees the tool only in the pretest.
 
 ### Errors
 
 | What happens                                        | What you get                                                        |
 | --------------------------------------------------- | ------------------------------------------------------------------- |
 | No row in the pick                                  | Only the field to name a topic                                      |
-| The Researcher finds no source                      | The loop stops and says so. You name another topic                  |
+| The Researcher finds no source                      | It says so with `result_set`. The loop stops, and you name another  |
 | The Coach is late, off, or fails before the pretest | No pretest. Your level picks the form                               |
 | The Writer leaves no blank                          | A line says so. The loop goes on to explain back                    |
 | The Coach can't check your part or your sentence    | "Not checked". It counts for nothing, clears nothing, makes no debt |
@@ -346,7 +351,7 @@ Steps 1 to 5 change no screen.
 
 1. **No folder:** events and items with no repo go to their own files. `debt` is optional in `skipped`, as in [TDD 0026](0026-flash-rounds.md#friction). A note gets no scratch folder as its repo. Done.
 2. **The pick:** `learning.suggest` and `learning.dismiss`. Done.
-3. **The topic in `arm.start`, the stages that wait,** and the pretest. The loop files take the four names of ADR 0024. It needs the reasons from #281.
+3. **The topic in `arm.start`, a stage that waits,** and the pretest. The loop files take the four names of ADR 0024. Done.
 4. **The three forms:** a size per form, the Writer's version, and no `shipped` event.
 5. **The end:** explain back, **Too hard** items back to normal, `learner::clear`, `unclear.json`, and the time.
 6. **The drawings:** screens 269 and 270. Done.

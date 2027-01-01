@@ -20,6 +20,7 @@ pub const LOOPS: Kind<Loop> = Kind {
     parse,
 };
 pub const STAGES_TAKO_RUNS: [&str; 3] = [PREDICT, "compare", "keep"];
+pub const STAGES_OF_A_LEARNING_SESSION: [&str; 4] = ["pretest", "explain", "due", "close"];
 const PREDICT: &str = "predict";
 
 const FIELDS: [&str; 6] = [
@@ -174,7 +175,10 @@ fn line(text: &Value, field: &str) -> Result<String, Wrong> {
 
 fn read_stage(entry: &Entry, before: &[LoopEntry]) -> Result<LoopStage, Wrong> {
     let name = stage_name(&entry["stage"], before)?;
-    if STAGES_TAKO_RUNS.contains(&name.as_str()) {
+    let has_no_arms = !entry.contains_key("arms");
+    if STAGES_TAKO_RUNS.contains(&name.as_str())
+        || (has_no_arms && STAGES_OF_A_LEARNING_SESSION.contains(&name.as_str()))
+    {
         return stage_tako_runs(entry, name);
     }
     check_names(entry, &STAGE_FIELDS, "a stage")?;

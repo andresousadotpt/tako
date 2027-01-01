@@ -302,7 +302,7 @@ async fn lines_of(
     Ok((repo.clone(), SourceLines::new(path, lines, &text), text))
 }
 
-fn opened_page(proof: &Proof, words: &Words, url: &str) -> Result<String, String> {
+pub(super) fn opened_page(proof: &Proof, words: &Words, url: &str) -> Result<String, String> {
     let page = Url::parse(url).ok().filter(|page| page.scheme() == "https");
     let page = page.ok_or_else(|| format!("{url} isn't an https link."))?;
     if page.has_authority() && (!page.username().is_empty() || page.password().is_some()) {

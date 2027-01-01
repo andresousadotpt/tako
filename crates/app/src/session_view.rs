@@ -2118,6 +2118,7 @@ impl SessionView {
             model: None,
             arm_file: None,
             open_file,
+            learn: None,
         };
         Ok(self
             .connection

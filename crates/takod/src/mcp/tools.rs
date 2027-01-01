@@ -11,7 +11,9 @@ use super::learner_get;
 use super::notes::{self, NotesFor};
 use super::output::{self, Around, Listing};
 use super::token::Grant;
-use super::{blank, coach_tools, concepts, evidence, history, item_add, loop_tools, scribe_tools};
+use super::{
+    blank, coach_tools, concepts, evidence, history, item_add, loop_tools, pretest, scribe_tools,
+};
 use crate::daemon::Daemon;
 use crate::index::{self, best_line};
 use crate::rules::of_arm::ReadRules;
@@ -60,6 +62,7 @@ pub fn list(daemon: &Daemon, grant: &Grant) -> Vec<Tool> {
     tools.extend(history::list(daemon, &grant.arm));
     tools.extend(loop_tools::list(daemon, &grant.arm));
     tools.extend(coach_tools::list(daemon, &grant.arm));
+    tools.extend(pretest::list(daemon, &grant.arm));
     tools.extend(scribe_tools::list(daemon, &grant.arm));
     tools
 }
@@ -125,6 +128,7 @@ pub async fn call(
         learner_get::LEARNER_GET => learner_get::read(daemon, arm, arguments).await,
         loop_tools::CONCEPT_TAG => concepts::tag(daemon, arm, arguments).await,
         loop_tools::QUESTION_ASK => coach_tools::ask(&daemon, arm, arguments),
+        loop_tools::PRETEST_ASK => pretest::ask(&daemon, arm, arguments),
         loop_tools::GUESS_JUDGE => coach_tools::judge(&daemon, arm, arguments).await,
         loop_tools::ANSWER_CHECK => coach_tools::check(&daemon, arm, arguments),
         loop_tools::EVIDENCE_ADD => evidence::add(&daemon, arm, arguments),

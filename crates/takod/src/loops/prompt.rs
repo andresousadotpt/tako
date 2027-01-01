@@ -94,6 +94,7 @@ pub struct ArmPrompt<'a> {
     pub task: &'a str,
     pub role: &'a str,
     pub this_stage: Option<&'a str>,
+    pub learning_session: Option<String>,
     pub step: Option<&'a str>,
     pub handoffs: Vec<Given<'a>>,
     pub words_at_the_gate: Option<&'a str>,
@@ -110,6 +111,7 @@ impl ArmPrompt<'_> {
     pub fn text(&self) -> String {
         let mut parts = vec![self.role.trim().to_string()];
         parts.extend(self.this_stage.map(|part| format!("{THIS_STAGE}{part}")));
+        parts.extend(self.learning_session.clone());
         parts.extend(self.step.map(|step| format!("{STEP}{step}")));
         parts.extend(self.handed_over());
         parts.extend(self.what_the_user_wrote());

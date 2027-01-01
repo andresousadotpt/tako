@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use tako_redact::redact;
@@ -41,4 +42,9 @@ impl Words {
         }
         Ok(redact(text, &self.secrets))
     }
+}
+
+pub(super) fn are_different(texts: &[String]) -> bool {
+    let names: BTreeSet<String> = texts.iter().map(|text| text.to_lowercase()).collect();
+    names.len() == texts.len()
 }

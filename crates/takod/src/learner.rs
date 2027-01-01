@@ -293,7 +293,12 @@ fn concepts_of(daemon: &Daemon, repo: Option<&RepoId>, event: &Event) -> Vec<Str
     );
     match (repo, event.files.first()) {
         (Some(repo), Some(first)) if is_a_question && event.task.is_some() => {
-            daemon.learner().concepts_of(repo, first)
+            let tagged = daemon.learner().concepts_of(repo, first);
+            if tagged.is_empty() {
+                event.concepts.clone()
+            } else {
+                tagged
+            }
         }
         _ => event.concepts.clone(),
     }

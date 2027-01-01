@@ -14,6 +14,7 @@ use super::handoff::Handoff;
 use super::run::{Next, Run, RunState, StageEnd, Stopped};
 use crate::arms::place::Place;
 use crate::learning::LearningOfRun;
+use crate::learning_session::LearningRun;
 
 const MOST_STEPS_AT_ONCE: usize = 4;
 
@@ -32,6 +33,8 @@ pub struct TaskRun {
     pub for_task: ForThisTask,
     #[serde(default)]
     pub learning: LearningOfRun,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learns: Option<LearningRun>,
     pub run: Run,
     pub arms: Vec<RunArm>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -143,6 +146,9 @@ impl TaskRun {
                 hide(&mut fixed.passed_with);
             }
         }
+        if let Some(learns) = &mut run.learns {
+            learns.texts().into_iter().for_each(hide);
+        }
         for words in &mut run.words {
             hide(&mut words.text);
         }
@@ -180,6 +186,11 @@ impl TaskRun {
             LoopEntry::Stage(stage) => stage.name == arm.stage && stage.on_fail.is_some(),
             LoopEntry::PlanGate | LoopEntry::CheckGate { .. } => false,
         })
+    }
+
+    pub fn finds_the_idea(&self, stage: &str) -> bool {
+        let is_first = self.place_of_stage(stage) == Some(0);
+        self.learns.is_some() && is_first
     }
 
     pub fn hands_over_to_a_later_stage(&self, arm: &RunArm) -> bool {
@@ -353,6 +364,7 @@ impl TaskRun {
             .collect();
         Some(match said_no.as_slice() {
             [] => StageEnd::Passed,
+            _ if self.finds_the_idea(stage) => StageEnd::NoSource,
             [(arm, why)] => StageEnd::SaidNo {
                 arm: arm.to_string(),
                 why: why.to_string(),

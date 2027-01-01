@@ -2,6 +2,7 @@ use tako_protocol::blank::{Blank, BlankState};
 use tako_protocol::evidence::Evidence;
 use tako_protocol::explain::{ExplainBack, ExplainState, LineOfCode};
 use tako_protocol::guess::{AnswerWith, Guess, GuessAnswer, GuessState};
+use tako_protocol::learning_session::{LearningSession, Pretest, ShownAt, Topic};
 use tako_protocol::task::{
     Compare, Found, LoopRun, LoopRunState, LoopStopped, Plan, StakesWentUp, Step, Task,
 };
@@ -39,6 +40,11 @@ pub fn redact_task(task: &mut Task, known_values: &[String]) {
     }
     if let Some(blank) = &mut task.blank {
         texts_of_the_blank(blank).into_iter().for_each(hide);
+    }
+    if let Some(learning) = &mut task.learning {
+        texts_of_the_learning_session(learning)
+            .into_iter()
+            .for_each(hide);
     }
     for compare in &mut task.compares {
         texts_of(compare).for_each(hide);
@@ -117,6 +123,35 @@ fn texts_of_the_blank(blank: &mut Blank) -> Vec<&mut String> {
     texts
 }
 
+fn texts_of_the_learning_session(learning: &mut LearningSession) -> Vec<&mut String> {
+    let Topic {
+        name,
+        files,
+        concepts,
+        ..
+    } = &mut learning.topic;
+    let mut texts = vec![name];
+    texts.extend(files.iter_mut().chain(concepts));
+    match &mut learning.pretest {
+        Some(Pretest::Asks { text, choices, .. }) => {
+            texts.push(text);
+            texts.extend(choices);
+        }
+        Some(Pretest::Shows { answers, look_for }) => {
+            texts.push(look_for);
+            for own in answers {
+                texts.push(&mut own.answer);
+                texts.push(match &mut own.at {
+                    ShownAt::Code(line) => &mut line.path,
+                    ShownAt::Page { url } => url,
+                });
+            }
+        }
+        Some(Pretest::Coming | Pretest::NotReady) | None => {}
+    }
+    texts
+}
+
 fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
     let mut texts: Vec<&mut String> = Vec::new();
     match &mut run.state {
@@ -136,7 +171,7 @@ fn texts_in(run: &mut LoopRun) -> Vec<&mut String> {
                 texts.extend([name, why]);
                 texts.extend(back_to);
             }
-            LoopStopped::TakodCrashed => {}
+            LoopStopped::TakodCrashed | LoopStopped::NoSource => {}
         },
         LoopRunState::Running
         | LoopRunState::WaitsForGo

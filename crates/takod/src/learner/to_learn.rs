@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use tako_protocol::learner::{Ability, AbilityShare, Share};
+use tako_protocol::learning_session::Topic;
 use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::{Duration, OffsetDateTime};
@@ -74,6 +75,29 @@ impl Learner {
         weakest_first(weak)
     }
 
+    pub fn weakest_ability(&self, topic: &Topic) -> Option<Ability> {
+        let known = Concepts::read_or_none(&self.home);
+        let mut logs = self.logs();
+        let events = match &topic.repo {
+            Some(repo) if !topic.files.is_empty() => {
+                let files: Vec<&str> = topic.files.iter().map(String::as_str).collect();
+                logs.of_repo(repo).of_files(&files)
+            }
+            _ => {
+                let concepts = topic.concepts.iter();
+                let keys = concepts.flat_map(|name| known.keys_of(name)).collect();
+                about(&logs, &keys)
+            }
+        };
+        weakest_of(&events).map(|own| own.ability)
+    }
+
+    pub fn known_name_of(&self, concept: &str) -> String {
+        let known = Concepts::read_or_none(&self.home);
+        let own = known.find(concept);
+        own.map_or_else(|| concept.to_string(), |own| own.name.clone())
+    }
+
     pub fn weakest_concepts_with_no_repo(&self) -> Vec<WeakArea> {
         let known = Concepts::read_or_none(&self.home);
         let logs = self.logs();
@@ -94,14 +118,18 @@ fn weak_area(place: Place, events: &[&Happened]) -> Option<WeakArea> {
     if Standing::of(events).level >= KNOWN_FROM {
         return None;
     }
-    let abilities = results::abilities(events).into_iter();
-    let weak = abilities.filter(|own| results::says_enough(own) && own.right.percent < Some(100));
-    let AbilityShare { ability, right } = weak.min_by_key(|own| own.right.percent)?;
+    let AbilityShare { ability, right } = weakest_of(events)?;
     Some(WeakArea {
         place,
         ability,
         right,
     })
+}
+
+fn weakest_of(events: &[&Happened]) -> Option<AbilityShare> {
+    let abilities = results::abilities(events).into_iter();
+    let weak = abilities.filter(|own| results::says_enough(own) && own.right.percent < Some(100));
+    weak.min_by_key(|own| own.right.percent)
 }
 
 fn weakest_first(areas: impl Iterator<Item = WeakArea>) -> Vec<WeakArea> {

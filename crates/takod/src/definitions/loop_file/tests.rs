@@ -219,3 +219,20 @@ fn only_predict_takes_a_question_of_its_own() {
     let empty = text.replace("What is slow?", "\"\"");
     assert!(parse(Path::new("ship.yaml"), &empty).is_err());
 }
+
+#[test]
+fn a_stage_of_a_learning_session_has_arms_or_nothing() {
+    for name in STAGES_OF_A_LEARNING_SESSION {
+        let stages = |more: &str| format!("name: ship\nstages:\n    - stage: {name}\n{more}");
+        let arms_of = |more: &str| {
+            let read = parse(Path::new("ship.yaml"), &stages(more)).ok()?;
+            Some(read.fields.stages().next()?.arms.clone())
+        };
+        assert_eq!(arms_of(""), Some(Vec::new()));
+        assert_eq!(
+            arms_of("      arms: [coach]\n"),
+            Some(vec!["coach".to_string()])
+        );
+        assert_eq!(arms_of("      prompt: Ask.\n"), None);
+    }
+}

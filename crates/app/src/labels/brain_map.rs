@@ -272,6 +272,7 @@ fn why(why: WhyItMoved) -> String {
     let what = match question {
         Question::Guess => "guess",
         Question::Hypothesis => "hypothesis",
+        Question::Pretest => "pretest answer",
         Question::ExplainBack => "explain-back",
         Question::Blank => "blank",
         Question::Practice => "practice answer",

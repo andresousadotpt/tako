@@ -1,0 +1,1 @@
+{"id":1,"jsonrpc":"2.0","method":"arm.start","params":{"agent":"claude-code","arm_file":null,"learn":{"minutes":25,"topic":{"concepts":["idempotency"],"files":["routes/sync.ts"],"name":"How the retry sends a key","repo":"github.com/example/sync-service"},"why":{"kind":"black_box","times":6}},"model":null,"prompt":"","repo":null,"session":"api","worktree_of":null}}

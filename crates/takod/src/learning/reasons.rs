@@ -5,6 +5,7 @@ use tako_protocol::explain::LineOfCode;
 
 use super::coach::CoachPart;
 use crate::daemon::Daemon;
+use crate::learning_session;
 use crate::loops::record::TaskRun;
 
 const SAYS_WHAT_IT_WRITES: [&str; 3] = ["rawInput", "rawOutput", "content"];
@@ -24,12 +25,18 @@ pub struct Reasons {
 }
 
 pub fn in_no_telling_order(mut reasons: Vec<Reason>) -> Vec<Reason> {
-    reasons.sort_by_key(|reason| *blake3::hash(reason.text.as_bytes()).as_bytes());
+    reasons.sort_by_key(|reason| place_in_no_telling_order(&reason.text));
     reasons
 }
 
+pub fn place_in_no_telling_order(text: &str) -> [u8; 32] {
+    *blake3::hash(text.as_bytes()).as_bytes()
+}
+
 pub fn without_them(daemon: &Daemon, arm: &ArmId, mut update: Value) -> Option<Value> {
-    if !holds_them(daemon, arm) {
+    let writes_the_pretest = |run: &TaskRun| learning_session::is_kept_from_you(run, arm);
+    let is_the_pretest = daemon.runs().session_where(writes_the_pretest).is_some();
+    if !is_the_pretest && !holds_them(daemon, arm) {
         return Some(update);
     }
     match update["sessionUpdate"].as_str() {

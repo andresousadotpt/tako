@@ -7,6 +7,7 @@ use crate::error::RpcError;
 use crate::evidence::Evidence;
 use crate::explain::ExplainBack;
 use crate::guess::Guess;
+use crate::learning_session::LearningSession;
 use crate::model::{ModelSetting, ModelSource};
 use crate::retro::Retro;
 use crate::storage::{FileError, RepoId};
@@ -42,6 +43,8 @@ pub struct Task {
     pub retro: Option<Retro>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blank: Option<Blank>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learning: Option<LearningSession>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<LoopRun>,
 }
@@ -103,6 +106,7 @@ pub enum LoopStopped {
         back_to: Option<String>,
     },
     TakodCrashed,
+    NoSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

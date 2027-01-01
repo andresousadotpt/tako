@@ -95,8 +95,9 @@ use tako_protocol::learner::{
     WhereItShowsUp, WhyItMoved, WhyNotChecked, WorkedOn,
 };
 use tako_protocol::learning_session::{
-    LearningDismissParams, LearningSuggestParams, LearningSuggestResult, Suggestion, Topic,
-    WhySuggested,
+    Learn, LearningDismissParams, LearningSession, LearningSuggestParams, LearningSuggestResult,
+    Pretest, PretestAnswer, PretestReply, ShownAt, Suggestion, TaskPretestParams, Topic,
+    WhySuggested, YouSaid,
 };
 use tako_protocol::loop_change::{
     EntryLines, LoopChange, LoopChangeParams, LoopEdit, LoopReadParams, LoopText,
@@ -628,6 +629,7 @@ fn messages() -> Vec<(&'static str, String)> {
     all.extend(guess_messages());
     all.extend(explain_messages());
     all.extend(blank_messages());
+    all.extend(pretest_messages());
     all.extend(retro_messages());
     all.extend(note_messages());
     all.extend(note_change_messages());
@@ -2933,6 +2935,28 @@ fn arm_messages() -> Vec<(&'static str, String)> {
                     }),
                     arm_file: Some("rust-reviewer".to_string()),
                     open_file: Some(PathBuf::from("src/sync/client.ts")),
+                    learn: None,
+                })),
+            ),
+        ),
+        (
+            "arm-start-to-learn-request",
+            request(
+                method::ARM_START,
+                Some(value(ArmStartParams {
+                    session: session(),
+                    repo: None,
+                    agent: "claude-code".to_string(),
+                    prompt: String::new(),
+                    worktree_of: None,
+                    model: None,
+                    arm_file: None,
+                    open_file: None,
+                    learn: Some(Learn {
+                        topic: topic_to_learn(),
+                        why: Some(WhySuggested::BlackBox { times: 6 }),
+                        minutes: 25,
+                    }),
                 })),
             ),
         ),
@@ -3680,6 +3704,7 @@ fn task() -> Task {
         explain: None,
         retro: None,
         blank: None,
+        learning: None,
         run: Some(loop_run()),
     }
 }
@@ -4750,6 +4775,113 @@ fn evidence_changed() -> String {
     }];
     let session = task.session.clone();
     notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn topic_to_learn() -> Topic {
+    Topic {
+        name: "How the retry sends a key".to_string(),
+        repo: Some(RepoId("github.com/example/sync-service".to_string())),
+        files: vec!["routes/sync.ts".to_string()],
+        concepts: vec!["idempotency".to_string()],
+    }
+}
+
+fn shows_the_pretest(pretest: Pretest) -> String {
+    let mut task = task();
+    if let Some(run) = &mut task.run {
+        run.state = LoopRunState::WaitsForYourPart;
+    }
+    task.learning = Some(LearningSession {
+        topic: topic_to_learn(),
+        minutes: 25,
+        guess_comes_first: matches!(pretest, Pretest::Coming | Pretest::Asks { .. }),
+        pretest: Some(pretest),
+    });
+    let session = task.session.clone();
+    notification(method::TASK_CHANGED, value(TaskChanged { session, task }))
+}
+
+fn pretest_messages() -> Vec<(&'static str, String)> {
+    let reply = |reply: PretestReply| {
+        let params = TaskPretestParams {
+            session: session(),
+            task: task_id(),
+            reply,
+            seconds: 9,
+        };
+        request(method::TASK_PRETEST, Some(value(params)))
+    };
+    let line = LineOfCode {
+        repo: RepoId("github.com/example/sync-service".to_string()),
+        path: "routes/sync.ts".to_string(),
+        line: 41,
+    };
+    let answer = |you, answer: &str, at| PretestAnswer {
+        you,
+        answer: answer.to_string(),
+        at,
+    };
+    let page = ShownAt::Page {
+        url: "https://example.com/keys".to_string(),
+    };
+    vec![
+        (
+            "task-changed-pretest-coming",
+            shows_the_pretest(Pretest::Coming),
+        ),
+        (
+            "task-changed-pretest-not-ready",
+            shows_the_pretest(Pretest::NotReady),
+        ),
+        (
+            "task-changed-pretest-asks",
+            shows_the_pretest(Pretest::Asks {
+                question: 0,
+                of: 2,
+                text: "A retry sends the same write again. What happens?".to_string(),
+                choices: [
+                    "Saved twice",
+                    "Saved once, by its key",
+                    "The client drops it",
+                ]
+                .map(str::to_string)
+                .to_vec(),
+            }),
+        ),
+        (
+            "task-changed-pretest-shows",
+            shows_the_pretest(Pretest::Shows {
+                answers: vec![
+                    answer(
+                        YouSaid::Right,
+                        "The server sees the same key.",
+                        ShownAt::Code(line.clone()),
+                    ),
+                    answer(
+                        YouSaid::Wrong,
+                        "The client makes the key, once.",
+                        ShownAt::Code(line),
+                    ),
+                    answer(YouSaid::DontKnow, "Keys live for 24 hours.", page),
+                ],
+                look_for: "who makes the key, and when".to_string(),
+            }),
+        ),
+        (
+            "task-pretest-pick-request",
+            reply(PretestReply::Pick {
+                question: 0,
+                choice: 1,
+                confidence: Confidence::FairlySure,
+            }),
+        ),
+        (
+            "task-pretest-dont-know-request",
+            reply(PretestReply::DontKnow { question: 1 }),
+        ),
+        ("task-pretest-skip-request", reply(PretestReply::Skip)),
+        ("task-pretest-go-on-request", reply(PretestReply::GoOn)),
+    ]
 }
 
 fn blank_messages() -> Vec<(&'static str, String)> {

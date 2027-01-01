@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::agent::AgentState;
 use crate::client::{CallError, Client};
 use crate::error::RpcError;
+use crate::learning_session::Learn;
 use crate::model::ModelSetting;
 use crate::storage::RepoId;
 use crate::types::{Empty, SessionId};
@@ -129,6 +130,8 @@ pub struct ArmStartParams {
     pub arm_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learn: Option<Learn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

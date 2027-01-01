@@ -98,8 +98,10 @@ impl Task {
     }
 
     pub fn hides(&self, arm: &ArmId) -> bool {
-        self.guess_to_wait_for()
-            .is_some_and(|guess| !guess.arms_before.contains(arm))
+        let learning = self.learning.as_ref();
+        let of_a_guess = self.guess_to_wait_for();
+        learning.is_some_and(|learning| learning.guess_comes_first)
+            || of_a_guess.is_some_and(|guess| !guess.arms_before.contains(arm))
     }
 }
 

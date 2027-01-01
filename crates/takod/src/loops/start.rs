@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tako_protocol::RpcError;
 use tako_protocol::arm::{ArmId, ArmStartParams};
+use tako_protocol::learning_session::Learn;
 use tako_protocol::loop_file::{LoopEntry, LoopStage};
 use tako_protocol::model::ModelSetting;
 use tako_protocol::repo_settings::LearningDial;
@@ -16,11 +17,11 @@ use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 
 use super::cast::{Cast, LeftOut, Part, find_loop, folders_of, loop_for, without_scratch};
-use super::choice::{self, Defaults};
+use super::choice::{self, Choice, Defaults};
 use super::for_task::{ForThisTask, PickedBy};
 use super::read_prompt::{self, Reading, Sources};
 use super::record::TaskRun;
-use super::run::{Run, RunState};
+use super::run::{Run, RunState, Stopped};
 use super::{runner, stakes};
 use crate::arm_file_methods::read_definitions;
 use crate::arm_methods::your_folder;
@@ -31,6 +32,7 @@ use crate::definitions::Places;
 use crate::definitions::arm::Arm;
 use crate::definitions::loop_file::Loop;
 use crate::learning::{LearningOfRun, dial_of};
+use crate::learning_session::{self, LearningRun, PRETEST};
 use crate::session_methods::{Identified, identify_folders, identify_folders_of};
 use crate::sessions::file::SessionFile;
 use crate::worktrees::NewWorktree;
@@ -39,6 +41,7 @@ use crate::{repo_settings, scratch, tasks};
 pub const DEFAULT_LOOP: &str = "default_loop";
 pub(super) const EVERY_ARM_IS_OFF: &str = "Every arm in this loop is off.";
 const STARTS_WITH_A_GATE: &str = "This loop starts with a gate. Put a stage before it.";
+const NO_LOOP_TEACHES: &str = "This loop doesn't teach. Pick one with the intent learning.";
 const ONE_LOOP_AT_A_TIME: &str =
     "A loop already runs in this session. Stop it, or start a new session.";
 
@@ -67,10 +70,14 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
             prompt: params.prompt.clone(),
         });
     }
+    let learn = params.learn.clone();
+    let learn = learn.map(learning_session::checked).transpose()?;
     let file = daemon.session_file(&params.session)?;
     let identified = identify_folders_of(daemon, &file).await?;
     let own_scratch = scratch::own_folder(&daemon.config().home, &file);
-    let all_folders = folders_of(&identified, params.repo.as_ref());
+    let picked_repo = learn.as_ref().and_then(|learn| learn.topic.repo.as_ref());
+    let repo = params.repo.as_ref().or(picked_repo);
+    let all_folders = folders_of(&identified, repo);
     let folders = without_scratch(all_folders, own_scratch.as_deref());
     if let Some(error) = identified
         .why_git_doesnt_run()
@@ -85,6 +92,12 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let choice = choice::choose(&params.prompt, defaults, |name| {
         find_loop(&loops, name).is_some()
     });
+    let choice = match &learn {
+        Some(learn) => {
+            with_a_loop_that_teaches(choice, learn, &loops, &daemon.config().auto_picks_from)?
+        }
+        None => choice,
+    };
     let picked_by = if choice.is_auto() {
         PickedBy::Auto
     } else {
@@ -132,6 +145,7 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
     let cast = Cast::read(daemon, &params.session, &folders).await?;
     let cast = cast.for_task(for_task.clone());
     let picked = pick(&loops, &cast, choice.shown())?;
+    let learns = learns(learn, &picked, &choice.prompt, &folders)?;
     daemon.add_repos(&params.session, &identified.repos);
     let beginning = Beginning {
         session: &params.session,
@@ -151,9 +165,57 @@ pub async fn start(daemon: &Arc<Daemon>, params: &ArmStartParams) -> Result<Star
         &task,
         beginning.plan(daemon, &choice.shown()),
     )?;
-    let run = beginning.run(task, choice.prompt, places);
+    let run = beginning.run(task, choice.prompt, places, learns);
     let first = runner::begin(daemon, run, cast).await?;
     Ok(Started::Loop(first))
+}
+
+fn with_a_loop_that_teaches(
+    choice: Choice,
+    learn: &Learn,
+    loops: &Places<Loop>,
+    shipped: &[Loop],
+) -> Result<Choice, RpcError> {
+    let prompt = if choice.prompt.trim().is_empty() {
+        learn.topic.name.clone()
+    } else {
+        choice.prompt.clone()
+    };
+    if choice.is_for_this_task() {
+        return Ok(Choice { prompt, ..choice });
+    }
+    let own = loop_for(loops, shipped, Intent::Learning);
+    let own = own.ok_or_else(|| RpcError::invalid_request(NO_LOOP_TEACHES))?;
+    let LoopChoice { runs, levels } = choice::picked_for_this_task(choice.shown(), &own.name);
+    Ok(Choice {
+        runs,
+        levels,
+        prompt,
+    })
+}
+
+pub(super) fn teaches_you(picked: &Loop) -> bool {
+    picked.fields.intent == Some(Intent::Learning)
+}
+
+pub(super) fn learns(
+    learn: Option<Learn>,
+    picked: &Loop,
+    prompt: &str,
+    folders: &[(PathBuf, RepoId)],
+) -> Result<Option<LearningRun>, RpcError> {
+    match learn {
+        Some(_) if !teaches_you(picked) => Err(RpcError::invalid_request(NO_LOOP_TEACHES)),
+        Some(learn) => Ok(Some(LearningRun::of_the_pick(learn))),
+        None if teaches_you(picked) => {
+            let named = folders.iter().find_map(|(folder, repo)| {
+                let files = read_prompt::files_named_in(prompt, folder);
+                (!files.is_empty()).then(|| (repo.clone(), files))
+            });
+            Ok(Some(LearningRun::about(prompt, named)))
+        }
+        None => Ok(None),
+    }
 }
 
 async fn reading(
@@ -272,7 +334,13 @@ impl Beginning<'_> {
         task: TaskId,
         prompt: String,
         places: Vec<(RepoId, Place)>,
+        learns: Option<LearningRun>,
     ) -> TaskRun {
+        let entries = self.picked.fields.entries.clone();
+        let mut run = Run::new(self.picked.name.clone(), entries);
+        if learns.is_some() {
+            run = run.waits_in(&[PRETEST]);
+        }
         TaskRun {
             task,
             session: self.session.clone(),
@@ -284,7 +352,8 @@ impl Beginning<'_> {
             plans_again: false,
             for_task: self.for_task.clone(),
             learning: LearningOfRun::new(self.dial, &self.picked.fields),
-            run: Run::new(self.picked.name.clone(), self.picked.fields.entries.clone()),
+            learns,
+            run,
             arms: Vec::new(),
             beside: BTreeMap::new(),
             words: Vec::new(),
@@ -413,7 +482,12 @@ pub fn capitalized(name: &str) -> String {
 
 fn has_a_loop_running(daemon: &Daemon, session: &SessionId) -> bool {
     let run = daemon.runs().get(session);
-    run.is_some_and(|run| run.run.state != RunState::Done)
+    run.is_some_and(|run| {
+        let has_no_source = RunState::Stopped {
+            why: Stopped::NoSource,
+        };
+        run.run.state != RunState::Done && run.run.state != has_no_source
+    })
 }
 
 async fn defaults(

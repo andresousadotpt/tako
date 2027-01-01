@@ -8,6 +8,7 @@ use super::handoff::Handoff;
 use super::record::{RunArm, RunArmState, TaskRun};
 use super::run::{RunState, Stopped};
 use super::start::capitalized;
+use crate::learning_session;
 
 const YOU: &str = "You";
 
@@ -38,6 +39,14 @@ fn stage(run: &TaskRun, plan: Option<&Plan>, at: usize, entry: &LoopEntry) -> Op
         });
     };
     let name = capitalized(&stage.name);
+    if run.run.is_yours(stage) {
+        return Some(RunStage {
+            kind: RunStageKind::You,
+            name,
+            state: place(run, at, false),
+            arms: Vec::new(),
+        });
+    }
     let arms: Vec<RunStageArm> = run
         .arms_of(&stage.name)
         .map(|arm| shown_arm(run, arm))
@@ -134,6 +143,9 @@ fn state(run: &TaskRun, plan: Option<&Plan>) -> LoopRunState {
             text: text.clone(),
             write_to: who_comes_after_the_gate(run, plan),
         },
+        RunState::WaitsForYourPart if learning_session::is_still_to_come(run) => {
+            LoopRunState::Running
+        }
         RunState::WaitsForYourPart => LoopRunState::WaitsForYourPart,
         RunState::Stopped { why } => LoopRunState::Stopped {
             why: stopped(run, why),
@@ -159,6 +171,7 @@ fn stopped(run: &TaskRun, why: &Stopped) -> LoopStopped {
             back_to: who_can_change_it(run),
         },
         Stopped::TakodCrashed => LoopStopped::TakodCrashed,
+        Stopped::NoSource => LoopStopped::NoSource,
     }
 }
 

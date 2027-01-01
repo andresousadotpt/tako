@@ -11,6 +11,8 @@ pub struct Run {
     pub times_back: BTreeMap<String, u8>,
     pub last_no: Option<SaidNo>,
     pub state: RunState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages_of_yours: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +41,7 @@ pub enum Stopped {
     ByYou { arm: String },
     SaidNoTooOften { arm: String, why: String },
     TakodCrashed,
+    NoSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +50,7 @@ pub enum StageEnd {
     SaidNo { arm: String, why: String },
     Failed { arm: String },
     YouStopped { arm: String },
+    NoSource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +70,14 @@ impl Run {
             times_back: BTreeMap::new(),
             last_no: None,
             state: RunState::Running,
+            stages_of_yours: Vec::new(),
+        }
+    }
+
+    pub fn waits_in(self, stages: &[&str]) -> Run {
+        Run {
+            stages_of_yours: stages.iter().map(ToString::to_string).collect(),
+            ..self
         }
     }
 
@@ -79,6 +91,7 @@ impl Run {
             StageEnd::SaidNo { arm, why } => self.go_back(arm, why, has_arms),
             StageEnd::Failed { arm } => self.stop(Stopped::ArmFailed { arm, error: None }),
             StageEnd::YouStopped { arm } => self.stop(Stopped::ByYou { arm }),
+            StageEnd::NoSource => self.stop(Stopped::NoSource),
         }
     }
 
@@ -128,6 +141,11 @@ impl Run {
         self.go_past(has_arms)
     }
 
+    pub fn is_up_to(&self, stage_of_yours: &str) -> bool {
+        let mut to_come = self.entries.iter().skip(self.at).filter_map(as_stage);
+        to_come.any(|stage| stage.name == stage_of_yours && self.is_yours(stage))
+    }
+
     pub fn stage(&self) -> Option<&LoopStage> {
         as_stage(self.entries.get(self.at)?)
     }
@@ -149,10 +167,17 @@ impl Run {
                     self.state = RunState::Running;
                     return Next::Start(stage.clone());
                 }
+                LoopEntry::Stage(stage) if self.is_yours(stage) => {
+                    return self.wait(RunState::WaitsForYourPart);
+                }
                 LoopEntry::Stage(_) => self.at += 1,
             }
         }
         self.wait(RunState::Done)
+    }
+
+    pub fn is_yours(&self, stage: &LoopStage) -> bool {
+        stage.arms.is_empty() && self.stages_of_yours.contains(&stage.name)
     }
 
     fn go_back(&mut self, arm: String, why: String, has_arms: impl Fn(&LoopStage) -> bool) -> Next {
@@ -208,6 +233,8 @@ fn as_stage(entry: &LoopEntry) -> Option<&LoopStage> {
 
 #[cfg(test)]
 mod tests {
+    use tako_protocol::loop_file::StageRuns;
+
     use super::*;
     use crate::definitions::shipped_loops;
 
@@ -303,6 +330,48 @@ mod tests {
         assert_eq!(run.wait_for_your_part(), Next::Wait);
         assert_eq!(run.stage().unwrap().name, "write");
         assert_eq!(started(run.go_on(named)), "test");
+    }
+
+    fn learning_loop(pretest_arms: &[&str]) -> Vec<LoopEntry> {
+        let stage = |name: &str, arms: &[&str]| {
+            LoopEntry::Stage(LoopStage {
+                name: name.to_string(),
+                arms: arms.iter().map(ToString::to_string).collect(),
+                prompt: None,
+                question: None,
+                runs: StageRuns::Once,
+                model: None,
+                on_fail: None,
+            })
+        };
+        vec![
+            stage("read", &["researcher"]),
+            stage("pretest", pretest_arms),
+            stage("write", &["writer"]),
+        ]
+    }
+
+    #[test]
+    fn a_stage_of_yours_waits_only_in_a_learning_session() {
+        let run = |arms: &[&str]| Run::new("learning".to_string(), learning_loop(arms));
+        let mut learns = run(&[]).waits_in(&["pretest"]);
+        learns.start(named);
+        assert!(learns.is_up_to("pretest"));
+
+        assert_eq!(learns.stage_ended(StageEnd::Passed, named), Next::Wait);
+        assert_eq!(learns.state, RunState::WaitsForYourPart);
+        assert_eq!(started(learns.go_on(named)), "write");
+        assert!(!learns.is_up_to("pretest"));
+
+        let mut builds = run(&[]);
+        builds.start(named);
+        let next = builds.stage_ended(StageEnd::Passed, named);
+        assert_eq!(started(next), "write");
+
+        let mut has_arms = run(&["coach"]).waits_in(&["pretest"]);
+        has_arms.start(named);
+        let next = has_arms.stage_ended(StageEnd::Passed, named);
+        assert_eq!(started(next), "pretest");
     }
 
     #[test]

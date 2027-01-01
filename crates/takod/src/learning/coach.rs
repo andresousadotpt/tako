@@ -18,6 +18,7 @@ use super::guess::{self, COMPARE, PREDICT};
 use super::reasons::Reason;
 use super::side_arm::Told;
 use crate::daemon::Daemon;
+use crate::learning_session;
 use crate::loops::changes::{self, Diff};
 use crate::loops::record::{RunArmState, TaskRun};
 use crate::loops::runner;
@@ -44,6 +45,7 @@ pub enum CoachPart {
     ChecksWhy,
     ReadsTheBlank,
     ChecksYourPart,
+    AsksFirst,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,6 +219,8 @@ pub fn ended(daemon: &Arc<Daemon>, arm: &ArmId, how: RunArmState) -> bool {
         CoachPart::ChecksYourPart => {
             goes_from(daemon, &run.session, CoachPart::ChecksYourPart);
         }
+        CoachPart::AsksFirst if daemon.is_stopping() => {}
+        CoachPart::AsksFirst => learning_session::isnt_ready(daemon, &run),
         CoachPart::Rests => {}
     }
     true

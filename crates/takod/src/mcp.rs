@@ -19,6 +19,7 @@ pub mod loop_tools;
 mod notes;
 pub mod output;
 mod passed_tests;
+mod pretest;
 pub mod problems;
 mod proof;
 pub mod reconnect;

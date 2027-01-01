@@ -38,6 +38,7 @@ use crate::language_server_methods;
 use crate::language_servers::NewestSymbolSearch;
 use crate::learner_methods;
 use crate::learning;
+use crate::learning_session;
 use crate::learning_session_methods;
 use crate::loop_change_methods;
 use crate::loop_methods;
@@ -441,6 +442,10 @@ impl Connection {
             method::TASK_BLANK => self.reply_later(
                 id,
                 learning::answer_blank(Arc::clone(&self.daemon), params.cloned()),
+            ),
+            method::TASK_PRETEST => self.reply_later(
+                id,
+                learning_session::answer_pretest(Arc::clone(&self.daemon), params.cloned()),
             ),
             method::TASK_RETRO => self.reply(id, learning::answer_retro(&self.daemon, params)),
             method::TASK_CLOSE_COMPARE => {

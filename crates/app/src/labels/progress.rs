@@ -151,6 +151,7 @@ fn named(question: Question) -> (&'static str, &'static str) {
     match question {
         Question::Guess => ("guess", "guesses"),
         Question::Hypothesis => ("hypothesis", "hypotheses"),
+        Question::Pretest => ("pretest answer", "pretest answers"),
         Question::ExplainBack => ("explain-back", "explain-backs"),
         Question::Blank => ("blank", "blanks"),
         Question::Practice | Question::FlashRound => ("practice item", "practice items"),

@@ -26,7 +26,8 @@ pub const ANSWER_CHECK: &str = "answer_check";
 pub const EVIDENCE_ADD: &str = "evidence_add";
 pub const BLANK_LEAVE: &str = "blank_leave";
 pub const ITEM_ADD: &str = "item_add";
-pub const LOOP_TOOLS: [&str; 9] = [
+pub const PRETEST_ASK: &str = "pretest_ask";
+pub const LOOP_TOOLS: [&str; 10] = [
     STEP_ADD,
     RESULT_SET,
     CONCEPT_TAG,
@@ -36,10 +37,12 @@ pub const LOOP_TOOLS: [&str; 9] = [
     EVIDENCE_ADD,
     BLANK_LEAVE,
     ITEM_ADD,
+    PRETEST_ASK,
 ];
 
 const STEP_ADD_ABOUT: &str = "Add one step to the plan of this task. Call it once for each step, in the order they must happen. The user sees each step at once.";
 const RESULT_SET_ABOUT: &str = "Say if the work you checked passed. When it didn't, say what is wrong and where, so the arm before you can fix it.";
+const NO_SOURCE_ABOUT: &str = "Only when no code and no page shows the idea: set passed to false, and say in why where you looked. The user then picks another topic.";
 pub(super) const NOT_YOURS: &str = "This tool isn't for your part of the loop.";
 
 #[derive(Debug, Deserialize)]
@@ -63,7 +66,12 @@ pub fn list(daemon: &Daemon, arm: &ArmId) -> Vec<Tool> {
         return Vec::new();
     };
     let step_add = own.writes_the_plan.then(|| step_add_tool(&run));
-    let result_set = run.says_if_it_passed(&own).then(result_set_tool);
+    let result_set = if run.finds_the_idea(&own.stage) {
+        Some(result_set_tool(NO_SOURCE_ABOUT))
+    } else {
+        let says = run.says_if_it_passed(&own);
+        says.then(|| result_set_tool(RESULT_SET_ABOUT))
+    };
     let evidence_add = learning::adds_evidence(&run, &own).then(evidence::tool);
     let blank_leave = learning::may_leave_a_part(daemon, &run, &own).then(blank::tool);
     let tools = step_add.into_iter().chain(result_set);
@@ -112,7 +120,7 @@ pub fn add_step(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String
 pub fn set_result(daemon: &Daemon, arm: &ArmId, arguments: Value) -> Result<String, String> {
     let args: ResultArgs = read(arguments, RESULT_SET)?;
     let (run, _) = part_of(daemon, arm)
-        .filter(|(run, own)| run.says_if_it_passed(own))
+        .filter(|(run, own)| run.says_if_it_passed(own) || run.finds_the_idea(&own.stage))
         .ok_or(NOT_YOURS)?;
     let why = args.why.trim();
     if !args.passed && why.is_empty() {
@@ -177,10 +185,10 @@ fn step_add_tool(run: &TaskRun) -> Tool {
     )
 }
 
-fn result_set_tool() -> Tool {
+fn result_set_tool(about: &'static str) -> Tool {
     tool(
         RESULT_SET,
-        RESULT_SET_ABOUT,
+        about,
         json!({
             "type": "object",
             "properties": {

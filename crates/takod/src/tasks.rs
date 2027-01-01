@@ -23,6 +23,7 @@ use tako_protocol::task::{
 use tako_protocol::types::{SessionId, WaitsFor};
 
 use crate::daemon::Daemon;
+use crate::learning_session;
 use crate::loops::record::TaskRun;
 use crate::loops::shown::shown;
 use crate::sessions::SESSIONS;
@@ -112,6 +113,7 @@ impl Tasks {
             explain,
             retro: had_a_retro.map(|_| Retro::Over),
             blank: None,
+            learning: None,
             run: None,
         };
         redact_task(&mut task, known_values);
@@ -123,11 +125,14 @@ impl Tasks {
 
     pub(crate) fn show(&mut self, run: &TaskRun, known_values: &[String]) -> Result<(), RpcError> {
         self.change(&run.session, &run.task, known_values, |task| {
-            let newer = shown(&run.redacted(known_values), task.plan.as_ref());
-            if task.run.as_ref() == Some(&newer) {
+            let run = run.redacted(known_values);
+            let newer = Some(shown(&run, task.plan.as_ref()));
+            let learning = learning_session::shown(&run);
+            if task.run == newer && task.learning == learning {
                 return Err(RpcError::plan_changed(PlanChangedReason::State));
             }
-            task.run = Some(newer);
+            task.run = newer;
+            task.learning = learning;
             Ok(())
         })
     }

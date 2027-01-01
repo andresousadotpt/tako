@@ -7,6 +7,7 @@ use tako_protocol::storage::RepoId;
 use tako_protocol::types::SessionId;
 use time::OffsetDateTime;
 
+use super::{MOST_CONCEPTS, MOST_FILES};
 use crate::git::{Git, objects};
 use crate::learner::debt::SessionsMadeAt;
 use crate::learner::tags::is_in;
@@ -16,8 +17,6 @@ use crate::practice::{About, Waits, WaitsForASession, items_for_a_session};
 use crate::timestamp;
 
 const MOST_ROWS: usize = 5;
-const MOST_FILES: usize = 10;
-const MOST_CONCEPTS: usize = 3;
 const MOST_TRIED: usize = 50;
 const HEAD: &str = "HEAD";
 
